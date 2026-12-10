@@ -25,13 +25,22 @@ async function paint(W, wc) {
   let want = false;
   if (on(W)) want = sensitiveUrl(wc.getURL()) || !!await wc.executeJavaScriptInIsolatedWorld(1026, [{ code: "!!document.querySelector('input[type=password]')" }]).catch(() => false);
   if (wc.isDestroyed()) return;
+  if (want && !on(W)) want = false;
   const key = blurred.get(wc);
-  if (want && !key) { blurred.set(wc, 'pending'); const k = await wc.insertCSS(BLUR).catch(() => null); if (k && !wc.isDestroyed() && blurred.get(wc) === 'pending') blurred.set(wc, k); else blurred.delete(wc); }
-  else if (!want && key) { blurred.delete(wc); if (key !== 'pending') wc.removeInsertedCSS(key).catch(() => {}); }
+  if (want && !key) {
+    blurred.set(wc, 'pending');
+    const k = await wc.insertCSS(BLUR).catch(() => null);
+    if (k && !wc.isDestroyed() && on(W) && blurred.get(wc) === 'pending') blurred.set(wc, k);
+    else { blurred.delete(wc); if (k && !wc.isDestroyed()) wc.removeInsertedCSS(k).catch(() => {}); }
+  } else if (!want && key) {
+    blurred.delete(wc);
+    if (key !== 'pending') wc.removeInsertedCSS(key).catch(() => {});
+  }
 }
 function apply(W) {
   if (!W?.tabs) return;
-  for (const t of W.tabs.list().tabs) paint(W, W.tabs.wcOf(t.id));
+  const all = W.tabs.listAll ? Object.values(W.tabs.listAll().spaces).flatMap(s => s.tabs) : W.tabs.list().tabs;
+  for (const t of all) paint(W, W.tabs.wcOf(t.id));
   ctx?.layout?.(W); // the bookmarks row comes and goes with it
   for (const v of [W.shellView, W.tabRail]) { const wc = v?.webContents; if (wc && !wc.isDestroyed()) wc.send('presentation:update', { on: on(W) }); } // the bar and the tab rail
 }
@@ -65,5 +74,29 @@ if (require.main === module) {
   assert.ok(sensitiveUrl('https://www.chase.com/'), 'a bank');
   assert.ok(sensitiveUrl('https://accounts.google.com/signin'), 'a sign-in page');
   assert.ok(!sensitiveUrl('https://news.example.org/story') && !sensitiveUrl('file:///x'), 'an ordinary page; not a web page');
-  console.log('presentation self-check ok');
+  (async () => {
+    const inserted = [], removed = [];
+    let pendingCss = null;
+    const makeWc = url => ({
+      isDestroyed: () => false, getURL: () => url,
+      executeJavaScriptInIsolatedWorld: async () => false,
+      insertCSS: () => pendingCss ? new Promise(r => { const cb = pendingCss; pendingCss = null; cb(r); }) : Promise.resolve('k-' + (inserted.push(url))),
+      removeInsertedCSS: async k => { removed.push(k); }
+    });
+    const wcHome = makeWc('https://news.example.org/story'), wcBank = makeWc('https://www.chase.com/');
+    const W = { tabs: {
+      list: () => ({ tabs: [{ id: 1, url: wcHome.getURL() }] }),
+      listAll: () => ({ current: 'home', spaces: { home: { tabs: [{ id: 1 }] }, work: { tabs: [{ id: 2 }] } } }),
+      wcOf: id => (id === 1 ? wcHome : wcBank)
+    } };
+    set(W, true); await new Promise(r => setImmediate(r));
+    assert.equal(inserted.length, 1, 'sensitive tab in background space is blurred');
+    set(W, false); await new Promise(r => setImmediate(r));
+    assert.deepEqual(removed, ['k-1'], 'sensitive tab in background space is unblurred');
+    let finishCss; pendingCss = r => { finishCss = r; };
+    set(W, true); set(W, false); finishCss('k-race');
+    await new Promise(r => setImmediate(r));
+    assert.deepEqual(removed, ['k-1', 'k-race'], 'in-flight insertCSS removes its key if presentation ended');
+    console.log('presentation self-check ok');
+  })().catch(e => { console.error(e); process.exitCode = 1; });
 }
