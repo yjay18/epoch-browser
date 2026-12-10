@@ -27,7 +27,7 @@
   }
   const lock=camera(244),corners=[[-.56,-.39],[-.36,.41],[.58,.075]];
   function endpoint(j,end){
-    const [x,y]=corners[(j+end)%3],depth=1.30+j*.17+.08*end;
+    const [x,y]=corners[(j+end)%3],depth=1.20+j*.16+.08*end;
     return add(add(add(lock.eye,lock.back,-depth),lock.right,x*depth/2.65),lock.up,y*depth/2.65);
   }
   const heightGL=`
@@ -53,7 +53,7 @@ void main(){
 precision highp float;
 in vec3 world,local;
 uniform vec3 accent;
-uniform float kind,seed,rows,twist,density,rings,rail,nib,evening,wet,pencil;
+uniform float kind,seed,rows,twist,density,rings,rail,nib,evening,wet,pencil,music;
 out vec4 color;
 float noise(vec2 p){vec3 h=fract(vec3(p.xyx)*.1031);h+=dot(h,h.yzx+33.33);return fract((h.x+h.y)*h.z);}
 vec2 turn(vec2 p,vec2 c,float gain){
@@ -78,10 +78,12 @@ void main(){
  float index=floor(row+.5);
  float travel=clamp((uv.x+1.67)/3.34,0.,1.);if(mod(index,2.)>0.)travel=1.-travel;
  float mark=step(0.,index)*step(index+travel,rows)*step(abs(uv.x),1.67);
- col=mix(col,ink(row),stroke(row)*max(mark,pencil*.25));
+ float endDist=length(vec2(abs(uv.x)-1.67,(row-index)/46.));
+ float bead=(1.-smoothstep(.0012,.0038,endDist))*step(index+travel,rows)*step(0.,index);
+ col=mix(col,ink(row),max(bead,stroke(row)*max(mark,pencil*.25)));
  float second=(uv.y+.18*uv.x+.94)*(33.+density*12.);
  col=mix(col,ink(second+1.),stroke(second)*min(1.,density*4.));
- vec2 r=turn(q,vec2(0.,.04),.64);
+ vec2 r=turn(q,vec2(0.,.04),.42+.44*music);
  vec3 sides=vec3(-r.y-.13,.86*r.x+.49*r.y-.16,-.91*r.x+.41*r.y-.18);
  float m=max(sides.x,max(sides.y,sides.z));
  float distance=m+log(dot(exp((sides-m)*13.),vec3(1.)))/13.;
@@ -108,7 +110,7 @@ void main(){
 }`;
   function create(ctx){
     const G=ctx.gl,gl=G.gl,seed=ctx.rand();
-    let surface;
+    let surface,present,sampler,snareRow=0,previousChapter=-1;
     let W=2,H=2,beat=0,posed=null,s=cue(0,360),program,vao,indices,depth,dw,dh;
     const uniforms={};
     const scalar=(k,v)=>gl.uniform1f(uniforms[k],v);
@@ -117,7 +119,7 @@ void main(){
     const reviewLength=Number(new URLSearchParams(location.hash.slice(1)).get('acts'))||(ctx.mode==='home'?128:72);
     function init(){
       program=G.createProgram(vertex,fragment);
-      for(const k of 'eye right up back origin axisA axisB axisC aspect relief shoulder kind accent seed rows twist density rings rail nib evening wet pencil'.split(' '))uniforms[k]=gl.getUniformLocation(program,k);
+      for(const k of 'eye right up back origin axisA axisB axisC aspect relief shoulder kind accent seed rows twist density rings rail nib evening wet pencil music'.split(' '))uniforms[k]=gl.getUniformLocation(program,k);
       vao=G.createVertexArray();gl.bindVertexArray(vao);
       const n=({mini:64,tile:40,home:80})[ctx.quality]||144,points=[],faces=[];
       for(let y=0;y<=n;y++)for(let x=0;x<=n;x++){
@@ -131,6 +133,10 @@ void main(){
       gl.bindBuffer(gl.ARRAY_BUFFER,G.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(points),gl.STATIC_DRAW);
       gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,3,gl.FLOAT,false,0,0);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,G.createBuffer());gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(faces),gl.STATIC_DRAW);
+      present=G.createFullscreenProgram(`#version 300 es
+precision highp float;in vec2 v_uv;uniform sampler2D sheet;out vec4 color;
+void main(){color=texture(sheet,v_uv);}`);
+      sampler=gl.getUniformLocation(present,'sheet');
       depth=G.createRenderbuffer();surface=G.createTarget(2,2,{type:"byte"});
     }
     function box(kind,a,b,width,height){
@@ -169,12 +175,18 @@ void main(){
         const active=ease((b-76)/24)*(1-ease((b-194)/30))+ .08*ease((b-194)/30)*(1-ease((b-280)/24));
         const swirl=ease((b-144)/16)*(1-ease((b-207)/25));
         let rows=i===0?2+p:i===1?3+p*58:i===2?61+ease(p*2)*61:i===5?122-ease(p)*119:i===6?3:122;
-        if(audio.snare?.hit && (i===1||i===5))rows+=1;
+        if(posed||opts.handoff||i!==previousChapter)snareRow=0;
+        previousChapter=i;
+        if(i===1||i===5){
+          const direction=i===1?1:-1;
+          if(audio.snare?.hit)snareRow=Math.floor(direction*rows)+1;
+          if(snareRow)rows=direction*Math.max(direction*rows,snareRow);
+        }
         const row=Math.floor(rows),fraction=rows-row,nib=(row%2?1-fraction:fraction)*3.34-1.67;
         const rail=i>1&&i<5?2.3:row/46-1.00;
         const params={aspect:w/h,kind:0,seed,relief:active*(.78+.48*energy),shoulder:ease((b-105)/18),rows,
           twist:swirl*(.53+.84*energy),density:swirl*(.52+.48*energy),rings:2.4*ease((b-208)/21)*(1-ease((b-272)/16)),
-          rail,nib,evening:ease((b-310)/50),wet:audio.hat?.hit?1:0,pencil:opts.handoff?.role==='in'?1:0};
+          rail,nib,music:energy,evening:ease((b-310)/50),wet:audio.hat?.hit?1:0,pencil:opts.handoff?.role==='in'?1:0};
         for(const [k,v] of Object.entries(params))scalar(k,v);
         vector('accent',ctx.palette?.id==='mono'?[.34,.31,.29]:[.67,.17,.074]);
         gl.drawElements(gl.TRIANGLES,indices,gl.UNSIGNED_SHORT,0);
@@ -188,9 +200,9 @@ void main(){
           box(2,[nib,rail-.042,.103],[nib+.001,rail,audio.kick?.hit ? .002 : .014],.009,.009);
         }
         gl.bindVertexArray(null);gl.disable(gl.DEPTH_TEST);
-        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,opts.outFbo||null);
-        gl.blitFramebuffer(0,0,iw,ih,0,0,w,h,gl.COLOR_BUFFER_BIT,gl.LINEAR);
         gl.bindFramebuffer(gl.FRAMEBUFFER,opts.outFbo||null);gl.viewport(0,0,w,h);
+        gl.useProgram(present);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,surface.texture);
+        gl.uniform1i(sampler,0);G.drawFullscreen();
       },dispose(){surface?.dispose();}
     };
   }

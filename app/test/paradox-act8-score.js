@@ -14,3 +14,11 @@ for(const duration of [72,360,480]){
   }
 }
 console.log('Plotter chapter boundaries ok');
+for(const beat of cuts){
+  const c=camera(beat),axes=[c.back,c.right,c.up];
+  for(let i=0;i<3;i++)for(let j=i;j<3;j++){
+    const dot=axes[i].reduce((n,x,k)=>n+x*axes[j][k],0);
+    assert(Math.abs(dot-(i===j?1:0))<1e-10);
+  }
+  assert(c.eye[2]>0);
+}
