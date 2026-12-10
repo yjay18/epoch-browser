@@ -1027,12 +1027,17 @@ function disarmOpClear() {
   if (!b) return;
   b.dataset.armed = '';
   b.textContent = opState.transferredCount > 0 ? `Remove transferred from Dot (${opState.transferredCount})` : 'Remove transferred from Dot';
-  b.hidden = !(opState.transferredCount > 0);
+  b.hidden = !(opState.transferredCount > 0 && opState.canConfirm);
 }
 function renderOpControls() {
   const on = !!(S.settings && S.settings.vault && S.settings.vault.onepassword);
   $('opControls').hidden = !on;
   if (!on) return;
+  const accounts = opState.accounts || [];
+  $('opAccountRow').hidden = accounts.length < 2;
+  $('opAccount').replaceChildren(new Option('Choose an account', ''), ...accounts.map(a => new Option(a.label, a.id)));
+  $('opAccount').value = S.settings.vault.onepasswordAccount || '';
+  $('opTransfer').hidden = $('opExportCsv').hidden = opState.canConfirm === false;
   const sel = $('opVault');
   const wanted = S.settings.vault.onepasswordVault || '';
   const opts = [el('option', '', 'Default vault')];
@@ -1055,7 +1060,7 @@ function renderOpControls() {
   $('opVaultRow').hidden = !opState.installed;
   $('opTransfer').disabled = !opState.installed;
   const clr = $('opClearTransferred');
-  clr.hidden = !(opState.transferredCount > 0);
+  clr.hidden = !(opState.transferredCount > 0 && opState.canConfirm);
   if (clr.dataset.armed !== '1') {
     clr.textContent = opState.transferredCount > 0 ? `Remove transferred from Dot (${opState.transferredCount})` : 'Remove transferred from Dot';
   }
@@ -1065,12 +1070,13 @@ async function loadOpStatus(fetchVaults = false) {
   const r = await call(api.onepassword.status(fetchVaults));
   if (!r || !r.ok) return;
   opState.installed = !!r.installed;
+  opState.canConfirm = r.canConfirm;
+  if (fetchVaults) opState.accounts = r.accounts;
   opState.transferredCount = r.transferredCount || 0;
-  if (fetchVaults && Array.isArray(r.vaults) && r.vaults.length) opState.vaults = r.vaults;
+  if (fetchVaults && Array.isArray(r.vaults)) opState.vaults = r.vaults;
   else if (!r.installed) opState.vaults = [];
   renderOpControls();
-  if (!r.installed) say('op', 'Install the 1Password CLI to autofill and transfer directly, or export CSV.', 'note');
-  else if (r.locked && r.message) say('op', r.message, 'note');
+  if (r.message) say('op', r.message, 'note');
   else if (fetchVaults) say('op', '', 'ok');
 }
 function renderVaultSetting() { $('vaultOn').checked = S.settings.vault.enabled; $('opOn').checked = S.settings.vault.onepassword; renderOpControls(); }
@@ -1267,6 +1273,12 @@ function wireSections() {
     renderOpControls();
     if (on) await loadOpStatus(true);
   });
+  $('opAccount').addEventListener('change', async e => {
+    const r = await save('vault', { ...S.settings.vault, onepasswordAccount: e.target.value, onepasswordVault: '' }, 'op', '');
+    if (r?.ok) S.settings.vault = r.value;
+    opState.vaults = [];
+    await loadOpStatus(true);
+  });
   $('opVault').addEventListener('change', async e => {
     const r = await save('vault', { ...S.settings.vault, onepasswordVault: e.target.value }, 'op', '✓ 1Password vault updated');
     if (r && r.ok) S.settings.vault = r.value;
@@ -1280,20 +1292,27 @@ function wireSections() {
   });
   $('opTransfer').addEventListener('click', async () => {
     const b = $('opTransfer');
-    b.disabled = true;
+    if (b.dataset.copying) { await call(api.onepassword.progress(true)); return; }
+    b.dataset.copying = '1';
+    b.textContent = 'Cancel';
+    const timer = setInterval(async () => {
+      const p = await call(api.onepassword.progress(false));
+      if (b.dataset.copying && p?.total) say('op', `Copying ${p.done} of ${p.total}`, 'note');
+    }, 250);
     try {
       const r = await call(api.onepassword.transfer(S.settings.vault.onepasswordVault || ''));
       if (!r.ok) { say('op', r.message || 'Transfer failed', 'err'); return; }
       opState.transferredCount = r.transferredCount || 0;
       disarmOpClear();
       renderOpControls();
-      if (r.total === 0) say('op', 'No saved logins in Dot', 'note');
+      if (r.cancelled) say('op', `Cancelled · copied ${r.created} of ${r.total}`, 'note');
+      else if (r.total === 0) say('op', 'No saved logins in Dot', 'note');
       else if (r.created > 0) {
         const msg = [`Copied ${r.created} to 1Password`, r.skipped ? `${r.skipped} already in 1Password` : '', r.failed ? `${r.failed} failed` : ''].filter(Boolean).join(' · ');
         say('op', msg, r.failed ? 'note' : 'ok');
       } else if (r.skipped > 0 && !r.failed) say('op', 'All saved logins are already in 1Password', 'ok');
       else say('op', r.message || `Could not transfer (${r.failed || 0} failed)`, 'err');
-    } finally { b.disabled = !(S.settings.vault.onepassword && opState.installed); }
+    } finally { clearInterval(timer); delete b.dataset.copying; b.textContent = 'Transfer to 1Password'; b.disabled = !opState.installed; }
   });
   $('opClearTransferred').addEventListener('click', async () => {
     const b = $('opClearTransferred');

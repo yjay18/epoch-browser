@@ -370,7 +370,7 @@ module.exports = async h => {
       vaults: [{ id: 'v1', name: 'Personal' }, { id: 'v2', name: 'Work' }],
       items: [{
         id: 'opitem1', title: `127.0.0.1:${PORT}`, vault: { id: 'v1' }, additional_information: 'op@x.test',
-        urls: [{ href: siteUrl, primary: true }],
+        urls: [{ href: siteUrl, primary: true }, { href: 'https://example.com' }],
         fields: [
           { id: 'username', purpose: 'USERNAME', label: 'username', value: 'op@x.test' },
           { id: 'password', purpose: 'PASSWORD', label: 'password', value: 'op-password-1' },
@@ -383,10 +383,11 @@ module.exports = async h => {
     fs.writeFileSync(opRunner, `const fs = require('fs');
 const args = process.argv.slice(2);
 const stdin = fs.readFileSync(0, 'utf8');
-fs.appendFileSync(${JSON.stringify(opCallsFile)}, JSON.stringify({ args, stdin }) + '\\n');
+fs.appendFileSync(${JSON.stringify(opCallsFile)}, JSON.stringify({ args }) + '\\n');
 const st = JSON.parse(fs.readFileSync(${JSON.stringify(opStateFile)}, 'utf8'));
 const flag = n => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : ''; };
 if (args[0] === '--version') console.log('2.39.0');
+else if (args[0] === 'account') console.log(JSON.stringify(st.accounts || [{ account_uuid: 'account1' }]));
 else if (args[0] === 'vault' && args[1] === 'list') console.log(JSON.stringify(st.vaults));
 else if (args[0] === 'item' && args[1] === 'list') {
   const v = flag('--vault');
@@ -455,6 +456,15 @@ else process.exit(1);
         && pop().open.items.some(x => x.kind === 'op-login' && x.title === 'op@x.test') && countListCalls() === listBeforeWarm);
       key(L2b, 'Escape'); await closed();
 
+      await L2b.executeJavaScript("document.querySelector('[name=password]').remove(); true");
+      await ownerClick(L2b, '[name=email]');
+      check('email-first shows saved usernames', !!await shown() && pop().open.items.some(x => x.kind === 'op-login'));
+      const beforePick = fs.readFileSync(opCallsFile, 'utf8');
+      await require('../owner-fill').pick(Wm.win, pop().open.items.findIndex(x => x.kind === 'op-login'));
+      check('email-first fills username without a CLI read', await val(L2b, '[name=email]') === 'op@x.test' && fs.readFileSync(opCallsFile, 'utf8') === beforePick);
+      const relatedRows = await require('../owner-fill').buildLoginItems(P0, 'https://login.example.com');
+      check('subdomain group precedes related item', relatedRows[0]?.title === 'Other logins for example.com' && relatedRows[1]?.sub === 'example.com');
+
       // OTP field: live 1Password --otp fills verification box
       const otpTab = await open(at('127.0.0.1', '/d3/otp')), OT = tabs.wcOf(otpTab);
       await ownerClick(OT, '[name=code]');
@@ -482,9 +492,16 @@ else process.exit(1);
       tabs.activate(sid); await sleep(150);
       await I(`openSettingsSection('vault'); true`);
       check('settings 1Password controls appear when enabled', !!await until(() => I(`!document.getElementById('opControls').hidden`)));
+      const accountState = JSON.parse(fs.readFileSync(opStateFile, 'utf8'));
+      accountState.accounts = [{ account_uuid: 'account1' }, { account_uuid: 'account2' }];
+      fs.writeFileSync(opStateFile, JSON.stringify(accountState));
+      await I(`document.getElementById('opRefresh').click(); true`);
+      check('settings asks for an account', !!await until(() => I(`!document.getElementById('opAccountRow').hidden && document.getElementById('st-op').textContent.includes('Choose')`)));
+      await I(`document.getElementById('opAccount').value = 'account1'; document.getElementById('opAccount').dispatchEvent(new Event('change')); true`);
       await I(`document.getElementById('opRefresh').click(); true`);
       check('vault dropdown loads Personal and Work vaults on refresh', !!await until(() => I(`[...document.getElementById('opVault').options].some(o => o.textContent === 'Work')`), 6000));
       await I(`document.getElementById('opTransfer').click(); true`);
+      check('active copy offers cancellation', !!await until(() => I(`document.getElementById('opTransfer').textContent === 'Cancel'`)));
       check('transfer copies Dot login+TOTP to 1Password and skips duplicate', !!await until(() => I(`document.getElementById('st-op').textContent.includes('Copied 1')`), 6000)
         && vStore.listFor(`127.0.0.1:${PORT}`).length === 2
         && JSON.parse(fs.readFileSync(opStateFile, 'utf8')).items.some(it => it.additional_information === 'dot@x.test' && it.fields.some(f => f.type === 'OTP' && f.value.includes('JBSWY3DPEHPK3PXP'))));
@@ -497,6 +514,7 @@ else process.exit(1);
         && vStore.listFor(`127.0.0.1:${PORT}`).map(x => x.username).join(',') === 'op@x.test');
 
       const allOpCalls = fs.readFileSync(opCallsFile, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse);
+      check('Dot never edits an existing item', allOpCalls.every(c => c.args[0] !== 'item' || c.args[1] !== 'edit'));
       check('1Password passwords never appear in op argv', allOpCalls.every(c => !JSON.stringify(c.args).includes('NewTopSecret!99')
         && !JSON.stringify(c.args).includes('dot-password-1') && !JSON.stringify(c.args).includes('dup-password')));
     } finally {

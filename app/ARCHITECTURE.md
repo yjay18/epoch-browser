@@ -14973,3 +14973,7 @@ Merging the pop-up book and plotter acts with §326 left the journey calling a l
 ## 333. A larger, collapsible drawing Library
 
 The catalogue includes editable people, explanatory marks, data structures and architecture diagrams. Each placement of a grouped object receives a fresh group ID. Search includes tags and section names and temporarily opens matching sections. Section expansion and panel folding persist independently of the toolbar's open flag.
+
+## 334. Open existing 1Password logins and scope operations to an account
+
+§332 relied on a passkey field in CLI output to decide whether rewriting an item was safe. Dot now opens existing items in 1Password and only creates new logins. Account selection scopes CLI operations and metadata. Exact matches precede related-domain rows. Email-first fills read only a username. Touch ID protects transfer, removal and export. Successful copies are marked on encrypted vault records and editing a login clears that mark.

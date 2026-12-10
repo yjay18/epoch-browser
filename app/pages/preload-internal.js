@@ -146,6 +146,7 @@ if (page) {
     },
     onepassword: {
       status: (fetchVaults = false) => call('onepassword:status', { fetchVaults: !!fetchVaults }),
+      progress: cancel => call('onepassword:progress', { cancel: cancel === true }),
       transfer: vaultId => call('onepassword:transfer', vaultId ? { vaultId } : {}),
       clearTransferred: () => call('onepassword:clear-transferred', {}),
       exportCsv: () => call('onepassword:export-csv', {})

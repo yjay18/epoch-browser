@@ -4,7 +4,7 @@
 const list = document.getElementById('list');
 const row = (it, i) => {
   const li = document.createElement('li'), t = document.createElement('span'), s = document.createElement('span');
-  li.setAttribute('role', 'option'); li.dataset.i = String(i);
+  li.setAttribute('role', it.divider ? 'separator' : 'option'); li.dataset.i = String(i);
   t.className = 't'; t.textContent = String(it && it.title || '');
   s.className = 's'; s.textContent = String(it && it.sub || '');
   li.append(t, s);
@@ -17,7 +17,7 @@ window.dotFill.on(d => {
 });
 list.addEventListener('mousedown', e => {
   const li = e.target.closest('li');
-  if (!li || e.button !== 0) return;
+  if (!li || li.getAttribute('role') === 'separator' || e.button !== 0) return;
   e.preventDefault();
   window.dotFill.pick(Number(li.dataset.i));
 });

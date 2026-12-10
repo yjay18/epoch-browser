@@ -383,7 +383,7 @@ async function formBack(wc, origin, spa = false) {
 /**
  * After a sign-in submit: offer to save through the shared prompt card (kind 'login'); on "save", vault.save (or 1Password
  * via stdin JSON when enabled). The password stays in this closure (main) until the card settles. Never rejects.
- * @returns {Promise<'saved'|'updated'|'saved-op'|'updated-op'|'same'|'same-op'|'dismissed'|'skipped'|'failed'>}
+ * @returns {Promise<'saved'|'updated'|'saved-op'|'opened-op'|'same'|'same-op'|'dismissed'|'skipped'|'failed'>}
  */
 async function offerSave({ tabId, origin, username = '', password, profile = profiles.fallback() } = {}) {
   const { siteKeyOf, isCard } = require('./vault'), vault = vaultOf(profile), pc = pctx(profile);
@@ -400,17 +400,17 @@ async function offerSave({ tabId, origin, username = '', password, profile = pro
     const who = username ? username.slice(0, 80) : 'this site';
     const useOp = await op.available(profile);
     const cached = useOp ? op.peekCachedMatches(profile, origin) : null;
-    const opMatch = Array.isArray(cached)
-      ? cached.find(m => (username ? String(m.username || '').trim().toLowerCase() === username.trim().toLowerCase() : cached.length === 1))
+    let opMatch = Array.isArray(cached)
+      ? cached.find(m => String(m.username || '').trim().toLowerCase() === username.trim().toLowerCase())
       : null;
     const promptReq = useOp ? {
       kind: 'login',
       origin: site,
-      text: opMatch ? `Update the saved password for ${who} in 1Password?` : `Save the password for ${who} in 1Password?`,
+      text: opMatch ? `open the saved login in 1Password?` : `save this login to 1Password?`,
       choices: [
-        opMatch ? { id: 'op-update', label: 'Update in 1Password' } : { id: 'op-save', label: 'Save to 1Password' },
-        { id: 'save', label: known ? 'Update in Dot' : 'Save in Dot' },
-        { id: 'not-now', label: 'Not now' }
+        opMatch ? { id: 'op-open', label: 'open in 1Password' } : { id: 'op-save', label: 'save to 1Password' },
+        { id: 'save', label: known ? 'update in Dot' : 'save in Dot' },
+        { id: 'not-now', label: 'not now' }
       ],
       safe: 'not-now'
     } : {
@@ -422,6 +422,16 @@ async function offerSave({ tabId, origin, username = '', password, profile = pro
     };
     const choice = await pc.prompt(promptReq);
     if (choice === 'op-save') {
+      const matches = await op.listMatches(profile, origin, { refresh: true });
+      if (!matches.ok) { pc.notify?.({ title: 'Dot · 1Password', body: matches.message }); return 'failed'; }
+      opMatch = matches.items.find(m => String(m.username || '').trim().toLowerCase() === username.trim().toLowerCase());
+      if (opMatch) {
+        const cred = await op.getCredential(profile, opMatch.id, opMatch.vaultId);
+        if (!cred.ok) { pc.notify?.({ title: 'Dot · 1Password', body: cred.message }); return 'failed'; }
+        if (cred.password === password) return 'same-op';
+      }
+    }
+    if (choice === 'op-save' && !opMatch) {
       const r = await op.createItem(profile, { origin, site, title: site, username, password });
       if (!r || !r.ok) {
         if (pc.notify) pc.notify({ title: 'Dot · 1Password', body: (r && r.message) || 'Could not save to 1Password.' });
@@ -429,13 +439,14 @@ async function offerSave({ tabId, origin, username = '', password, profile = pro
       }
       return 'saved-op';
     }
-    if (choice === 'op-update' && opMatch) {
-      const r = await op.updateItem(profile, opMatch.id, { username, password, vaultId: opMatch.vaultId });
+    if ((choice === 'op-open' || choice === 'op-save') && opMatch) {
+      const r = await op.openItem(profile, opMatch.id, opMatch.vaultId);
       if (!r || !r.ok) {
-        if (pc.notify) pc.notify({ title: 'Dot · 1Password', body: (r && r.message) || 'Could not update in 1Password.' });
+        if (pc.notify) pc.notify({ title: 'Dot · 1Password', body: (r && r.message) || 'Could not open the item in 1Password.' });
         return 'failed';
       }
-      return 'updated-op';
+      if (choice === 'op-save') pc.notify?.({ title: 'Dot · 1Password', body: 'Opened the existing login in 1Password.' });
+      return 'opened-op';
     }
     if (choice !== 'save') return 'dismissed';
     await vault.save({ origin, username, password });
@@ -680,15 +691,17 @@ if (require.main === module) {
     // 1Password post-login save/update + recent-fill suppression + passkey guard notification
     const op = require('./onepassword');
     const origOp = {
+      getCredential: op.getCredential,
+      listMatches: op.listMatches,
       available: op.available,
       peekCachedMatches: op.peekCachedMatches,
       createItem: op.createItem,
-      updateItem: op.updateItem,
+      openItem: op.openItem,
       wasRecentlyFilled: op.wasRecentlyFilled,
       rememberFilled: op.rememberFilled
     };
-    const opNotices = [], opCreated = [], opUpdated = [];
-    let warmOp = null, updateReply = { ok: true, id: 'op1' };
+    const opNotices = [], opCreated = [], opOpened = [];
+    let warmOp = null, openReply = { ok: true, id: 'op1' };
     try {
       register({
         prompt: async req => { asked.push(req); return answer; },
@@ -697,10 +710,11 @@ if (require.main === module) {
           notify: n => opNotices.push({ ...n, to: P.id })
         })
       });
+      op.listMatches = async () => ({ ok: true, items: [] });
       op.available = async () => true;
       op.peekCachedMatches = () => warmOp;
       op.createItem = async (P, d) => { opCreated.push({ P: P.id, ...d }); return { ok: true, id: 'opnew1' }; };
-      op.updateItem = async (P, id, d) => { opUpdated.push({ P: P.id, id, ...d }); return updateReply; };
+      op.openItem = async (P, id, vaultId) => { opOpened.push({ P: P.id, id, vaultId }); return openReply; };
 
       // Recently filled via 1Password -> zero prompts
       op.rememberFilled(PA, 'https://op.test', 'ann', 'op-secret');
@@ -721,17 +735,26 @@ if (require.main === module) {
       assert.equal(await offerSave({ profile: PA, tabId: 4, origin: 'https://op2.test', username: 'fallbacku', password: 'pw-hidden-2' }), 'saved');
       assert.equal(saved.at(-1).username, 'fallbacku');
 
-      // Warm match triggers Update in 1Password primary
+      // Warm match triggers open in 1Password primary
       warmOp = [{ id: 'op1', vaultId: 'v1', username: 'newu', title: 'op.test' }];
-      answer = 'op-update';
-      assert.equal(await offerSave({ profile: PA, tabId: 4, origin: 'https://op.test', username: 'newu', password: 'pw-hidden-3' }), 'updated-op');
-      assert.equal(asked.at(-1).choices[0].id, 'op-update');
-      assert.equal(opUpdated.at(-1).id, 'op1');
+      answer = 'op-open';
+      assert.equal(await offerSave({ profile: PA, tabId: 4, origin: 'https://op.test', username: 'newu', password: 'pw-hidden-3' }), 'opened-op');
+      assert.equal(asked.at(-1).choices[0].id, 'op-open');
+      assert.equal(opOpened.at(-1).id, 'op1');
 
-      // Passkey error surfaces notification and returns failed
-      updateReply = { ok: false, error: 'has-passkey', message: 'Not updated in 1Password because this item contains a passkey.' };
+      // Opening failures reach the owner
+      openReply = { ok: false, error: 'open-failed', message: 'Could not open this item.' };
       assert.equal(await offerSave({ profile: PA, tabId: 4, origin: 'https://op.test', username: 'newu', password: 'pw-hidden-4' }), 'failed');
-      assert.ok(opNotices.at(-1).body.includes('passkey'));
+      assert.ok(opNotices.at(-1).body.includes('open'));
+      answer = 'op-save';
+      warmOp = null;
+      openReply = { ok: true };
+      op.listMatches = async () => ({ ok: true, items: [{ id: 'existing', username: 'newu', vaultId: 'v1' }] });
+      op.getCredential = async () => ({ ok: true, password: 'fixture' });
+      const submission = { profile: PA, tabId: 4, origin: 'https://op.test', username: 'newu' };
+      assert.equal(await offerSave({ ...submission, password: 'fixture' }), 'same-op');
+      assert.equal(await offerSave({ ...submission, password: 'changed' }), 'opened-op');
+      assert.equal(opCreated.length, 1);
     } finally {
       Object.assign(op, origOp);
       op._setOpPath('op');

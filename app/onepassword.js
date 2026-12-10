@@ -1,5 +1,5 @@
 // Optional 1Password bridge: when the `op` CLI is installed and the owner enables it in settings, Dot can fill logins
-// and 2FA codes on pages, save/update post-sign-in logins via stdin JSON, transfer Dot logins into 1Password (copy by
+// and 2FA codes on pages, save post-sign-in logins via stdin JSON, transfer Dot logins into 1Password (copy by
 // default), and export 1Password-compatible CSV. Passwords/OTP reach MAIN and isolated autofill world only, never a
 // renderer, prompt card, cache, argv, or log. In tests a fake `op` shim is injected; the real `op` is never run here.
 // Self-check: node onepassword.js
@@ -17,27 +17,32 @@ const MAX_BUF = 8 * 1024 * 1024;
 const REF_ID = /^[A-Za-z0-9]{1,64}$/; // 1Password vault/item ids: never let a title or URL shape args or op:// refs
 
 const metaCache = new Map(); // `${profileId}:${vaultId || '*'}` -> { at, items: [{ id, title, vaultId, username, urls, hasTotp }] }
-const transferred = new Map(); // profileId -> Set<dotLoginId> confirmed created in 1Password
+const transfers = new Map(); // progress of active copies by profile
 const recentFills = new Map(); // profileId -> Map<sha256, expiresAt>
 let hooksBound = false;
 let quitHookBound = false;
 
 // An app started from Finder has a bare PATH, so look where Homebrew and the 1Password installer put `op`.
-const bin = () => (opPath !== 'op' ? opPath : ['/opt/homebrew/bin/op', '/usr/local/bin/op'].find(p => fs.existsSync(p)) || 'op');
+const bin = () => (opPath !== 'op' ? opPath : (process.platform === 'win32'
+  ? [process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Microsoft/WinGet/Links/op.exe'), process.env.ProgramFiles && path.join(process.env.ProgramFiles, '1Password CLI/op.exe')].filter(Boolean)
+  : ['/opt/homebrew/bin/op', '/usr/local/bin/op', '/opt/local/bin/op', ...['.local/bin/op', '.nix-profile/bin/op'].map(rel => path.join(require('node:os').homedir(), rel))]).find(p => fs.existsSync(p)) || 'op');
 const profileKey = P => (P && P.id) ? String(P.id) : 'default';
 
-function vaultIdOf(P) {
+const accountOf = P => vaultIdOf(P, 'onepasswordAccount');
+function vaultIdOf(P, field = 'onepasswordVault') {
   try {
     const ss = require('./settings-store');
     const v = (P ? ss.of(P) : ss).get('vault');
-    return v && typeof v.onepasswordVault === 'string' && REF_ID.test(v.onepasswordVault) ? v.onepasswordVault : '';
+    return v && typeof v[field] === 'string' && REF_ID.test(v[field]) ? v[field] : '';
   } catch { return ''; }
 }
 
 /** Classify op stderr without ever leaking item names, secrets, or paths. */
 function classifyOpError(stderr, code) {
   const s = String(stderr || '').toLowerCase();
-  if (/sign in|not signed in|no accounts|session expired|authorization|biometric|touch id|authentication required|cancel|locked|connect.*1password|app integration/.test(s)) {
+  if (/multiple accounts|more than one account|specify.*account/.test(s)) return chooseAccount();
+  if (/no accounts|no account|integration|connect.*1password/.test(s)) return setupError();
+  if (/denied|sign in|not signed in|no accounts|session expired|authorization|biometric|touch id|authentication required|cancel|locked|connect.*1password|app integration/.test(s)) {
     return { error: 'locked', message: 'Unlock 1Password in the 1Password app and allow CLI access.' };
   }
   if (/isn't an item|not found|could not find|no matching|no one-time password|does not have.*one-time/.test(s)) {
@@ -55,7 +60,7 @@ function execOp(args, { stdin, timeoutMs = TIMEOUT_MS, signal } = {}) {
     try { child = spawn(bin(), args, { stdio: ['pipe', 'pipe', 'pipe'] }); }
     catch (err) {
       resolve(err && err.code === 'ENOENT'
-        ? { ok: false, error: 'not-installed', message: 'Install the 1Password CLI to use 1Password.' }
+        ? { ok: false, error: 'not-installed', message: '1Password CLI not found. Install the CLI and refresh.' }
         : { ok: false, error: 'op-failed', message: 'Could not start 1Password CLI.' });
       return;
     }
@@ -88,11 +93,11 @@ function execOp(args, { stdin, timeoutMs = TIMEOUT_MS, signal } = {}) {
     });
     child.on('error', e => {
       finish(e && e.code === 'ENOENT'
-        ? { ok: false, error: 'not-installed', message: 'Install the 1Password CLI to use 1Password.' }
+        ? { ok: false, error: 'not-installed', message: '1Password CLI not found. Install the CLI and refresh.' }
         : { ok: false, error: 'op-failed', message: 'Could not run 1Password CLI.' });
     });
     child.on('close', code => {
-      if (timedOut) { finish({ ok: false, error: 'timeout', message: '1Password took too long to respond.' }); return; }
+      if (timedOut) { finish({ ok: false, error: 'timeout', message: 'Approval timed out. Try again and approve the request in 1Password.' }); return; }
       if (aborted) { finish({ ok: false, error: 'aborted', message: 'Canceled.' }); return; }
       if (outBytes > MAX_BUF) { finish({ ok: false, error: 'op-failed', message: '1Password output was too large.' }); return; }
       const stdout = Buffer.concat(out).toString('utf8');
@@ -167,6 +172,27 @@ function siteMatches(urls, target, strict = false) {
   return false;
 }
 
+function transferSite(url) {
+  const p = parseHostPort(url);
+  return p && p.bare + (p.port ? ':' + p.port : '');
+}
+
+function relatedMatches(P, url) {
+  const entry = getWarmBucket(P, vaultIdOf(P));
+  const domainOf = host => {
+    const p = require('tldts-experimental').parse(host, { allowPrivateDomains: true });
+    return !p.isIp && p.publicSuffix !== 'localhost' && p.domain;
+  };
+  const target = parseHostPort(url);
+  const domain = target && domainOf(target.host);
+  if (!entry || !domain) return [];
+  return entry.items.flatMap(item => {
+    if (siteMatches(item.urls, url)) return [];
+    const saved = item.urls.map(u => parseHostPort(u.href)).find(p => p && p.bare !== target.bare && domainOf(p.host) === domain);
+    return saved ? [{ ...item, savedHost: saved.host, domain }] : [];
+  });
+}
+
 function summarizeItem(it) {
   if (!it || !REF_ID.test(String(it.id || ''))) return null;
   const vaultId = it.vault && typeof it.vault.id === 'string' && REF_ID.test(it.vault.id) ? it.vault.id : '';
@@ -186,7 +212,7 @@ function summarizeItem(it) {
   return { id: String(it.id), title: String(it.title || '').slice(0, 120), vaultId, username, urls, hasTotp };
 }
 
-function cacheKey(P, vaultId) { return `${profileKey(P)}:${vaultId || '*'}`; }
+function cacheKey(P, vaultId) { return `${profileKey(P)}:${accountOf(P)}:${vaultId || '*'}`; }
 
 function getWarmBucket(P, vaultId) {
   const key = cacheKey(P, vaultId);
@@ -203,7 +229,7 @@ function clearCache(profileId) {
 }
 
 function updateCachedMeta(P, itemId, patch) {
-  const prefix = `${profileKey(P)}:`;
+  const prefix = `${profileKey(P)}:${accountOf(P)}:`;
   for (const [k, entry] of metaCache.entries()) {
     if (!k.startsWith(prefix)) continue;
     const hit = entry.items.find(x => x.id === itemId);
@@ -221,20 +247,43 @@ function peekCachedMatches(P, siteOrUrl) {
 
 /** Query 1Password login items (metadata only; never passwords) and cache for 5 min. */
 async function listMatches(P, siteOrUrl, { refresh = false, signal } = {}) {
-  if (!await available(P)) return { ok: false, error: 'unavailable', items: [] };
+  if (!enabled(P)) return { ok: false, error: 'unavailable', items: [] };
   const vault = vaultIdOf(P);
+  const key = cacheKey(P, vault);
   let entry = refresh ? null : getWarmBucket(P, vault);
   if (!entry) {
     const args = ['item', 'list', '--categories', 'Login', '--format', 'json', ...(vault ? ['--vault', vault] : [])];
-    const r = await execOpJson(args, { signal });
+    const r = await accountCall(P, args, { signal });
     if (!r.ok) return { ...r, items: [] };
     if (!Array.isArray(r.data)) return { ok: false, error: 'bad-output', items: [] };
     const items = r.data.map(summarizeItem).filter(Boolean);
     entry = { at: Date.now(), items };
-    metaCache.set(cacheKey(P, vault), entry);
+    if (key !== cacheKey(P, vaultIdOf(P))) return { ok: false, error: 'changed', items: [] };
+    metaCache.set(key, entry);
   }
   const items = siteOrUrl ? entry.items.filter(it => siteMatches(it.urls, siteOrUrl, false)) : entry.items.slice();
   return { ok: true, items };
+}
+
+async function accountCall(P, args, opts, json = true) {
+  let id = accountOf(P);
+  const ver = await cliVersion();
+  if (!ver.ok) return ver;
+  if (!id) {
+    const accounts = await listAccounts();
+    if (!accounts.ok) return accounts;
+    if (accounts.accounts.length !== 1) return chooseAccount();
+    id = accounts.accounts[0].id;
+  }
+  return (json ? execOpJson : execOp)([...args, '--account', id], opts);
+}
+
+async function cliVersion() {
+  const r = await execOp(['--version'], { timeoutMs: 5000 });
+  if (!r.ok) return r;
+  const m = /^(\d+)\.(\d+)/.exec(r.stdout);
+  return m && (+m[1] > 2 || +m[1] === 2 && +m[2] >= 30) ? { ok: true } :
+    { ok: false, error: 'old-cli', message: 'Update the 1Password CLI to version 2.30 or later.' };
 }
 
 function fieldValue(fields, pred) {
@@ -248,8 +297,8 @@ async function getCredential(P, itemId, vaultId = '', opts = {}) {
   if (!REF_ID.test(String(itemId || ''))) return { ok: false, error: 'bad-input', message: 'Invalid 1Password item id.' };
   const vault = vaultId && REF_ID.test(String(vaultId)) ? String(vaultId) : vaultIdOf(P);
   if (vaultId && !REF_ID.test(String(vaultId))) return { ok: false, error: 'bad-input', message: 'Invalid 1Password vault id.' };
-  const args = ['item', 'get', String(itemId), '--format', 'json', ...(vault ? ['--vault', vault] : [])];
-  const r = await execOpJson(args, opts);
+  const args = ['item', 'get', String(itemId), '--reveal', '--format', 'json', ...(vault ? ['--vault', vault] : [])];
+  const r = await accountCall(P, args, opts);
   if (!r.ok) return r;
   const it = r.data;
   if (!it || typeof it !== 'object') return { ok: false, error: 'bad-output', message: 'Could not read 1Password item.' };
@@ -257,7 +306,6 @@ async function getCredential(P, itemId, vaultId = '', opts = {}) {
   const username = fieldValue(fields, f => f.purpose === 'USERNAME' || f.id === 'username' || String(f.label || '').toLowerCase() === 'username');
   const password = fieldValue(fields, f => f.purpose === 'PASSWORD' || f.id === 'password' || String(f.label || '').toLowerCase() === 'password');
   const hasTotp = fields.some(f => f.type === 'OTP' || f.purpose === 'OTP');
-  const hasPasskey = fields.some(f => f.type === 'PASSKEY' || f.purpose === 'PASSKEY');
   updateCachedMeta(P, String(itemId), { ...(username ? { username } : {}), hasTotp });
   if (!password) return { ok: false, error: 'not-found', message: 'That 1Password item has no saved password.' };
   return {
@@ -267,8 +315,7 @@ async function getCredential(P, itemId, vaultId = '', opts = {}) {
     vaultId: (it.vault && it.vault.id) || vault,
     username,
     password,
-    hasTotp,
-    hasPasskey
+    hasTotp
   };
 }
 
@@ -278,7 +325,7 @@ async function getOtp(P, itemId, vaultId = '', opts = {}) {
   const vault = vaultId && REF_ID.test(String(vaultId)) ? String(vaultId) : vaultIdOf(P);
   if (vaultId && !REF_ID.test(String(vaultId))) return { ok: false, error: 'bad-input', message: 'Invalid 1Password vault id.' };
   const args = ['item', 'get', String(itemId), '--otp', ...(vault ? ['--vault', vault] : [])];
-  const r = await execOp(args, opts);
+  const r = await accountCall(P, args, opts, false);
   if (!r.ok) {
     if (r.error === 'not-found') updateCachedMeta(P, String(itemId), { hasTotp: false });
     return r;
@@ -304,7 +351,7 @@ async function fetchItem(site, username, P, signal) {
   let items;
   try {
     const args = ['item', 'list', '--categories', 'Login', '--format', 'json', ...(vault ? ['--vault', vault] : [])];
-    items = JSON.parse((await run(args, { signal })) || 'null');
+    items = JSON.parse((await accountCall(P, args, { signal }, false)).stdout || 'null');
   } catch { return null; }
   if (!Array.isArray(items)) return null;
   const hit = items.find(it => it && Array.isArray(it.urls) && it.urls.some(u => u && siteKeyOf(u.href) === key) &&
@@ -312,9 +359,9 @@ async function fetchItem(site, username, P, signal) {
   if (!hit) return null;
   const ref = field => `op://${hit.vault.id}/${hit.id}/${field}`;
   const strip = s => s.replace(/\r?\n$/, ''); // `op read` ends with a newline
-  const password = await run(readArgs(ref('password')), { signal });
+  const password = (await accountCall(P, readArgs(ref('password')), { signal }, false)).stdout;
   if (!password || !strip(password)) return null;
-  const user = await run(readArgs(ref('username')), { signal });
+  const user = (await accountCall(P, readArgs(ref('username')), { signal }, false)).stdout;
   return { username: strip(user || ''), password: strip(password) };
 }
 
@@ -386,7 +433,7 @@ async function createItem(P, { origin, site, title, username = '', password, tot
     fields
   };
   const args = ['item', 'create', '--format', 'json', ...(vault ? ['--vault', vault] : []), '-'];
-  const r = await execOpJson(args, { stdin: JSON.stringify(body) });
+  const r = await accountCall(P, args, { stdin: JSON.stringify(body) });
   if (!r.ok) return r;
   const createdId = r.data && typeof r.data.id === 'string' ? r.data.id : '';
   if (!REF_ID.test(createdId)) return { ok: false, error: 'bad-output', message: '1Password did not return a valid item id.' };
@@ -398,50 +445,39 @@ async function createItem(P, { origin, site, title, username = '', password, tot
   return { ok: true, id: createdId, vaultId: resVaultId };
 }
 
-/** Update an existing 1Password Login item's password via stdin JSON, refusing items that hold passkeys. */
-async function updateItem(P, itemId, { username, password, vaultId } = {}) {
-  if (P && P.incognito) return { ok: false, error: 'refused', message: 'Not available in a Private window.' };
-  const { isCard } = require('./vault');
-  if (!await available(P)) return { ok: false, error: 'unavailable', message: 'Turn on 1Password in Settings first.' };
-  if (!REF_ID.test(String(itemId || ''))) return { ok: false, error: 'bad-input', message: 'Invalid 1Password item id.' };
-  if (!password || typeof password !== 'string') return { ok: false, error: 'bad-input', message: 'Password is empty.' };
-  if (isCard(password) || isCard(username)) return { ok: false, error: 'refused', message: 'Card numbers cannot be stored as logins.' };
-  if (vaultId && !REF_ID.test(String(vaultId))) return { ok: false, error: 'bad-input', message: 'Invalid 1Password vault id.' };
-  const vault = vaultId ? String(vaultId) : vaultIdOf(P);
+async function listAccounts() {
+  const r = await execOpJson(['account', 'list', '--format', 'json']);
+  if (!r.ok) return r;
+  if (!Array.isArray(r.data) || r.data.some(a => !a || typeof a.account_uuid !== 'string' || !REF_ID.test(a.account_uuid))) {
+    return { ok: false, error: 'bad-output', message: 'Could not read 1Password accounts.' };
+  }
+  if (!r.data.length) return setupError();
+  return { ok: true, accounts: r.data.map(a => ({ id: a.account_uuid, label: [a.email, a.url].filter(Boolean).join(' · ') || a.account_uuid })) };
+}
 
-  const got = await execOpJson(['item', 'get', String(itemId), '--format', 'json', ...(vault ? ['--vault', vault] : [])]);
-  if (!got.ok) return got;
-  const item = got.data;
-  if (!item || typeof item !== 'object') return { ok: false, error: 'bad-output', message: 'Could not read 1Password item.' };
-  const fields = Array.isArray(item.fields) ? item.fields.map(f => (f ? { ...f } : f)) : [];
-  if (fields.some(f => f && (f.type === 'PASSKEY' || f.purpose === 'PASSKEY'))) {
-    return { ok: false, error: 'has-passkey', message: 'Not updated in 1Password because this item contains a passkey.' };
+const setupError = () => ({ ok: false, error: 'setup', message: 'Add an account and enable CLI integration in 1Password.' });
+const chooseAccount = () => ({ ok: false, error: 'choose-account', message: 'Choose a 1Password account in Settings.' });
+
+async function openItem(P, itemId, vaultId, open = url => require('electron').shell.openExternal(url)) {
+  if (P?.incognito || !enabled(P)) return { ok: false, error: 'refused' };
+  if (![itemId, vaultId].every(id => typeof id === 'string' && REF_ID.test(id))) return { ok: false, error: 'bad-input' };
+  let id = accountOf(P);
+  if (!id) {
+    const r = await listAccounts();
+    if (!r.ok) return r;
+    if (r.accounts.length !== 1) return chooseAccount();
+    id = r.accounts[0].id;
   }
-  let pwUpdated = false;
-  for (const f of fields) {
-    if (f && (f.purpose === 'PASSWORD' || f.id === 'password' || String(f.label || '').toLowerCase() === 'password')) {
-      f.value = String(password);
-      pwUpdated = true;
-      break;
-    }
-  }
-  if (!pwUpdated) fields.push({ id: 'password', type: 'CONCEALED', purpose: 'PASSWORD', label: 'password', value: String(password) });
-  if (typeof username === 'string' && username) {
-    const uf = fields.find(f => f && (f.purpose === 'USERNAME' || f.id === 'username' || String(f.label || '').toLowerCase() === 'username'));
-    if (uf && !uf.value) uf.value = username;
-    else if (!uf) fields.push({ id: 'username', type: 'STRING', purpose: 'USERNAME', label: 'username', value: username });
-  }
-  const next = { ...item, fields };
-  const args = ['item', 'edit', String(itemId), '--format', 'json', ...(vault ? ['--vault', vault] : [])];
-  const edited = await execOpJson(args, { stdin: JSON.stringify(next) });
-  if (!edited.ok) return edited;
-  return { ok: true, id: (edited.data && REF_ID.test(String(edited.data.id || '')) && edited.data.id) || String(itemId) };
+  const link = new URL('onepassword://view-item');
+  link.search = new URLSearchParams({ a: id, v: vaultId, i: itemId }).toString();
+  try { await open(link.href); return { ok: true }; }
+  catch { return { ok: false, error: 'open-failed', message: 'Could not open the item in 1Password.' }; }
 }
 
 /** List accessible 1Password vaults ({ id, name }). */
 async function listVaults(P) {
   if (!await available(P)) return { ok: false, error: 'unavailable', vaults: [] };
-  const r = await execOpJson(['vault', 'list', '--format', 'json']);
+  const r = await accountCall(P, ['vault', 'list', '--format', 'json']);
   if (!r.ok) return { ...r, vaults: [] };
   if (!Array.isArray(r.data)) return { ok: false, error: 'bad-output', vaults: [] };
   const vaults = r.data
@@ -452,30 +488,45 @@ async function listVaults(P) {
 
 /** Settings status report; only invokes `op vault list` when `fetchVaults` is explicitly true. */
 async function status(P, { fetchVaults = false } = {}) {
-  const inst = await installed();
+  const version = await cliVersion();
+  const inst = version.ok;
   const en = enabled(P);
   const vaultId = vaultIdOf(P);
   const warm = Boolean(getWarmBucket(P, vaultId));
-  const transferredCount = (transferred.get(profileKey(P)) && transferred.get(profileKey(P)).size) || 0;
+  const localVault = require('./vault').of(P);
+  await localVault.ready;
+  const transferredCount = localVault.transferredIds().length;
   let vaults = [];
   let locked = false;
-  let message = '';
+  let message = version.message || '';
+  let accounts = [];
   if (fetchVaults && inst && en) {
-    const vr = await listVaults(P);
+    const ar = await listAccounts();
+    if (ar.ok) accounts = ar.accounts;
+    const vr = !ar.ok ? ar : accounts.length > 1 && !accountOf(P) ? chooseAccount() : await listVaults(P);
     if (vr.ok) vaults = vr.vaults;
     else { locked = vr.error === 'locked'; message = vr.message || ''; }
   }
-  return { ok: true, installed: inst, enabled: en, vaultId, unlocked: warm, vaults, locked, message, transferredCount };
+  return { ok: true, installed: inst, canConfirm: process.platform !== 'win32', accounts, enabled: en, vaultId, unlocked: warm, vaults, locked, message, transferredCount };
 }
 
 /** Copy Dot logins (+ TOTP) into 1Password (Touch-ID gated, dedups exact site+username, preserves Dot entries by default). */
-async function transferFromVault(P, { vaultId } = {}) {
+async function transferFromVault(P, opts = {}) {
+  const key = profileKey(P);
+  if (transfers.has(key)) return { ok: false, error: 'busy', message: 'A copy is already running.' };
+  const progress = { done: 0, total: 0, cancelled: false, account: accountOf(P) };
+  transfers.set(key, progress);
+  try { return await copyLogins(P, opts, progress); }
+  finally { transfers.delete(key); }
+}
+
+async function copyLogins(P, { vaultId }, progress) {
   if (P && P.incognito) return { ok: false, error: 'refused', message: 'Not available in a Private window.' };
-  if (!await available(P)) return { ok: false, error: 'unavailable', message: 'Turn on 1Password and install the CLI first.' };
+  if (!enabled(P)) return { ok: false, error: 'unavailable', message: 'Turn on 1Password in Settings.' };
   const vaultMod = require('./vault');
   if (vaultId && !REF_ID.test(String(vaultId))) return { ok: false, error: 'bad-input', message: 'Invalid 1Password vault id.' };
-  if (!await vaultMod.confirmOwner('transfer saved Dot logins to 1Password')) {
-    return { ok: false, error: 'not-approved', message: 'Touch ID did not confirm' };
+  if (!await vaultMod.confirmOwner('transfer saved Dot logins to 1Password').catch(() => false)) {
+    return { ok: false, error: 'refused', message: 'Touch ID must confirm before Dot can transfer saved Dot logins to 1Password.' };
   }
   let logins;
   try { logins = await vaultMod.of(P).exportAll(); }
@@ -485,12 +536,12 @@ async function transferFromVault(P, { vaultId } = {}) {
   }
   const targetVault = vaultId ? String(vaultId) : vaultIdOf(P);
   if (!logins.length) {
-    return { ok: true, total: 0, created: 0, skipped: 0, failed: 0, transferredCount: (transferred.get(profileKey(P))?.size || 0) };
+    return { ok: true, total: 0, created: 0, skipped: 0, failed: 0, transferredCount: vaultMod.of(P).transferredIds().length };
   }
 
   // List existing items in target vault once so exact site+username duplicates are skipped without recreating.
   const listArgs = ['item', 'list', '--categories', 'Login', '--format', 'json', ...(targetVault ? ['--vault', targetVault] : [])];
-  const existingRes = await execOpJson(listArgs);
+  const existingRes = await accountCall(P, listArgs);
   if (!existingRes.ok) return existingRes;
   if (!Array.isArray(existingRes.data)) return { ok: false, error: 'bad-output', message: 'Could not read existing 1Password logins.' };
 
@@ -500,19 +551,21 @@ async function transferFromVault(P, { vaultId } = {}) {
     if (!s) continue;
     const uKey = String(s.username || '').trim().toLowerCase();
     for (const u of s.urls) {
-      const k = vaultMod.siteKeyOf(u.href);
+      const k = transferSite(u.href);
       if (k) existingKeys.add(`${k}\0${uKey}`);
     }
   }
 
   const pk = profileKey(P);
-  let verified = transferred.get(pk);
-  if (!verified) { verified = new Set(); transferred.set(pk, verified); }
+  progress.total = logins.length;
   let created = 0, skipped = 0, failed = 0, firstError = null;
   for (const l of logins) {
+    if (accountOf(P) !== progress.account || !enabled(P)) progress.cancelled = true;
+    if (progress.cancelled) break;
+    progress.done++;
     const site = l.site || vaultMod.siteKeyOf(l.origin);
     const uKey = String(l.username || '').trim().toLowerCase();
-    const dedupKey = `${site}\0${uKey}`;
+    const dedupKey = `${transferSite(l.origin || site)}\0${uKey}`;
     if (existingKeys.has(dedupKey)) { skipped++; continue; }
     const cr = await createItem(P, {
       origin: l.origin,
@@ -527,7 +580,7 @@ async function transferFromVault(P, { vaultId } = {}) {
     if (cr.ok && REF_ID.test(cr.id)) {
       created++;
       existingKeys.add(dedupKey);
-      verified.add(l.id);
+      await vaultMod.of(P).markTransferred(l);
     } else {
       failed++;
       if (!firstError) firstError = cr;
@@ -542,28 +595,27 @@ async function transferFromVault(P, { vaultId } = {}) {
     skipped,
     failed,
     message: firstError && !created && failed ? firstError.message : '',
-    transferredCount: verified.size
+    cancelled: progress.cancelled,
+    transferredCount: vaultMod.of(P).transferredIds().length
   };
 }
 
 /** Delete ONLY Dot logins verified transferred to 1Password in this session, gated on Touch ID. */
 async function clearTransferred(P) {
   if (P && P.incognito) return { ok: false, error: 'refused', message: 'Not available in a Private window.' };
-  const pk = profileKey(P);
-  const verified = transferred.get(pk);
-  if (!verified || !verified.size) return { ok: true, removed: 0, transferredCount: 0 };
   const vaultMod = require('./vault');
-  if (!await vaultMod.confirmOwner('remove transferred logins from Dot')) {
-    return { ok: false, error: 'not-approved', message: 'Touch ID did not confirm' };
+  const v = vaultMod.of(P);
+  await v.ready;
+  if (!v.transferredIds().length) return { ok: true, removed: 0, transferredCount: 0 };
+  if (!await vaultMod.confirmOwner('remove transferred logins from Dot').catch(() => false)) {
+    return { ok: false, error: 'refused', message: 'Touch ID must confirm before Dot can remove transferred logins from Dot.' };
   }
   let removed = 0;
-  try { removed = await vaultMod.of(P).removeMany([...verified]); }
+  try { removed = await v.removeTransferred(); }
   catch (e) {
     if (e && e.code === 'locked') return { ok: false, error: 'locked', message: 'Dot’s login vault could not be unlocked.' };
     return { ok: false, error: 'internal', message: 'Could not update Dot’s login vault.' };
   }
-  verified.clear();
-  transferred.delete(pk);
   return { ok: true, removed, transferredCount: 0 };
 }
 
@@ -590,8 +642,8 @@ function formatCsv(rows) {
 async function exportCsv(P, win, opts = {}) {
   if (P && P.incognito) return { ok: false, error: 'refused', message: 'Not available in a Private window.' };
   const vaultMod = require('./vault');
-  if (!await vaultMod.confirmOwner('export saved Dot logins to CSV')) {
-    return { ok: false, error: 'not-approved', message: 'Touch ID did not confirm' };
+  if (!await vaultMod.confirmOwner('export saved Dot logins to CSV').catch(() => false)) {
+    return { ok: false, error: 'refused', message: 'Touch ID must confirm before Dot can export saved Dot logins to CSV.' };
   }
   let rows;
   try { rows = await vaultMod.of(P).exportAll(); }
@@ -622,7 +674,7 @@ async function exportCsv(P, win, opts = {}) {
 function _setOpPath(p) {
   opPath = String(p || 'op');
   clearCache();
-  transferred.clear();
+  transfers.clear();
   recentFills.clear();
 }
 function _setCacheTtl(ms) { cacheTtlMs = Math.max(0, Number(ms) || 0); }
@@ -630,9 +682,14 @@ function _setCacheTtl(ms) { cacheTtlMs = Math.max(0, Number(ms) || 0); }
 function register(ctx) {
   if (ctx && ctx.handle) {
     ctx.handle('onepassword:status', async (p, { profile }) => status(profile, { fetchVaults: Boolean(p && p.fetchVaults) }), 'settings');
+    ctx.handle('onepassword:progress', async (p, { profile }) => {
+      const current = transfers.get(profileKey(profile));
+      if (current && p?.cancel === true) current.cancelled = true;
+      return { ok: true, done: current?.done || 0, total: current?.total || 0 };
+    }, 'settings');
     ctx.handle('onepassword:transfer', async (p, { profile }) => transferFromVault(profile, { vaultId: p && p.vaultId }), 'settings');
     ctx.handle('onepassword:clear-transferred', async (_, { profile }) => clearTransferred(profile), 'settings');
-    ctx.handle('onepassword:export-csv', async (p, { profile, W }) => exportCsv(profile, W && W.win, p), 'settings');
+    ctx.handle('onepassword:export-csv', async (p, { profile, W }) => exportCsv(profile, W && W.win), 'settings');
   }
   try {
     const { app, powerMonitor } = require('electron');
@@ -655,12 +712,14 @@ module.exports = {
   fetchItem,
   readArgs,
   siteMatches,
+  relatedMatches,
   peekCachedMatches,
   listMatches,
   getCredential,
   getOtp,
   createItem,
-  updateItem,
+  openItem,
+  listAccounts,
   listVaults,
   status,
   transferFromVault,
@@ -733,10 +792,13 @@ if (require.main === module) {
 const fs = require('fs');
 const args = process.argv.slice(2);
 const stdin = fs.readFileSync(0, 'utf8');
-fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ args, stdin }) + '\\n');
+fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ args }) + '\\n');
 const state = JSON.parse(fs.readFileSync(${JSON.stringify(stateFile)}, 'utf8'));
 const flag = name => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : ''; };
-if (args[0] === '--version') { console.log('2.39.0'); }
+if (args[0] === '--version') { console.log(state.version || '2.39.0'); }
+else if (args[0] === 'account') console.log(JSON.stringify(state.accounts || [{ account_uuid: 'account1' }]));
+else if (state.failure) { console.error(state.failure); process.exit(1); }
+else if (!['account1','account2'].includes(flag('--account'))) process.exit(1);
 else if (args[0] === 'vault' && args[1] === 'list') { console.log(JSON.stringify(state.vaults)); }
 else if (args[0] === 'item' && args[1] === 'list') {
   const v = flag('--vault');
@@ -768,15 +830,6 @@ else if (args[0] === 'item' && args[1] === 'create') {
   state.items.push(item);
   fs.writeFileSync(${JSON.stringify(stateFile)}, JSON.stringify(state));
   console.log(JSON.stringify({ id, title: item.title, vault: { id: v }, urls: item.urls }));
-}
-else if (args[0] === 'item' && args[1] === 'edit') {
-  const id = args[2];
-  const idx = state.items.findIndex(x => x.id === id);
-  if (idx < 0) process.exit(1);
-  const next = JSON.parse(stdin);
-  state.items[idx] = { ...next, id };
-  fs.writeFileSync(${JSON.stringify(stateFile)}, JSON.stringify(state));
-  console.log(JSON.stringify({ id }));
 }
 else process.exit(1);
 `, { mode: 0o755 });
@@ -821,6 +874,22 @@ else process.exit(1);
         const stFetch = await status(P, { fetchVaults: true });
         assert.deepEqual(stFetch.vaults.map(v => v.name), ['Personal', 'Work']);
 
+        const fixture = changes => fs.writeFileSync(stateFile, JSON.stringify({ ...initialState, ...changes }));
+        fixture({ accounts: [{ account_uuid: 'account1' }, { account_uuid: 'account2' }] });
+        assert.equal((await listMatches(P, 'example.com')).error, 'choose-account');
+        vaultSetting.onepasswordAccount = 'account2';
+        assert.ok((await listMatches(P, 'example.com')).ok);
+        vaultSetting.onepasswordAccount = '';
+        assert.equal(peekCachedMatches(P, 'example.com'), null);
+        for (const [failure, error] of [['app integration disabled', 'setup'], ['authorization denied', 'locked'], ['unrecognised', 'op-failed']]) {
+          fixture({ failure });
+          assert.equal((await listMatches(P, 'example.com')).error, error);
+        }
+        fixture({ accounts: [] });
+        assert.equal((await listAccounts()).error, 'setup');
+        fixture({ version: '2.29.4' });
+        assert.equal((await getCredential(P, 'item1')).error, 'old-cli');
+        fixture({});
         // Cold vs warm metadata cache
         assert.equal(peekCachedMatches(P, 'https://example.com'), null, 'cold cache -> null');
         const m1 = await listMatches(P, 'https://www.example.com');
@@ -828,6 +897,8 @@ else process.exit(1);
         assert.equal(m1.items.length, 1);
         assert.ok(!('password' in m1.items[0]), 'cache holds no password');
         const callsAfterList = fs.readFileSync(calls, 'utf8').trim().split('\n').length;
+        assert.equal(relatedMatches(P, 'https://login.example.com')[0].savedHost, 'example.com');
+        assert.deepEqual(relatedMatches(P, 'https://127.0.0.1'), []);
         const m2 = peekCachedMatches(P, 'https://example.com/a');
         assert.equal(m2.length, 1);
         const m3 = await listMatches(P, 'https://example.com/b');
@@ -848,13 +919,14 @@ else process.exit(1);
         assert.equal(wasRecentlyFilled(P, 'https://example.com', 'ann', 's3cret pw'), true);
         assert.equal(wasRecentlyFilled(P, 'https://example.com', 'ann', 'other'), false);
 
-        // createItem + updateItem (including incognito guard, card guard & passkey guard)
+        // Create and open
         assert.equal((await createItem({ id: 'incog', incognito: true }, { origin: 'https://a.test', username: 'u', password: 'p' })).error, 'refused');
         assert.equal((await createItem(P, { origin: 'https://shop.test', username: 'a', password: '4111 1111 1111 1111' })).error, 'refused');
         const cr = await createItem(P, { origin: 'https://newsite.test', username: 'u@x', password: 'TopSecret=1,2"3', totp: { secret: 'JBSWY3DPEHPK3PXP', digits: 6, period: 30, algorithm: 'SHA1' } });
         assert.equal(cr.ok, true);
-        assert.equal((await updateItem(P, cr.id, { password: 'UpdatedPw!9' })).ok, true);
-        assert.equal((await updateItem(P, 'item3', { password: 'nope' })).error, 'has-passkey');
+        let opened;
+        assert.ok((await openItem(P, cr.id, 'vault1', url => { opened = url; })).ok);
+        assert.equal(opened, `onepassword://view-item?a=account1&v=vault1&i=${cr.id}`);
 
         // Touch-ID-gated vault transfer (copy by default) + verified clear + CSV export
         const V = vaultMod.of(P);
@@ -867,8 +939,8 @@ else process.exit(1);
         await V.setTotp(m1Row.id, 'JBSWY3DPEHPK3PXP');
 
         vaultMod._setTouchId(async () => false);
-        assert.equal((await transferFromVault(P)).error, 'not-approved');
-        assert.equal((await exportCsv(P, null, { filePath: path.join(tmp, 'out.csv') })).error, 'not-approved');
+        assert.equal((await transferFromVault(P)).error, 'refused');
+        assert.equal((await exportCsv(P, null, { filePath: path.join(tmp, 'out.csv') })).error, 'refused');
 
         vaultMod._setTouchId(async () => true);
         const tr = await transferFromVault(P);
@@ -886,17 +958,41 @@ else process.exit(1);
         const csvText = fs.readFileSync(csvPath, 'utf8');
         assert.ok(csvText.includes('"pw=1,2""3"') && csvText.includes('otpauth://totp/move1.test%3Am1'));
 
+        await V.reload();
+        assert.equal(V.transferredIds().length, 2);
+        vaultMod._setTouchId(async () => { throw new Error('unavailable'); });
+        assert.equal((await clearTransferred(P)).error, 'refused');
+        assert.equal((await exportCsv(P, null)).error, 'refused');
+        assert.equal((await transferFromVault(P)).error, 'refused');
+        vaultMod._setTouchId(async () => true);
         const clr = await clearTransferred(P);
         assert.equal(clr.ok, true);
         assert.equal(clr.removed, 2);
         assert.equal(V.listFor().length, 1, 'untransferred duplicate remains in Dot');
 
+        const handlers = {};
+        register({ handle: (name, fn) => { handlers[name] = fn; } });
+        const ignored = path.join(tmp, 'ignored.csv');
+        require('electron').dialog = { showSaveDialog: async () => ({ canceled: true }) };
+        assert.ok((await handlers['onepassword:export-csv']({ filePath: ignored }, { profile: P })).canceled);
+        assert.equal(fs.existsSync(ignored), false);
+        await V.save({ origin: 'https://cancel.test', username: 'test', password: 'fixture' });
+        await V.save({ origin: 'https://cancel2.test', username: 'test', password: 'fixture' });
+        const mark = V.markTransferred;
+        V.markTransferred = async row => {
+          await mark(row);
+          const progress = await handlers['onepassword:progress']({ cancel: true }, { profile: P });
+          assert.ok(progress.done < progress.total);
+        };
+        const stopped = await transferFromVault(P);
+        assert.equal(stopped.created, 1);
+        assert.equal(stopped.cancelled, true);
         // Zero secrets in op argv logs
         const rawCalls = fs.readFileSync(calls, 'utf8').split('\n').filter(Boolean).map(JSON.parse);
         for (const c of rawCalls) {
           const argvStr = JSON.stringify(c.args);
           assert.ok(!argvStr.includes('TopSecret'), 'secret never appears in op argv');
-          assert.ok(!argvStr.includes('UpdatedPw!9'), 'updated password never appears in op argv');
+          assert.ok(!(c.args[0] === 'item' && c.args[1] === 'edit'));
           assert.ok(!argvStr.includes('pw=1,2'), 'transferred password never appears in op argv');
         }
         assert.ok(!fs.readFileSync(calls, 'utf8').includes('../'), 'an unsafe vault id never reaches op');

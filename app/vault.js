@@ -194,6 +194,20 @@ function create(c = {}) {
   /** Delete several logins in one atomic write. -> number removed. */
   function removeMany(ids) { return serial(() => removeSet(new Set((Array.isArray(ids) ? ids : []).filter(validId)))); }
 
+  const transferredIds = () => logins.filter(l => l.transferred === true).map(l => l.id);
+  function markTransferred(row) {
+    return serial(async () => {
+      await unlocked();
+      const saved = logins.find(l => l.id === row.id);
+      if (!saved || saved.password !== row.password || saved.origin !== row.origin || saved.username !== row.username ||
+          JSON.stringify(saved.totp || null) !== JSON.stringify(row.totp)) return;
+      const next = logins.map(l => l === saved ? { ...l, transferred: true } : l);
+      await write(next);
+      logins = next;
+    });
+  }
+  function removeTransferred() { return serial(() => removeSet(new Set(transferredIds()))); }
+
   /** All logins with decrypted passwords and TOTP configs (main-only: Touch-ID-gated transfer and CSV export). */
   async function exportAll() {
     await unlocked();
@@ -238,7 +252,7 @@ function create(c = {}) {
     return serial(async () => {
       await unlocked();
       if (!logins.some(l => l.id === id)) throw fail('not-found', 'that login is gone');
-      const next = logins.map(l => l.id === id ? { ...l, totp: config } : l);
+      const next = logins.map(l => l.id === id ? { ...l, transferred: false, totp: config } : l);
       await write(next); logins = next; return true;
     });
   }
@@ -248,7 +262,7 @@ function create(c = {}) {
   const status = () => state;
   /** Read the file again (tests; a Keychain that unlocked later is also picked up by the next write). */
   const reload = () => serial(() => { ready = new Promise(resolve => { settle = resolve; }); return load().then(() => ready); });
-  const inst = { profile: P, get ready() { return ready; }, listFor, save, saveMany, importMany, remove, removeMany, exportAll, secret, status, reload, agentDecision, agentGrants, decision, allowAgent, setTotp, code,
+  const inst = { profile: P, get ready() { return ready; }, listFor, save, saveMany, importMany, remove, removeMany, transferredIds, markTransferred, removeTransferred, exportAll, secret, status, reload, agentDecision, agentGrants, decision, allowAgent, setTotp, code,
     _find: id => logins.find(x => x.id === id), dispose() {} };
   load().then(() => { // told once, in that profile's window
     const pc = pctx(P);
@@ -503,6 +517,12 @@ if (require.main === module) {
       } finally { _setTouchId(null); }
       const exported = await V.exportAll();
       const ex1 = exported.find(x => x.id === t1.id);
+      await V.markTransferred(ex1);
+      assert.deepEqual(V.transferredIds(), [t1.id]);
+      await V.save({ ...ex1, password: 'changed-fixture' });
+      await V.markTransferred(ex1);
+      assert.deepEqual(V.transferredIds(), []);
+      assert.equal(await V.removeTransferred(), 0);
       assert.equal(ex1.password, 'pw1');
       assert.ok(ex1.totp && ex1.totp.secret === 'JBSWY3DPEHPK3PXP');
       const uri = totpUri(ex1);

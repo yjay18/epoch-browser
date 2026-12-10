@@ -120,17 +120,17 @@ function fillPage(op, a, fieldKind, describe) {
       return { token: 'current-password', card: false, login: true, loginField: 'password', otp: false, x: r.left, y: r.top, w: r.width, h: r.height };
     }
     const userLike = !token && el.tagName === 'INPUT' && !/^(password|hidden|checkbox|radio|submit|button|file)$/i.test(el.type) && !hasCardInRoot &&
-      (/\busername\b/.test(ac) || (hasSignInPw && /\buser(name|id)?\b|user.?name|user.?id|\blogin\b|account.?name|sign.?in/i.test(said)));
-    if (userLike) {
+      (/\busername\b/.test(ac) || ((hasSignInPw || !pws.length) && /\buser(name|id)?\b|user.?name|user.?id|\blogin\b|account.?name|sign.?in/i.test(said)));
+    if (userLike && (hasSignInPw || !pws.length)) {
       window.__dotFillField = el;
       const r = el.getBoundingClientRect();
-      return { token: 'username', card: false, login: true, loginField: 'username', otp: false, x: r.left, y: r.top, w: r.width, h: r.height };
+      return { token: 'username', card: false, login: true, loginField: hasSignInPw ? 'username' : 'username-only', otp: false, x: r.left, y: r.top, w: r.width, h: r.height };
     }
     if (!token || token === 'cc-csc') return null;
     window.__dotFillField = el; // what a pick fills from; the fill checks it still has focus
     const r = el.getBoundingClientRect();
     const login = pws.length > 0; // a sign-in form: the vault's
-    const loginField = (token === 'email' && hasSignInPw && !hasCardInRoot) ? 'username' : '';
+    const loginField = token === 'email' && !hasCardInRoot ? (hasSignInPw ? 'username' : !pws.length ? 'username-only' : '') : '';
     return { token, card: isCard(token), login, loginField, x: r.left, y: r.top, w: r.width, h: r.height };
   }
 
@@ -170,10 +170,14 @@ function fillPage(op, a, fieldKind, describe) {
     };
     if (a.otp) { if (!/^[A-Za-z0-9]{4,10}$/.test(String(a.code))) return { ok: false, error: 'moved' }; put(el, String(a.code)); return { ok: true, filled: 1 }; }
     if (a.login) {
-      if (typeof a.password !== 'string' || !a.password) return { ok: false, error: 'moved' };
       const root = el.form || document;
       if (Array.from(root.querySelectorAll(FIELDS)).some(f => usable(f) && isCard(tokenOf(f)))) return { ok: false, error: 'refused' };
       const pws = Array.from(root.querySelectorAll('input[type=password]')).filter(usable);
+      if (a.usernameOnly && !pws.length && el.tagName === 'INPUT' && el.type !== 'password' && a.username) {
+        put(el, a.username);
+        return { ok: true, filled: 1 };
+      }
+      if (!a.password) return { ok: false, error: 'moved' };
       let uf = null, pf = null;
       if (el.type === 'password') {
         pf = el;
@@ -353,12 +357,12 @@ async function show(o) {
   p.open = st;
   await p.ready;
   if (p.open !== st || o.wc.isDestroyed()) { if (p.open === st) close(o.win); return; }
-  const send = () => p.view.webContents.send('fill:show', { items: st.items.map(({ title, sub }) => ({ title, sub })), sel: st.sel });
+  const send = () => p.view.webContents.send('fill:show', { items: st.items.map(({ title, sub, kind }) => ({ title, sub, divider: kind === 'divider' })), sel: st.sel });
   const on = (em, ev, fn) => { em.on(ev, fn); st.off.push(() => em.removeListener(ev, fn)); };
   on(o.wc, 'before-input-event', (e, i) => { // the page never sees the keys the list takes
     if (p.open !== st || i.type !== 'keyDown') return;
     const n = st.items.length;
-    if (i.key === 'ArrowDown' || i.key === 'ArrowUp') { e.preventDefault(); st.sel = ((st.sel < 0 && i.key === 'ArrowUp' ? 0 : st.sel) + (i.key === 'ArrowDown' ? 1 : -1) + n) % n; send(); }
+    if (i.key === 'ArrowDown' || i.key === 'ArrowUp') { e.preventDefault(); do { st.sel = ((st.sel < 0 && i.key === 'ArrowUp' ? 0 : st.sel) + (i.key === 'ArrowDown' ? 1 : -1) + n) % n; } while (st.items[st.sel].kind === 'divider'); send(); }
     else if (i.key === 'Enter' && st.sel >= 0) { e.preventDefault(); pick(o.win, st.sel); }
     else if (i.key === 'Escape') { e.preventDefault(); close(o.win); }
     else if (!/^(Shift|Meta|Control|Alt|CapsLock)$/.test(i.key)) close(o.win); // typing: the list goes (no filtering)
@@ -382,7 +386,7 @@ function notifyOwner(P, body) {
   if (pc && pc.notify) pc.notify({ title: 'Dot · 1Password', body });
 }
 
-async function buildLoginItems(P, url) {
+async function buildLoginItems(P, url, usernameOnly = false) {
   const vaultMod = require('./vault');
   const op = require('./onepassword');
   const items = [];
@@ -397,13 +401,16 @@ async function buildLoginItems(P, url) {
     if (Array.isArray(cached)) {
       for (const m of cached) {
         const subTitle = m.title && m.username && m.title !== m.username ? `${m.title} · 1Password` : '1Password';
-        items.push({ id: `op:${m.id}`, kind: 'op-login', opId: m.id, vaultId: m.vaultId, title: m.username || m.title || site || 'Login', sub: subTitle });
+        items.push({ id: `op:${m.id}`, kind: 'op-login', opId: m.id, vaultId: m.vaultId, username: m.username, title: m.username || m.title || site || 'Login', sub: subTitle });
       }
-    } else if (await op.installed()) {
+      const related = op.relatedMatches(P, url).filter(m => !usernameOnly || m.username);
+      if (related.length) items.push({ kind: 'divider', title: `Other logins for ${related[0].domain}` });
+      for (const m of related) items.push({ kind: 'op-login', opId: m.id, vaultId: m.vaultId, username: m.username, title: m.username || m.title, sub: m.savedHost });
+    } else if (!usernameOnly && await op.installed()) {
       items.push({ id: 'op-unlock', kind: 'op-unlock', title: 'Fill from 1Password', sub: 'Unlock with Touch ID or 1Password' });
     }
   }
-  return items;
+  return usernameOnly ? items.filter(i => i.username || i.kind === 'divider') : items;
 }
 
 async function buildOtpItems(P, url) {
@@ -456,9 +463,10 @@ async function probe(tabId, w, click) {
     return show({ ...w, tabId, wc, ...hit, items });
   }
   if (hit.loginField) {
-    const items = await buildLoginItems(w.P, hit.url);
-    if (!items.length || seqs.get(w.win) !== seq) return;
-    return show({ ...w, tabId, wc, ...hit, items });
+    const items = await buildLoginItems(w.P, hit.url, hit.loginField === 'username-only');
+    if (seqs.get(w.win) !== seq) return;
+    if (items.length) return show({ ...w, tabId, wc, ...hit, items });
+    if (hit.loginField !== 'username-only') return;
   }
   const store = wallet.of(w.P);
   await store.ready;
@@ -491,6 +499,7 @@ async function reopenWith(o, items) {
 async function pick(win, i) {
   const p = popups.get(win), o = p && p.open;
   if (!o || !Number.isInteger(i) || i < 0 || i >= o.items.length) return { ok: false, error: 'bad-input' };
+  if (o.items[i].kind === 'divider') return { ok: false };
   close(win);
   const item = o.items[i];
   const op = require('./onepassword');
@@ -518,6 +527,7 @@ async function pick(win, i) {
   }
 
   if (item.kind === 'op-unlock' || item.kind === 'op-login' || item.kind === 'vault-login') {
+    if (o.loginField === 'username-only') return commitFill(o, { login: true, usernameOnly: true, username: item.username });
     let username = item.username || '', password = '';
     if (item.kind === 'vault-login') {
       const v = require('./vault').of(o.P);
@@ -529,6 +539,7 @@ async function pick(win, i) {
       if (item.kind === 'op-unlock') {
         const m = await op.listMatches(o.P, o.url);
         if (!m.ok) { notifyOwner(o.P, m.message || 'Could not reach 1Password.'); return { ok: false, error: m.error || 'op-failed' }; }
+        if (op.relatedMatches(o.P, o.url).length) return reopenWith(o, await buildLoginItems(o.P, o.url));
         if (!m.items.length) { notifyOwner(o.P, `No 1Password login saved for ${hostOf(o.url) || 'this site'}.`); return { ok: false, error: 'not-found' }; }
         if (m.items.length > 1) return reopenWith(o, await buildLoginItems(o.P, o.url));
         target = { opId: m.items[0].id, vaultId: m.items[0].vaultId };
@@ -593,7 +604,7 @@ function register(c) {
 const _popup = win => { const p = popups.get(win); return p ? { view: p.view, open: p.open && { items: p.open.items, sel: p.open.sel, token: p.open.token, card: p.open.card } } : null; };
 
 const lookContents = P => [...popups.values()].filter(p => p.profile.id === P.id).map(p => p.view.webContents);
-module.exports = { lookContents, fieldKind, PAGE_ARGS, onInput, close, pick, register, _popup, _src: src };
+module.exports = { buildLoginItems, lookContents, fieldKind, PAGE_ARGS, onInput, close, pick, register, _popup, _src: src };
 
 // ---------------------------------------------------------------------------------------------
 if (require.main === module) {
@@ -658,5 +669,21 @@ if (require.main === module) {
   // login + OTP page script literals compile cleanly
   new Function(src('fill', { login: true, username: 'ann', password: 'pw"</script>' }));
   new Function(src('fill', { otp: true, code: '123456' }));
-  console.log('owner-fill self-check ok');
+  (async () => {
+    const op = require('./onepassword'), vault = require('./vault');
+    const original = { ...op }, originalOf = vault.of;
+    try {
+      vault.of = () => ({ listFor: () => [] });
+      op.enabled = () => true;
+      op.installed = () => { throw new Error('cold-cache unlock on username step'); };
+      op.peekCachedMatches = () => null;
+      assert.deepEqual(await buildLoginItems(owner, 'https://login.example.com', true), []);
+      op.peekCachedMatches = () => [{ id: 'one', username: 'exact' }];
+      op.relatedMatches = () => [{ id: 'two', username: 'related', domain: 'example.com', savedHost: 'example.com' }];
+      const rows = await buildLoginItems(owner, 'https://login.example.com', true);
+      assert.deepEqual(rows.map(i => i.kind), ['op-login', 'divider', 'op-login']);
+      assert.equal(rows[2].sub, 'example.com');
+    } finally { Object.assign(op, original); vault.of = originalOf; }
+    console.log('owner-fill self-check ok');
+  })().catch(e => { console.error(e); process.exitCode = 1; });
 }
