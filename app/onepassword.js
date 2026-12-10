@@ -761,8 +761,7 @@ async function exportCsv(P, win, opts = {}) {
     if (res.canceled || !res.filePath) return { ok: true, canceled: true, count: 0 };
     outPath = res.filePath;
   }
-  fs.writeFileSync(outPath, formatCsv(rows), { mode: 0o600, encoding: 'utf8' });
-  try { fs.chmodSync(outPath, 0o600); } catch {}
+  require('./store').writePrivate(outPath, formatCsv(rows));
   return { ok: true, count: rows.length, filePath: outPath };
 }
 
@@ -1168,10 +1167,18 @@ else process.exit(1);
         assert.equal(V.listFor().length, 3, 'copy by default retains all Dot logins');
 
         const csvPath = path.join(tmp, 'export.csv');
-        const ex = await exportCsv(P, null, { filePath: csvPath });
-        assert.equal(ex.ok, true);
-        assert.equal(ex.count, 3);
-        assert.equal(fs.statSync(csvPath).mode & 0o777, 0o600);
+        fs.writeFileSync(csvPath, 'old-public', { mode: 0o644 });
+        fs.chmodSync(csvPath, 0o644);
+        const priorIno = fs.statSync(csvPath).ino;
+        const priorFd = fs.openSync(csvPath, 'r');
+        try {
+          const ex = await exportCsv(P, null, { filePath: csvPath });
+          assert.equal(ex.ok, true);
+          assert.equal(ex.count, 3);
+          assert.equal(fs.statSync(csvPath).mode & 0o777, 0o600);
+          assert.notEqual(fs.statSync(csvPath).ino, priorIno, 'exportCsv replaces an existing 0644 file atomically rather than writing secrets into it');
+          assert.equal(fs.readFileSync(priorFd, 'utf8'), 'old-public', 'prior 0644 inode never receives plaintext passwords');
+        } finally { fs.closeSync(priorFd); }
         const csvText = fs.readFileSync(csvPath, 'utf8');
         assert.ok(csvText.includes('"pw=1,2""3"') && csvText.includes('otpauth://totp/move1.test%3Am1'));
 
