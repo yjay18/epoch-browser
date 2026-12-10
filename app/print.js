@@ -43,10 +43,14 @@ function printable(url) {
   if (!/^file:/i.test(url) || t.isHomeUrl(url) || t.isInternalUrl(url) || t.errorOf(url)) return false;
   return inside(t.PROJECT_DIR, url) && !inside(require('./paths').PAGES_DIR, url);
 }
-const managerFor = (P, tabId) => { const t = require('./tabs'); return (P && t.of(P)) || t.managerOf(tabId); };
-/** P's printable tab, else null (P's own window only). */
+function managerFor(P, tabId) {
+  const t = require('./tabs'), byTab = Number.isInteger(tabId) ? t.managerOf(tabId) : null;
+  if (byTab) return !P || (byTab.profile && byTab.profile.id === P.id) ? byTab : null;
+  return P ? t.of(P) : null;
+}
+/** P's printable tab, else null (P's own windows only). */
 function pageOf(P, tabId) {
-  const m = Number.isInteger(tabId) ? require('./tabs').of(P) : null, wc = m && m.wcOf(tabId);
+  const m = P && Number.isInteger(tabId) ? managerFor(P, tabId) : null, wc = m && m.wcOf(tabId);
   return wc && !wc.isDestroyed() && printable(wc.getURL()) ? wc : null;
 }
 
@@ -130,9 +134,9 @@ function _setDictionary(fn) { dictionary = typeof fn === 'function' ? fn : null;
 function register(ctx) {
   ctxRef = ctx;
   if (ctx.isTest) fake = true;
-  const active = profile => require('./tabs').of(profile)?.activeId();
-  ctx.handle('print:print', (_p, { profile }) => print(profile, active(profile)));
-  ctx.handle('print:pdf', (_p, { profile }) => savePdf(profile, active(profile)));
+  const active = (profile, W) => (W && W.tabs ? W.tabs : require('./tabs').of(profile))?.activeId();
+  ctx.handle('print:print', (_p, { profile, W }) => print(profile, active(profile, W)));
+  ctx.handle('print:pdf', (_p, { profile, W }) => savePdf(profile, active(profile, W)));
   const settings = require('./settings-store');
   const sessions = new Map(); // profile id -> its space sessions (incognito ones included)
   const apply = (ses, P) => { try { ses.setSpellCheckerEnabled(settings.of(P).get('spellcheck').enabled !== false); } catch {} };
@@ -161,15 +165,17 @@ if (require.main === module) {
   // a fake window (tab manager) behind the real tabs module's URL rules: a web tab, a home tab and a settings tab
   const tabs = require('./tabs'), settings = require('./settings-store');
   const P = { id: 'aaaaaaaa', name: 'a', dir: path.join(tmp, 'p') }; fs.mkdirSync(P.dir);
-  const wcs = new Map();
+  const wcs = new Map(), wcs2 = new Map();
   const mkWc = (url, title = '') => { const wc = { url, title, destroyed: false, session: mkSes(true), replaced: [], isDestroyed: () => wc.destroyed,
     getURL: () => wc.url, getTitle: () => wc.title, replaceMisspelling: x => wc.replaced.push(x),
     printToPDF: async o => { wc.pdfOpts = o; return Buffer.from('%PDF-1.4\n%fake\n'); } }; return wc; };
   let activeTab = 3;
   const m = { profile: P, wcOf: id => wcs.get(id) || null, activeId: () => activeTab, activate: id => { activeTab = id; } };
-  const home = 1, web = 2, set = 3;
+  const m2 = { profile: P, wcOf: id => wcs2.get(id) || null, activeId: () => 4 };
+  const home = 1, web = 2, set = 3, web2 = 4;
   wcs.set(home, mkWc(tabs.HOME_URL)); wcs.set(web, mkWc('https://a.example/page', 'A page')); wcs.set(set, mkWc(tabs.SETTINGS_URL));
-  require.cache[require.resolve('./tabs')].exports = { ...tabs, of: x => (x && x.id === P.id ? m : null), managerOf: id => (wcs.has(id) ? m : null) };
+  wcs2.set(web2, mkWc('https://b.example/second', 'Second window'));
+  require.cache[require.resolve('./tabs')].exports = { ...tabs, of: x => (x && x.id === P.id ? m : null), managerOf: id => (wcs.has(id) ? m : wcs2.has(id) ? m2 : null) };
   const h = {};
   const dl = path.join(tmp, 'downloads'); fs.mkdirSync(dl);
   register({ isTest: true, app: { getPath: k => (k === 'downloads' ? dl : tmp) }, handle: (ch, fn) => { h[ch] = fn; } });
@@ -221,6 +227,14 @@ if (require.main === module) {
     _setSaveDialog(null);
     assert.equal((await savePdf(P, home)).error, 'no-page');
     m.activate(web); assert.equal((await h['print:pdf']({}, { profile: P })).ok, true, 'print:pdf acts on the active tab');
+    // second window of the same profile: menu, print, savePdf, and IPC all target that window's tab
+    assert.deepEqual(await print(P, web2), { ok: true }, 'print reaches a second window of the same profile');
+    assert.equal((await print({ id: 'bbbbbbbb' }, web2)).error, 'no-page', 'another profile never reaches the second window');
+    assert.deepEqual(await savePdf(P, web2), { ok: true, file: 'Second window.pdf' }, 'savePdf reaches a second window of the same profile');
+    assert.deepEqual(await h['print:print']({}, { profile: P, W: { tabs: m2 } }), { ok: true });
+    assert.equal(printed.at(-1).tabId, web2, 'print:print IPC acts on the sending window active tab');
+    assert.deepEqual(menuItems(web2, {}, P).bottom.map(i => i.label), ['Print…', 'Save as PDF…'], 'context menu reaches a second window of the same profile');
+    assert.deepEqual(menuItems(web2, {}, { id: 'bbbbbbbb' }), { top: [], bottom: [] }, 'context menu refuses another profile');
 
     // menu items: print entries on printable pages only
     const labels = g => g.map(i => i.label);
