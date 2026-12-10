@@ -1580,7 +1580,7 @@ function create(c = {}) {
     sel.reasoning = settingsOf().get('reasoning')?.translation || 'auto';
     return sel;
   }
-  const textIdentity = sel => JSON.stringify([sel.id, sel.model, sel.e.baseUrl, sel.e.messagesUrl]);
+  const textIdentity = sel => JSON.stringify([sel.id, sel.model, sel.e.base, sel.e.messages]);
   async function textProvider() {
     const sel = await textSelection();
     return { label: sel.label, token: textIdentity(sel) };
@@ -2873,6 +2873,18 @@ if (require.main === module) {
         await assert.rejects(C.requestText({ system: 'Translate', text: envelope, signal: new AbortController().signal }), /stopped|off|Incomplete/i);
         assert.equal(capCallsAfterDisable, 0); assert.equal(spent.length, beforeDisableSpend);
       } finally { sharedSettings.shared.set('aiFeatures', { enabled: true }); usage.capGate = gateBefore; }
+      // Translation provider pinning detects a changed custom endpoint even when the model name stays the same.
+      const customOrigin = new URL(base).origin, customSlot = 'openai-compatible@' + customOrigin;
+      const savedAi = settings.get('ai');
+      keyStore[customSlot] = 'sk-test-custom-key';
+      try {
+        settings.set('ai', { ...savedAi, provider: 'openai-compatible', baseUrl: customOrigin + '/a', model: 'same-model', mode: 'paid' });
+        const pinned = await C.textProvider();
+        settings.set('ai', { ...savedAi, provider: 'openai-compatible', baseUrl: customOrigin + '/b', model: 'same-model', mode: 'paid' });
+        const moved = await C.textProvider();
+        assert.notEqual(moved.token, pinned.token, 'changing custom baseUrl changes translation provider identity');
+        await assert.rejects(C.requestText({ system: 'Translate', text: envelope, signal: new AbortController().signal, expectedProvider: pinned.token }), /Translation provider changed/);
+      } finally { settings.set('ai', savedAi); delete keyStore[customSlot]; }
       console.log('chat-store self-check ok');
     } finally {
       server.close();
