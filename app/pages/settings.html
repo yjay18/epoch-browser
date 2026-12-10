@@ -443,6 +443,13 @@
       <h3>Saved logins</h3>
       <ul id="logins" class="rows"></ul>
       <p id="noLogins" class="empty" hidden>None yet</p>
+      <div class="actions"><button id="addLogin" class="btn" type="button">Add login</button></div>
+      <form id="loginForm" class="grid wallet" hidden>
+        <label class="k" for="lOrigin">Site</label><input id="lOrigin" class="field mono" autocomplete="off" spellcheck="false" maxlength="2048" placeholder="https://example.com">
+        <label class="k" for="lUser">Username</label><input id="lUser" class="field" autocomplete="off" spellcheck="false" maxlength="256">
+        <label class="k" for="lPass">Password</label><span class="inline"><input id="lPass" class="field mono" type="password" autocomplete="off" spellcheck="false" maxlength="1024"><button id="lGenerate" class="btn quiet small" type="button">Generate</button></span>
+        <span></span><span class="actions"><button class="btn lead" type="submit">Save</button><button id="loginCancel" class="btn quiet" type="button">Cancel</button></span>
+      </form>
       <label class="switch-row">
         <span class="label">Use 1Password</span>
         <input id="opOn" type="checkbox" role="switch" class="switch">

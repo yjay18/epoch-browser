@@ -53,6 +53,7 @@ module.exports = async h => {
     if (p === '/d3/checkout') return html('Checkout', `<form method="post" action="/d3/done">${CARD}${ADDRESS('billing')}<button>Pay</button></form>`);
     if (p === '/d3/hold') return html('Hold', `<form method="post" action="/d3/done">${CARD}<button>Pay</button></form><script>document.addEventListener('submit', e => e.preventDefault())</script>`);
     if (p === '/d3/login') return html('Sign in', `<form method="post" action="/d3/done"><label>Email <input name="email"></label><label>Password <input name="password" type="password"></label><button>Login</button></form>`);
+    if (p === '/d3/signup') return html('Sign up', `<form method="post" action="/d3/done"><label>Email <input name="email" type="email"></label><label>Password <input name="password" type="password" autocomplete="new-password"></label><label>Confirm password <input name="confirm" type="password"></label><button>Create account</button></form>`);
     if (p === '/d3/otp') return html('Code', `<form method="post" action="/d3/done"><label>Verification code <input name="code" autocomplete="one-time-code"></label><label>Security code <input name="cvc"></label><button>Verify</button></form>`);
     if (p === '/d3/short') return html('Short', `<form method="post" action="/d3/done"><label>Full name <input name="name"></label><label>Street address <input name="street"></label><label>Email <input name="email"></label><button>Go</button></form>`);
     if (p === '/d3/plain') return html('Plain checkout', `<form method="post" action="/d3/done">${PLAIN}<button>Pay</button></form>`);
@@ -538,6 +539,50 @@ else process.exit(1);
       settingsStore.of(P0).set('vault', { enabled: true, onepassword: false, onepasswordVault: '' });
       for (const l of vStore.listFor(`127.0.0.1:${PORT}`)) await vStore.remove(l.id).catch(() => {});
       fs.rmSync(tmpOp, { recursive: true, force: true });
+    }
+
+    // ---------------- Password generator (page fill, presave + submit dedupe, Settings Generate) ----------------
+    try {
+      const su = await open(at('127.0.0.1', '/d3/signup')), SU = tabs.wcOf(su);
+      await ownerClick(SU, '[name=password]');
+      const genShown = !!await shown();
+      const firstRow = genShown && pop().open.items[0];
+      const genPw = firstRow && firstRow.sub || '';
+      const genText = genShown ? await popText() : '';
+      check('new-password field offers Use strong password with generated value', genShown && firstRow?.kind === 'generate'
+        && firstRow.title === 'Use strong password' && genPw.length === 20 && genText.includes('Use strong password') && genText.includes(genPw), { firstRow, genText });
+      key(SU, 'Down'); key(SU, 'Return');
+      check('picking Use strong password fills both password fields', !!await until(async () => await val(SU, '[name=password]') === genPw
+        && await val(SU, '[name=confirm]') === genPw, 4000));
+      const preRows = await until(() => { const rows = vStore.listFor(`127.0.0.1:${PORT}`); return rows.length ? rows : null; }, 4000) || [];
+      check('generated password is presaved to Dot vault at pick time', preRows.length === 1 && preRows[0].username === ''
+        && (await vStore.secret(preRows[0].id)) === genPw, preRows);
+      const postsBeforeSignup = posts.length;
+      await SU.executeJavaScript(`document.querySelector('[name=email]').value = 'gen@x.test'; document.querySelector('form').requestSubmit(); true`);
+      await until(() => posts.length > postsBeforeSignup, 6000);
+      const afterRows = await until(() => { const rows = vStore.listFor(`127.0.0.1:${PORT}`); return rows.some(r => r.username === 'gen@x.test') ? rows : null; }, 6000) || [];
+      await sleep(500);
+      check('submitting updates presaved login username without duplicate or save prompt', afterRows.length === 1
+        && afterRows[0].id === preRows[0]?.id && afterRows[0].username === 'gen@x.test'
+        && (await vStore.secret(afterRows[0].id)) === genPw && !prompts(Wm).some(p => p.kind === 'login'), afterRows);
+
+      // Settings Generate button + sender checks on vault:generate
+      const genForb = await Promise.all([invoke('vault:generate', shell), invoke('vault:generate', tabs.wcOf(web0))]);
+      check('vault:generate refuses non-settings senders', genForb.every(x => x && x.error === 'forbidden'), genForb);
+      tabs.activate(sid); await sleep(150);
+      await I(`openSettingsSection('vault'); true`);
+      await I(`document.getElementById('addLogin').click(); document.getElementById('lGenerate').click(); true`);
+      const setGen = await until(() => I(`(el => el.value.length === 20 ? { val: el.value, type: el.type } : null)(document.getElementById('lPass'))`), 4000);
+      check('Settings Generate fills and shows a generated password', !!setGen && setGen.type === 'text' && /^[a-hjkmnp-zA-HJKMNP-Z2-9]{6}-[a-hjkmnp-zA-HJKMNP-Z2-9]{6}-[a-hjkmnp-zA-HJKMNP-Z2-9]{6}$/.test(setGen.val), setGen);
+      await I(`document.getElementById('lOrigin').value = 'https://gen.test'; document.getElementById('lUser').value = 'maker@gen.test'; document.getElementById('loginForm').requestSubmit(); true`);
+      const savedGen = await until(() => vStore.listFor('gen.test')[0], 4000);
+      check('saving the Settings login stores the generated password and clears the input', !!savedGen
+        && (await vStore.secret(savedGen.id)) === setGen?.val
+        && await I(`document.getElementById('lPass').value === '' && document.getElementById('lPass').type === 'password'`), savedGen);
+    } finally {
+      for (const site of [`127.0.0.1:${PORT}`, 'gen.test']) {
+        for (const l of vStore.listFor(site)) await vStore.remove(l.id).catch(() => {});
+      }
     }
   } finally {
     vault._setTouchId(null);

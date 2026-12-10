@@ -12,7 +12,22 @@ const profiles = require('./profiles');
 
 const FILE = 'vault.bin'; // safeStorage-encrypted JSON: { v:1, logins:[Login] }
 const MAX_LOGINS = 10000;
+const GEN_LOWER = 'abcdefghjkmnpqrstuvwxyz';
+const GEN_UPPER = 'ABCDEFGHJKMNPQRSTUVWXYZ';
+const GEN_DIGITS = '23456789';
+const GEN_POOL = GEN_LOWER + GEN_DIGITS;
 /** @typedef {{ id:string, site:string, origin:string, username:string, password:string, at:number }} Login  (password never leaves main) */
+
+/** Three groups of six characters joined by hyphens (20 chars), no ambiguous l/o/0/1/i, 1 upper-case and >=1 digit. */
+function generatePassword() {
+  for (;;) {
+    const chars = Array.from({ length: 18 }, () => GEN_POOL[crypto.randomInt(GEN_POOL.length)]);
+    chars[crypto.randomInt(18)] = GEN_UPPER[crypto.randomInt(GEN_UPPER.length)];
+    if (chars.some(c => GEN_DIGITS.includes(c)) && chars.some(c => GEN_LOWER.includes(c))) {
+      return `${chars.slice(0, 6).join('')}-${chars.slice(6, 12).join('')}-${chars.slice(12).join('')}`;
+    }
+  }
+}
 
 const safe = () => require('electron').safeStorage; // looked up per call, so the self-check can swap in a fake
 let isTest = false;
@@ -260,9 +275,16 @@ function create(c = {}) {
 
   /** 'ok' | 'locked' | 'reset' (see `state`). */
   const status = () => state;
+  /** Whether the vault can currently accept a write (unlocked, and Keychain available when backed by disk). */
+  async function available() {
+    await ready;
+    if (state === 'locked') return false;
+    if (!dir) return true;
+    try { return !!(await safe().isAsyncEncryptionAvailable()); } catch { return false; }
+  }
   /** Read the file again (tests; a Keychain that unlocked later is also picked up by the next write). */
   const reload = () => serial(() => { ready = new Promise(resolve => { settle = resolve; }); return load().then(() => ready); });
-  const inst = { profile: P, get ready() { return ready; }, listFor, save, saveMany, importMany, remove, removeMany, transferredIds, markTransferred, removeTransferred, exportAll, secret, status, reload, agentDecision, agentGrants, decision, allowAgent, setTotp, code,
+  const inst = { profile: P, get ready() { return ready; }, listFor, save, saveMany, importMany, remove, removeMany, transferredIds, markTransferred, removeTransferred, exportAll, secret, status, available, reload, agentDecision, agentGrants, decision, allowAgent, setTotp, code,
     _find: id => logins.find(x => x.id === id), dispose() {} };
   load().then(() => { // told once, in that profile's window
     const pc = pctx(P);
@@ -353,6 +375,7 @@ function register(ctx) {
     await v.ready;
     return { ok: true, login: await v.save({ id: id == null ? undefined : id, origin, username, password }) };
   }, 'settings');
+  ctx.handle('vault:generate', async () => ({ ok: true, password: generatePassword() }), 'settings');
 }
 
 /** Build a standard otpauth:// URI for a stored TOTP config (main-only: 1Password transfer and CSV export). */
@@ -369,7 +392,7 @@ function totpUri({ site, username, totp } = {}) {
   return `otpauth://totp/${encodeURIComponent(label)}?${q.toString()}`;
 }
 
-module.exports = { of, create, siteKeyOf, publicView, isCard, totpUri, confirmOwner, register, _setTouchId,
+module.exports = { of, create, siteKeyOf, publicView, isCard, totpUri, generatePassword, confirmOwner, register, _setTouchId,
   load, status, listFor, save, saveMany, remove, secret }; // the last seven (and `ready`): deprecated (pass 4.5)
 // deprecated (pass 4.5): the fallback profile's `ready`; assignable, so old tests that stub it keep working
 Object.defineProperty(module.exports, 'ready', { configurable: true, enumerable: true,
@@ -403,6 +426,27 @@ if (require.main === module) {
   assert.ok(!('password' in v), 'public view must never carry the password');
   assert.deepEqual(v, { id: '1', site: 'example.com', origin: 'https://example.com', username: 'ann', at: 5 });
   assert.ok(isCard('4111 1111 1111 1111') && isCard('5500-0000-0000-0004') && !isCard('4111111111111112') && !isCard('hunter2'));
+  // password generator: 20 chars, 3 groups of 6, 1 upper-case, >=1 digit, no ambiguous characters, 1,000 samples all distinct
+  {
+    const seen = new Set(), upperPos = new Set();
+    for (let i = 0; i < 1000; i++) {
+      const pw = generatePassword();
+      assert.equal(pw.length, 20);
+      const groups = pw.split('-');
+      assert.equal(groups.length, 3);
+      assert.ok(groups.every(g => g.length === 6));
+      assert.ok(!/[lo01iILO]/.test(pw), 'no ambiguous characters');
+      const body = groups.join('');
+      const uppers = [...body].filter(c => /[A-Z]/.test(c));
+      assert.equal(uppers.length, 1, 'exactly one upper-case letter');
+      assert.ok(/[2-9]/.test(body), 'at least one digit');
+      assert.ok(/^[a-hjkmnp-zA-HJKMNP-Z2-9]+$/.test(body));
+      upperPos.add(body.indexOf(uppers[0]));
+      seen.add(pw);
+    }
+    assert.equal(seen.size, 1000, '1,000 generated passwords are all distinct');
+    assert.ok(upperPos.size > 10, 'upper-case position varies across slots');
+  }
 
   (async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-vault-'));
@@ -531,6 +575,11 @@ if (require.main === module) {
       assert.equal(listFor('t1.test').length, 0);
       assert.equal(listFor('t2.test').length, 0);
 
+      const gen = await handlers['vault:generate']({});
+      assert.deepEqual(Object.keys(gen).sort(), ['ok', 'password']);
+      assert.equal(gen.ok, true);
+      assert.equal(gen.password.length, 20);
+      assert.equal(await V.available(), true);
       console.log('vault self-check ok');
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   })().catch(e => { console.error(e); process.exit(1); });

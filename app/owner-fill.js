@@ -67,7 +67,7 @@ function fieldKind(f, classify = isSensitiveField) {
 // In-page code: the top frame runs it in WORLD; a child frame (a payment iframe) in that frame's own main world, so only
 // that frame's own scripts could see it, and they own the field anyway. Returns JSON-safe values. 'capture' is called by
 // autofill.js's submit hook in WORLD with the form element; it never reads a cc-csc field.
-function fillPage(op, a, fieldKind, describe) {
+function fillPage(op, a, fieldKind, describe, classify) {
   const clean = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
   const names = el => describe(el).names.map(clean).filter(Boolean);
   const tokenOf = el => {
@@ -111,13 +111,21 @@ function fillPage(op, a, fieldKind, describe) {
       (/\bone-time-code\b/i.test(ac) || /\botp\b|one.?time|verification.?code|security.?code|passcode|\b2fa\b|\bmfa\b|(auth\w*|log.?in|sign.?in|confirm\w*|access)\s*code/i.test(said));
     if (otp) { window.__dotFillField = el; const r = el.getBoundingClientRect(); return { token: 'one-time-code', otp: true, card: false, login: false, loginField: '', x: r.left, y: r.top, w: r.width, h: r.height }; }
     const root = el.form || document;
-    const pws = Array.from(root.querySelectorAll('input[type=password]')).filter(usable);
+    const pws = Array.from(root.querySelectorAll('input[type=password]')).filter(p => usable(p) && !classify(describe(p), true));
+    const isNewPw = p => {
+      const pac = (p.getAttribute('autocomplete') || '').toLowerCase();
+      return /\bnew-password\b/.test(pac) || (pws.length >= 2 && !/\bcurrent-password\b/.test(pac));
+    };
     const hasSignInPw = pws.some(p => !/\bnew-password\b/i.test(p.getAttribute('autocomplete') || ''));
     const hasCardInRoot = Array.from(root.querySelectorAll(FIELDS)).some(f => usable(f) && isCard(tokenOf(f)));
-    if (el.tagName === 'INPUT' && el.type === 'password' && !/\bnew-password\b/i.test(ac) && !hasCardInRoot) {
+    if (el.tagName === 'INPUT' && el.type === 'password' && !hasCardInRoot && !classify(describe(el), true)) {
       window.__dotFillField = el;
       const r = el.getBoundingClientRect();
-      return { token: 'current-password', card: false, login: true, loginField: 'password', otp: false, x: r.left, y: r.top, w: r.width, h: r.height };
+      const isNew = isNewPw(el);
+      const forms = window.__dotFillForms || (window.__dotFillForms = new WeakMap());
+      let formKey = forms.get(root);
+      if (!formKey) { formKey = String((window.__dotFillFormSeq = (window.__dotFillFormSeq || 0) + 1)); forms.set(root, formKey); }
+      return { token: isNew ? 'new-password' : 'current-password', card: false, login: true, loginField: isNew ? 'new-password' : 'password', newPassword: isNew, formKey, otp: false, x: r.left, y: r.top, w: r.width, h: r.height };
     }
     const userLike = !token && el.tagName === 'INPUT' && !/^(password|hidden|checkbox|radio|submit|button|file)$/i.test(el.type) && !hasCardInRoot &&
       (/\busername\b/.test(ac) || ((hasSignInPw || !pws.length) && /\buser(name|id)?\b|user.?name|user.?id|\blogin\b|account.?name|sign.?in/i.test(said)));
@@ -169,6 +177,25 @@ function fillPage(op, a, fieldKind, describe) {
       f.dispatchEvent(new Event('change', { bubbles: true }));
     };
     if (a.otp) { if (!/^[A-Za-z0-9]{4,10}$/.test(String(a.code))) return { ok: false, error: 'moved' }; put(el, String(a.code)); return { ok: true, filled: 1 }; }
+    if (a.generate) {
+      if (el.tagName !== 'INPUT' || el.type !== 'password' || classify(describe(el), true) || !a.password) return { ok: false, error: 'moved' };
+      const root = el.form || document;
+      if (Array.from(root.querySelectorAll(FIELDS)).some(f => usable(f) && isCard(tokenOf(f)))) return { ok: false, error: 'refused' };
+      const pws = Array.from(root.querySelectorAll('input[type=password]')).filter(p => usable(p) && !classify(describe(p), true));
+      const targets = pws.filter(p => {
+        const pac = (p.getAttribute('autocomplete') || '').toLowerCase();
+        return /\bnew-password\b/.test(pac) || (pws.length >= 2 && !/\bcurrent-password\b/.test(pac));
+      });
+      if (!targets.includes(el)) return { ok: false, error: 'moved' };
+      for (const p of targets) put(p, a.password);
+      const gf = window.__dotGenForms || (window.__dotGenForms = new WeakMap());
+      gf.set(root, targets);
+      const cands = Array.from(root.querySelectorAll('input:not([type=password])')).filter(f =>
+        usable(f) && /^(text|email|tel)$/i.test(f.type) && !isCard(tokenOf(f)) && !classify(describe(f), true) && f.value.trim());
+      const uf = cands.find(f => tokenOf(f) === 'email' || /\b(username|email)\b/i.test(f.getAttribute('autocomplete') || '') || /user.?name|user.?id|\blogin\b|email|account/i.test(names(f).join(' ')))
+        || cands.filter(f => f.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).pop() || null;
+      return { ok: true, filled: targets.length, username: uf ? uf.value.trim().slice(0, 256) : '' };
+    }
     if (a.login) {
       const root = el.form || document;
       if (Array.from(root.querySelectorAll(FIELDS)).some(f => usable(f) && isCard(tokenOf(f)))) return { ok: false, error: 'refused' };
@@ -237,7 +264,7 @@ function fillPage(op, a, fieldKind, describe) {
 }
 /** fillPage and fieldKind as call arguments, for autofill.js's submit hook in WORLD. */
 const KIND_SRC = `(f => (${fieldKind})(f, (${isSensitiveField})))`;
-const FILL_SRC = `(op, a, kind) => (${fillPage})(op, a, kind, (${describeField}))`;
+const FILL_SRC = `(op, a, kind) => (${fillPage})(op, a, kind, (${describeField}), (${isSensitiveField}))`;
 const PAGE_ARGS = `(${FILL_SRC}),(${KIND_SRC})`;
 const src = (op, a = {}) => `(${FILL_SRC})(${JSON.stringify(op)},${JSON.stringify(a)},(${KIND_SRC}))`;
 
@@ -289,6 +316,68 @@ function place(rect, view, zoom, [winW, winH], rows) {
 let ctx = null;
 const popups = new Map(); // BaseWindow -> { view, ready, open: null | the open list's state }
 const seqs = new Map();   // BaseWindow -> the latest probe, so an older one never shows over a newer one
+const pendingOffers = new WeakMap(); // WebContents -> { frame, url, formKey, password } (cleared on pick and navigation)
+const presavedByForm = new WeakMap(); // WebContents -> Map<`${url}\0${formKey}`, loginId> (cleared on navigation)
+const watchedWcs = new WeakSet();
+
+function watchTab(wc) {
+  if (!wc || watchedWcs.has(wc) || typeof wc.on !== 'function') return;
+  watchedWcs.add(wc);
+  wc.on('did-start-navigation', d => {
+    if (!d || (d.isMainFrame !== false && d.isSameDocument !== true)) {
+      pendingOffers.delete(wc);
+      presavedByForm.delete(wc);
+    }
+  });
+}
+
+function vaultEnabled(P) {
+  try { const ss = require('./settings-store'), v = (P ? ss.of(P) : ss).get('vault'); return !(v && v.enabled === false); } catch { return true; }
+}
+
+async function canOfferGenerate(P, hit, safe) {
+  if (!hit?.newPassword || !safe || P?.incognito || !vaultEnabled(P)) return false;
+  const v = require('./vault').of(P);
+  await v.ready;
+  if (typeof v.available === 'function') return await v.available();
+  return v.status?.() !== 'locked';
+}
+
+function offerPasswordFor(wc, hit) {
+  watchTab(wc);
+  const cur = pendingOffers.get(wc);
+  if (cur && cur.frame === hit.frame && cur.url === hit.url && cur.formKey === hit.formKey) return cur.password;
+  const password = require('./vault').generatePassword();
+  pendingOffers.set(wc, { frame: hit.frame, url: hit.url, formKey: hit.formKey, password });
+  return password;
+}
+
+async function presaveGenerated(o, username, password) {
+  const vaultMod = require('./vault'), v = vaultMod.of(o.P);
+  await v.ready;
+  const site = vaultMod.siteKeyOf(o.url);
+  const key = `${o.url}\0${o.formKey || ''}`;
+  let byForm = presavedByForm.get(o.wc);
+  const prevId = byForm?.get(key);
+  const prev = prevId ? v.listFor(site).find(l => l.id === prevId) : null;
+  const dup = username ? v.listFor(site).find(l => l.username === username && (!prev || l.id !== prev.id)) : null;
+  let saved;
+  if (prev && dup) {
+    saved = await v.save({ id: dup.id, origin: o.url, username, password });
+    if (typeof v.remove === 'function') await v.remove(prev.id);
+  } else if (prev) {
+    saved = await v.save({ id: prev.id, origin: o.url, username, password });
+  } else {
+    saved = await v.save({ origin: o.url, username, password });
+  }
+  if (saved?.id) {
+    watchTab(o.wc);
+    if (!byForm) { byForm = new Map(); presavedByForm.set(o.wc, byForm); }
+    byForm.set(key, saved.id);
+    require('./autofill').rememberPresaved(o.P, saved.site || site, saved.id);
+  }
+  return saved;
+}
 
 function bounded(p) {
   let timer;
@@ -309,7 +398,7 @@ async function locate(wc) {
     if (Number.isInteger(r.frame)) { ox += n(r.x); oy += n(r.y); frame = frame.frames[r.frame]; continue; }
     const rect = { x: ox + n(r.x), y: oy + n(r.y), w: n(r.w), h: n(r.h) };
     if (typeof r.token !== 'string' || Object.values(rect).some(Number.isNaN)) return null;
-    return { frame, url: frame.url, token: r.token, card: r.card === true, login: r.login === true, loginField: typeof r.loginField === 'string' ? r.loginField : '', otp: r.otp === true, rect };
+    return { frame, url: frame.url, token: r.token, card: r.card === true, login: r.login === true, loginField: typeof r.loginField === 'string' ? r.loginField : '', newPassword: r.newPassword === true, formKey: typeof r.formKey === 'string' ? r.formKey : '', otp: r.otp === true, rect };
   }
   return null;
 }
@@ -467,6 +556,10 @@ async function probe(tabId, w, click) {
   }
   if (hit.loginField && safe) { // a lone email box on an http page still gets address suggestions below, never logins
     const items = await buildLoginItems(w.P, hit.url, hit.loginField === 'username-only');
+    if (await canOfferGenerate(w.P, hit, safe)) {
+      const password = offerPasswordFor(wc, hit);
+      items.unshift({ id: 'generate', kind: 'generate', title: 'Use strong password', sub: password, password });
+    }
     if (seqs.get(w.win) !== seq) return;
     if (items.length) return show({ ...w, tabId, wc, ...hit, items });
     if (hit.loginField !== 'username-only') return;
@@ -486,12 +579,12 @@ async function commitFill(o, payload) {
   if (!pageAliveAt(o)) return { ok: false, error: 'moved' };
   if (!o.wc.isFocused()) o.wc.focus();
   const r = await run(o.wc, o.frame, 'fill', payload);
-  return r && r.ok === true ? { ok: true, filled: r.filled || 0 } : { ok: false, error: (r && r.error) || 'moved' };
+  return r && r.ok === true ? { ok: true, filled: r.filled || 0, ...(typeof r.username === 'string' ? { username: r.username } : {}) } : { ok: false, error: (r && r.error) || 'moved' };
 }
 
 async function reopenWith(o, items) {
   if (!items.length || !pageAliveAt(o)) return { ok: false, error: 'moved' };
-  await show({ win: o.win, tabs: o.tabs, tabId: o.tabId, wc: o.wc, P: o.P, prefs: o.prefs, frame: o.frame, url: o.url, token: o.token, card: o.card, login: o.login, loginField: o.loginField, otp: o.otp, rect: o.rect, items });
+  await show({ win: o.win, tabs: o.tabs, tabId: o.tabId, wc: o.wc, P: o.P, prefs: o.prefs, frame: o.frame, url: o.url, token: o.token, card: o.card, login: o.login, loginField: o.loginField, newPassword: o.newPassword, formKey: o.formKey, otp: o.otp, rect: o.rect, items });
   return { ok: true, reopened: true };
 }
 
@@ -527,6 +620,19 @@ async function pick(win, i) {
       if (latest && latest.code) code = latest.code;
     }
     return commitFill(o, { otp: true, code });
+  }
+
+  if (item.kind === 'generate') {
+    pendingOffers.delete(o.wc);
+    if (!await canOfferGenerate(o.P, o, pageAliveAt(o))) return { ok: false, error: 'refused' };
+    const r = await commitFill(o, { generate: true, password: item.password });
+    if (!r.ok) return r;
+    try { await presaveGenerated(o, r.username || '', item.password); }
+    catch (e) {
+      const pc = ctx && ctx.forProfile ? ctx.forProfile(o.P) : null;
+      if (e && e.code === 'locked' && pc && pc.notify) pc.notify({ title: 'Dot · login vault', body: 'Not saved: the macOS Keychain did not unlock the vault · try again' });
+    }
+    return { ok: true, filled: r.filled };
   }
 
   if (item.kind === 'op-unlock' || item.kind === 'op-login' || item.kind === 'vault-login') {
@@ -687,7 +793,153 @@ if (require.main === module) {
       assert.deepEqual(rows.map(i => i.kind), ['op-login', 'divider', 'op-login']);
       assert.equal(rows[2].sub, 'example.com');
     } finally { Object.assign(op, original); vault.of = originalOf; }
-    assert.deepEqual([{ card: true }, { otp: true }, { loginField: 'username' }, { loginField: 'password' }, { loginField: 'username-only' }, {}].map(needsSecure), [true, true, true, true, false, false]);
+    assert.deepEqual([{ card: true }, { otp: true }, { loginField: 'username' }, { loginField: 'password' }, { loginField: 'new-password' }, { loginField: 'username-only' }, {}].map(needsSecure), [true, true, true, true, true, false, false]);
+
+    // New-password detection and fill in an isolated vm DOM (1 field, 2 fields, change-password, sign-in, card form)
+    const vm = require('node:vm');
+    const makeDom = fieldSpecs => {
+      const fields = [];
+      const form = {
+        querySelectorAll: sel => fields.filter(f => {
+          if (sel === 'input[type=password]') return f.tagName === 'INPUT' && f.type === 'password';
+          if (sel === 'input:not([type=password])') return f.tagName === 'INPUT' && f.type !== 'password';
+          return true;
+        }),
+        contains: el => fields.includes(el)
+      };
+      class Input {
+        constructor(s) {
+          Object.assign(this, { tagName: 'INPUT', type: 'text', name: '', id: '', autocomplete: '', placeholder: '', title: '', labels: [], disabled: false, readOnly: false, hidden: false, events: [], form }, s);
+          this._v = s.value || '';
+        }
+        getAttribute(k) { return this[k] || ''; }
+        getClientRects() { return this.hidden ? [] : [1]; }
+        checkVisibility() { return !this.hidden; }
+        getBoundingClientRect() { return { left: 10, top: 20, width: 180, height: 28 }; }
+        get isConnected() { return true; }
+        compareDocumentPosition(other) { return fields.indexOf(this) < fields.indexOf(other) ? 4 : 2; }
+        dispatchEvent(e) { this.events.push(e.type); }
+      }
+      Object.defineProperty(Input.prototype, 'value', { get() { return this._v; }, set(v) { this._v = v; } });
+      for (const s of fieldSpecs) fields.push(new Input(s));
+      const document = { activeElement: null, querySelectorAll: sel => form.querySelectorAll(sel) };
+      const window = {};
+      const c = vm.createContext({ window, document, frames: [], HTMLInputElement: Input, HTMLSelectElement: class {}, HTMLTextAreaElement: class {}, Node: { DOCUMENT_POSITION_FOLLOWING: 4 }, Event: class { constructor(t) { this.type = t; } } });
+      const runDom = (op, a = {}) => vm.runInContext(src(op, a), c);
+      return { fields, form, document, window, runDom };
+    };
+
+    // 1) One password field with autocomplete="new-password" -> newPassword: true
+    {
+      const d = makeDom([{ type: 'email', name: 'email', value: 'new@x.test' }, { type: 'password', name: 'pw', autocomplete: 'new-password' }]);
+      d.document.activeElement = d.fields[1];
+      const hit = d.runDom('focus');
+      assert.equal(hit.newPassword, true); assert.equal(hit.token, 'new-password'); assert.ok(hit.formKey);
+      const filled = d.runDom('fill', { generate: true, password: 'abc2de-fgh3jk-mnp4Qr' });
+      assert.deepEqual({ ...filled }, { ok: true, filled: 1, username: 'new@x.test' });
+      assert.equal(d.fields[1].value, 'abc2de-fgh3jk-mnp4Qr');
+      assert.deepEqual(d.fields[1].events, ['input', 'change']);
+    }
+    // 2) Two visible password fields without autocomplete -> both detected and filled
+    {
+      const d = makeDom([{ type: 'text', name: 'username', value: '' }, { type: 'password', name: 'pw1' }, { type: 'password', name: 'pw2' }]);
+      d.document.activeElement = d.fields[1];
+      const hit = d.runDom('focus');
+      assert.equal(hit.newPassword, true);
+      const filled = d.runDom('fill', { generate: true, password: 'xyz3ab-cde4fg-hjk5Mn' });
+      assert.deepEqual({ ...filled }, { ok: true, filled: 2, username: '' });
+      assert.equal(d.fields[1].value, 'xyz3ab-cde4fg-hjk5Mn');
+      assert.equal(d.fields[2].value, 'xyz3ab-cde4fg-hjk5Mn');
+    }
+    // 3) Change-password form (current + new + confirm) -> current-password is not new-password and is NEVER filled
+    {
+      const d = makeDom([
+        { type: 'password', name: 'old', autocomplete: 'current-password', value: 'old-pw' },
+        { type: 'password', name: 'new1', autocomplete: 'new-password' },
+        { type: 'password', name: 'new2' }
+      ]);
+      d.document.activeElement = d.fields[0];
+      assert.equal(d.runDom('focus').newPassword, false, 'current-password is not a new-password field');
+      d.document.activeElement = d.fields[1];
+      assert.equal(d.runDom('focus').newPassword, true);
+      const filled = d.runDom('fill', { generate: true, password: 'qrs2tu-vwx3yz-abc4De' });
+      assert.equal(filled.filled, 2);
+      assert.equal(d.fields[0].value, 'old-pw', 'current-password is never overwritten');
+      assert.equal(d.fields[1].value, 'qrs2tu-vwx3yz-abc4De');
+      assert.equal(d.fields[2].value, 'qrs2tu-vwx3yz-abc4De');
+    }
+    // 4) Sign-in form (1 password field without new-password) -> newPassword: false
+    {
+      const d = makeDom([{ type: 'email', name: 'email' }, { type: 'password', name: 'password' }]);
+      d.document.activeElement = d.fields[1];
+      const hit = d.runDom('focus');
+      assert.equal(hit.newPassword, false); assert.equal(hit.token, 'current-password');
+    }
+    // 5) Card form with a password field -> null (never offered)
+    {
+      const d = makeDom([{ type: 'text', name: 'cc', autocomplete: 'cc-number' }, { type: 'password', name: 'pw', autocomplete: 'new-password' }]);
+      d.document.activeElement = d.fields[1];
+      assert.equal(d.runDom('focus'), null, 'card forms never offer password generation');
+    }
+
+    // Policy & caching checks: Private window, plain http, locked vault, offer scoping, second pick replaces presaved
+    {
+      const { EventEmitter } = require('node:events');
+      const vaultMod = require('./vault'), ss = require('./settings-store');
+      const origVaultOf = vaultMod.of, origSsOf = ss.of;
+      const store = new Map();
+      let seq = 1, vaultLocked = false, vaultOn = true;
+      const mockVault = {
+        ready: Promise.resolve(),
+        status: () => (vaultLocked ? 'locked' : 'ok'),
+        available: async () => !vaultLocked,
+        listFor: s => [...store.values()].filter(l => l.site === vaultMod.siteKeyOf(s)),
+        secret: async id => store.get(id)?.password || null,
+        save: async l => {
+          const site = vaultMod.siteKeyOf(l.origin);
+          const id = l.id || String(seq++).padStart(16, '0');
+          const row = { id, site, origin: l.origin, username: l.username || '', password: l.password, at: Date.now() };
+          store.set(id, row);
+          return row;
+        },
+        remove: async id => store.delete(id)
+      };
+      vaultMod.of = () => mockVault;
+      ss.of = () => ({ get: () => ({ enabled: vaultOn, onepassword: false }) });
+      try {
+        const hit = { newPassword: true, formKey: '1', frame: {}, url: 'https://signup.test/join' };
+        assert.equal(await canOfferGenerate({ id: 'reg' }, hit, true), true);
+        assert.equal(await canOfferGenerate({ id: 'priv', incognito: true }, hit, true), false, 'Private window never offers generator');
+        assert.equal(await canOfferGenerate({ id: 'reg' }, hit, false), false, 'plain http never offers generator');
+        vaultLocked = true;
+        assert.equal(await canOfferGenerate({ id: 'reg' }, hit, true), false, 'locked vault never offers generator');
+        vaultLocked = false; vaultOn = false;
+        assert.equal(await canOfferGenerate({ id: 'reg' }, hit, true), false, 'disabled vault never offers generator');
+        vaultOn = true;
+
+        // Offer reuse: same tab + same form gets same value; different form or tab gets fresh value; cleared on navigation
+        const wcA = new EventEmitter(), wcB = new EventEmitter();
+        const p1 = offerPasswordFor(wcA, hit);
+        assert.equal(offerPasswordFor(wcA, hit), p1, 'same tab and form sees the same offered password');
+        assert.notEqual(offerPasswordFor(wcB, hit), p1, 'different tab gets a fresh password');
+        assert.notEqual(offerPasswordFor(wcA, { ...hit, formKey: '2' }), p1, 'different form gets a fresh password');
+        wcA.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
+        assert.notEqual(offerPasswordFor(wcA, hit), p1, 'navigation clears offered password');
+
+        // Presave + second pick on the same form replaces the first presaved login rather than duplicating
+        const ctxO = { P: { id: 'reg' }, wc: wcA, url: 'https://signup.test/join', formKey: '1' };
+        const s1 = await presaveGenerated(ctxO, '', 'aaa2aa-bbb3bb-ccc4Dd');
+        assert.equal(store.size, 1);
+        const s2 = await presaveGenerated(ctxO, 'ann@signup.test', 'eee5ee-fff6ff-ggg7Hh');
+        assert.equal(store.size, 1, 'second pick on same form replaces first presaved login');
+        assert.equal(s2.id, s1.id);
+        assert.equal(store.get(s1.id).username, 'ann@signup.test');
+        assert.equal(store.get(s1.id).password, 'eee5ee-fff6ff-ggg7Hh');
+      } finally {
+        vaultMod.of = origVaultOf;
+        ss.of = origSsOf;
+      }
+    }
     console.log('owner-fill self-check ok');
   })().catch(e => { console.error(e); process.exitCode = 1; });
 }

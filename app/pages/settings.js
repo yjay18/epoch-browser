@@ -1119,6 +1119,7 @@ function totpControls(l) {
   }) : null;
   return [edit, show, row, code].filter(Boolean); // the setup line and the code sit on their own line, like a revealed password
 }
+let editingLogin = null;
 function loginRow(l) { // the stored host as-is: a punycode lookalike stays visible
   const site = String(l.site || hostOf(l.origin) || ''), user = String(l.username || '');
   const secret = el('code', 'secret mono');
@@ -1126,7 +1127,42 @@ function loginRow(l) { // the stored host as-is: a punycode lookalike stays visi
   const show = button('Show', 'btn quiet small', `Show the password for ${user} on ${site}`, () => reveal(l, secret, show));
   return el('li', 'login', null, el('span', 'site mono', site), el('span', 'user', user || '(no user name)'),
     typeof l.at === 'number' ? el('span', 'sub', day(l.at)) : null, secret, windows ? null : show, ...(windows ? [] : totpControls(l)),
+    button('Edit', 'btn quiet small', `Edit the login for ${user} on ${site}`, () => editLogin(l)),
     confirmButton('delete', `Delete the login for ${user} on ${site}`, () => deleteLogin(l, site)));
+}
+function editLogin(l) {
+  editingLogin = l || null;
+  $('lOrigin').value = l ? String(l.origin || '') : '';
+  $('lUser').value = l ? String(l.username || '') : '';
+  $('lPass').value = '';
+  $('lPass').type = 'password';
+  $('loginForm').hidden = false; $('addLogin').hidden = true;
+  $(l ? 'lPass' : 'lOrigin').focus();
+}
+function closeLoginForm() {
+  $('lPass').value = '';
+  $('lPass').type = 'password';
+  $('loginForm').hidden = true; $('addLogin').hidden = false;
+  editingLogin = null;
+}
+function wireLoginForm() {
+  $('addLogin').addEventListener('click', () => editLogin(null));
+  $('loginCancel').addEventListener('click', closeLoginForm);
+  $('lGenerate').addEventListener('click', async () => {
+    const r = await call(api.vault.generate());
+    if (!r.ok || typeof r.password !== 'string') { fail('vault', r); return; }
+    $('lPass').value = r.password;
+    $('lPass').type = 'text';
+    $('lPass').focus();
+  });
+  $('loginForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const raw = $('lOrigin').value.trim();
+    const origin = raw && !/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? 'https://' + raw : raw;
+    const r = await call(api.vault.save({ ...(editingLogin ? { id: editingLogin.id } : {}), origin, username: $('lUser').value, password: $('lPass').value }));
+    if (!r.ok) { fail('vault', r); return; }
+    say('vault', `✓ saved the login for ${r.login.site}`); closeLoginForm(); loadVault();
+  });
 }
 function hideSecret(secret, btn) { clearTimeout(secret._t); secret.textContent = ''; secret.hidden = true; btn.textContent = 'Show'; }
 /** Touch ID in main first; the value shows here for 30 s, never anywhere else, and is wiped when the tab hides. */
@@ -1520,7 +1556,7 @@ async function start() {
   // pass 4.5: settings:get names this window's profile and its spaces; the lists below refresh themselves
   if (r.profile && typeof r.profile.id === 'string') { S.me = { ...r.profile, current: true }; S.profiles = [S.me]; renderProfiles(); }
   S.spaces = normSpaces(r.spaces);
-  wireSafe(); buildEngines(); wireProfiles(); wireStartPage(); wireWeather(); wireDownloads(); wireBrowsing(); wireAi(); wireAgentSites(); wireCaps(); wireSteps(); wirePlans(); wireSections(); wireWallet();
+  wireSafe(); buildEngines(); wireProfiles(); wireStartPage(); wireWeather(); wireDownloads(); wireBrowsing(); wireAi(); wireAgentSites(); wireCaps(); wireSteps(); wirePlans(); wireSections(); wireLoginForm(); wireWallet();
   wireSidebarSettings(); wireLinks();
   $('googleSignInOn').addEventListener('change', async e => {
     const r = await call(api.settings.set('googleSignIn', { enabled: e.target.checked }));
@@ -1552,7 +1588,7 @@ async function start() {
   loadPerms(); loadWarnDays(); loadCaps(); loadPlans(); loadUsage(); loadVault(); if (S.settings.vault.onepassword) loadOpStatus(false); loadWallet(); loadAgents(); loadLists(); loadStorage(); // §209
   // things change in the bar while this tab is hidden: refresh when it comes back; a revealed password never outlives a hide
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { document.querySelectorAll('#logins input').forEach(e => { e.value = ''; }); disarmOpClear(); loadVault(); closeWalletForms(); return; }
+    if (document.hidden) { document.querySelectorAll('#logins input').forEach(e => { e.value = ''; }); disarmOpClear(); loadVault(); closeLoginForm(); closeWalletForms(); return; }
     loadPerms(); loadProviders(); loadUsage(); loadPlans(); loadAgents(); loadProfiles(); loadSpaces(); loadStartPage(); loadWeather(); loadLists();
     if (S.settings.vault.onepassword) loadOpStatus(false);
   });

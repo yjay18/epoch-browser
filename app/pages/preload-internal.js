@@ -138,6 +138,8 @@ if (page) {
     // Logins: never a password, except reveal (main asks Touch ID first) whose value goes only to this page.
     vault: {
       list: () => call('vault:list', {}),
+      save: login => call('vault:save', plain(login)),
+      generate: () => call('vault:generate', {}),
       delete: id => call('vault:delete', { id }),
       reveal: id => call('vault:reveal', { id }),
       grant: (site, revoke, away) => call('vault:grant', { site, revoke, away }),

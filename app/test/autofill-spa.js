@@ -47,7 +47,7 @@ function realm(query = '') {
     }
     closest(s) { return s.startsWith('dialog') ? this.container || null : this; }
     get isConnected() { return this.connected; }
-    querySelectorAll(s) { return s === 'input' || s === 'input, select' || s === 'input, select, textarea' ? this.fields : s.includes('button') ? [this.button] : []; }
+    querySelectorAll(s) { return s === 'input[type=password]' ? this.fields.filter(f => f.type === 'password') : s === 'input:not([type=password])' ? this.fields.filter(f => f.type !== 'password') : s === 'input' || s === 'input, select' || s === 'input, select, textarea' ? this.fields : s.includes('button') ? [this.button] : []; }
     insertAdjacentHTML(_where, html) { render(html, true); }
   }
   const form = new Form(); form.innerHTML = EMAIL;
@@ -266,6 +266,22 @@ const review = {
     const login = q.run('spa').login; assert.equal(login.password, 'account-password'); assert.equal(login.username, 'owner@example.test');
     const change = await ready(); change.fields[1].autocomplete = 'new-password'; await change.click();
     assert.equal(change.run('spa').login, null, 'password change is not a sign-in attempt');
+    // Generated password filled into a two-password signup form IS captured on native submit; without generation it is not.
+    const gen = realm();
+    gen.form.innerHTML = '<label>Email <input name="email" type="email"></label><label>Password <input name="password" type="password" autocomplete="new-password"></label><label>Confirm <input name="confirm" type="password"></label>';
+    gen.fields[0].value = 'new@example.test'; gen.fields[1].value = 'manual-pw'; gen.fields[2].value = 'manual-pw';
+    gen.emit('submit', gen.form, { defaultPrevented: false });
+    assert.equal(gen.run('take').login, null, 'non-generated signup form is not captured');
+    const ownerMod = require('../owner-fill');
+    gen.c.frames = []; gen.c.HTMLSelectElement = class {}; gen.c.HTMLTextAreaElement = class {};
+    gen.document.activeElement = gen.fields[1];
+    vm.runInContext(ownerMod._src('focus'), gen.c);
+    const gf = vm.runInContext(ownerMod._src('fill', { generate: true, password: 'abc2de-fgh3jk-mnp4Qr' }), gen.c);
+    assert.equal(gf.ok, true); assert.equal(gf.filled, 2);
+    assert.equal(gen.fields[1].value, 'abc2de-fgh3jk-mnp4Qr'); assert.equal(gen.fields[2].value, 'abc2de-fgh3jk-mnp4Qr');
+    gen.emit('submit', gen.form, { defaultPrevented: false });
+    const captured = gen.run('take').login;
+    assert.equal(captured?.username, 'new@example.test'); assert.equal(captured?.password, 'abc2de-fgh3jk-mnp4Qr');
   }
   // Real main-process request -> response -> timers -> formBack -> prompt/vault, with a fake clock for #8.
   const tabs = require('../tabs'), vault = require('../vault'), settings = require('../settings-store');

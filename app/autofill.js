@@ -105,9 +105,17 @@ function inPage(op, a, classify, describe, fill, kind) {
       if (!scope || payIn(document) || outcome() === 'success') return;
       rememberUser(scope);
       const pws = inputs(scope).filter(el => password(el) && usable(el));
-      // Ambiguous, registration and password-change forms do not supply sign-in credentials.
-      if (pws.length !== 1 || ac(pws[0]).includes('new-password') || !pws[0].value) return;
-      const pw = pws[0], u = userOf(scope, pw, true);
+      const gen = window.__dotGenForms?.get(scope) || window.__dotGenForms?.get(document);
+      const genPws = Array.isArray(gen) ? gen.filter(el => el.isConnected && password(el) && usable(el) && el.value && (scope === document || !scope.contains || scope.contains(el))) : [];
+      let pw = null;
+      if (genPws.length && genPws.every(el => el.value === genPws[0].value)) {
+        pw = genPws[0];
+      } else {
+        // Ambiguous, registration and password-change forms do not supply sign-in credentials.
+        if (pws.length !== 1 || ac(pws[0]).includes('new-password') || !pws[0].value) return;
+        pw = pws[0];
+      }
+      const u = userOf(scope, pw, true) || (genPws.length ? userOf(scope, null, true) : null);
       const flow = flowOf(scope);
       // Carry an explicitly advanced username only across replacement in the same unambiguous auth container.
       const continued = remembered && Date.now() - remembered.at < 120000 && (remembered.scope === scope ||
@@ -129,7 +137,8 @@ function inPage(op, a, classify, describe, fill, kind) {
       if (!button) return;
       const label = clean(button.innerText || button.value || button.getAttribute('aria-label'));
       if (/cancel|close|dismiss|back/i.test(label)) { candidate = null; return; }
-      if (/^(sign[ -]?in|log[ -]?in|continue|next|submit)\b/i.test(label)) attempt(scopeOf(button));
+      if (/^(sign[ -]?in|log[ -]?in|continue|next|submit)\b/i.test(label) ||
+          (window.__dotGenForms?.has(scopeOf(button)) && /^(sign[ -]?up|register|create|save|change|update)\b/i.test(label))) attempt(scopeOf(button));
     }, true);
     window.addEventListener('keydown', e => {
       if (e.key === 'Escape') candidate = null;
@@ -381,6 +390,34 @@ async function formBack(wc, origin, spa = false) {
 }
 
 const pendingOpSaves = new Map();
+const presavedLogins = new Map(); // `${profileId}\0${site}` -> Set<loginId> (IDs only, never secrets)
+const presavedKey = (profile, site) => `${profile?.id || 'default'}\0${site}`;
+
+/** Remember a generated password presaved at pick time so submit updates its username instead of duplicating. */
+function rememberPresaved(profile, site, id) {
+  if (!site || typeof id !== 'string') return;
+  const k = presavedKey(profile, site);
+  let ids = presavedLogins.get(k);
+  if (!ids) { ids = new Set(); presavedLogins.set(k, ids); }
+  ids.add(id);
+}
+
+async function matchPresaved(profile, site, vault, password) {
+  const k = presavedKey(profile, site), ids = presavedLogins.get(k);
+  if (!ids || !ids.size) return null;
+  const rows = vault.listFor(site);
+  for (const id of [...ids]) {
+    const row = rows.find(l => l.id === id);
+    if (!row) { ids.delete(id); continue; }
+    if ((await vault.secret(id)) === password) {
+      ids.delete(id);
+      if (!ids.size) presavedLogins.delete(k);
+      return row;
+    }
+  }
+  if (!ids.size) presavedLogins.delete(k);
+  return null;
+}
 
 function sameUsername(item, username) {
   return String(item.username || '').trim().toLowerCase() === username.trim().toLowerCase();
@@ -425,8 +462,28 @@ async function offerSave({ tabId, origin, username = '', password, profile = pro
   if (!site || isCard(password) || isCard(username)) return 'skipped'; // the vault never stores cards
   const op = require('./onepassword');
   if (op.wasRecentlyFilled(profile, origin, username, password)) return 'same-op';
-  const known = vault.listFor(site).find(l => l.username === username);
-  if (known && (await vault.secret(known.id)) === password) return 'same'; // e.g. Dot's own fill just submitted it
+  let known = vault.listFor(site).find(l => l.username === username);
+  const presaved = await matchPresaved(profile, site, vault, password);
+  if (presaved) {
+    let changed = false;
+    try {
+      if (username && presaved.username !== username) {
+        if (known && known.id !== presaved.id) {
+          await vault.save({ id: known.id, origin, username, password });
+          if (typeof vault.remove === 'function') await vault.remove(presaved.id);
+        } else {
+          known = await vault.save({ id: presaved.id, origin, username, password }) || { ...presaved, username };
+        }
+        changed = true;
+      } else if (!known) {
+        known = presaved;
+      }
+    } catch (e) {
+      if (e && e.code === 'locked' && pc.notify) pc.notify({ title: 'Dot · login vault', body: 'Not saved: the macOS Keychain did not unlock the vault · try again' });
+      return 'failed';
+    }
+    if (!(await op.available(profile))) return changed ? 'updated' : 'same';
+  } else if (known && (await vault.secret(known.id)) === password) return 'same'; // e.g. Dot's own fill just submitted it
   offering.add(tabId);
   try {
     const who = username ? username.slice(0, 80) : 'this site';
@@ -588,7 +645,7 @@ function register(c) { ctx = c; }
 /** pass 4.5: autofill keeps no per-profile state (each call names its profile); of(P) stays for shim callers. */
 function of(_P) { return module.exports; }
 
-module.exports = { of, isSensitiveField, WORLD, PAYMENT, USERNAME, isLoginForm, onNavigated, onRequest, onResponse, offerSave, login, fillCode, replyCode, onOwnerInput, register, _src: src };
+module.exports = { of, isSensitiveField, WORLD, PAYMENT, USERNAME, isLoginForm, onNavigated, onRequest, onResponse, offerSave, rememberPresaved, login, fillCode, replyCode, onOwnerInput, register, _src: src };
 
 // ---------------------------------------------------------------------------------------------
 // node autofill.js : the classifier, and login/offerSave against a fake page and a fake vault (no Electron, no DOM).
@@ -773,6 +830,53 @@ if (require.main === module) {
       op.listMatches = async () => ({ ok: false, error: 'choose-account', message: 'Choose a 1Password account in Settings.' });
       assert.equal(await offerSave({ ...submission, password: 'changed' }), 'choose-account');
       assert.equal(opCreated.length, 1);
+      // Presaved generated login: submit updates username in place with no prompt (1Password off) and still offers 1Password when on.
+      {
+        const preStore = new Map();
+        const genPw = 'abc2de-fgh3jk-mnp4Qr';
+        let seq = 1;
+        const preVault = {
+          ready: Promise.resolve(),
+          listFor: s => [...preStore.values()].filter(l => l.site === vault.siteKeyOf(s)),
+          secret: async id => preStore.get(id)?.password || null,
+          save: async l => {
+            const site = vault.siteKeyOf(l.origin);
+            const id = l.id || String(seq++).padStart(16, '0');
+            const row = { id, site, origin: l.origin, username: l.username || '', password: l.password, at: Date.now() };
+            preStore.set(id, row);
+            return row;
+          },
+          remove: async id => preStore.delete(id)
+        };
+        const prevOf = vault.of;
+        vault.of = () => preVault;
+        try {
+          op.available = async () => false;
+          const p1 = await preVault.save({ origin: 'https://signup.test', username: '', password: genPw });
+          rememberPresaved(PA, 'signup.test', p1.id);
+          const askCount = asked.length;
+          assert.equal(await offerSave({ profile: PA, tabId: 5, origin: 'https://signup.test', username: 'new@signup.test', password: genPw }), 'updated');
+          assert.equal(asked.length, askCount, 'presaved submit does not prompt when 1Password is off');
+          assert.equal(preStore.size, 1, 'exactly one login left after submit');
+          assert.equal(preStore.get(p1.id).username, 'new@signup.test', 'presaved login username updated in place');
+          assert.equal(preStore.get(p1.id).password, genPw);
+
+          // With 1Password on: username still updates in Dot and the 1Password save card is still offered.
+          op.available = async () => true;
+          op.listMatches = async () => ({ ok: true, items: [] });
+          warmOp = null;
+          answer = 'op-save';
+          const p2 = await preVault.save({ origin: 'https://signup2.test', username: '', password: genPw });
+          rememberPresaved(PA, 'signup2.test', p2.id);
+          const beforeOpAsk = asked.length;
+          assert.equal(await offerSave({ profile: PA, tabId: 5, origin: 'https://signup2.test', username: 'opuser@signup2.test', password: genPw }), 'saved-op');
+          assert.equal(asked.length, beforeOpAsk + 1, '1Password save card is still offered');
+          assert.equal(asked.at(-1).choices[0].id, 'op-save');
+          assert.equal(preStore.get(p2.id).username, 'opuser@signup2.test');
+        } finally {
+          vault.of = prevOf;
+        }
+      }
     } finally {
       Object.assign(op, origOp);
       op._setOpPath('op');
