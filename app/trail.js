@@ -62,11 +62,16 @@ function go(P, tabId, wc, id) {
   return { ok: true };
 }
 function forget(P, tabId) { trees.delete(keyOf(P, tabId)); }
+function forgetProfile(P) {
+  if (!P?.id) return;
+  const prefix = P.id + ':';
+  for (const k of trees.keys()) if (k.startsWith(prefix)) trees.delete(k);
+}
 function register(c) {
   c.handle('trail:get', (_p, { profile, W }) => view(profile, W.tabs.activeId()), ['shell']);
   c.handle('trail:go', ({ id }, { profile, W }) => { if (!Number.isSafeInteger(id)) return { ok: false, error: 'bad-input' }; const tab = W.tabs.activeId(); return go(profile, tab, W.tabs.wcOf(tab), id); }, ['shell']);
 }
-module.exports = { visit, title, view, go, forget, register, _trees: trees };
+module.exports = { visit, title, view, go, forget, forgetProfile, register, _trees: trees };
 
 if (require.main === module) {
   const assert = require('node:assert/strict'), P = { id: 'p' };
@@ -84,5 +89,11 @@ if (require.main === module) {
   go(P, 1, wc, r[0].id); assert.equal(went, -2, 'a page behind on the line goes Back');
   go(P, 1, wc, r[2].id); assert.equal(went, 'https://t.test/c', 'a page on another branch loads again');
   forget(P, 1); assert.deepEqual(view(P, 1).rows, []);
+  visit(P, { tabId: 2, url: 'https://t.test/p' }, h);
+  visit({ id: 'q' }, { tabId: 2, url: 'https://t.test/q' }, h);
+  forgetProfile(P);
+  assert.deepEqual(view(P, 2).rows, []);
+  assert.equal(view({ id: 'q' }, 2).rows.length, 1);
+  forgetProfile({ id: 'q' });
   console.log('trail self-check ok');
 }

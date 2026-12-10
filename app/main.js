@@ -360,7 +360,7 @@ function createWindow(P, { fill, body, bounds } = {}) {
     onContextMenu: (id, params) => { navExtras.onContextMenu(id, params, P).catch(() => {}); },
     onCrashed: d => require('./recovery').log(P, d.reason, d.exitCode),
     onHung: async id => { const choice = await prompt(W, { kind: 'hung', origin: 'Dot', text: 'This tab is not responding', choices: [{ id: 'wait', label: 'Wait' }, { id: 'reload', label: 'Reload' }], safe: 'wait' }); if (choice === 'reload') m.reload(id); },
-    onClosed: c => navExtras.onClosed(c, P)
+    onClosed: c => { if (c?.id != null) require('./trail').forget(P, c.id); navExtras.onClosed(c, P); }
   });
   require('./home-themes').bindWindow(P, win);
   m.setSearchTemplate(settings.of(P).searchTemplate()); // each window searches with its own profile's engine

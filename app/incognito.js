@@ -107,6 +107,7 @@ function closed(Pi) {
       }
     }
     require('./docs').of.drop(Pi.id);
+    require('./trail').forgetProfile(Pi);
     profiles().dropEphemeral(Pi);
   })().finally(() => wiping.delete(Pi.id));
   wiping.set(Pi.id, run);
@@ -256,11 +257,15 @@ if (require.main === module) {
     spaces.forget = P => { assert.equal(P, Pi); realForget(P); return { partitions: [], sessions: [fake('a'), fake('b')] }; };
     const wc = { id: 990002, once() {} };
     pr.tag(wc, Pi);
+    const trail = require('./trail');
+    trail.visit(Pi, { tabId: 7, url: 'https://private-trail.test/', title: 'Secret' });
+    assert.equal(trail.view(Pi, 7).rows.length, 1);
     ui.set(Pi.id, fake('ui')); // its internal pages' session (uiSession needs Electron)
     process.stderr.write = () => true;
     await Promise.all([closed(Pi), closed(Pi)]); // a second call joins the first
     process.stderr.write = errWrite;
     spaces.forget = realForget;
+    assert.deepEqual(trail.view(Pi, 7).rows, [], 'private window trail is wiped on close');
     assert.deepEqual(calls, ['a', 'b', 'ui'].flatMap(n => ['clearStorageData', 'clearCache', 'clearAuthCache', 'clearHostResolverCache', 'closeAllConnections'].map(m => n + '.' + m)));
     assert.ok(!aiOn(Pi) && !ui.has(Pi.id) && childOf(B) === null && parentId(Pi.id) === B.id && pr.ofSender({ sender: wc }) === null);
     assert.throws(() => settings.of(Pi), e => e.code === 'incognito', 'a closed window\'s stores are never made again');
