@@ -65,7 +65,16 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
       await placeFigure(); await placeFigure();
       const figures=els(board.id).slice(1+placed.length), half=figures.length/2;
       check('333 placements have independent groups',half===kits.find(it=>it.name==='Waving').elements.length && figures.every((e,i)=>e.g && e.g===figures[i<half?0:half].g) && figures[0].g!==figures[half].g);
-      await run("document.querySelector('.draw-canvas').focus();document.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));DotDraw.flush()");
+      const head=figures[half];
+      const point=await run(`(()=>{
+        const canvas=document.querySelector('.draw-canvas'), box=canvas.getBoundingClientRect(), {camera,zoom}=DotDraw.state();
+        canvas.focus(); canvas.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+        return {x:Math.round(box.left+box.width/2+(${head.x+head.w/2}-camera.x)*zoom),
+          y:Math.round(box.top+box.height/2+(${head.y}-camera.y)*zoom)};
+      })()`);
+      for(const type of ['mouseDown','mouseUp']) wc.sendInputEvent({type,...point,button:'left',clickCount:1});
+      check('333 selecting the head selects the figure',!!await until(()=>run(`DotDraw.state().selected.length===${half} && DotDraw.state().selected.includes(${JSON.stringify(head.id)})`)));
+      await run("document.querySelector('.draw-canvas').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));DotDraw.flush()");
       const moved=els(board.id).slice(-half);
       check('333 figure moves together',moved.every((e,i)=>e.x>figures[half+i].x && e.x-figures[half+i].x===moved[0].x-figures[half].x));
       await run("document.querySelector('.draw-tool[aria-label=Library]').click();true");
