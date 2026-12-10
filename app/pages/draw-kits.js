@@ -5,8 +5,13 @@ const C = typeof module === 'object' ? require('./draw-core') : root.DotDrawCore
 const kits = [];
 let section;
 function add(name, elements, tags=[]) {
+  const grouped = section==='Wireframes' && elements.length>1;
+  if(grouped) {
+    const g=C.id();
+    elements=elements.map(e=>({...e,g}));
+  }
   const box = C.union(elements);
-  kits.push({name, section, tags, elements: C.scene({v:2, elements:elements.map(e => C.translate(e,-box.x,-box.y))}).elements});
+  kits.push({name, section, tags, grouped, elements: C.scene({v:2, elements:elements.map(e => C.translate(e,-box.x,-box.y))}).elements});
 }
 function shape(type,x,y,w,h,text='',extra={}) {
   // wireframes stay muted; everywhere else labels read in ink
@@ -144,7 +149,7 @@ function figure(x=0,pose='Standing') {
   };
   const path=p=>line(p.map((v,i)=>i%2?v:x+v));
   const arm=arms[pose] || [-24,52,24,52], split=pose==='Pointing left'||pose==='Carrying a box'||arm.length===8?4:2;
-  const legs=pose==='Sitting'?[-24,92,-24,68,0,68,24,68,24,92]:pose==='Running'?[-36,76,-16,84,0,68,20,76,32,100]:pose==='Walking'?[-32,100,-12,84,0,68,28,100]:[-20,104,0,68,20,104];
+  const legs=pose==='Sitting'?[28,100,28,72,0,68,40,64,48,88]:pose==='Running'?[-36,76,-16,84,0,68,20,76,32,100]:pose==='Walking'?[-32,100,-12,84,0,68,28,100]:[-20,104,0,68,20,104];
   return [circle(x-12,0,24,''),path([0,24,0,68]),path([...arm.slice(0,split),0,36,...arm.slice(split)]),path(legs)].map(e=>({...e,width:2}));
 }
 section='People';
@@ -241,8 +246,27 @@ section='Architecture';
 const components=[
   ['Browser client','rect','www'],['Mobile client','pill','•••'],['Laptop','rect','>_'],['User','actor'],['Server','rect','▤'],['Service','hexagon','S'],['API gateway','diamond','API'],['Load balancer','hexagon','⇄'],['Database','cylinder','DB'],['Read replica','cylinder','R'],['Cache','cylinder','K:V'],['Queue','rect','→ ▫ ▫ ▫'],['Stream','rect','P0 | P1'],['Object storage','cylinder','OBJ'],['File','document','TXT'],['CDN','cloud','CDN'],['Cloud','cloud',''],['Firewall','rect','▦'],['Auth','diamond','ID'],['Worker','hexagon','W'],['Scheduler','ellipse','◷'],['Function','pill','ƒ(x)'],['Container','rect','[ app ]'],['Cluster','frame','Cluster'],['Region','frame','Region'],['External service','cloud','EXT'],['Webhook','hexagon','POST'],['DNS','ellipse','DNS'],['Email service','document','@'],['Monitoring','rect','∿'],['Logs','document','≡'],['Search index','cylinder','A–Z'],['Model','hexagon','ƒ'],['Secrets','pill','••••']
 ];
+const devices={
+  'Browser client':[rect(16,0,112,72,'','blue'),line([16,16,128,16]),line([24,8,40,8]),rect(28,28,24,32),line([64,32,112,32]),line([64,44,100,44])],
+  'Mobile client':[shape('rect',48,-12,48,88,'',{round:true,fill:'blue'}),line([60,0,84,0]),line([64,64,80,64])],
+  Laptop:[rect(28,4,88,56,'','blue'),line([28,60,12,72,132,72,116,60,28,60])],
+  Server:[0,1,2].flatMap(i=>[rect(24,24*i,96,24,'','blue'),circle(32,8+24*i,8,'','teal'),line([56,12+24*i,108,12+24*i])]),
+  Firewall:[0,1,2].flatMap(i=>[rect(24,24*i,96,24,'','orange'),...((i%2)?[72]:[48,96]).map(x=>line([x,24*i,x,24*i+24]))]),
+  Monitoring:[rect(16,0,112,64,'','blue'),line([24,40,48,40,56,28,64,48,80,12,88,36,120,36])],
+  Stream:[0,1].flatMap(i=>[rect(16,32*i,112,32,'','teal'),...Array.from({length:3},(_,j)=>rect(32+j*28,8+32*i,16,16,'','blue'))]),
+  'Load balancer':[line([20,32,56,32,80,8,120,8],'arrow'),line([56,32,120,32],'arrow'),line([56,32,80,56,120,56],'arrow')],
+  Scheduler:[circle(40,0,64,'','blue'),line([72,12,72,32,92,44])],
+  'Email service':[rect(20,4,104,64,'','blue'),line([20,4,72,44,124,4])],
+  Logs:[shape('document',32,-4,80,76,'',{fill:'blue'}),...[12,24,36].map(y=>line([48,y,96,y]))],
+  Model:[...network([node(0,0,'x'),node(0,72,'y'),node(96,36,'ƒ')],[[0,2],[1,2]])]
+};
 for(const [name,type,mark] of components) {
   const parts=type==='actor'?[...figure(72),rect(0,116,144,32,name,'blue')]:type==='frame'?[{...frame(0,0,160,100,name),...(name==='Region'?{dash:'dashed'}:{})}]:[shape(type,24,0,96,64,mark,{fill:type==='cylinder'?'teal':'blue'}),rect(-16,76,176,40,name)];
+  if(devices[name]) {
+    const symbol=devices[name], b=C.union(symbol);
+    object(name,[...symbol,rect(b.x+b.w/2-88,b.y+b.h+12,176,40,name)],name==='Load balancer'?['lb']:[]);
+    continue;
+  }
   object(name,parts,({Database:['db','sql'], 'Read replica':['db'], 'Load balancer':['lb'],User:['person','stickman']})[name]||[]);
 }
 // Columns represent successive tiers. Balanced rows leave room for fan-out and fan-in.
@@ -258,11 +282,15 @@ tiers('Cache-aside',[['Client'],['Service'],['Cache','Database']],[[0,1],[1,2],[
 tiers('Publish and subscribe',[['Publisher'],['Topic'],['Subscriber A','Subscriber B']],[[0,1],[1,2],[1,3]]);
 tiers('Primary and replicas',[['Primary store'],['Replica A','Replica B']],[[0,1],[0,2]]);
 tiers('Sharding',[['Router'],['Shard 0','Shard 1','Shard 2']],[[0,1],[0,2],[0,3]]);
-tiers('System context',[['User'],['System'],['Payments','Email']],[[0,1],[1,2],[1,3]]);
+actorDiagram('System context',[rect(128,108,144,52,'System','teal'),rect(356,48,144,52,'Payments'),rect(356,168,144,52,'Email')],[[0,1],[1,2],[1,3]]);
 tiers('Two regions',[['DNS'],['Region A','Region B'],['Store A','Store B']],[[0,1],[0,2],[1,3],[2,4]]);
 for(const [name,labels] of [['CI/CD pipeline',['Commit','Build','Test','Deploy']],['CDN and origin',['Browser','CDN','Origin']],['Layers',['Presentation','Logic','Data']],['ETL pipeline',['Extract','Transform','Load']]]) add(name,flow(labels));
 section='Diagrams';
-add('Use case',network([node(0,52,'User'),shape('ellipse',144,0,160,64,'Browse'),shape('ellipse',144,104,160,64,'Order')],[[0,1],[0,2]]));
+function actorDiagram(name,targets,edges) {
+  const actor=figure(0), anchor=rect(-40,116,80,36,'User','blue');
+  add(name,[...actor,...network([anchor,...targets],edges)]);
+}
+actorDiagram('Use case',[shape('ellipse',144,44,160,64,'Browse'),shape('ellipse',144,164,160,64,'Order')],[[0,1],[0,2]]);
 tiers('Decision tree',[['Ready?'],['Ship','Revise']],[[0,1],[0,2]]);
 add('Flow with a loop',network([rect(0,0,112,48,'Draft'),rect(184,0,112,48,'Review'),rect(184,112,112,48,'Revise'),rect(368,0,112,48,'Ship')],[[0,1],[1,2],[2,0],[1,3]]));
 tiers('Data flow',[['Source A','Source B'],['Process'],['Store']],[[0,2],[1,2],[2,3]]);

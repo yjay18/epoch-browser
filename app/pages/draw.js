@@ -2112,7 +2112,7 @@ async function mount(root, api, id, { page = false } = {}) {
     openLabel(elements.find(e => e.id === next.id));
   }
   listen(window, 'keydown', e => {
-    if (!here(e) || e.target.closest?.('input,textarea,[contenteditable],[popover]') || e.isComposing) return;
+    if (!here(e) || e.target.closest?.('input,textarea,[contenteditable],[popover],.draw-library button') || e.isComposing) return;
     sizeNow(); const key = e.key.toLowerCase(), command = e.metaKey || e.ctrlKey, one = single();
     if (present) {
       if (key === 'arrowright' || key === ' ' || key === 'pagedown') { e.preventDefault(); presentStep(1); }
