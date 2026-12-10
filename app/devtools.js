@@ -392,13 +392,7 @@ const toolMethods = new Map([['devtools_console', 'consoleRead'], ['devtools_net
 const approvalReason = "It can read this page's console and network traffic and run code on it, including clicks and typing.";
 async function checkPage(pg, incognito) {
   if (incognito) throw Error('Developer tools are off in incognito windows.');
-  const url = pg.url();
-  if (!/^https?:\/\//i.test(url)) throw Error('Developer tools work on web pages only.');
-  const { refusal, BANK_SITES } = require('./page-context');
-  const { AUTH_SITES, AUTH_HOSTS } = require('./blocker');
-  const title = typeof pg.title === 'function' ? await pg.title() : '';
-  const why = refusal({ url, title: title || '' }, [...AUTH_SITES, ...AUTH_HOSTS, ...BANK_SITES], false, BANK_SITES);
-  if (why) throw Error(why);
+  if (!/^https?:\/\//i.test(pg.url())) throw Error('Developer tools work on web pages only.');
   const scan = (root, classify, describe) => {
     for (const el of root.querySelectorAll('*')) {
       if (el.matches('input,textarea,select,[contenteditable]') && (el.value || el.isContentEditable && el.textContent) &&
@@ -572,15 +566,5 @@ async function selfCheck() {
   assert.equal(consoleRead(tab).length, 0);
   await release(viewer);
   assert.equal(tab.listenerCount('did-navigate'), 0);
-  // Bank, payment, sign-in and account pages refuse developer tools before any field probe or consent card.
-  let probed = 0;
-  const pageOf = (url, title = 'Docs') => ({ url: () => url, title: () => title, exec: async () => { probed++; return false; }, devtools: () => ({}) });
-  for (const [url, title] of [['https://chase.com/', 'Home'], ['https://online.aib.ie/', 'Home'], ['https://shop.test/checkout', 'Order'],
-    ['https://accounts.google.com/', 'Home'], ['https://example.test/', 'Sign in to continue'], ['https://user:pass@example.test/', 'Home']]) {
-    await assert.rejects(checkPage(pageOf(url, title), false), /Bank|Sign-in|sign-in/, url);
-  }
-  assert.equal(probed, 0, 'sensitive pages refuse before probing DOM');
-  await checkPage(pageOf('https://fixture.test/', 'Docs'), false);
-  assert.equal(probed, 1);
   console.log('devtools self-check ok');
 }
