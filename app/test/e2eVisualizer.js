@@ -1445,6 +1445,20 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         return current === 6 && handoff === null && shadow.chapter === 'lamp' &&
           shadow.beat === 0 && shadow.setPieces.every(cue => cue === null);
       })()`));
+      await required('Act menu jumps to the opening spread', () => lane.screen.executeJavaScript(`(() => {
+        const act = document.querySelector('#act');
+        if (act.querySelector('option[value="7"]')?.textContent !== 'Pop-up book') return false;
+        act.value = '7'; act.onchange();
+        const { act: current, handoff, book } = view.inst.stats;
+        return current === 7 && handoff === null && book.chapter === 'room' && book.beat === 0;
+      })()`));
+      await required('Act menu jumps to the plotter sheet', () => lane.screen.executeJavaScript(`(() => {
+        const act = document.querySelector('#act');
+        if (act.querySelector('option[value="8"]')?.textContent !== 'Plotter lines') return false;
+        act.value = '8'; act.onchange();
+        const { act: current, handoff, plotter } = view.inst.stats;
+        return current === 8 && handoff === null && plotter.chapter === 'last' && plotter.beat === 0;
+      })()`));
       await lane.screen.executeJavaScript("document.querySelector('#design').value = 'glyph-rain'; document.querySelector('#design').onchange()");
       await required('Lyrics resume in Glyph rain', () => lane.lyricEnabled);
       await required('Act menu hides for other designs', () => lane.screen.executeJavaScript("document.querySelector('#act-popup').hidden"));

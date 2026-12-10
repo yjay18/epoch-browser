@@ -1,13 +1,15 @@
 /*
- * Paradox — one continuous six-act journey (Act I: Impossible Architecture, Act II: Cosmic Light & Glass,
- * Act III: Living Sketchbook, Act IV: Impossible Clockwork, Act V: Fractal Cathedral, Act VI: Shadow play) with six
+ * Paradox — one continuous eight-act journey (Act I: Impossible Architecture, Act II: Cosmic Light & Glass,
+ * Act III: Living Sketchbook, Act IV: Impossible Clockwork, Act V: Fractal Cathedral, Act VI: Shadow play, Act VII: Pop-up book, Act VIII: Plotter lines) with eight
  * signature in-world handovers:
  *   1 -> 2  Dive into an architectural lantern whose refractive glass aperture opens into the cosmic light world.
  *   2 -> 3  Luminous cosmic strands cool and condense into wet India ink as darkness bleaches into cotton paper.
  *   3 -> 4  A compass-drawn technical gear study ignites along its ink lines into solid brushed brass clockwork.
  *   4 -> 5  The watch wheel becomes a rose window as the lens pulls into the nave.
  *   5 -> 6  The inked nave is a shadow cast by pointed paper hoops.
- *   6 -> 1  The last shadow develops into the Penrose tower around the eclipse.
+ *   6 -> 7  The paper room opens into a miniature book.
+ *   7 -> 8  The open last page carries the first two plotter strokes.
+ *   8 -> 1  A pen scan draws the tower under the eclipse.
  *
  * Outside an inter-act handover, only the active act renders directly to screen with zero extra overhead.
  * During a handover, both acts render into adaptive-budget offscreen targets with clean GL state resets between
@@ -297,24 +299,34 @@ void main() {
   vec3 wall=texture(uB,v_uv).rgb;
   o=vec4(mix(page,wall,registration),1.);
 }`;
-  const HO_6TO1_FS = PAPER_HANDOFF + `
+  const HO_6TO7_FS = HEAD + `
+uniform sampler2D uA,uB;
+uniform vec2 uRes; uniform float uP;
+void main(){
+  vec2 q=v_uv-.5;
+  float front=length(q*vec2(.96,.74))+.024*sin(q.y*9.+q.x*3.)-.76*smoothstep(.03,.29,uP);
+  float aa=.035+1./uRes.y;
+  o=vec4(mix(texture(uB,v_uv).rgb,texture(uA,v_uv).rgb,smoothstep(-aa,aa,front)),1.);
+}`;
+  const HO_8TO1_FS = PAPER_HANDOFF + `
 void main() {
   if(uP<.045) { o=vec4(texture(uA,v_uv).rgb,1); return; }
-  vec4 tower=texture(uB,v_uv);
+  vec2 unfolded=v_uv;
+  float rise=smoothstep(.10,.40,uP);
+  // The architectural mask stays registered while the nib scans each contour.
+  vec4 tower=texture(uB,clamp(unfolded,0.,1.));
+  if(unfolded.y<0. || unfolded.y>1.) tower.a=0.;
   if(uP>.975) { o=vec4(tower.rgb,1); return; }
   vec2 as=vec2(uRes.x/uRes.y,1.);
   vec2 q=(v_uv-.5)*as, sun=(uSun.xy-.5)*as;
-  float n=.075*wet(q*8.)+.036*wet(q*27.);
+
   vec3 paper=cotton(q);
-  vec3 night=uP<.265?texture(uA,v_uv).rgb:paper;
-  float page=smoothstep(-.013,.018,(uP-.038)*14.6-length(q*vec2(.79,.91))+n*.55);
-  float floorLine=1.-smoothstep(.0008,.0023,abs(q.y+.425+q.x*.043));
-  paper=mix(paper,uInk,.37*floorLine);
+  vec3 spread=texture(uA,v_uv).rgb;
   float matte=smoothstep(.10,.82,tower.a);
-  float a=texture(uB,v_uv+vec2(uTexel.x,0)).a, b=texture(uB,v_uv-vec2(uTexel.x,0)).a;
-  float c=texture(uB,v_uv+vec2(0,uTexel.y)).a, d=texture(uB,v_uv-vec2(0,uTexel.y)).a;
+  float a=texture(uB,unfolded+vec2(uTexel.x,0)).a, b=texture(uB,unfolded-vec2(uTexel.x,0)).a;
+  float c=texture(uB,unfolded+vec2(0,uTexel.y)).a, d=texture(uB,unfolded-vec2(0,uTexel.y)).a;
   float outline=abs(a-b)+abs(c-d);
-  vec3 neighbour=texture(uB,v_uv+uTexel).rgb;
+  vec3 neighbour=texture(uB,unfolded+uTexel).rgb;
   float tone=1.-smoothstep(.28,.92,lum(tower.rgb));
   float facet=abs(lum(tower.rgb)-lum(neighbour));
   float crosshatch=hatch(q+.0035*tone,tone);
@@ -322,41 +334,27 @@ void main() {
   float grain=wet(q*178.);
   vec2 warp=vec2(wet(q*21.)-.5,wet(q*25.+12.)-.5);
   vec2 bleedStep=vec2(.017/as.x,.017)*(.46+.95*wet(q*33.));
-  float rim=max(max(texture(uB,v_uv+bleedStep*vec2(1.,0.)+warp*.010).a,
-    texture(uB,v_uv-bleedStep*vec2(1.,0.)+warp*.010).a),
-    max(texture(uB,v_uv+bleedStep*vec2(0.,1.)+warp*.010).a,
-    texture(uB,v_uv-bleedStep*vec2(0.,1.)+warp*.010).a));
+  float rim=max(max(texture(uB,unfolded+bleedStep*vec2(1.,0.)+warp*.010).a,
+    texture(uB,unfolded-bleedStep*vec2(1.,0.)+warp*.010).a),
+    max(texture(uB,unfolded+bleedStep*vec2(0.,1.)+warp*.010).a,
+    texture(uB,unfolded-bleedStep*vec2(0.,1.)+warp*.010).a));
   float bleed=smoothstep(.015,.94,rim)*(1.-matte)*(.36+.35*grain);
-  paper=mix(paper,mix(vec3(.92,.44,.28),vec3(.68,.16,.069),grain*.70),bleed);
-  vec3 sketch=mix(paper,shade,matte);
-  sketch=mix(sketch,uInk,clamp(outline*.83,0.,.82));
-  float r=length(q-sun);
-  float phase=smoothstep(.19,.95,uP);
-  float radius=mix(-.14,1.66,pow(phase,1.42))-.11*sin(3.141593*phase);
-  float pigment=r-radius+n+.053*sin(q.y*13.+q.x*12.);
-  float paint=smoothstep(.024,-.027,pigment);
-  float wetLip=exp(-abs(pigment)*67.)*smoothstep(.22,.41,uP)*(1.-smoothstep(.82,.96,uP));
-  float bulb=exp(-pow(r/max(.04,uSun.z*.86),2.)*1.48)*(1.-paint);
-  vec2 beam=q-sun;
-  float pool=exp(-dot(beam*vec2(.78,1.13),beam*vec2(.78,1.13))*3.9);
-  sketch=mix(sketch,vec3(1.,.838,.550),(.17*pool+bulb*.79)*(1.-paint));
-  vec2 facing=normalize(vec2(.86,-.42));
-  float axial=dot(beam,facing);
-  float spread=max(.045,.054+axial*.54);
-  float cone=(1.-smoothstep(.55,1.02,abs(dot(beam,vec2(-facing.y,facing.x)))/spread))*
-    smoothstep(.015,.12,axial)*(1.-smoothstep(.57,1.14,axial));
-  sketch=mix(sketch,vec3(.996,.778,.446),cone*.28*(1.-matte)*(1.-paint));
-  vec2 aim=normalize(vec2(.86,-.42)), lens=vec2(dot(q-sun,aim),dot(q-sun,vec2(-aim.y,aim.x)));
-  float hood=max(max(-lens.x-.151,lens.x+.005),abs(lens.y)-.059-lens.x*.28);
-  float ferrule=max(abs(lens.x+.169)-.025,abs(lens.y)-.019);
-  float arm=max(max(-lens.x-.82,lens.x+.184),abs(lens.y+.12*(lens.x+.186))-.009);
-  float metal=1.-smoothstep(-.004,.003,min(hood,min(ferrule,arm)));
-  vec3 brass=mix(uInk,vec3(.64,.43,.208),smoothstep(.001,-.003,min(ferrule,arm)));
-  float gleam=exp(-abs(lens.y+.028+lens.x*.11)*76.);
-  sketch=mix(sketch,brass+vec3(.21,.17,.12)*gleam,metal*(1.-smoothstep(.27,.56,uP)));
-  vec3 col=mix(sketch,tower.rgb,paint);
-  col-=vec3(.02,.036,.05)*wetLip;
-  o=vec4(mix(night,col,page),1);
+  spread=mix(spread,uInk,bleed*rise*.16);
+  vec2 scan=clamp((v_uv-vec2(.17,.08))/vec2(.66,.79),0.,1.);
+  float row=floor(scan.y*64.);
+  float run=mod(row,2.)<1.?scan.x:1.-scan.x;
+  float written=1.-smoothstep(rise*65.-.1,rise*65.+.1,row+run);
+  vec3 sketch=mix(spread,shade,matte*written);
+  sketch=mix(sketch,uInk,clamp((outline+facet*matte*4.)*.83*written,0.,.82));
+  // Colour follows architectural facets, then a wet edge climbs the sky.
+  float faceTime=.35+.26*floor(clamp(tone,0.,.999)*6.)/6.;
+  float fill=smoothstep(faceTime,faceTime+.11,uP);
+  float skyTime=.48+.41*v_uv.y+.028*(wet(q*18.)-.5);
+  float sky=smoothstep(skyTime-.028,skyTime+.028,uP);
+  float glow=exp(-dot(q-sun,q-sun)/max(.002,2.4*uSun.z*uSun.z));
+  sketch=mix(sketch,vec3(1.,.86,.64),.48*glow*smoothstep(.12,.45,uP));
+  float eclipse=smoothstep(.43,.69,uP)*(1.-smoothstep(.85,1.15,length(q-sun)/max(.001,uSun.z)));
+  o=vec4(mix(sketch,tower.rgb,max(eclipse,mix(sky,fill,matte))),1.);
 }`;
 
   function makeProgram(G, src) {
@@ -375,14 +373,14 @@ void main() {
     gl.depthFunc(gl.LEQUAL);
   }
 
-  const ORDER = ['act1', 'act2', 'act3', 'act4', 'act5', 'act6'];
+  const ORDER = ['act1', 'act2', 'act3', 'act4', 'act5', 'act6', 'act7', 'act8'];
   const HO_KINDS = ORDER.map((id, i) => id.slice(3) + 'to' + ORDER[(i + 1) % ORDER.length].slice(3));
   const HO_BUDGET = { full: 1.60e6, home: 0.90e6, mini: 0.35e6, tile: 0.18e6 };
 
   DotViz.register({
     id: 'paradox',
     name: 'Paradox',
-    description: 'One continuous six-act journey through impossible architecture, cosmic light and glass, living sketchbook, impossible clockwork, fractal cathedral, and shadow play.',
+    description: 'One continuous eight-act journey through impossible architecture, cosmic light and glass, living sketchbook, impossible clockwork, fractal cathedral, shadow play, and a pop-up book.',
     kind: 'gl',
     accent: '255,179,107',
     settings: [
@@ -425,7 +423,13 @@ void main() {
         '3to4': makeProgram(G, HO_3TO4_FS),
         '4to5': makeProgram(G, HO_4TO5_FS),
         '5to6': makeProgram(G, HO_5TO6_FS),
-        '6to1': makeProgram(G, HO_6TO1_FS),
+        '6to7': makeProgram(G, HO_6TO7_FS),
+        '7to8': makeProgram(G, HEAD + `
+uniform sampler2D uA,uB;uniform float uP;
+void main(){
+ o=vec4(uP<.79?texture(uA,v_uv).rgb:texture(uB,v_uv).rgb,1.);
+}`),
+        '8to1': makeProgram(G, HO_8TO1_FS),
       };
 
       const copyHandoff = makeProgram(G, HEAD + `
@@ -438,8 +442,8 @@ void main() { o = texture(uImage, v_uv); }`);
       function computeHoSize(kind) {
         const q = ctx.quality;
         const cap = HO_BUDGET[q] || HO_BUDGET.full;
-        const cathedralCap = W * H > 3.2e6 ? (kind === '5to6' ? 0.28e6 : 0.51e6) : 0.68e6;
-        const budget = kind === '4to5' || kind === '5to6' || kind === '6to1' ? Math.min(cap, cathedralCap) : cap;
+        const cathedralCap = W * H > 3.2e6 ? (kind === '5to6' ? 0.28e6 : kind === '8to1' ? 0.35e6 : 0.51e6) : 0.68e6;
+        const budget = kind === '4to5' || kind === '5to6' || kind === '6to7' || kind === '7to8' || kind === '8to1' ? Math.min(cap, cathedralCap) : cap;
         const sc = Math.min(1, Math.sqrt(budget / Math.max(1, W * H)));
         hoW = Math.max(2, Math.round(W * sc));
         hoH = Math.max(2, Math.round(H * sc));
@@ -526,7 +530,7 @@ void main() { o = texture(uImage, v_uv); }`);
         const buffered = W * H > 3.2e6 && (
           (kind === '4to5' && p > .13 && p < .52) ||
           (kind === '5to6' && p <= .49) ||
-          (kind === '6to1' && p > .045 && p < .975)
+          (kind === '8to1' && p > .045 && p < .975)
         );
         if (buffered) {
           if (!hoComposite) hoComposite = G.createTarget(hoW, hoH, { type: 'byte' });
@@ -574,8 +578,8 @@ void main() { o = texture(uImage, v_uv); }`);
 
         // Backward-compatible pose hook:
         //  - Act I poses `{ a: 'stairs', ... }` (no `act`, no `handoff`) -> Act I directly
-        //  - Explicit act poses `{ act: 1 | 2 | 3 | 4 | 5 | 6, ... }` -> that act directly
-        //  - Handover poses `{ handoff: '1to2' | '2to3' | '3to4' | '4to5' | '5to6' | '6to1', p: 0..1, outPose?, inPose? }`
+        //  - Explicit act poses `{ act: 1 | 2 | 3 | 4 | 5 | 6 | 7, ... }` -> that act directly
+        //  - Handover poses `{ handoff: '1to2' | '2to3' | '3to4' | '4to5' | '5to6' | '6to7' | '7to8' | '8to1', p: 0..1, outPose?, inPose? }`
         //  - `null` -> release pose lock
         pose(spec) {
           if (!spec) {
@@ -593,7 +597,7 @@ void main() { o = texture(uImage, v_uv); }`);
             curAct = fromIdx;
             // Seek through the same entry points as a live join, including when
             // the capture page reuses an Act VI instance from a previous pose.
-            if (kind === '5to6' || kind === '6to1') {
+            if (kind === '5to6' || kind === '6to7' || kind === '7to8' || kind === '8to1') {
               acts[fromIdx].prepareHandoff?.(kind, 'out');
               acts[toIdx].prepareHandoff?.(kind, 'in');
             }
@@ -649,6 +653,8 @@ void main() { o = texture(uImage, v_uv); }`);
             hoP: ho ? +ho.p.toFixed(3) : 0,
             hoW, hoH, W, H,
             handoffs: handoffLog.slice(),
+            ...(ORDER[curAct]==='act8'?{plotter:acts[curAct].stats}:{}),
+            ...(ORDER[curAct]==='act7'?{book:acts[curAct].stats}:{}),
             ...(ORDER[curAct]==='act6'?{shadow:acts[curAct].stats}:{}),
           };
         },
@@ -712,18 +718,22 @@ void main() { o = texture(uImage, v_uv); }`);
           const p = clamp(ho.p);
 
           resetGL(gl);
-          const passA = ho.kind === '4to5' ? p < .52 : ho.kind === '5to6' ? p < .70 : ho.kind !== '6to1' || p < .265;
-          const passB = ho.kind === '4to5' ? p > .13 : ho.kind === '5to6' ? p >= .37 : ho.kind !== '6to1' || p >= .045;
+          const passA = ho.kind === '4to5' ? p < .52 : ho.kind === '5to6' ? p < .70 : ho.kind === '6to7' ? p < .84 : ho.kind !== '8to1' || p < .975;
+          const passB = ho.kind === '4to5' ? p > .13 : ho.kind === '5to6' ? p >= .37 : ho.kind !== '8to1' || p >= .045;
+          if(ho.kind==='7to8'){
+            acts[ho.to].frame(audio,t,dt,{outFbo:hoB.fbo,outW:hoW,outH:hoH,journeyLyrics:true,handoff:{kind:ho.kind,role:'in',p}});
+            resetGL(gl);
+          }
           const outgoing = passA ? acts[ho.from].frame(audio, t, dt, {
             outFbo: hoA.fbo, outW: hoW, outH: hoH, journeyLyrics: true, suppressMorph: true,
-            handoff: { kind: ho.kind, role: 'out', p },
+            handoff: { kind: ho.kind, role: 'out', p, source:ho.kind==='7to8'?hoB.texture:null },
           }) : undefined;
 
           resetGL(gl);
-          const arrival = passB ? acts[ho.to].frame(audio, t, dt, {
+          const arrival = passB && ho.kind!=='7to8' ? acts[ho.to].frame(audio, t, dt, {
             outFbo: hoB.fbo, outW: hoW, outH: hoH, journeyLyrics: true, suppressMorph: true,
             handoff: { kind: ho.kind, role: 'in', p, wheelPhase: ho.kind === '4to5' ? outgoing : undefined,
-              source: ho.kind === '5to6' && passA ? hoA.texture : null },
+              source: (ho.kind === '5to6' || ho.kind === '6to7') && passA ? hoA.texture : null },
           }) : undefined;
 
           resetGL(gl);

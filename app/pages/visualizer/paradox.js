@@ -283,9 +283,8 @@ void main() {
   float y = q.y - uSky.z;
   vec3 c = mix(uHor, uTop, smoothstep(0.0, 0.8, y));
   c = mix(c, uLow, smoothstep(0.0, -0.7, y));
-  float goldBand = exp(-dot(q - vec2(-0.26, -0.07), q - vec2(-0.26, -0.07)) * 1.65);
-  vec3 dusk = mix(vec3(0.050, 0.023, 0.094), vec3(0.65, 0.275, 0.068), goldBand);
-  c = mix(c, dusk, uReturn * 0.92);
+  vec3 dusk = mix(vec3(.94,.59,.28),vec3(.46,.33,.62),smoothstep(-.22,.52,q.y));
+  c = mix(c, dusk, uReturn);
   vec3 c0 = c;
   float sr = uSunR;
   vec2 ds = vec2(mod(qp.x - uSky.x + per * 0.5, per) - per * 0.5, q.y - uSky.y);
@@ -824,7 +823,8 @@ void main() {
               rot(0, 1, 0, e.lt * 0.3 * (fr - 0.5) + fr * 6);
               rotThen(1, 0, 0, PI * ((e.snares + i) % 2) * ease(e.snPh) + (kind === 2 ? PI / 2 : 0));
               const s = 0.3 + fr * 0.35;
-              if (kind === 2) E(CYL, x, y, z, s, s, thick, 1 + (i % 3), 0);
+              if (e.plotterLanding) E(BOX, x, y, z, s, s, s, 1 + (i % 3), 0);
+              else if (kind === 2) E(CYL, x, y, z, s, s, thick, 1 + (i % 3), 0);
               else E(BOX, x, y, z, s, thick, s, 1 + (i % 3), e.hat * (fr > 0.7 ? 0.4 : 0));
             }
           },
@@ -1721,6 +1721,7 @@ void main() {
         while (n--) { s.v += (w * w * (target - s.x) - 2 * z * w * s.v) * h; s.x += s.v * h; }
       }
       function env(c, t) {
+        e.plotterLanding = !!c.shadowLanding;
         e.lt = c.lt; e.lb = c.lb; e.kicks = c.kicks; e.snares = c.snares; e.snPh = clamp((t - c.snAt) * 2);
       }
       function emitChapter(c, sink, t) {
@@ -2859,7 +2860,7 @@ void main() {
         resize(w, h) { W = w; H = h; sizeTargets(); },
         isMorphing() { return !!J.tr; },
         prepareHandoff(kind, role) {
-          if (kind === '6to1' && role === 'in') {
+          if (kind === '8to1' && role === 'in') {
             J.a = makeChapter('stairs', createRng('paradox:stairs:1'), 14);
             shadowLanding(J.a);
             J.spin = 0;
@@ -2896,7 +2897,7 @@ void main() {
           const outFbo = opts && opts.outFbo ? opts.outFbo : null;
           const outW = (opts && opts.outW) || W, outH = (opts && opts.outH) || H;
           const ho = opts && opts.handoff ? opts.handoff : null;
-          const arriving = ho?.kind === '6to1' && ho.role === 'in';
+          const arriving = ho?.kind === '8to1' && ho.role === 'in';
           const posedLanding = J.hold && landingBeat != null && arriving;
           const eclipse = arriving ? 1 : J.a.shadowLanding && !J.tr ? 1 - ease(clamp((J.a.lb - 14) / 16)) : 0;
           const suppressMorph = !!(opts && opts.suppressMorph) || !!ho;

@@ -8,6 +8,8 @@
     4: `p.y += .06; float r=length(p); float a=atan(p.x,-p.y);
         p=vec2(.34*a + .012*sin(clock*.65),.34-r);`,
     5: `p.y += .21; p.y -= .06*cos(p.x*4.);`,
+    7: `p.y += .30; p.y -= .02*p.x;`,
+    8: `p.y += .27; p.y -= .045*p.x;`,
     6: `// Intersect the actual lamp-to-surface ray with a cutout halfway to the paper.
         vec2 anchor=hook>0 ? vec2(.27,.64) : vec2(.275,.35);
         vec2 n=(anchor-.5)*vec2(layoutData.x,1.);
@@ -44,7 +46,12 @@
         alpha=max(ink,halo*.48);`,
     6: `float hatch=smoothstep(.08,.38,fract((gl_FragCoord.x+gl_FragCoord.y*.7)*.21));
         color=mix(vec3(.29,.22,.18),vec3(.085,.062,.054),lit);
-        alpha=max(ink*(.72+.28*hatch),halo*.44);`
+        alpha=max(ink*(.72+.28*hatch),halo*.44);`,
+    7: `float grain=fract(sin(dot(floor(gl_FragCoord.xy),vec2(12.9,78.2)))*43758.5);
+        color=mix(vec3(.31,.25,.21),vec3(.12,.08,.07),lit)*(.84+.16*grain);
+        alpha=max(ink,halo*.2)*mix(.62,1.,lit);`,
+    8: `color=mix(vec3(.105,.075,.061),vec3(.74,.19,.09),lit);
+        alpha=max(ink,halo*.18)*mix(.7,1.,lit);`
   };
   function create(ctx, act) {
     const G=ctx.gl, gl=G.gl;

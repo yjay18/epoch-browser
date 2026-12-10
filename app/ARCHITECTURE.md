@@ -14920,6 +14920,10 @@ materials force `#allow`, both with `!important`.
 
 Every design uses the existing lyric consent and timing pipeline. Home opens the saved design. Paradox retains the architectural lettering of Act I and uses caustics, pen ink, brass engraving, stained glass and hatched shadows in the following acts. Screenshot fixtures follow the view clock during manual frame stepping.
 
+## 327. Pop-up book
+
+The seventh Paradox act mounts cut-card architecture on the leaves of a cloth hardback. A gutter V fixes the lift axis from the two glue rays. Parallel strips carry treads and roofs on that axis, and side returns hinge around the rising crease. The two stair landings differ in elevation and coincide along an orthographic reading ray. A depth pass projects the card shadows onto the spread. The paper room registers onto the opening leaves, and the final tower takes its outline, lighting and eclipse position from Act I's arrival render. Each join follows the next entry in the ordered act list. The chapter and linkage checks share the renderer's geometry.
+
 ## 328. Text boxes inside shapes, steadier arrows
 
 The owner, using /draw: "i cant move around text boxes", "inside a shape (like a box), im not able to adjust text box and
@@ -14946,3 +14950,15 @@ corner.
 The board and embedded viewer load the same built-in kit catalogue. Yours keeps profile-owned selections, including any previously saved starters. The six built-in sections always come from the current catalogue. Search matches names across sections. The board painter draws visible thumbnails for the current paper and look. Clicking or dropping a piece copies its elements and connector bindings into one selected, undoable placement at the current zoom.
 
 Lead review: labels outside Wireframes read in ink (wireframes stay muted, frames keep muted outlines). Cycle, State machine and Swimlanes are laid out by hand with bound connectors (swimlane elbows pinned bottom to top, the paused loop pinned to two points so its arrows never overlap), and the ER diagram carries fields. The old Kanban flow starter is gone: Mermaid subgraph layout lets its lanes overlap, and the Planning Kanban covers it.
+
+## 330. Plotter lines
+
+Act VIII draws two ruled families on cream with an orthographic pen carriage. Three bars align at the middle of the triangle chapter. The book opens onto the ruled sheet before the tower returns.
+
+Pass 2 of §330 draws a tessellated Gaussian height field and three square beams through the same perspective camera and depth buffer. The ink follows scalar fields in sheet coordinates. Face-local hatch coordinates clip at each beam edge. The tower handover colours registered facets and lifts a wet edge up the sky.
+
+Pass 3 aligns three perpendicular square beams along the cube diagonal at beat 244. The two solid elbows share the same square frame, while the free ends close across an eye-plane cut. A long lens equalizes their apparent widths. The half-density sheet uses a rounded cap and a deeper throat, then flattens under the triangle.
+
+## 331. Lyrics in Acts VII and VIII
+
+Merging the pop-up book and plotter acts with §326 left the journey calling a lyric renderer that neither act had. Both acts now use the shared Paradox lyric material: printed sepia ink low on the page in Act VII, and black plotter ink that turns vermilion as words are sung in Act VIII, slanted with the raking sheet. Each act draws its own lyrics only when shown alone; in the journey, including the 7→8 pre-render, the journey draws them once.
