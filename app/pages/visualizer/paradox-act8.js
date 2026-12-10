@@ -17,7 +17,7 @@
   function camera(b){
     const hero=ease((b-16)/65)*(1-ease((b-302)/54));
     const orbit=ease((b-188)/24)*(1-ease((b-277)/28));
-    const tilt=.605+.15*(1-hero)+.05*Math.sin((b-244)*.035);
+    const tilt=.605+.19*ease((b-74)/27)*(1-ease((b-142)/32))+.15*(1-hero)+.05*Math.sin((b-244)*.035);
     const yaw=-.32+.12*Math.sin((b-244)*.025)+orbit*.59*Math.sin((b-244)*.036);
     const lens=1+9*(1-ease(Math.abs(b-244)/26));
     const zoom=lens*(3.65-1.75*hero+.045*Math.sin((b-244)*.044));
@@ -36,7 +36,7 @@
   for(const axis of axes)joints.push(add(joints.at(-1),axis,.64));
   function endpoint(j,end){return joints[j+end];}
   const heightGL=`
-float bump(vec2 q,vec2 c,vec2 scale){vec2 d=(q-c)/scale;float r=dot(d,d);return c.x<0.?exp(-r*r):1./(1.+r*r);}
+float bump(vec2 q,vec2 c,vec2 scale){vec2 d=(q-c)/scale;float r=dot(d,d);return c.x<0.?exp(-r*r):1./(1.+r);}
 float height(vec2 q){return relief*(.42*bump(q,vec2(-.52,.04),vec2(.43,.48))
  -.43*bump(q,vec2(.48,-.26),vec2(.30,.39))-.19*bump(q,vec2(.48,-.26),vec2(.13))
  +shoulder*.19*bump(q,vec2(.63,.62),vec2(.26,.24)));}`;
@@ -52,12 +52,12 @@ void main(){
  world=kind<.5?vec3(point.xy,height(point.xy)):origin+axisA*point.x+axisB*point.y+axisC*point.z;
  vec3 v=world-eye;
  float w=-dot(v,back);
- gl_Position=vec4(2.65*lens*dot(v,right)/aspect,2.65*lens*dot(v,up)-.19*(lens-1.)/9.*w,w*.99-.10,w);
+ gl_Position=vec4((2.65*lens*dot(v,right)-.24*(lens-1.)/9.*w)/aspect,2.65*lens*dot(v,up)-.19*(lens-1.)/9.*w,w*.99-.10,w);
 }`;
   const fragment=`#version 300 es
 precision highp float;
 in vec3 world,local;
-uniform vec3 accent,cutA,cutB,lockEye,lockRight,lockUp,lockBack;
+uniform vec3 frameX,frameY,frameZ,accent,cutA,cutB,lockEye,lockRight,lockUp,lockBack;
 uniform float relief,kind,seed,rows,twist,density,rings,rail,nib,evening,wet,pencil,music;
 out vec4 color;
 float noise(vec2 p){vec3 h=fract(vec3(p.xyx)*.1031);h+=dot(h,h.yzx+33.33);return fract((h.x+h.y)*h.z);}
@@ -84,7 +84,7 @@ void main(){
  vec2 funnel=(uv-vec2(.48,-.26))/vec2(.39,.55);
  float depression=exp(-dot(funnel,funnel));
  uv.y+=.24*relief*depression;
- paper*=1.-.21*relief*depression*depression;
+ paper*=1.-.32*relief*depression*depression;
  col=paper;
  float row=(uv.y+1.00)*23.;
  float index=floor(row+.5);
@@ -120,7 +120,11 @@ void main(){
  if(min(seam.x,seam.y)<0.)discard;
  vec3 d=abs(local);bool cap=d.x>.9999;bool side=d.y>.9999 && !cap;
  vec2 face=cap?local.yz:side?local.xz:local.xy;
- float phase=cap?face.x*7.:side?face.x*34.+face.y*4.:face.x*28.-face.y*5.;
+ // Coplanar faces share a world-space hatch through both solid elbows.
+ vec3 coord=vec3(dot(world,frameX),dot(world,frameY),dot(world,frameZ));
+ vec3 facing=abs(vec3(dot(normal,frameX),dot(normal,frameY),dot(normal,frameZ)));
+ float phase=facing.x>.8?coord.y*105.+coord.z*29.:
+             facing.y>.8?coord.z*104.-coord.x*31.:coord.x*108.+coord.y*22.;
  col=mix(paper,ink(phase),stroke(phase));
  vec2 border=(1.-abs(face))/max(fwidth(face),vec2(.0001));
  col=mix(vec3(.09,.052,.03),col,smoothstep(.35,1.5,min(min(border.x,border.y),min(seamPx.x,seamPx.y))));
@@ -141,7 +145,7 @@ void main(){
     const reviewLength=Number(new URLSearchParams(location.hash.slice(1)).get('acts'))||(ctx.mode==='home'?128:72);
     function init(){
       program=G.createProgram(vertex,fragment);
-      for(const k of 'eye right up back origin axisA axisB axisC lens aspect relief shoulder kind accent seed rows twist density rings rail nib evening wet pencil music cutA cutB lockEye lockRight lockUp lockBack'.split(' '))uniforms[k]=gl.getUniformLocation(program,k);
+      for(const k of 'eye right up back origin axisA axisB axisC lens aspect relief shoulder kind frameX frameY frameZ accent seed rows twist density rings rail nib evening wet pencil music cutA cutB lockEye lockRight lockUp lockBack'.split(' '))uniforms[k]=gl.getUniformLocation(program,k);
       vao=G.createVertexArray();gl.bindVertexArray(vao);
       const n=({mini:64,tile:40,home:80})[ctx.quality]||192,points=[],faces=[];
       for(let y=0;y<=n;y++)for(let x=0;x<=n;x++){
@@ -226,6 +230,7 @@ void main(){color=texture(sheet,v_uv);}`);
         if(i===4){
           const half=.041*ease(p*10)*(1-ease((p-.90)/.10));
           if(half>.0001){
+            vector('frameX',axes[0]);vector('frameY',axes[1]);vector('frameZ',axes[2]);
             vector('lockEye',lock.eye);vector('lockRight',lock.right);vector('lockUp',lock.up);vector('lockBack',lock.back);
             const n=unit(add(axes[0],axes[2]));
             const seam=[dot(n,lock.right),dot(n,lock.up),0];

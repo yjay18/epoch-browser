@@ -18,7 +18,7 @@ const lobes=[...vertex.matchAll(/([+-]?\.?\d+)\*bump\(q,vec2\(([^)]+)\),vec2\(([
   return [Number(m[1]),x,y,sx,sy];
 });
 assert.equal(lobes.length,4);
-const height=(x,y)=>lobes.reduce((z,[a,c,d,s,t])=>z+a*(c<0?Math.exp(-1*(((x-c)/s)**2+((y-d)/t)**2)**2):1/(1+(((x-c)/s)**2+((y-d)/t)**2)**2)),0);
+const height=(x,y)=>lobes.reduce((z,[a,c,d,s,t])=>z+a*(c<0?Math.exp(-1*(((x-c)/s)**2+((y-d)/t)**2)**2):1/(1+((x-c)/s)**2+((y-d)/t)**2)),0);
 const e=.0001;
 function jacobian(fn,x,y){
   const a=fn(x+e,y),b=fn(x-e,y),c=fn(x,y+e),d=fn(x,y-e);
@@ -40,7 +40,7 @@ for(const strength of [0,.53,.95,1.37])for(let x=-1.76;x<1.77;x+=.04)for(let y=-
   },x,y);
   assert(Math.hypot(vx,vy)>.1 && Math.hypot(vx+.18*ux,vy+.18*uy)>.1);
   const ring=(u,v)=>{
-    const [a,b]=turn(u,v,0,.04,.42+.44*strength/1.37);
+    const [a,b]=turn(u-.20,v-.24,0,.04,.62+.54*strength/1.37);
     return [Math.log(Math.exp(13*(-b-.13))+Math.exp(13*(.86*a+.49*b-.16))+Math.exp(13*(-.91*a+.41*b-.18)))/13];
   };
   // Only draw exterior contours. A smooth convex distance has a critical point inside.
