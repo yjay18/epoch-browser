@@ -1253,7 +1253,7 @@ function registerIpc() {
   handle('chat:bar', async ({text},{profile}) => {
     if(typeof text!=='string'||!text.trim()||text.length>16000)return BAD;
     const W=Wof(profile);
-    setDock(W,true);
+    if(!setDock(W,true)||!W.dock)return settings.AI_OFF;
     const wc=W.dock.webContents;
     if(wc.isLoading())await new Promise(resolve=>wc.once('did-finish-load',resolve));
     return chatStore.of(profile).barSend(text, W.tabs);
@@ -1496,10 +1496,10 @@ app.whenReady().then(async () => {
     toggleGhosts: W => ({ ok: true, open: setGhosts(W, !W.ghostsOpen) }),
     layoutWindow: W => layout(W),
     openBrowser: P => openWindow(P),
-    openVoiceChat: async W => { setDock(W, true); const wc = W.dock.webContents; if (wc.isLoading()) await new Promise(resolve => wc.once('did-finish-load', resolve)); },
+    openVoiceChat: async W => { if (!setDock(W, true) || !W.dock) return; const wc = W.dock.webContents; if (wc.isLoading()) await new Promise(resolve => wc.once('did-finish-load', resolve)); },
     // §184: a sketch goes to chat beside its page, as the bar's /restyle does, with the sketch picture attached
-    chatWith: async (W, text, extra) => { setDock(W, true); const wc = W.dock.webContents; if (wc.isLoading()) await new Promise(resolve => wc.once('did-finish-load', resolve)); return chatStore.of(W.profile).barSend(text, W.tabs, extra); }, // §201
-    sketchToChat: async (W, text, selectionId) => { setDock(W, true); const wc = W.dock.webContents; if (wc.isLoading()) await new Promise(resolve => wc.once('did-finish-load', resolve)); return chatStore.of(W.profile).barSend(text, W.tabs, { selectionId }); },
+    chatWith: async (W, text, extra) => { if (!setDock(W, true) || !W.dock) return settings.AI_OFF; const wc = W.dock.webContents; if (wc.isLoading()) await new Promise(resolve => wc.once('did-finish-load', resolve)); return chatStore.of(W.profile).barSend(text, W.tabs, extra); }, // §201
+    sketchToChat: async (W, text, selectionId) => { if (!setDock(W, true) || !W.dock) return settings.AI_OFF; const wc = W.dock.webContents; if (wc.isLoading()) await new Promise(resolve => wc.once('did-finish-load', resolve)); return chatStore.of(W.profile).barSend(text, W.tabs, { selectionId }); },
     openDock: W => ctx.openVoiceChat(W), // §121: the full chat tab goes back to the side panel
     runVoiceAgent: (W, goal, voiceTainted) => agentCall(W, W.profile, agent.run, { goal, voiceTainted }),
     newWindow, // 27.3: another window of a profile (Move to new window)

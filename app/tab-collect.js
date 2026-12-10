@@ -37,7 +37,7 @@ async function collect(W) {
 const COMPARE = 'Compare these pages in one table: a column for each page, a row for each thing they share (price, size, features, terms and so on). Keep cells short. After the table, one line on how they differ most.';
 /** Picked tabs' menu: Compare N tabs (2 to 4, chat's attachment limit). pages: the picked web pages' ids. */
 function compareItems(P, m, pages, W) {
-  if (pages.length < 2 || pages.length > 4 || P?.incognito || !W) return [];
+  if (pages.length < 2 || pages.length > 4 || P?.incognito || !W || !require('./settings-store').aiOn()) return [];
   return [{ label: `Compare ${pages.length} tabs`, click: () => ctx?.chatWith?.(W, COMPARE, { mentions: pages.filter(id => m.has(id)).map(id => ({ kind: 'tab', id })) }) }];
 }
 let ctx;
@@ -52,5 +52,12 @@ if (require.main === module) {
   assert.equal(markdown([{ title: 'A [b] *c*', url: 'https://a.test/x (1)', line: 'One line' }, { title: '', url: 'https://b.test/', line: '' }]),
     '- [A \\[b\\] \\*c\\*](https://a.test/x%20%281%29)\n  One line\n- [b.test](https://b.test/)');
   new Function('return ' + lineInPage.toString());
+  const settings = require('./settings-store'), was = settings.aiOn();
+  try {
+    settings.shared.set('aiFeatures', { enabled: false });
+    assert.deepEqual(compareItems({ id: 'a' }, { has: () => true }, [1, 2], {}), [], 'AI off hides Compare N tabs');
+    settings.shared.set('aiFeatures', { enabled: true });
+    assert.equal(compareItems({ id: 'a' }, { has: () => true }, [1, 2], {}).length, 1);
+  } finally { settings.shared.set('aiFeatures', { enabled: was }); }
   console.log('tab-collect self-check ok');
 }
