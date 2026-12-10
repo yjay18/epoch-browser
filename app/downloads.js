@@ -20,10 +20,11 @@ const RISKY = new Set(['', 'app', 'command', 'sh', 'bash', 'zsh', 'csh', 'pkg', 
  * cannot show as "invoiceppa.pdf"), no leading dots, at most 200 chars, else 'download'.
  */
 function cleanName(name, platform = process.platform) {
-  let s = path.basename(String(name || '')).replace(/[\u0000-\u001f\u007f/\\:\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
-    .replace(/^\.+/, '').trim().slice(0, 200);
+  let s = path.basename(String(name || '')).replace(/[\u0000-\u001f\u007f/\\:\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '');
   // §283: Windows refuses < > " | ? *, a trailing dot or space, and device names such as CON or COM1
-  if (platform === 'win32') s = s.replace(/[<>"|?*]/g, '').replace(/[. ]+$/, '').replace(/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?=\.|$)/i, '_$1');
+  if (platform === 'win32') s = s.replace(/[<>"|?*]/g, '');
+  s = s.replace(/^[\s.]+/, '').trim().slice(0, 200);
+  if (platform === 'win32') s = s.replace(/[. ]+$/, '').replace(/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?=\.|$)/i, '_$1');
   return s || 'download';
 }
 
@@ -266,6 +267,10 @@ if (require.main === module) {
   assert.strictEqual(cleanName('../../etc/passwd'), 'passwd');
   assert.strictEqual(cleanName('a\\b:c\u0007d.txt'), 'abcd.txt');
   assert.strictEqual(cleanName('...hidden'), 'hidden');
+  assert.strictEqual(cleanName(' .bashrc'), 'bashrc');
+  assert.strictEqual(cleanName(' .. '), 'download');
+  assert.strictEqual(cleanName(' . '), 'download');
+  assert.strictEqual(cleanName('*.bashrc', 'win32'), 'bashrc');
   assert.strictEqual(cleanName('.'), 'download');
   assert.strictEqual(cleanName(''), 'download');
   assert.strictEqual(cleanName('report|2026?.pdf', 'win32'), 'report2026.pdf');
