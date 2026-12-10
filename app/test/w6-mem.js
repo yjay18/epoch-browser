@@ -118,9 +118,18 @@ async function main() {
   vm.runInNewContext(fillSource.slice(fillStart, fillEnd) + ';this.show=show;this.close=close;', fill);
   // Run main's real lazy dock/ghost functions without booting Electron or opening a window.
   const mainSource = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8'), begin = mainSource.indexOf('function setGhosts('), end = mainSource.indexOf('// ---- full screen', begin);
-  const sandbox = { W, require, path, __dirname: path.join(__dirname, '..'), WebContentsView: View, OFFSCREEN: {}, alive: () => true, incognito: { aiOn: () => true }, settings: { aiOn: () => true }, profiles, looks: look, tabs, ghost: { panelClosed() {}, paint() {} }, motion, layout() {}, endPageFs() {}, ownerFill: { close() {} }, send() {}, raiseShell() {}, setImmediate, process };
+  let privAi = false; const uiSes = { id: 'priv-ui' };
+  const sandbox = { W, require, path, __dirname: path.join(__dirname, '..'), WebContentsView: View, OFFSCREEN: {}, alive: () => true, incognito: { aiOn: () => privAi, uiSession: () => uiSes }, settings: { aiOn: () => true }, profiles, looks: look, tabs, ghost: { panelClosed() {}, paint() {} }, motion, layout() {}, endPageFs() {}, ownerFill: { close() {} }, send() {}, raiseShell() {}, setImmediate, process };
   sandbox.require = name => name.startsWith('./') ? require('../' + name.slice(2)) : require(name);
   vm.runInNewContext(mainSource.slice(begin, end) + ';this.setGhosts=setGhosts;this.setDock=setDock;', sandbox);
+  const Wi = { profile: { id: 'incognito-dock', incognito: true }, win, tabs: W.tabs, dock: null, dockOpen: false };
+  assert.equal(sandbox.setDock(Wi, true), false, 'private window with AI off refuses chat dock');
+  assert.equal(Wi.dock, null, 'private window with AI off never creates dock view');
+  privAi = true;
+  assert.equal(sandbox.setDock(Wi, true), true, 'private window with AI on opens chat dock');
+  assert.equal(Wi.dock.webContents.session, uiSes, 'private chat dock uses memory-only uiSession');
+  assert.match(mainSource, /ch === 'incognito:update' && !d\.ai[\s\S]{0,120}setDock\(w, false\)/, 'turning private AI off closes chat dock');
+  Wi.dock.webContents.close(); Wi.dock = null; privAi = true;
   const chat = require('../chat-store').of(P), busy = chat.busy, takeover = require('../takeover'), list = takeover.list, realtime = require('../voice-realtime'), active = realtime.active;
   sandbox.setDock(W, true); sandbox.setDock(W, false); chat.busy = () => true; await memory.tick(); assert(W.dock, 'streaming reply protects chat'); chat.busy = busy;
   takeover.list = () => [{ state: 'running', tabs: [] }]; await memory.tick(); assert(W.dock, 'an agent protects chat'); takeover.list = list;

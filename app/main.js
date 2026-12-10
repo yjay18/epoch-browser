@@ -625,10 +625,12 @@ function setGhosts(W, open) {
 
 /** The chat side panel beside the current page: the same chat page, docked (?dock=1), with the chat preload. */
 function setDock(W, open) {
-  open = !!open && settings.aiOn();
+  open = !!open && settings.aiOn() && !(W.profile.incognito && !incognito.aiOn(W.profile));
   motion.snap(W.win);
   if (open && !W.dock && alive(W)) {
-    const dock = W.dock = new WebContentsView({ webPreferences: { ...OFFSCREEN, preload: path.join(__dirname, 'pages', 'preload-chat.js'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
+    const dock = W.dock = new WebContentsView({ webPreferences: { ...OFFSCREEN,
+      ...(W.profile.incognito ? { session: incognito.uiSession(W.profile) } : {}),
+      preload: path.join(__dirname, 'pages', 'preload-chat.js'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
     const wc = dock.webContents;
     looks.attach(wc, W.profile, 'chat');
     profiles.tag(wc, W.profile);
@@ -1516,7 +1518,7 @@ app.whenReady().then(async () => {
       if (!pctxs.has(P.id)) {
         const W = () => Wof(P);
         pctxs.set(P.id, { ...ctx, profile: P, userData: P.dir, dir: P.dir,
-          send: (ch, d) => { const w = W(); if (ch === 'incognito:update' && !d.ai && w?.ghostsOpen) setGhosts(w, false); send(w, ch, d); },
+          send: (ch, d) => { const w = W(); if (ch === 'incognito:update' && !d.ai) { if (w?.ghostsOpen) setGhosts(w, false); if (w?.dockOpen) setDock(w, false); } send(w, ch, d); },
           sendInternal: (ch, d) => sendTo(W(), 'settings', ch, d),
           sendTo: (name, ch, d) => sendTo(W(), name, ch, d),
           sendToAll: (name, ch, d) => { for(const X of windowsOf(P))sendTo(X,name,ch,d); },
