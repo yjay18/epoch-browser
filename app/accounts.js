@@ -8,7 +8,7 @@ const MINUTES={calendar:15,github:15,linear:15,mail:5,'17track':60};
 const bad=()=>{throw Object.assign(Error('Check the account details'),{code:'bad-input'});};
 const clean=(v,max=120)=>typeof v==='string'&&v.trim()&&v.length<=max&&!/[\x00-\x1f\x7f]/.test(v)?v.trim():bad();
 const slot=a=>(a.kind==='calendar'?'ics':a.kind==='mail'?'imap':a.kind)+':'+a.id;
-function privateHost(h){h=h.toLowerCase().replace(/^\[|\]$/g,'');if(h==='localhost'||!h.includes('.')&&!net.isIP(h)||/\.(?:localhost|local|internal|home|lan)$/.test(h))return true;
+function privateHost(h){h=String(h||'').toLowerCase().replace(/^\[|\]$/g,'').split('%')[0].replace(/\.+$/,'');if(!h||h==='localhost'||!h.includes('.')&&!net.isIP(h)||/\.(?:localhost|local|internal|home|lan)$/.test(h))return true;
  if(net.isIP(h)===4){const [a,b]=h.split('.').map(Number);return a===0||a===10||a===127||a===169&&b===254||a===172&&b>=16&&b<=31||a===192&&b===168||a===100&&b>=64&&b<=127||a>=224;}
  if(net.isIP(h)===6)return !/^2[0-9a-f]{3}:|^3[0-9a-f]{3}:/i.test(h);return false;
 }

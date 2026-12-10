@@ -27,8 +27,8 @@ assert.deepEqual(iso(expand('DTSTART:20241101T090000Z\r\nRRULE:FREQ=YEARLY;INTER
 assert.deepEqual(iso(expand('DTSTART:20261030T090000Z\r\nRRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=FR;UNTIL=20261113T090000Z')),['2026-10-30T09:00:00.000Z']);
 assert.equal(ICS.expand(calendar('DTSTART:20261030T090000Z\r\nRRULE:FREQ=DAILY;COUNT=2','BEGIN:VEVENT\r\nUID:a\r\nRECURRENCE-ID:20261031T090000Z\r\nSTATUS:CANCELLED\r\nEND:VEVENT\r\n'),{now:at,timeZone:'UTC'}).length,1);
 const allDay=expand('DTSTART;VALUE=DATE:20261031\r\nRRULE:FREQ=DAILY;COUNT=3',{timeZone:'America/New_York'});assert.equal(allDay[1].end-allDay[1].start,25*3600000,'all-day recurrence spans the complete DST day');
-for(const host of ['localhost','127.0.0.1','10.1.2.3','172.16.0.1','192.168.0.1','[::1]','[::ffff:127.0.0.1]','0.0.0.0','metadata.internal'])assert.ok(A.privateHost(host),host);
-for(const url of ['http://example.test/private','https://user:password@example.test/private','https://127.0.0.1/private','file:///private'])assert.throws(()=>A.calendarURL(url));
+for(const host of ['localhost','localhost.','127.0.0.1','10.1.2.3','172.16.0.1','192.168.0.1','[::1]','[::ffff:127.0.0.1]','0.0.0.0','metadata.internal','metadata.internal.','printer.local.','intranet.','fe80::1%en0.1'])assert.ok(A.privateHost(host),host);
+for(const url of ['http://example.test/private','https://user:password@example.test/private','https://127.0.0.1/private','https://localhost./private','https://metadata.internal./private','file:///private'])assert.throws(()=>A.calendarURL(url));
 assert.equal(A.calendarURL('webcal://example.test/private').protocol,'https:');
 assert.equal(IMAP.encoded('=?utf-8?B?SGVsbG8=?='),'Hello');assert.equal(IMAP.preview('caf=C3=A9','Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable'),'café');assert.equal(IMAP.preview('SGVsbG8=','Content-Transfer-Encoding: base64'),'Hello');assert.equal(IMAP.preview('<p>Hello</p><script>secret</script>','Content-Type: text/html'),'Hello');
 assert.deepEqual(IMAP.words('(NIL "a\\\"b" {3}\r\nxyz)'),[[null,'a"b','xyz']]);
