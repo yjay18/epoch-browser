@@ -30,8 +30,12 @@ function turn(x,y,c,d,strength){
 }
 for(const strength of [0,.53,.95,1.37])for(let x=-1.76;x<1.77;x+=.04)for(let y=-1.03;y<1.61;y+=.04){
   const flow=(u,v)=>centers.reduce(([a,b],[c,d,k])=>turn(a,b,c,d,k*strength),[u,v]);
-  const [[ux,vx],[uy,vy]]=jacobian(flow,x,y);
-  assert(Math.abs(ux*vy-vx*uy-1)<.0001);
+  const [[ax,bx],[ay,by]]=jacobian(flow,x,y);
+  assert(Math.abs(ax*by-bx*ay-1)<.0001);
+  const [[ux,vx],[uy,vy]]=jacobian((u,v)=>{
+    const [a,b]=flow(u,v);
+    return [a,b+.24*1.26*Math.exp(-(((a-.53)/.39)**2+((b+.06)/.55)**2))];
+  },x,y);
   assert(Math.hypot(vx,vy)>.1 && Math.hypot(vx+.18*ux,vy+.18*uy)>.1);
   const ring=(u,v)=>{
     const [a,b]=turn(u,v,0,.04,.42+.44*strength/1.37);

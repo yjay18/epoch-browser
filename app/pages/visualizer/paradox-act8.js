@@ -33,7 +33,7 @@
   const heightGL=`
 float bump(vec2 q,vec2 c,vec2 scale){vec2 d=(q-c)/scale;return exp(-dot(d,d));}
 float height(vec2 q){return relief*(.42*bump(q,vec2(-.52,.04),vec2(.43,.48))
- -.35*bump(q,vec2(.53,-.06),vec2(.35,.39))-.075*bump(q,vec2(.53,-.06),vec2(.115))
+ -.39*bump(q,vec2(.53,-.06),vec2(.40,.49))-.058*bump(q,vec2(.53,-.06),vec2(.14))
  +shoulder*.19*bump(q,vec2(.63,.62),vec2(.26,.24)));}`;
   const vertex=`#version 300 es
 precision highp float;
@@ -53,7 +53,7 @@ void main(){
 precision highp float;
 in vec3 world,local;
 uniform vec3 accent,cutA,cutB,lockEye,lockRight,lockUp,lockBack;
-uniform float kind,seed,rows,twist,density,rings,rail,nib,evening,wet,pencil,music;
+uniform float relief,kind,seed,rows,twist,density,rings,rail,nib,evening,wet,pencil,music;
 out vec4 color;
 float noise(vec2 p){vec3 h=fract(vec3(p.xyx)*.1031);h+=dot(h,h.yzx+33.33);return fract((h.x+h.y)*h.z);}
 vec2 turn(vec2 p,vec2 c,float gain){
@@ -75,6 +75,12 @@ void main(){
  if(kind<.5){
  vec2 uv=q;
  if(twist>0.)uv=turn(turn(turn(q,vec2(-.76,.18),twist),vec2(.04,-.10),-.93*twist),vec2(.80,.15),twist);
+ // At full emboss the y derivative of the deflection remains above .45.
+ vec2 funnel=(uv-vec2(.53,-.06))/vec2(.39,.55);
+ float depression=exp(-dot(funnel,funnel));
+ uv.y+=.24*relief*depression;
+ paper*=1.-.065*relief*depression*depression;
+ col=paper;
  float row=(uv.y+1.00)*46.;
  float index=floor(row+.5);
  float travel=clamp((uv.x+1.67)/3.34,0.,1.);if(mod(index,2.)>0.)travel=1.-travel;
