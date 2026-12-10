@@ -182,7 +182,17 @@ function commit(root, files, deleted = []) {
     for (const n of gone) { undo.push({ n, bytes: read(root, n) }); fs.rmSync(target(root, n)); }
     for (const f of order) { undo.push({ n: f.path, bytes: current.has(f.path) && !gone.has(f.path) ? read(root, f.path) : null }); write(root, f.path, f.bytes); }
   } catch (e) {
-    for (const u of undo.reverse()) try { if (u.bytes) write(root, u.n, u.bytes); else fs.rmSync(target(root, u.n), { force: true }); } catch {}
+    const base = path.resolve(root);
+    for (const u of undo.reverse()) try {
+      if (u.bytes) write(root, u.n, u.bytes);
+      else {
+        const p = target(root, u.n);
+        fs.rmSync(p, { force: true });
+        for (let d = path.dirname(p); d !== base && d.startsWith(base + path.sep); d = path.dirname(d)) {
+          try { fs.rmdirSync(d); } catch { break; }
+        }
+      }
+    } catch {}
     throw e;
   }
 }

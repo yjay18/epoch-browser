@@ -226,6 +226,10 @@ async function worker(layer, code, files = []) {
       check(text('a.txt') === 'new' && !fs.existsSync(path.join(ws, 'obsolete.txt')), 'a good job writes and deletes');
       W.commit(ws, [{ path: 'b/c.txt', bytes: Buffer.from('x') }], ['b']);
       check(text('b/c.txt') === 'x', 'a file the job replaced with a folder');
+      // §175 rollback: if a deleted file is replaced by a folder and a later write fails, rollback must prune the new folder and restore the file
+      W.write(ws, 'keep', 'original');
+      throws(() => W.commit(ws, [{ path: 'keep/child.txt', bytes: Buffer.from('a') }, { path: 'clash', bytes: Buffer.from('1') }, { path: 'clash/sub.txt', bytes: Buffer.from('22') }], ['keep']), /special files|links|ENOTDIR|EEXIST/);
+      check(fs.statSync(path.join(ws, 'keep')).isFile() && text('keep') === 'original', 'rollback restores a file that was replaced by a folder');
     }
     check(!W.list(W.folder(B)).length, 'workspace profile isolation');
     for (const address of [
