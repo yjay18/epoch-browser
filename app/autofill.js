@@ -429,6 +429,7 @@ async function offerSave({ tabId, origin, username = '', password, profile = pro
   if (known && (await vault.secret(known.id)) === password) return 'same'; // e.g. Dot's own fill just submitted it
   offering.add(tabId);
   try {
+    const who = username ? username.slice(0, 80) : 'this site';
     const useOp = await op.available(profile);
     const cached = useOp ? op.peekCachedMatches(profile, origin) : null;
     const opMatch = Array.isArray(cached)
@@ -437,7 +438,7 @@ async function offerSave({ tabId, origin, username = '', password, profile = pro
     const promptReq = useOp ? {
       kind: 'login',
       origin: site,
-      text: opMatch ? `open the saved login in 1Password?` : `save this login to 1Password?`,
+      text: opMatch ? `open the saved login for ${who} in 1Password?` : `save the password for ${who} in 1Password?`,
       choices: [
         opMatch ? { id: 'op-open', label: 'open in 1Password' } : { id: 'op-save', label: 'save to 1Password' },
         { id: 'save', label: known ? 'update in Dot' : 'save in Dot' },
@@ -447,7 +448,7 @@ async function offerSave({ tabId, origin, username = '', password, profile = pro
     } : {
       kind: 'login',
       origin: site,
-      text: known ? 'update the saved password in Dot?' : 'save this login in Dot?',
+      text: known ? `update the saved password for ${who}?` : `save the password for ${who} in Dot?`,
       choices: [{ id: 'save', label: known ? 'update' : 'save' }, { id: 'not-now', label: 'not now' }],
       safe: 'not-now'
     };
@@ -683,7 +684,7 @@ if (require.main === module) {
     assert.deepEqual(await realLogin({ site: 'example.com', page: pg, profile: PB }), { ok: false, error: 'not-found', message: 'no saved login for example.com' });
     assert.ok(!pg.sent.some(x => x.code.includes(PW)), 'A\'s password never reached B\'s page');
 
-    // save offer: a card with the site, password kept in main; known login with the same password: no card
+    // save offer: a card with the site + username, password kept in main; known login with the same password: no card
     const asked = [];
     let answer = 'save';
     register({ prompt: async req => { asked.push(req); return answer; }, forProfile: P => ({ prompt: async req => { asked.push({ ...req, to: P.id }); return answer; } }) });

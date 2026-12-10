@@ -445,6 +445,8 @@ async function buildOtpItems(P, url) {
 }
 
 /** A real click or ArrowDown in a field: look at what has focus and show the list when it is an address, card, login, or code field. */
+const needsSecure = hit => !!(hit.card || hit.otp || (hit.loginField && hit.loginField !== 'username-only'));
+
 async function probe(tabId, w, click) {
   const seq = (seqs.get(w.win) || 0) + 1;
   seqs.set(w.win, seq);
@@ -456,13 +458,14 @@ async function probe(tabId, w, click) {
     const z = wc.getZoomFactor() || 1, x = click.x / z, y = click.y / z, r = hit.rect;
     if (x < r.x - 1 || x > r.x + r.w + 1 || y < r.y - 1 || y > r.y + r.h + 1) return;
   }
-  if ((hit.card || hit.otp || hit.loginField) && !(secure(wc.getURL()) && secure(hit.url))) return; // cards, logins and codes: https (or loopback) only
+  const safe = secure(wc.getURL()) && secure(hit.url);
+  if (!safe && needsSecure(hit)) return; // cards, sign-in forms and codes: https (or loopback) only
   if (hit.otp) {
     const items = await buildOtpItems(w.P, hit.url);
     if (!items.length || seqs.get(w.win) !== seq) return;
     return show({ ...w, tabId, wc, ...hit, items });
   }
-  if (hit.loginField) {
+  if (hit.loginField && safe) { // a lone email box on an http page still gets address suggestions below, never logins
     const items = await buildLoginItems(w.P, hit.url, hit.loginField === 'username-only');
     if (seqs.get(w.win) !== seq) return;
     if (items.length) return show({ ...w, tabId, wc, ...hit, items });
@@ -684,6 +687,7 @@ if (require.main === module) {
       assert.deepEqual(rows.map(i => i.kind), ['op-login', 'divider', 'op-login']);
       assert.equal(rows[2].sub, 'example.com');
     } finally { Object.assign(op, original); vault.of = originalOf; }
+    assert.deepEqual([{ card: true }, { otp: true }, { loginField: 'username' }, { loginField: 'password' }, { loginField: 'username-only' }, {}].map(needsSecure), [true, true, true, true, false, false]);
     console.log('owner-fill self-check ok');
   })().catch(e => { console.error(e); process.exitCode = 1; });
 }
