@@ -235,8 +235,14 @@ async function worker(layer, code, files = []) {
       'fe80::1',
       '::ffff:192.168.0.1',
       '::ffff:c0a8:1',
+      '::ffff:0:7f00:1',
+      '::ffff:1',
       '0.0.0.0',
-      'router.local'
+      'router.local',
+      'router.local.',
+      'localhost.',
+      'foo.localhost.',
+      'intranet.'
     ])
       check(SB.localAddress(address), 'local address blocked ' + address);
     for (const u of [
@@ -245,7 +251,10 @@ async function worker(layer, code, files = []) {
       'http://127.1',
       'http://0x7f000001',
       'http://2130706433',
-      'http://[::ffff:c0a8:1]'
+      'http://[::ffff:c0a8:1]',
+      'http://[::ffff:0:127.0.0.1]/',
+      'http://[::ffff:0:7f00:1]/',
+      'http://[::ffff:1]/'
     ])
       check(!(await SB.allowURL(u)), 'blocked URL ' + u);
     check(

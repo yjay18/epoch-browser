@@ -83,8 +83,10 @@ function localAddress(host) {
   let h = String(host)
     .toLowerCase()
     .replace(/^\[|\]$/g, '')
-    .split('%')[0];
+    .split('%')[0]
+    .replace(/\.+$/, '');
   if (
+    !h ||
     h === 'localhost' ||
     h.endsWith('.localhost') ||
     h.endsWith('.local') ||
@@ -117,11 +119,12 @@ function localAddress(host) {
     if (h.startsWith('::ffff:')) {
       const tail = h.slice(7);
       if (net.isIP(tail) === 4) return localAddress(tail);
-      const parts = tail.split(':');
-      if (parts.length === 2) {
+      if (/^[0-9a-f]{1,4}:[0-9a-f]{1,4}$/.test(tail)) {
+        const parts = tail.split(':');
         const n = parseInt(parts[0], 16) * 65536 + parseInt(parts[1], 16);
         return localAddress([n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.'));
       }
+      return true;
     }
   }
   return false;
