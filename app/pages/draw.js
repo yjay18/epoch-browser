@@ -519,7 +519,8 @@ async function mount(root, api, id, { page = false } = {}) {
   const content = el('div','draw-lib-content'); const header = el('div','draw-lib-header'), fold = el('button','draw-lib-fold','›'), handle = el('button','draw-lib-handle','‹');
   fold.setAttribute('aria-label','Collapse library'); handle.setAttribute('aria-label','Expand library');
   header.append(librarySearch,fold); shelf.append(header,content,handle);
-  let expanded = {Yours:true, Stickers:true}, savedScroll = 0;
+  const expanded = {Stickers:true};
+  let savedScroll = 0;
   try {
     Object.assign(expanded,JSON.parse(localStorage.getItem(LIB_KEY+'-sections')));
     shelf.classList.toggle('folded',localStorage.getItem(LIB_KEY+'-folded')==='1');
@@ -565,7 +566,7 @@ async function mount(root, api, id, { page = false } = {}) {
       if (query && !items.length) continue;
       const heading = el('button','draw-lib-heading',section), grid = el('div','draw-lib-grid');
       heading.dataset.section = section;
-      const open = !!query || !!expanded[section];
+      const open = !!query || (expanded[section] ?? (yours && items.length>0));
       heading.setAttribute('aria-expanded',String(open));
       heading.onclick = () => {
         if (query) return;
