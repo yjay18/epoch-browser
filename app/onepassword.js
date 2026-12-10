@@ -16,16 +16,20 @@ const FILL_TTL_MS = 60 * 1000;
 const MAX_BUF = 8 * 1024 * 1024;
 const REF_ID = /^[A-Za-z0-9]{1,64}$/; // 1Password vault/item ids: never let a title or URL shape args or op:// refs
 
-const metaCache = new Map(); // `${profileId}:${vaultId || '*'}` -> { at, items: [{ id, title, vaultId, username, urls, hasTotp }] }
+const metaCache = new Map(); // Per-profile, account and vault. Metadata only.
 const transfers = new Map(); // progress of active copies by profile
 const recentFills = new Map(); // profileId -> Map<sha256, expiresAt>
 let hooksBound = false;
 let quitHookBound = false;
 
 // An app started from Finder has a bare PATH, so look where Homebrew and the 1Password installer put `op`.
-const bin = () => (opPath !== 'op' ? opPath : (process.platform === 'win32'
-  ? [process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Microsoft/WinGet/Links/op.exe'), process.env.ProgramFiles && path.join(process.env.ProgramFiles, '1Password CLI/op.exe')].filter(Boolean)
-  : ['/opt/homebrew/bin/op', '/usr/local/bin/op', '/opt/local/bin/op', ...['.local/bin/op', '.nix-profile/bin/op'].map(rel => path.join(require('node:os').homedir(), rel))]).find(p => fs.existsSync(p)) || 'op');
+function bin() {
+  if (opPath !== 'op') return opPath;
+  const candidates = process.platform === 'win32'
+    ? [process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Microsoft/WinGet/Links/op.exe'), process.env.ProgramFiles && path.join(process.env.ProgramFiles, '1Password CLI/op.exe')].filter(Boolean)
+    : ['/opt/homebrew/bin/op', '/usr/local/bin/op', '/opt/local/bin/op', ...['.local/bin/op', '.nix-profile/bin/op'].map(rel => path.join(require('node:os').homedir(), rel))];
+  return candidates.find(p => fs.existsSync(p)) || 'op';
+}
 const profileKey = P => (P && P.id) ? String(P.id) : 'default';
 
 const accountOf = P => vaultIdOf(P, 'onepasswordAccount');
@@ -40,9 +44,10 @@ function vaultIdOf(P, field = 'onepasswordVault') {
 /** Classify op stderr without ever leaking item names, secrets, or paths. */
 function classifyOpError(stderr, code) {
   const s = String(stderr || '').toLowerCase();
+  if (/timed? out|timeout/.test(s)) return approvalTimeout();
   if (/multiple accounts|more than one account|specify.*account/.test(s)) return chooseAccount();
   if (/no accounts|no account|integration|connect.*1password/.test(s)) return setupError();
-  if (/denied|sign in|not signed in|no accounts|session expired|authorization|biometric|touch id|authentication required|cancel|locked|connect.*1password|app integration/.test(s)) {
+  if (/denied|sign in|not signed in|session expired|authorization|biometric|touch id|authentication required|cancel|locked/.test(s)) {
     return { error: 'locked', message: 'Unlock 1Password in the 1Password app and allow CLI access.' };
   }
   if (/isn't an item|not found|could not find|no matching|no one-time password|does not have.*one-time/.test(s)) {
@@ -54,7 +59,7 @@ function classifyOpError(stderr, code) {
 /** Run `op <args>` directly via spawn (never a shell). Always closes stdin so `op` never hangs on [Y/n]. */
 function execOp(args, { stdin, timeoutMs = TIMEOUT_MS, signal } = {}) {
   return new Promise(resolve => {
-    if (signal && signal.aborted) { resolve({ ok: false, error: 'aborted', message: 'Canceled.' }); return; }
+    if (signal && signal.aborted) { resolve({ ok: false, error: 'aborted', message: 'Cancelled.' }); return; }
     const { spawn } = require('node:child_process');
     let child;
     try { child = spawn(bin(), args, { stdio: ['pipe', 'pipe', 'pipe'] }); }
@@ -97,8 +102,8 @@ function execOp(args, { stdin, timeoutMs = TIMEOUT_MS, signal } = {}) {
         : { ok: false, error: 'op-failed', message: 'Could not run 1Password CLI.' });
     });
     child.on('close', code => {
-      if (timedOut) { finish({ ok: false, error: 'timeout', message: 'Approval timed out. Try again and approve the request in 1Password.' }); return; }
-      if (aborted) { finish({ ok: false, error: 'aborted', message: 'Canceled.' }); return; }
+      if (timedOut) { finish(approvalTimeout()); return; }
+      if (aborted) { finish({ ok: false, error: 'aborted', message: 'Cancelled.' }); return; }
       if (outBytes > MAX_BUF) { finish({ ok: false, error: 'op-failed', message: '1Password output was too large.' }); return; }
       const stdout = Buffer.concat(out).toString('utf8');
       if (code === 0) { finish({ ok: true, stdout }); return; }
@@ -120,16 +125,10 @@ async function execOpJson(args, opts) {
   catch { return { ok: false, error: 'bad-output', message: 'Could not read 1Password output.' }; }
 }
 
-/** stdout of `op <args>`, or null on any failure. Never logs stderr. */
-async function run(args, opts) {
-  const r = await execOp(args, opts);
-  return r.ok ? r.stdout : null;
-}
-
 /** Turned on in P's settings (vault.onepassword; off by default; per profile, 17.9). */
 function enabled(P) { try { const ss = require('./settings-store'), v = (P ? ss.of(P) : ss).get('vault'); return !!(v && v.onepassword); } catch { return false; } }
 /** Does the `op` CLI answer? */
-async function installed() { return /^\d+\.\d+/.test((await run(['--version'], { timeoutMs: 5000 })) || ''); }
+async function installed() { return (await cliVersion()).ok; }
 /** Is the `op` CLI available and enabled in settings? */
 async function available(P) { return enabled(P) && installed(); }
 
@@ -256,26 +255,25 @@ async function listMatches(P, siteOrUrl, { refresh = false, signal } = {}) {
     const r = await accountCall(P, args, { signal });
     if (!r.ok) return { ...r, items: [] };
     if (!Array.isArray(r.data)) return { ok: false, error: 'bad-output', items: [] };
-    const items = r.data.map(summarizeItem).filter(Boolean);
-    entry = { at: Date.now(), items };
+    const items = r.data.map(summarizeItem).filter(Boolean).map(item => ({ ...item, accountId: r.accountId }));
+    entry = { at: Date.now(), items, accountId: r.accountId };
     if (key !== cacheKey(P, vaultIdOf(P))) return { ok: false, error: 'changed', items: [] };
     metaCache.set(key, entry);
   }
   const items = siteOrUrl ? entry.items.filter(it => siteMatches(it.urls, siteOrUrl, false)) : entry.items.slice();
-  return { ok: true, items };
+  return { ok: true, items, accountId: entry.accountId };
 }
 
 async function accountCall(P, args, opts, json = true) {
-  let id = accountOf(P);
+  const selected = accountOf(P);
   const ver = await cliVersion();
   if (!ver.ok) return ver;
-  if (!id) {
-    const accounts = await listAccounts();
-    if (!accounts.ok) return accounts;
-    if (accounts.accounts.length !== 1) return chooseAccount();
-    id = accounts.accounts[0].id;
-  }
-  return (json ? execOpJson : execOp)([...args, '--account', id], opts);
+  const account = await resolveAccount(selected);
+  if (!account.ok) return account;
+  if (selected !== accountOf(P) || opts?.accountId && opts.accountId !== account.id) return chooseAccount();
+  const result = await (json ? execOpJson : execOp)([...args, '--account', account.id], opts);
+  if (selected !== accountOf(P) && args[1] !== 'create') return chooseAccount();
+  return { ...result, accountId: account.id };
 }
 
 async function cliVersion() {
@@ -307,7 +305,7 @@ async function getCredential(P, itemId, vaultId = '', opts = {}) {
   const password = fieldValue(fields, f => f.purpose === 'PASSWORD' || f.id === 'password' || String(f.label || '').toLowerCase() === 'password');
   const hasTotp = fields.some(f => f.type === 'OTP' || f.purpose === 'OTP');
   updateCachedMeta(P, String(itemId), { ...(username ? { username } : {}), hasTotp });
-  if (!password) return { ok: false, error: 'not-found', message: 'That 1Password item has no saved password.' };
+  if (!password) return { ok: false, error: 'not-found', noPassword: true, message: 'That 1Password item has no saved password.' };
   return {
     ok: true,
     id: String(it.id || itemId),
@@ -348,20 +346,18 @@ async function fetchItem(site, username, P, signal) {
   const key = siteKeyOf(site);
   if (!key) return null;
   const vault = vaultIdOf(P);
-  let items;
-  try {
-    const args = ['item', 'list', '--categories', 'Login', '--format', 'json', ...(vault ? ['--vault', vault] : [])];
-    items = JSON.parse((await accountCall(P, args, { signal }, false)).stdout || 'null');
-  } catch { return null; }
+  const args = ['item', 'list', '--categories', 'Login', '--format', 'json', ...(vault ? ['--vault', vault] : [])];
+  const listed = await accountCall(P, args, { signal });
+  const items = listed.data;
   if (!Array.isArray(items)) return null;
   const hit = items.find(it => it && Array.isArray(it.urls) && it.urls.some(u => u && siteKeyOf(u.href) === key) &&
     (!username || it.additional_information === username) && it.vault && REF_ID.test(it.vault.id) && REF_ID.test(it.id));
   if (!hit) return null;
   const ref = field => `op://${hit.vault.id}/${hit.id}/${field}`;
   const strip = s => s.replace(/\r?\n$/, ''); // `op read` ends with a newline
-  const password = (await accountCall(P, readArgs(ref('password')), { signal }, false)).stdout;
+  const password = (await accountCall(P, readArgs(ref('password')), { signal, accountId: listed.accountId }, false)).stdout;
   if (!password || !strip(password)) return null;
-  const user = (await accountCall(P, readArgs(ref('username')), { signal }, false)).stdout;
+  const user = (await accountCall(P, readArgs(ref('username')), { signal, accountId: listed.accountId }, false)).stdout;
   return { username: strip(user || ''), password: strip(password) };
 }
 
@@ -403,7 +399,7 @@ function normalizeOriginHref(origin, site) {
 }
 
 /** Create a new Login item in 1Password via stdin JSON (never secrets in argv). */
-async function createItem(P, { origin, site, title, username = '', password, totp, vaultId, _skipAvailableCheck = false } = {}) {
+async function createItem(P, { origin, site, title, username = '', password, totp, vaultId, accountId, _skipAvailableCheck = false } = {}) {
   if (P && P.incognito) return { ok: false, error: 'refused', message: 'Not available in a Private window.' };
   const { siteKeyOf, isCard, totpUri } = require('./vault');
   if (!_skipAvailableCheck && !await available(P)) return { ok: false, error: 'unavailable', message: 'Turn on 1Password in Settings first.' };
@@ -433,14 +429,14 @@ async function createItem(P, { origin, site, title, username = '', password, tot
     fields
   };
   const args = ['item', 'create', '--format', 'json', ...(vault ? ['--vault', vault] : []), '-'];
-  const r = await accountCall(P, args, { stdin: JSON.stringify(body) });
+  const r = await accountCall(P, args, { stdin: JSON.stringify(body), accountId });
   if (!r.ok) return r;
   const createdId = r.data && typeof r.data.id === 'string' ? r.data.id : '';
   if (!REF_ID.test(createdId)) return { ok: false, error: 'bad-output', message: '1Password did not return a valid item id.' };
   const resVaultId = (r.data.vault && REF_ID.test(String(r.data.vault.id || '')) && r.data.vault.id) || vault;
   const entry = getWarmBucket(P, vaultIdOf(P));
-  if (entry && (!vault || !vaultIdOf(P) || vault === vaultIdOf(P))) {
-    entry.items.unshift({ id: createdId, title: body.title, vaultId: resVaultId, username: String(username || ''), urls: body.urls, hasTotp });
+  if (entry && entry.accountId === r.accountId && (!vault || !vaultIdOf(P) || vault === vaultIdOf(P))) {
+    entry.items.unshift({ id: createdId, accountId: r.accountId, title: body.title, vaultId: resVaultId, username: String(username || ''), urls: body.urls, hasTotp });
   }
   return { ok: true, id: createdId, vaultId: resVaultId };
 }
@@ -455,19 +451,24 @@ async function listAccounts() {
   return { ok: true, accounts: r.data.map(a => ({ id: a.account_uuid, label: [a.email, a.url].filter(Boolean).join(' · ') || a.account_uuid })) };
 }
 
+const approvalTimeout = () => ({ ok: false, error: 'timeout', message: 'Approval timed out. Try again and approve the request in 1Password.' });
 const setupError = () => ({ ok: false, error: 'setup', message: 'Add an account and enable CLI integration in 1Password.' });
 const chooseAccount = () => ({ ok: false, error: 'choose-account', message: 'Choose a 1Password account in Settings.' });
 
-async function openItem(P, itemId, vaultId, open = url => require('electron').shell.openExternal(url)) {
+async function resolveAccount(id) {
+  if (id) return { ok: true, id };
+  const r = await listAccounts();
+  if (!r.ok) return r;
+  return r.accounts.length === 1 ? { ok: true, id: r.accounts[0].id } : chooseAccount();
+}
+
+async function openItem(P, itemId, vaultId, { accountId, open = url => require('electron').shell.openExternal(url) } = {}) {
   if (P?.incognito || !enabled(P)) return { ok: false, error: 'refused' };
   if (![itemId, vaultId].every(id => typeof id === 'string' && REF_ID.test(id))) return { ok: false, error: 'bad-input' };
-  let id = accountOf(P);
-  if (!id) {
-    const r = await listAccounts();
-    if (!r.ok) return r;
-    if (r.accounts.length !== 1) return chooseAccount();
-    id = r.accounts[0].id;
-  }
+  const account = await resolveAccount(accountOf(P));
+  if (!account.ok) return account;
+  if (accountId && accountId !== account.id) return chooseAccount();
+  const id = account.id;
   const link = new URL('onepassword://view-item');
   link.search = new URLSearchParams({ a: id, v: vaultId, i: itemId }).toString();
   try { await open(link.href); return { ok: true }; }
@@ -525,6 +526,9 @@ async function copyLogins(P, { vaultId }, progress) {
   if (!enabled(P)) return { ok: false, error: 'unavailable', message: 'Turn on 1Password in Settings.' };
   const vaultMod = require('./vault');
   if (vaultId && !REF_ID.test(String(vaultId))) return { ok: false, error: 'bad-input', message: 'Invalid 1Password vault id.' };
+  const account = await resolveAccount(progress.account);
+  if (!account.ok) return account;
+
   if (!await vaultMod.confirmOwner('transfer saved Dot logins to 1Password').catch(() => false)) {
     return { ok: false, error: 'refused', message: 'Touch ID must confirm before Dot can transfer saved Dot logins to 1Password.' };
   }
@@ -541,7 +545,7 @@ async function copyLogins(P, { vaultId }, progress) {
 
   // List existing items in target vault once so exact site+username duplicates are skipped without recreating.
   const listArgs = ['item', 'list', '--categories', 'Login', '--format', 'json', ...(targetVault ? ['--vault', targetVault] : [])];
-  const existingRes = await accountCall(P, listArgs);
+  const existingRes = await accountCall(P, listArgs, { accountId: account.id });
   if (!existingRes.ok) return existingRes;
   if (!Array.isArray(existingRes.data)) return { ok: false, error: 'bad-output', message: 'Could not read existing 1Password logins.' };
 
@@ -575,6 +579,7 @@ async function copyLogins(P, { vaultId }, progress) {
       password: l.password,
       totp: l.totp,
       vaultId: targetVault,
+      accountId: existingRes.accountId,
       _skipAvailableCheck: true
     });
     if (cr.ok && REF_ID.test(cr.id)) {
@@ -584,7 +589,7 @@ async function copyLogins(P, { vaultId }, progress) {
     } else {
       failed++;
       if (!firstError) firstError = cr;
-      if (cr.error === 'locked' || cr.error === 'not-installed' || cr.error === 'timeout') break;
+      if (cr.error === 'choose-account' || cr.error === 'locked' || cr.error === 'not-installed' || cr.error === 'timeout') break;
     }
   }
   clearCache(pk);
@@ -772,6 +777,7 @@ if (require.main === module) {
               { id: 'otp', type: 'OTP', purpose: 'OTP', label: 'one-time password', value: 'otpauth://totp/x?secret=JBSWY3DPEHPK3PXP' }
             ]
           },
+          { id: 'tenant', title: 'Tenant', vault: { id: 'vault1' }, urls: [{ href: 'https://one.github.io' }] },
           { id: 'item2', title: 'Other', vault: { id: 'vault1' }, urls: [{ href: 'https://other.test' }], fields: [] },
           {
             id: 'item3', title: 'Passkey', vault: { id: 'vault1' }, additional_information: 'pk',
@@ -864,6 +870,7 @@ else process.exit(1);
       try {
         // status(fetchVaults: false) may check --version via installed() but must NEVER invoke `op vault list` or `item`
         const beforeCalls = fs.readFileSync(calls, 'utf8').trim().split('\n').length;
+        assert.equal((await execOp(['--version'], { timeoutMs: 1 })).error, 'timeout');
         const stNoFetch = await status(P);
         assert.equal(stNoFetch.ok, true);
         assert.equal(stNoFetch.vaults.length, 0);
@@ -877,11 +884,15 @@ else process.exit(1);
         const fixture = changes => fs.writeFileSync(stateFile, JSON.stringify({ ...initialState, ...changes }));
         fixture({ accounts: [{ account_uuid: 'account1' }, { account_uuid: 'account2' }] });
         assert.equal((await listMatches(P, 'example.com')).error, 'choose-account');
+        assert.equal((await transferFromVault(P)).error, 'choose-account');
+        const multiStatus = await status(P, { fetchVaults: true });
+        assert.equal(multiStatus.message, chooseAccount().message);
+        assert.equal(multiStatus.accounts.length, 2);
         vaultSetting.onepasswordAccount = 'account2';
         assert.ok((await listMatches(P, 'example.com')).ok);
         vaultSetting.onepasswordAccount = '';
         assert.equal(peekCachedMatches(P, 'example.com'), null);
-        for (const [failure, error] of [['app integration disabled', 'setup'], ['authorization denied', 'locked'], ['unrecognised', 'op-failed']]) {
+        for (const [failure, error] of [['app integration disabled', 'setup'], ['authorization denied', 'locked'], ['timed out waiting for approval', 'timeout'], ['multiple accounts', 'choose-account'], ['unrecognised', 'op-failed']]) {
           fixture({ failure });
           assert.equal((await listMatches(P, 'example.com')).error, error);
         }
@@ -895,10 +906,15 @@ else process.exit(1);
         const m1 = await listMatches(P, 'https://www.example.com');
         assert.equal(m1.ok, true);
         assert.equal(m1.items.length, 1);
+        assert.equal((await getCredential(P, 'item1', 'vault1', { accountId: 'account2' })).error, 'choose-account');
         assert.ok(!('password' in m1.items[0]), 'cache holds no password');
         const callsAfterList = fs.readFileSync(calls, 'utf8').trim().split('\n').length;
         assert.equal(relatedMatches(P, 'https://login.example.com')[0].savedHost, 'example.com');
         assert.deepEqual(relatedMatches(P, 'https://127.0.0.1'), []);
+        assert.deepEqual(relatedMatches(P, 'https://localhost'), []);
+        assert.deepEqual(relatedMatches(P, 'https://two.github.io'), []);
+        assert.equal(relatedMatches(P, 'https://login.one.github.io')[0].savedHost, 'one.github.io');
+        assert.ok(!relatedMatches(P, 'https://other.example.net').length);
         const m2 = peekCachedMatches(P, 'https://example.com/a');
         assert.equal(m2.length, 1);
         const m3 = await listMatches(P, 'https://example.com/b');
@@ -925,13 +941,13 @@ else process.exit(1);
         const cr = await createItem(P, { origin: 'https://newsite.test', username: 'u@x', password: 'TopSecret=1,2"3', totp: { secret: 'JBSWY3DPEHPK3PXP', digits: 6, period: 30, algorithm: 'SHA1' } });
         assert.equal(cr.ok, true);
         let opened;
-        assert.ok((await openItem(P, cr.id, 'vault1', url => { opened = url; })).ok);
+        assert.ok((await openItem(P, cr.id, 'vault1', { open: url => { opened = url; } })).ok);
         assert.equal(opened, `onepassword://view-item?a=account1&v=vault1&i=${cr.id}`);
 
         // Touch-ID-gated vault transfer (copy by default) + verified clear + CSV export
         const V = vaultMod.of(P);
         await V.ready;
-        await V.save({ origin: 'https://example.com', username: 'ann', password: 'dup' }); // duplicate -> skipped
+        await V.save({ origin: 'https://www.example.com', username: 'ann', password: 'dup' }); // duplicate -> skipped
         await V.save({ origin: 'https://move1.test', username: 'm1', password: 'pw=1,2"3' });
         await V.save({ origin: 'https://move2.test', username: 'm2', password: 'pw2' });
         const m1Row = V.listFor('move1.test')[0];

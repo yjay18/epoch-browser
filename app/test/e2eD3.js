@@ -365,6 +365,9 @@ module.exports = async h => {
     await vStore.ready;
     const tmpOp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-op-'));
     const opShim = path.join(tmpOp, 'op'), opRunner = path.join(tmpOp, 'op-runner.js'), opStateFile = path.join(tmpOp, 'state.json'), opCallsFile = path.join(tmpOp, 'calls.log');
+    const openItem = onepassword.openItem;
+    const openedItems = [];
+    onepassword.openItem = (P, itemId, vaultId, opts) => openItem(P, itemId, vaultId, { ...opts, open: url => openedItems.push(url) });
     const siteUrl = at('127.0.0.1', '');
     fs.writeFileSync(opStateFile, JSON.stringify({
       vaults: [{ id: 'v1', name: 'Personal' }, { id: 'v2', name: 'Work' }],
@@ -401,6 +404,7 @@ else if (args[0] === 'item' && args[1] === 'get') {
   else console.log(JSON.stringify(hit));
 }
 else if (args[0] === 'item' && args[1] === 'create') {
+  if (st.delayCopy) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 900);
   const payload = JSON.parse(stdin);
   const v = flag('--vault') || 'v1';
   const id = 'opcreated' + (st.nextId++);
@@ -485,6 +489,12 @@ else process.exit(1);
       await answer(askOp, 'op-save');
       check('answering op-save creates item in 1Password via stdin', !!await until(() => JSON.parse(fs.readFileSync(opStateFile, 'utf8')).items.some(x => x.additional_information === 'fresh@x.test'), 6000));
 
+      const editTab = await open(at('127.0.0.1', '/d3/login')), editPage = tabs.wcOf(editTab);
+      await editPage.executeJavaScript(`document.querySelector('[name=email]').value = 'op@x.test'; document.querySelector('[name=password]').value = 'changed-fixture'; document.querySelector('form').requestSubmit(); true`);
+      const openCard = await until(() => prompts(Wm).find(p => p.kind === 'login' && p.choices[0]?.id === 'op-open'), 8000);
+      check('existing login offers to open in 1Password', !!openCard);
+      await answer(openCard, 'op-open');
+      check('open choice sends the item to the recorder', !!await until(() => openedItems.includes('onepassword://view-item?a=account1&v=v1&i=opitem1')));
       // Settings transfer (copy by default) + duplicate skip + two-step verified cleanup
       const dotEntry = vStore.listFor(`127.0.0.1:${PORT}`).find(x => x.username === 'dot@x.test');
       await vStore.setTotp(dotEntry.id, 'JBSWY3DPEHPK3PXP');
@@ -493,15 +503,16 @@ else process.exit(1);
       await I(`openSettingsSection('vault'); true`);
       check('settings 1Password controls appear when enabled', !!await until(() => I(`!document.getElementById('opControls').hidden`)));
       const accountState = JSON.parse(fs.readFileSync(opStateFile, 'utf8'));
+      accountState.delayCopy = true;
       accountState.accounts = [{ account_uuid: 'account1' }, { account_uuid: 'account2' }];
       fs.writeFileSync(opStateFile, JSON.stringify(accountState));
       await I(`document.getElementById('opRefresh').click(); true`);
       check('settings asks for an account', !!await until(() => I(`!document.getElementById('opAccountRow').hidden && document.getElementById('st-op').textContent.includes('Choose')`)));
       await I(`document.getElementById('opAccount').value = 'account1'; document.getElementById('opAccount').dispatchEvent(new Event('change')); true`);
-      await I(`document.getElementById('opRefresh').click(); true`);
       check('vault dropdown loads Personal and Work vaults on refresh', !!await until(() => I(`[...document.getElementById('opVault').options].some(o => o.textContent === 'Work')`), 6000));
       await I(`document.getElementById('opTransfer').click(); true`);
       check('active copy offers cancellation', !!await until(() => I(`document.getElementById('opTransfer').textContent === 'Cancel'`)));
+      check('copy progress reports the current item and total', !!await until(() => I(`/^Copying [12] of 2$/.test(document.getElementById('st-op').textContent)`), 6000));
       check('transfer copies Dot login+TOTP to 1Password and skips duplicate', !!await until(() => I(`document.getElementById('st-op').textContent.includes('Copied 1')`), 6000)
         && vStore.listFor(`127.0.0.1:${PORT}`).length === 2
         && JSON.parse(fs.readFileSync(opStateFile, 'utf8')).items.some(it => it.additional_information === 'dot@x.test' && it.fields.some(f => f.type === 'OTP' && f.value.includes('JBSWY3DPEHPK3PXP'))));
@@ -518,6 +529,7 @@ else process.exit(1);
       check('1Password passwords never appear in op argv', allOpCalls.every(c => !JSON.stringify(c.args).includes('NewTopSecret!99')
         && !JSON.stringify(c.args).includes('dot-password-1') && !JSON.stringify(c.args).includes('dup-password')));
     } finally {
+      onepassword.openItem = openItem;
       onepassword._setOpPath('op');
       settingsStore.of(P0).set('vault', { enabled: true, onepassword: false, onepasswordVault: '' });
       for (const l of vStore.listFor(`127.0.0.1:${PORT}`)) await vStore.remove(l.id).catch(() => {});

@@ -1021,7 +1021,7 @@ function renderGhost() {
   pick('ghostSession', S.settings.ghost.session);
   $('replayRetention').value = S.settings.ghost.replay;
 }
-let opState = { installed: false, vaults: [], transferredCount: 0 };
+let opState = { installed: false, canConfirm: false, vaults: [], transferredCount: 0 };
 function disarmOpClear() {
   const b = $('opClearTransferred');
   if (!b) return;
@@ -1037,7 +1037,8 @@ function renderOpControls() {
   $('opAccountRow').hidden = accounts.length < 2;
   $('opAccount').replaceChildren(new Option('Choose an account', ''), ...accounts.map(a => new Option(a.label, a.id)));
   $('opAccount').value = S.settings.vault.onepasswordAccount || '';
-  $('opTransfer').hidden = $('opExportCsv').hidden = opState.canConfirm === false;
+  $('opExportCsv').hidden = !opState.canConfirm;
+  $('opTransfer').hidden = !opState.canConfirm || !opState.installed;
   const sel = $('opVault');
   const wanted = S.settings.vault.onepasswordVault || '';
   const opts = [el('option', '', 'Default vault')];
@@ -1057,7 +1058,8 @@ function renderOpControls() {
   }
   sel.replaceChildren(...opts);
   sel.value = wanted;
-  $('opVaultRow').hidden = !opState.installed;
+  $('opVault').hidden = !opState.installed || !opState.vaults.length;
+  document.querySelector('label[for=opVault]').hidden = $('opVault').hidden;
   $('opTransfer').disabled = !opState.installed;
   const clr = $('opClearTransferred');
   clr.hidden = !(opState.transferredCount > 0 && opState.canConfirm);
@@ -1269,7 +1271,7 @@ function wireSections() {
     const r = await save('vault', { ...S.settings.vault, onepassword: on }, 'vault',
       on ? '✓ 1Password is on' : '✓ 1Password is off');
     if (r && r.ok) S.settings.vault = r.value;
-    if (!on) disarmOpClear();
+    if (!on) { opState.accounts = []; opState.vaults = []; disarmOpClear(); }
     renderOpControls();
     if (on) await loadOpStatus(true);
   });

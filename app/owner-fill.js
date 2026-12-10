@@ -401,11 +401,11 @@ async function buildLoginItems(P, url, usernameOnly = false) {
     if (Array.isArray(cached)) {
       for (const m of cached) {
         const subTitle = m.title && m.username && m.title !== m.username ? `${m.title} · 1Password` : '1Password';
-        items.push({ id: `op:${m.id}`, kind: 'op-login', opId: m.id, vaultId: m.vaultId, username: m.username, title: m.username || m.title || site || 'Login', sub: subTitle });
+        items.push({ id: `op:${m.id}`, kind: 'op-login', opId: m.id, accountId: m.accountId, vaultId: m.vaultId, username: m.username, title: m.username || m.title || site || 'Login', sub: subTitle });
       }
       const related = op.relatedMatches(P, url).filter(m => !usernameOnly || m.username);
       if (related.length) items.push({ kind: 'divider', title: `Other logins for ${related[0].domain}` });
-      for (const m of related) items.push({ kind: 'op-login', opId: m.id, vaultId: m.vaultId, username: m.username, title: m.username || m.title, sub: m.savedHost });
+      for (const m of related) items.push({ kind: 'op-login', opId: m.id, accountId: m.accountId, vaultId: m.vaultId, username: m.username, title: m.username || m.title, sub: m.savedHost });
     } else if (!usernameOnly && await op.installed()) {
       items.push({ id: 'op-unlock', kind: 'op-unlock', title: 'Fill from 1Password', sub: 'Unlock with Touch ID or 1Password' });
     }
@@ -422,7 +422,7 @@ async function buildOtpItems(P, url) {
     if (Array.isArray(cached)) {
       for (const m of cached) {
         if (m.hasTotp === false) continue;
-        items.push({ id: `op-otp:${m.id}`, kind: 'op-otp', opId: m.id, vaultId: m.vaultId, title: m.title || hostOf(url) || '1Password 2FA', sub: [m.username, '1Password'].filter(Boolean).join(' · ') });
+        items.push({ id: `op-otp:${m.id}`, kind: 'op-otp', opId: m.id, accountId: m.accountId, vaultId: m.vaultId, title: m.title || hostOf(url) || '1Password 2FA', sub: [m.username, '1Password'].filter(Boolean).join(' · ') });
       }
     } else if (await op.installed()) {
       items.push({ id: 'op-otp-unlock', kind: 'op-otp-unlock', title: 'Fill 2FA from 1Password', sub: 'Unlock to check items' });
@@ -512,11 +512,11 @@ async function pick(win, i) {
       const cands = m.items.filter(x => x.hasTotp !== false);
       if (!cands.length) { notifyOwner(o.P, `No matching 1Password item for ${hostOf(o.url) || 'this site'}.`); return { ok: false, error: 'not-found' }; }
       if (cands.length > 1) return reopenWith(o, await buildOtpItems(o.P, o.url));
-      const otpRes = await op.getOtp(o.P, cands[0].id, cands[0].vaultId);
+      const otpRes = await op.getOtp(o.P, cands[0].id, cands[0].vaultId, { accountId: cands[0].accountId });
       if (!otpRes.ok) { notifyOwner(o.P, otpRes.message || 'No one-time code saved on that 1Password item.'); return { ok: false, error: otpRes.error || 'op-failed' }; }
       code = otpRes.code;
     } else if (item.kind === 'op-otp') {
-      const otpRes = await op.getOtp(o.P, item.opId, item.vaultId);
+      const otpRes = await op.getOtp(o.P, item.opId, item.vaultId, { accountId: item.accountId });
       if (!otpRes.ok) { notifyOwner(o.P, otpRes.message || 'No one-time code saved on that 1Password item.'); return { ok: false, error: otpRes.error || 'op-failed' }; }
       code = otpRes.code;
     } else if (item.kind === 'vault-totp') {
@@ -542,9 +542,9 @@ async function pick(win, i) {
         if (op.relatedMatches(o.P, o.url).length) return reopenWith(o, await buildLoginItems(o.P, o.url));
         if (!m.items.length) { notifyOwner(o.P, `No 1Password login saved for ${hostOf(o.url) || 'this site'}.`); return { ok: false, error: 'not-found' }; }
         if (m.items.length > 1) return reopenWith(o, await buildLoginItems(o.P, o.url));
-        target = { opId: m.items[0].id, vaultId: m.items[0].vaultId };
+        target = { opId: m.items[0].id, accountId: m.items[0].accountId, vaultId: m.items[0].vaultId };
       }
-      const cred = await op.getCredential(o.P, target.opId, target.vaultId);
+      const cred = await op.getCredential(o.P, target.opId, target.vaultId, { accountId: target.accountId });
       if (!cred.ok) { notifyOwner(o.P, cred.message || 'Could not read 1Password item.'); return { ok: false, error: cred.error || 'op-failed' }; }
       username = cred.username; password = cred.password;
     }

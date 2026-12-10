@@ -380,6 +380,35 @@ async function formBack(wc, origin, spa = false) {
   return !p?.ok || p.loginOutcome === 'error' || (spa && p.loginOutcome !== 'success') || !!(p.passwordVisible ?? p.password);
 }
 
+const pendingOpSaves = new Map();
+
+function sameUsername(item, username) {
+  return String(item.username || '').trim().toLowerCase() === username.trim().toLowerCase();
+}
+
+async function saveInOnePassword(op, profile, pc, login, existing) {
+  const notify = body => pc.notify?.({ title: 'Dot · 1Password', body });
+  let match = existing;
+  if (!match) {
+    const matches = await op.listMatches(profile, login.origin, { refresh: true });
+    if (!matches.ok) { notify(matches.message || 'Could not list 1Password logins.'); return 'failed'; }
+    match = matches.items.find(item => sameUsername(item, login.username));
+    if (!match) {
+      const created = await op.createItem(profile, { ...login, accountId: matches.accountId });
+      if (created.ok) return 'saved-op';
+      notify(created.message || 'Could not save to 1Password.');
+      return 'failed';
+    }
+    const cred = await op.getCredential(profile, match.id, match.vaultId, { accountId: match.accountId });
+    if (!cred.ok && !cred.noPassword) { notify(cred.message); return 'failed'; }
+    if (cred.password === login.password) return 'same-op';
+  }
+  const opened = await op.openItem(profile, match.id, match.vaultId, { accountId: match.accountId });
+  if (!opened.ok) { notify(opened.message || 'Could not open the item in 1Password.'); return 'failed'; }
+  if (!existing) notify('Opened the existing login in 1Password.');
+  return 'opened-op';
+}
+
 /**
  * After a sign-in submit: offer to save through the shared prompt card (kind 'login'); on "save", vault.save (or 1Password
  * via stdin JSON when enabled). The password stays in this closure (main) until the card settles. Never rejects.
@@ -397,11 +426,10 @@ async function offerSave({ tabId, origin, username = '', password, profile = pro
   if (known && (await vault.secret(known.id)) === password) return 'same'; // e.g. Dot's own fill just submitted it
   offering.add(tabId);
   try {
-    const who = username ? username.slice(0, 80) : 'this site';
     const useOp = await op.available(profile);
     const cached = useOp ? op.peekCachedMatches(profile, origin) : null;
-    let opMatch = Array.isArray(cached)
-      ? cached.find(m => String(m.username || '').trim().toLowerCase() === username.trim().toLowerCase())
+    const opMatch = Array.isArray(cached)
+      ? cached.find(m => sameUsername(m, username))
       : null;
     const promptReq = useOp ? {
       kind: 'login',
@@ -416,37 +444,21 @@ async function offerSave({ tabId, origin, username = '', password, profile = pro
     } : {
       kind: 'login',
       origin: site,
-      text: known ? `update the saved password for ${who}?` : `save the password for ${who} in Dot?`,
+      text: known ? 'update the saved password in Dot?' : 'save this login in Dot?',
       choices: [{ id: 'save', label: known ? 'update' : 'save' }, { id: 'not-now', label: 'not now' }],
       safe: 'not-now'
     };
     const choice = await pc.prompt(promptReq);
-    if (choice === 'op-save') {
-      const matches = await op.listMatches(profile, origin, { refresh: true });
-      if (!matches.ok) { pc.notify?.({ title: 'Dot · 1Password', body: matches.message }); return 'failed'; }
-      opMatch = matches.items.find(m => String(m.username || '').trim().toLowerCase() === username.trim().toLowerCase());
-      if (opMatch) {
-        const cred = await op.getCredential(profile, opMatch.id, opMatch.vaultId);
-        if (!cred.ok) { pc.notify?.({ title: 'Dot · 1Password', body: cred.message }); return 'failed'; }
-        if (cred.password === password) return 'same-op';
-      }
-    }
-    if (choice === 'op-save' && !opMatch) {
-      const r = await op.createItem(profile, { origin, site, title: site, username, password });
-      if (!r || !r.ok) {
-        if (pc.notify) pc.notify({ title: 'Dot · 1Password', body: (r && r.message) || 'Could not save to 1Password.' });
-        return 'failed';
-      }
-      return 'saved-op';
-    }
-    if ((choice === 'op-open' || choice === 'op-save') && opMatch) {
-      const r = await op.openItem(profile, opMatch.id, opMatch.vaultId);
-      if (!r || !r.ok) {
-        if (pc.notify) pc.notify({ title: 'Dot · 1Password', body: (r && r.message) || 'Could not open the item in 1Password.' });
-        return 'failed';
-      }
-      if (choice === 'op-save') pc.notify?.({ title: 'Dot · 1Password', body: 'Opened the existing login in 1Password.' });
-      return 'opened-op';
+    if (useOp && (choice === 'op-save' || choice === 'op-open' && opMatch)) {
+      const login = { origin, site, title: site, username, password };
+      if (choice === 'op-open') return await saveInOnePassword(op, profile, pc, login, opMatch);
+      // A second tab's approved save must list after the first creation has finished.
+      const key = profile?.id || 'default';
+      const prior = pendingOpSaves.get(key) || Promise.resolve();
+      const pending = prior.catch(() => {}).then(() => saveInOnePassword(op, profile, pc, login));
+      pendingOpSaves.set(key, pending);
+      try { return await pending; }
+      finally { if (pendingOpSaves.get(key) === pending) pendingOpSaves.delete(key); }
     }
     if (choice !== 'save') return 'dismissed';
     await vault.save({ origin, username, password });
@@ -668,7 +680,7 @@ if (require.main === module) {
     assert.deepEqual(await realLogin({ site: 'example.com', page: pg, profile: PB }), { ok: false, error: 'not-found', message: 'no saved login for example.com' });
     assert.ok(!pg.sent.some(x => x.code.includes(PW)), 'A\'s password never reached B\'s page');
 
-    // save offer: a card with the site + username, password kept in main; known login with the same password: no card
+    // save offer: a card with the site, password kept in main; known login with the same password: no card
     const asked = [];
     let answer = 'save';
     register({ prompt: async req => { asked.push(req); return answer; }, forProfile: P => ({ prompt: async req => { asked.push({ ...req, to: P.id }); return answer; } }) });
@@ -688,7 +700,7 @@ if (require.main === module) {
     assert.equal(await offerSave({ profile: PB, tabId: 3, origin: 'https://example.com', username: 'ann', password: PW }), 'saved', 'B knows nothing of A\'s login');
     assert.equal(asked.at(-1).to, 'b'); assert.equal(bSaved.length, 1); assert.equal(saved.length, 2, 'and saves into B only');
 
-    // 1Password post-login save/update + recent-fill suppression + passkey guard notification
+    // Post-login creation, opening an existing item and recent-fill suppression.
     const op = require('./onepassword');
     const origOp = {
       getCredential: op.getCredential,
