@@ -144,10 +144,22 @@ function owners(P, windows, managers, contents) {
     const action = mine ? t.internal === 'dashboard' ? sleep ? 'Sleep' : null : 'End tab process' : null;
     add(t.wc, t.internal === 'dashboard' ? 'Dashboard' : t.internal === 'chat' ? 'Chat' : 'Tab: ' + (mine ? t.title : 'Other profile'), t.internal || t.isHome ? 'Dot' : 'Tabs', action, action ? () => sleep ? sleepSurface(m, t.id) : m.close(t.id) : null, 'tab:' + t.id);
   }
+  const profiles = require('./profiles'), extSessions = require('./extensions')._sessions();
   for (const wc of contents) if (!seen.has(wc.id) && !wc.isDestroyed()) {
-    const match = /^chrome-extension:\/\/([a-p]{32})\//.exec(wc.getURL());
-    if (match) { const ext = wc.session?.extensions?.getExtension(match[1]); add(wc, 'Extension: ' + (String(ext?.name || 'Background').slice(0, 500)), 'Extensions'); }
-    else { let title = 'Overlay: Other', group = 'Dot'; try { const url = new URL(wc.getURL()); if (/^https?:$/.test(url.protocol)) { title = 'Tab: ' + wc.getTitle().slice(0, 500); group = 'Tabs'; } else title = 'Overlay: ' + (url.searchParams.get('surface') || require('node:path').basename(url.pathname, '.html') || 'Other'); } catch {} add(wc, title, group); }
+    const owner = profiles.ofWebContents(wc), match = /^chrome-extension:\/\/([a-p]{32})\//.exec(wc.getURL());
+    if (match) {
+      const extOwner = extSessions.get(wc.session)?.P, mine = extOwner ? extOwner === P : !owner || owner === P;
+      const ext = mine ? wc.session?.extensions?.getExtension(match[1]) : null;
+      add(wc, 'Extension: ' + (mine ? String(ext?.name || 'Background').slice(0, 500) : 'Other profile'), 'Extensions');
+    } else {
+      let title = 'Overlay: Other', group = 'Dot';
+      try {
+        const url = new URL(wc.getURL());
+        if (/^https?:$/.test(url.protocol)) { title = 'Tab: ' + (owner === P ? wc.getTitle().slice(0, 500) : 'Other profile'); group = 'Tabs'; }
+        else title = 'Overlay: ' + (url.searchParams.get('surface') || require('node:path').basename(url.pathname, '.html') || 'Other');
+      } catch {}
+      add(wc, title, group);
+    }
   }
   return rows;
 }
