@@ -306,6 +306,9 @@ const REFUSED = new Set(['Network.getAllCookies', 'Network.getCookies', 'Network
   'DOM.setFileInputFiles',
   'Runtime.disable', 'Network.disable', 'Log.disable', // the console and network buffers and other Dot features rely on them
   'Memory.simulatePressureNotification', 'Memory.setPressureNotificationsSuppressed']);
+// Raw bodies would skip the redaction above (a sign-in request's body holds what the owner typed): the network tool reads them.
+const BODIES = new Set(['Network.getRequestPostData', 'Network.getResponseBody', 'Network.getResponseBodyForInterception',
+  'Network.searchInResponseBody', 'Network.streamResourceContent', 'Network.takeResponseBodyForInterceptionAsStream']);
 // Setters whose effect outlives the call: undone when the page's last owner releases it (the debugger stays attached,
 // so Chromium would keep them).
 const RESETS = {
@@ -347,6 +350,7 @@ function refuseCommand(method, params) {
   const domain = String(method).split('.')[0];
   if (!/^[A-Z][A-Za-z]+\.[a-z][A-Za-z]+$/.test(method) || !DOMAINS.has(domain)) return 'Developer tools allow only page-level protocol domains';
   if (REFUSED.has(method)) return method + ' is refused: it reaches beyond this page';
+  if (BODIES.has(method)) return method + ' is refused: read request and response bodies with the network tool, which redacts secrets';
   if (method === 'Page.navigate') { try { if (!/^https?:$/.test(new URL(params?.url).protocol)) throw 0; } catch { return 'Page.navigate takes an http(s) URL only'; } }
   return '';
 }
@@ -541,6 +545,7 @@ async function selfCheck() {
   T.run = 20; assert.match((await evaluate(wc2, { expression: 'hang' })).error, /no answer/); T.run = 30000;
   for (const m of ['Storage.getCookies', 'Target.createTarget', 'Browser.close', 'Fetch.enable', 'Input.dispatchKeyEvent', 'nonsense', 'Network.getAllCookies',
     'Network.setCookie', 'Runtime.disable', 'Page.addScriptToEvaluateOnNewDocument', 'Page.addScriptToEvaluateOnLoad', 'Page.setDownloadBehavior', 'DOM.setFileInputFiles']) assert.ok((await command(wc2, { method: m })).error, m);
+  for (const m of BODIES) assert.match((await command(wc2, { method: m, params: { requestId: 'r1' } })).error, /network tool, which redacts/, m);
   assert.match((await command(wc2, { method: 'Page.navigate', params: { url: 'file:///fixture' } })).error, /http\(s\)/);
   assert.equal((await command(wc2, { method: 'Page.navigate', params: { url: 'https://fixture.test/' } })).error, undefined);
   assert.equal((await command(wc2, { method: 'DOM.getDocument', params: [] })).error, 'params must be an object');
