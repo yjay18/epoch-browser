@@ -122,7 +122,22 @@ async function main() {
   a.equal((await actions.ask(owner, card.token, 'x'.repeat(4001))).ok, false);
   tab.emit('did-start-navigation', {}, 'https://fixture.test/', false, true);
   a.equal(actions.states.has(owner), false, 'same-URL reload cancels and releases image state'); a(card.ctrl.signal.aborted); a.equal(tab.listenerCount('destroyed'), 0); a(events.at(-1).closed);
-  const next = actions.start(owner, 1); tab.emit('render-process-gone'); a(next.ctrl.signal.aborted); a.equal(actions.states.has(owner), false);
+    const next = actions.start(owner, 1); tab.emit('render-process-gone'); a(next.ctrl.signal.aborted); a.equal(actions.states.has(owner), false);
+    const settingsStore = require('../settings-store'), prevAi = settingsStore.shared.get('aiFeatures');
+    const aiHandlers = {}; actions.register({ isTest: true, handle: (ch, fn) => { aiHandlers[ch] = fn; } });
+    const homeOwner = { ...owner, tabs: { activeId: () => 2, wcOf: () => ({ getURL: () => 'file:///app/pages/start.html', isDestroyed: () => false }), viewOf: () => null } };
+    a.equal((await aiHandlers['image:describe-page']({}, { W: homeOwner })).ok, false, 'image:describe-page returns bad-input instead of throwing on non-web pages');
+    settingsStore.shared.set('aiFeatures', { enabled: false });
+    try {
+      events.length = 0;
+      const offCard = actions.start(owner, 1, { bytes: PNG, mime: 'image/png', plain: true });
+      a.equal(events.at(-1).ai, false, 'screenshot card disables AI controls when global AI is off');
+      owner.tabs.openChat = () => null;
+      const chatRes = await aiHandlers['image:card-action']({ token: offCard.token, action: 'chat' }, { W: owner });
+      a.equal(chatRes.error, 'ai-off', 'continue-in-chat returns ai-off cleanly when global AI is off');
+      a.equal((await aiHandlers['image:describe-page']({}, { W: owner })).error, 'ai-off', 'image:describe-page refuses before opening a card when AI is off');
+      actions.close(owner);
+    } finally { settingsStore.shared.set('aiFeatures', prevAi); delete owner.tabs.openChat; }
   const capture = require('../page-capture'), plugins = require('../plugins'), originals = { scan: capture.scan, capture: capture.capture, see: media.see, estimate: media.estimateSee, look: plugins.look };
   try {
     const images = Array.from({ length: 6 }, (_, i) => ({ n: i + 1, x: 0, y: 0, width: 80, height: 80, visible: true }));

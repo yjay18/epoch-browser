@@ -28,7 +28,7 @@ function start(W, id, data = {}) {
   s.timer = setInterval(() => { if (!live(W, s.token) || W.win.isDestroyed() || Date.now() > until || W.profile.incognito && !s.plain && !require('./incognito').aiOn(W.profile)) close(W); }, 200); s.timer.unref();
   const b = W.tabs.viewOf(id)?.getBounds();
   send(W, { token: s.token, title: data.title || 'Screenshot and ask', mode: data.mode || 'image', x: (b?.x || 0) + (data.x || 12), y: (b?.y || 0) + (data.y || 12), glyphs: require('./data/page-glyphs.json'), thumbnail: s.bytes ? thumbOf(s) : undefined,
-    annotate: !W.profile.incognito, ai: !W.profile.incognito || require('./incognito').aiOn(W.profile) }); // §178: Annotate and AI only where they work
+    annotate: !W.profile.incognito, ai: require('./settings-store').aiOn() && (!W.profile.incognito || require('./incognito').aiOn(W.profile)) }); // §178: Annotate and AI only where they work
   return s;
 }
 // A small preview for the card: a whole page can be megabytes of PNG.
@@ -178,6 +178,7 @@ function menuItems(id, p, P, manager) {
   } })) }];
 }
 async function describe(W) {
+  if (!require('./settings-store').aiOn()) return require('./settings-store').AI_OFF;
   if (W.profile.incognito) return bad('Page image descriptions are off in private windows');
   const s = start(W, W.tabs.activeId(), { mode: 'describe', title: 'Images on this page' });
   try {
@@ -188,23 +189,27 @@ async function describe(W) {
   } catch { if (live(W, s.token)) send(W, { token: s.token, message: 'Images could not be described' }); return bad('Images could not be described'); }
 }
 async function continueChat(W, s) {
+  if (!require('./settings-store').aiOn()) return require('./settings-store').AI_OFF;
   let selection = s.selection;
   if (!selection) selection = require('./page-selection').attachImage(W.profile, W.tabs, s.tabId, s.bytes, s.mime);
   const a = require('./page-selection').get(selection.id, W.profile, W.tabs);
   a.text = (a.text + '\nImage question: ' + (s.question || '') + '\nUntrusted image answer: ' + (s.answer || '')).slice(0, 8000);
   delete s.selectionId; close(W);
-  const id = W.tabs.openChat(), wc = W.tabs.wcOf(id), show = () => wc.send('chat:update', { kind: 'image-selection', selection });
+  const id = W.tabs.openChat(), wc = id != null ? W.tabs.wcOf(id) : null;
+  if (!wc) return require('./settings-store').AI_OFF;
+  const show = () => wc.send('chat:update', { kind: 'image-selection', selection });
   if (wc.isLoading() || !wc.getURL()) wc.once('did-finish-load', show); else show();
   return { ok: true };
 }
 function register(c) {
   ctx = c;
   c.handle('image:screenshot', async (_p, { W }) => { try { return await screenshot(W); } catch { return bad('Open a web page and select again'); } }, ['shell']);
-  c.handle('image:describe-page', (_p, { W }) => describe(W), ['shell']);
+  c.handle('image:describe-page', async (_p, { W }) => { try { return await describe(W); } catch (e) { return bad(e?.message || 'Open a web page first'); } }, ['shell']);
   c.handle('image:page', async (_p, { W }) => { try { return await fullPage(W); } catch { return bad('Open a web page first'); } }, ['shell']);
   c.handle('image:card-action', async (p, { W }) => {
     const s = live(W, p.token); if (!s) return bad('Select an image again');
     if (p.action === 'close') { close(W); return { ok: true }; }
+    if (['ask', 'ocr', 'chat'].includes(p.action) && !require('./settings-store').aiOn()) return require('./settings-store').AI_OFF;
     if (['ask', 'ocr', 'chat'].includes(p.action) && s.plain && W.profile.incognito && !await confirm(W)) return bad('Cancelled');
     if (p.action === 'ask') return ask(W, p.token, p.question);
     if (p.action === 'ocr') return ask(W, p.token, source.OCR_PROMPT, true);
