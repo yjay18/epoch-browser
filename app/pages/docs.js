@@ -61,7 +61,7 @@ window.DotDocs = {
     const output = async (format, folder = false) => { if (blocks.pending) await blocks.pending; const r = await api.export({ id: doc.id, title: title.value, markdown: blocks.markdown, format, folder }); if (!r.ok) error(r); };
     item('Export as PDF', () => output('pdf'));
     item('Export as Markdown', () => {
-      if (!/dot-asset:[a-f0-9]{32}\.(?:png|jpg|gif|webp)/.test(blocks.markdown)) return output('markdown');
+      if (!/dot-asset:[a-f0-9]{32}\.(?:png|jpg|gif|webp)|dot-draw:[a-f0-9]{16}/.test(blocks.markdown)) return output('markdown'); // a drawing exports as its picture too
       const choices = node('div', 'notes-menu doc-export-menu'); choices.setAttribute('popover', 'auto');
       for (const [label, folder] of [['Markdown only', false], ['Markdown with images', true]]) { const b = node('button', 'doc-button', label); b.onclick = () => { choices.hidePopover(); output('markdown', folder); }; choices.append(b); }
       root.append(choices); choices.addEventListener('toggle', e => { if (e.newState === 'closed') choices.remove(); }); choices.showPopover();
