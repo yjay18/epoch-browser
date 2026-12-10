@@ -1086,7 +1086,9 @@ function registerIpc() {
     const input = str(url);
     if (input == null) return BAD;
     const n = m.normalizeInput(input);
-    return n.ok ? { ok: true, id: m.create({ url: n.url }) } : n;
+    if (!n.ok) return n;
+    const id = m.create({ url: n.url });
+    return id == null ? (settings.aiOn() ? { ok: false, error: 'no-tab' } : { ...settings.AI_OFF }) : { ok: true, id };
   });
   handle('tabs:volume', ({ id, value }, meta) => (posInt(id) && Number.isInteger(value) && value >= 0 && value <= 100 ? (M(meta).setVolume(id, value / 100) ? { ok: true } : { ok: false, error: 'no-tab' }) : BAD)); // §195
   handle('tabs:close', ({ id }, meta) => (posInt(id) ? (M(meta).close(id) ? { ok: true } : { ok: false, error: 'no-tab' }) : BAD));
@@ -1138,7 +1140,9 @@ function registerIpc() {
     const n = m.normalizeInput(s);
     if (!n.ok) return n;
     if (!meta.profile.incognito) history.of(meta.profile).markTyped(m.activeId()); // typed or picked in the bar: weighs more in the bar's suggestions
-    if (!m.navigate(m.activeId(), n.url)) return { ok: false, error: 'no-tab' };
+    const r = m.navigate(m.activeId(), n.url);
+    if (!r) return { ok: false, error: 'no-tab' };
+    if (typeof r === 'object' && r.ok === false) return r;
     const wc = m.wcOf(m.activeId());
     if (wc) wc.focus(); // the keyboard goes to the page (space, arrows, PageDown scroll it), as after a tab switch
     return { ok: true, url: n.home ? tabs.HOME_LABEL : n.url };

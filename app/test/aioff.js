@@ -188,6 +188,18 @@ async function regressions(A) {
   const gate = new RegExp(main.match(/!settings.aiOn\(\) && \(\/(.*?)\/\.test\(channel\)/)[1]);
   for (const channel of ['dashboard:chat', 'dashboard:generate', 'looks:change', 'watch:refind', 'sketch:start', 'lab:open', 'listen:confirm-notes', 'media:arm-mic']) assert(gate.test(channel), channel);
   for (const channel of ['widget:refresh', 'watch:pick', 'recall:suggest', 'recall:open-page', 'recall:search']) assert(!gate.test(channel), channel);
+
+  const tabsNew = main.slice(main.indexOf("handle('tabs:new'"), main.indexOf("\n  handle('tabs:volume'"));
+  const navGo = main.slice(main.indexOf("handle('nav:go'"), main.indexOf("\n  for (const [ch, name] of [['nav:back'"));
+  const reg = {};
+  const fakeM = { activeId: () => 1, normalizeInput: () => ({ ok: true, url: 'file:///pages/chat.html', home: false, internal: 'chat' }), create: () => null, navigate: () => ({ ...settings.AI_OFF }), wcOf: () => null };
+  vm.runInNewContext(tabsNew + ';\n' + navGo, {
+    handle: (ch, fn) => { reg[ch] = fn; }, M: () => fakeM, str: v => (typeof v === 'string' ? v : null), BAD: { ok: false, error: 'bad-input' },
+    settings: { AI_OFF: settings.AI_OFF, aiOn: () => false }, tabs: { HOME_LABEL: 'dot://home' }, history: { of: () => ({ markTyped() {} }) },
+    Wof: () => ({}), newTab: () => 1, focusShell() {}
+  });
+  assert.equal(reg['tabs:new']({ url: 'dot://chat' }, { profile: { id: 'p' } }).error, 'ai-off', 'tabs:new propagates AI-off refusal');
+  assert.equal(reg['nav:go']({ input: 'dot://chat' }, { profile: { id: 'p' } }).error, 'ai-off', 'nav:go propagates AI-off refusal');
 }
 
 (async () => {
