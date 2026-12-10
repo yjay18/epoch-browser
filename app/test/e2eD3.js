@@ -512,10 +512,14 @@ else process.exit(1);
       check('vault dropdown loads Personal and Work vaults on refresh', !!await until(() => I(`[...document.getElementById('opVault').options].some(o => o.textContent === 'Work')`), 6000));
       await I(`document.getElementById('opTransfer').click(); true`);
       check('active copy offers cancellation', !!await until(() => I(`document.getElementById('opTransfer').textContent === 'Cancel'`)));
-      check('copy progress reports the current item and total', !!await until(() => I(`/^Copying [12] of 2$/.test(document.getElementById('st-op').textContent)`), 6000));
-      check('transfer copies Dot login+TOTP to 1Password and skips duplicate', !!await until(() => I(`document.getElementById('st-op').textContent.includes('Copied 1')`), 6000)
+      const progressSeen = !!await until(() => I(`/^Copying \\d+ of \\d+$/.test(document.getElementById('st-op').textContent)`), 6000); // other suites in the same run may have saved logins too
+      check('copy progress reports the current item and total', progressSeen, await I(`document.getElementById('st-op').textContent`));
+      const copied = !!await until(() => I(`/^Copied \\d+ to 1Password · \\d+ already in 1Password/.test(document.getElementById('st-op').textContent)`), 60000);
+      check('transfer copies Dot login+TOTP to 1Password and skips duplicate', copied
         && vStore.listFor(`127.0.0.1:${PORT}`).length === 2
-        && JSON.parse(fs.readFileSync(opStateFile, 'utf8')).items.some(it => it.additional_information === 'dot@x.test' && it.fields.some(f => f.type === 'OTP' && f.value.includes('JBSWY3DPEHPK3PXP'))));
+        && JSON.parse(fs.readFileSync(opStateFile, 'utf8')).items.some(it => it.additional_information === 'dot@x.test' && it.fields.some(f => f.type === 'OTP' && f.value.includes('JBSWY3DPEHPK3PXP')))
+        && JSON.parse(fs.readFileSync(opStateFile, 'utf8')).items.filter(it => it.additional_information === 'op@x.test').length === 1,
+        { status: await I(`document.getElementById('st-op').textContent`), dot: vStore.listFor().map(l => l.site) });
       check('remove transferred button becomes visible after transfer', !!await until(() => I(`!document.getElementById('opClearTransferred').hidden`)));
       await I(`document.getElementById('opClearTransferred').click(); true`);
       check('first clear click arms confirmation without deleting', !!await until(() => I(`document.getElementById('opClearTransferred').textContent.includes('Confirm removal')`))
