@@ -8,7 +8,7 @@ function project(point,b){
 for(const beat of [215.2,244,272.8])for(let j=0;j<3;j++){
   const a=project(endpoint(j,1),beat),b=project(endpoint((j+1)%3,0),beat);
   const gap=Math.hypot(a[0]-b[0],a[1]-b[1]);
-  assert(beat===244?gap<.5:gap>12,JSON.stringify({beat,j,gap}));
+  assert(beat===244?gap<.5:gap>40,JSON.stringify({beat,j,gap}));
 }
 // Evaluate the Gaussian centres, scales and amplitudes from the vertex program.
 const lobes=[...vertex.matchAll(/([+-]?\.?\d+)\*bump\(q,vec2\(([^)]+)\),vec2\(([^)]+)\)\)/g)].map(m=>{
@@ -34,11 +34,11 @@ for(const strength of [0,.53,.95,1.37])for(let x=-1.76;x<1.77;x+=.04)for(let y=-
   assert(Math.abs(ux*vy-vx*uy-1)<.0001);
   assert(Math.hypot(vx,vy)>.1 && Math.hypot(vx+.18*ux,vy+.18*uy)>.1);
   const ring=(u,v)=>{
-    const [a,b]=turn(u,v,0,.04,.64);
+    const [a,b]=turn(u,v,0,.04,.42+.44*strength/1.37);
     return [Math.log(Math.exp(13*(-b-.13))+Math.exp(13*(.86*a+.49*b-.16))+Math.exp(13*(-.91*a+.41*b-.18)))/13];
   };
   // Only draw exterior contours. A smooth convex distance has a critical point inside.
-  if(ring(x,y)[0]>=0){const [[dx],[dy]]=jacobian(ring,x,y);assert(Math.hypot(dx,dy)>.15);}
+  if(ring(x,y)[0]>-.005){const [[dx],[dy]]=jacobian(ring,x,y);assert(Math.hypot(dx,dy)>.15);}
   for(const [a,b] of [[e,0],[0,e]]){
     const l=height(x-a,y-b),m=height(x,y),r=height(x+a,y+b);
     assert(Math.abs(r-l)<.001 && Math.abs(r-2*m+l)<.000001);
