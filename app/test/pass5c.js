@@ -372,6 +372,24 @@ async function worker(layer, code, files = []) {
       { lab: true, prompt: async () => 'no' }
     );
     check(!exportNo.ok && exportNo.error === 'cancelled', 'export No never opens a picker or writes outside');
+    {
+      const Module = require('node:module'), origLoad = Module._load, profs = require('../profiles'), origWin = profs.windowOf;
+      const victim = path.join(root, 'export-victim.csv'), sym = path.join(root, 'export-link.csv');
+      fs.writeFileSync(victim, 'untouched'); fs.symlinkSync(victim, sym);
+      profs.windowOf = () => ({ win: {} });
+      Module._load = function (name, ...args) {
+        return name === 'electron' ? { dialog: { showSaveDialog: async () => ({ canceled: false, filePath: sym }) } } : origLoad.call(this, name, ...args);
+      };
+      try {
+        await reject(
+          () => lab.skill(P, 'export', { workspace: 'main', path: 'data.csv' }, { lab: true, prompt: async () => 'yes' }),
+          /Invalid destination/
+        );
+        check(fs.readFileSync(victim, 'utf8') === 'untouched', 'lab export refuses symlink target');
+      } finally {
+        Module._load = origLoad; profs.windowOf = origWin;
+      }
+    }
     let completed;
     lab._setDeps({
       isOpen: () => true,

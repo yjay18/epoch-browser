@@ -243,7 +243,7 @@ async function exportFile(P, workspace, n, state) {
   if (!win) return { ok: false, error: 'no-window' };
   const r = await dialog.showSaveDialog(win, { title: 'Export lab file', defaultPath: path.basename(n) });
   if (r.canceled || !r.filePath || state.signal?.aborted) return { ok: false, error: 'cancelled' };
-  fs.writeFileSync(r.filePath, bytes, { mode: 0o600 });
+  require('./docs-output').write(r.filePath, bytes);
   return { ok: true };
 }
 async function computed(P, input, state) {
