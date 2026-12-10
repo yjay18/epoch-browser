@@ -332,8 +332,8 @@ module.exports = async h => {
     ext._setStore({ crx: id => at(`/store/${id}.crx`), update: id => at(`/update/${id}`) });
     const STORE_URL = `https://chromewebstore.google.com/detail/dot-store-test/${SID}`;
     const SE = open(STORE_URL);
-    await until(() => tabs.list().tabs.find(t => t.id === SE)?.error, 8000);
-    check('31 no Add to Dot over the store\'s error page', (await bar()).add === null && !!tabs.list().tabs.find(t => t.id === SE)?.error);
+    // the bar hears of the error page on the tab's next update, a moment after the tab itself records it
+    check('31 no Add to Dot over the store\'s error page', !!await until(async () => !!tabs.list().tabs.find(t => t.id === SE)?.error && (await bar()).add === null, 8000), await bar());
     tabs.close(SE); opened.delete(SE);
     // the store page itself, served by an https handler on this session (no certificate, no network)
     ses.protocol.handle('https', req => (new URL(req.url).hostname === 'chromewebstore.google.com'
