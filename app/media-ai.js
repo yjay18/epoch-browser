@@ -228,8 +228,8 @@ function text(P, opts = {}) {
     if (!textOk(opts.text, 200000) || !textOk(opts.system, 4000) || !['captions', 'notes', 'song-lookup'].includes(opts.feature) || opts.untrusted !== true || !Number.isInteger(maxTokens) || maxTokens < 1 || maxTokens > 8192) return failure('bad-input');
     const sel = textChoice(P, opts.cheapest === true, opts.selection);
     if (!sel || (opts.loopbackOnly && !sel.e.loopback)) return failure('no-key');
-    const p = deps().providers, input = Math.ceil((opts.text.length + opts.system.length) / 4);
-    const estimate = p.costOf({ provider: sel.id, model: sel.model, inTokens: input, outTokens: maxTokens, mode: 'paid' });
+    const p = deps().providers, input = Math.ceil((opts.text.length + opts.system.length) / 4), mode = sel.freeTier ? 'free' : 'paid';
+    const estimate = p.costOf({ provider: sel.id, model: sel.model, inTokens: input, outTokens: maxTokens, mode });
     await gate(P, opts, signal, job, sel.id, estimate);
     let result, text = '';
     try {
@@ -238,11 +238,11 @@ function text(P, opts = {}) {
       if (signal.aborted) return failure('aborted');
       if (typeof result.text !== 'string' || result.text.includes(sel.key)) return failure('api');
       if (result.tools?.length || result.stop === 'max_tokens') return failure('api');
-      const worth = p.worth({ provider: sel.id, model: sel.model, inTokens: result.inTokens ?? input, outTokens: result.outTokens ?? Math.ceil(result.text.length / 4), mode: sel.freeTier ? 'free' : 'paid', reported: result.reported || {}, host: sel.e.host });
+      const worth = p.worth({ provider: sel.id, model: sel.model, inTokens: result.inTokens ?? input, outTokens: result.outTokens ?? Math.ceil(result.text.length / 4), mode, reported: result.reported || {}, host: sel.e.host });
       return { ok: true, text: secret.redact(result.text), untrusted: true, tabTainted: true, dashboardTainted: true, usd: worth.usd };
     } finally {
       const inTokens = result?.inTokens ?? input, outTokens = result?.outTokens ?? Math.ceil(text.length / 4);
-      const worth = p.worth({ provider: sel.id, model: sel.model, inTokens, outTokens, mode: 'paid', reported: result?.reported || {}, host: sel.e.host });
+      const worth = p.worth({ provider: sel.id, model: sel.model, inTokens, outTokens, mode, reported: result?.reported || {}, host: sel.e.host });
       record(P, opts, sel.model, worth.usd, { ...worth, provider: sel.id, inTokens, outTokens });
     }
   });

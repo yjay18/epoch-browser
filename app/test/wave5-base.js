@@ -14,7 +14,26 @@ async function selfcheck() {
   const f = fixture(), oldFetch = globalThis.fetch;
   media._setDeps(f.dependencies);
   globalThis.fetch = async (url, opts) => { assert.equal(new URL(url).host, 'api.openai.com'); assert.equal(opts.redirect, 'error'); assert.equal(opts.headers.Authorization, 'Bearer synthetic-secret'); return new Response(MP3); };
-  try { assert.equal((await media.speak({ id: 'fake' }, { text: 'Hello', feature: 'voice' })).ok, true); assert.equal(f.rows[0].est, true); console.log('media-ai self-check ok'); }
+  try {
+    assert.equal((await media.speak({ id: 'fake' }, { text: 'Hello', feature: 'voice' })).ok, true);
+    assert.equal(f.rows[0].est, true);
+    const freeDeps = {
+      ...f.dependencies,
+      providers: { ...f.dependencies.providers, mode: () => 'free' },
+      keys: { get: () => 'synthetic-secret' },
+      settings: { of: () => ({ get: k => k === 'ai' ? { provider: 'groq', model: 'llama-3.3-70b-versatile', mode: 'free' } : f.saved }) },
+      chat: { requestMedia: async () => ({ text: 'Hola', inTokens: 1000, outTokens: 500 }) }
+    };
+    media._setDeps(freeDeps);
+    f.gates.length = 0; f.rows.length = 0;
+    const tr = await media.text({ id: 'fake' }, { text: 'Hello', system: 'Translate', feature: 'captions', untrusted: true });
+    assert.equal(tr.ok, true);
+    assert.equal(tr.usd, 0, 'free-tier preset in Free mode returns $0');
+    assert.equal(f.gates.at(-1).usd, 0, 'free-tier preset in Free mode reserves $0 against cap');
+    assert.equal(f.rows.at(-1).usd, 0, 'free-tier preset in Free mode records $0 spend, not paid');
+    assert.equal(f.rows.at(-1).free, true, 'free-tier preset in Free mode marks usage row free');
+    console.log('media-ai self-check ok');
+  }
   finally { globalThis.fetch = oldFetch; media._setDeps(null); }
 }
 async function audioChecks() {
