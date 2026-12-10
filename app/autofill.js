@@ -388,23 +388,26 @@ function sameUsername(item, username) {
 
 async function saveInOnePassword(op, profile, pc, login, existing) {
   const notify = body => pc.notify?.({ title: 'Dot · 1Password', body });
+  const failed = (result, message) => {
+    notify(result.message || message);
+    return result.error === 'choose-account' ? 'choose-account' : 'failed';
+  };
   let match = existing;
   if (!match) {
     const matches = await op.listMatches(profile, login.origin, { refresh: true });
-    if (!matches.ok) { notify(matches.message || 'Could not list 1Password logins.'); return 'failed'; }
+    if (!matches.ok) return failed(matches, 'Could not list 1Password logins.');
     match = matches.items.find(item => sameUsername(item, login.username));
     if (!match) {
       const created = await op.createItem(profile, { ...login, accountId: matches.accountId });
       if (created.ok) return 'saved-op';
-      notify(created.message || 'Could not save to 1Password.');
-      return 'failed';
+      return failed(created, 'Could not save to 1Password.');
     }
     const cred = await op.getCredential(profile, match.id, match.vaultId, { accountId: match.accountId });
-    if (!cred.ok && !cred.noPassword) { notify(cred.message); return 'failed'; }
+    if (!cred.ok && !cred.noPassword) return failed(cred, 'Could not read the saved login.');
     if (cred.password === login.password) return 'same-op';
   }
   const opened = await op.openItem(profile, match.id, match.vaultId, { accountId: match.accountId });
-  if (!opened.ok) { notify(opened.message || 'Could not open the item in 1Password.'); return 'failed'; }
+  if (!opened.ok) return failed(opened, 'Could not open the item in 1Password.');
   if (!existing) notify('Opened the existing login in 1Password.');
   return 'opened-op';
 }
@@ -412,7 +415,7 @@ async function saveInOnePassword(op, profile, pc, login, existing) {
 /**
  * After a sign-in submit: offer to save through the shared prompt card (kind 'login'); on "save", vault.save (or 1Password
  * via stdin JSON when enabled). The password stays in this closure (main) until the card settles. Never rejects.
- * @returns {Promise<'saved'|'updated'|'saved-op'|'opened-op'|'same'|'same-op'|'dismissed'|'skipped'|'failed'>}
+ * @returns {Promise<'saved'|'updated'|'saved-op'|'opened-op'|'same'|'same-op'|'choose-account'|'dismissed'|'skipped'|'failed'>}
  */
 async function offerSave({ tabId, origin, username = '', password, profile = profiles.fallback() } = {}) {
   const { siteKeyOf, isCard } = require('./vault'), vault = vaultOf(profile), pc = pctx(profile);
@@ -766,6 +769,8 @@ if (require.main === module) {
       const submission = { profile: PA, tabId: 4, origin: 'https://op.test', username: 'newu' };
       assert.equal(await offerSave({ ...submission, password: 'fixture' }), 'same-op');
       assert.equal(await offerSave({ ...submission, password: 'changed' }), 'opened-op');
+      op.listMatches = async () => ({ ok: false, error: 'choose-account', message: 'Choose a 1Password account in Settings.' });
+      assert.equal(await offerSave({ ...submission, password: 'changed' }), 'choose-account');
       assert.equal(opCreated.length, 1);
     } finally {
       Object.assign(op, origOp);

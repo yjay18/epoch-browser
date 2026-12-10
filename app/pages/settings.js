@@ -1069,8 +1069,9 @@ function renderOpControls() {
 }
 async function loadOpStatus(fetchVaults = false) {
   if (!(S.settings && S.settings.vault && S.settings.vault.onepassword) || !api.onepassword) return;
+  const account = S.settings.vault.onepasswordAccount;
   const r = await call(api.onepassword.status(fetchVaults));
-  if (!r || !r.ok) return;
+  if (!r?.ok || !S.settings.vault.onepassword || S.settings.vault.onepasswordAccount !== account) return;
   opState.installed = !!r.installed;
   opState.canConfirm = r.canConfirm;
   if (fetchVaults) opState.accounts = r.accounts;
