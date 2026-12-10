@@ -40,7 +40,7 @@ function menuItems(tabId, params, P, manager) {
     } catch { context.forProfile(P).send('docs:clipped', { error: true }); }
   };
   const board = () => docs.boardAdd(P, { kind: 'clip', url, title: String(wc.getTitle() || url).slice(0, 200), sub: String(params.selectionText).replace(/\s+/g, ' ').trim().slice(0, 400) }).catch(() => {}); // §181
-  return [{ label: 'Add to note', submenu: [{ label: 'New note', click: choose() }, ...docs.of(P).list().slice(0, 5).map(d => ({ label: d.title.replace(/&/g, '&&'), click: choose(d.id) }))] }, { label: 'Add to board', click: board }];
+  return [{ label: 'Add to note', submenu: [{ label: 'New note', click: choose() }, ...docs.of(P).list().filter(d => !('drawing' in d)).slice(0, 5).map(d => ({ label: d.title.replace(/&/g, '&&'), click: choose(d.id) }))] }, { label: 'Add to board', click: board }];
 }
 function register(c) { context = c; }
 module.exports = { register, quote, capture, menuItems };

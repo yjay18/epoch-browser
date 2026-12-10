@@ -255,14 +255,13 @@ function placement(scene, size) {
 }
 // ---- §181: boards. Cards point at web pages, Notes pages, drawings and clipped words; they live in a canvas scene. ----
 const excerpt = markdown => String(markdown || '').replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[#>*_`~|-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 240);
-const drawingOf = doc => DRAWING.exec(doc.markdown)?.[1] || null;
 /** What can go on a board now: this window's web tabs, recent Notes pages and the drawings (the canvas first). */
 function cardSources(W) {
   const s = of(W.profile), docs = s.list();
   return { ok: true,
     tabs: W.tabs.list().tabs.filter(t => /^https?:\/\//i.test(t.url || '') && !t.internal).slice(0, 40).map(t => ({ ref: String(t.id), title: String(t.title || t.url).slice(0, 200), sub: new URL(t.url).host })),
-    notes: docs.filter(d => !d.kind).slice(0, 40).map(d => ({ ref: d.id, title: d.title })),
-    drawings: [{ ref: drawingStore.MAIN, title: 'Canvas' }, ...docs.filter(d => d.kind === 'drawing' && drawingOf(d)).slice(0, 40).map(d => ({ ref: drawingOf(d), title: d.title }))] };
+    notes: docs.filter(d => !('drawing' in d)).slice(0, 40).map(d => ({ ref: d.id, title: d.title })),
+    drawings: [{ ref: drawingStore.MAIN, title: 'Canvas' }, ...docs.filter(d => d.drawing).slice(0, 40).map(d => ({ ref: d.drawing, title: d.title }))] };
 }
 /** One card's data for kind and ref (a tab id, a Notes page id or a drawing id). A tab's snapshot is a masked capture. */
 async function cardFor(W, kind, ref) {

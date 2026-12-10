@@ -229,8 +229,10 @@ async function previewRegression() {
     }
     // Recent capture choices and export reject Trash, including an already-open menu target.
     const excluded = s.add({ title: 'Recent trashed note', markdown: 'Saved content' }); s.remove(excluded.id);
+    const sketch = s.addDrawing({ title: 'Board sketch' });
     const recent = capture.menuItems(1, { selectionText: 'text' }, P, manager)[0].submenu;
-    a.ok(!recent.some(item => item.label === excluded.title)); a.deepEqual(recent.slice(1).map(item => item.label), s.list().slice(0, 5).map(d => d.title.replace(/&/g, '&&')));
+    a.ok(!recent.some(item => item.label === excluded.title)); a.ok(!recent.some(item => item.label === sketch.doc.title), 'drawing notes are excluded from Add to note'); a.deepEqual(recent.slice(1).map(item => item.label), s.list().filter(d => !('drawing' in d)).slice(0, 5).map(d => d.title.replace(/&/g, '&&')));
+    s.remove(sketch.doc.id); s.hardDelete(sketch.doc.id);
     await a.rejects(capture.capture(P, excluded.id, text), /Doc not found/);
     const originalOutput = output.run; let outputs = 0;
     try { output.run = async () => { outputs++; return { ok: true }; };

@@ -176,6 +176,14 @@ const el = (type, x, y, w, h, extra = {}) => ({ id: C.id(), type, x, y, w, h, st
     a.equal(s.drawings.get(kept.drawing).scene.elements.length, 1); a.equal(s.list().find(d => d.title === 'Kept').drawing, kept.drawing);
     a.throws(() => docs.validate({ ...s.get(s.drawingDoc(kept.drawing).id), markdown: 'not a drawing' }), /Invalid doc/, 'kind drawing requires exactly one reference');
     s.dispose();
+    // cardSources separates plain notes from saved drawings (s.list() exposes .drawing, not .kind/.markdown)
+    const cp = { id: 'w22-cards', dir }, cs = docs.of(cp), plainNote = cs.add({ title: 'Plain note', markdown: 'Body' });
+    const fakeW = { profile: cp, tabs: { list: () => ({ tabs: [] }) } };
+    const sources = docs.cardSources(fakeW);
+    a.ok(sources.notes.some(n => n.ref === plainNote.id && n.title === 'Plain note'), 'plain notes appear in cardSources.notes');
+    a.ok(!sources.notes.some(n => n.title === 'Kept'), 'saved drawings do not leak into cardSources.notes');
+    a.ok(sources.drawings.some(d => d.ref === kept.drawing && d.title === 'Kept'), 'saved drawings appear in cardSources.drawings');
+    docs.of.drop(cp.id);
     // private: nothing on disk
     const privateP = { id: 'w22-private', dir: path.join(dir, 'must-not-exist'), incognito: true }, memory = docs.create(privateP), m = memory.addDrawing({ title: 'Private' });
     memory.drawings.save(m.drawing, scene, memory.drawings.get(m.drawing).updatedAt); a.equal(fs.existsSync(privateP.dir), false); memory.dispose();
