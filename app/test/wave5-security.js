@@ -122,6 +122,30 @@ async function realtime() {
     await media.speak(P, { text: 'Hello', feature: 'voice' }); a(f.gates.at(-1).usd > 5 / 1000 * media.PRICES.ttsPer1kChars, 'other calls reserve live call budget');
     let hangupAuthorization; const fetch = globalThis.fetch; f.value.keys.get = () => 'replacement-synthetic-credential';
     try { globalThis.fetch = (url, init) => { if (url.endsWith('/hangup')) hangupAuthorization = init.headers.Authorization; return fetch(url, init); }; await media.realtimeHangup(P, { callId: live }); } finally { globalThis.fetch = fetch; } a.equal(hangupAuthorization, 'Bearer synthetic-provider-credential', 'hangup keeps the call credential after key rotation'); a.equal(timers.size, 0);
+    const incognito = require('../incognito'), Pi = { id: 'incognito-rt-test', incognito: true, parent: P };
+    f.value.keys.get = () => 'synthetic-provider-credential';
+    try {
+      incognito.setAi(Pi, true);
+      const privEnded = [], r1 = await media.realtimeConnect(Pi, { sdp: 'v=0\r\n', feature: 'voice', onEnd: msg => privEnded.push(msg) });
+      a(r1.ok); calls.push(r1.callId);
+      incognito.setAi(Pi, false);
+      const checked = await media.realtimeCheck(Pi, { callId: r1.callId });
+      a.equal(checked.ok, false, 'realtimeCheck stops an active private call when private AI turns off');
+      a.equal(checked.error, 'incognito');
+      a.equal(privEnded.length, 1, 'private AI off notifies the renderer to stop');
+      a(server.requests.some(r => r.path.endsWith('/' + r1.callId + '/hangup')), 'private AI off hangs up the call');
+      incognito.setAi(Pi, true);
+      let hbEnded; const hbDone = new Promise(resolve => { hbEnded = resolve; });
+      const r2 = await media.realtimeConnect(Pi, { sdp: 'v=0\r\n', feature: 'voice', onEnd: msg => { privEnded.push(msg); hbEnded(msg); } });
+      a(r2.ok); calls.push(r2.callId);
+      incognito.setAi(Pi, false);
+      const hb = media.realtimeHeartbeat(Pi, { callId: r2.callId });
+      a.equal(hb.ok, false, 'realtimeHeartbeat refuses and ends a private call after private AI turns off');
+      a.equal(hb.error, 'incognito');
+      await hbDone;
+      a.equal(privEnded.length, 2);
+      a.equal(timers.size, 0);
+    } finally { incognito.setAi(Pi, false); }
   } finally { for (const callId of calls) await media.realtimeHangup(P, { callId }); Date.now = realNow; global.setInterval = realInterval; global.clearInterval = realClear; media._setDeps(null); media._setBase(null); await server.close(); }
 }
 async function provenance(root) {

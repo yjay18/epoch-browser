@@ -339,13 +339,17 @@ async function realtimeUsage(P, { callId, responseId, usage } = {}) {
   const checked = await realtimeCheck(P, { callId });
   return { ...checked, usd: s.usd };
 }
+const PRIVATE_AI_OFF = Object.freeze({ ok: false, error: 'incognito', message: 'AI is off in this window' });
 function realtimeHeartbeat(P, { callId } = {}) {
   const s = realtimeCalls.get(callId);
   if (!s || s.profile !== P?.id) return failure('bad-input');
+  if (!require('./settings-store').aiOn()) { void endRealtime(P, callId, require('./settings-store').AI_OFF); return require('./settings-store').AI_OFF; }
+  if (P?.incognito && !require('./incognito').aiOn(P)) { void endRealtime(P, callId, PRIVATE_AI_OFF); return PRIVATE_AI_OFF; }
   s.heartbeat = Date.now(); return { ok: true, usd: s.usd };
 }
 async function realtimeCheck(P, { callId } = {}) {
   if (!require('./settings-store').aiOn()) return endRealtime(P, callId, require('./settings-store').AI_OFF);
+  if (P?.incognito && !require('./incognito').aiOn(P)) return endRealtime(P, callId, PRIVATE_AI_OFF);
   const s = realtimeCalls.get(callId);
   if (!s || s.profile !== P?.id) return failure('bad-input');
   // Serialize ticks and renderer usage checks; a slow cap gate must not race another check or hangup.
