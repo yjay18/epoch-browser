@@ -192,9 +192,15 @@ async function worker(layer, code, files = []) {
       'a/../hidden',
       'a\\b',
       'a:b',
-      'a\0b'
+      'a\0b',
+      'a/b/c/d/e/f/g/h/too-deep.txt'
     ])
       throws(() => W.target(workspace, n), /path/);
+    {
+      const deepWs = fs.mkdtempSync(path.join(root, 'depth-'));
+      W.write(deepWs, 'a/b/c/d/e/f/g/ok.txt', 'visible');
+      check(W.list(deepWs).some(f => f.path === 'a/b/c/d/e/f/g/ok.txt'), 'depth-8 workspace path stays visible to list');
+    }
     const outside = path.join(root, 'private.txt');
     fs.writeFileSync(outside, 'fixture secret');
     fs.symlinkSync(outside, path.join(workspace, 'link'));

@@ -17,12 +17,14 @@ function name(n = 'main') {
   return n;
 }
 function relative(n) {
+  const parts = typeof n === 'string' ? n.split('/') : [];
   if (
     typeof n !== 'string' ||
     !n ||
     n.length > 240 ||
-    ['.jobs', '.home', '.tmp'].includes(n.split('/')[0]) ||
-    n.split('/').some(s => !s || s === '.' || s === '..' || /[\x00-\x1f\\:]/.test(s)) ||
+    parts.length > 8 ||
+    ['.jobs', '.home', '.tmp'].includes(parts[0]) ||
+    parts.some(s => !s || s === '.' || s === '..' || /[\x00-\x1f\\:]/.test(s)) ||
     path.isAbsolute(n)
   )
     bad('invalid workspace path');
