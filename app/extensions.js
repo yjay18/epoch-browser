@@ -259,7 +259,11 @@ function guard(ext, ses) {
   for (const n of ['cookies.get', 'cookies.remove']) wrap(n, (ev, h, d = {}) => { need(ev, d && d.url); return h.callback(ev, d); });
   wrap('cookies.set', (ev, h, d = {}) => {
     need(ev, d && d.url);
-    if (d.domain && !cookieUrls({ domain: d.domain, path: '/' }).some(u => hostOk(ev.extension, u))) throw new Error('no host permission for that domain');
+    if (d.secure) {
+      const u = new URL(String(d.url));
+      if (u.protocol === 'http:') { u.protocol = 'https:'; if (!hostOk(ev.extension, u.href)) throw new Error('no host permission for that address'); }
+    }
+    if (d.domain && !cookieUrls({ domain: d.domain, path: '/', secure: !!d.secure }).some(u => hostOk(ev.extension, u))) throw new Error('no host permission for that domain');
     return h.callback(ev, d);
   });
   wrap('cookies.getAll', async (ev, h, d = {}) => {
@@ -927,6 +931,20 @@ if (require.main === module) {
   assert.deepEqual(gateEvent(none, 'tabs.onCreated', [tab])[0].url, undefined);
   assert.equal(gateEvent(act, 'browserAction.onClicked', [tab])[0].url, tab.url, 'a click grants activeTab');
   assert.equal(gateEvent(none, 'browserAction.onClicked', [tab])[0].url, undefined);
+  { // cookies.set enforces §211: setting a Secure cookie requires https host access for both url and domain
+    const handlers = new Map(), stub = () => ({ callback: (_ev, d) => ({ ok: true, d }) });
+    const router = { listeners: new Map(), sendEvent() {}, getHandler: n => handlers.get(n) || stub(), handle: (n, callback, opts) => handlers.set(n, { callback, ...opts }) };
+    guard({ ctx: { router, store: {} }, api: { tabs: {} } }, { extensions: { getExtension: () => null } });
+    const setCookie = handlers.get('cookies.set').callback;
+    const httpOnly = ext(['cookies'], ['http://*.a.test/*']);
+    const subHttps = ext(['cookies'], ['https://sub.a.test/*', 'http://*.a.test/*']);
+    const httpsAll = ext(['cookies'], ['https://*.a.test/*']);
+    assert.throws(() => setCookie({ extension: httpOnly }, { url: 'http://a.test/', name: 's', value: '1', secure: true }), /host permission/, 'http-only cannot set Secure cookie via url');
+    assert.throws(() => setCookie({ extension: httpOnly }, { url: 'http://sub.a.test/', domain: '.a.test', name: 's', value: '1', secure: true }), /host permission/, 'http-only cannot set Secure cookie via domain');
+    assert.throws(() => setCookie({ extension: subHttps }, { url: 'https://sub.a.test/', domain: '.a.test', name: 's', value: '1', secure: true }), /host permission/, 'https sub + http wildcard cannot set Secure cookie on parent domain');
+    assert.equal(setCookie({ extension: httpOnly }, { url: 'http://sub.a.test/', domain: '.a.test', name: 's', value: '1', secure: false }).ok, true);
+    assert.equal(setCookie({ extension: httpsAll }, { url: 'https://sub.a.test/', domain: '.a.test', name: 's', value: '1', secure: true }).ok, true);
+  }
   // a manifest as Chromium reads it
   assert.deepEqual(parseManifest('\uFEFF{ // note\n "a": "x // y /* z */", /* block */ "b": [1] }'), { a: 'x // y /* z */', b: [1] });
   assert.deepEqual(parseManifest('{"q":"a\\"b"}'), { q: 'a"b' });
