@@ -176,7 +176,7 @@ function fillPage(op, a, fieldKind, describe, classify) {
       f.dispatchEvent(new Event('input', { bubbles: true }));
       f.dispatchEvent(new Event('change', { bubbles: true }));
     };
-    if (a.otp) { if (!/^[A-Za-z0-9]{4,10}$/.test(String(a.code))) return { ok: false, error: 'moved' }; put(el, String(a.code)); return { ok: true, filled: 1 }; }
+    if (a.otp) { if (!/^[A-Za-z0-9]{4,12}$/.test(String(a.code))) return { ok: false, error: 'moved' }; put(el, String(a.code)); return { ok: true, filled: 1 }; }
     if (a.generate) {
       if (el.tagName !== 'INPUT' || el.type !== 'password' || classify(describe(el), true) || !a.password) return { ok: false, error: 'moved' };
       const root = el.form || document;
@@ -876,6 +876,15 @@ if (require.main === module) {
       const d = makeDom([{ type: 'text', name: 'cc', autocomplete: 'cc-number' }, { type: 'password', name: 'pw', autocomplete: 'new-password' }]);
       d.document.activeElement = d.fields[1];
       assert.equal(d.runDom('focus'), null, 'card forms never offer password generation');
+    }
+    // 6) OTP fill accepts 4-12 char codes (matching onepassword.js and autofill.js) and rejects overlong codes
+    {
+      const d = makeDom([{ type: 'text', name: 'otp', autocomplete: 'one-time-code' }]);
+      d.document.activeElement = d.fields[0];
+      assert.equal(d.runDom('focus').otp, true);
+      assert.deepEqual({ ...d.runDom('fill', { otp: true, code: 'ABCD12345678' }) }, { ok: true, filled: 1 });
+      assert.equal(d.fields[0].value, 'ABCD12345678');
+      assert.equal(d.runDom('fill', { otp: true, code: 'ABCD123456789' }).ok, false);
     }
 
     // Policy & caching checks: Private window, plain http, locked vault, offer scoping, second pick replaces presaved
