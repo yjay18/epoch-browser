@@ -3,7 +3,7 @@
 const crypto = require('node:crypto');
 function parse(value) {
   let secret = String(value || '').trim(), digits = 6, period = 30, algorithm = 'sha1';
-  if (secret.startsWith('otpauth:')) {
+  if (/^otpauth:/i.test(secret)) {
     const u = new URL(secret);
     if (u.protocol !== 'otpauth:' || u.hostname !== 'totp') throw new Error('Use a TOTP setup key');
     secret = u.searchParams.get('secret') || '';

@@ -145,7 +145,38 @@ const digest = folder => {
     assert.equal((await call('import:apply', { fileId: csv.files[0].id, want: { logins: true } }, B)).error, 'not-found', 'drops belong only to their sender');
     const csvResult = await call('import:apply', { fileId: csv.files[0].id, want: { logins: true }, target: B.id });
     assert.equal(csvResult.updated.logins, 1); assert.equal(csvResult.trashFileId, csv.files[0].id); assert.deepEqual(trashed, []);
+    assert.equal('totp' in csvResult.imported, false, 'no one-time code counts when CSV had none');
+    assert.ok(!importer.countsReport(csvResult).includes('One-time codes'));
     await call('import:trash-csv', { fileId: csvResult.trashFileId }); assert.deepEqual(trashed, [cleanCsv]);
+    // Multi-app CSVs with valid otpauth://, bare base32, and invalid TOTP (login still imports, summary counts one-time codes)
+    const totpCsv = path.join(root, 'apple-op.csv');
+    const SECRET_URI = 'JBSWY3DPEHPK3PXP', SECRET_BARE = 'GEZDGNBVGY3TQOJQ';
+    fs.writeFileSync(totpCsv, [
+      'Title,Website,Username,Password,OTPAuth,Notes',
+      `Alpha,https://totp-uri.test,u1,pw-uri,otpauth://totp/Alpha?secret=${SECRET_URI},`,
+      `Beta,https://totp-bare.test,u2,pw-bare,${SECRET_BARE},`,
+      'Gamma,https://totp-bad.test,u3,pw-bad,not-a-valid-totp,'
+    ].join('\n'));
+    const totpAdded = await call('import:files', { paths: [totpCsv] });
+    assert.ok(!JSON.stringify(totpAdded).includes(SECRET_URI) && !JSON.stringify(totpAdded).includes(SECRET_BARE), 'TOTP secrets never enter preview');
+    const totpRes = await call('import:apply', { fileId: totpAdded.files[0].id, want: { logins: true }, target: B.id });
+    assert.equal(totpRes.imported.logins, 3, 'invalid TOTP still imports its login');
+    assert.equal(totpRes.imported.totp, 2); assert.equal(totpRes.skipped.totp, 1);
+    assert.equal(totpRes.trashFileId, undefined, 'invalid TOTP withholds Trash offer');
+    assert.ok(!JSON.stringify(totpRes).includes(SECRET_URI) && !JSON.stringify(totpRes).includes(SECRET_BARE));
+    assert.ok(importer.countsReport(totpRes).includes('One-time codes: imported 2, updated 0, skipped 1, failed 0'));
+    const bVault = require('../vault').of(B);
+    assert.match((await bVault.code(bVault.listFor('totp-uri.test')[0].id)).code, /^\d{6}$/);
+    assert.match((await bVault.code(bVault.listFor('totp-bare.test')[0].id)).code, /^\d{6}$/);
+    assert.equal(await bVault.code(bVault.listFor('totp-bad.test')[0].id), null);
+    // Clean Bitwarden CSV (login rows + multi-URI + bare TOTP) confirms and offers Trash when all rows are logins
+    const bwCsv = path.join(root, 'bitwarden.csv');
+    fs.writeFileSync(bwCsv, 'folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n,,login,BW,,,,"https://bw1.test, https://bw2.test",bwu,bwpw,' + SECRET_BARE);
+    const bwAdded = await call('import:files', { paths: [bwCsv] });
+    const bwRes = await call('import:apply', { fileId: bwAdded.files[0].id, want: { logins: true }, target: B.id });
+    assert.equal(bwRes.imported.logins, 1); assert.equal(bwRes.imported.totp, 1); assert.equal(bwRes.trashFileId, bwAdded.files[0].id);
+    assert.equal(bVault.listFor('bw1.test').length, 1);
+    assert.equal(bVault.listFor('bw2.test').length, 0);
     await call('import:copy-report', { ...all, stolen: fx.cookieValue });
     const report = importer.countsReport({ ...all, stolen: fx.cookieValue, backup: 'owner-data' });
     assert.ok(!report.includes(fx.cookieValue) && !report.includes('owner-data'));

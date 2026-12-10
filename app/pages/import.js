@@ -70,8 +70,10 @@ function summary(r) {
   const table = el('table', 'report-table'), head = el('tr');
   for (const title of ['Category', 'Imported', 'Updated', 'Skipped', 'Failed']) head.append(el('th', '', title));
   table.append(head);
-  for (const cat of CATS) {
-    const row = el('tr'); row.append(el('td', '', NOUN[cat][1][0].toUpperCase() + NOUN[cat][1].slice(1)));
+  const hasTotp = ['imported', 'updated', 'skipped', 'failed'].some(key => (r[key]?.totp || 0) > 0);
+  for (const cat of hasTotp ? [...CATS, 'totp'] : CATS) {
+    const label = cat === 'totp' ? 'One-time codes' : NOUN[cat][1][0].toUpperCase() + NOUN[cat][1].slice(1);
+    const row = el('tr'); row.append(el('td', '', label));
     for (const key of ['imported', 'updated', 'skipped', 'failed']) row.append(el('td', '', String(r[key]?.[cat] || 0)));
     table.append(row);
     if (r.errors?.[cat]) { const e = el('tr'), cell = el('td', 'sub', r.errors[cat]); cell.colSpan = 5; e.append(cell); table.append(e); }

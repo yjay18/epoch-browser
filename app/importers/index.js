@@ -56,10 +56,10 @@ function parseFile(entry) {
     const parsed = files.parsePasswordsCsv(text, { report: true });
     let rejected = parsed.rejected;
     const logins = parsed.rows.map(r => {
-      try { if (!chromium.isWeb(r.url) || !r.password) throw new Error(); return { origin: new URL(r.url).origin, username: r.username, password: r.password }; }
+      try { if (!chromium.isWeb(r.url) || !r.password) throw new Error(); return { origin: new URL(r.url).origin, username: r.username, password: r.password, ...(r.totp ? { totp: r.totp } : {}) }; }
       catch { rejected++; return null; }
     }).filter(Boolean);
-    return { logins, bookmarks: [], history: [], sourceRecords: parsed.total, complete: parsed.complete, failed: rejected };
+    return { logins, bookmarks: [], history: [], sourceRecords: parsed.total, complete: parsed.complete, failed: rejected, skipped: parsed.skipped || 0 };
   }
   return { logins: [], bookmarks: files.parseBookmarksHtml(text), history: [] };
 }
@@ -98,6 +98,7 @@ async function writeCategory(cat, rows, space, T, options, sender) {
   if (cat === 'logins') {
     const v = require('../vault').of(T), r = await v.importMany(rows);
     out.imported = r.saved; out.updated = r.updated || 0; out.skipped = (r.skipped || 0) - (r.rejected || 0); out.failed = r.rejected || 0; out.confirmed = r.confirmed;
+    if (r.totp) out.totp = r.totp;
   } else if (cat === 'addresses' || cat === 'cards') {
     const w = require('../wallet').of(T); await w.ready;
     const r = await w.importMany(cat, rows); out.imported = r.saved; out.skipped = r.skipped;
@@ -172,6 +173,9 @@ async function apply({ browserId, sourceProfile, profile, target: to, fileId, wa
           const rows = googleOnly && cat === 'cookies' ? (data[cat] || []).filter(require('../google-signin').googleCookie) : data[cat] || []; attempted = rows.length;
           const r = await writeCategory(cat, rows, space, T, { extensionIds }, sender);
           for (const key of ['imported', 'updated', 'skipped', 'failed']) out[key][cat] = r[key];
+          if (cat === 'logins' && r.totp && ['imported', 'updated', 'skipped', 'failed'].some(k => r.totp[k] > 0)) {
+            for (const key of ['imported', 'updated', 'skipped', 'failed']) out[key].totp = r.totp[key] || 0;
+          }
           if (entry?.type === 'passwords' && cat === 'logins') csvConfirmed = data.complete && data.sourceRecords > 0 && !data.failed && r.confirmed === data.sourceRecords;
           out.failed[cat] += data.failed || 0; out.skipped[cat] += data.skipped || 0;
           progress(sender, cat, rows.length, rows.length);
@@ -181,7 +185,7 @@ async function apply({ browserId, sourceProfile, profile, target: to, fileId, wa
           // Database/provider messages can contain source data: only fixed text crosses IPC.
           out.errors[cat] = e.code === 'full-disk-access' ? safari.FDA : 'This category could not be imported. Try again.';
         } finally {
-          for (const rows of Object.values(data || {})) if (Array.isArray(rows)) for (const row of rows) { if ('password' in row) row.password = ''; if ('number' in row) row.number = ''; if ('value' in row) row.value = ''; }
+          for (const rows of Object.values(data || {})) if (Array.isArray(rows)) for (const row of rows) { if ('password' in row) row.password = ''; if ('totp' in row) row.totp = ''; if ('number' in row) row.number = ''; if ('value' in row) row.value = ''; }
           data = null;
         }
       }
@@ -221,7 +225,10 @@ const once = fn => async (p, meta) => {
   running = true; try { return await copies.run(() => fn(p, meta)); } finally { running = false; }
 };
 function countsReport(p) {
-  return CATEGORIES.map(cat => ({ logins: 'Passwords', cookies: 'Cookies', bookmarks: 'Bookmarks', history: 'History', addresses: 'Addresses', cards: 'Cards', searchEngines: 'Search engines', extensions: 'Extensions' })[cat] + ': ' + ['imported', 'updated', 'skipped', 'failed'].map(key => key + ' ' + (Number.isSafeInteger(p[key]?.[cat]) && p[key][cat] >= 0 ? p[key][cat] : 0)).join(', ')).join('\n');
+  const hasTotp = ['imported', 'updated', 'skipped', 'failed'].some(key => Number.isSafeInteger(p?.[key]?.totp) && p[key].totp > 0);
+  const cats = hasTotp ? [...CATEGORIES, 'totp'] : CATEGORIES;
+  const labels = { logins: 'Passwords', cookies: 'Cookies', bookmarks: 'Bookmarks', history: 'History', addresses: 'Addresses', cards: 'Cards', searchEngines: 'Search engines', extensions: 'Extensions', totp: 'One-time codes' };
+  return cats.map(cat => labels[cat] + ': ' + ['imported', 'updated', 'skipped', 'failed'].map(key => key + ' ' + (Number.isSafeInteger(p[key]?.[cat]) && p[key][cat] >= 0 ? p[key][cat] : 0)).join(', ')).join('\n');
 }
 function register(ctx) {
   ctxRef = ctx;

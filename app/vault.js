@@ -149,17 +149,35 @@ function create(c = {}) {
       const next = logins.slice();
       const out = [];
       let skipped = 0, existing = 0, updated = 0;
+      const totp = { imported: 0, updated: 0, skipped: 0, failed: 0 };
       const byLogin = new Map(next.map((x, i) => [x.origin + "\0" + x.username, i]));
       for (const item of items) {
         let l;
         try { l = clean(item); } catch (e) { if (items.length === 1 && !importing) throw e; skipped++; continue; }
+        let parsedTotp = null, hadTotp = false, badTotp = false;
+        if (importing && typeof item.totp === 'string' && item.totp.trim()) {
+          hadTotp = true;
+          try { parsedTotp = require('./totp').parse(item.totp); } catch { badTotp = true; }
+        }
         const i = item.id != null ? next.findIndex(x => x.id === item.id) : importing ? (byLogin.get(l.origin + "\0" + l.username) ?? -1) : next.findIndex(x => x.site === l.site && x.username === l.username);
-        if ((keep || importing && next[i]?.password === l.password) && i >= 0) { existing++; continue; }
+        const prevTotp = i >= 0 && next[i].site === l.site && next[i].totp ? next[i].totp : null;
+        const totpChanged = !!parsedTotp && JSON.stringify(prevTotp) !== JSON.stringify(parsedTotp);
+        if ((keep || importing && next[i]?.password === l.password && !totpChanged) && i >= 0) {
+          existing++;
+          if (hadTotp) totp.skipped++;
+          continue;
+        }
         if (item.id != null && i < 0) throw fail('not-found', 'that login is gone');
         if (importing && i < 0 && next.length >= MAX_LOGINS) { skipped++; continue; }
         if (i < 0 && next.length >= MAX_LOGINS) throw fail('refused', `the vault holds at most ${MAX_LOGINS} logins`);
-        const row = { ...(i >= 0 && next[i].site === l.site && next[i].totp ? { totp: next[i].totp } : {}), id: i < 0 ? crypto.randomBytes(8).toString('hex') : next[i].id, ...l, at: Date.now() };
+        const nextTotp = parsedTotp || prevTotp;
+        const row = { ...(nextTotp ? { totp: nextTotp } : {}), id: i < 0 ? crypto.randomBytes(8).toString('hex') : next[i].id, ...l, at: Date.now() };
         if (i < 0) { byLogin.set(l.origin + "\0" + l.username, next.length); next.push(row); } else { next[i] = row; updated++; }
+        if (hadTotp) {
+          if (badTotp) totp.skipped++;
+          else if (totpChanged) totp[prevTotp ? 'updated' : 'imported']++;
+          else totp.skipped++;
+        }
         if (importing && out.length % 250 === 0) await new Promise(resolve => setImmediate(resolve));
         out.push(publicView(row));
       }
@@ -169,9 +187,17 @@ function create(c = {}) {
       logins = next; grants = decisions;
       let confirmed = 0;
       if (importing) for (const item of items) {
-        try { const l = clean(item), saved = next[byLogin.get(l.origin + "\0" + l.username)]; if (saved?.password === l.password) confirmed++; } catch {}
+        try {
+          const l = clean(item), saved = next[byLogin.get(l.origin + "\0" + l.username)];
+          if (saved?.password !== l.password) continue;
+          if (typeof item.totp === 'string' && item.totp.trim()) {
+            const pt = require('./totp').parse(item.totp);
+            if (JSON.stringify(saved.totp || null) !== JSON.stringify(pt)) continue;
+          }
+          confirmed++;
+        } catch {}
       }
-      return { out, skipped, existing, updated, confirmed };
+      return { out, skipped, existing, updated, confirmed, totp };
     });
   }
 
@@ -185,8 +211,8 @@ function create(c = {}) {
 
   // Import updates only a changed password for the exact origin + username.
   async function importMany(list) {
-    const { out, skipped, existing, updated, confirmed } = await upsert(list, { importing: true });
-    return { saved: out.length - updated, updated, skipped: skipped + existing, rejected: skipped, confirmed };
+    const { out, skipped, existing, updated, confirmed, totp } = await upsert(list, { importing: true });
+    return { saved: out.length - updated, updated, skipped: skipped + existing, rejected: skipped, confirmed, totp };
   }
 
   /** Delete one or more logins in one atomic write. -> count removed. */

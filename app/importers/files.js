@@ -3,27 +3,54 @@
 // Self-check: node importers/files.js
 'use strict';
 
+/** First usable http(s) address from a cell (Bitwarden separates multiple URIs with commas). */
+function firstWebUrl(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const isOk = c => {
+    if (!/^https?:\/\//i.test(c)) return false;
+    try { const u = new URL(c); return (u.protocol === 'http:' || u.protocol === 'https:') && !!u.hostname; } catch { return false; }
+  };
+  const parts = s.split(/[\r\n]+|,\s*(?=[a-z][a-z0-9+.-]*:\/\/)/i);
+  if (parts.length > 1) {
+    for (const p of parts) { const c = p.trim(); if (isOk(c)) return c; }
+    return '';
+  }
+  if (isOk(s)) return s;
+  for (const p of s.split(',')) { const c = p.trim(); if (isOk(c)) return c; }
+  return '';
+}
+
 /**
- * Parse a passwords CSV (Chrome/Brave/Edge export: header `name,url,username,password,note`, order tolerant).
- * @returns {{ url:string, username:string, password:string }[]}  password kept in memory only; never logged.
+ * Parse a passwords CSV from Chrome/Edge/Brave, Firefox, Safari/Apple Passwords, 1Password, Bitwarden, LastPass or Dot.
+ * Matches headers case-insensitively after trimming; keeps every cell as plain data.
+ * @returns {{ url:string, username:string, password:string, totp?:string }[]}  password/totp kept in memory only; never logged.
  */
 function parsePasswordsCsv(text, { report = false } = {}) {
   const parsed = parseCsv(String(text).replace(/^\uFEFF/, ''), { report: true });
   const rows = parsed.rows;
-  const result = { rows: [], total: Math.max(0, rows.slice(1).filter(r => r.some(c => c !== '')).length), rejected: 0, complete: parsed.complete };
+  const result = { rows: [], total: Math.max(0, rows.slice(1).filter(r => r.some(c => c !== '')).length), rejected: 0, skipped: 0, complete: parsed.complete };
   const done = () => report ? result : result.rows;
   if (!rows.length) { result.complete = false; return done(); }
   const head = rows[0].map(h => h.trim().toLowerCase());
-  const col = n => head.indexOf(n);
-  const iUrl = col('url'), iUser = col('username'), iPass = col('password');
+  const col = (...names) => { for (const n of names) { const i = head.indexOf(n); if (i >= 0) return i; } return -1; };
+  const iUrl = col('url', 'website', 'login_uri');
+  const iUser = col('username', 'login_username');
+  const iPass = col('password', 'login_password');
+  const iTotp = col('otpauth', 'login_totp', 'totp');
+  const iType = col('type');
+  const isBitwarden = head.includes('login_uri') || head.includes('login_username') || head.includes('login_password');
   if (iUrl < 0 || iUser < 0 || iPass < 0) { result.complete = false; return done(); }
   const out = result.rows;
   for (let r = 1; r < rows.length; r++) {
     const row = rows[r];
     if (!row.length || row.every(c => c === '')) continue;
-    const url = (row[iUrl] || '').trim();
-    if (!/^https?:\/\//i.test(url) || row.length !== head.length) { result.rejected++; continue; }
-    out.push({ url, username: (row[iUser] || '').trim(), password: row[iPass] || '' });
+    if (row.length !== head.length) { result.rejected++; continue; }
+    if (isBitwarden && iType >= 0 && (row[iType] || '').trim().toLowerCase() !== 'login') { result.skipped++; continue; }
+    const url = firstWebUrl(row[iUrl]);
+    if (!url) { result.rejected++; continue; }
+    const totp = iTotp >= 0 ? (row[iTotp] || '').trim() : '';
+    out.push({ url, username: (row[iUser] || '').trim(), password: row[iPass] || '', ...(totp ? { totp } : {}) });
   }
   return done();
 }
@@ -92,5 +119,35 @@ if (require.main === module) {
   assert.equal(parseBookmarksHtml('<DL><DT><A HREF="https://s.test/?q=one&amp;sort=asc">s</A></DL>')[0].url, 'https://s.test/?q=one&sort=asc', 'addresses are decoded like titles (§177)');
   const nested = parseBookmarksHtml('<DL><DT><H3>A</H3><DL><DT><H3>B</H3><DL><DT><A HREF="https://n.test/">n</A></DL><DT><A HREF="https://m.test/">m</A></DL></DL>');
   assert.deepEqual(nested.map(b => b.folder), ['A/B', 'A']);
+
+  // Wider CSV header sets: Firefox, Safari/Apple Passwords, 1Password, Dot export, Bitwarden, LastPass
+  {
+    const ff = parsePasswordsCsv('url,username,password,httpRealm,formActionOrigin,guid,timeCreated,timeLastUsed,timePasswordChanged\nhttps://ff.test,fuser,fpw,,https://ff.test,{g},1,2,3');
+    assert.deepEqual(ff, [{ url: 'https://ff.test', username: 'fuser', password: 'fpw' }]);
+    const apple = parsePasswordsCsv(' Title , URL , Username , Password , Notes , OTPAuth \nShop,https://apple.test,auser,apw,,otpauth://totp/Shop?secret=JBSWY3DPEHPK3PXP');
+    assert.deepEqual(apple, [{ url: 'https://apple.test', username: 'auser', password: 'apw', totp: 'otpauth://totp/Shop?secret=JBSWY3DPEHPK3PXP' }]);
+    const op = parsePasswordsCsv('Title,Url,Username,Password,OTPAuth,Favorite,Archived,Tags,Notes\nMail,https://op.test,ouser,opw,JBSWY3DPEHPK3PXP,false,false,,');
+    assert.deepEqual(op, [{ url: 'https://op.test', username: 'ouser', password: 'opw', totp: 'JBSWY3DPEHPK3PXP' }]);
+    const dot = parsePasswordsCsv('Title,Website,Username,Password,OTPAuth,Notes\ndot.test,https://dot.test,duser,dpw,otpauth://totp/dot.test?secret=JBSWY3DPEHPK3PXP,');
+    assert.deepEqual(dot, [{ url: 'https://dot.test', username: 'duser', password: 'dpw', totp: 'otpauth://totp/dot.test?secret=JBSWY3DPEHPK3PXP' }]);
+    const bw = parsePasswordsCsv(
+      'folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n' +
+      ',,login,Multi,,,,"https://first.test/login, https://second.test/login",buser,bpw,JBSWY3DPEHPK3PXP\n' +
+      ',,login,AppFirst,,,,"androidapp://com.foo,https://fallback.test/in",b2,bpw2,\n' +
+      ',,note,SecretNote,hello,,,,,,\n' +
+      ',,login,NoUrl,,,,notaurl,b3,bpw3,',
+      { report: true }
+    );
+    assert.equal(bw.rows.length, 2);
+    assert.equal(bw.skipped, 1, 'Bitwarden non-login row is skipped');
+    assert.equal(bw.rejected, 1, 'row without usable http(s) address is counted as rejected');
+    assert.deepEqual(bw.rows[0], { url: 'https://first.test/login', username: 'buser', password: 'bpw', totp: 'JBSWY3DPEHPK3PXP' });
+    assert.deepEqual(bw.rows[1], { url: 'https://fallback.test/in', username: 'b2', password: 'bpw2' });
+    const lp = parsePasswordsCsv('url,username,password,totp,extra,name,grouping,fav\nhttps://lp.test/path?a=1,2,luser,lpw,JBSWY3DPEHPK3PXP,,LP,,0');
+    assert.equal(lp.length, 0, 'unquoted comma breaks column count as expected');
+    const lpQ = parsePasswordsCsv('url,username,password,totp,extra,name,grouping,fav\n"https://lp.test/path?a=1,2",luser,lpw,JBSWY3DPEHPK3PXP,,LP,,0\nhttps://lp2.test,"=cmd|x","<b>pw</b>","=bad",,,Work,0');
+    assert.deepEqual(lpQ[0], { url: 'https://lp.test/path?a=1,2', username: 'luser', password: 'lpw', totp: 'JBSWY3DPEHPK3PXP' });
+    assert.deepEqual(lpQ[1], { url: 'https://lp2.test', username: '=cmd|x', password: '<b>pw</b>', totp: '=bad' }, 'CSV cells stay plain data');
+  }
   console.log('files-import self-check ok');
 }

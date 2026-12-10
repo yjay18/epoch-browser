@@ -51,6 +51,11 @@ module.exports = async ({ verify } = {}) => {
   cat('extensions').querySelectorAll('input')[1].checked = true;
   await $('pGo').click(); assert.equal(applied[0].want.cookies, true); assert.equal(applied[0].want.cards, true); assert.equal(applied[0].target, 'target'); assert.equal(applied[0].extensionIds[0], 'a'.repeat(32));
   assert.equal($('s-summary').hidden, false); assert.ok($('backupPath').textContent.includes('import-backups')); assert.ok($('reportRows').textContent.includes('Updated'));
+  assert.ok(!$('reportRows').textContent.includes('One-time codes'), 'summary hides one-time codes when none were present');
+  report.imported.totp = 2; report.skipped.totp = 1;
+  await $('browsers').querySelector('button').click(); await $('pGo').click();
+  assert.ok($('reportRows').textContent.includes('One-time codes'), 'summary shows one-time codes when present');
+  delete report.imported.totp; delete report.skipped.totp;
   await $('copyReport').click(); assert.equal(copied.length, 1); await $('trashCsv').click(); assert.deepEqual(trashed, [7]);
   await $('importDone').click(); assert.equal(finished, true);
   events['import:progress']({ category: 'cookies', done: 500, total: 11000 }); assert.ok($('stBrowser').textContent.includes('500 / 11,000'));
