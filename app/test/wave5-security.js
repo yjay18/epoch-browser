@@ -152,8 +152,69 @@ async function provenance(root) {
 
   } finally { D.of = of; defaults.chosen = chosen; notes.of.drop(profile.id); }
 }
+async function visualizerSession(root) {
+  const { EventEmitter } = require('node:events');
+  const Module = require('node:module'), origLoad = Module._load;
+  const views = [], defaultSes = { name: 'default-disk' }, uiSes = { name: 'incognito-mem' };
+  const electronStub = {
+    app: Object.assign(new EventEmitter(), { on() {}, once() {} }), BaseWindow: class {}, ipcMain: { on() {}, handle() {} },
+    powerMonitor: new EventEmitter(),
+    screen: Object.assign(new EventEmitter(), { getPrimaryDisplay: () => ({ displayFrequency: 60 }), getDisplayMatching: () => ({ displayFrequency: 60 }) }),
+    systemPreferences: { getAnimationSettings: () => ({ prefersReducedMotion: false }), subscribeWorkspaceNotification: () => 1, unsubscribeWorkspaceNotification() {} },
+    WebContentsView: class {
+      constructor({ webPreferences }) {
+        this.webPreferences = webPreferences;
+        this.webContents = Object.assign(new EventEmitter(), {
+          session: webPreferences.session,
+          setWindowOpenHandler() {}, loadURL: async () => {}, send() {}, focus() {}, close() { this._dead = true; },
+          isDestroyed: () => !!this._dead, getURL: () => ''
+        });
+        views.push(this);
+      }
+      setBounds() {} setBackgroundColor() {}
+    }
+  };
+  const incognito = require('../incognito'), origUiSession = incognito.uiSession;
+  incognito.uiSession = () => uiSes;
+  Module._load = function (id, ...args) { return id === 'electron' ? electronStub : origLoad.call(this, id, ...args); };
+  const vizPath = require.resolve('../visualizer');
+  delete require.cache[vizPath];
+  try {
+    const visualizer = require('../visualizer');
+    visualizer.register({ isTest: true, handle() {}, layoutWindow() {}, windows: () => [], settings: require('../settings-store'), onSettings() {} });
+    const makeW = profile => ({
+      profile,
+      win: Object.assign(new EventEmitter(), {
+        isDestroyed: () => false, isVisible: () => true, isMinimized: () => false,
+        getContentSize: () => [800, 600], getBounds: () => ({ x: 0, y: 0, width: 800, height: 600 }),
+        contentView: { addChildView() {}, removeChildView() {} }
+      }),
+      shellView: { webContents: { session: defaultSes, isDestroyed: () => false, send() {} } },
+      tabs: { activeId: () => 1, wcOf: () => null, list: () => ({ tabs: [] }), listAll: () => ({ spaces: {} }) }
+    });
+    const profiles = require('../profiles'), pdir = path.join(root, 'vizprof');
+    fs.mkdirSync(pdir, { recursive: true });
+    await profiles.init(pdir);
+    const baseP = profiles.fallback(), Pi = profiles.ephemeral(baseP);
+    try {
+      const Wi = makeW(Pi);
+      await visualizer.open(Wi);
+      a.equal(views.length, 1, 'visualizer opens one screen view');
+      a.equal(views[0].webPreferences.session, uiSes, 'private-window visualizer screen uses memory-only uiSession, not defaultSession');
+      visualizer.close(Wi);
+      const Wn = makeW(baseP);
+      await visualizer.open(Wn);
+      a.equal(views[1].webPreferences.session, defaultSes, 'normal-window visualizer screen keeps shellView session');
+      visualizer.close(Wn);
+    } finally { profiles.dropEphemeral(Pi); }
+  } finally {
+    delete require.cache[vizPath];
+    Module._load = origLoad;
+    incognito.uiSession = origUiSession;
+  }
+}
 (async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w5-security-'));
-  try { await images(); await secrets(root); await realtime(); await provenance(root); console.log('wave5-security checks ok · public images, attested crops, secret boundaries, main-owned Realtime floor/hangup and meeting provenance'); }
+  try { await images(); await secrets(root); await realtime(); await provenance(root); await visualizerSession(root); console.log('wave5-security checks ok · public images, attested crops, secret boundaries, main-owned Realtime floor/hangup and meeting provenance'); }
   finally { fs.rmSync(root, { recursive: true, force: true }); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

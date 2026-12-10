@@ -335,7 +335,7 @@ async function open(W, { mic = false, design, tabId, pip = false } = {}) {
       if (choice !== 'yes') return close(W);
       privateConsent.add(W);
     }
-    const v = s.view = view(W.shellView.webContents.session, !context.isTest);
+    const v = s.view = view(W.profile.incognito ? require('./incognito').uiSession(W.profile) : W.shellView.webContents.session, !context.isTest);
     const wc = s.screen = v.webContents;
     screens.set(wc, s);
     refresh(s);
