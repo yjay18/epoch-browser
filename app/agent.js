@@ -766,7 +766,7 @@ async function callModel(sel, req, task) {
   const w = reg.worth({ provider: sel.preset, model: sel.model, ...u, local: sel.local, mode: reg.mode(task.profile), reported: u.reported, host: sel.host });
   const { usd } = w;
   usage.record({ provider: sel.preset, model: sel.model, feature: task.feature || 'agent', inTokens: u.inTokens, outTokens: u.outTokens, ...Object.fromEntries(Object.entries(u).filter(([k]) => k.startsWith('cache'))), ...(w.cacheSavings !== undefined ? { cacheSavings: w.cacheSavings } : {}), usd, taskId: task.taskId,
-    ...(task.profile && task.profile.id ? { profile: task.profile.id } : {}),
+    ...(task.profile && task.profile.id ? { profile: task.profile.id, ...(task.profile.incognito ? { transient: true } : {}) } : {}),
     ...Object.fromEntries(['charged', 'list', 'allowance', 'billing'].filter(k => w[k] !== undefined).map(k => [k, w[k]])),
     ...(w.plan ? { plan: true } : {}), ...(w.free ? { free: true } : {}), ...(w.est ? { est: true } : {}) });
   task.lastUsd = usd;

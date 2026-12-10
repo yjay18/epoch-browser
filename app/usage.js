@@ -211,7 +211,8 @@ function breakdown(key, now = Date.now()) {
  */
 function record(spend) {
   const pid = spend && spend.profile && (spend.profile.id || spend.profile); // pass D1 (25.4): an incognito window's spend is its parent's
-  if (typeof pid === 'string' && pid.startsWith('incognito-')) spend = { ...spend, profile: require('./incognito').parentId(pid) };
+  const priv = !!(spend && spend.profile && spend.profile.incognito) || (typeof pid === 'string' && pid.startsWith('incognito-'));
+  if (priv) spend = { ...spend, transient: true, ...(typeof pid === 'string' && pid.startsWith('incognito-') ? { profile: require('./incognito').parentId(pid) } : {}) };
   const r = toRow(spend, (profiles.fallback() || {}).id || LEGACY_PROFILE);
   if (!r) return null;
   state.spend.push(r);
@@ -557,6 +558,15 @@ if (require.main === module) {
       const mix = report({ id: 'work1234' });
       assert.equal(mix.byFeature.lyrics.audioSeconds, 10);
       assert.ok(mix.byProfile.work1234.usd > 1.25 && mix.byProvider.elevenlabs.usd > 0.5 && mix.byModel.scribe_v3.usd > 0.5);
+      // Incognito spend counts in memory/caps during the session, but never persists to usage.json or lifetime totals.
+      flush();
+      const persistedBefore = totals({ by: 'month' }).usd, lifeBefore = state.lifetime.anthropic || 0;
+      record({ provider: 'anthropic', model: 'm', feature: 'agent', usd: 0.33, profile: 'incognito-abc12345' });
+      record({ provider: 'anthropic', model: 'm', feature: 'agent', usd: 0.22, profile: { id: 'priv1234', incognito: true } });
+      assert.equal(round(totals({ by: 'month' }).usd - persistedBefore, 2), 0.55, 'private spend counts in live session caps');
+      assert.equal(state.lifetime.anthropic || 0, lifeBefore, 'private spend never increments persisted lifetime');
+      flush(); init(tmp);
+      assert.equal(round(totals({ by: 'month' }).usd, 4), round(persistedBefore, 4), 'private spend is never persisted to usage.json');
       console.log('usage self-check ok');
     } finally { file = null; fs.rmSync(tmp, { recursive: true, force: true }); }
   })().catch(e => { console.error(e); process.exit(1); });
