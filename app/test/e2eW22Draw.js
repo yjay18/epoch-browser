@@ -29,6 +29,20 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
       await until(()=>run('window.__drawReady===true'));
       await run("if(document.querySelector('aside.draw-library').hidden) document.querySelector('.draw-tool[aria-label=Library]').click(); true");
       check('333 eleven Library sections',!!await until(()=>run("document.querySelectorAll('.draw-lib-heading').length===11")));
+      await run("(()=>{const ph=document.querySelector('.draw-lib-heading[data-section=Planning]'); if(ph.getAttribute('aria-expanded')==='false') ph.click();})()");
+      const wideTile = await run(`(()=>{
+        const timeline=document.querySelector('.draw-lib-grid[data-section=Planning] .draw-lib-item[title=Timeline]');
+        const swot=document.querySelector('.draw-lib-grid[data-section=Planning] .draw-lib-item[title=SWOT]');
+        const stickers=[...document.querySelectorAll('.draw-lib-grid[data-section=Stickers] .draw-lib-item')];
+        if(!timeline||!swot||!stickers.length) return null;
+        const tr=timeline.getBoundingClientRect(), sr=swot.getBoundingClientRect();
+        return { wideClass: timeline.classList.contains('draw-lib-wide'), swotWide: swot.classList.contains('draw-lib-wide'),
+          stickerWide: stickers.some(s=>s.classList.contains('draw-lib-wide')),
+          ratio: tr.width/tr.height, spansBoth: tr.width > sr.width * 1.8 };
+      })()`);
+      check('wide Library pieces span both columns as 2:1 tiles while Stickers stay four-column', !!wideTile && wideTile.wideClass && !wideTile.swotWide
+        && !wideTile.stickerWide && wideTile.spansBoth && Math.abs(wideTile.ratio - 2) < 0.15, wideTile);
+      await run("(()=>{const ph=document.querySelector('.draw-lib-heading[data-section=Planning]'); if(ph.getAttribute('aria-expanded')==='true') ph.click();})()");
       check('329 saved pieces survive opening',JSON.stringify(store.drawings.library())===JSON.stringify(old));
       const filter=value=>run(`(()=>{const s=document.querySelector('.draw-lib-search');s.value=${JSON.stringify(value)};s.dispatchEvent(new Event('input'));return [...document.querySelectorAll('.draw-lib-item')].map(b=>b.title);})()`);
       check('329 search spans sections',JSON.stringify(await filter('idea'))===JSON.stringify(['Idea','Idea','Idea']));

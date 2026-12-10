@@ -541,7 +541,7 @@ async function mount(root, api, id, { page = false } = {}) {
       const item = pending.get(target), key = JSON.stringify([paper,pal,hand,document.fonts.status]);
       let variants = previews.get(item);
       if (!variants) { variants = new Map(); previews.set(item,variants); }
-      if (!variants.has(key)) variants.set(key,picture(item.elements,220,undefined,true,pal,1.5));
+      if (!variants.has(key)) variants.set(key,picture(item.elements,target.classList.contains('draw-lib-wide') ? 440 : 220,undefined,true,pal,1.5));
       const src = variants.get(key);
       if (src) target.firstChild.srcset = src + ' 2x';
       observer.unobserve(target);
@@ -579,7 +579,9 @@ async function mount(root, api, id, { page = false } = {}) {
       grid.dataset.section = section; content.append(grid);
       if (yours) grid.append(add);
       for (const item of items) {
-        const b = el('button','draw-lib-item'), img = el('img');
+        const box = section === 'Stickers' ? null : C.union(item.elements);
+        const wide = !!box && box.w > 0 && box.w >= box.h * 2;
+        const b = el('button', wide ? 'draw-lib-item draw-lib-wide' : 'draw-lib-item'), img = el('img');
         b.type='button'; b.title=item.name; b.setAttribute('aria-label',item.name);
         img.alt=''; img.draggable=false; b.draggable=true; b.append(img); grid.append(b);
         if (!['Stickers','Labels','Sticky notes'].includes(section)) b.append(el('span','draw-lib-name',item.name));

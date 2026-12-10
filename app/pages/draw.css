@@ -78,6 +78,7 @@ html:has(#drawPage), html:has(#drawPage) body { height: 100%; overflow: hidden; 
 .draw-lib-add:not(:disabled):hover, .draw-lib-item:hover { background: var(--hover); }
 /* thumbnails sit at their own scale (never blown up past 0.75×), shrunk to fit; templates carry their name */
 .draw-lib-item { position: relative; min-width: 0; overflow: hidden; aspect-ratio: 1; padding: 0; background: transparent; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.draw-lib-item.draw-lib-wide { grid-column: 1 / -1; aspect-ratio: 2 / 1; }
 .draw-lib-item img { position: absolute; inset: 6px; margin: auto; max-width: calc(100% - 12px); max-height: calc(100% - 12px); display: block; pointer-events: none; }
 .draw-lib-item:has(.draw-lib-name) img { bottom: 22px; max-height: calc(100% - 28px); }
 .draw-lib-name { position: absolute; left: 4px; right: 4px; bottom: 5px; font: 10.5px/1.2 var(--sans); color: var(--muted); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }

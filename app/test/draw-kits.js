@@ -1,5 +1,5 @@
 // Every Library item must round-trip through the same validator as a saved drawing.
-const assert = require('node:assert/strict');
+const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const C = require('../pages/draw-core'), kits = require('../pages/draw-kits');
 const names = new Set();
 for (const {section,name,elements,tags,grouped} of kits) {
@@ -15,4 +15,10 @@ for (const {section,name,elements,tags,grouped} of kits) {
   if(section==='Stickers') assert(elements.length===1 && elements[0].type==='text',key);
 }
 assert.deepEqual(Object.fromEntries(Object.entries(Object.groupBy(kits,it=>it.section)).map(([k,v])=>[k,v.length])),{Stickers:80,Labels:24,'Sticky notes':12,People:21,Explain:31,'Data structures':44,Architecture:48,Diagrams:28,Planning:14,Wireframes:23});
+const isWide = it => { const b = C.union(it.elements); return it.section !== 'Stickers' && b.w > 0 && b.w >= b.h * 2; };
+assert.equal(isWide(kits.find(it => it.section === 'Planning' && it.name === 'Timeline')), true, 'Timeline qualifies as a wide tile');
+assert.equal(isWide(kits.find(it => it.section === 'Planning' && it.name === 'SWOT')), false, 'SWOT stays a square tile');
+assert.equal(kits.filter(it => it.section === 'Stickers').some(isWide), false, 'Stickers keep their four-column grid');
+const drawCss = fs.readFileSync(path.join(__dirname, '../pages/draw.css'), 'utf8');
+assert.match(drawCss, /\.draw-lib-item\.draw-lib-wide\s*\{[^}]*grid-column:\s*1\s*\/\s*-1[^}]*aspect-ratio:\s*2\s*\/\s*1/);
 console.log(kits.length+' Library pieces passed');
