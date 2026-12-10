@@ -62,8 +62,12 @@ function open(W, t) {
     wc.executeJavaScriptInIsolatedWorld(1025, [{ code: `scrollTo(${t.scroll[0]}, ${t.scroll[1]}); true` }]).catch(() => {});
   };
   wc.on('did-finish-load', () => { place(); setTimeout(place, 1500).unref?.(); });
-  wc.setWindowOpenHandler(({ url }) => { if (/^https?:/i.test(url) && !W.win.isDestroyed()) W.tabs.create({ url }); return { action: 'deny' }; });
-  wc.on('will-navigate', (e, u) => { const url = e.url || u; e.preventDefault(); if (/^https?:/i.test(url) && !W.win.isDestroyed()) W.tabs.create({ url }); }); // the tile keeps its page
+  // only the owner's own click or key in the tile opens a tab; a page script or a redirect on the timed reload opens nothing
+  let touched = 0;
+  wc.on('input-event', (_e, input) => { if (/^(mouseDown|mouseUp|keyDown|rawKeyDown|touchEnd|gestureTap)$/.test(input?.type)) touched = Date.now(); });
+  const openTab = url => { if (Date.now() - touched < 2000 && /^https?:/i.test(url) && !W.win.isDestroyed()) W.tabs.create({ url }); };
+  wc.setWindowOpenHandler(({ url }) => { openTab(url); return { action: 'deny' }; });
+  wc.on('will-navigate', (e, u) => { e.preventDefault(); openTab(e.url || u); }); // the tile keeps its page
   const timer = setInterval(() => { if (!wc.isDestroyed()) wc.reload(); }, RELOAD_MS); timer.unref?.();
   const tile = { win, view, url: t.url, rect: t.rect, scroll: t.scroll };
   tiles.add(tile);

@@ -37,7 +37,8 @@ module.exports = async ({check,until,tabs,loaded,P0,mainExports,BASE}) => {
         wc.on(event,navigate);undo.push(()=>wc.removeListener(event,navigate));
       }
       const insert=wc.insertCSS;
-      wc.insertCSS=function(...args){record('css',id,this.getURL(),tour,m.activeId()===id);return insert.apply(this,args);};
+      // the blocker hides leftover ad and annoyance boxes on every web page (one `selector { display: none }` line each): not tour styling
+      wc.insertCSS=function(...args){if(!String(args[0]).split('\n').every(line=>/\{ display: none !important; \}$/.test(line)))record('css',id,this.getURL(),tour,m.activeId()===id);return insert.apply(this,args);};
       undo.push(()=>{wc.insertCSS=insert;});
     };
     for(const row of m.list().tabs)watch(row.id,m.wcOf(row.id),!!row.tour);

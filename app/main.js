@@ -1065,6 +1065,14 @@ function newTab(W) {
   return id;
 }
 
+/** Pass D1 (25.4): Settings always open in the parent profile's window, from a Private window's bar, menu or card alike. */
+async function openSettingsFor(P) {
+  const B = profiles.base(P);
+  if (B !== P) { const r = await profiles.open(B.id); if (!r.ok) return r; }
+  const m = Wof(B)?.tabs;
+  return m ? { ok: true, m, id: m.openSettings() } : BAD;
+}
+
 function registerIpc() {
   require('./welcome').register({ handle, settings, reveal: W => { endPageFs(W); W.overlayOpen = true; W.pageOnly = false; layout(W); } });
   require('./feedback').register({ handle, reveal: W => { endPageFs(W); W.overlayOpen = true; W.pageOnly = false; layout(W); raiseShell(W); } });
@@ -1227,9 +1235,9 @@ function registerIpc() {
   }, 'settings');
   handle('settings:open', async ({ section }, meta) => {
     if (section !== undefined && !SECTIONS.has(section)) return BAD;
-    const B = profiles.base(meta.profile); // pass D1 (25.4): an incognito window's settings open in its parent's window
-    if (B !== meta.profile) { const r = await profiles.open(B.id); if (!r.ok) return r; }
-    const m = Wof(B).tabs, id = m.openSettings();
+    const r = await openSettingsFor(meta.profile);
+    if (!r.ok) return r;
+    const { m, id } = r;
     if (section) {
       const wc = m.wcOf(id);
       if (wc) {
@@ -1355,7 +1363,7 @@ function buildMenu(target = focusedW()) {
         { label: 'Reading list', enabled: !fsW?.profile.incognito, click: on(W => W.tabs.openInternal('reading-list')) },
         { label: 'Task manager', click: on(W => W.tabs.openInternal('tasks')) },
         { label: 'Keyboard shortcuts', ...binding('/shortcuts'), click: on(W => focusShell(W, 'shortcuts')) },
-        { label: 'Settings', click: on(W => W.tabs.openSettings()) }, // no accelerator: pass 3 adds only the listed shortcuts
+        { label: 'Settings', click: on(W => { openSettingsFor(W.profile).catch(() => {}); }) }, // no accelerator: pass 3 adds only the listed shortcuts
         { label: 'Screenshot and ask', ...binding('/screenshot ask'), click: on(W => { require('./image-actions').screenshot(W).catch(() => {}); }) },
         { label: 'Make art', visible: settings.aiOn(), enabled: !fsW?.profile.incognito, click: on(W => require('./art').open(W)) },
         { label: 'Describe images on this page', visible: settings.aiOn(), enabled: !fsW?.profile.incognito, click: on(W => { require('./image-actions').describe(W).catch(() => {}); }) },
@@ -1436,7 +1444,7 @@ function reportDamaged(W) {
   notify({ title: 'Dot · saved data', body: what[0].toUpperCase() + what.slice(1) });
   W.shellReady.then(() => prompt(W, { kind: 'data', origin: 'Dot', text: what,
     choices: [{ id: 'settings', label: 'open settings' }, { id: 'dismiss', label: 'dismiss' }], safe: 'dismiss' }))
-    .then(c => { if (c === 'settings' && alive(W)) W.tabs.openSettings(); }).catch(() => {});
+    .then(c => { if (c === 'settings' && alive(W)) return openSettingsFor(W.profile); }).catch(() => {});
 }
 
 /** What the migration (17.5) wants the owner to know, once, as a card in the first window: never a failure. */

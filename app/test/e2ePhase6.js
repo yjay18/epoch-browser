@@ -123,6 +123,17 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports }) => {
     const vb = made?.view.getBounds(), tabBox = tabs.viewOf(tt).getBounds();
     check('198 the page inside keeps the tab\'s size, moved so only the box shows', !!vb && vb.x === -10 && vb.y === -20 && vb.width === tabBox.width && vb.height === tabBox.height, { vb, tabBox });
     check('198 ... scrolled to where the page was', !!made && !!await until(() => made.view.webContents.executeJavaScript('scrollY').then(y => y === 600).catch(() => false), 6000));
+    if (made) { // a page script or a redirect in the tile opens nothing; the owner's own click does
+      const twc = made.view.webContents, count = () => tabs.list().tabs.length, n0 = count();
+      await twc.executeJavaScript(`window.open(${JSON.stringify(base + '/long?tile=script')}); location.href = ${JSON.stringify(base + '/long?tile=redirect')}; true`).catch(() => {});
+      await new Promise(r => setTimeout(r, 500));
+      check('336 a pinned tile\'s own script opens no tab and the tile keeps its page', count() === n0 && !/tile=/.test(twc.getURL()), { added: count() - n0, url: twc.getURL() });
+      twc.sendInputEvent({ type: 'mouseDown', x: 20, y: 30, button: 'left', clickCount: 1 }); twc.sendInputEvent({ type: 'mouseUp', x: 20, y: 30, button: 'left', clickCount: 1 });
+      await new Promise(r => setTimeout(r, 150));
+      await twc.executeJavaScript(`window.open(${JSON.stringify(base + '/long?tile=click')}); true`).catch(() => {});
+      const clicked = await until(() => tabs.list().tabs.find(t => /tile=click/.test(t.url)), 3000);
+      check('336 the owner\'s click in a tile opens its link as a tab', !!clicked); if (clicked) open.push(clicked.id);
+    }
     made?.win.close();
     check('198 closing the window ends the tile', !!await until(() => !tile.tiles.has(made), 3000));
 
