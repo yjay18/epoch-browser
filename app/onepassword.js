@@ -10,17 +10,105 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 let opPath = 'op'; // overridable for tests (a fake shim); never the real CLI in a test
+let customVerifier = null; // overridable for tests only; packaged app always uses verifyBinary
 const TIMEOUT_MS = 60000; // the owner may take a while to approve in 1Password
+const VERIFY_TIMEOUT_MS = 5000;
 let cacheTtlMs = 5 * 60 * 1000;
 const FILL_TTL_MS = 60 * 1000;
 const MAX_BUF = 8 * 1024 * 1024;
 const REF_ID = /^[A-Za-z0-9]{1,64}$/; // 1Password vault/item ids: never let a title or URL shape args or op:// refs
+const UNVERIFIED_MESSAGE = '1Password CLI could not be verified';
+const MAC_CODESIGN_REQ = 'identifier "com.1password.op" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "2BUA8C4S2C"';
+const WIN_VERIFY_CMD = '$s = Get-AuthenticodeSignature -LiteralPath $env:DOT_OP_PATH; [pscustomobject]@{ Status = [string]$s.Status; Subject = [string]$s.SignerCertificate.Subject } | ConvertTo-Json -Compress';
 
 const metaCache = new Map(); // Per-profile, account and vault. Metadata only.
+const verifyCache = new Map(); // `${realPath}\0${size}\0${mtimeNs}\0${ino}` -> boolean
 const transfers = new Map(); // progress of active copies by profile
 const recentFills = new Map(); // profileId -> Map<sha256, expiresAt>
 let hooksBound = false;
 let quitHookBound = false;
+
+const unverifiedError = () => ({ ok: false, error: 'unverified', message: UNVERIFIED_MESSAGE });
+
+function parseWindowsSignature(stdout) {
+  let parsed;
+  try { parsed = JSON.parse(String(stdout || '').trim()); } catch { return false; }
+  if (!parsed || typeof parsed !== 'object') return false;
+  if (String(parsed.Status || '').trim() !== 'Valid') return false;
+  const subject = String(parsed.Subject || '');
+  return /(?:^|,\s*)(?:CN|O)\s*=\s*"?[^",]*\bAgileBits\b/i.test(subject);
+}
+
+function defaultExecFile(file, args, opts) {
+  return new Promise(resolve => {
+    require('node:child_process').execFile(file, args, opts, (err, stdout, stderr) => {
+      if (!err) resolve({ ok: true, stdout: String(stdout || ''), stderr: String(stderr || '') });
+      else resolve({ ok: false, timedOut: Boolean(err.killed || err.code === 'ETIMEDOUT'), code: err.code, stdout: String(stdout || ''), stderr: String(stderr || '') });
+    });
+  });
+}
+
+/** Verify the resolved CLI binary's code signature before spawning anything (even --version). */
+async function verifyBinary(realPath, { platform = process.platform, runner = defaultExecFile } = {}) {
+  if (platform === 'darwin') {
+    const r = await runner('/usr/bin/codesign', ['--verify', '--strict', `-R=${MAC_CODESIGN_REQ}`, realPath], { timeout: VERIFY_TIMEOUT_MS, windowsHide: true });
+    return { ok: !!(r && r.ok === true), timedOut: !!(r && r.timedOut) };
+  }
+  if (platform === 'win32') {
+    const r = await runner('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', WIN_VERIFY_CMD], {
+      timeout: VERIFY_TIMEOUT_MS,
+      windowsHide: true,
+      env: { ...process.env, DOT_OP_PATH: realPath }
+    });
+    return { ok: !!(r && r.ok === true && parseWindowsSignature(r.stdout)), timedOut: !!(r && r.timedOut) };
+  }
+  return { ok: false, timedOut: false };
+}
+
+function findInPath(name) {
+  const dirs = String(process.env.PATH || '').split(path.delimiter).filter(Boolean);
+  const names = process.platform === 'win32' && !/\.(exe|cmd|bat)$/i.test(name) ? [name + '.exe', name] : [name];
+  for (const dir of dirs) {
+    for (const n of names) {
+      const full = path.join(dir, n);
+      try { if (fs.statSync(full).isFile()) return full; } catch {}
+    }
+  }
+  return null;
+}
+
+async function resolveVerifiedBin() {
+  const raw = bin();
+  const hasSep = raw.includes('/') || (process.platform === 'win32' && raw.includes('\\'));
+  const candidate = hasSep ? raw : findInPath(raw);
+  if (!candidate) return { ok: false, error: 'not-installed', message: '1Password CLI not found. Install the CLI and refresh.' };
+  let realPath;
+  try { realPath = await fs.promises.realpath(candidate); }
+  catch (e) {
+    if (e && (e.code === 'ENOENT' || e.code === 'ENOTDIR')) {
+      return { ok: false, error: 'not-installed', message: '1Password CLI not found. Install the CLI and refresh.' };
+    }
+    return unverifiedError();
+  }
+  let st;
+  try { st = await fs.promises.stat(realPath, { bigint: true }); }
+  catch (e) {
+    if (e && (e.code === 'ENOENT' || e.code === 'ENOTDIR')) {
+      return { ok: false, error: 'not-installed', message: '1Password CLI not found. Install the CLI and refresh.' };
+    }
+    return unverifiedError();
+  }
+  if (!st.isFile()) return unverifiedError();
+  const key = `${realPath}\0${st.size}\0${st.mtimeNs}\0${st.ino}`;
+  if (verifyCache.has(key)) return verifyCache.get(key) ? { ok: true, path: realPath } : unverifiedError();
+  const verify = customVerifier || verifyBinary;
+  let res;
+  try { res = await verify(realPath); }
+  catch { res = { ok: false, timedOut: false }; }
+  const ok = !!(res && res.ok === true);
+  if (!res?.timedOut) verifyCache.set(key, ok);
+  return ok ? { ok: true, path: realPath } : unverifiedError();
+}
 
 // An app started from Finder has a bare PATH, so look where Homebrew and the 1Password installer put `op`.
 function bin() {
@@ -56,13 +144,16 @@ function classifyOpError(stderr, code) {
   return { error: code === 'bad-output' ? 'bad-output' : 'op-failed', message: 'Could not complete request in 1Password.' };
 }
 
-/** Run `op <args>` directly via spawn (never a shell). Always closes stdin so `op` never hangs on [Y/n]. */
-function execOp(args, { stdin, timeoutMs = TIMEOUT_MS, signal } = {}) {
+/** Run `op <args>` directly via spawn (never a shell). Verifies the resolved binary first and always closes stdin. */
+async function execOp(args, { stdin, timeoutMs = TIMEOUT_MS, signal } = {}) {
+  if (signal && signal.aborted) return { ok: false, error: 'aborted', message: 'Cancelled.' };
+  const verified = await resolveVerifiedBin();
+  if (!verified.ok) return verified;
+  if (signal && signal.aborted) return { ok: false, error: 'aborted', message: 'Cancelled.' };
   return new Promise(resolve => {
-    if (signal && signal.aborted) { resolve({ ok: false, error: 'aborted', message: 'Cancelled.' }); return; }
     const { spawn } = require('node:child_process');
     let child;
-    try { child = spawn(bin(), args, { stdio: ['pipe', 'pipe', 'pipe'] }); }
+    try { child = spawn(verified.path, args, { stdio: ['pipe', 'pipe', 'pipe'] }); }
     catch (err) {
       resolve(err && err.code === 'ENOENT'
         ? { ok: false, error: 'not-installed', message: '1Password CLI not found. Install the CLI and refresh.' }
@@ -589,7 +680,7 @@ async function copyLogins(P, { vaultId }, progress) {
     } else {
       failed++;
       if (!firstError) firstError = cr;
-      if (cr.error === 'choose-account' || cr.error === 'locked' || cr.error === 'not-installed' || cr.error === 'timeout') break;
+      if (cr.error === 'choose-account' || cr.error === 'locked' || cr.error === 'not-installed' || cr.error === 'unverified' || cr.error === 'timeout') break;
     }
   }
   clearCache(pk);
@@ -679,8 +770,14 @@ async function exportCsv(P, win, opts = {}) {
 function _setOpPath(p) {
   opPath = String(p || 'op');
   clearCache();
+  verifyCache.clear();
   transfers.clear();
   recentFills.clear();
+}
+/** For tests only: inject a binary verifier (null restores the real signature verifier). */
+function _setVerifier(fn) {
+  customVerifier = typeof fn === 'function' ? fn : null;
+  verifyCache.clear();
 }
 function _setCacheTtl(ms) { cacheTtlMs = Math.max(0, Number(ms) || 0); }
 
@@ -734,8 +831,11 @@ module.exports = {
   wasRecentlyFilled,
   formatCsv,
   exportCsv,
+  verifyBinary,
+  parseWindowsSignature,
   register,
   _setOpPath,
+  _setVerifier,
   _setCacheTtl
 };
 
@@ -840,6 +940,107 @@ else if (args[0] === 'item' && args[1] === 'create') {
 else process.exit(1);
 `, { mode: 0o755 });
 
+      // Code-signature verification: real macOS check on /bin/ls, runner args, Windows parsing, refusal, cache, timeout, symlink resolution
+      {
+        // Unit-test verifyBinary with injectable runner on macOS, Windows, and unsupported platforms
+        const macCalls = [];
+        const macOk = await verifyBinary('/opt/homebrew/bin/op', {
+          platform: 'darwin',
+          runner: async (file, args, opts) => { macCalls.push({ file, args, opts }); return { ok: true }; }
+        });
+        assert.equal(macOk.ok, true);
+        assert.equal(macCalls[0].file, '/usr/bin/codesign');
+        assert.deepEqual(macCalls[0].args, ['--verify', '--strict', `-R=${MAC_CODESIGN_REQ}`, '/opt/homebrew/bin/op']);
+        assert.equal(macCalls[0].opts.shell, undefined);
+        assert.ok(macCalls[0].opts.timeout > 0);
+
+        const winCalls = [];
+        const winPath = 'C:\\Users\\owner\\op.exe';
+        const winOk = await verifyBinary(winPath, {
+          platform: 'win32',
+          runner: async (file, args, opts) => {
+            winCalls.push({ file, args, opts });
+            return { ok: true, stdout: JSON.stringify({ Status: 'Valid', Subject: 'CN=AgileBits Inc., O=AgileBits Inc., C=CA' }) };
+          }
+        });
+        assert.equal(winOk.ok, true);
+        assert.equal(winCalls[0].file, 'powershell.exe');
+        assert.equal(winCalls[0].args[0], '-NoProfile');
+        assert.equal(winCalls[0].args[1], '-NonInteractive');
+        assert.ok(!winCalls[0].args.join(' ').includes(winPath), 'Windows path is never interpolated into the command');
+        assert.equal(winCalls[0].opts.env.DOT_OP_PATH, winPath);
+        assert.equal(parseWindowsSignature(JSON.stringify({ Status: 'Valid', Subject: 'CN="AgileBits Inc.", O="AgileBits Inc.", C=CA' })), true);
+        assert.equal(parseWindowsSignature(JSON.stringify({ Status: 'NotSigned', Subject: 'CN=AgileBits Inc.' })), false);
+        assert.equal(parseWindowsSignature(JSON.stringify({ Status: 'HashMismatch', Subject: 'CN=AgileBits Inc.' })), false);
+        assert.equal(parseWindowsSignature(JSON.stringify({ Status: 'Valid', Subject: 'CN=Other Corp, O=Other Corp' })), false);
+        assert.equal(parseWindowsSignature(JSON.stringify({ Status: 'Valid', Subject: 'CN=Other, L=AgileBits, C=CA' })), false);
+        assert.equal(parseWindowsSignature('not-json'), false);
+
+        let linuxCalled = false;
+        assert.equal((await verifyBinary('/usr/bin/op', { platform: 'linux', runner: async () => { linuxCalled = true; return { ok: true }; } })).ok, false);
+        assert.equal(linuxCalled, false, 'unsupported platforms refuse without spawning');
+        assert.equal((await verifyBinary('/opt/homebrew/bin/op', { platform: 'darwin', runner: async () => ({ ok: false, code: 'ENOENT' }) })).ok, false);
+
+        // Real macOS verifier against /bin/ls (skipped off macOS)
+        if (process.platform === 'darwin') {
+          _setVerifier(null);
+          assert.equal((await verifyBinary('/bin/ls')).ok, false, 'real macOS codesign refuses /bin/ls');
+          _setOpPath('/bin/ls');
+          assert.equal((await execOp(['--version'])).error, 'unverified');
+          assert.equal(await installed(), false);
+        }
+
+        // Unverified binary is NEVER spawned (--version included); symlink resolves to realpath; cache invalidates on change; timeout refuses
+        const marker = path.join(tmp, 'spawned.marker');
+        const unverifiedShim = path.join(tmp, 'unsigned-op');
+        fs.writeFileSync(unverifiedShim, `#!${process.execPath}\nrequire('fs').writeFileSync(${JSON.stringify(marker)}, process.argv[1]); console.log('2.39.0');\n`, { mode: 0o755 });
+        const linkShim = path.join(tmp, 'link-op');
+        fs.symlinkSync(unverifiedShim, linkShim);
+
+        const seenPaths = [];
+        let verdict = { ok: false, timedOut: false };
+        _setOpPath(linkShim);
+        _setVerifier(async p => { seenPaths.push(p); return verdict; });
+
+        const refused = await execOp(['--version']);
+        assert.deepEqual(refused, { ok: false, error: 'unverified', message: '1Password CLI could not be verified' });
+        assert.equal(fs.existsSync(marker), false, 'unverified binary is never spawned');
+        assert.equal(seenPaths[0], fs.realpathSync(unverifiedShim), 'verifier receives realpath, not symlink');
+
+        // Timeout refuses without spawning and does not poison cache permanently
+        _setVerifier(async p => { seenPaths.push(p); return verdict; });
+        verdict = { ok: false, timedOut: true };
+        assert.equal((await execOp(['--version'])).error, 'unverified');
+        assert.equal(fs.existsSync(marker), false, 'timed-out verification never spawns binary');
+
+        // Pass spawns the resolved realpath and caches verdict for unchanged file
+        verdict = { ok: true, timedOut: false };
+        const beforePass = seenPaths.length;
+        const ok1 = await execOp(['--version']);
+        assert.equal(ok1.ok, true);
+        assert.equal(fs.readFileSync(marker, 'utf8'), fs.realpathSync(unverifiedShim), 'spawn uses resolved realpath, not symlink');
+        const ok2 = await execOp(['--version']);
+        assert.equal(ok2.ok, true);
+        assert.equal(seenPaths.length, beforePass + 1, 'cached verdict avoids re-verifying unchanged file');
+
+        // Changing file content (size/mtime) invalidates cache and re-verifies
+        fs.appendFileSync(unverifiedShim, '// modified\n');
+        verdict = { ok: false, timedOut: false };
+        fs.rmSync(marker, { force: true });
+        assert.equal((await execOp(['--version'])).error, 'unverified');
+        assert.equal(seenPaths.length, beforePass + 2, 'changed file invalidates verification cache');
+        assert.equal(fs.existsSync(marker), false, 'modified unverified file is never spawned');
+
+        // Replacing file via rename (new inode, same size) also invalidates cache
+        const repl = path.join(tmp, 'unsigned-op-new');
+        fs.writeFileSync(repl, fs.readFileSync(unverifiedShim), { mode: 0o755 });
+        fs.renameSync(repl, unverifiedShim);
+        verdict = { ok: true, timedOut: false };
+        assert.equal((await execOp(['--version'])).ok, true);
+        assert.equal(seenPaths.length, beforePass + 3, 'replaced inode invalidates verification cache');
+      }
+
+      _setVerifier(async () => ({ ok: true }));
       _setOpPath(path.join(tmp, 'missing-op'));
       assert.equal(await installed(), false);
       _setOpPath(shim);
@@ -1012,11 +1213,20 @@ else process.exit(1);
           assert.ok(!argvStr.includes('pw=1,2'), 'transferred password never appears in op argv');
         }
         assert.ok(!fs.readFileSync(calls, 'utf8').includes('../'), 'an unsafe vault id never reaches op');
+        // Settings status surfaces unverified error message cleanly
+        _setVerifier(async () => ({ ok: false }));
+        const stUnverified = await status(P);
+        assert.equal(stUnverified.ok, true);
+        assert.equal(stUnverified.installed, false);
+        assert.equal(stUnverified.message, '1Password CLI could not be verified');
+        _setVerifier(async () => ({ ok: true }));
+
         clearCache(P.id);
         assert.equal(peekCachedMatches(P, 'https://example.com'), null);
         vaultMod.of.drop(P.id);
       } finally {
         ss.of = origOf;
+        _setVerifier(null);
         vaultMod._setTouchId(null);
       }
       console.log('onepassword self-check ok');

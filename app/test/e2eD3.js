@@ -436,6 +436,7 @@ else process.exit(1);
       check('login fill emits input and change events', ['input:email', 'change:email', 'input:password', 'change:password'].every(e => evLogin.includes(e)), evLogin);
 
       // Enable 1Password with cold cache -> Fill from 1Password without op item list on focus
+      onepassword._setVerifier(async () => ({ ok: true }));
       onepassword._setOpPath(opShim);
       settingsStore.of(P0).set('vault', { enabled: true, onepassword: true, onepasswordVault: '' });
       const lo2 = await open(at('127.0.0.1', '/d3/login')), L2 = tabs.wcOf(lo2);
@@ -535,6 +536,7 @@ else process.exit(1);
         && !JSON.stringify(c.args).includes('dot-password-1') && !JSON.stringify(c.args).includes('dup-password')));
     } finally {
       onepassword.openItem = openItem;
+      onepassword._setVerifier(null);
       onepassword._setOpPath('op');
       settingsStore.of(P0).set('vault', { enabled: true, onepassword: false, onepasswordVault: '' });
       for (const l of vStore.listFor(`127.0.0.1:${PORT}`)) await vStore.remove(l.id).catch(() => {});
