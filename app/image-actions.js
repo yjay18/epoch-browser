@@ -42,8 +42,10 @@ async function fullPage(W) {
   close(W);
   const tabId = W.tabs.activeId(), wc = W.tabs.wcOf(tabId);
   if (!wc || !source.webURL(wc.getURL())) return bad('Open a web page first');
+  const document = documents.snapshot(wc);
   if (W.profile.incognito && !await require('./page-selection').confirmPrivate(ctx, W, { origin: 'Screenshot', text: 'Capture this private page?', label: 'Capture' })) return bad('Cancelled');
-  const capture = require('./page-capture'), document = documents.snapshot(wc), zoom = wc.getZoomFactor();
+  if (!documents.current(wc, document) || W.tabs.activeId() !== tabId) return bad('Page changed · try again');
+  const capture = require('./page-capture'), zoom = wc.getZoomFactor();
   const run = code => wc.executeJavaScriptInIsolatedWorld(capture.WORLD, [{ code }], true);
   const m = await run('({ x: scrollX, y: scrollY, h: Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0), vh: innerHeight })');
   if (!m || !(m.vh > 0)) return bad('Page changed · try again');
@@ -211,6 +213,7 @@ function register(c) {
     if (p.action === 'close') { close(W); return { ok: true }; }
     if (['ask', 'ocr', 'chat'].includes(p.action) && !require('./settings-store').aiOn()) return require('./settings-store').AI_OFF;
     if (['ask', 'ocr', 'chat'].includes(p.action) && s.plain && W.profile.incognito && !await confirm(W)) return bad('Cancelled');
+    if (!live(W, p.token)) return bad('Select an image again');
     if (p.action === 'ask') return ask(W, p.token, p.question);
     if (p.action === 'ocr') return ask(W, p.token, source.OCR_PROMPT, true);
     if (p.action === 'chat') return continueChat(W, s);

@@ -138,6 +138,27 @@ async function main() {
       a.equal((await aiHandlers['image:describe-page']({}, { W: owner })).error, 'ai-off', 'image:describe-page refuses before opening a card when AI is off');
       actions.close(owner);
     } finally { settingsStore.shared.set('aiFeatures', prevAi); delete owner.tabs.openChat; }
+    { // Private full-page capture and card chat action must abort if the page changes during confirmation.
+      const incognito = require('../incognito'), privP = { id: 'priv-nav-img', incognito: true, parent: { id: 'default' } };
+      let currentUrl = 'https://before.test/', openedChat = false;
+      const privTab = Object.assign(new EventEmitter(), { getURL: () => currentUrl, isDestroyed: () => false, getZoomFactor: () => 1,
+        executeJavaScriptInIsolatedWorld: async () => { throw Error('must not capture changed page'); } });
+      const privW = { profile: privP, win: { isDestroyed: () => false }, shellView: { webContents: { isDestroyed: () => false, send() {} } },
+        tabs: { activeId: () => 1, wcOf: id => id === 1 ? privTab : null, viewOf: () => ({ getBounds: () => ({ x: 0, y: 0 }) }), openChat: () => { openedChat = true; return 2; } } };
+      const pHandlers = {};
+      actions.register({ isTest: true, handle: (ch, fn) => { pHandlers[ch] = fn; }, promptInWindow: async () => { currentUrl = 'https://after.test/'; return 'yes'; } });
+      const fullRes = await actions.fullPage(privW);
+      a.equal(fullRes.ok, false, 'fullPage refuses capture if page navigated while private confirmation was open');
+      a.match(fullRes.message, /Page changed/);
+      currentUrl = 'https://before.test/';
+      incognito.setAi(privP, true);
+      try {
+        const plainCard = actions.start(privW, 1, { bytes: PNG, mime: 'image/png', plain: true });
+        const staleChat = await pHandlers['image:card-action']({ token: plainCard.token, action: 'chat' }, { W: privW });
+        a.equal(staleChat.ok, false, 'card-action chat refuses stale card if page navigated while private confirmation was open');
+        a.equal(openedChat, false, 'stale card never opens chat');
+      } finally { actions.close(privW); incognito.setAi(privP, false); }
+    }
   const capture = require('../page-capture'), plugins = require('../plugins'), originals = { scan: capture.scan, capture: capture.capture, see: media.see, estimate: media.estimateSee, look: plugins.look };
   try {
     const images = Array.from({ length: 6 }, (_, i) => ({ n: i + 1, x: 0, y: 0, width: 80, height: 80, visible: true }));
