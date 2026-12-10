@@ -130,7 +130,15 @@ let poll = null;
 
 const webPage = wc => { try { return !wc.isDestroyed() && /^https?:/i.test(wc.getURL()); } catch { return false; } };
 const mgrOf = id => { try { return dep.tabs().managerOf(id); } catch { return null; } };
-function mgr(P, id) { try { const m = dep.tabs().of(P); return m && Number.isInteger(id) && m.has(id) ? m : null; } catch { return null; } }
+function mgr(P, id) {
+  try {
+    if (!P || !Number.isInteger(id)) return null;
+    const byTab = mgrOf(id);
+    if (byTab && byTab.has(id) && byTab.profile && byTab.profile.id === P.id) return byTab;
+    const cur = dep.tabs().of(P);
+    return cur && cur.has(id) ? cur : null;
+  } catch { return null; }
+}
 function autoOn(P) { try { return dep.settings().of(P).get('pip').auto === true; } catch { return false; } }
 const otherPip = e => [...entries.values()].some(o => o !== e && o.state === 'pip');
 /** On screen now: the active tab, or its split partner. */
@@ -311,7 +319,7 @@ function _setFake(on) { fake = on === true; }
 /** IPC (shell): pip:toggle on the sender's window's active (focused) tab. */
 function register(ctx) {
   if (ctx.isTest) fake = true;
-  ctx.handle('pip:toggle', (_p, { profile }) => toggle(profile, dep.tabs().of(profile)?.activeId()));
+  ctx.handle('pip:toggle', (_p, { profile, W }) => toggle(profile, (W && W.tabs ? W.tabs : dep.tabs().of(profile))?.activeId()));
 }
 
 module.exports = { WORLD, watch, leave, arrive, toggle, fullscreen, menuItems, register, _setFake, _fake: () => fake };
@@ -514,6 +522,16 @@ if (require.main === module) {
     active = 1; vA.paused = false;
     assert.deepEqual(await h['pip:toggle']({}, { profile: P }), { ok: true, pip: true }, 'the IPC handler toggles the active tab');
     active = 3; assert.deepEqual(await h['pip:toggle']({}, { profile: P }), NOT_FOUND);
+    // multi-window profile: toggle and pip:toggle IPC reach a second window of P, never another profile
+    const tabWc2 = new Map(), vW2 = vid(), dW2 = doc([vW2]), wcW2 = fakeWc(dW2);
+    tabWc2.set(7, wcW2);
+    const M2 = { profile: P, has: id => tabWc2.has(id), wcOf: id => tabWc2.get(id) || null, activeId: () => 7, setMeta: () => true };
+    dep.tabs = () => ({ of: p => (p && p.id === 'p1' ? M : null), managerOf: id => (tabWc.has(id) ? M : tabWc2.has(id) ? M2 : null) });
+    watch(P, 7, wcW2); wcW2.emit('media-started-playing'); await flush();
+    assert.deepEqual(await toggle({ id: 'other' }, 7), NO_TAB, 'another profile cannot toggle P second window');
+    assert.deepEqual(await toggle(P, 7), { ok: true, pip: true }, 'toggle reaches a tab in a second window of the same profile');
+    assert.deepEqual(await h['pip:toggle']({}, { profile: P, W: { tabs: M2 } }), { ok: true, pip: false }, 'pip:toggle IPC acts on the sending window active tab');
+    wcW2.kill(); await flush();
     A.kill(); await flush(); assert.ok(!entries.has(1), 'a closed tab is forgotten');
   })().then(() => console.log('pip self-check ok'), e => { console.error(e); process.exit(1); });
 }
