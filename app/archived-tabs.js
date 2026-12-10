@@ -43,7 +43,7 @@ function create(c) {
 const of = require('./profiles').scoped(create);
 function eligible(t, hours, now, busy = new Set()) {
   return [12, 24, 168].includes(hours) && Number.isFinite(t.lastUsedAt) && now - t.lastUsedAt >= hours * 3600000 &&
-    !t.visible && !t.pinned && !t.audible && !t.split && !t.panel && !t.internal && !t.isHome && !t.mediaPlaying && !t.pip && !t.loading && !t.gated && !t.ownerTyping && !busy.has(t.id) && !!webUrl(t.url);
+    !t.visible && !t.pinned && !t.audible && !t.split && !t.panel && !t.internal && !t.isHome && !t.mediaPlaying && !t.pip && !t.loading && !t.gated && !t.ownerTyping && !t.temporary && !t.tour && !busy.has(t.id) && !!webUrl(t.url);
 }
 function tick(m, now = Date.now(), busy = new Set()) {
   const P = m.profile;

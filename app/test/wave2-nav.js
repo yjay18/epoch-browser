@@ -43,7 +43,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     const idle = { id: 1, url: 'https://idle.test', lastUsedAt: 100 };
     assert.ok(archives.eligible(idle, 12, 43200100)); assert.equal(archives.eligible(idle, 0, 1e12), false);
     assert.equal(archives.eligible(idle, 12, 43200099), false); assert.equal(archives.eligible(idle, 12, 1e12, new Set([1])), false);
-    for (const key of ['visible', 'pinned', 'audible', 'split', 'panel', 'internal', 'isHome', 'mediaPlaying', 'pip', 'loading', 'gated', 'ownerTyping']) assert.equal(archives.eligible({ ...idle, [key]: true }, 12, 1e12), false, key);
+    for (const key of ['visible', 'pinned', 'audible', 'split', 'panel', 'internal', 'isHome', 'mediaPlaying', 'pip', 'loading', 'gated', 'ownerTyping', 'temporary', 'tour']) assert.equal(archives.eligible({ ...idle, [key]: true }, 12, 1e12), false, key);
     // Real session metadata retains inactivity across a quit, with no new fields in the agent's TabState.
     const session = require('../session');
     session.saveAll(P.dir, { current: 'home', spaces: { home: { tabs: [{ id: 1, url: 'https://idle.test/', lastUsedAt: 100 }], activeId: 1 } } }, ['home']);
