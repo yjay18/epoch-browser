@@ -459,10 +459,15 @@ async function offerSave({ tabId, origin, username = '', password, profile = pro
   if (profile?.incognito || !pc || !password) return 'skipped';
   await vault.ready;
   const site = siteKeyOf(origin);
+  username = typeof username === 'string' ? username.trim() : '';
   if (!site || isCard(password) || isCard(username)) return 'skipped'; // the vault never stores cards
   const op = require('./onepassword');
   if (op.wasRecentlyFilled(profile, origin, username, password)) return 'same-op';
-  let known = vault.listFor(site).find(l => l.username === username);
+  let normOrigin = '';
+  try { normOrigin = new URL(String(origin || '').trim()).origin; } catch {}
+  const siteLogins = vault.listFor(site);
+  let known = siteLogins.find(l => l.origin === normOrigin && l.username === username)
+    || siteLogins.find(l => l.username === username);
   const presaved = await matchPresaved(profile, site, vault, password);
   // A presaved copy beside another login with this username: that login is the owner's to replace, so ask as usual below
   // and drop the copy once it has been replaced. The copy stays when they decline, so the generated password is not lost.
@@ -658,7 +663,7 @@ if (require.main === module) {
   assert.ok(src('hook', { nonce: 'n' }).includes('function fillPage(') && !src('take').includes('function fillPage('));
 
   const PW = 'pa55-w0rd-secret';
-  const vault = require('./vault');
+  const vault = require('./vault'), realVaultOf = vault.of;
   const saved = [];
   let logins = [{ id: 'aaaaaaaaaaaaaaaa', site: 'example.com', origin: 'https://example.com', username: 'ann', at: 2 }];
   // profile A's vault holds the logins; profile B's is empty and its own (each call names its profile)
@@ -886,6 +891,46 @@ if (require.main === module) {
           assert.equal(preStore.get(p2.id).username, 'opuser@signup2.test');
         } finally {
           vault.of = prevOf;
+        }
+      }
+      { // real vault (fake safeStorage): exact-origin matching when http + https exist on one site, and trimmed username
+        const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+        const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-af-vault-'));
+        const safe = {
+          isAsyncEncryptionAvailable: async () => true,
+          encryptStringAsync: async s => Buffer.from('FAKE:' + Buffer.from(s).toString('base64')),
+          decryptStringAsync: async b => ({ result: Buffer.from(b.toString().slice(5), 'base64').toString() })
+        };
+        require('electron');
+        const electronEntry = require.cache[require.resolve('electron')], prevElectron = electronEntry.exports;
+        electronEntry.exports = { safeStorage: safe };
+        op.available = async () => false;
+        const PReal = { id: 'realvault01', name: 'real', dir: tmp };
+        const prevVaultOf = vault.of;
+        vault.of = realVaultOf;
+        const rv = vault.of(PReal);
+        try {
+          await rv.ready;
+          await rv.importMany([
+            { origin: 'http://dup.test', username: 'ann', password: 'old-http' },
+            { origin: 'https://dup.test', username: 'ann', password: 'old-https', totp: 'JBSWY3DPEHPK3PXP' }
+          ]);
+          const httpsId = rv.listFor('dup.test').find(l => l.origin === 'https://dup.test').id;
+          assert.equal(await offerSave({ profile: PReal, tabId: 8, origin: 'http://dup.test', username: 'ann', password: 'old-http' }), 'same', 'exact origin http match sees its own password');
+          assert.equal(await offerSave({ profile: PReal, tabId: 8, origin: 'https://dup.test', username: ' ann ', password: 'old-https' }), 'same', 'untrimmed username matches saved login');
+          const wasAns = answer; answer = 'save';
+          try {
+            assert.equal(await offerSave({ profile: PReal, tabId: 8, origin: 'https://dup.test', username: 'ann', password: 'new-https' }), 'updated');
+          } finally { answer = wasAns; }
+          const rows = rv.listFor('dup.test');
+          assert.equal(rows.filter(l => l.origin === 'https://dup.test').length, 1, 'updating https does not duplicate it');
+          assert.equal(await rv.secret(httpsId), 'new-https', 'updates the existing https row');
+          assert.match((await rv.code(httpsId)).code, /^\d{6}$/, 'preserves TOTP on the updated https row');
+        } finally {
+          realVaultOf.drop(PReal.id);
+          vault.of = prevVaultOf;
+          electronEntry.exports = prevElectron;
+          fs.rmSync(tmp, { recursive: true, force: true });
         }
       }
     } finally {

@@ -159,7 +159,13 @@ function create(c = {}) {
           hadTotp = true;
           try { parsedTotp = require('./totp').parse(item.totp); } catch { badTotp = true; }
         }
-        const i = item.id != null ? next.findIndex(x => x.id === item.id) : importing ? (byLogin.get(l.origin + "\0" + l.username) ?? -1) : next.findIndex(x => x.site === l.site && x.username === l.username);
+        let i;
+        if (item.id != null) i = next.findIndex(x => x.id === item.id);
+        else if (importing) i = byLogin.get(l.origin + "\0" + l.username) ?? -1;
+        else {
+          i = next.findIndex(x => x.origin === l.origin && x.username === l.username);
+          if (i < 0) i = next.findIndex(x => x.site === l.site && x.username === l.username);
+        }
         const prevTotp = i >= 0 && next[i].site === l.site && next[i].totp ? next[i].totp : null;
         const totpChanged = !!parsedTotp && JSON.stringify(prevTotp) !== JSON.stringify(parsedTotp);
         if ((keep || importing && next[i]?.password === l.password && !totpChanged) && i >= 0) {
@@ -600,6 +606,22 @@ if (require.main === module) {
       assert.equal(await V.removeMany([t1.id, t2.id, 'missing']), 2);
       assert.equal(listFor('t1.test').length, 0);
       assert.equal(listFor('t2.test').length, 0);
+
+      // save() without id prefers exact origin+username when importMany created both http and https for the same site
+      await V.importMany([
+        { origin: 'http://dup.test', username: 'ann', password: 'old-http' },
+        { origin: 'https://dup.test', username: 'ann', password: 'old-https', totp: 'JBSWY3DPEHPK3PXP' }
+      ]);
+      const httpsBefore = listFor('dup.test').find(l => l.origin === 'https://dup.test');
+      const httpBefore = listFor('dup.test').find(l => l.origin === 'http://dup.test');
+      await V.save({ origin: 'https://dup.test', username: 'ann', password: 'new-https' });
+      const dupAfter = listFor('dup.test');
+      assert.equal(dupAfter.filter(l => l.origin === 'https://dup.test').length, 1, 'no duplicate https login');
+      assert.equal(dupAfter.filter(l => l.origin === 'http://dup.test').length, 1, 'http login left intact');
+      assert.equal(await V.secret(httpsBefore.id), 'new-https', 'https login updated in place');
+      assert.equal(await V.secret(httpBefore.id), 'old-http', 'http login untouched');
+      assert.match((await V.code(httpsBefore.id)).code, /^\d{6}$/, 'https login keeps its TOTP');
+      await V.removeMany([httpsBefore.id, httpBefore.id]);
 
       const gen = await handlers['vault:generate']({});
       assert.deepEqual(Object.keys(gen).sort(), ['ok', 'password']);
