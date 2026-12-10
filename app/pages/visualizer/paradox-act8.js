@@ -103,7 +103,7 @@ void main(){
           gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,20,0);
           gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,3,gl.FLOAT,false,20,8);
         }
-        
+
         const duration=opts.durationBeats||(review?reviewLength:ctx.mode==='home'?480:360);
         if(!posed && !opts.handoff)beat+=dt*(audio.bpm||120)/60;
         s=cue(beat,duration);
