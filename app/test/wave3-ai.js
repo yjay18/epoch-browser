@@ -63,6 +63,16 @@ async function recall() {
     hits = await r.search('hook head');
     assert.deepEqual(hits.map(h => h.kind).sort(), ['chat', 'history'], 'chats and history titles, never bank history');
     assert.deepEqual(hits.find(h => h.kind === 'history').titleMarks.length, 2);
+    // highlights respect exclusions and bank/account blocks
+    const H = require('../highlights');
+    H.of(P).add({ id: '1111111111111111', url: 'https://news.test/cove', title: 'Cove', quote: 'ambergris drifted ashore', prefix: '', suffix: '', at: now });
+    H.of(P).add({ id: '2222222222222222', url: 'https://private.test/cove', title: 'Private', quote: 'ambergris secret note', prefix: '', suffix: '', at: now });
+    H.of(P).add({ id: '3333333333333333', url: 'https://online.aib.ie/cove', title: 'Bank', quote: 'ambergris account', prefix: '', suffix: '', at: now });
+    conf = { ...conf, excluded: ['private.test'] };
+    const hlHits = await r.search('ambergris');
+    assert.deepEqual(hlHits.map(h => [h.kind, h.id]), [['highlight', '1111111111111111']], 'excluded and bank highlights stay out of Recall');
+    conf = { ...conf, excluded: [] };
+    H.of(P).clear();
     // age and size eviction, oldest first
     now += 100 * DAY; assert.equal((await r.search('lighthouse')).filter(h => h.kind === 'page').length, 0, 'three months by default');
     assert.equal((await r.status()).count, 0, 'old pages are deleted, not only hidden');
