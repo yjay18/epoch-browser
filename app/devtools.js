@@ -302,7 +302,8 @@ const DOMAINS = new Set(['Accessibility', 'Animation', 'CSS', 'DOM', 'DOMDebugge
 const REFUSED = new Set(['Network.getAllCookies', 'Network.getCookies', 'Network.setCookie', 'Network.setCookies',
   'Network.deleteCookies', 'Network.clearBrowserCookies', 'Network.clearBrowserCache', 'Network.loadNetworkResource',
   'Network.setCookieControls', 'Network.setRequestInterception', 'Network.continueInterceptedRequest',
-  'Page.setDownloadBehavior', 'Page.addScriptToEvaluateOnNewDocument', 'Page.close', 'Page.crash',
+  'Page.setDownloadBehavior', 'Page.addScriptToEvaluateOnNewDocument', 'Page.addScriptToEvaluateOnLoad', 'Page.close', 'Page.crash',
+  'DOM.setFileInputFiles',
   'Runtime.disable', 'Network.disable', 'Log.disable', // the console and network buffers and other Dot features rely on them
   'Memory.simulatePressureNotification', 'Memory.setPressureNotificationsSuppressed']);
 // Setters whose effect outlives the call: undone when the page's last owner releases it (the debugger stays attached,
@@ -539,7 +540,7 @@ async function selfCheck() {
   assert.equal((await evaluate(wc2, { expression: ' ' })).error, 'Give the code to run');
   T.run = 20; assert.match((await evaluate(wc2, { expression: 'hang' })).error, /no answer/); T.run = 30000;
   for (const m of ['Storage.getCookies', 'Target.createTarget', 'Browser.close', 'Fetch.enable', 'Input.dispatchKeyEvent', 'nonsense', 'Network.getAllCookies',
-    'Network.setCookie', 'Runtime.disable', 'Page.addScriptToEvaluateOnNewDocument', 'Page.setDownloadBehavior']) assert.ok((await command(wc2, { method: m })).error, m);
+    'Network.setCookie', 'Runtime.disable', 'Page.addScriptToEvaluateOnNewDocument', 'Page.addScriptToEvaluateOnLoad', 'Page.setDownloadBehavior', 'DOM.setFileInputFiles']) assert.ok((await command(wc2, { method: m })).error, m);
   assert.match((await command(wc2, { method: 'Page.navigate', params: { url: 'file:///fixture' } })).error, /http\(s\)/);
   assert.equal((await command(wc2, { method: 'Page.navigate', params: { url: 'https://fixture.test/' } })).error, undefined);
   assert.equal((await command(wc2, { method: 'DOM.getDocument', params: [] })).error, 'params must be an object');
