@@ -129,7 +129,7 @@ function register(c) {
     if (action !== 'save') throw Error();
     if (c.isTest) return { ok: true, message: 'Save dialog suppressed in tests' };
     const r = await dialog.showSaveDialog(W.win, { defaultPath: 'Dot image.png', filters: [{ name: 'PNG image', extensions: ['png'] }] });
-    if (!r.canceled && r.filePath) fs.writeFileSync(r.filePath, bytes, { mode: 0o600 });
+    if (!r.canceled && r.filePath) require('./docs-output').write(r.filePath, bytes);
     return { ok: !r.canceled };
   }, ['image-edit']);
   handle('image:stop', (_p, { sender, W }) => { state(sender).stop(); return { ok: true }; }, ['art', 'image-edit']);

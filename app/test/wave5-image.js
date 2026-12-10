@@ -83,10 +83,12 @@ async function main() {
     constructor(items) { this.items = items; this.types = Object.keys(items); }
     async getType(type) { a(Object.hasOwn(this.items, type)); return this.items[type]; }
   }
+  let savePath;
   require.cache[electronPath] = { loaded: true, exports: {
-    ClipboardItem, dialog: {}, nativeImage: { createFromBuffer(bytes) { a.deepEqual(bytes, PNG); return { toPNG: () => encoded, getSize: () => ({ width: 1, height: 1 }), isEmpty: () => false }; } },
+    ClipboardItem, dialog: { showSaveDialog: async () => ({ canceled: false, filePath: savePath }) }, nativeImage: { createFromBuffer(bytes) { a.deepEqual(bytes, PNG); return { toPNG: () => encoded, getSize: () => ({ width: 1, height: 1 }), isEmpty: () => false }; } },
     clipboard: { write(items) { written = items; return new Promise((resolve, reject) => { finishWrite = resolve; failWrite = reject; }); } }
   } };
+  const saveDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w5-save-'));
   try {
     const c = { isTest: true, handle: (channel, fn) => { handlers[channel] = fn; } }; actions.register(c); A.register(c);
     for (const channel of ['image:card-action', 'image:output']) {
@@ -101,7 +103,16 @@ async function main() {
       if (channel === 'image:card-action') await a.rejects(failure, e => e === error, 'main IPC receives clipboard failure');
       else a.deepEqual(await failure, { ok: false, error: 'bad-input', message: 'Image action could not finish · check the image and try again' });
     }
-  } finally { if (originalElectron) require.cache[electronPath] = originalElectron; else delete require.cache[electronPath]; }
+    const prod = {}; A.register({ isTest: false, handle: (channel, fn) => { prod[channel] = fn; } });
+    const outFile = path.join(saveDir, 'art.png'), victim = path.join(saveDir, 'victim.png'), link = path.join(saveDir, 'link.png');
+    fs.writeFileSync(victim, 'untouched'); fs.symlinkSync(victim, link);
+    savePath = outFile;
+    a.equal((await prod['image:output']({ png: PNG, action: 'save' }, { W: owner })).ok, true);
+    a.deepEqual(fs.readFileSync(outFile), PNG); a.equal(fs.statSync(outFile).mode & 0o777, 0o600);
+    savePath = link;
+    a.equal((await prod['image:output']({ png: PNG, action: 'save' }, { W: owner })).ok, false, 'image:output save refuses symlink destination');
+    a.equal(fs.readFileSync(victim, 'utf8'), 'untouched');
+  } finally { fs.rmSync(saveDir, { recursive: true, force: true }); if (originalElectron) require.cache[electronPath] = originalElectron; else delete require.cache[electronPath]; }
   a.equal((await actions.ask(owner, card.token, 'x'.repeat(4001))).ok, false);
   tab.emit('did-start-navigation', {}, 'https://fixture.test/', false, true);
   a.equal(actions.states.has(owner), false, 'same-URL reload cancels and releases image state'); a(card.ctrl.signal.aborted); a.equal(tab.listenerCount('destroyed'), 0); a(events.at(-1).closed);
