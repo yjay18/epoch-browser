@@ -9,12 +9,13 @@ const APP = path.resolve(__dirname, '..'), OK = /\b(ok|passed|pass)\b/i, NODE_TE
 function decide(cmd, code, signal, stdout) {
   if (signal || code !== 0) return { ok: false, message: `check failed (${signal ? 'signal ' + signal : 'exit ' + code}): ${cmd}` };
   const text = String(stdout || ''), last = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean).at(-1) || '';
-  return OK.test(last) || NODE_TEST.test(text) ? { ok: true } : { ok: false, message: `${cmd}: ended without saying ok, so it may have stopped early` };
+  return OK.test(last) && !/\bnot ok\b/i.test(last) || NODE_TEST.test(text) ? { ok: true } : { ok: false, message: `${cmd}: ended without saying ok, so it may have stopped early` };
 }
 function selfTest() {
   assert.equal(decide('node a.js', 0, null, 'setup\na self-check ok\n').ok, true);
   assert.match(decide('node b.js', 0, null, 'b self-check ok\ntrailing line\n').message, /node b\.js.*ended without saying ok/);
   assert.match(decide('node c.js', 0, null, '  \n').message, /node c\.js.*ended without saying ok/);
+  assert.equal(decide('node h.js', 0, null, 'not ok 3 - totals\n').ok, false);
   assert.equal(decide('node d.js', 0, null, 'ℹ pass 12\nℹ fail 0\nℹ duration_ms 433.1\n').ok, true);
   assert.equal(decide('node e.js', 1, null, 'ℹ pass 11\nℹ fail 1\n').ok, false);
   assert.equal(decide('node f.js', 1, null, 'f self-check ok\n').ok, false);

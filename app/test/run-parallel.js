@@ -47,6 +47,7 @@ function plan() {
   return out.sort((a, b) => b.ms - a.ms).map((c, i) => ({ ...c, id: i + 1 }));
 }
 
+const diedAfterPassing = (checks, code, signal) => !!(code || signal) && checks.every(c => c.ok);
 const idleMinutes = chunk => process.env.DOT_E2E_IDLE_MIN ? IDLE_MIN : chunk.names.includes('shot') ? 20 : IDLE_MIN;
 /** Runs one chunk; resolves { checks, code, ms, maxLoad, stderr }. Never rejects. */
 function runChunk(chunk, sampleLoad, command = [require('electron'), 'e2e.js']) {
@@ -67,7 +68,7 @@ function runChunk(chunk, sampleLoad, command = [require('electron'), 'e2e.js']) 
     p.stdout.on('data', d => { out += d; lastOutput = Date.now(); });
     p.stderr.on('data', d => { err += d; lastOutput = Date.now(); });
     p.on('error', e => { err += `\nharness spawn: ${e.message}`; });
-    p.on('close', code => {
+    p.on('close', (code, signal) => {
       clearInterval(watch); clearInterval(idle);
       let checks = null;
       try { checks = JSON.parse(fs.readFileSync(file, 'utf8')).checks; } catch {}
@@ -76,6 +77,10 @@ function runChunk(chunk, sampleLoad, command = [require('electron'), 'e2e.js']) 
         checks = err.split('\n').filter(l => /^(PASS|FAIL) /.test(l)).map(l => ({ name: l.slice(5).split(' :: ')[0], ok: l.startsWith('PASS'), suite: '?' }));
         checks.push({ name: `chunk ${chunk.id} (${chunk.names.join(',')}) ran to the end`, ok: false, suite: '(runner)' });
         err += `\nexit ${code}; stdout: ${out.slice(-400)}`;
+      } else if (diedAfterPassing(checks, code, signal)) { // every check passed, then the app crashed on its way out
+        const name = `chunk ${chunk.id} (${chunk.names.join(',')}) quit cleanly after its checks`;
+        checks.push({ name, ok: false, suite: '(runner)' });
+        err += `\nFAIL ${name} :: ${signal ? 'signal ' + signal : 'exit ' + code}\n`;
       }
       if (timedOut) {
         const name = `chunk ${chunk.id} idle timeout: no output for ${idleMin} minutes`;
@@ -156,6 +161,8 @@ async function selftest() { // the plan covers every suite once; lock/timeout fi
   a.deepStrictEqual([...names].sort(), suites.SUITES.map(s => s.name).sort(), 'every suite once');
   a.ok(p.some(c => c.names.length === 1 && c.names[0] === 'shot'), 'the shot pass is its own chunk');
   a.ok(available() > 0);
+  a.ok(diedAfterPassing([{ ok: true }], 3, null) && diedAfterPassing([{ ok: true }], null, 'SIGSEGV'), 'a crash on the way out is not a pass');
+  a.ok(!diedAfterPassing([{ ok: true }], 0, null) && !diedAfterPassing([{ ok: false }], 1, null), 'a clean exit passes; failed checks already count');
   await require('./electron-lock-test')();
   console.log(`run-parallel ok: ${p.length} chunks; lock and timeout checks passed`);
 }
