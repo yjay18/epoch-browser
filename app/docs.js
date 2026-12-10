@@ -456,7 +456,7 @@ function register(c) {
     const d = s.get(id); if (title !== undefined || markdown !== undefined) { if (!titleOK(title) || !markdownOK(markdown)) throw Error('Invalid doc'); } if (profile.incognito) return { ok: false, error: 'incognito', message: 'Save as is unavailable in private windows' };
     const { dialog } = require('electron');
     const result = await dialog.showSaveDialog(W.win, { defaultPath: (title ?? d.title).replace(/[/\\:\x00-\x1f]/g, '_') + '.md', filters: [{ name: 'Markdown', extensions: ['md'] }] });
-    if (!result.canceled && result.filePath) { fs.writeFileSync(result.filePath, markdown ?? s.get(id).markdown, { mode: 0o600 }); }
+    if (!result.canceled && result.filePath) require('./docs-output').write(result.filePath, markdown ?? s.get(id).markdown);
     return { ok: true };
   });
   H('open', ['id'], ({ id }, { W }) => open(W, id), ['shell', 'docs', 'chat']);

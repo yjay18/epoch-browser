@@ -64,8 +64,8 @@ const all = (n, tag) => n.childNodes.flatMap(c => [...(c.tagName === tag ? [c] :
     const deletion = await handlers.get('docs:delete').fn({ id: d.id }, { ...meta, sender: new EventEmitter() }); a.equal(deletion.ok, false, 'another tab cannot delete a dirty doc'); a.equal(deletion.message, docs.EDITING); a.equal(docs.of(privateP).has(d.id), true);
     sender.emit('did-start-loading'); a.equal(docs.of(privateP).editing(d.id), false); a.equal((await handlers.get('docs:delete').fn({ id: d.id }, meta)).ok, true);
     // Local snapshots can leave a conflicted editor without changing the stored doc.
-    const Module = require('node:module'), load = Module._load, exported = path.join(dir, 'local.md');
-    let copied, releaseSave, filename;
+    const Module = require('node:module'), load = Module._load;
+    let copied, releaseSave, filename, exported = path.join(dir, 'local.md');
     Module._load = function(name, ...args) { return name === 'electron' ? {
       clipboard: { writeText: text => copied = text },
       dialog: { showSaveDialog: async (_win, options) => { filename = options.defaultPath; return new Promise(resolve => releaseSave = () => resolve({ filePath: exported, canceled: false })); } }
@@ -77,6 +77,11 @@ const all = (n, tag) => n.childNodes.flatMap(c => [...(c.tagName === tag ? [c] :
       const exporting = save({ title: 'Local title', markdown: 'Local buffer' }); await Promise.resolve();
       es.update(ed.id, { markdown: 'Newer saved version' }); releaseSave(); a.equal((await exporting).ok, true);
       a.equal(filename, 'Local title.md'); a.equal(fs.readFileSync(exported, 'utf8'), 'Local buffer'); a.equal(es.get(ed.id).markdown, 'Newer saved version');
+      // docs:save refuses symlink destinations and writes atomically with 0600 permissions
+      const victim = path.join(dir, 'victim.md'), link = path.join(dir, 'link.md');
+      fs.writeFileSync(victim, 'untouched'); fs.symlinkSync(victim, link);
+      exported = link; const symSave = save({ title: 'Link', markdown: 'Overwritten' }); await Promise.resolve(); releaseSave();
+      a.equal((await symSave).ok, false, 'docs:save refuses symlink target'); a.equal(fs.readFileSync(victim, 'utf8'), 'untouched');
       for (const markdown of [null, 2, 'x'.repeat(docs.MAX_MARKDOWN + 1)]) { a.equal((await copy({ markdown })).ok, false); a.equal((await save({ title: 'Local', markdown })).ok, false); }
       a.equal((await save({ title: '../bad\ntitle', markdown: 'Local' })).ok, false);
       a.equal((await handlers.get('docs:update').fn({ id: ed.id, title: 'Local', markdown: 'Local', expected: ed.updatedAt }, em)).error, 'conflict');
