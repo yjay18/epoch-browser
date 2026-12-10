@@ -655,7 +655,7 @@ function create(c = {}) {
       const page = ref === 'page';
       const id = page ? (tabs.lastWebTab ? tabs.lastWebTab() : tabs.activeId()) : tabs.resolveRef(ref); // in dot://chat, the last web tab
       const t = id == null ? null : byId.get(id);
-      const usable = !!t && !t.internal && !t.isHome && !t.error;
+      const usable = !!t && !t.internal && !t.isHome && !t.error && !t.tour;
       if (!page && !/^\d+$/.test(ref) && !usable) continue; // an @word that names no tab is just a word
       if (usable && ids.has(id)) continue;
       if (usable) ids.add(id);
@@ -2885,6 +2885,10 @@ if (require.main === module) {
         assert.notEqual(moved.token, pinned.token, 'changing custom baseUrl changes translation provider identity');
         await assert.rejects(C.requestText({ system: 'Translate', text: envelope, signal: new AbortController().signal, expectedProvider: pinned.token }), /Translation provider changed/);
       } finally { settings.set('ai', savedAi); delete keyStore[customSlot]; }
+      // Tour tabs are never attachable via @page or @n mentions.
+      const tourW = { tabs: { list: () => ({ tabs: [{ id: 9, title: 'Tour', url: 'https://tour.test/', tour: true }] }), activeId: () => 9, lastWebTab: () => 9, resolveRef: () => 9 } };
+      const tourCtx = rawH['chat:context']({ text: '@page @1' }, { profile: PA, W: tourW });
+      assert.deepEqual(tourCtx.refs.map(r => r.ok), [false, false], 'tour tabs are not usable refs');
       console.log('chat-store self-check ok');
     } finally {
       server.close();
