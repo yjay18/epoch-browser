@@ -15,6 +15,7 @@ uniform float u_t, u_N, u_rot, u_zoom, u_twist, u_decay, u_C, u_flow, u_density,
 uniform float u_lead, u_glint, u_gseed, u_dropR, u_dropA, u_bass, u_bright, u_fb, u_kick;
 uniform vec2 u_off;
 uniform vec3 u_pal[5];
+uniform float u_bands[12], u_voice;
 uniform vec3 u_L;
 uniform sampler2D u_lyr;
 uniform vec4 u_wBox, u_wGeo, u_wGeo2;   // word box in the line texture; (r0, length, half height, spin) per ring
@@ -151,6 +152,15 @@ void main() {
   vec2 x = vec2(log(max(r, 1e-4)) - u_flow, ra.y) * u_C + u_off;
   float fw = max(fwidth(x.x), fwidth(x.y));
   vec4 s = u_style < 0.5 ? shards(x, fw) : u_style < 1.5 ? petals(x, fw) : crystal(x, fw);
+  // Preserve the mirror axes. Light refracts through successive annuli of
+  // glass instead of raising the exposure of the entire mandala on a beat.
+  float layer = clamp(r * 16.0, 0.0, 10.999);
+  int i = int(layer);
+  float note = mix(u_bands[i], u_bands[i + 1], smoothstep(.0, 1.0, fract(layer)));
+  float prism = sin(ra.y * u_N * 3.0 + r * 42.0 - u_flow * 2.3);
+  float fire = pow(max(0.0, prism), 12.0) * (.22 + note) * (1.0 - smoothstep(.18, .8, fw));
+  s.rgb = mix(s.rgb, s.rgb.bgr * u_pal[4], .25 * u_voice) * (.63 + .60 * note);
+  s.rgb += (u_pal[4] + .23 * u_pal[2]) * fire * (.32 + .85 * u_voice);
   float depth = smoothstep(0.015, 0.2, r);
   s.a *= depth;
   s.rgb *= u_bright * (0.55 + 0.45 * smoothstep(0.0, 0.5, r));
@@ -261,6 +271,8 @@ void main() {
   c = u_bg + c * (1.0 - u_bg);
   if (u_la.x + u_la.y > 0.0) {
     vec2 tu = (p - u_lr.xy) / u_lr.zw * 0.5 + 0.5;
+    float backing = 1.0 - smoothstep(.32, .78, abs(tu.y - .5));
+    c *= 1.0 - .63 * backing * clamp(u_la.x * u_la.z + u_la.y, 0.0, 1.0);
     if (tu.x > 0.0 && tu.x < 1.0 && tu.y > 0.0 && tu.y < 1.0) {
       if (u_la.y > 0.0) c = glassLine(c, u_l1, tu, u_la.y, u_la.w, false);
       if (u_la.x > 0.0) c = glassLine(c, u_l0, tu, u_la.x, u_la.z, true);
@@ -294,7 +306,7 @@ void main() {
       const dispProg = G.createFullscreenProgram(DISPLAY_FS);
       const UF = locs(gl, fbProg, ['u_prev', 'u_res', 'u_t', 'u_N', 'u_rot', 'u_zoom', 'u_twist', 'u_decay', 'u_C', 'u_flow',
         'u_density', 'u_style', 'u_lead', 'u_glint', 'u_gseed', 'u_dropR', 'u_dropA', 'u_bass', 'u_bright', 'u_fb', 'u_kick',
-        'u_off', 'u_pal', 'u_L', 'u_lyr', 'u_wBox', 'u_wGeo', 'u_wGeo2', 'u_wA', 'u_wCol']);
+        'u_off', 'u_pal', 'u_L', 'u_lyr', 'u_wBox', 'u_wGeo', 'u_wGeo2', 'u_wA', 'u_wCol', 'u_bands', 'u_voice']);
       const UD = locs(gl, downProg, ['u_src', 'u_px']);
       const UP = locs(gl, dispProg, ['u_src', 'u_glow', 'u_gpx', 'u_res', 'u_bg', 'u_glowAmt', 'u_expo',
         'u_l0', 'u_l1', 'u_lr', 'u_la', 'u_lit', 'u_lk', 'u_chorus', 'u_jA', 'u_jB', 'u_cream']);
@@ -510,6 +522,8 @@ void main() {
           gl.uniform1f(UF.u_decay, decay);
           gl.uniform1f(UF.u_C, C);
           gl.uniform1f(UF.u_flow, flow);
+          gl.uniform1fv(UF.u_bands, ctx.response.bands);
+          gl.uniform1f(UF.u_voice, ctx.response.voice);
           gl.uniform1f(UF.u_density, density);
           gl.uniform1f(UF.u_style, style);
           gl.uniform1f(UF.u_lead, lead);

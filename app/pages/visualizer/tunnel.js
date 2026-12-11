@@ -22,6 +22,8 @@ uniform float uRoll;
 uniform float uBend;
 uniform float uRing;       // ring spacing
 uniform float uFlash[16];
+uniform float uBands[12], uVoice;
+uniform vec3 uCool;
 uniform float uRail;       // snare rail flash
 uniform float uWire;       // 0 panels .. 1 sparse wireframe
 uniform float uStreak;
@@ -56,7 +58,7 @@ float polyMetric(vec2 q, float z) {
   float r = length(q);
   if (uSides < 0.5) return r;
   float N = uSides;
-  float a = atan(q.y, q.x) - uRoll - uTwist * z;
+  float a = atan(q.y, q.x) - uRoll - uTwist * (z - uTravel);
   float seg = 2.0 * PI / N;
   float m = mod(a + seg * 0.5, seg) - seg * 0.5;
   return r * cos(m) / cos(PI / N);
@@ -93,7 +95,7 @@ void main() {
 
   // surface coordinates
   float N = sides();
-  float ang = atan(q.y, q.x) - uRoll - uTwist * z;
+  float ang = atan(q.y, q.x) - uRoll - uTwist * (z - uTravel);
   float u = ang / (2.0 * PI) * N;            // corners at integers
   float v = z / uRing;                        // rings at integers
   float fu = fwidth(u), fv = fwidth(v);
@@ -116,7 +118,18 @@ void main() {
   float railHalo = exp(-du / (0.025 + fu * 1.5)) * 0.22;
   float railLod = clamp(1.2 - fu * 2.5, 0.0, 1.0);
   vec3 railC = mix(mix(uAcc, uSec, uRail * 0.7) * (1.1 + 1.6 * uRail), uLite * 0.5, uWire * 0.7);
-  col += railC * (rail + railHalo) * railLod * uGlow;
+  col += mix(railC, uCool, 0.5) * (rail + railHalo) * railLod * uGlow;
+
+  // A pair of inset light strips per facet, with twelve frequency bands
+  // around the bore. The illuminated length follows the individual note.
+  float lane = floor((ang / (2.0 * PI) + 0.5) * 12.0);
+  float gain = uBands[int(clamp(lane, 0.0, 11.0))];
+  float strip = 1.0 - smoothstep(.003, .009 + fu, abs(du - .075));
+  float marks = 1.0 - smoothstep(.15, .31 + fv * 12.0, abs(fract(v * 12.0) - 0.5));
+  float reach = 1.0 - smoothstep(gain, gain + .06, 2.0 * dv);
+  vec3 glass = mix(uCool, uCon, .32 + .3 * cos(lane * 1.5708));
+  col += glass * (0.06 + reach) * (strip * marks * 1.6 + .028 * panel * gain)
+    * railLod * (1.0 - smoothstep(.02, .10, fv));
 
   // rings: every ring faint, every 4th in the accent, flashed rings in the secondary
   float fl = uFlash[int(mod(ringId, 16.0))];
@@ -131,7 +144,7 @@ void main() {
   ringC = mix(ringC, mix(uSec, uLite, 0.3) * 1.5, clamp(fl, 0.0, 1.0));
   col += ringC * (ring + ringHalo * (0.4 + fl)) * ringLod * ringOn * uGlow;
   // flashed rings also wash the panels around them
-  col += uSec * fl * exp(-dv * 6.0) * 0.07 * panel;
+  col += mix(uSec, glass, .68) * (fl + 0.6 * uVoice) * exp(-dv * 6.0) * 0.10 * panel;
 
   // hat sparkles riding the rails
   float sp = hash(floor(u + 0.5) * 17.0 + floor(v * 2.0) * 3.1);
@@ -142,14 +155,14 @@ void main() {
     float lane = floor(u * 6.0);
     float h = hash(lane * 7.13 + 1.7);
     float lu = abs(fract(u * 6.0) - 0.5);
-    float seg = fract(v * 0.18 - uTime * (0.6 + h * 1.2) * (1.0 + uStreak * 3.0) + h * 9.0);
+    float seg = fract(v * 0.18 - uTime * (0.6 + h * 1.2) + h * 9.0);
     float s = smoothstep(0.55, 1.0, seg) * smoothstep(0.06 + fu * 6.0, 0.0, lu) * step(0.45, h);
     col += mix(uLite, uCon, h) * s * uStreak * 1.6;
   }
 
   // fog with a glowing core at the vanishing point
   float fogK = 1.0 - exp(-t * uFog);
-  vec3 fogC = uBg * 0.5 + uAcc * 0.025;
+  vec3 fogC = uBg * 0.5 + uCool * (0.028 + 0.048 * uVoice);
   col = mix(col, fogC, fogK);
 
   for (int i = 0; i < 24; i++) {
@@ -312,10 +325,11 @@ void main() {
 
       const flash = new Float32Array(16);
       const acc = new Float32Array(3), sec = new Float32Array(3), lite = new Float32Array(3);
-      const con = new Float32Array(3), bgc = new Float32Array(3);
+      const con = new Float32Array(3), cool = new Float32Array(3), bgc = new Float32Array(3);
       const SPACING = 1.0;
 
-      let travel = 0, speed = 1, roll = 0, twist = 0;
+      let travel = 0, speed = 1, roll = 0, twist = 0, streakTime = 0;
+      let lensBeat = 0, lensWarp = 0;
       let secName = '', secAge = 0;
       let wBuild = 0, wDrop = 0, wBreak = 0, tension = 0, warp = 0, rail = 0, hatE = 0, kickE = 0;
       let lastPhase = 0;
@@ -357,7 +371,7 @@ void main() {
       }
       const capOpts = { W: 1, H: 1, x: 0, y: -0.76, rowPx: 1, dim: dimD, on: onD, glow: glowD, flash: 1 };
       function drawCaption(slot, t) {
-        capOpts.rowPx = capOpts.H * (slot.chorus ? 0.088 : 0.074);
+        capOpts.rowPx = capOpts.H * (slot.chorus ? 0.105 : 0.092);
         lyr.drawText(slot, t, capOpts);
       }
 
@@ -395,6 +409,9 @@ void main() {
           const tgtSpeed = (rpb + 1.15 * kickE * K + 0.45 * audio.bass * K) * bps * SPACING * (S.speed || 1) * calmK * (1 + 5.5 * warp * warp * (home ? 0.25 : 1));
           speed += (tgtSpeed - speed) * (1 - Math.exp(-dt * 12));
           travel += speed * dt;
+          // Integrate the speed instead of multiplying the song's whole elapsed
+          // time by a changing rate. A snare at minute 20 must not spin the view.
+          roll += speed * dt * twist;
 
           // roll and twist from mids & snares
           roll += dt * (0.04 + (audio.mid - 0.22) * 1.3 * K + rail * 0.85 * K) * calmK * (1 - 0.5 * wBreak);
@@ -433,9 +450,14 @@ void main() {
           lin(pal.rgb[1], sec, 1);
           lin(pal.id === 'dot' ? DOT_LITE : pal.rgb[2], lite, 1);
           lin(pal.rgb[3], con, 1);
+          lin(pal.rgb[4], cool, 1);
           lin(pal.bgRgb, bgc, 1);
 
-          const glow = (S.glow || 1) * (home ? 0.75 : 1) * (0.82 + 0.55 * kickE * K + 0.35 * audio.bass * K);
+          // Flash the struck ring on the beat, but let the optics catch up.
+          // Jumping the focal length in a single frame looked like a cut.
+          lensBeat += (kickE * K - lensBeat) * (1 - Math.exp(-dt * 17));
+          lensWarp += (warp - lensWarp) * (1 - Math.exp(-dt * 9));
+          const glow = (S.glow || 1) * (home ? 0.75 : 1) * (0.82 + 0.35 * lensBeat + 0.35 * ctx.response.bass);
           const streak = home ? 0 : clamp(tension * 1.1 + warp * 1.4 + 0.25 * wDrop + 0.28 * kickE);
           const wire = clamp(wBreak * 1.2);
 
@@ -444,7 +466,11 @@ void main() {
           gl.useProgram(scene.p);
           const u = scene.u;
           gl.uniform2f(u.uRes, rw, rh);
-          gl.uniform1f(u.uTime, t % 1000);
+          streakTime += dt * (1 + 3 * streak);
+          gl.uniform1f(u.uTime, streakTime);
+          gl.uniform1fv(u.uBands, ctx.response.bands);
+          gl.uniform3fv(u.uCool, cool);
+          gl.uniform1f(u.uVoice, ctx.response.voice);
           gl.uniform1f(u.uTravel, travel);
           gl.uniform1f(u.uSides, shape[0]);
           gl.uniform1f(u.uTwist, twist);
@@ -455,7 +481,7 @@ void main() {
           gl.uniform1f(u.uRail, rail * calmK);
           gl.uniform1f(u.uWire, wire);
           gl.uniform1f(u.uStreak, streak);
-          gl.uniform1f(u.uFov, (mode === 'mini' ? 0.95 : 1.05) - 0.35 * warp - 0.1 * tension - 0.08 * kickE * K);
+          gl.uniform1f(u.uFov, (mode === 'mini' ? 0.95 : 1.05) - 0.28 * lensWarp - 0.1 * tension - 0.055 * lensBeat);
           gl.uniform1f(u.uFog, 0.11 - 0.05 * wBreak + 0.03 * (home ? 1 : 0));
           gl.uniform1f(u.uGlow, glow);
           gl.uniform1f(u.uHat, hatE * calmK * (q === 'tile' ? 0.5 : 1));
@@ -498,13 +524,13 @@ void main() {
           gl.activeTexture(gl.TEXTURE1);
           gl.bindTexture(gl.TEXTURE_2D, bA.texture);
           gl.uniform1i(post.u.uBloom, 1);
-          gl.uniform1f(post.u.uBloomAmt, bloomOn ? 0.7 + 0.4 * wDrop : 0);
-          const zoom = home ? 0 : 0.32 * warp + 0.06 * tension + 0.065 * kickE * K;
+          gl.uniform1f(post.u.uBloomAmt, bloomOn ? 0.47 + 0.18 * wDrop : 0);
+          const zoom = home ? 0 : 0.21 * lensWarp + 0.035 * tension + 0.035 * lensBeat;
           gl.uniform1f(post.u.uZoom, zoom);
-          gl.uniform1f(post.u.uChroma, home ? 0 : 0.05 * warp + 0.008 * tension + 0.01 * kickE * K);
+          gl.uniform1f(post.u.uChroma, home ? 0 : 0.05 * lensWarp + 0.008 * tension + 0.009 * lensBeat);
           gl.uniform1i(post.u.uTaps, TAPS[q] || 8);
           // drop lift capped (+25%); kicks add crisp localized pulse
-          gl.uniform1f(post.u.uExpo, (home ? 0.72 : 1.1) * (1 + 0.25 * warp * warp + 0.18 * kickE * K));
+          gl.uniform1f(post.u.uExpo, (home ? 0.72 : 1.1) * (1 + 0.25 * lensWarp * lensWarp + 0.16 * lensBeat));
           gl.uniform1f(post.u.uTime, t % 100);
           gl.uniform1f(post.u.uVig, home ? 1.0 : 0.7);
           G.drawFullscreen();

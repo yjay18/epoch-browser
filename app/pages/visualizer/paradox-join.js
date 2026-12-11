@@ -405,6 +405,7 @@ void main() {
           get quality() { return ctx.quality; },
           get palette() { return ctx.palette; },
           get intensity() { return ctx.intensity; },
+          response: ctx.response,
           get frameMs() { return ctx.frameMs; },
           get sprites() { return ctx.sprites; },
           get lyrics() { return ctx.lyrics; },

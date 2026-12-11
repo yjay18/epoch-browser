@@ -270,6 +270,7 @@ in vec2 v_uv;
 out vec4 o;
 uniform vec2 uRes;
 uniform float uRoll, uTime, uBass, uBeat, uPan, uSunR, uNight, uEcl, uReturn;
+uniform float uBands[12];
 uniform vec3 uTop, uHor, uLow, uSunC, uSky; // uSky: sun x, sun y, horizon
 uniform vec4 uStyle;                        // rings, moire, dots, hills
 vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
@@ -297,6 +298,13 @@ void main() {
   c += uSunC * exp(-d * 3.4) * 0.2 * (1.0 - 0.6 * uEcl);
   c = mix(c, uSunC * (1.0 + 0.3 * ds.y / sr), disc);
   c += uSunC * 0.22 * smoothstep(0.004, 0.0, abs(d - sr * (1.22 + 0.06 * uBeat))) * (1.0 - tot);
+  // Fine divisions around the paper sun, echoed in the eclipse corona.
+  float phase = fract(atan(dir.y, dir.x) * .15915494 + .5);
+  float energy = uBands[min(11, int(phase * 12.0))];
+  float ticks = smoothstep(.29, .44, abs(fract(phase * 72.0) - .5));
+  float scale = d / max(sr, .001);
+  float rays = smoothstep(1.34, 1.37, scale) * (1.0 - smoothstep(1.38 + .29 * energy, 1.415 + .29 * energy, scale));
+  c += uSunC * ticks * rays * (.12 + .5 * energy) * (1.0 - uReturn) * smoothstep(.035,.075,sr);
   // Totality: blazing corona, diamond ring and a second thin ring.
   float diam = pow(max(0.0, dot(dir, normalize(vec2(0.62, 0.78)))), 5.0);
   c += tot * uSunC * (exp(-max(0.0, d - sr) * 15.0) * (0.85 + 0.45 * uBeat) + exp(-d * 3.6) * 0.28
@@ -2539,6 +2547,7 @@ void main() {
         gl.uniform1f(s.uTime, t % 1000);
         gl.uniform1f(s.uBass, e.bass);
         gl.uniform1f(s.uBeat, kickE);
+        gl.uniform1fv(s.uBands, ctx.response.bands);
         gl.uniform1f(s.uPan, (c.yaw + J.spin) * 0.6);
         gl.uniform3fv(s.uTop, LK.top);
         gl.uniform3fv(s.uHor, LK.hor);

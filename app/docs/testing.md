@@ -160,6 +160,8 @@ regression coverage for shared modal guards: `welcome,tourtargets,w2keys`.
 §§247–252 expand `node test/release.js`, `node test/updatefeed.js`, `node test/quiet-launch.js`, `node keys.js`, `node build/after-pack.js` (all in `npm run check`) and hidden `updatefeed` (including two-profile single-download/single-prompt and install-lock checks using injected fakes, never real moves or quits). Capture Settings › About and update cards with `DOT_SHOT_PASSES=passF test/electron-lock.sh npm run shot -- /tmp/dot-w37-about-shots`.
 
 §257 hidden suite `visualizer` exercises owner entry points and capture lifetime.
+§339 adds band isolation, gain, decay and frame-rate checks to `node test/visualizer-sync.js`. The design capture writes 52 PNGs. For each design inspect calm, build, drop, verse and chorus, then check mini and the Home clock against the music.
+
 §338 also exercises the gallery, picker, local lyric file and seek on a disposable song with AI disabled. The reader capture uses invented lyrics. Pass `--tiles` after the output directory to regenerate the single gallery WebP from the real designs in menu order. Inspect the output before replacing `pages/visualizer/scenes.webp`.
 
 Its native probe plays a −80 dBFS fixture through Dot's tab capture handler,

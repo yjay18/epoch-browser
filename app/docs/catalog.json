@@ -4855,6 +4855,14 @@
         {"kind": "amends", "target": "280", "scope": "Select by still as well as by name"}
       ]
     },
+    "339": {
+      "summary": "Per-view musical response, continuous flight and single-line lyric treatments across the ten visualizer designs",
+      "areas": ["voice-media", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "285", "scope": "A sung word lights a star path or an orbital stream instead of drawing a second full line"},
+        {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
+      ]
+    },
     "332": {
       "summary": "Native 1Password integration via op CLI, site autofill, save/update prompts and vault transfer",
       "areas": ["identity-autofill", "tests"],

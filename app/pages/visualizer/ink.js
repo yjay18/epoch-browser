@@ -207,6 +207,8 @@ uniform vec3 uSecC;
 uniform vec3 uGlowC;
 uniform float uGain;
 uniform float uLit;
+uniform vec2 uSound;
+uniform vec3 uMineral;
 uniform float uGlow;
 uniform float uAspect;
 uniform float uTime;
@@ -247,6 +249,14 @@ void main() {
     col += (uSmoke * 0.5 + 0.5) * spec * 0.22 * cover;
     // thin dye edges glow slightly (forward scattering)
     col += uAcc * a.g * (1.0 - a.g) * 0.5;
+    // Interference colours follow folds in the dye. A trailing blue-violet
+    // pigment remains visible in the shadows of an otherwise warm pour.
+    float ridge = smoothstep(.024, .28, length(vec2(dx, dy)));
+    float sheen = pow(.5 + .5 * dot(n.xy, vec2(.8, -.6)), 3.0);
+    float veins = .5 + .5 * cos(13.0 * D + dot(n.xy, vec2(3.0, -4.0)));
+    vec3 foil = mix(uMineral, uGlowC, sheen * 1.4);
+    col = mix(col, uMineral * (.64 + .86 * T), cover * (.28 + .38 * uSound.x) * (1.0 - diff));
+    col += foil * ridge * (.2 + veins * (.45 + 1.1 * uSound.y)) * cover;
   }
 
   // soft glow of the accent thread
@@ -297,12 +307,16 @@ void main() {
     }
     if (uLA.w > 0.0) {
       vec2 hu = (v_uv - uHR.xy) / uHR.zw + clamp(wob,vec2(-.002),vec2(.002));
+      // Dissolve the dye under the large hook before applying its fine edge.
+      // Let the wash feather beyond the texture bounds on all four sides.
+      vec2 hood = 1.0 - smoothstep(vec2(.30, .20), vec2(.65, .71), abs(hu - .5));
+      outc *= 1.0 - .78 * hood.x * hood.y * uLA.w;
       if (hu.x > 0.0 && hu.x < 1.0 && hu.y > 0.0 && hu.y < 1.0) {
         vec4 Hk = texture(uLH, uHB.xy + hu * uHB.zw);
         float sh = soft(Hk.b);
         outc *= 1.0 - .94 * smoothstep(.015,.38,Hk.b) * uLA.w;
         outc += uAcc * max(sh - Hk.r, 0.0) * uLA.w * 0.9;
-        outc = mix(outc, uInk * 1.15, Hk.r * uLA.w);
+        outc = mix(outc, mix(uInk,vec3(1.),.24) * 1.18, Hk.r * sqrt(uLA.w));
       }
     }
   }
@@ -826,6 +840,9 @@ void main() {
           gl.uniform3fv(D.u.uCon, con);
           gl.uniform3fv(D.u.uGlowC, glowC);
           gl.uniform3fv(D.u.uSecC, secC);
+          const mineral = pal.rgb[4];
+          gl.uniform3f(D.u.uMineral, mineral[0] / 255, mineral[1] / 255, mineral[2] / 255);
+          gl.uniform2f(D.u.uSound, ctx.response.voice, ctx.response.treble);
           // Immediate rhythmic exposure & thread-glow pulse so every beat registers on the exact frame
           const musicGain = 0.78 + 0.28 * bassEnv * K + 0.36 * kickFlash * K + 0.16 * snareFlash * K + 0.25 * dropHit;
           gl.uniform1f(D.u.uGain, (home ? 0.85 : 1) * musicGain);
@@ -838,7 +855,7 @@ void main() {
           const curA = cur ? clamp((t - cur.born - wait) / 0.2) : 0;
           const prevA = prevL ? Math.max(0, 1 - (t - prevL.died) / 0.45) : 0;
           const ha = t - hookT;
-          const hookA = lyrOn && ha >= 0 && ha < 2.6 ? Math.min(1, ha * 8) * Math.min(1, (2.6 - ha) / 0.9) : 0;
+          const hookA = lyrOn && ha >= 0 && ha < 2.6 ? Math.min(1, ha * 8) * Math.min(1, (2.6 - ha) / 0.65) : 0;
           gl.uniform4f(D.u.uLA, curA, prevA, cur ? clamp((t - cur.born - wait) / 0.26, 0, 1.2) : 0, hookA);
           if (curA + prevA + hookA > 0) {
             lin(isDot ? DOT_SMOKE : pal.rgb[2], inkC, 1.05);

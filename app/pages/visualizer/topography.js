@@ -59,7 +59,7 @@ vec4 lyric(vec2 p) {
   if (tu.x > 0.0 && tu.x < 1.0 && tu.y > 0.0 && tu.y < 1.0) {
     if (u_la.x > 0.0) {
       vec4 a = texture(u_lt0, tu);
-      float A = u_la.x * smoothstep(u_la.z, u_la.z - 0.12, tu.x);
+      float A = u_la.x * (1.0 - smoothstep(u_la.z - 0.12, u_la.z, tu.x));
       float lit = litOf(a.g);
       // unsung words are low hills; a sung word rises to full height with a jolt
       float rise = lit < 0.0 ? 0.42 : 1.0 + 0.7 * exp(-lit * 4.0);
@@ -83,7 +83,7 @@ vec4 lyric(vec2 p) {
     vec2 tv = hu * 0.5 + 0.5;
     if (tv.x > 0.0 && tv.x < 1.0 && tv.y > 0.0 && tv.y < 1.0) {
       vec4 c = texture(u_lth, u_hb.xy + tv * u_hb.zw);
-      float A = u_ha.x * smoothstep(u_ha.y, u_ha.y - 0.35, length(hu));
+      float A = u_ha.x * (1.0 - smoothstep(u_ha.y - 0.35, u_ha.y, length(hu)));
       float sc = soft(c.b);
       o.x += A * (sc * 1.6 + c.r * 0.35);
       o.y = max(o.y, A * c.r);
@@ -119,6 +119,7 @@ float height(vec2 p) {
   const SURFACE_GLSL = `
 uniform float u_lv, u_lvOff, u_lw, u_sweepX, u_sweepA, u_gridA, u_relief, u_dim, u_idxBoost;
 uniform vec3 u_cMinor, u_cIndex, u_cSweep, u_cLow, u_bg;
+uniform float u_bands[12], u_voice;
 uniform vec4 u_ping;
 vec3 surface(vec2 p, float h, vec2 g, float strata) {
   float v = h * u_lv + u_lvOff;
@@ -182,13 +183,26 @@ vec3 surface(vec2 p, float h, vec2 g, float strata) {
   col = mix(col, minorCol, minorLine * 0.76 * strataAlpha);
 
   vec3 indexCol = mix(u_cIndex, u_cSweep, contourWake * 0.22) * (0.82 + u_idxBoost + 0.32 * contourWake);
+  // The terrain itself is the spectrum. Pick out a different contour for
+  // each register, with cool lowlands and luminous surveyed ridges.
+  float note = u_bands[int(mod(floor(v + .5), 12.0))];
+  float altitude = smoothstep(-.45, 1.2, h);
+  vec3 strataInk = mix(u_cLow, u_cSweep, altitude);
+  col += strataInk * (.027 + .065 * note) * smoothstep(.25, .95, sh);
+  col += strataInk * (.28 + .82 * u_voice) * minorLine * note * note;
+  indexCol = mix(indexCol, strataInk * (1.1 + .38 * note), .68 * (1.0 - altitude));
   indexCol = mix(indexCol, u_cSweep * 1.8, glow * 0.7);
   col = mix(col, indexCol, indexLine * 0.94 * strataAlpha);
 
+  if (u_la.x > 0.0 && strata < .5) {
+    vec2 d = abs((p - u_lr.xy) / u_lr.zw);
+    vec2 shade = 1.0 - smoothstep(vec2(.58, .36), vec2(1.1, 1.0), d);
+    col *= 1.0 - .70 * u_la.x * shade.x * shade.y;
+  }
   // the readable copy: raised letter plateaus, hillshaded, inside a shadowed cutting
   if (ly.y + ly.w > 0.001) {
-    col *= 1.0 - 0.6 * clamp(ly.w * 1.3, 0.0, 1.0);
-    vec3 plate = mix(u_cMinor * 0.86, u_cSweep * 1.25, clamp(glow * 1.4, 0.0, 1.0));
+    col *= 1.0 - 0.91 * clamp(ly.w * 1.85, 0.0, 1.0);
+    vec3 plate = mix(u_cMinor * 1.05, u_cSweep * 1.34, clamp(glow * 1.4, 0.0, 1.0));
     plate *= 0.82 + 0.3 * clamp(sh, 0.0, 1.2);
     col = mix(col, plate, clamp(ly.y, 0.0, 1.0) * 0.95);
   }
@@ -333,7 +347,7 @@ void main() {
   const H_UNIS = ['u_pk', 'u_seedA', 'u_seedB', 'u_drift', 'u_ridge', 'u_fine', 'u_scale', 'u_front', 'u_quake', 'u_oct',
     'u_lt0', 'u_lt1', 'u_lth', 'u_lr', 'u_la', 'u_hr', 'u_hb', 'u_ha', 'u_lit'];
   const S_UNIS = ['u_lv', 'u_lvOff', 'u_lw', 'u_sweepX', 'u_sweepA', 'u_gridA', 'u_relief', 'u_dim', 'u_idxBoost',
-    'u_cMinor', 'u_cIndex', 'u_cSweep', 'u_cLow', 'u_bg', 'u_ping'];
+    'u_cMinor', 'u_cIndex', 'u_cSweep', 'u_cLow', 'u_bg', 'u_ping', 'u_bands', 'u_voice'];
   const P_UNIS = ['u_tilt', 'u_yaw', 'u_zoom', 'u_asp', 'u_yoff', 'u_persp', 'u_hs'];
   const NG = 11; // 0-9 + survey marker
 
@@ -496,7 +510,7 @@ void main() {
         setRgb(cMinor, pal.id === 'dot' ? [236, 228, 218] : pal.rgb[2], 1);
         setRgb(cIndex, pal.rgb[0], 1);
         setRgb(cSweep, pal.id === 'mono' ? pal.rgb[2] : pal.rgb[1], 1);
-        setRgb(cLow, pal.id === 'mono' ? pal.rgb[4] : pal.rgb[4], 1);
+        setRgb(cLow, pal.rgb[4], 1);
         setRgb(cBg, pal.bgRgb, 1);
       }
 
@@ -551,6 +565,8 @@ void main() {
         gl.uniform1f(U.u_relief, 0.38);
         gl.uniform1f(U.u_dim, dim);
         gl.uniform1f(U.u_idxBoost, idxBoost);
+        gl.uniform1fv(U.u_bands, ctx.response.bands);
+        gl.uniform1f(U.u_voice, ctx.response.voice);
         gl.uniform3fv(U.u_cMinor, cMinor);
         gl.uniform3fv(U.u_cIndex, cIndex);
         gl.uniform3fv(U.u_cSweep, cSweep);

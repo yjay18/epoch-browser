@@ -193,7 +193,7 @@ void main(){
   const VS_RAIN = `#version 300 es
 precision highp float;
 layout(location=0) in vec4 a0; // x, z, headY, len
-layout(location=1) in vec4 a1; // seed, bright, rate, active
+layout(location=1) in vec4 a1; // seed, bright, rate, 1 + local spectral energy
 uniform mat4 u_vp; uniform vec3 u_right, u_up;
 uniform float u_cell, u_gt, u_hat, u_base, u_count, u_headK, u_dim, u_fog;
 uniform vec3 u_cHead, u_cTail, u_cFar;
@@ -208,6 +208,9 @@ void main(){
   float hr = floor(a0.z / u_cell);
   float row = hr + fk;
   vec3 c = vec3(a0.x, row * u_cell, a0.y);
+  float note = a1.w - 1.0;
+  float wave = sin(c.y * .64 + u_gt * .95 + c.x * .72);
+  c.x += note * wave * u_cell * 1.85;
   float s = u_cell * 0.92;
   vec3 p = c + (u_right * (cr.x - 0.5) + u_up * (cr.y - 0.5)) * s;
   gl_Position = u_vp * vec4(p, 1.0);
@@ -222,7 +225,9 @@ void main(){
   else if (k < 3) col = mix(u_cHead, u_cTail, fk / 2.5) * (1.1 - 0.2 * fk);
   else col = mix(u_cTail * 0.7, u_cFar, smoothstep(0.1, 0.8, 1.0 - f)) * f * f * f;
   float fog = exp(-a0.y * u_fog);
-  v_col = col * a1.y * a1.w * fog * u_dim;
+  float sweep = smoothstep(.60, 1.0, wave) * note;
+  col += mix(u_cFar, u_cTail, f) * sweep * f * .72;
+  v_col = col * a1.y * (.92 + .62 * note) * fog * u_dim;
   v_bias = clamp((4.2 - a0.y) * 1.3, 0.0, 3.5);
 }`;
   const VS_FREE = `#version 300 es
@@ -265,6 +270,7 @@ void main(){
     tile: { cols: 170, minPx: 1, bloom2: false },
   };
   const ROWS = 44, MAXF = 2200, FOV = 1.05, CELL = 0.3, ZN = 3.4, ZF = 46;
+  const TAN_HALF = Math.tan(FOV / 2);
 
   DotViz.register({
     id: 'glyph-rain',
@@ -337,7 +343,7 @@ void main(){
         const u = rand();
         const z = ZN + (zFar - ZN) * Math.pow(u, 0.75);
         cz[i] = z;
-        cx[i] = (rand() * 2 - 1) * z * Math.tan(FOV / 2) * ASP * 1.08;
+        cx[i] = (rand() * 2 - 1) * z * TAN_HALF * ASP * 1.08;
         const top = yTop(z), bot = yBot(z);
         cy[i] = fill ? bot + rand() * (top - bot + 6) : top + rand() * 2;
         clen[i] = Math.min(ROWS, 6 + ((rand() * rand() * 34) | 0));
@@ -397,11 +403,11 @@ void main(){
         const size = placement?.size ?? CELL * (1.2 + 0.5 * rand());
         const step = size * (lyricWords ? 0.74 : 0.95);
         const span = glyphs.length * step;
-        const maxHalf = z * Math.tan(FOV / 2) * ASP * 0.76;
+        const maxHalf = z * TAN_HALF * ASP * 0.76;
         const slack = Math.max(0, maxHalf - span * 0.5);
         const centerOff = placement?.center ?? (rand() * 2 - 1) * slack;
         const cyw = camY + z * Math.tan(pitch);
-        const y0 = cyw + (placement?.y ?? (rand() * 2 - 1) * z * Math.tan(FOV / 2) * 0.62);
+        const y0 = cyw + (placement?.y ?? (rand() * 2 - 1) * z * TAN_HALF * 0.62);
         for (let i = 0; i < glyphs.length; i++) {
           const s = takeFree();
           if (s < 0) return;
@@ -439,10 +445,10 @@ void main(){
             if (index >= 0) { hookPlan = { at: line.words[index].at, text: bare(line.words[index].text) }; chorusDone = true; }
           }
           if (words) {
-            const half = 10 * Math.tan(FOV / 2) * ASP * 0.76;
-            const base = Math.min(CELL * 1.35, half / 7);
+            const half = 10 * TAN_HALF * ASP * 0.76;
+            const base = Math.min(CELL * 2.15, half / 7);
             // While the chorus word builds in the centre, the line sits in the lower third so both stay readable.
-            const top = hookPlan || wordT < wordBeat + wordFly + wordBar + 1 ? -0.62 * 10 * Math.tan(FOV / 2) : 1;
+            const chorusWord = hookPlan || wordT < wordBeat + wordFly + wordBar + 1;
             // Centred rows so the line reads left to right; content words are larger.
             const rows = [[]];
             let x = 0;
@@ -453,6 +459,8 @@ void main(){
               rows.at(-1).push({ word, index, size, width, x });
               x += width + base * 0.9;
             });
+            const top = chorusWord ? -0.64 * 10 * TAN_HALF + (rows.length - 1) * base * 1.6 :
+              (rows.length - 1) * base * .8;
             rows.forEach((row, r) => {
               const span = row.at(-1).x + row.at(-1).width;
               for (const { word, index, size, width, x } of row) beatWord(t, false, false, {
@@ -561,7 +569,7 @@ void main(){
 
         const { img, tw, th } = rasterizeDropMask(text, useReadable);
         const D = 11;
-        const viewH = 2 * D * Math.tan(FOV / 2), viewW = viewH * ASP;
+        const viewH = 2 * D * TAN_HALF, viewW = viewH * ASP;
         const cell = Math.min((viewW * 0.72) / tw, (viewH * 0.55) / th);
         let n = 0;
         for (let k = 0; k < MAXF; k++) if (falive[k] && fkind[k] === 1) falive[k] = 0;
@@ -657,12 +665,14 @@ void main(){
           if (!freeze) gt += dt * ts * (0.45 + 1.2 * level + 1.5 * snareE + 0.8 * hatE);
           let nc = 0;
           for (let i = 0; i < NC; i++) {
-            cy[i] -= csp[i] * speedK * CELL * dt;
+            const lane = clamp(Math.floor(6 + 6 * cx[i] / (cz[i] * TAN_HALF * ASP)), 0, 11);
+            const energy = ctx.response.bands[lane];
+            cy[i] -= csp[i] * speedK * CELL * dt * (.82 + .63 * energy);
             if (cy[i] + clen[i] * CELL < yBot(cz[i])) spawn(i, false);
             if (!con[i]) continue;
             const o = nc * 8;
             cData[o] = cx[i]; cData[o + 1] = cz[i]; cData[o + 2] = cy[i]; cData[o + 3] = Math.min(ROWS, clen[i] * (1 + 0.35 * audio.bass + 0.6 * wBuild));
-            cData[o + 4] = cseed[i]; cData[o + 5] = cbr[i]; cData[o + 6] = crate[i]; cData[o + 7] = 1;
+            cData[o + 4] = cseed[i]; cData[o + 5] = cbr[i]; cData[o + 6] = crate[i]; cData[o + 7] = 1 + energy;
             nc++;
           }
 
@@ -695,7 +705,7 @@ void main(){
               if (flyric[s]) {
                 // Karaoke word: dim until sung, a white-hot flash when sung, then steady; fades with its line.
                 const since = flit[s] < 0 ? -1 : Math.max(0, t - flit[s]);
-                br = (since < 0 ? 0.14 : 1.35 + 1.5 * Math.exp(-since * 5)) * fglow[s] * clamp(a / 0.15) * clamp((flife[s] - a) / 0.3);
+                br = (since < 0 ? 0.34 : 1.15 + 0.85 * Math.exp(-since * 5)) * fglow[s] * clamp(a / 0.15) * clamp((flife[s] - a) / 0.3);
                 if (since >= 0 && since < 0.45) ci = 2;
               } else br = (a < 0.025 ? a / 0.025 : Math.exp(-(a - 0.025) * 3.0)) * 2.6;
               br *= home ? 0.5 : 1;
@@ -764,7 +774,8 @@ void main(){
           gl.uniform1f(uR.u_dim, (wordOn ? lerp(1, 0.2, holdDim) : 1) * (home ? 0.72 : q === 'mini' || q === 'tile' ? 1.25 : 1) * (0.58 + 0.35 * level + 0.32 * kickE + 0.22 * snareE + 0.15 * wBuild + 0.1 * wDrop));
           gl.uniform1f(uR.u_fog, 0.05);
           gl.uniform3f(uR.u_cHead, cols[6] * 1.0, cols[7] * 1.0, cols[8] * 1.0);
-          gl.uniform3fv(uR.u_cTail, CV[0]);
+          const tint = .22 + .45 * ctx.response.voice;
+          gl.uniform3f(uR.u_cTail, lerp(cols[0], cols[12], tint), lerp(cols[1], cols[13], tint), lerp(cols[2], cols[14], tint));
           gl.uniform3f(uR.u_cFar, cols[3] * 0.35 + cols[12] * 0.25, cols[4] * 0.35 + cols[13] * 0.25, cols[5] * 0.35 + cols[14] * 0.25);
           gl.uniform1i(uR.u_at, 0);
           gl.bindBuffer(gl.ARRAY_BUFFER, cbo);
@@ -787,8 +798,8 @@ void main(){
 
           PO.trails = 0;
           PO.th = 0.18;
-          PO.k1 = home ? 0.5 : 0.8;
-          PO.k2 = QUAL[q].bloom2 ? (home ? 0.35 : 0.6) : 0;
+          PO.k1 = home ? 0.5 : lineId ? 0.39 : 0.72;
+          PO.k2 = QUAL[q].bloom2 ? (home || lineId ? 0.28 : 0.52) : 0;
           PO.exp = home ? 0.7 : 1.0;
           PO.time = t;
           PO.bg = ctx.palette.bgRgb;

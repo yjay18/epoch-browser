@@ -27,9 +27,14 @@ void main(){
   vec3 s = texture(u_tex, v_uv).rgb;
   ivec2 sz = textureSize(u_tex, 0);
   int id = int(texelFetch(u_tex, ivec2(v_uv * vec2(sz)), 0).g * 255.0 / 8.0 + 0.5) - 1;
-  if (id < 0) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
+  if (id < 0 || id >= 16) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
   float show = u_show[id] * u_alpha, lit = u_lit[id], fl = u_flash[id];
-  if (u_pass < 0.5) { o = vec4(vec3(clamp(s.b * 1.5 + s.r, 0.0, 1.0) * show * 0.62), 1.0); return; }
+  if (u_pass < 0.5) {
+    // Let the penumbra cut through even a bright rail or flare, with no rectangular caption card.
+    float shade = smoothstep(.016, .23, s.b) * .87 + s.r * .1;
+    o = vec4(vec3(shade * show), 1.0);
+    return;
+  }
   vec3 c = mix(u_dim, u_on, lit) * s.r * (1.0 + 0.9 * fl) + u_glow * s.b * (0.12 + 0.5 * lit + 1.1 * fl);
   o = vec4(c * show, 1.0);
 }`;
@@ -275,7 +280,7 @@ void main(){
         const up = gone < Infinity ? Math.min(1, (t - gone) / 0.45) : 0, inn = 1 - Math.min(1, (t - born) / 0.45);
         const rise = (1 - (1 - up) ** 3) * hh * 2.2 - inn * inn * hh * 0.9;
         gl.useProgram(prog);
-        gl.uniform4f(uni.u_rect, o.x, o.y + rise, hw, hh);
+        gl.uniform4f(uni.u_rect, o.x, Math.max(o.y, -0.94 + hh) + rise, hw, hh);
         gl.uniform2f(uni.u_uv, slot.usedW / TW, slot.usedH / TH);
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, slot.tex);

@@ -16,6 +16,8 @@ uniform vec3 u_L, u_lc;
 uniform float u_amb, u_glow, u_kick, u_hat, u_flash, u_wob, u_shadowOn, u_grain, u_dim, u_beam, u_rs, u_lamp;
 uniform vec3 u_ringR, u_ringA;
 uniform vec3 u_c0, u_c1, u_c2, u_bg;
+uniform vec3 u_prism;
+uniform float u_voice;
 uniform vec3 u_a0, u_a1, u_a2, u_a3, u_a4, u_a5, u_a6;
 uniform sampler2D u_spec, u_label;
 // lyrics (§285): the current line written in groove light, the last line spinning away, the hook word on the label
@@ -154,7 +156,13 @@ vec3 shadeRecord(vec3 X, vec3 V, float fw, out float onRec) {
   arcs = smoothstep(0.75 - e * 0.95, 1.0, arcs);
   float em = pow(e, 1.35) * (0.15 + 0.85 * arcs) * mix(1.0, laneMask, fineAmt * 0.7);
   em *= grooveZone * (1.0 - gaps) * u_glow * (1.0 + u_kick * 0.95);
-  col += ramp(e) * em * 1.25;
+  // Diffraction in the fine grooves separates the light into curved,
+  // spectral bands on the two sides of the physical specular highlight.
+  float fan = sin(2.0 * th + .35 * sin(lth) + (r - .68) * (.8 + .46 * u_voice));
+  float band = exp(-abs(fan - .28) * 7.5) + .45 * exp(-abs(fan + .29) * 13.0);
+  vec3 rainbow = mix(u_prism, u_c1, .5 + .5 * sin(r * 35.0 - 3.2 * fan));
+  col += rainbow * grooveZone * sh * zone * band * (.12 + e + .48 * u_voice);
+  col += mix(ramp(e), u_prism, .75 * (1.0 - bin)) * em * 1.18;
 
   // the groove under the stylus glows, flaring as each lyric word is sung
   col += mix(u_c1, u_c2, u_nd * 0.6) * exp(-pow((r - u_rs) / (0.004 + 0.01 * u_nd), 2.0)) * (0.25 * u_glow + 1.6 * u_nd);
@@ -168,7 +176,7 @@ vec3 shadeRecord(vec3 X, vec3 V, float fw, out float onRec) {
     vec2 tuv1 = vec2(c1 * q.x + s1 * q.y, -s1 * q.x + c1 * q.y) * 0.5 + 0.5;
     vec4 b = texture(u_ly1, tuv1);
     float halo = max(textureLod(u_ly0, tuv, 3.5).a * u_ly0a, textureLod(u_ly1, tuv1, 3.5).a * u_ly1a * 0.6);
-    col *= 1.0 - min(halo * 1.6, 0.85);
+    col *= 1.0 - min(halo * 2.1, 0.93);
     float stripe = mix(1.0, 0.7 + 0.6 * fine, fineAmt);
     if (a.a > 0.004) {
       float id = floor(a.g / a.a * 17.0 + 0.5) - 1.0;
@@ -580,7 +588,7 @@ void main() {
         'u_amb', 'u_glow', 'u_kick', 'u_hat', 'u_flash', 'u_wob', 'u_shadowOn', 'u_grain', 'u_dim', 'u_beam', 'u_rs', 'u_lamp',
         'u_ringR', 'u_ringA', 'u_c0', 'u_c1', 'u_c2', 'u_bg', 'u_a0', 'u_a1', 'u_a2', 'u_a3', 'u_a4', 'u_a5', 'u_a6',
         'u_spec', 'u_label', 'u_ly0', 'u_ly1', 'u_hookTex', 'u_lyOn', 'u_ly0a', 'u_ly1a', 'u_ly1rot', 'u_lyRev', 'u_lyKick',
-        'u_lyChorus', 'u_hookRot', 'u_hookA', 'u_hookF', 'u_nd', 'u_wl', 'u_wf']);
+        'u_lyChorus', 'u_hookRot', 'u_hookA', 'u_hookF', 'u_nd', 'u_wl', 'u_wf', 'u_prism', 'u_voice']);
       const UD = locs(gl, dustProg, ['u_res', 'u_time', 'u_amt', 'u_scale', 'u_col']);
       const dustVao = G.createVertexArray();
 
@@ -599,12 +607,14 @@ void main() {
       let labelTex = null;
       let palId = '';
       const c0 = new Float32Array(3), c1 = new Float32Array(3), c2 = new Float32Array(3), cbg = new Float32Array(3);
+      const prism = new Float32Array(3);
       function setRgb(d, rgb) { d[0] = rgb[0] / 255; d[1] = rgb[1] / 255; d[2] = rgb[2] / 255; }
       function syncPalette() {
         const pal = ctx.palette;
         if (pal.id === palId) return;
         palId = pal.id;
         setRgb(c0, pal.rgb[0]);
+        setRgb(prism, pal.rgb[4]);
         setRgb(c1, pal.rgb[1]);
         setRgb(c2, pal.id === 'dot' ? [255, 236, 214] : pal.rgb[2]);
         setRgb(cbg, pal.bgRgb);
@@ -879,6 +889,8 @@ void main() {
           gl.uniform3fv(U.u_ringR, ringR);
           gl.uniform3fv(U.u_ringA, ringA);
           gl.uniform3fv(U.u_c0, c0);
+          gl.uniform3fv(U.u_prism, prism);
+          gl.uniform1f(U.u_voice, ctx.response.voice);
           gl.uniform3fv(U.u_c1, c1);
           gl.uniform3fv(U.u_c2, c2);
           gl.uniform3fv(U.u_bg, cbg);

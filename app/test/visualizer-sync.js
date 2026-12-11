@@ -92,4 +92,27 @@ audio.attach({ sampleRate }, {
 const { spectrum } = audio.update(1, 1 / 60);
 assert.ok(spectrum[17] > 0.1 && spectrum[66] > 0.1);
 assert.equal(spectrum[35], 0);
-console.log('visualizer sync and spectrum checks ok');
+// Compare the same audio over exactly a second on Home and the full view.
+const host = {};
+vm.runInNewContext(fs.readFileSync(require.resolve('../pages/visualizer/host.js'), 'utf8'),
+  { window: host, ResizeObserver: class {} });
+const response = host.DotViz.util.createResponse;
+const fixture = { spectrum: new Float32Array(128), sub: 0.9, bass: 0.5, high: 0.35,
+  mid: 0.5, vocal: { strength: 0.6 }, snare: { strength: 0.8 } };
+fixture.spectrum.fill(0.6, 43, 53);
+for (const gain of [0.3, 1, 1.7]) {
+  const views = [30, 60, 120].map(hz => {
+    const r = response();
+    for (let i = 0; i < hz / 2; i++) r.update(fixture, 1 / hz, gain);
+    assert.ok(r.bands[4] > 0.22 && r.bands.filter(x => x > 0).length === 1);
+    assert.ok(r.bass > r.treble && r.voice > r.treble && r.hit > 0);
+    for (let i = 0; i < hz / 2; i++) r.update({}, 1 / hz, gain);
+    return [r.bass, r.treble, r.voice, r.hit, ...r.bands];
+  });
+  views.forEach(values => values.forEach((v, i) => {
+    assert.ok(Number.isFinite(v) && v >= 0 && v < .16);
+    assert.ok(Math.abs(v - views[0][i]) < 0.0001);
+  }));
+}
+assert.equal(response().bands[4], 0);
+console.log('visualizer sync, spectrum and response checks ok');

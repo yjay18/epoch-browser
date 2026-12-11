@@ -61,6 +61,7 @@ uniform mat4 u_vp;
 uniform float u_orbT, u_time, u_breath, u_tight, u_novaT, u_novaA, u_neb, u_hatN, u_hatE, u_hatD;
 uniform float u_jet;
 uniform float u_snRing, u_snE, u_kickR, u_kickA, u_pxs, u_bright, u_shockR, u_shockA, u_nr, u_beat, u_minPx;
+uniform float u_bands[12], u_voice, u_disc, u_flow;
 uniform vec3 u_c0, u_c1, u_c2, u_c3, u_c4;
 out vec3 v_col;
 float h1(float n){ return fract(sin(n * 12.9898) * 43758.5453); }
@@ -83,8 +84,19 @@ void main(){
     float om = 0.36 * pow(max(R, 0.08), -1.5);
     if (kind > 0.5 && kind < 1.5) om *= 0.93;
     float ang = ph + om * u_orbT;
+    // Stars orbit through a slower three-arm density wave. Give each annulus
+    // its own frequency band so notes pick out different parts of the spiral.
+    float note = u_bands[int(clamp(t01 * 12.0, 0.0, 11.0))];
+    float phase = ang * 3.0 - 8.5 * log(0.35 + R) - 0.36 * u_orbT;
+    float crest = cos(phase);
+    float arm = smoothstep(-0.2, 1.0, crest) * u_disc;
+    if (kind < 1.5) {
+      ang -= sin(phase) * (0.10 + 0.12 * note) * u_disc;
+      Rb += 0.032 * (note + 0.4 * u_voice) * sin(phase + R * 8.0);
+    }
     float thick = (1.0 - 0.85 * u_tight) * (1.0 + 3.0 * u_neb);
     p = vec3(cos(ang) * Rb, yo * thick, sin(ang) * Rb);
+    p.y += R * (0.032 + 0.097 * u_voice) * sin(phase + 0.65) * u_disc;
     if (u_neb > 0.001) {
       float tt = u_time * 0.12;
       p += u_neb * 0.13 * vec3(
@@ -104,7 +116,9 @@ void main(){
       col = mix(col, u_c3, smoothstep(0.75, 1.15, tc) * 0.55);
       if (cs > 0.92) col = mix(col, u_c2, 0.7);
       col = mix(col, u_c2, u_tight * 0.12);
-      bri = 0.55 + 0.45 * h1(sd * 5.1);
+      col = mix(col, mix(u_c4, u_c3, arm), smoothstep(0.3, 0.96, tc) * (0.63 + 0.25 * note));
+      col = mix(col, u_c2, arm * note * 0.52);
+      bri = (0.44 + 0.36 * h1(sd * 5.1)) * (0.52 + arm * (0.65 + 1.35 * note));
       if (abs(t01 * (u_nr - 1.0) - u_snRing) < 0.5) bri *= 1.0 + u_snE * 2.8;
     } else if (kind < 1.5) {
       col = cs < 0.55 ? u_c0 * 0.8 : (cs < 0.78 ? u_c3 : u_c4);
@@ -114,13 +128,15 @@ void main(){
       bri = 0.9;
       if (cs < 0.45 && u_jet > 0.001) {
         // polar jets: build tension
-        float s = fract(sd * 0.0137 + u_time * (0.35 + 0.5 * u_jet));
+        float s = fract(sd * 0.0137 + u_flow);
         float side = cs < 0.225 ? 1.0 : -1.0;
         float jr = 0.012 + 0.07 * s * s + 0.01 * h1(sd);
-        float ja = ph + u_time * 5.0;
+        // Twin helices turn outward from the axis as the build opens.
+        float ja = mix(ph, step(0.5, fract(sd)) * 3.1416 + (cs - .225) * 2.0, .88) + u_time * 2.4 - s * 12.0;
+        jr *= 1.1 + 1.1 * u_voice + 0.65 * sin(3.1416 * s);
         vec3 jp = vec3(cos(ja) * jr, side * (0.03 + s * (0.5 + 0.9 * u_jet)), sin(ja) * jr);
         p = mix(p, jp, u_jet);
-        col = mix(col, mix(u_c2, u_c0, s), u_jet);
+        col = mix(col, mix(u_c2, u_c4, smoothstep(.04, .6, s)), u_jet);
         bri = mix(bri, 1.6 * (1.0 - s) * (1.0 - s), u_jet);
       }
     }
@@ -234,12 +250,13 @@ void main(){
     sz *= 1.15 + 0.6 * fl + 0.25 * u_beat;
     col = mix(mix(u_c0, u_c2, 0.55 + 0.45 * h1(sd * 6.7)), u_c2, clamp(fl + 0.3 * lit, 0.0, 1.0));
   } else {
-    // ring text on the far side of the disc, arching over the core: left to right, letter tops point outwards
+    // The orbital arc carries one tapered stream of light per word.
     float delay = h1(sd * 2.3) * 0.22 + (a0.x + u_half) * 0.012;
     float f = clamp((u_form - delay) / 0.45, 0.0, 1.0);
     f = f * f * (3.0 - 2.0 * f);
     float ang = u_az + 3.1416 + a0.x * u_sc / u_R;
-    float r = u_R + a0.y * u_sc;
+    float r = u_R + a0.y * u_sc + .022 * sin(ang * 6.0 + u_time * .8);
+    r += fl * .05 * h1(sd * 8.3);
     tgt = vec3(cos(ang) * r, 0.012 * lit + 0.04 * fl, sin(ang) * r);
     p = mix(disc, tgt, f) + vec3(0.0, sin(3.1416 * f) * 0.1, 0.0);
     float g = 0.0;
@@ -295,7 +312,7 @@ void main(){
       const uni = (p, list) => { const o = {}; for (const n of list) o[n] = gl.getUniformLocation(p, n); return o; };
       const uS = uni(pStars, ['u_vp', 'u_orbT', 'u_time', 'u_breath', 'u_tight', 'u_novaT', 'u_novaA', 'u_neb', 'u_hatN', 'u_hatE', 'u_hatD',
         'u_snRing', 'u_snE', 'u_kickR', 'u_kickA', 'u_pxs', 'u_bright', 'u_shockR', 'u_shockA', 'u_nr', 'u_beat', 'u_minPx',
-        'u_c0', 'u_c1', 'u_c2', 'u_c3', 'u_c4', 'u_jet']);
+        'u_c0', 'u_c1', 'u_c2', 'u_c3', 'u_c4', 'u_jet', 'u_bands[0]', 'u_voice', 'u_disc', 'u_flow']);
       const uC = uni(pComet, ['u_vp', 'u_pxs', 'u_minPx']);
       const uB = uni(pBg, ['u_res', 'u_core', 'u_asp', 'u_coreI', 'u_coreR', 'u_neb', 'u_time', 'u_c0', 'u_c1', 'u_c3', 'u_c4']);
 
@@ -326,21 +343,26 @@ void main(){
         gl.bindBuffer(gl.ARRAY_BUFFER, null);
         return g;
       }
-      // The ring reads as one row whatever the caption wraps to: each word's particles slide into a single line.
+      // A stream curves around the lit core, in syllabic groups. Keep the whole
+      // line in just one place and reserve the stellar lettering for the hook.
       function ringPts(slot) {
         if (slot.cache.ring) return slot.cache.ring;
-        const pts = new Float32Array(lyr.points(slot, 2, 7000)), TW = DotVizLyricA.TW;
-        const gap = (slot.size * 0.34) / slot.rowH, shift = new Float32Array(16), lift = new Float32Array(16);
-        let x = 0;
-        for (let i = 0; i < slot.n && i < 16; i++) {
-          const w = slot.words[i];
-          shift[i] = x - (w.x0 - TW / 2) / slot.rowH;
-          lift[i] = (w.cy - slot.usedH / 2) / slot.rowH;
-          x += (w.x1 - w.x0) / slot.rowH + gap;
+        const pts = new Float32Array(slot.n * 180 * 4);
+        const gap = 0.2;
+        let x = 0, j = 0;
+        for (let i = 0; i < slot.n; i++) {
+          const word = slot.words[i], length = (word.x1 - word.x0) / slot.rowH;
+          for (let k = 0; k < 180; k++) {
+            const f = rand(), spread = (rand() + rand() + rand() - 1.5) * (1 - 0.85 * f);
+            pts[j++] = x + f * length;
+            pts[j++] = spread * 0.46 + 0.12 * Math.sin(f * 3.14);
+            pts[j++] = i;
+            pts[j++] = 1 - f * 0.65;
+          }
+          x += length + gap;
         }
-        const half = Math.max(0, x - gap) / 2;
-        for (let i = 0; i < pts.length; i += 4) { const w = pts[i + 2]; pts[i] += shift[w] - half; pts[i + 1] += lift[w]; }
-        slot.cache.half = half;
+        slot.cache.half = Math.max(0, x - gap) / 2;
+        for (let i = 0; i < pts.length; i += 4) pts[i] -= slot.cache.half;
         return (slot.cache.ring = pts);
       }
       function lyrUniforms(slot, t, only) {
@@ -366,7 +388,7 @@ void main(){
       }
       const capOpts = { W: 1, H: 1, x: 0, y: -0.74, rowPx: 1, dim: dimC, on: onC, glow: glowC, flash: 1 };
       function drawCaption(slot, t) {
-        capOpts.rowPx = capOpts.H * (slot.chorus ? 0.088 : 0.074);
+        capOpts.rowPx = capOpts.H * (slot.chorus ? 0.105 : 0.092);
         lyr.drawText(slot, t, capOpts);
       }
 
@@ -443,7 +465,7 @@ void main(){
 
       // state
       const P = new Float32Array(16), V = new Float32Array(16), VP = new Float32Array(16);
-      let W = 1, H = 1, orbT = 0, breath = 0, tight = 0, neb = 0, novaT = 99, novaA = 0, shockA = 0;
+      let W = 1, H = 1, orbT = 0, flow = 0, breath = 0, tight = 0, neb = 0, novaT = 99, novaA = 0, shockA = 0;
       let hatN = 0, hatE = 0, snE = 0, snRing = 0, kickR = 9, kickA = 0, buildT = 0, prevSec = '', camAz = 0, coreI = 0.6;
       let wBuild = 0, wDrop = 0, wBreak = 0, react = 1, dropCount = 0, lastPal = '';
       const cols = new Float32Array(15);
@@ -532,7 +554,9 @@ void main(){
           const tilt = (clamp(+S.tilt || 64, 10, 85) * Math.PI) / 180;
           const el = Math.PI / 2 - tilt + 0.06 * Math.sin(t * 0.07);
           const asp = W / H;
+          const narrow = Math.max(0, 1.48 - asp);
           let dist = (2.75 - 0.45 * wBuild + 0.35 * wBreak + 0.5 * novaA * Math.exp(-novaT * 0.35) * clamp(novaT * 3)) / Math.min(1, asp * 0.85 + 0.15);
+          if (mode === 'full') dist *= 1 + 0.34 * narrow;
           if (mode === 'mini' || q === 'tile') dist *= 0.86;
           const az = camAz + 0.25 * Math.sin(t * 0.031);
           const ex = Math.cos(az) * Math.cos(el) * dist, ez = Math.sin(az) * Math.cos(el) * dist, ey = Math.sin(el) * dist;
@@ -552,7 +576,7 @@ void main(){
           gl.uniform2f(uB.u_core, cx, cy);
           gl.uniform1f(uB.u_asp, asp);
           gl.uniform1f(uB.u_res, H / 90);
-          gl.uniform1f(uB.u_coreI, coreI * (1 - 0.7 * hookDim));
+          gl.uniform1f(uB.u_coreI, coreI * (1 - 0.95 * hookDim));
           gl.uniform1f(uB.u_coreR, 0.22 * (2.75 / dist));
           gl.uniform1f(uB.u_neb, 0.35 + neb + 0.3 * wDrop);
           gl.uniform1f(uB.u_time, t);
@@ -565,6 +589,11 @@ void main(){
           gl.useProgram(pStars);
           gl.uniformMatrix4fv(uS.u_vp, false, VP);
           gl.uniform1f(uS.u_orbT, orbT);
+          flow = (flow + dt * (0.32 + 0.44 * wBuild)) % 1;
+          gl.uniform1f(uS.u_flow, flow);
+          gl.uniform1fv(uS['u_bands[0]'], ctx.response.bands);
+          gl.uniform1f(uS.u_voice, ctx.response.voice);
+          gl.uniform1f(uS.u_disc, (0.75 + 0.22 * ctx.response.bass + 0.1 * ctx.response.hit) * (1 - 0.65 * novaA));
           gl.uniform1f(uS.u_time, t);
           gl.uniform1f(uS.u_breath, breath);
           gl.uniform1f(uS.u_tight, tight);
@@ -581,7 +610,7 @@ void main(){
           gl.uniform1f(uS.u_kickA, kickA);
           gl.uniform1f(uS.u_pxs, pxs);
           const nScale = 64000 / QUAL[q].n;
-          gl.uniform1f(uS.u_bright, (0.2 + 0.06 * wBuild + 0.05 * wDrop - 0.1 * wBreak) * Math.sqrt(nScale) * (home ? 0.75 : 1) * (1 - 0.35 * hookDim));
+          gl.uniform1f(uS.u_bright, (0.2 + 0.06 * wBuild + 0.05 * wDrop - 0.1 * wBreak) * Math.sqrt(nScale) * (home ? 0.75 : 1) * (1 - 0.64 * hookDim));
           gl.uniform1f(uS.u_shockR, shockR);
           gl.uniform1f(uS.u_shockA, shockA * nScale * 0.6);
           gl.uniform1f(uS.u_nr, NR);
@@ -594,7 +623,7 @@ void main(){
           gl.drawArrays(gl.POINTS, 0, nMain);
           if (shockA > 0.002) gl.drawArrays(gl.POINTS, nMain, nShock);
 
-          // ----- lyrics: ring text and the hook word -----
+          // ----- lyrics: word trails and the hook word -----
           lyr.frame(t, audio);
           if (!lyr.active) hook = null;
           const cur = lyr.cur;
@@ -682,8 +711,8 @@ void main(){
           const decay = useTrails ? Math.pow(Math.min(0.975, 0.55 + 0.4 * tr + 0.3 * wBuild), dt * 60) : 0;
           PO.trails = decay;
           PO.th = 0.12;
-          PO.k1 = home ? 0.6 : 0.9;
-          PO.k2 = QUAL[q].bloom2 ? (home ? 0.5 : 0.85) : 0;
+          PO.k1 = home ? 0.56 : 0.68;
+          PO.k2 = QUAL[q].bloom2 ? (home ? 0.4 : 0.58) : 0;
           PO.exp = home ? 0.62 : 1.0;
           PO.time = t;
           PO.bg = ctx.palette.bgRgb;

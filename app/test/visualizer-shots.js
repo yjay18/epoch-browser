@@ -29,6 +29,7 @@ app.whenReady().then(async () => {
     await win.loadFile(file, { query: { shots: '1' }, hash: 't=12&section=calm' });
     const designs = await contents.executeJavaScript('DotViz.designs.map(item => item.id)');
     if (designs.length !== 10) throw Error('Expected ten designs');
+    let captures = 0;
     for (const design of designs) {
       const seen = new Set();
       // Each design's own lyrics (§285): a verse word mid-line and the chorus hook word, on the invented fixture song.
@@ -43,6 +44,7 @@ app.whenReady().then(async () => {
         })()`);
         if (seen.has(png)) throw Error('Duplicate design state: ' + design + ' ' + section);
         seen.add(png);
+        captures++;
         const image = nativeImage.createFromDataURL(png);
         if (image.isEmpty()) throw Error('Empty capture: ' + design);
         writeFileSync(join(output, design + '-' + (lyrics ? 'lyrics-' + lyrics : section) + '.png'), image.toPNG());
@@ -160,7 +162,7 @@ app.whenReady().then(async () => {
       }
     }
     if (pageErrors.length) throw Error(pageErrors.join('\n'));
-    console.log('29 visualizer screenshots passed');
+    console.log((captures + 2) + ' visualizer screenshots passed');
   } finally {
     win.destroy();
   }

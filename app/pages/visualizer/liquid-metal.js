@@ -41,6 +41,8 @@ uniform int uFinish;    // 0 chrome, 1 tinted, 2 black chrome
 uniform vec4 uLights;   // kick strip, snare strip, hat shimmer, floor glow
 uniform float uEnvRot;
 uniform float uFilm;
+uniform vec3 uRim;
+uniform float uBands[12], uVoice;
 // lyrics (§285): two chrome text slots raymarched from distance-field textures (0 the line, 1 the hook sculpture)
 uniform float uTOn;
 uniform vec3 uTB[8];      // per slot: origin (bottom centre), right, up, normal
@@ -156,7 +158,7 @@ vec3 env(vec3 d) {
     float bx = max(abs(q.x + 0.15) / 1.05, abs(q.y - 0.1) / 0.55);
     float box = smoothstep(1.0, 0.82, bx);
     float inner = smoothstep(0.9, 0.3, bx);
-    c += vec3(1.0, 0.98, 0.95) * (box * 2.6 + inner * 1.6);
+    c += vec3(1.0, 0.98, 0.95) * (box * 1.38 + inner * .85);
   }
   // vertical strip lights (key = cream, rim = secondary)
   float az = atan(d.x, -d.z);
@@ -197,6 +199,16 @@ vec3 shadeMetal(vec3 p, vec3 n, vec3 rd, float ao, bool cheap) {
   vec3 F = F0 + (1.0 - F0) * pow(edge, 5.0);
   vec3 film = 0.5 + 0.5 * cos(6.2831 * (vec3(0.0, 0.33, 0.67) + edge * 1.7 + uFilm));
   col *= F * mix(vec3(1.0), film * 1.3, 0.38 * edge * edge);
+  // Reflected strip lights, evaluated on the reflected ray so they curve
+  // around each satellite and continue across the neck of a merging blob.
+  float arc = atan(r.x, r.z) * .15915494 + .5;
+  float facet = fract(arc * 12.0);
+  float note = uBands[int(clamp(arc * 12.0, 0.0, 11.0))];
+  float strip = 1.0 - smoothstep(.32, .47, abs(facet - .5));
+  float horizon = r.y + .32 + .13 * sin(arc * 12.566 + 1.3 * uFilm);
+  float bevel = exp(-abs(horizon) * 32.0) + .28 * exp(-abs(horizon + .092) * 112.0);
+  col += mix(uRim, uCon, .42 * uVoice) * (bevel * strip * (.32 + 2.4 * note)
+    + edge * edge * (.32 + .94 * uVoice));
   return col * ao;
 }
 
@@ -578,7 +590,7 @@ void main() {
       }
       const bound = new Float32Array(4);
       const acc = new Float32Array(3), sec = new Float32Array(3), lite = new Float32Array(3);
-      const con = new Float32Array(3), bgc = new Float32Array(3);
+      const con = new Float32Array(3), bgc = new Float32Array(3), rim = new Float32Array(3);
 
       // section & lighting envelopes
       let secName = '', secAge = 0;
@@ -1154,6 +1166,7 @@ void main() {
           linRgb(pal.rgb[1], sec);
           linRgb(pal.id === 'dot' ? DOT_LITE : pal.rgb[2], lite);
           linRgb(pal.rgb[3], con);
+          linRgb(pal.rgb[4], rim);
           linRgb(pal.bgRgb, bgc);
 
           const ripAmp = (home ? 0.02 : 0.055) * ripA * K;
@@ -1176,6 +1189,9 @@ void main() {
           gl.uniform3fv(u.uSec, sec);
           gl.uniform3fv(u.uLite, lite);
           gl.uniform3fv(u.uCon, con);
+          gl.uniform3fv(u.uRim, rim);
+          gl.uniform1fv(u.uBands, ctx.response.bands);
+          gl.uniform1f(u.uVoice, ctx.response.voice);
           gl.uniform3fv(u.uBg, bgc);
           gl.uniform1f(u.uFloorY, -0.95);
           gl.uniform1f(u.uFloorOn, S.floor === false || mode === 'mini' ? 0 : 1);

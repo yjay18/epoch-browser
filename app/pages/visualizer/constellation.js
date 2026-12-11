@@ -135,6 +135,7 @@ void main(){
 precision highp float;
 in vec2 v_uv; out vec4 o;
 uniform vec2 u_off; uniform float u_asp, u_time, u_amt, u_warm;
+uniform float u_bands[12], u_voice, u_air;
 uniform vec3 u_c0, u_c1, u_c3, u_c4;
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
@@ -149,6 +150,21 @@ void main(){
   float dens = smoothstep(0.38, 0.95, r) * lanes;
   vec3 col = mix(u_c4, u_c3, smoothstep(0.3, 0.8, q.x)) * dens;
   col += mix(u_c1, u_c0, q.y) * pow(dens, 2.5) * (0.6 + 0.8 * u_warm);
+  // An aurora behind the moving stars. Different frequencies lift folds of
+  // the curtain. The slow drift is independent of audio level.
+  float x = v_uv.x * 11.0;
+  int band = min(10, int(x));
+  float tone = mix(u_bands[band], u_bands[band + 1], smoothstep(0.0, 1.0, fract(x)));
+  float fold = sin(p.x * 3.8 + u_time * .19 + q.y * 1.9);
+  float base = .63 + .12 * fold + .07 * q.x + .046 * tone;
+  float h = v_uv.y - base + .023 * sin(p.x * 17.0 - u_time * .15 + 3.1 * q.x);
+  float wind = p.x * 68.0 + 29.0 * r + 12.0 * h + u_time * .7;
+  float strands = .70 + .16 * sin(wind) + .13 * sin(wind * 2.21);
+  float veil = exp(-abs(h) * (h > 0.0 ? 6.5 : 44.0)) * strands;
+  float rim = exp(-abs(h) * 63.0) * (.25 + .55 * u_air);
+  vec3 aurora = mix(u_c4, u_c3, smoothstep(-.05, .27, h));
+  col += (aurora * veil + mix(u_c4, u_c1, .32) * rim) *
+         (.12 + 1.28 * tone + .55 * u_voice) * (.32 + .68 * lanes);
   float glow = exp(-dot(v_uv - vec2(0.62, 0.42), v_uv - vec2(0.62, 0.42)) * 3.0);
   o = vec4(col * u_amt * (0.6 + 0.6 * glow), 1.0);
 }`;
@@ -215,7 +231,8 @@ void main(){ o = vec4(texture(u_neb, v_uv).rgb * u_on, 1.0); }`;
       const uS = uni(pStar, ['u_vp', 'u_pxs', 'u_focus', 'u_coc', 'u_time', 'u_tw', 'u_hatN', 'u_hatE', 'u_hatD', 'u_bright', 'u_kick', 'u_minPx',
         'u_camZ', 'u_wrap', 'u_sharp', 'u_c0', 'u_c1', 'u_c2', 'u_c4']);
       const uL = uni(pLine, ['u_vp', 'u_res', 'u_style', 'u_dpr']);
-      const uN = uni(pNeb, ['u_off', 'u_asp', 'u_time', 'u_amt', 'u_warm', 'u_c0', 'u_c1', 'u_c3', 'u_c4']);
+      const uN = uni(pNeb, ['u_off', 'u_asp', 'u_time', 'u_amt', 'u_warm', 'u_c0', 'u_c1', 'u_c3', 'u_c4',
+        'u_bands[0]', 'u_voice', 'u_air']);
       const uBg = uni(pBg, ['u_neb', 'u_on']);
       let nebRT = null;
 
@@ -319,14 +336,35 @@ void main(){ o = vec4(texture(u_neb, v_uv).rgb * u_on, 1.0); }`;
         }
         return (slot.cache.sky = { n, ux, uy, w: Int8Array.from(sw.slice(0, n)), seed, major, edges: Int32Array.from(edges), delay });
       }
+      // Each verse charts a new path. Draw its branches as the words arrive
+      // instead of requiring a second reading of the whole line in tiny stars.
+      function chart(slot) {
+        if (slot.cache.chart) return slot.cache.chart;
+        const ux = [], uy = [], w = [], seed = [], major = [], edges = [], delay = [];
+        const phase = rand() * 6.28, step = Math.min(1.7, 9.5 / slot.n);
+        for (let i = 0; i < slot.n; i++) {
+          const x = step * (i - (slot.n - 1) / 2);
+          const y = Math.sin(i * 1.68 + phase) * .65 + (rand() - .5) * .55;
+          const sign = y < 0 ? -1 : 1;
+          const anchor = ux.length;
+          for (let j = 0; j < 4; j++) {
+            ux.push(x + (j ? (rand() - .5) * step * .78 : 0));
+            uy.push(y + (j ? (rand() * .75 + .18) * sign : 0));
+            w.push(i); seed.push(rand()); major.push(j === 0);
+            if (j) { edges.push(anchor, anchor + j); delay.push(.25 * j); }
+            else if (i) { edges.push(anchor, anchor - 4); delay.push(0); }
+          }
+        }
+        return (slot.cache.chart = { n: ux.length, ux, uy, w, seed, major, edges, delay });
+      }
       const capOpts = { W: 1, H: 1, x: 0, y: -0.76, rowPx: 1, dim: dimC, on: onC, glow: glowC, flash: 1 };
       function drawCaption(slot, t) {
-        capOpts.rowPx = capOpts.H * (slot.chorus ? 0.085 : 0.072);
+        capOpts.rowPx = capOpts.H * (slot.chorus ? 0.105 : 0.092);
         lyr.drawText(slot, t, capOpts);
       }
       // One line (or the hook figure) as stars and drawn lines, centred at (ox, oy) on the plane D ahead.
       function skyLine(slot, src, t, sc, ox, oy, zc, alpha, hook, only, flashK, kick) {
-        const S2 = skyOf(slot), base = ns;
+        const S2 = hook ? skyOf(slot) : chart(slot), base = ns;
         const born = hook ? hookFig.t0 : slot.born, gone = hook ? Infinity : slot.gone;
         const bigK = hook ? 1.7 : slot.chorus ? 1.2 : 1;
         for (let i = 0; i < S2.n && ns < MAXLS; i++) {
@@ -613,6 +651,9 @@ void main(){ o = vec4(texture(u_neb, v_uv).rgb * u_on, 1.0); }`;
             gl.uniform2f(uN.u_off, cx * 0.04 + camZ * 0.006, cy * 0.04);
             gl.uniform1f(uN.u_asp, asp);
             gl.uniform1f(uN.u_time, t);
+            gl.uniform1fv(uN['u_bands[0]'], ctx.response.bands);
+            gl.uniform1f(uN.u_voice, ctx.response.voice);
+            gl.uniform1f(uN.u_air, ctx.response.treble);
             const breathe = 1 + 0.25 * wBreak * Math.sin(t * 0.8);
             gl.uniform1f(uN.u_amt, (0.08 + 0.14 * audio.bass * K + 0.08 * kickE + 0.07 * wBuild + 0.05 * wDrop + 0.06 * wBreak + 0.06 * audio.lowMid * K) * breathe * (home ? 0.8 : 1));
             gl.uniform1f(uN.u_warm, wBuild + 0.5 * wDrop + 0.6 * kickE);
@@ -694,13 +735,12 @@ void main(){ o = vec4(texture(u_neb, v_uv).rgb * u_on, 1.0); }`;
             // the words hang where the camera looks, D ahead
             const vx = cx * 0.4 + 0.4 * Math.sin(t * 0.017), vy = cy * 0.4;
             const halfH = Math.tan(FOV / 2) * D, halfW = halfH * asp, flashK = Math.min(1, ctx.intensity);
-            const lineY = vy - halfH * (hookFig ? 0.36 : 0.2);
+            const lineY = vy - halfH * (.075 + .24 * hookW);
             for (let k = 0; k < 2; k++) {
               const slot = k ? lyr.cur : lyr.prev;
               if (!slot) continue;
-              const units = slot.usedW / slot.rowH;
-              const sc = Math.min(slot.chorus ? 1.45 : 1.3, (halfW * 1.72) / units, (halfH * (hookFig ? 0.62 : 0.9)) / slot.rows);
-              skyLine(slot, slot, t, sc, vx, lineY, camZ + D, 1 - 0.45 * hookW, false, -1, flashK, kickE);
+              const sc = Math.min(halfW * .145, halfH * (.30 - .16 * hookW));
+              skyLine(slot, slot, t, sc, vx, lineY, camZ + D, 1 - .66 * hookW, false, -1, flashK, kickE);
             }
             if (hookFig) {
               const units = hookFig.slot.usedW / hookFig.slot.rowH;

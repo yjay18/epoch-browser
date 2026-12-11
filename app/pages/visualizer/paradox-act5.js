@@ -28,6 +28,7 @@ out vec4 o;
 uniform vec2 uRes;
 uniform vec3 uEye, uForward, uRight, uUp, uSun, uAir;
 uniform vec4 uMusic;
+uniform float uBands[12], uVoice;
 uniform float uLens, uShift, uTime, uNight, uDive, uRose, uPower, uFocus, uGrowth, uRoseLift, uRoseRadius, uRoseGear, uPortalMove, uPhrase, uKickAge, uWheelPhase;
 uniform int uWorld;
 const float PI = 3.14159265, TAU = 6.28318531, FAR = 96.;
@@ -499,10 +500,18 @@ vec3 glass(vec3 p,float material, float t) {
     float bevel=(1.-field)*exp(-abs(roseData.x+.019)*39.);
     float petal=roseData.y;
     float radial=length(rose)/uRoseRadius;
+    // Let different petals catch different registers of the music. The
+    // lead stays dark and the reflection uses this same glass.
+    float spoke = fract(atan(rose.y,rose.x+1e-6)*.15915494+.5);
+    float tone = uBands[min(11,int(spoke*12.))];
+    float refractLight = smoothstep(.06,.57,radial) * (1.-smoothstep(.93,1.,radial));
+    vec3 inlay = mix(cobalt, mix(ruby,jade,h), smoothstep(.25,.96,petal));
+    jewel = mix(jewel, inlay, (.28+.44*tone) * refractLight);
     jewel=mix(jewel,amber,.17+.39*(1.-smoothstep(.03,.83,petal)));
     if(radial>.91) jewel=mix(jewel,cobalt,.43);
     body*=(.73+.69*pow(max(0.,sin(petal*3.72)),.7))*(1.15+.77*uPower+uMusic.x*.32+uGrowth*.41);
     body*=.89+.10*cos(rose.x*.91+rose.y*.15)+.10*noise(rose*2.);
+    body*=.80+.57*tone+.36*uVoice*refractLight;
     vec3 ribs=vec3(.043,.017,.007)+vec3(.24,.100,.029)*bevel*(.63+.37*noise(rose*7.));
     vec3 mosaic=mix(ribs,jewel*body*(1.-lead*.84),field) * mix(vec3(1),uGlassTint,.24);
     if(uRoseGear>=0.) {
@@ -845,13 +854,15 @@ void main() {
     float size=uRoseRadius/max(2.,length(toRose));
     float r=length(q)/max(.21,size);
     float a=atan(q.y,q.x);
-    float streaming=.54+.46*sin(r*16.+uTime*(1.+3.*drop)+a*2.);
+    float streaming=.54+.46*sin(r*16.+uTime*1.35+a*2.+drop);
     float spoke=pow(.5+.5*cos(a*8.+.06*sin(r*9.)),7.);
     float fine=pow(.5+.5*cos(a*24.-r*.14),11.);
     float spill=exp(-r*1.9)*(.067+spoke*(.087+.28*drop)+fine*.11*build+drop*.090*streaming)
       *smoothstep(.025,.66,rd.z)*smoothstep(.58,.98,dot(rd,cone));
     vec3 spectral=.49+.47*cos(a*3.+vec3(.0,1.31,2.52));
-    vec3 prism=mix(vec3(1.,.51,.22),spectral,.38+.22*drop);
+    float band=uBands[min(11,int(fract(a*.15915494+.5)*12.))];
+    vec3 prism=mix(vec3(1.,.51,.22),spectral,.44+.22*drop+.24*band);
+    spill+=fine*exp(-r*1.18)*smoothstep(.33,.96,dot(rd,cone))*(.16*band+.08*uVoice);
     float stops=1.-exp(-stop*.22);
     float retract=uRose<20.?smoothstep(.7,3.6,uRoseRadius)*mix(.21,1.,smoothstep(.32,1.,uRoseGear)):1.;
     light+=prism*spill*uPower*stops*retract;
@@ -1157,6 +1168,8 @@ void main() { o=texture(uImage,v_uv); }`;
             gl.uniform3fv(u.uRight,rx); gl.uniform3fv(u.uUp,ux);
             gl.uniform3fv(u.uSun,sun); gl.uniform3fv(u.uAir,haze);
             gl.uniform4f(u.uMusic,kick*intensity,snare*intensity,hats*intensity,energy*intensity);
+            gl.uniform1fv(u['uBands[0]'],ctx.response.bands);
+            gl.uniform1f(u.uVoice,ctx.response.voice);
             gl.uniform1f(u.uLens,lens); gl.uniform1f(u.uShift,shift); gl.uniform1f(u.uTime,clock);
             gl.uniform1f(u.uRoseLift,roseLift); gl.uniform1f(u.uRoseRadius,roseRadius);
             gl.uniform1f(u.uRoseGear,roseGear);

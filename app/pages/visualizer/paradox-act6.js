@@ -1787,6 +1787,14 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
             smooth((at-190)/23),panel), stair:handoff?0:smooth((at-230)/10)*(1-smooth((at-292)/9)),
             cityLight:handoff?0:smooth((at-74)/20)*(1-smooth((at-157)/7)), bridge, dance, flash, snare };
           const dyn=layout(at,clock,morph,handoff?0:city,colour,night,peel,nave,growth,kick,panel,env);
+          // Light the physical gels independently. Only the lamp brightness
+          // changes, keeping the projected silhouettes registered to the set.
+          if (!handoff && colour > 0) {
+            for (let i=0; i<dyn.src.length/4; i++) {
+              const band=ctx.response.bands[(i*5+1)%12];
+              dyn.src[i*4+3] *= 1 + colour * (.48*band + .22*ctx.response.voice - .12);
+            }
+          }
           // Fit the whole shade whenever it is near the edge of the moving view.
           const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
           const fixtures=Array.from({length:9},(_,i)=>{

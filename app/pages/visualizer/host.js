@@ -50,6 +50,7 @@
  *    - `ctx.settings`      : Live object of persisted setting values keyed by `setting.key`
  *    - `ctx.intensity`     : Live intensity multiplier (0.3 calm -> 1.0 default -> 1.7 wild)
  *    - `ctx.frameMs`       : Live smoothed real interval between frames in ms (for adaptive resolution)
+ *    - `ctx.response`      : Twelve smoothed spectrum bands and decaying voice / drum accents, scaled to this view
  *    - `ctx.rand()`        : Seeded deterministic PRNG returning [0, 1)
  *    - `ctx.createCanvas(w, h)` : Allocates an offscreen 2D canvas without touching `document`
  *    - `ctx.sprites`       : Live cached sprites for the active palette:
@@ -422,6 +423,38 @@
     });
   }
 
+  // The same song can be on Home and in Mini at different frame rates. Each
+  // view follows its own clock. Short attacks catch a pluck and slower releases
+  // carry it over the next few frames. No extra sample capture or audio IPC.
+  function createResponse() {
+    const bands = new Float32Array(12);
+    const smooth = (from, to, dt, attack, release) =>
+      from + (to - from) * (1 - Math.exp(-dt * (to > from ? attack : release)));
+    return {
+      bands, voice: 0, bass: 0, treble: 0, hit: 0,
+      update(audio, dt, gain) {
+        const k = clamp(gain, 0, 1.4);
+        const s = audio.spectrum;
+        // Logarithmic bins already span the audible range. Blend peak and
+        // average so individual notes still show up in a dense mix.
+        for (let i = 0, bin = 0; i < bands.length; i++) {
+          const end = Math.floor((i + 1) * 128 / bands.length), start = bin;
+          let sum = 0, peak = 0;
+          for (; bin < end; bin++) {
+            const v = clamp(s?.[bin] || 0);
+            sum += v;
+            peak = Math.max(peak, v);
+          }
+          bands[i] = smooth(bands[i], clamp(k * (0.65 * peak + 0.9 * sum / (end - start))), dt, 28, 5);
+        }
+        this.bass = smooth(this.bass, clamp(k * (0.55 * (audio.sub || 0) + 0.8 * (audio.bass || 0))), dt, 15, 4);
+        this.treble = smooth(this.treble, clamp(k * ((audio.high || 0) + 0.6 * (audio.air || 0))), dt, 20, 6);
+        this.voice = smooth(this.voice, clamp(k * ((audio.vocal?.strength || 0) + 0.45 * (audio.mid || 0))), dt, 26, 3.8);
+        this.hit = Math.max(this.hit * Math.exp(-dt * 5), clamp(k * Math.max(audio.kick?.strength || 0, audio.snare?.strength || 0)));
+      }
+    };
+  }
+
   class View {
     constructor(canvas, design, opts) {
       opts = opts || {};
@@ -533,6 +566,7 @@
     set(design) {
       this.disposeCurrent();
       this.design = design;
+      this.response = createResponse();
       this.w = 0;
       this.h = 0;
       this.lt = -1;
@@ -578,6 +612,7 @@
           get sprites() { return getSpritesForPalette(activePalette); },
           get lyrics() { return root.DotVizLyrics ? root.DotVizLyrics.getState() : EMPTY_LYRICS; },
           settings,
+          response: this.response,
           rand,
           createCanvas,
         };
@@ -677,6 +712,7 @@
       const frameAudio = beatChanged && !audio.beat && !audio.suppressSyntheticBeat
         ? Object.assign({}, audio, { beat: true, kick: { hit: true, strength: Math.max(audio.kick.strength, 0.85) } })
         : audio;
+      this.response.update(frameAudio, dt, intensityMultiplier * (this.mode === 'full' ? 1 : 0.55));
 
       if (isGL) {
         if (!root.DotVizGL || !root.DotVizGL.isSupported()) {
@@ -744,6 +780,7 @@
     resetSettings,
     View,
     util: {
+      createResponse,
       TAU,
       clamp,
       lerp,
