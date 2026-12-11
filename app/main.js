@@ -89,7 +89,7 @@ function importArg(argv, cwd) {
   return path.resolve(cwd || process.cwd(), f);
 }
 const IMPORT_ARG = importArg(process.argv);
-const SMOKE_TIMEOUT_MS = 15000;
+const SMOKE_TIMEOUT_MS = app.runningUnderARM64Translation ? 60000 : 15000; // §337: an Intel engine under Rosetta needs about 25 s to load the shell
 const SHOT_TIMEOUT_MS = process.argv.includes('--motion') ? 1800000 : 900000; // 269 scenes on a loaded 16 GB machine
 // --shot renders every view offscreen at 2x: capturePage then needs no visible window, and also works where the
 // window server is out of reach (a real but invisible window fails there with "display surface not available").

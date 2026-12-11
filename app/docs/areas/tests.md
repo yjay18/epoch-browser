@@ -105,7 +105,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 
 §336: `run-parallel.js` fails a chunk whose checks pass but whose app exits non-zero or on a signal (`quit cleanly after its checks`); `run-checks.js` rejects a final `not ok` line. `--only` runs the whole chunk a suite lives in.
 
-§337: the chunk count no longer depends on `--max`, which only sets how many chunks run at once; `--max 1` runs the same short chunks one after another, so suites stop leaking state into a single long app. `e2eDash.js` sends a themed Home item back to its start page when it finishes, and `e2eScriptlets.js` waits for the shipped blocker engine before checking lists.
+§337: the chunk count no longer depends on `--max`, which only sets how many chunks run at once; `--max 1` runs the same short chunks one after another, so suites stop leaking state into a single long app. `e2eDash.js` sends a themed Home item back to its start page when it finishes, and `e2eScriptlets.js` waits for the shipped blocker engine before checking lists. The hidden smoke check allows 60 s instead of 15 s when the engine runs translated (Intel under Rosetta), where the shell takes about 25 s to load.
 
 ## Verification
 
