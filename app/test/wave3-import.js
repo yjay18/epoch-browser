@@ -312,6 +312,19 @@ const digest = folder => {
       result = await call('import:apply', { fileId: id, want: { logins: true } }); assert.equal(result.skipped.logins, 1); assert.equal(result.trashFileId, id);
       fs.appendFileSync(file, '\nhttps://lost.test,u,4242424242424242'); assert.equal((await call('import:trash-csv', { fileId: id })).ok, false);
       await call('import:apply', { fileId: id, want: { logins: true } }); assert.equal((await call('import:trash-csv', { fileId: id })).ok, false);
+      // A preview of the changed file while the vault write is pending must not lend its digest to the earlier import.
+      const raced = path.join(root, 'raced.csv'); fs.writeFileSync(raced, 'url,username,password\nhttps://race.test,u,first');
+      const racedId = (await call('import:files', { paths: [raced] })).files[0].id, fresh = require('../vault').create(), slow = Object.create(fresh);
+      let reached, release; const atWrite = new Promise(r => { reached = r; }), gate = new Promise(r => { release = r; });
+      slow.importMany = async rows => { reached(); await gate; return fresh.importMany(rows); };
+      vaultModule.of = () => slow;
+      try {
+        const pending = call('import:apply', { fileId: racedId, want: { logins: true } });
+        await atWrite; fs.appendFileSync(raced, '\nhttps://kept-only-on-disk.test,u,second');
+        assert.equal((await call('import:preview', { fileId: racedId })).counts.logins, 2);
+        release(); assert.equal((await pending).trashFileId, racedId);
+        assert.equal((await call('import:trash-csv', { fileId: racedId })).ok, false, 'the file on disk is not the text that was imported');
+      } finally { vaultModule.of = originalOf; }
     });
     await check('4: Safari XML diagnostics never contain source data', async () => {
       const dir = path.join(root, 'malformed-safari'); fs.mkdirSync(dir);

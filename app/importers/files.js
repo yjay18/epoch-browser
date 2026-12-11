@@ -4,6 +4,13 @@
 'use strict';
 
 /** First usable http(s) address from a cell (Bitwarden separates multiple URIs with commas). */
+// 1Password, LastPass and Bitwarden keep a typed address as typed: "example.com/login" means https. A typed host is a
+// name whose last label starts with a letter (so "1.2.3" is not read as an IPv4 address) or a four-part IPv4 address.
+const TYPED = String.raw`(?:(?:[\p{L}\p{N}-]+\.)+\p{L}[\p{L}\p{N}-]*|\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?`;
+const TYPED_HOST = new RegExp(`^${TYPED}(?:[/?#]|$)`, 'iu');
+// Bitwarden lists several addresses in one cell with commas: split before each address, with a scheme or typed.
+const URI_LIST = new RegExp(String.raw`[\r\n]+|,\s*(?=[a-z][a-z0-9+.-]*:\/\/|${TYPED}(?:[/?#,]|$))`, 'iu');
+
 function firstWebUrl(raw) {
   const s = String(raw || '').trim();
   if (!s) return '';
@@ -11,9 +18,8 @@ function firstWebUrl(raw) {
     if (!/^https?:\/\//i.test(c)) return false;
     try { const u = new URL(c); return (u.protocol === 'http:' || u.protocol === 'https:') && !!u.hostname; } catch { return false; }
   };
-  // 1Password, LastPass and Bitwarden keep a typed address as typed: "example.com/login" means https.
-  const web = c => { c = c.trim(); if (/^[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?([/?#]|$)/i.test(c)) c = 'https://' + c; return isOk(c) ? c : ''; };
-  const parts = s.split(/[\r\n]+|,\s*(?=[a-z][a-z0-9+.-]*:\/\/)/i);
+  const web = c => { c = c.trim(); if (TYPED_HOST.test(c)) c = 'https://' + c; return isOk(c) ? c : ''; };
+  const parts = s.split(URI_LIST);
   if (parts.length > 1) return parts.map(web).find(Boolean) || '';
   return web(s) || s.split(',').map(web).find(Boolean) || '';
 }
@@ -37,6 +43,7 @@ function parsePasswordsCsv(text, { report = false } = {}) {
   const iTotp = col('otpauth', 'login_totp', 'totp');
   const iType = col('type');
   const isBitwarden = head.includes('login_uri') || head.includes('login_username') || head.includes('login_password');
+  const isLastPass = head.includes('grouping') && head.includes('extra');
   if (iUrl < 0 || iUser < 0 || iPass < 0) { result.complete = false; return done(); }
   const out = result.rows;
   for (let r = 1; r < rows.length; r++) {
@@ -44,7 +51,7 @@ function parsePasswordsCsv(text, { report = false } = {}) {
     if (!row.length || row.every(c => c === '')) continue;
     if (row.length !== head.length) { result.rejected++; continue; }
     if (isBitwarden && iType >= 0 && (row[iType] || '').trim().toLowerCase() !== 'login') { result.skipped++; continue; }
-    if ((row[iUrl] || '').trim().toLowerCase() === 'http://sn') { result.skipped++; continue; } // a LastPass secure note
+    if (isLastPass && (row[iUrl] || '').trim().toLowerCase() === 'http://sn') { result.skipped++; continue; } // a LastPass secure note
     const url = firstWebUrl(row[iUrl]);
     if (!url) { result.rejected++; continue; }
     const totp = iTotp >= 0 ? (row[iTotp] || '').trim() : '';
@@ -150,7 +157,10 @@ if (require.main === module) {
     assert.equal(lpReal.skipped, 1, 'a LastPass secure note is skipped, not failed');
     assert.equal(lpReal.rejected, 0);
     assert.deepEqual(lpReal.rows.map(r => r.url), ['https://example.com/login', 'https://shop.test:8443'], 'a typed address without a scheme means https');
-    assert.equal(parsePasswordsCsv('url,username,password\nhtts:/broken.url,u,p\nLanguage:en-GB,u,p\nmailto:a@b.test,u,p\nuser@b.test,u,p\nlocalhost,u,p', { report: true }).rejected, 5, 'only host-like text gains https');
+    assert.equal(parsePasswordsCsv('url,username,password\nhtts:/broken.url,u,p\nLanguage:en-GB,u,p\nmailto:a@b.test,u,p\nuser@b.test,u,p\nlocalhost,u,p\n1.2.3,u,p\nv2.0,u,p', { report: true }).rejected, 7, 'only host-like text gains https');
+    assert.deepEqual(parsePasswordsCsv('url,username,password\n192.168.1.1,u,p\nmünchen.example/login,u,p').map(r => r.url), ['https://192.168.1.1', 'https://münchen.example/login'], 'IPv4 and international typed hosts');
+    const bwMixed = parsePasswordsCsv('folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n,,login,Mixed,,,,"androidapp://org.example.app,portal.example,https://later.example",u,p,\n,,login,Intranet,,,,http://sn,u,p,');
+    assert.deepEqual(bwMixed.map(r => r.url), ['https://portal.example', 'http://sn'], 'the first web address in a mixed list; "http://sn" is a LastPass note only in a LastPass file');
   }
   console.log('files-import self-check ok');
 }

@@ -37,12 +37,15 @@ function parseWindowsSignature(stdout) {
   if (String(parsed.Status || '').trim() !== 'Valid') return false;
   // The real op.exe (2.20 to 2.43) is signed as "CN=Agilebits, O=Agilebits, [L=Toronto, ]S=Ontario, C=CA": pin the whole
   // organisation, so a look-alike such as "O=Not Agilebits Ltd" fails.
-  const f = {};
-  for (const m of String(parsed.Subject || '').matchAll(/(?:^|,)\s*([\w.]+)\s*=\s*("(?:[^"]|"")*"|[^,]*)/g)) {
-    const v = m[2].trim();
-    f[m[1].toUpperCase()] = v.startsWith('"') ? v.slice(1, -1).replace(/""/g, '"') : v;
+  // Read the whole subject, one single-valued attribute after another; anything else ("+", a stray quote, a repeated
+  // attribute) is not a signer this check can trust.
+  const f = {}, s = String(parsed.Subject || ''), re = /\s*([\w.]+)\s*=\s*("(?:[^"]|"")*"|[^,+"]*?)\s*(?:,|$)/y;
+  while (re.lastIndex < s.length) {
+    const m = re.exec(s), k = m && m[1].toUpperCase().replace(/^ST$/, 'S');
+    if (!m || k in f) return false;
+    f[k] = m[2].startsWith('"') ? m[2].slice(1, -1).replace(/""/g, '"') : m[2];
   }
-  return /^agilebits$/i.test(f.O || '') && f.C === 'CA' && /^ontario$/i.test(f.S || f.ST || '');
+  return /^agilebits$/i.test(f.O || '') && f.C === 'CA' && /^ontario$/i.test(f.S || '');
 }
 
 function defaultExecFile(file, args, opts) {
@@ -979,6 +982,8 @@ else process.exit(1);
         assert.equal(parseWindowsSignature(JSON.stringify({ Status: 'Valid', Subject: 'CN=Not Agilebits, O=Not Agilebits, S=Ontario, C=CA' })), false, 'look-alike organisation');
         assert.equal(parseWindowsSignature(JSON.stringify({ Status: 'Valid', Subject: 'CN="Agilebits, Ltd", O="Agilebits, Ltd", S=Ontario, C=CA' })), false, 'quoted look-alike');
         assert.equal(parseWindowsSignature(JSON.stringify({ Status: 'Valid', Subject: 'CN=Agilebits, O=Agilebits, S=Texas, C=US' })), false, 'same name elsewhere');
+        for (const crafted of ['CN=Evil Corp, C=US, S=Texas, O=Evil + SERIALNUMBER="1, O=Agilebits, S=Ontario, C=CA, X=y"', 'CN=Agilebits, O=Evil, O=Agilebits, S=Ontario, C=CA', 'CN=Agilebits, O=Agilebits", S=Ontario, C=CA'])
+          assert.equal(parseWindowsSignature(JSON.stringify({ Status: 'Valid', Subject: crafted })), false, crafted);
         assert.equal(parseWindowsSignature(JSON.stringify({ Status: 'NotSigned', Subject: 'CN=Agilebits, O=Agilebits, L=Toronto, S=Ontario, C=CA' })), false);
         assert.equal(parseWindowsSignature(JSON.stringify({ Status: 'HashMismatch', Subject: 'CN=Agilebits, O=Agilebits, L=Toronto, S=Ontario, C=CA' })), false);
         assert.equal(parseWindowsSignature(JSON.stringify({ Status: 'Valid', Subject: 'CN=Other Corp, O=Other Corp' })), false);

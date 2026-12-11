@@ -51,7 +51,7 @@ function readText(p) {
 /** Parse a dropped file into importer records (passwords stay in main). */
 function parseFile(entry) {
   const text = readText(entry.path);
-  entry.digest = require('node:crypto').createHash('sha256').update(text).digest('hex');
+  const digest = require('node:crypto').createHash('sha256').update(text).digest('hex');
   if (entry.type === 'passwords') {
     const parsed = files.parsePasswordsCsv(text, { report: true });
     let rejected = parsed.rejected;
@@ -59,7 +59,7 @@ function parseFile(entry) {
       try { if (!chromium.isWeb(r.url) || !r.password) throw new Error(); return { origin: new URL(r.url).origin, username: r.username, password: r.password, ...(r.totp ? { totp: r.totp } : {}) }; }
       catch { rejected++; return null; }
     }).filter(Boolean);
-    return { logins, bookmarks: [], history: [], sourceRecords: parsed.total, complete: parsed.complete, failed: rejected, skipped: parsed.skipped || 0 };
+    return { logins, bookmarks: [], history: [], sourceRecords: parsed.total, complete: parsed.complete, failed: rejected, skipped: parsed.skipped || 0, digest };
   }
   return { logins: [], bookmarks: files.parseBookmarksHtml(text), history: [] };
 }
@@ -159,7 +159,7 @@ async function apply({ browserId, sourceProfile, profile, target: to, fileId, wa
       const pc = ctxRef?.forProfile ? ctxRef.forProfile(sender) : ctxRef;
       pc?.send?.('import:progress', { category: 'backup', done: 1, total: 1, backup });
       await tick();
-      let csvConfirmed = false;
+      let csvConfirmed = false, csvDigest = null; // the digest of the text this import read, not of a later preview
       const out = { ok: true, imported: {}, updated: {}, skipped: {}, failed: {}, errors: {}, backup, space, profile: T.id };
       for (const cat of CATEGORIES) {
         for (const key of ['imported', 'updated', 'skipped', 'failed']) out[key][cat] = 0;
@@ -176,7 +176,7 @@ async function apply({ browserId, sourceProfile, profile, target: to, fileId, wa
           if (cat === 'logins' && r.totp && ['imported', 'updated', 'skipped', 'failed'].some(k => r.totp[k] > 0)) {
             for (const key of ['imported', 'updated', 'skipped', 'failed']) out[key].totp = r.totp[key] || 0;
           }
-          if (entry?.type === 'passwords' && cat === 'logins') csvConfirmed = data.complete && data.sourceRecords > 0 && !data.failed && r.confirmed === data.sourceRecords;
+          if (entry?.type === 'passwords' && cat === 'logins') { csvConfirmed = data.complete && data.sourceRecords > 0 && !data.failed && r.confirmed === data.sourceRecords; csvDigest = data.digest; }
           out.failed[cat] += data.failed || 0; out.skipped[cat] += data.skipped || 0;
           progress(sender, cat, rows.length, rows.length);
         } catch (e) {
@@ -190,7 +190,7 @@ async function apply({ browserId, sourceProfile, profile, target: to, fileId, wa
         }
       }
       if (entry) {
-        if (entry.type === 'passwords' && csvConfirmed && !out.failed.logins && w.logins) { entry.imported = true; entry.importedDigest = entry.digest; out.trashFileId = entry.id; }
+        if (entry.type === 'passwords' && csvConfirmed && !out.failed.logins && w.logins) { entry.imported = true; entry.importedDigest = csvDigest; out.trashFileId = entry.id; }
         else if (entry.type !== 'passwords' && !Object.values(out.failed).some(Boolean)) pendingOf(sender).delete(entry.id);
         sendUpdate(sender);
       }
