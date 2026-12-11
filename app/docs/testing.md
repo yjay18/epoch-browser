@@ -43,7 +43,7 @@ test/electron-lock.sh npm run shot -- <dir>
 Intel checks run the same suites on castLabs' Intel Electron under Rosetta (§282), one chunk at a time because
 translated renderers load the machine heavily:
 `ELECTRON_OVERRIDE_DIST_PATH="$(node build/electron-dist.js x64)" node test/run-parallel.js --max 1 --only <suites> --no-shots`.
-The quick Intel launch check is the same override with `test/electron-lock.sh npm run smoke`; it allows 60 s under Rosetta (§337).
+The quick Intel launch check is the same override with `test/electron-lock.sh npm run smoke`; it allows 5 min under Rosetta (§337).
 Use an absolute output directory for screenshots. See [shot.js](../shot.js) `EXPECTED_PNGS`
 for the current expected count; do not copy a count into documentation.
 `--no-shots` skips screenshot coverage; report that limitation explicitly.

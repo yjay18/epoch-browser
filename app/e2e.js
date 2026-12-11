@@ -66,7 +66,8 @@ const check = (name, cond, info) => { results.push({ name, ok: !!cond, suite: cu
 /** Runs this Electron binary as a child; resolves {code, out, err}, never rejects. */
 const child = (args, env, ms) => new Promise(resolve => execFile(process.execPath, args, { cwd: APP, env: { ...process.env, ...env }, timeout: ms },
   (e, out, err) => resolve({ code: e ? (e.code ?? e.signal) : 0, out: String(out), err: String(err) })));
-async function until(fn, ms = 6000) { const t0 = Date.now(); while (Date.now() - t0 < ms) { try { const v = await fn(); if (v) return v; } catch {} await sleep(80); } return null; }
+const SLOW = app.runningUnderARM64Translation ? 5 : 1; // §337: renderers under Rosetta run several times slower
+async function until(fn, ms = 6000) { ms *= SLOW; const t0 = Date.now(); while (Date.now() - t0 < ms) { try { const v = await fn(); if (v) return v; } catch {} await sleep(80); } return null; }
 
 const freePort = () => new Promise(r => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
 // pass 4 vault fixture: a sign-in form posting to `action` (a POST to a URL with "wrong" in it answers with the form again)
