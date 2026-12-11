@@ -558,6 +558,7 @@
         "pages/visualizer/gl.js",
         "pages/visualizer/glyph-rain.js",
         "pages/visualizer/lyric-timer.js",
+        "pages/visualizer/lyric-sheet.js",
         "pages/visualizer/lyric-fixture.js",
         "pages/visualizer/paradox-lyrics.js",
         "pages/visualizer/lyric-b.js",
@@ -1104,6 +1105,7 @@
         "test/e2eVisualizer.js",
         "test/visualizer-native-probe.js",
         "test/visualizer-shots.js",
+        "test/visualizer-reader-shots.js",
         "test/paradox-act4-geometry.js",
         "test/paradox-act5-score.js",
         "test/paradox-act6-score.js",
@@ -4843,6 +4845,16 @@
     "335": {"summary":"Password generator, wider CSV import with TOTP, verified 1Password CLI and wide Library previews","areas":["identity-autofill","storage-import-recovery","internal-pages-docs","tests"],"edges":[{"kind":"amends","target":"332","scope":"Verifies op CLI binary code signature before any spawn"},{"kind":"amends","target":"333","scope":"Spans wide non-sticker Library pieces across both columns with a 2:1 tile"}]},
     "336": {"summary":"Whole-codebase audit fixes, Electron 45.5 stable, stricter developer-tools bridge and live-tile gesture gate","areas":["chat-agent","identity-autofill","shell-ipc","tabs-navigation","internal-pages-docs","dashboards-widgets","lab","voice-media","build-install","tests"],"edges":[{"kind":"amends","target":"323","scope":"devtools_cdp refuses raw bodies, raw pixels and page archives"},{"kind":"amends","target":"198","scope":"A live tile opens a tab only after the owner's own click or key in it"},{"kind":"amends","target":"335","scope":"Wide Library tiles need a piece at least 240 wide"},{"kind":"amends","target":"30","scope":"castLabs Electron 45.5.0 stable replaces the 45 alpha"}]},
     "337": {"summary":"Hidden test chunks independent of --max, exact 1Password signer on Windows, LastPass notes and scheme-less addresses in CSV import","areas":["tests","identity-autofill","storage-import-recovery"],"edges":[{"kind":"amends","target":"113","scope":"The chunk count no longer depends on --max"},{"kind":"amends","target":"335","scope":"Windows op signer must be exactly O=Agilebits, C=CA, S=Ontario; LastPass secure notes skip; scheme-less addresses import as https"},{"kind":"amends","target":"282","scope":"The hidden smoke check allows 5 min under Rosetta"}]},
+    "338": {
+      "summary": "Recording selection, local lyrics, a timed reader and previews of all visualizer designs and Paradox acts",
+      "areas": ["voice-media", "shell-ipc", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "269", "scope": "Check recording identity before duration and bound the choices and provider queue"},
+        {"kind": "amends", "target": "279", "scope": "The reader can set the timing by ear without an alignment clip"},
+        {"kind": "amends", "target": "326", "scope": "The presentation owns a single readable line for complex scripts and a full lyric reader"},
+        {"kind": "amends", "target": "280", "scope": "Select by still as well as by name"}
+      ]
+    },
     "332": {
       "summary": "Native 1Password integration via op CLI, site autofill, save/update prompts and vault transfer",
       "areas": ["identity-autofill", "tests"],

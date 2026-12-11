@@ -64,11 +64,23 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     if (url.pathname.startsWith('/api/')) {
       const track = url.searchParams.get('track_name');
       lookups.push({ url, agent: req.headers['user-agent'] });
+      if (url.searchParams.get('q') === 'Delayed fixture') return;
+      if (url.searchParams.get('q') === 'Night Signals') {
+        const recording = { trackName: 'Rain', artistName: 'Night Signals', albumName: 'Rainfall', duration: 15 };
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify([
+          { ...recording, syncedLyrics: '[0:01]Out of town\n[0:05]<0:05>बारिश <0:05.5>का <0:06>संगीत\n[0:10]We shine again' },
+          { ...recording, albumName: 'Acoustic', duration: 35, syncedLyrics: '[00:11]Acoustic version\n[00:20]Over the water' },
+          { ...recording, albumName: 'Demo', plainLyrics: 'The first line\nA second line' }
+        ]));
+      }
+      if (track === 'Offline fixture') { res.writeHead(502); return res.end(); }
       if (!['Shining Lights', 'Timed Song', 'Long Song', 'Identified Song', 'Video Song', 'Concert Song', 'Break Song'].includes(track)) {
         res.writeHead(404, { 'Content-Type': 'application/json' });
         return res.end(JSON.stringify({ name: 'TrackNotFound' }));
       }
-      const record = { duration: ({ 'Long Song': 30, 'Concert Song': 60 })[track] || 15,
+      const record = { trackName: track, artistName: url.searchParams.get('artist_name'),
+        duration: ({ 'Long Song': 30, 'Concert Song': 60 })[track] || 15,
         syncedLyrics: '[00:01]Silver skyline\n[00:05]Shining lights\n[00:13]Silver skyline' };
       if (track === 'Video Song') Object.assign(record, { duration: 30, syncedLyrics: ['[00:10.00]Golden river running wild',
         '[00:14.00]Burning bright across the sky', '[00:18.00]Silver morning calling home', '[00:22.00]Golden river running wild'].join('\n') });
@@ -221,6 +233,32 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     key(screen, 'Right');
     await required('Arrow selects the next design', () => screen.executeJavaScript("document.querySelector('#design').value !== 'orbit'"));
     await required('Arrow selection persists to Settings', () => prefs.get('visualizer').design !== 'orbit');
+    const openGallery = () => state(W)?.dialogOpen &&
+      screen.executeJavaScript("gallery.open && grid.children.length === 10 && document.activeElement?.value === design.value");
+    key(screen, 'G');
+    await required('338 Gallery focuses the playing design', openGallery);
+    // decode() can await a compositor frame indefinitely in a hidden window.
+    await screen.executeJavaScript("window.sheetImage = new Image(); sheetImage.src = 'visualizer/scenes.webp'; true");
+    await required('338 Built-in previews are available without network', () =>
+      screen.executeJavaScript('sheetImage.complete && sheetImage.naturalWidth === 1920 && sheetImage.naturalHeight === 540'));
+    key(screen, 'Left');
+    await required('338 Arrow previews Orbit without changing the saved design', () =>
+      prefs.get('visualizer').design === 'paradox' && screen.executeJavaScript("document.activeElement?.value === 'orbit' && design.value === 'paradox'"));
+    key(screen, 'Enter');
+    await required('338 Enter selects a design without restarting capture', () =>
+      state(W)?.helper === menuCapture && prefs.get('visualizer').design === 'orbit' && screen.executeJavaScript("!gallery.open"));
+    key(screen, 'G');
+    await required('338 Gallery reopens on the active design', openGallery);
+    await screen.executeJavaScript("actsButton.click(); true");
+    check('338 All eight Paradox acts have a direct choice', await screen.executeJavaScript("grid.children.length === 8 && grid.children[4].textContent === 'Cathedral'"));
+    await screen.executeJavaScript('grid.children[4].click(); true');
+    await required('338 Choosing an act from another design enters it directly', () =>
+      prefs.get('visualizer').design === 'paradox' && screen.executeJavaScript("!gallery.open && view.inst.stats.act === 5 && act.value === '5'"));
+    key(screen, 'G');
+    await required('338 Gallery opens again while Paradox runs', openGallery);
+    key(screen, 'Escape');
+    await required('338 Escape only dismisses the gallery', () =>
+      state(W)?.helper === menuCapture && !state(W).dialogOpen && screen.executeJavaScript("!gallery.open && view.inst.stats.act === 5"));
     placements();
     key(screen, 'Escape');
     await required('Escape disposes the overlay and its capture', () => stopped(menuCapture));
@@ -908,6 +946,85 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       settings.set('aiFeatures', { enabled: false });
       await required('AI off hides Song lookup in Settings', () =>
         ISettings("!document.querySelector('#visualizer-songLookup')"));
+      // §338: choose a different recording, read and cue it without AI. Use the
+      // playing page, real preload, IPC and the painted reader rather than a mock view.
+      const screenJS = script => lyricScreen.executeJavaScript(script);
+      const screenReady = async (label, script) => {
+        const ok = await until(() => screenJS(script));
+        check('338 ' + label, !!ok, ok ? undefined : await screenJS("({ focus: document.activeElement?.id, sheet: sheet.open, revision: lyrics?.revision, mode: lyrics?.mode, index: lyrics?.line?.index, rows: document.getElementById('sheet-lines').childElementCount, status: document.getElementById('sheet-notice').textContent })"));
+        if (!ok) throw Error('338 ' + label);
+      };
+      const submit = text => screenJS("document.getElementById('lyric-query').value = " + JSON.stringify(text) +
+        "; document.getElementById('lyric-form').requestSubmit(); true");
+      await song.executeJavaScript('song.pause(); song.currentTime = 6.3; true');
+      await title('No match fixture');
+      await screenReady('A miss offers Find lyrics', "document.querySelector('#sync-text').textContent === 'No lyrics found' && !document.querySelector('#open-lyrics').hidden");
+      const beforeManual = lookups.length;
+      key(lyricScreen, 'L');
+      await screenReady('L focuses the editable, detected title', "document.activeElement.id === 'lyric-query' && document.activeElement.value === 'Fixture Artist No match fixture'");
+      const unchanged = await screenJS('design.value');
+      key(lyricScreen, 'Left');
+      key(lyricScreen, 'R');
+      key(lyricScreen, 'G');
+      check('338 Editing has no design or network side effects', unchanged === await screenJS('design.value') && lookups.length === beforeManual);
+      await submit('https://fixture.invalid/unwanted-query');
+      await screenReady('URL text stays local', "!gallery.open && document.querySelector('#sheet-notice').textContent === 'Enter a song or artist'");
+      check('338 No private URL was forwarded', lookups.length === beforeManual);
+      await submit('Night Signals');
+      await screenReady('Search returns three versions with their timing', "document.querySelectorAll('#lyric-results button').length === 3 && document.querySelector('#lyric-results').textContent.includes('Word sync')");
+      const firstRevision = state(W).song.revision;
+      const staleId = state(W).song.matches.id;
+      check('338 Results are summaries scoped to one manual query', lookups.length === beforeManual + 1 &&
+        lookups.at(-1).url.search === '?q=Night+Signals' && !await screenJS("document.querySelector('#lyric-results').textContent.includes('बारिश')"));
+      key(lyricScreen, 'Down');
+      await screenReady('Down focuses the first version', "document.activeElement === document.querySelector('#lyric-results button')");
+      key(lyricScreen, 'Enter');
+      await screenReady('Choosing the result opens the reader on the original script', "document.querySelector('#sheet-lines [aria-current]')?.textContent === 'बारिश का संगीत'");
+      check('338 A correction switches to one new revision and suppresses duplicate lyrics', state(W).song.revision > firstRevision &&
+        await screenJS("DotVizLyrics.getState().enabled === false && document.querySelector('#lyric-script').hidden"));
+      await screenJS("document.querySelector('#sheet-lines button').click(); true");
+      await required('338 A line seeks just the playing tab and preserves pause', () => song.executeJavaScript(
+        'Math.abs(song.currentTime - 1) < 0.05 && song.paused'));
+      await screenReady('Seeking follows the earlier line', "document.querySelector('#sheet-lines [aria-current]')?.textContent === 'Out of town'");
+      await screenJS("document.querySelector('#sheet-lines').dispatchEvent(new WheelEvent('wheel')); true");
+      await screenReady('Manual scrolling releases follow', "!document.querySelector('#sheet-follow').hidden");
+      await screenJS("document.querySelector('#sheet-follow').click(); document.querySelector('#sheet-align').click(); document.querySelectorAll('#sheet-lines button')[1].click(); true");
+      await required('338 Manual cue aligns against the paused clock', () => Math.abs((state(W).song?.align?.offset || 0) + 4) < 0.55);
+      await screenReady('The current line and reset control reflect manual timing', "!document.querySelector('#sheet-reset').hidden && document.querySelector('#sheet-lines [aria-current]')?.textContent === 'बारिश का संगीत'");
+      await screenJS("document.querySelector('#sheet-reset').click(); true");
+      await required('338 Reset clears remembered manual timing', () => !state(W).song.align &&
+        !preferences.get('visualizer').lyricAligns?.[state(W).song.alignKey]);
+      key(lyricScreen, 'Escape');
+      await screenReady('The first Escape returns to the running visualizer', "!document.querySelector('#lyric-sheet').open");
+      await song.executeJavaScript('song.currentTime = 6; true');
+      await screenReady('The artwork uses a single shaped line for complex scripts', "!document.querySelector('#lyric-script').hidden && document.querySelector('#lyric-script').textContent === 'बारिश का संगीत'");
+      await title('Offline fixture');
+      await screenReady('An outage has its own recovery state', "document.querySelector('#sync-text').textContent === 'Can’t reach LRCLIB'");
+      await title('No match fixture');
+      await required('338 This profile reuses the explicit correction on replay', () => state(W).song.result?.artist === 'Night Signals');
+      check('338 Replaying a correction needs no second lookup', lookups.filter(({ url }) => url.searchParams.get('q') === 'Night Signals').length === 1);
+      await screenReady('A recorded match offers the reader', "document.querySelector('#open-lyrics').textContent === 'Read lyrics'");
+      await screenJS("document.querySelector('#open-lyrics').click(); true");
+      await screenReady('The song opens again', "!document.querySelector('#sheet-read').hidden");
+      await screenJS("document.querySelector('#sheet-find').click(); true");
+      await submit('Night Signals');
+      await screenReady('Alternative recordings are available', "document.querySelectorAll('#lyric-results button').length === 3");
+      check('338 A previous result cannot replace the playing song', !await screenJS(
+        "dotViz.lyrics({op:'choose', revision:" + firstRevision + ",id:" + staleId + ",index:2})"));
+      await screenJS("document.querySelectorAll('#lyric-results button')[2].click(); true");
+      await screenReady('Plain lyrics can be read without timing or seek controls', "document.querySelectorAll('#sheet-lines p').length === 2 && document.querySelector('#sheet-align').hidden");
+      const beforeFile = lookups.length;
+      await screenJS("document.querySelector('#sheet-find').click(); (() => { const transfer = new DataTransfer(); transfer.items.add(new File(['[0:02]Local line\\n[0:05]夜空の音楽'], 'fixture.lrc')); const input = document.getElementById('lyric-file'); input.files = transfer.files; input.dispatchEvent(new Event('change')); })(); true");
+      await screenReady('A local LRC plays without a provider', "document.querySelector('#sheet-lines [aria-current]')?.textContent === '夜空の音楽'");
+      check('338 Neither file text nor the manual choice is written to settings or sent for recognition',
+        lookups.length === beforeFile && !/Night Signals|夜空/.test(JSON.stringify(preferences.get('visualizer'))) &&
+        requests.length === 0 && modelRequests.length === 0);
+      await screenJS("document.querySelector('#sheet-find').click(); true");
+      await submit('Delayed fixture');
+      await required('338 A delayed search is pending', () => lookups.at(-1)?.url.searchParams.get('q') === 'Delayed fixture');
+      await title('Timed Song');
+      await screenReady('Advancing cancels search and removes the old text', "!document.querySelector('#lyric-sheet').open && document.querySelector('#sheet-lines').childElementCount === 0 && document.querySelector('#lyric-query').value === ''");
+      await song.executeJavaScript('song.play().then(() => true)', true);
       await title('AI off fixture');
       await required('AI off still completes the LRCLIB miss', () =>
         state(W)?.song?.state === 'none' &&

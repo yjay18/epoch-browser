@@ -192,7 +192,9 @@ dotViz.onConfig(async ({ mic, muted, fixture, fallback, full = true }) => {
       if (disposed) return;
       const step = 1000 / (full ? 60 : 20);
       const now = performance.now();
-      nextTick = Math.max(now + step, nextTick + step);
+      // Include analysis and IPC in the period. After a stall, skip the
+      // backlog instead of sending a burst of stale audio samples.
+      nextTick = nextTick ? Math.max(now + step / 2, nextTick + step) : now + step;
       timer = setTimeout(() => {
         if (disposed) return;
         tick();

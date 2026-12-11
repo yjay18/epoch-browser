@@ -360,6 +360,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/site-styles.js](../../test/site-styles.js) — Throwaway profiles and fake WebContents only; no Electron, Keychain or provider requests.
 - [test/updatefeed.js](../../test/updatefeed.js) — Signed feed, app-wide state, install lock, Move to Applications, early builds and update history regressions &#40;§247, §249–§252&#41;.
 - [test/visualizer-native-probe.js](../../test/visualizer-native-probe.js) — Hidden Electron permission and playback probe through Dot&#39;s real tab-capture path.
+- [test/visualizer-reader-shots.js](../../test/visualizer-reader-shots.js) — Composited lyric screens with an invented recording, a real preload and no network.
 - [test/visualizer-shots.js](../../test/visualizer-shots.js) — Hidden fixed-clock calm, build and drop captures for all ten visualizer designs.
 - [test/visualizer-sync.js](../../test/visualizer-sync.js) — Exercise the live analyser contract with synthetic drum spectra and PCM.
 - [test/voice-geometry.js](../../test/voice-geometry.js) — Serialized into the hidden chat renderer by both e2e and shots.

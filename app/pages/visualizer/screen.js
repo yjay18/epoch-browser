@@ -16,6 +16,8 @@ palette.value = DotViz.getPalette().id;
 const swatch = document.querySelector('.swatch');
 function updateSwatch() {
   const colors = DotViz.getPalette().colors;
+  document.body.style.setProperty('--song-accent', colors[1]);
+  document.body.style.setProperty('--song-ink', colors[0]);
   swatch.style.background = `conic-gradient(${colors.join(', ')}, ${colors[0]})`;
   fitPopup(palette);
 }
@@ -40,6 +42,70 @@ function syncAct() {
   if (inst?.stats && document.activeElement !== act) { act.value = String(inst.stats.act); fitPopup(act); }
 }
 act.onchange = () => { view.inst?.jump?.(Number(act.value)); fitPopup(act); };
+
+// The stills are in the same order as the two menus. Make the buttons on
+// demand so Home and Mini never load the sprite or create preview renderers.
+const gallery = document.querySelector('#scene-gallery');
+const browse = document.querySelector('#browse'), grid = document.querySelector('#scene-list');
+const designsButton = document.querySelector('#browse-designs'), actsButton = document.querySelector('#browse-acts');
+function galleryPage(acts, focus = false) {
+  const menu = acts ? act : design;
+  const current = acts && design.value !== 'paradox' ? -1 : menu.selectedIndex;
+  designsButton.setAttribute('aria-pressed', String(!acts));
+  actsButton.setAttribute('aria-pressed', String(acts));
+  grid.classList.toggle('acts', acts);
+  grid.replaceChildren();
+  for (const [i, option] of Array.from(menu.options).entries()) {
+    const tile = document.createElement('button'), picture = document.createElement('span');
+    const index = i + (acts ? design.length : 0);
+    picture.setAttribute('aria-hidden', 'true');
+    picture.style.backgroundPosition = (index % 6 * 20) + '% ' + (Math.floor(index / 6) * 50) + '%';
+    const id = acts ? 'paradox' : option.value;
+    tile.append(picture, option.text);
+    tile.value = option.value;
+    if (i === current) tile.setAttribute('aria-current', 'true');
+    tile.onclick = () => {
+      if (design.value !== id) {
+        design.value = id;
+        design.onchange();
+      }
+      if (acts) {
+        act.value = option.value;
+        act.onchange();
+      }
+      gallery.close();
+    };
+    grid.append(tile);
+  }
+  grid.scrollTop = 0;
+  if (focus) grid.children[Math.max(0, current)]?.focus();
+}
+browse.onclick = () => {
+  if (mode !== 'full' || gallery.open || sheet.open) return;
+  showControls();
+  gallery.showModal();
+  galleryPage(false, true);
+};
+designsButton.onclick = () => galleryPage(false);
+actsButton.onclick = () => galleryPage(true);
+document.querySelector('#browse-close').onclick = () => gallery.close();
+gallery.onclose = () => { grid.replaceChildren(); showControls(); };
+gallery.onclick = event => {
+  if (event.target !== gallery) return;
+  const r = gallery.getBoundingClientRect();
+  if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) gallery.close();
+};
+gallery.onkeydown = event => {
+  if (event.key === 'Escape') { event.preventDefault(); gallery.close(); return; }
+  const tile = event.target.closest('#scene-list button');
+  if (!tile) return;
+  if (event.key === 'Enter') { event.preventDefault(); tile.click(); return; }
+  const columns = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
+  const step = { ArrowRight: 1, ArrowLeft: -1, ArrowUp: -columns, ArrowDown: columns }[event.key];
+  if (!step) return;
+  event.preventDefault();
+  grid.children[Array.from(grid.children).indexOf(tile) + step]?.focus();
+};
 const lyricsControl = document.querySelector('#lyrics-control'), lyricsSwitch = document.querySelector('#lyrics');
 const pip = document.querySelector('#pip');
 const timing = document.querySelector('#timing'), offsetOut = document.querySelector('#offset');
@@ -48,7 +114,8 @@ document.querySelector('#earlier').onclick = () => nudge(-0.05);
 document.querySelector('#later').onclick = () => nudge(0.05);
 let shownOffset = null;
 function showTiming(value) {
-  timing.hidden = mode !== 'full' || value?.mode !== 'synced';
+  const hidden = mode !== 'full' || value?.mode !== 'synced';
+  if (timing.hidden !== hidden) timing.hidden = hidden;
   // The total shift: a clip alignment (music videos) plus the owner's nudge.
   const offset = Math.round(((Number(value?.offset) || 0) + (Number(value?.align) || 0)) * 100) / 100;
   if (offset === shownOffset) return;
@@ -57,6 +124,12 @@ function showTiming(value) {
 }
 // Frames wait out the measured playback delay so the picture lands with the sound (Bluetooth).
 let visualDelay = 0;
+const sheet = DotVizLyricSheet.create(showControls);
+// Keep native Escape handling when there is no dialog, including if focus
+// has just returned from a modal or a menu in the renderer.
+const modal = new MutationObserver(() => window.dotViz?.look({ dialogOpen: gallery.open || sheet.open }));
+for (const dialog of document.querySelectorAll('dialog')) modal.observe(dialog, { attributes: true, attributeFilter: ['open'] });
+let reading = false;
 lyricsSwitch.onchange = () => window.dotViz?.look({ lyrics: lyricsSwitch.checked });
 pip.onclick = () => window.dotViz?.pip();
 document.querySelector('#close').onclick = () => window.dotViz?.close();
@@ -66,12 +139,21 @@ document.body.onclick = event => {
 function configure(policy) {
   if (!policy) return;
   calm = policy.calm;
+  document.body.classList.toggle('calm', !!calm);
   visualDelay = Math.max(0, Math.min(0.4, Number(policy.visualDelay) || 0));
   document.body.dataset.mode = mode = policy.mode;
   if (view.mode !== mode || view.quality !== policy.quality) view.setMode(mode, policy.quality);
   const saved = policy.settings;
+  if (mode !== 'full' && gallery.open) gallery.close();
   lyricsControl.hidden = !policy.lyricsAvailable;
   lyricsSwitch.checked = saved.lyrics;
+  if (mode !== 'full' || !policy.lyricsAvailable || !saved.lyrics) {
+    sheet.close();
+    lyrics = undefined;
+    reading = sheet.update(null);
+    showTiming(null);
+    showSync(null);
+  }
   pip.hidden = !policy.pipAvailable;
   for (const item of DotViz.designs) {
     for (const option of item.settings) {
@@ -109,7 +191,7 @@ function showControls() {
 function fadeControls() {
   const focused = document.activeElement;
   const openMenu = focused?.tagName === 'SELECT' && controls.contains(focused) && performance.now() < holdUntil;
-  if (controls.matches(':hover, :has(:focus-visible)') || openMenu) {
+  if (sheet.open || gallery.open || controls.matches(':hover, :has(:focus-visible)') || syncChip.matches(':hover, :has(:focus-visible)') || openMenu) {
     timer = setTimeout(fadeControls, 500);
     return;
   }
@@ -129,7 +211,8 @@ document.addEventListener('mouseout', leaveView);
 const syncChip = document.querySelector('#sync'), syncText = document.querySelector('#sync-text');
 const SYNC_TEXT = { finding: 'Finding lyrics', listening: 'Listening for lyrics', none: 'No lyrics found',
   untimed: 'Lyrics without timing', waiting: 'Waiting for vocals', syncing: 'Syncing lyrics', synced: 'Lyrics synced',
-  failed: 'Couldn’t sync lyrics', mismatch: 'Lyrics are for another version' };
+  failed: 'Couldn’t sync lyrics', mismatch: 'Lyrics are for another version', choose: 'Choose a recording',
+  busy: 'LRCLIB is busy', unavailable: 'Can’t reach LRCLIB', instrumental: 'Instrumental' };
 let shownSync = '', syncTimer;
 // Resync (§279): look for where this video's lyrics sit again, with fresh clips.
 const resyncButton = document.querySelector('#resync'), resync = () => window.dotViz?.look({ lyricResync: true });
@@ -138,7 +221,7 @@ function showSync(value) {
   const state = value?.sync || '';
   const blocked = state === 'waiting' && value.status && value.status !== 'Listening for lyrics';
   const text = blocked ? value.status : SYNC_TEXT[state] || '';
-  resyncButton.hidden = !value?.resync;
+  if (resyncButton.hidden !== !value?.resync) resyncButton.hidden = !value?.resync;
   syncChip.classList.toggle('progress', state === 'syncing');
   if (state === 'syncing') syncChip.style.setProperty('--progress', Math.round((value.progress || 0) * 100) + '%');
   if (text === shownSync) return;
@@ -151,10 +234,27 @@ function revealSync() {
   if (!shownSync) return;
   syncChip.classList.remove('dormant');
   clearTimeout(syncTimer);
-  syncTimer = setTimeout(() => syncChip.classList.contains('progress') ? revealSync() : syncChip.classList.add('dormant'), 4000);
+  syncTimer = setTimeout(() => syncChip.matches('.progress, :hover, :has(:focus-visible)') ? revealSync() : syncChip.classList.add('dormant'), 4000);
 }
 window.addEventListener('mousemove', showControls);
 window.addEventListener('keydown', event => {
+  if (gallery.open || event.defaultPrevented) return;
+  if (sheet.open) {
+    if (event.key === 'Escape' && !event.isComposing) { event.preventDefault(); sheet.close(); }
+    return;
+  }
+  if (mode === 'full' && event.key.toLowerCase() === 'g' && !event.metaKey && !event.ctrlKey && !event.altKey &&
+      event.target.tagName !== 'SELECT' && !event.repeat) {
+    event.preventDefault();
+    browse.click();
+    return;
+  }
+  if (mode === 'full' && event.key.toLowerCase() === 'l' && !event.metaKey && !event.ctrlKey && !event.altKey &&
+      event.target.tagName !== 'SELECT' && !event.repeat) {
+    event.preventDefault();
+    void sheet.launch();
+    return;
+  }
   if (mode === 'full' && event.key === 'Escape') {
     event.preventDefault();
     dotViz.close();
@@ -183,6 +283,7 @@ const emptyLyrics = { enabled: false, status: '', words: [], latest: [] };
 const shotLyrics = fixed && params.get('lyrics') === 'fixture' && globalThis.DotVizLyricFixture;
 let shotTime, shotState;
 window.DotVizLyrics = { getState() {
+  if (reading) return emptyLyrics;
   if (!shotLyrics) return lyrics || emptyLyrics;
   if (shotTime !== view.lastT || !shotState) {
     shotTime = view.lastT;
@@ -196,12 +297,17 @@ function receive(value) {
     document.body.classList.toggle('fading', !active);
   }
   if (!value?.audio && value?.active != null) return;
-  lyrics = value?.lyrics;
-  showTiming(lyrics);
-  showSync(lyrics);
-  mic.hidden = !value?.mic;
-  mic.classList.toggle('lyrics', !!lyrics?.enabled);
-  mic.setAttribute('aria-label', lyrics?.enabled ? 'Microphone live with lyrics' : 'Microphone live');
+  lyrics = lyricsSwitch.checked || value?.mic ? value?.lyrics : null;
+  if (mode === 'full') {
+    showTiming(lyrics);
+    showSync(lyrics);
+    reading = sheet.update(lyrics, value?.audio, design.value);
+  }
+  if (mic.hidden !== !value?.mic) mic.hidden = !value?.mic;
+  if (value?.mic && mic.classList.contains('lyrics') !== !!lyrics?.enabled) {
+    mic.classList.toggle('lyrics', !!lyrics?.enabled);
+    mic.setAttribute('aria-label', lyrics?.enabled ? 'Microphone live with lyrics' : 'Microphone live');
+  }
   frame = value?.audio || null;
   frameAt = performance.now();
   if (!frame) seen = null;

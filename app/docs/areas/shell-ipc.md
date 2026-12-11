@@ -19,6 +19,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§338. Only the current full visualizer's registered main frame can request lyrics for its own song revision. The renderer can choose an issued result or a line index. Main chooses the provider, tab, player and seek target. The screen handles Escape for its own dialogs.
+
 Settings → Outside agents lists the folders approved for each agent. Remove withdraws that folder grant through the Settings-only mcp:set handler.
 
 §322. The follow-up field accepts input during panel runs. /do sends bounded prior exchanges on follow-up.

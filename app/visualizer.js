@@ -342,7 +342,7 @@ async function open(W, { mic = false, design, tabId, pip = false } = {}) {
     if (pip) floatPicture(s, tabId);
     else raise(W);
     sync(W);
-    wc.on('before-input-event', (event, key) => input(W, event, key));
+    wc.on('before-input-event', (event, key) => input(W, event, key, wc));
     wc.once('render-process-gone', () => { if (currentState(s)) disposePresentation(s, true); });
     await wc.loadURL(url('visualizer') + '?design=' + encodeURIComponent(s.design) + (pip ? '&mode=mini' : '') + (context.visualizerFixture ? '&fixture=1' : ''));
     if (currentState(s)) {
@@ -360,8 +360,10 @@ function toggle(W) {
 function due(s, key, rate, now) {
   const step = 1000 / rate;
   const next = s[key] || now;
-  if (now + 2 < next) return false;
-  s[key] = Math.max(next + step, now + step - 2);
+  // Match a sample to its nearest presentation slot, rather than dropping it
+  // for arriving a few ms early. Skip missed slots after a stall without a burst.
+  if (now < next - step / 2) return false;
+  s[key] = now >= next + step / 2 ? now + step : next + step;
   return true;
 }
 
@@ -763,7 +765,17 @@ function register(ctx) {
       if (trusted) fn(s, value);
     });
   }
+  ipcMain.handle('viz:lyrics', (event, value) => {
+    const s = screens.get(event.sender);
+    if (!s || s.screen !== event.sender || !currentState(s) || event.senderFrame !== event.sender.mainFrame ||
+        senderPage(event) !== 'pages/visualizer.html') return null;
+    return lyrics.reader(s, ctx, value);
+  });
   channel('look', screens, 'visualizer', (s, value) => {
+    if (typeof value?.dialogOpen === 'boolean' && Object.keys(value).length === 1) {
+      s.dialogOpen = value.dialogOpen;
+      return;
+    }
     if (typeof value?.lyricNudge === 'number' && Number.isFinite(value.lyricNudge) && Object.keys(value).length === 1) {
       if (Math.abs(value.lyricNudge) <= 0.5 && !s.panel) lyrics.nudge(s, value.lyricNudge);
       return;
@@ -870,7 +882,7 @@ function register(ctx) {
     }
   });
 }
-function input(W, event, key) {
+function input(W, event, key, source) {
   if (key.type !== 'keyDown') return false;
   const saved = require('./settings-store').of(W.profile).get('shortcuts');
   const id = require('./shortcuts').match({
@@ -882,6 +894,8 @@ function input(W, event, key) {
     return true;
   }
   const s = states.get(W);
+  // The reader and gallery take the first Escape while they have the keyboard.
+  if (key.key === 'Escape' && s?.dialogOpen && s.screen === source) return false;
   if (key.key === 'Escape' && !s?.panel && (s?.view || s?.prompt)) {
     event.preventDefault();
     close(W);

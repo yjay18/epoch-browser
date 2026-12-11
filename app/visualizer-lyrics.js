@@ -33,6 +33,7 @@ const preferences = require('./visualizer-settings');
 const songId = require('./visualizer-songid');
 const { STOPWORDS } = lrc;
 const privateOffsets = new WeakMap();
+const recordings = new WeakMap();
 const hrNow = () => performance.timeOrigin + performance.now();
 
 function offsetFor(profile, hash) {
@@ -71,7 +72,8 @@ function rememberAlign(profile, key, align) {
 
 function nudge(s, delta, hashOverride) {
   const hash = hashOverride || s?.song?.hash;
-  if (!s?.W?.profile || !hash || typeof delta !== 'number' || !Number.isFinite(delta)) return null;
+  if (!s?.W?.profile || typeof delta !== 'number' || !Number.isFinite(delta)) return null;
+  if (!hash) return s.song ? s.song.nudge = preferences.roundOffset((s.song.nudge || 0) + delta) : null;
   return setOffsetFor(s.W.profile, hash, offsetFor(s.W.profile, hash) + delta);
 }
 
@@ -207,6 +209,8 @@ const alignable = song => {
 function alignNeeded(s) {
   const song = s.song, result = song?.result, clock = song?.clock;
   if (result?.status !== 'synced' || !clock?.initialized || !(clock.duration > 0) || !(result.duration > 0)) return false;
+  // An owner-selected record must never arm a paid clip just by being selected.
+  if (result.local || ((song.manual || song.manualTiming) && !song.resync)) return false;
   return song.alignClips < ALIGN_CLIPS && (song.resync || (song.align ? checkNeeded(song) : alignable(song)));
 }
 // Shifts that keep the whole record inside the video (an intro before it, an outro after it).
@@ -306,6 +310,8 @@ function alignArmed(s) {
 function clearSong(s) {
   s.alignRequest?.abort();
   s.song?.lookup?.abort();
+  s.song?.search?.abort();
+  s.readerOpen = false;
   s.song = null;
 }
 
@@ -327,17 +333,66 @@ function invalidateClips(s) {
 const NOW_PLAYING_WORLD = 1016;
 const PREVIEW_LEAD = 0.35;
 let songRevision = 0;
-const nowPlaying = `(() => {
+// The isolated world holds a weak reference to the sampled player. Only the
+// numeric identity and seekability cross back, never a media URL or DOM node.
+function playingMedia(expected, seek) {
   const metadata = navigator.mediaSession?.metadata;
   const media = [...document.querySelectorAll('audio, video')]
     .filter(el => Number.isFinite(el.duration) && el.duration > 0 && !el.ended)
     .sort((a, b) => Number(a.paused) - Number(b.paused) || b.duration - a.duration)[0];
+  const signature = JSON.stringify([metadata?.title, metadata?.artist, metadata?.album, Math.round(media?.duration)]);
+  const last = globalThis.__dotCue;
+  if (!last || media !== last.element?.deref() || signature !== last.signature) {
+    globalThis.__dotCue = { element: media && new WeakRef(media), signature, id: (last?.id || 0) + 1 };
+  }
+  const id = globalThis.__dotCue.id;
+  if (expected !== undefined) {
+    if (expected !== id || !media || !Number.isFinite(seek)) return false;
+    for (let i = 0; i < media.seekable.length; i++) {
+      if (seek >= media.seekable.start(i) && seek <= media.seekable.end(i)) {
+        media.currentTime = seek;
+        return true;
+      }
+    }
+    return false;
+  }
   const currentTime = media?.currentTime;
   const at = performance.timeOrigin + performance.now();
-  return { title: metadata?.title, artist: metadata?.artist, album: metadata?.album,
+  return { id, seekable: !!media?.seekable.length, title: metadata?.title, artist: metadata?.artist, album: metadata?.album,
     duration: media?.duration, currentTime, paused: media?.paused, rate: media?.playbackRate, at };
-})()`;
+}
+const nowPlaying = '(' + playingMedia + ')()';
 const number = (value, min, max) => Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : min;
+
+function resetTiming(s) {
+  const song = s.song;
+  s.alignRequest?.abort();
+  Object.assign(song, { align: null, alignKey: '', alignClips: 0, alignHeard: [],
+    resync: false, alignArmed: false, resyncStart: undefined, alignConfirmed: undefined,
+    alignPolicyAt: 0, manualTiming: false, nudge: 0 });
+}
+
+function setResult(s, ctx, result, manual = false) {
+  const song = s.song, profile = s.W.profile;
+  const { meta, clock } = song;
+  song.result = result;
+  song.manual = manual;
+  song.hash = meta.track && !result.local ? lrc.songHash(meta.track, meta.artist) : '';
+  if (result.status === 'synced' && song.hash) {
+    song.alignKey = alignKey(meta, clock.duration, result);
+    const saved = settings.of(profile).get('visualizer').lyricAligns?.[song.alignKey];
+    if (Number.isFinite(saved)) song.align = { offset: saved, words: 0, restored: true };
+    else if (Array.isArray(saved)) song.align = { offset: saved[0][1], words: 0, restored: true,
+      segments: saved.slice(1).map(([from, offset]) => ({ from, offset })) };
+  }
+  song.words = [...new Set([...result.hook, ...result.words])];
+  song.state = result.status;
+  sync(s, ctx);
+}
+
+function provider(ctx, profile, signal) {
+  return { base: providerBase(ctx, 'https://lrclib.net'), fetch, userAgent: 'Dot/' + ctx.app.getVersion(), owner: profile, signal };
+}
 
 function syncSong(s, ctx) {
   const wc = s.source, profile = s.W.profile;
@@ -360,13 +415,18 @@ function syncSong(s, ctx) {
   const current = () => s.song === song && documents.get(wc) === document;
   void read.catch(() => null).then(raw => {
     if (!current()) return;
-    const string = key => String(raw?.[key] ?? '').slice(0, 300);
+    const string = key => {
+      const text = String(raw?.[key] ?? '').trim().slice(0, 300);
+      return /(?:https?|file):\/\//i.test(text) ? '' : text;
+    };
     const duration = number(raw?.duration, 0, Number.MAX_SAFE_INTEGER);
     // Rounded: pages refine the media length while loading, which must not restart the song.
     const metadata = { title: string('title'), artist: string('artist'), album: string('album'), duration: Math.round(duration) };
     const meta = lrc.clean(metadata);
     const choice = songId.choice(profile);
-    const key = JSON.stringify([metadata, choice]);
+    song.mediaId = raw?.id;
+    song.seekable = !!raw?.seekable && s.pin === wc && Number.isSafeInteger(song.mediaId);
+    const key = JSON.stringify([metadata, choice, song.mediaId]);
     const changed = key !== song.key;
     if (changed) {
       song.clock = lrc.createClock();
@@ -387,37 +447,29 @@ function syncSong(s, ctx) {
     }
     if (!changed) return;
     song.key = key;
+    song.meta = meta;
+    song.mediaKey = meta.track ? JSON.stringify(metadata) : '';
     song.hash = meta.track ? lrc.songHash(meta.track, meta.artist) : '';
     song.choice = choice;
-    song.align = null;
-    song.alignKey = '';
-    song.alignClips = 0;
-    song.alignHeard = [];
-    song.resync = song.alignArmed = false;
-    song.resyncStart = song.alignConfirmed = undefined;
-    song.alignPolicyAt = 0;
+    resetTiming(s);
+    invalidateClips(s);
     song.revision = ++songRevision;
     song.lookup?.abort();
+    song.search?.abort();
+    song.matches = null;
+    s.readerOpen = false;
     song.result = null;
+    song.manual = false;
     song.state = meta.track ? 'pending' : 'none';
+    const selected = song.mediaKey && recordings.get(profile)?.get(song.mediaKey);
+    if (selected) return setResult(s, ctx, selected, true);
     sync(s, ctx);
     if (!meta.track) return;
     const lookup = song.lookup = new AbortController();
-    void lrc.lookup({ ...meta, duration }, { base, fetch, userAgent: 'Dot/' + ctx.app.getVersion(),
-      signal: lookup.signal, identify: choice ? (_meta, signal) =>
+    void lrc.lookup({ ...meta, duration }, { ...provider(ctx, profile, lookup.signal), identify: choice ? (_meta, signal) =>
         songId.identify(profile, metadata, choice, signal, ctx.isTest) : undefined }).then(result => {
       if (!current() || lookup.signal.aborted) return;
-      song.result = result;
-      if (result.status === 'synced') {
-        song.alignKey = alignKey(meta, duration, result);
-        const saved = settings.of(profile).get('visualizer').lyricAligns?.[song.alignKey];
-        if (Number.isFinite(saved)) song.align = { offset: saved, words: 0, restored: true };
-        else if (Array.isArray(saved)) song.align = { offset: saved[0][1], words: 0, restored: true,
-          segments: saved.slice(1).map(([from, offset]) => ({ from, offset })) };
-      }
-      song.words = [...new Set([...result.hook, ...result.words])];
-      song.state = result.status;
-      sync(s, ctx);
+      setResult(s, ctx, result);
     });
   }).finally(() => { if (s.songRead === read) s.songRead = null; });
 }
@@ -426,6 +478,126 @@ function poll(s, ctx) {
   syncSong(s, ctx);
   s.lyricPollTick = (s.lyricPollTick || 0) + 1;
   if (s.lyricPollTick % 2 === 0 || s.lyricPolicy === undefined) sync(s, ctx);
+}
+
+// Only the current full presentation can ask for text. Search results stay
+// here, bound to this source, document, song revision and latest search.
+let searchId = 0;
+function presentChoices(song, choices) {
+  const id = ++searchId;
+  song.matches = { id, choices };
+  return { id, items: choices.map(({ track, artist, album, duration, status, timedWords }) =>
+    ({ track, artist, album, duration, status, timedWords })) };
+}
+
+function readSong(song) {
+  const result = song.result;
+  return { revision: song.revision, status: song.state, manual: song.manual, local: !!result?.local,
+    detected: song.meta, track: result?.track || song.meta.track, artist: result?.artist || song.meta.artist,
+    album: result?.album || '', duration: result?.duration || 0, mediaDuration: song.clock.duration,
+    seekable: song.seekable, timedWords: !!result?.timedWords, lines: result?.lines.map(({ text, t }) => ({ text, t })) || [],
+    choices: result?.choices && !song.matches ? presentChoices(song, result.choices) : undefined };
+}
+
+async function reader(s, ctx, value) {
+  const song = s.song, profile = s.W.profile;
+  const current = () => !!song?.key && s.song === song && value?.revision === song.revision &&
+    !s.automatic && !s.panel && !s.mic && !profile.incognito && s.rate &&
+    settings.of(profile).get('visualizer').lyrics && s.source === song.wc && !song.wc.isDestroyed() &&
+    documents.get(song.wc) === song.document && /^https?:/.test(song.wc.getURL());
+  if (!current()) return null;
+  if (value.op === 'read') {
+    s.readerOpen = true;
+    return readSong(song);
+  }
+  if (!s.readerOpen) return null;
+  if (value.op === 'close' || value.op === 'cancel') {
+    song.search?.abort();
+    song.matches = null;
+    if (value.op === 'close') s.readerOpen = false;
+    return true;
+  }
+  if (value.op === 'search') {
+    if (typeof value.query !== 'string' || value.query.length > 300 || !value.query.trim() ||
+        /(?:https?|file):\/\//i.test(value.query)) return { status: 'invalid' };
+    song.search?.abort();
+    song.matches = null;
+    const request = song.search = new AbortController();
+    const { status, choices } = await lrc.search(value.query, provider(ctx, profile, request.signal));
+    if (!current() || !s.readerOpen || request.signal.aborted) return null;
+    return { status, choices: presentChoices(song, choices) };
+  }
+  if (value.op === 'choose' || value.op === 'file') {
+    let result;
+    if (value.op === 'file') {
+      result = lrc.fromFile(value.text, song.clock.duration);
+      if (!result) return { status: 'invalid' };
+    } else {
+      if (!song.matches || value.id !== song.matches.id || !Number.isInteger(value.index)) return null;
+      const selected = song.matches.choices[value.index];
+      if (!selected) return null;
+      result = lrc.prepare(selected);
+    }
+    song.lookup?.abort();
+    song.search?.abort();
+    song.matches = null;
+    resetTiming(s);
+    invalidateClips(s);
+    song.revision = ++songRevision;
+    if (song.mediaKey && !result.local) {
+      let chosen = recordings.get(profile);
+      if (!chosen) recordings.set(profile, chosen = new Map());
+      chosen.delete(song.mediaKey);
+      chosen.set(song.mediaKey, result);
+      if (chosen.size > 12) chosen.delete(chosen.keys().next().value);
+    }
+    setResult(s, ctx, result, true);
+    return readSong(song);
+  }
+  if (value.op === 'detected' && song.manual) {
+    recordings.get(profile)?.delete(song.mediaKey);
+    song.key = null;
+    song.lastRead = 0;
+    song.search?.abort();
+    s.readerOpen = false;
+    sync(s, ctx);
+    return true;
+  }
+  if (value.op === 'seek' && song.seekable && s.pin === song.wc && snapshot(s).mode === 'synced') {
+    const line = Number.isInteger(value.index) && song.result.lines[value.index];
+    if (!line?.text.trim()) return null;
+    const shift = song.nudge || offsetFor(profile, song.hash);
+    const at = lrc.mediaTime(line.t + shift, song.align, song.clock.position(hrNow()), song.clock.duration);
+    if (at === null) return false;
+    const code = '(' + playingMedia + ')(' + song.mediaId + ',' + at + ')';
+    const moved = await song.wc.executeJavaScriptInIsolatedWorld(NOW_PLAYING_WORLD, [{ code }]).catch(() => false);
+    if (!current() || !moved) return false;
+    song.lastRead = 0;
+    syncSong(s, ctx);
+    return true;
+  }
+  if ((value.op === 'align' || value.op === 'reset') && song.state === 'synced' &&
+      song.clock.initialized && song.clock.duration > 0) {
+    let align = null;
+    if (value.op === 'align') {
+      const entry = Number.isInteger(value.index) && song.result.lines[value.index];
+      if (!entry?.text.trim()) return null;
+      const heard = song.clock.position(hrNow()) - (s.compensation?.lyric || 0) - (s.compensation?.visual || 0);
+      const offset = heard - entry.t - (entry.words[0]?.at || 0);
+      if (!Number.isFinite(offset) || Math.abs(offset) > 3600) return null;
+      align = { offset: Math.round(offset * 1000) / 1000, words: 0, restored: true };
+    }
+    const key = song.alignKey;
+    resetTiming(s);
+    song.alignKey = key;
+    song.align = align;
+    song.manualTiming = true;
+    if (song.hash && offsetFor(profile, song.hash)) setOffsetFor(profile, song.hash, 0);
+    rememberAlign(profile, key, align);
+    sync(s, ctx);
+    return true;
+  }
+  return null;
 }
 
 function sync(s, ctx) {
@@ -464,12 +636,15 @@ function applyPolicy(s, ctx, allowed) {
 
 function snapshot(s) {
   const song = s.song, result = song?.result;
-  if (result && result.status !== 'none') {
+  const current = song?.key && !s.panel ? { revision: song.revision, track: result?.track || song.meta.track,
+    artist: result?.artist || song.meta.artist, state: song.state, mediaDuration: song.clock.duration,
+    elapsed: song.clock.position(hrNow()) } : {};
+  if (result && (result.status === 'synced' || result.status === 'plain')) {
     const clock = song.clock;
     const gap = Math.abs(clock.duration - result.duration);
     // Lengths within 3 s play as they are, also while a Resync looks for the video's own timing (§279).
-    const synced = result.status === 'synced' && clock.duration > 0 && result.duration > 0 && (!!song.align || gap <= 3);
-    const offset = synced ? offsetFor(s.W.profile, song.hash) : 0;
+    const synced = result.status === 'synced' && clock.duration > 0 && (!!song.align || (result.duration > 0 && gap <= 3));
+    const offset = synced ? song.nudge || offsetFor(s.W.profile, song.hash) : 0;
     const mediaPosition = clock.position(hrNow());
     const align = synced && song.align ? lrc.segmentOffset(song.align, mediaPosition) : 0;
     let line = null;
@@ -488,7 +663,9 @@ function snapshot(s) {
       let idx = lo - 1;
       let entry = idx >= 0 ? lines[idx] : null;
       const next = lo < lines.length ? lines[lo] : null;
-      const entryActive = !!(entry?.text && (entry.end === undefined || position < entry.end));
+      // Some LRC records omit blank lines and end markers throughout a long instrumental.
+      const active = row => row?.text && position < (row.end ?? row.t + Math.max(8, (row.words.at(-1)?.at || 0) + 1.5));
+      const entryActive = !!active(entry);
       if (next?.text) {
         const nextFirst = next.t + (next.words?.[0]?.at ?? 0);
         if (nextFirst <= position + PREVIEW_LEAD) {
@@ -501,27 +678,27 @@ function snapshot(s) {
           }
         }
       }
-      if (entry?.text && (entry.end === undefined || position < entry.end)) line = {
-        id: song.revision + ':' + (idx + 1), at: position - entry.t, chorus: entry.chorus,
+      if (active(entry)) line = {
+        id: song.revision + ':' + (idx + 1), index: idx, text: entry.text, at: position - entry.t, chorus: entry.chorus,
         start: entry.start, wordSync: !!entry.wordSync, words: entry.words
       };
     }
     // Where syncing stands, for the owner (§278). A clip is under way from the moment its clip policy is on.
-    const placing = (!song.align || song.resync) && alignNeeded(s);
-    const syncing = s.alignRequest && (!song.align || song.resync);
+    const placing = (!song.align || song.resync) && alignNeeded(s) && canClip(s);
+    const syncing = s.alignRequest && !s.alignRequest.signal.aborted && (!song.align || song.resync);
     const sync = result.status !== 'synced' ? 'untimed' : syncing ? 'syncing'
       : placing ? (s.lyricEnabled && !clock.paused ? 'syncing' : 'waiting')
-      : song.align || (gap <= 3 && !song.resync) ? 'synced' : song.alignClips > 0 ? 'failed' : gap <= 3 ? 'synced' : 'mismatch';
+      : synced ? 'synced' : song.alignClips > 0 ? 'failed' : 'mismatch';
     const progress = sync !== 'syncing' ? 0 : syncing ? 1
       : Math.max(0, Math.min(1, (hrNow() - (song.alignPolicyAt || hrNow())) / (ALIGN_SECONDS * 1000)));
-    const resync = sync !== 'syncing' && result.status === 'synced' && clock.duration > 0 && result.duration > 0 && !s.alignRequest && canClip(s);
-    return { enabled: true, status: s.lyricStatus || '', words: song.words,
+    const resync = sync !== 'syncing' && !result.local && result.status === 'synced' && clock.duration > 0 && result.duration > 0 && !s.alignRequest && canClip(s);
+    return { ...current, enabled: true, status: s.lyricStatus || '', words: song.words, adjusted: !!song.align || !!offset,
       latest: [], mode: synced ? 'synced' : 'plain', hook: result.hook, sync, progress, resync,
       offset, align, rate: synced ? clock.rate : 0, paused: synced ? clock.paused : false, line };
   }
   return {
-    mode: s.lyricEnabled ? 'transcribed' : '', hook: [], line: null,
-    sync: song?.state === 'pending' ? 'finding' : s.lyricEnabled ? 'listening' : song?.state === 'none' && song.key ? 'none' : '',
+    ...current, mode: s.lyricEnabled ? 'transcribed' : '', hook: [], line: null,
+    sync: song?.state === 'pending' ? 'finding' : s.lyricEnabled ? 'listening' : song?.key ? song.state : '',
     progress: 0, resync: false, offset: 0, align: 0, rate: 0, paused: false,
     enabled: !!s.lyricEnabled, status: s.lyricStatus || '',
     words: s.lyricResult?.words || [], latest: s.lyricResult?.latest || []
@@ -646,7 +823,7 @@ async function clip(s, value, ctx) {
     }
   } finally {
     clearTimeout(timer);
-    if (aligning && !transcribed && sameSong()) song.alignClips--;
+    if (aligning && !transcribed && sameSong()) song.alignClips = Math.max(0, song.alignClips - 1);
     if (s.lyricRequest === ctrl) s.lyricRequest = null;
     if (s.alignRequest === ctrl) s.alignRequest = null;
     inFlight = null;
@@ -722,4 +899,4 @@ function register(ctx, presentations, configure) {
   });
 }
 
-module.exports = { controlsAvailable, bind, clip, invalidate, snapshot, sync, poll, nudge, resync, offsetFor, setOffsetFor, register, documentChanged, resetFixture, alignNeeded, alignReady, applyAlignmentClip };
+module.exports = { controlsAvailable, bind, clip, invalidate, snapshot, reader, sync, poll, nudge, resync, offsetFor, setOffsetFor, register, documentChanged, resetFixture, alignNeeded, alignReady, applyAlignmentClip };

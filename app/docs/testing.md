@@ -160,6 +160,8 @@ regression coverage for shared modal guards: `welcome,tourtargets,w2keys`.
 §§247–252 expand `node test/release.js`, `node test/updatefeed.js`, `node test/quiet-launch.js`, `node keys.js`, `node build/after-pack.js` (all in `npm run check`) and hidden `updatefeed` (including two-profile single-download/single-prompt and install-lock checks using injected fakes, never real moves or quits). Capture Settings › About and update cards with `DOT_SHOT_PASSES=passF test/electron-lock.sh npm run shot -- /tmp/dot-w37-about-shots`.
 
 §257 hidden suite `visualizer` exercises owner entry points and capture lifetime.
+§338 also exercises the gallery, picker, local lyric file and seek on a disposable song with AI disabled. The reader capture uses invented lyrics. Pass `--tiles` after the output directory to regenerate the single gallery WebP from the real designs in menu order. Inspect the output before replacing `pages/visualizer/scenes.webp`.
+
 Its native probe plays a −80 dBFS fixture through Dot's tab capture handler,
 checks restored playback and mute, and records the permission details.
 Microphone exercises use device-free fixtures. The §259 native panel
@@ -176,6 +178,7 @@ loopback ElevenLabs endpoint for lyric policy, cancellation and accounting. From
 ```sh
 env -u ELECTRON_RUN_AS_NODE node test/run-parallel.js --only visualizer,listen,stt --no-shots
 test/electron-lock.sh env -u ELECTRON_RUN_AS_NODE ./node_modules/.bin/electron test/visualizer-shots.js /tmp/dot-visualizer-shots
+test/electron-lock.sh env -u ELECTRON_RUN_AS_NODE ./node_modules/.bin/electron test/visualizer-reader-shots.js /tmp/dot-reader-shots
 ```
 
 §295 adds `node test/paradox-act4-geometry.js` to the Node gate. It samples the same part layout that the Act IV renderer consumes, including the shared front-face projection and exploded layers. The test checks rendered tooth outlines, pitch-center distance, inverse tooth speeds and the escape wheel’s beat lock without WebGL.

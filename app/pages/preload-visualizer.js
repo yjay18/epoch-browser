@@ -18,6 +18,7 @@ if (page === 'pages/visualizer/listener.html') {
 } else if (page === 'pages/visualizer.html') {
   contextBridge.exposeInMainWorld('dotViz', {
     look: value => ipcRenderer.send('viz:look', value),
+    lyrics: value => ipcRenderer.invoke('viz:lyrics', value),
     onPolicy: fn => receive('policy', fn),
     pip: () => ipcRenderer.send('viz:pip'),
     restore: () => ipcRenderer.send('viz:restore'),

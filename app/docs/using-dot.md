@@ -374,13 +374,27 @@ with either `ELEVENLABS_API_KEY` or `XI_API_KEY` in the .env file. Settings ›
 Visualizer shows when the key is saved.
 
 Open Settings › **Visualizer** to change the design, palette, intensity and
-placements, or save an ElevenLabs key. Turn on **Lyrics** in the Glyph rain
-quick controls to see words timed to a song. Home can offer **Show lyrics**
-while a tab in the same window is playing. Accepting opens Glyph rain pinned
-to that tab.
+placements, or save an ElevenLabs key. In the full visualizer, press **G**
+to browse the ten designs or jump straight to any of the eight Paradox acts.
+Turn on **Lyrics** for any design. When Home offers **Show lyrics**, accepting
+opens your chosen design pinned to the playing tab.
+
+Press **L** to read along. **Find lyrics** lets you search for another
+recording by song or artist. Compare album, length and word or line timing.
+Search sends the text to LRCLIB when you submit it. A choice lasts for this
+profile's session. **Use detected** goes back to automatic matching.
+**Open file…** reads a local .lrc or .txt file up to 256 KB for this song.
+Dot keeps its contents local.
+
+On a pinned tab, select a timed line to jump to it if the player supports
+seeking. To adjust the timing instead, choose **Set timing** and select the
+line you hear. **Reset** clears the adjustment. Use **[** and **]** for small
+changes. Scroll to read ahead, then choose **Follow** to catch up. Escape
+closes the reader or gallery first.
 
 Dot sends the song title, artist, album and duration to LRCLIB. Tab lookup
-works with AI features off. When LRCLIB has no lyrics, Dot can send short
+works with AI features off. An optional **Song lookup** model can use the
+media title, artist, album and duration to retry a miss. When LRCLIB has no lyrics, Dot can send short
 clips from a pinned tab to ElevenLabs if AI is on and a key is saved. When a
 music video runs longer or shorter than the lyrics, Dot sends up to three clips
 to find where the lyrics sit and remembers it for that video. **Resync** in the

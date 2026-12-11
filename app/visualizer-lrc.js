@@ -1,6 +1,7 @@
 // Parse and rank lyrics, track playback clock and query LRCLIB from the main process.
 'use strict';
 const { createHash } = require('node:crypto');
+const { setTimeout: delay } = require('node:timers/promises');
 const { expectedTimes } = require('./pages/visualizer/lyric-timer');
 const STOPWORDS = new Set([
   'the', 'and', 'for', 'that', 'this', 'with', 'you', 'your', 'youre', 'yours',
@@ -27,30 +28,60 @@ const STOPWORDS = new Set([
 ]);
 
 function clean({ title = '', artist = '', album = '' }) {
+  const promo = /\b(?:official (?:music |lyric )?(?:video|audio|visuali[sz]er)|lyrics? video|official mv)\b/i.test(title);
   let track = title.trim().replace(/\s+[|\uff5c]\s+.*$/, '');
   const split = /^(.+?)\s+[-–—]\s+(.+)$/.exec(track);
   const compact = value => value.toLowerCase().replace(/\s/g, '');
-  if (split && (!artist.trim() || /(?:VEVO| - Topic)\s*$/i.test(artist) || compact(artist) === compact(split[1]))) {
+  const version = /^(?:live(?: (?:at|from|in|on) .+)?|acoustic|remix|radio edit|instrumental|remaster(?:ed)?|sped up|slowed|cover|karaoke|demo|extended)(?: version| mix)?$/i;
+  if (split && !version.test(split[2]) && (promo || !artist.trim() || /(?:VEVO| - Topic)\s*$/i.test(artist) ||
+      compact(artist) === compact(split[1]))) {
     [, artist, track] = split;
   }
-  artist = artist.trim().replace(/(?:\s*VEVO| - Topic| Official)$/i, '').trim();
+  artist = artist.trim().replace(/(?:\s*VEVO| [-–—] Topic| Official)$/i, '').trim();
   track = track.replace(/\([^()]*\)|\[[^\[\]]*\]/g, tag =>
-    /\b(?:official|video|audio|lyrics?|visuali[sz]er|mv|hd|4k|remaster(?:ed)?|explicit|clean|feat\.|ft\.|featuring)\b/i.test(tag) ||
-    /\b(?:feat|ft)\./i.test(tag) ? '' : tag);
+    !/\b(?:live|remix|acoustic|cover|karaoke|sped up|slowed|demo|instrumental)\b/i.test(tag) &&
+    /\b(?:official|video|audio|lyrics?|visuali[sz]er|mv|hd|4k|remaster(?:ed)?|explicit|clean|feat|ft|featuring)\b/i.test(tag) ? '' : tag);
   track = track.replace(/\s+(?:feat\.|ft\.|featuring\b).*$/i, '').replace(/\s{2,}/g, ' ').trim();
   return { track, artist, album: album.trim() };
+}
+
+// Enhanced LRC puts absolute word starts inside a line. Keep the original text
+// (including spaces between words), and use a final empty marker as the end.
+function enhanced(lyric, origin, offset) {
+  const tags = [...lyric.matchAll(/<(\d{1,4}):([0-5]\d)(?:\.(\d{1,3}))?>/g)];
+  if (!tags.length) return { text: lyric };
+  const words = [];
+  let cursor = 0, t = origin, valid = true;
+  for (const [i, tag] of tags.entries()) {
+    const piece = lyric.slice(cursor, tag.index);
+    if (piece) words.push({ text: piece, t });
+    const at = Number(tag[1]) * 60 + Number(tag[2]) + Number('0.' + (tag[3] || 0)) - offset;
+    if (i && at < t) valid = false;
+    t = at;
+    cursor = tag.index + tag[0].length;
+  }
+  const tail = lyric.slice(cursor);
+  if (tail) words.push({ text: tail, t });
+  const text = words.map(word => word.text).join('').trim();
+  if (!valid) return { text };
+  return { text, words, ...(!tail && t > origin ? { end: t } : {}) };
 }
 
 function parseLrc(text) {
   const offset = Number(/\[offset:([+-]?\d+)\]/i.exec(text)?.[1] || 0) / 1000;
   const lines = [];
+  let expanded = 0;
   for (const row of text.split(/\r?\n/)) {
-    const stamps = /^(?:\[\d{2,}:\d{2}(?:\.\d{1,3})?\])+/.exec(row.trimStart());
+    const stamps = /^(?:\[\d{1,4}:\d{2}(?:\.\d{1,3})?\])+/.exec(row.trimStart());
     if (!stamps) continue;
     const lyric = row.trimStart().slice(stamps[0].length).trim();
+    let first;
     for (const [, min, sec, fraction = '0'] of stamps[0].matchAll(/\[(\d+):(\d{2})(?:\.(\d+))?\]/g)) {
       const t = Number(min) * 60 + Number(sec) + Number('0.' + fraction) - offset;
-      if (Number(sec) < 60 && Number.isFinite(t)) lines.push({ t, text: lyric });
+      if (Number(sec) >= 60 || !Number.isFinite(t)) continue;
+      if ((expanded += lyric.length) > FIELD_LIMIT) return [];
+      first ??= t;
+      lines.push({ t, ...enhanced(lyric, t, offset - (t - first)) });
       if (lines.length === 2000) return lines.sort((a, b) => a.t - b.t);
     }
   }
@@ -107,10 +138,14 @@ function parseLyricsfile(yaml) {
   return lines.map(({ nested, ...entry }) => entry).sort((a, b) => a.t - b.t);
 }
 
-const fold = value => value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+// Latin accents are useful to fold for matching. In other scripts a mark can
+// be an entire vowel, so a blanket removal changes the words.
+const fold = value => value.toLowerCase().normalize('NFD').replace(/(\p{Script=Latin})\p{M}+/gu, '$1').normalize('NFC');
+const name = value => fold(value.normalize('NFKC')).replace(/['’]/g, '').replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim();
 // Apostrophes join contractions ("can't" → "cant"), matching the stopword list.
-const tokens = value => fold(value).replace(/['\u2019]/g, '').match(/[a-z]+/g) || [];
-const displayTokens = value => fold(value).replace(/\u2019/g, "'").match(/[a-z]+(?:'[a-z]+)*/g) || [];
+const displayTokens = value => fold(value).replace(/\u2019/g, "'")
+  .match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}\u200c\u200d]*(?:'[\p{L}\p{N}][\p{L}\p{M}\p{N}\u200c\u200d]*)*/gu) || [];
+const tokens = value => displayTokens(value).map(bare);
 const bare = word => word.replace(/'/g, '');
 const ms = seconds => Math.round(seconds * 1000) / 1000;
 const content = word => { const w = bare(word); return w.length >= 3 && !STOPWORDS.has(w); };
@@ -200,7 +235,7 @@ function rank(words, count) {
 }
 
 function analyse(lines) {
-  const keys = lines.map(line => fold(line.text).replace(/[^a-z0-9]+/g, ' ').trim());
+  const keys = lines.map(line => name(line.text));
   const counts = new Map();
   for (const key of keys) counts.set(key, (counts.get(key) || 0) + 1);
   const all = [], repeated = [];
@@ -220,7 +255,9 @@ function analyse(lines) {
     for (const word of line.words || []) {
       const piece = word.text.trim(), at = piece ? line.text.indexOf(piece, cursor) : -1;
       const last = joined.at(-1);
-      if (last && at > 0 && at === cursor && !/\s/.test(line.text[at - 1])) last.text += piece;
+      if (!piece) continue;
+      if (last && at > 0 && at === cursor && !/\s/.test(line.text[at - 1]) &&
+          !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u.test(piece)) last.text += piece;
       else joined.push({ text: piece, t: word.t });
       if (at >= 0) cursor = at + piece.length;
     }
@@ -230,13 +267,13 @@ function analyse(lines) {
     let words;
     if (wordSync) {
       words = joined.flatMap(word => displayTokens(word.text).map(text => ({
-        text: text.slice(0, 14), at: ms(Math.max(0, word.t - line.t)), content: content(text)
+        text, at: ms(Math.max(0, word.t - line.t)), content: content(text)
       })));
     } else {
       const texts = displayTokens(line.text);
       const times = expectedTimes(texts, lineDur);
       words = texts.map((text, j) => ({
-        text: text.slice(0, 14), at: ms(times[j]), content: content(text)
+        text, at: ms(times[j]), content: content(text)
       }));
     }
     return { ...line, key, chorus, start, wordSync, duration: lineDur, words };
@@ -246,8 +283,11 @@ function analyse(lines) {
 }
 
 const FIELD_LIMIT = 256 * 1024, BODY_LIMIT = 1024 * 1024;
-const cache = new Map();
-let retryAt = 0, queue = Promise.resolve();
+const caches = new WeakMap(), defaultOwner = {};
+let retryAt = 0, nextRequest = 0, queue = Promise.resolve();
+const empty = status => ({ status, duration: 0, lines: [], hook: [], words: [] });
+const failure = () => empty(Date.now() < retryAt ? 'busy' : 'unavailable');
+const field = value => typeof value === 'string' ? value.trim().slice(0, 300) : '';
 const sized = value => typeof value === 'string' && Buffer.byteLength(value) <= FIELD_LIMIT;
 
 async function request(path, params, { base, fetch, userAgent, signal }) {
@@ -289,82 +329,165 @@ async function request(path, params, { base, fetch, userAgent, signal }) {
   finally { clearTimeout(timeout); }
 }
 
+// Never expand an unbounded line into a per-frame IPC message. Reject a
+// malformed record before analysis, even if it came from a local file.
+function usable(lines) {
+  return lines?.length && lines.every(line => line.text.length <= 1024 && (!line.words ||
+    (line.words.length <= 256 && line.words.reduce((n, w) => n + w.text.length, 0) <= 2048))) &&
+    lines.some(line => line.text.trim());
+}
+function recordOf(raw) {
+  if (!raw || typeof raw !== 'object' || raw.instrumental === true) return null;
+  const track = field(raw.trackName) || field(raw.name), artist = field(raw.artistName);
+  const album = field(raw.albumName);
+  const duration = Number.isFinite(raw.duration) && raw.duration > 0 ? raw.duration : 0;
+  let lines = raw.hasWordSync === true && sized(raw.lyricsfile) && parseLyricsfile(raw.lyricsfile);
+  if (!usable(lines) && sized(raw.syncedLyrics)) lines = parseLrc(raw.syncedLyrics);
+  if (usable(lines)) return { track, artist, album, duration, lines, status: 'synced',
+    timedWords: lines.some(line => line.words?.length) };
+  if (!sized(raw.plainLyrics)) return null;
+  lines = raw.plainLyrics.split(/\r?\n/).slice(0, 2000).map((text, t) => ({ text, t }));
+  return usable(lines) ? { track, artist, album, duration, lines, status: 'plain', timedWords: false } : null;
+}
+
+function fromFile(text, duration) {
+  if (!sized(text)) return null;
+  const record = recordOf({ duration, syncedLyrics: text, plainLyrics: text });
+  return record && prepare({ ...record, local: true });
+}
+
+function prepare(record) {
+  return { ...record, ...analyse(record.lines) };
+}
+
+// The same song can have more than one recording. Look at identity before
+// timing, including for the FIRST record of a search. A prefix is not a title.
+const artistKey = artist => name(artist.replace(/\s+(?:feat\.?|ft\.?|featuring)\s+.*$/i, '')).replace(/\s/g, '');
+function identity(record, meta) {
+  const cleanRecord = clean({ title: record.track, artist: record.artist });
+  const title = name(meta.track), performer = artistKey(meta.artist);
+  if (!title || title !== name(cleanRecord.track)) return false;
+  const found = artistKey(cleanRecord.artist);
+  if (!found || (meta.artist && !performer)) return false;
+  if (!performer || performer === found) return true;
+  // Some services credit multiple performers separately; compare whole credits.
+  return [cleanRecord.artist, meta.artist].some((credit, i) =>
+    credit.split(/\s*,\s+|\s+&\s+|\s+[x×]\s+/).some(part => artistKey(part) === (i ? found : performer)));
+}
+
+const close = (record, duration) => duration > 0 && record.duration > 0 && Math.abs(record.duration - duration) <= 2;
+function compare(a, b, { duration, album }) {
+  const distance = item => duration && item.duration ? Math.abs(item.duration - duration) : Infinity;
+  const correctAlbum = item => !!album && name(item.album) === name(album);
+  return Number(b.status === 'synced') - Number(a.status === 'synced') ||
+    Number(close(b, duration)) - Number(close(a, duration)) ||
+    Number(correctAlbum(b)) - Number(correctAlbum(a)) ||
+    ((close(a, duration) || !duration) && Number(b.timedWords) - Number(a.timedWords)) ||
+    distance(a) - distance(b) || Number(b.timedWords) - Number(a.timedWords);
+}
+
+function records(data) {
+  const choices = [], seen = new Set();
+  for (const raw of data.slice(0, 20)) {
+    const item = recordOf(raw);
+    if (!item || !item.track) continue;
+    const key = JSON.stringify([item.track, item.artist, item.album, item.duration, item.status, item.timedWords]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    choices.push(item);
+  }
+  return choices;
+}
+
+// One request in flight for both automatic and explicit searches. Manual
+// requests can take the next slot between the automatic plan's fallbacks.
+function query(path, params, options) {
+  const pending = queue.then(async () => {
+    if (options.signal.aborted || Date.now() < retryAt) return;
+    // Pace fallbacks too, without holding the queue after cancellation.
+    if (options.base === 'https://lrclib.net') {
+      const gap = nextRequest - Date.now();
+      if (gap > 0) {
+        try { await delay(Math.min(gap, 250), null, { signal: options.signal }); } catch { return; }
+      }
+      nextRequest = Date.now() + 250;
+    }
+    return request(path, params, options);
+  });
+  queue = pending.catch(() => {});
+  return pending;
+}
+
+async function search(text, options) {
+  if (!field(text) || !options.base) return { status: 'none', choices: [] };
+  const data = await query('search', { q: field(text) }, { ...options, signal: options.signal || new AbortController().signal });
+  if (data !== null && !Array.isArray(data)) return { status: failure().status, choices: [] };
+  const choices = records(data || []);
+  return { status: choices.length ? 'found' : 'none', choices };
+}
+
 async function lookup(meta, options) {
+  options = { ...options, signal: options.signal || new AbortController().signal };
   const result = await lookupRaw(meta, options);
-  if (result.status !== 'none' || !meta.track || !options.base || !options.identify || options.signal?.aborted ||
+  // Only a definitive miss can authorize the configured song-identification
+  // fallback. A provider outage or rate limit never changes paid usage.
+  if (result.status !== 'none' || !meta.track || !options.base || !options.identify || options.signal.aborted ||
       Date.now() < retryAt) return result;
   let match;
   try { match = await options.identify(meta, options.signal); } catch { return result; }
-  if (!match || options.signal?.aborted) return result;
+  if (!match || options.signal.aborted) return result;
   return lookupRaw({ ...match, duration: meta.duration }, options);
 }
 
-function lookupRaw(meta, options) {
+async function lookupRaw(meta, options) {
   const { track, artist, album, duration } = meta;
-  const signal = options.signal || new AbortController().signal;
-  // Music videos and album cuts of one song differ in length, and so do their timings.
-  const key = JSON.stringify([options.base, track.toLowerCase(), artist.toLowerCase(), Math.round(duration) || 0]);
-  const none = { status: 'none', duration: 0, lines: [], hook: [], words: [] };
-  async function run() {
-    if (!track || !options.base || signal.aborted) return none;
-    if (cache.has(key)) {
-      const hit = cache.get(key);
-      cache.delete(key);
-      cache.set(key, hit);
-      return hit;
-    }
-    const params = { track_name: track, artist_name: artist };
-    const plans = [];
-    if (artist && duration >= 1 && duration <= 3600) plans.push(['get', {
-      ...params, ...(album ? { album_name: album } : {}), duration: Math.round(duration)
-    }]);
-    plans.push(['search', params]);
-    if (artist) plans.push(['search', { q: artist + ' ' + track }]);
-    let best = null, failed = false;
-    // Synced first; among lengths within 2 s, word-timed records first; then the closest length.
-    const gap = match => Math.abs(match.duration - duration), close = match => gap(match) <= 2;
-    const before = (a, b) => Number(b.status === 'synced') - Number(a.status === 'synced') ||
-      Number(close(b)) - Number(close(a)) || (close(a) && Number(!!b.words) - Number(!!a.words)) || gap(a) - gap(b);
-    // Free-text results can be any song of the artist: once a named search found this one, only its own cuts count.
-    const name = value => fold(String(value || '')).replace(/[^a-z0-9]+/g, '');
-    const sameSong = record => name(record.trackName).startsWith(name(track)) &&
-      (name(record.artistName).includes(name(artist)) || name(artist).includes(name(record.artistName) || '-'));
-    for (const [path, query] of plans) {
-      if (signal.aborted) return none;
-      if (Date.now() < retryAt) { if (best) break; return none; }
-      const data = await request(path, query, { ...options, signal });
-      if (signal.aborted) return none;
-      if (Date.now() < retryAt && !best) return none;
-      if (data === undefined) failed = true;
-      const matches = (path === 'get' ? [data] : Array.isArray(data) ? data.slice(0, 20) : []).flatMap(record => {
-        if (!record || typeof record !== 'object' || record.instrumental === true) return [];
-        if (best && query.q && !sameSong(record)) return [];
-        const synced = (record.hasWordSync === true && sized(record.lyricsfile) && parseLyricsfile(record.lyricsfile)) ||
-          (sized(record.syncedLyrics) ? parseLrc(record.syncedLyrics) : []);
-        const duration = Number.isFinite(record.duration) ? record.duration : 0;
-        if (synced.some(line => line.text.trim())) return [{ status: 'synced', duration, lines: synced,
-          words: synced.some(line => line.words?.length) }];
-        if (sized(record.plainLyrics) && record.plainLyrics.trim()) return [{ status: 'plain', duration,
-          lines: record.plainLyrics.split(/\r?\n/).slice(0, 2000).map((text, t) => ({ text, t })) }];
-        return [];
-      });
-      for (const match of matches) if (!best || before(match, best) < 0) best = match;
-      // A timed record of this length ends the search; otherwise a later search may hold the video's cut (§279).
-      if (best?.status === 'synced' && close(best)) break;
-    }
-    let result = none;
-    if (best) {
-      const { words, ...match } = best;
-      result = { ...match, ...analyse(match.lines) };
-    }
-    if (failed && result.status === 'none') return result;
-    cache.set(key, result);
-    if (cache.size > 64) cache.delete(cache.keys().next().value);
-    return result;
+  const { signal, owner = defaultOwner } = options;
+  if (!track || !options.base || signal.aborted) return empty('none');
+  let cache = caches.get(owner);
+  if (!cache) caches.set(owner, cache = new Map());
+  const key = JSON.stringify([options.base, track.toLowerCase(), artist.toLowerCase(), album, Math.round(duration) || 0]);
+  const hit = cache.get(key);
+  cache.delete(key);
+  if (!options.refresh && hit?.expires > Date.now()) {
+    cache.set(key, hit);
+    return hit.result;
   }
-  const pending = queue.then(run);
-  queue = pending.catch(() => {});
-  return pending;
+  const params = { track_name: track, ...(artist ? { artist_name: artist } : {}) };
+  const plans = [];
+  if (artist && duration >= 1 && duration <= 3600) plans.push(['get', {
+    ...params, ...(album ? { album_name: album } : {}), duration: Math.round(duration)
+  }]);
+  plans.push(['search', params]);
+  if (artist) plans.push(['search', { q: artist + ' ' + track }]);
+  let best, failed = false;
+  for (const [path, params] of plans) {
+    if (signal.aborted) return empty('none');
+    const data = await query(path, params, options);
+    if (signal.aborted) return empty('none');
+    if (data === null) continue;
+    if (data === undefined || (path === 'get' ? typeof data !== 'object' || Array.isArray(data) : !Array.isArray(data))) {
+      failed = true;
+      if (Date.now() < retryAt || path === 'search') break;
+      continue;
+    }
+    // A confirmed instrumental is a complete answer. Do not spend money on
+    // song identification or transcription for this version.
+    if (path === 'get' && data.instrumental === true && close(data, duration) &&
+        identity({ track: field(data.trackName) || field(data.name), artist: field(data.artistName) }, meta)) {
+      return empty('instrumental');
+    }
+    const matches = records(path === 'get' ? [data] : data).filter(item => identity(item, meta));
+    if (!artist && new Set(matches.map(item => artistKey(item.artist))).size > 1) {
+      return { ...empty('choose'), choices: matches };
+    }
+    for (const match of matches) if (!best || compare(match, best, meta) < 0) best = match;
+    if (best?.status === 'synced' && close(best, duration)) break;
+  }
+  if (failed && !best) return failure();
+  const result = best ? prepare(best) : empty('none');
+  cache.set(key, { result, expires: Date.now() + (best ? 3600000 : 60000) });
+  if (cache.size > 64) cache.delete(cache.keys().next().value);
+  return result;
 }
 
 /**
@@ -407,6 +530,19 @@ const median = window => {
 
 function segmentOffset(align, position) {
   return align.segments?.findLast(segment => segment.from <= position)?.offset ?? align.offset;
+}
+
+// Invert a segmented music video timeline. A cut can omit a line entirely,
+// while a repeated section can give it more than one possible position.
+function mediaTime(time, align, position, duration) {
+  const segments = [{ from: 0, offset: align?.offset || 0 }, ...(align?.segments || [])];
+  let best = null;
+  for (const [i, segment] of segments.entries()) {
+    const at = time + segment.offset;
+    if (at < segment.from || at >= (segments[i + 1]?.from ?? duration) || at >= duration) continue;
+    if (best === null || Math.abs(position - at) < Math.abs(position - best)) best = at;
+  }
+  return best;
 }
 
 function breakBoundary(lines, t1, t2, oldOffset, newOffset) {
@@ -511,7 +647,7 @@ function alignLines(transcript, lines, clipStart, { lo, hi, settled = false }) {
   return placement(best.window, best.count);
 }
 
-module.exports = { STOPWORDS, SCRIBE_LEAD, clean, parseLrc, parseLyricsfile, analyse, lookup, songHash, createClock, alignTranscript, segmentOffset, breakBoundary };
+module.exports = { STOPWORDS, SCRIBE_LEAD, clean, parseLrc, parseLyricsfile, analyse, lookup, search, prepare, fromFile, songHash, createClock, alignTranscript, segmentOffset, mediaTime, breakBoundary };
 
 if (require.main === module) {
   const assert = require('node:assert/strict');
@@ -522,6 +658,10 @@ if (require.main === module) {
     assert.equal(breakBoundary(gaps, 6, 40, 1, 10), 13.5, 'insert uses the largest gap');
     assert.equal(breakBoundary(gaps, 9, 22, 4, -8), 16.5, 'cut uses both record-time bounds');
     assert.equal(breakBoundary(gaps, 31, 35, 0, 10), 33, 'no boundary uses midpoint');
+    assert.equal(mediaTime(4, null, 0, 25), 4);
+    assert.equal(mediaTime(10, { offset: 0, segments: [{ from: 12, offset: -5 }] }, 13, 30), 10);
+    assert.equal(mediaTime(14, { offset: 0, segments: [{ from: 12, offset: -5 }] }, 13, 30), null, 'cannot seek to a cut line');
+    assert.equal(mediaTime(10, { offset: 0, segments: [{ from: 12, offset: 5 }] }, 20, 30), 15, 'seek to the nearer repeat');
     const cleaned = clean({ title: 'The Weeknd - Blinding Lights (Official Video)', artist: 'TheWeekndVEVO' });
     assert.deepEqual(cleaned, { track: 'Blinding Lights', artist: 'The Weeknd', album: '' });
     assert.equal(clean({ title: 'Blinding Lights', artist: 'The Weeknd - Topic' }).artist, 'The Weeknd');
@@ -530,12 +670,29 @@ if (require.main === module) {
     assert.equal(clean({ title: 'Song (Live Remix)', artist: 'Artist' }).track, 'Song (Live Remix)');
     assert.deepEqual(clean({ title: 'The Weeknd - Blinding Lights | Official Video', artist: 'The Weeknd' }),
       { track: 'Blinding Lights', artist: 'The Weeknd', album: '' });
+    assert.deepEqual(clean({ title: 'Aria — Night rain (Official Music Video)', artist: 'Fixture Records' }),
+      { track: 'Night rain', artist: 'Aria', album: '' });
+    assert.equal(clean({ title: 'Night rain - Live in Porto', artist: 'Aria - Topic' }).track, 'Night rain - Live in Porto');
+    assert.equal(clean({ title: 'Rain (Live video)', artist: 'Aria' }).track, 'Rain (Live video)');
     assert.match(songHash('Blinding Lights', 'The Weeknd'), /^[0-9a-f]{64}$/);
     assert.equal(songHash('Blinding Lights', 'The Weeknd'), songHash('blinding lights', 'the weeknd'));
     const lines = parseLrc('[ar:Artist]\n[offset:+500]\n[01:20.00][00:12.34]Shíning lights\n[00:22]\n[00:99]bad');
     assert.deepEqual(lines, [{ t: 11.84, text: 'Shíning lights' }, { t: 21.5, text: '' }, { t: 79.5, text: 'Shíning lights' }]);
     assert.deepEqual(analyse(lines).hook, ['shining', 'lights']);
     assert.deepEqual(analyse(lines).lines.map(line => line.start), [true, false, false]);
+    const enhanced = analyse(parseLrc('[offset:+200]\n[0:01.20][0:05.20]<0:01.20>Rise <0:02.30>again<0:03.40>'));
+    assert.deepEqual(enhanced.lines.map(line => [line.t, line.text, line.wordSync, line.words.map(word => word.at), ms(line.end)]),
+      [[1, 'Rise again', true, [0, 1.1], 3.2], [5, 'Rise again', true, [0, 1.1], 7.2]]);
+    const scripts = analyse(parseLrc('[0:01]बारिश का संगीत\n[0:04]<0:04>夜空<0:05>の音楽\n[0:06]الليل قمر\n[0:09]123 étoiles'));
+    assert.deepEqual(scripts.lines.map(line => line.words.map(word => word.text)),
+      [['बारिश', 'का', 'संगीत'], ['夜空', 'の音楽'], ['الليل', 'قمر'], ['123', 'etoiles']]);
+    assert.equal(scripts.lines[1].words[1].at, 1);
+    assert.equal(fromFile('[0:01]<0:01.1>Local <0:01.5>line', 70).lines[0].words[1].at, 0.5);
+    assert.equal(fromFile('Just text\nA second line', 70).status, 'plain');
+    assert.equal(fromFile(' ', 70), null);
+    assert.equal(fromFile('x'.repeat(FIELD_LIMIT + 1), 70), null);
+    assert.equal(fromFile('[0:00]' + 'a'.repeat(1100), 70), null);
+    assert.deepEqual(parseLrc('[00:01]'.repeat(1500) + 'x'.repeat(300)), []);
     const yaml = 'version: "1.0"\nmetadata:\n  title: Track\nlines:\n- text: "Shining lights "\n  start_ms: 1000\n  end_ms: 2000\n  words:\n  - text: "Shining "\n    start_ms: 1250\n    end_ms: 1900';
     assert.deepEqual(analyse(parseLyricsfile(yaml)).lines[0].words, [{ text: 'shining', at: 0.25, content: true }]);
     assert.equal(analyse(parseLyricsfile(yaml)).lines[0].wordSync, true);
@@ -602,7 +759,7 @@ if (require.main === module) {
       ['shining', 23.88], ['stars', 24.3], ['above', 24.7]].map(([text, at]) => ({ text, start: at + 6.2 }));
     const settled = alignTranscript(sung, hook.lines, 0, wide);
     assert.ok(settled && Math.abs(settled.offset - 6.2) < 0.02, JSON.stringify(settled));
-    const record = { duration: 180, syncedLyrics: '[00:02]Shining lights' };
+    const record = trackName => ({ trackName, artistName: cleaned.artist, duration: 180, syncedLyrics: '[00:02]Shining lights' });
     const json = value => Response.json(value);
     const missing = () => new Response('missing', { status: 404 });
     const run = async (track, replies, expected, status) => {
@@ -618,20 +775,20 @@ if (require.main === module) {
       assert.deepEqual(paths, expected);
       assert.equal(result.status, status);
     };
-    await run('Direct', [json(record)], ['/api/get'], 'synced');
-    await run('Search', [missing(), json([record])], ['/api/get', '/api/search'], 'synced');
-    await run('Query', [missing(), json([]), json([record])], ['/api/get', '/api/search', '/api/search?q'], 'synced');
+    await run('Direct', [json(record('Direct'))], ['/api/get'], 'synced');
+    await run('Search', [missing(), json([record('Search')])], ['/api/get', '/api/search'], 'synced');
+    await run('Query', [missing(), json([]), json([record('Query')])], ['/api/get', '/api/search', '/api/search?q'], 'synced');
     await run('Bad body', [new Response('html'), new Response('x'.repeat(BODY_LIMIT + 1), {
       headers: { 'Content-Type': 'application/json' }
-    }), json([])], ['/api/get', '/api/search', '/api/search?q'], 'none');
+    })], ['/api/get', '/api/search'], 'unavailable');
     const down = () => { throw new TypeError('fetch failed'); };
-    await run('Offline', [down, down, down], ['/api/get', '/api/search', '/api/search?q'], 'none');
-    await run('Offline', [json(record)], ['/api/get'], 'synced');
+    await run('Offline', [down, down], ['/api/get', '/api/search'], 'unavailable');
+    await run('Offline', [json(record('Offline'))], ['/api/get'], 'synced');
     await run('Not found', [missing(), json([]), json([])], ['/api/get', '/api/search', '/api/search?q'], 'none');
     await run('Not found', [], [], 'none');
     // Among records within 2 s of the media length, the word-timed one wins over a closer line-only one.
-    const lineOnly = { duration: 180, syncedLyrics: '[00:02]Line only' };
-    const wordTimed = { duration: 181, hasWordSync: true, syncedLyrics: '[00:02]Word timed', lyricsfile: yaml };
+    const lineOnly = { trackName: 'Prefer', artistName: 'Fixture', duration: 180, syncedLyrics: '[00:02]Line only' };
+    const wordTimed = { ...lineOnly, duration: 181, hasWordSync: true, syncedLyrics: '[00:02]Word timed', lyricsfile: yaml };
     const preferred = await lookup({ track: 'Prefer', artist: 'Fixture', album: '', duration: 180 }, {
       base: 'http://127.0.0.1', userAgent: 'Dot/test', fetch: async url => url.pathname === '/api/get' ? missing() : json([lineOnly, wordTimed])
     });
@@ -649,8 +806,42 @@ if (require.main === module) {
       }
     });
     assert.deepEqual([cut.duration, paths], [181, ['/api/get', '/api/search', '/api/search?q']]);
-    await run('Throttled', [new Response(null, { status: 429, headers: { 'Retry-After': '10' } })], ['/api/get'], 'none');
-    await run('Blocked', [], [], 'none');
+    const moon = { track: 'Moon', artist: 'Aria', album: 'Skies', duration: 180 };
+    assert.equal(clean({ title: 'Aria - Live Forever (Official Video)', artist: 'Label' }).track, 'Live Forever');
+    assert.equal(clean({ title: 'Moon - Live in Porto', artist: 'AriaVEVO' }).track, 'Moon - Live in Porto');
+    assert(identity({ track: 'Moon', artist: 'Night Signals' }, clean({ title: 'Moon', artist: 'NightSignalsVEVO' })));
+    const right = { ...record('Moon'), artistName: 'Aria', albumName: 'Skies', duration: 181 };
+    const wrong = [{ ...right, trackName: 'Moonlight', duration: 180 }, { ...right, artistName: 'Maria', duration: 180 },
+      { ...right, artistName: '', duration: 180 }, { ...right, trackName: 'Moon (Live)', duration: 180 }];
+    const local = { base: 'https://fixture.invalid', userAgent: 'Dot/test' };
+    let identified = false;
+    assert.equal((await lookup(moon, { ...local, fetch: async () => json({ ...right, instrumental: true }),
+      identify: () => { identified = true; } })).status, 'instrumental');
+    assert(!identified);
+    const options = { ...local, fetch: async url => url.pathname === '/api/get' ? json(wrong[0]) : json([...wrong, right]) };
+    assert.equal((await lookup(moon, options)).duration, 181, 'the closer title prefix or artist substring cannot win');
+    assert.equal((await lookup({ ...moon, album: 'Different' }, { ...local, fetch: async () => missing() })).status, 'none');
+    assert.equal((await lookup({ ...moon, artist: '' }, options)).status, 'choose', 'ask for a performer on ambiguous titles');
+    assert.equal((await lookup({ ...moon, track: '夜空' }, { ...local, fetch: async url =>
+      url.pathname === '/api/get' ? missing() : json([{ ...right, trackName: '夜', duration: 180 },
+        { ...right, trackName: '夜空' }]) })).track, '夜空');
+    assert.equal((await lookup(moon, { ...local, owner: {}, fetch: async () => missing() })).status, 'none', 'per-profile cache');
+    let identifiers = 0;
+    const offline = { ...local, owner: {}, identify: () => { identifiers++; }, fetch: down };
+    assert.equal((await lookup(moon, offline)).status, 'unavailable');
+    assert.equal(identifiers, 0, 'transport errors do not spend a song identification request');
+    let queryCount = 0;
+    const manual = await search('Aria Moon 日本語', { ...local, fetch: async url => {
+      queryCount++;
+      assert.deepEqual([...url.searchParams], [['q', 'Aria Moon 日本語']]);
+      return json([right, right, ...wrong, { ...right, instrumental: true }, null]);
+    } });
+    assert.equal(queryCount, 1);
+    assert.equal(manual.choices.length, 5);
+    assert.equal(prepare(manual.choices[0]).lines[0].text, 'Shining lights');
+    await run('Throttled', [new Response(null, { status: 429, headers: { 'Retry-After': '10' } })], ['/api/get'], 'busy');
+    await run('Blocked', [], [], 'busy');
+    assert.equal((await search('Moon', offline)).status, 'busy');
     assert.ok(retryAt > Date.now() + 9000);
     console.log('Visualizer LRC checks ok');
   }
