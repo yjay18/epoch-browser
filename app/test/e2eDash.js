@@ -100,6 +100,9 @@ module.exports=async ({check,until,tabs,loaded,W,P0,mainExports})=>{
   server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
   require('../store').writePrivate(require('node:path').join(P0.dir,'dashboards.json'),JSON.stringify(baseline));D.of.drop(P0.id);
   win.dashboardId=selected;const restored=D.of(P0).get(selected);if(restored)win.dashboardName=restored.slug;
-  if(tab)tabs.close(tab);if(tabs.wcOf(previous))tabs.activate(previous);D.syncBackground(P0);
+  // A themed Home shows the dashboard in the fixed Home item itself: send it back to the start page, as the space name does.
+  if(tab!=null&&tab===tabs.homeTab()){const r=D.home(P0,{startPage:true});await tabs.navigationOf(r.tabId);await loaded(r.tabId);}else if(tab)tabs.close(tab);
+  if(tabs.wcOf(previous))tabs.activate(previous);D.syncBackground(P0);
+  check('dash leaves the fixed Home on its start page',!!tabs.list().tabs.find(t=>t.id===tabs.homeTab())?.isHome);
  }
 };

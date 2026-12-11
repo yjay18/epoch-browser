@@ -11,14 +11,11 @@ function firstWebUrl(raw) {
     if (!/^https?:\/\//i.test(c)) return false;
     try { const u = new URL(c); return (u.protocol === 'http:' || u.protocol === 'https:') && !!u.hostname; } catch { return false; }
   };
+  // 1Password, LastPass and Bitwarden keep a typed address as typed: "example.com/login" means https.
+  const web = c => { c = c.trim(); if (/^[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?([/?#]|$)/i.test(c)) c = 'https://' + c; return isOk(c) ? c : ''; };
   const parts = s.split(/[\r\n]+|,\s*(?=[a-z][a-z0-9+.-]*:\/\/)/i);
-  if (parts.length > 1) {
-    for (const p of parts) { const c = p.trim(); if (isOk(c)) return c; }
-    return '';
-  }
-  if (isOk(s)) return s;
-  for (const p of s.split(',')) { const c = p.trim(); if (isOk(c)) return c; }
-  return '';
+  if (parts.length > 1) return parts.map(web).find(Boolean) || '';
+  return web(s) || s.split(',').map(web).find(Boolean) || '';
 }
 
 /**
@@ -47,6 +44,7 @@ function parsePasswordsCsv(text, { report = false } = {}) {
     if (!row.length || row.every(c => c === '')) continue;
     if (row.length !== head.length) { result.rejected++; continue; }
     if (isBitwarden && iType >= 0 && (row[iType] || '').trim().toLowerCase() !== 'login') { result.skipped++; continue; }
+    if ((row[iUrl] || '').trim().toLowerCase() === 'http://sn') { result.skipped++; continue; } // a LastPass secure note
     const url = firstWebUrl(row[iUrl]);
     if (!url) { result.rejected++; continue; }
     const totp = iTotp >= 0 ? (row[iTotp] || '').trim() : '';
@@ -148,6 +146,11 @@ if (require.main === module) {
     const lpQ = parsePasswordsCsv('url,username,password,totp,extra,name,grouping,fav\n"https://lp.test/path?a=1,2",luser,lpw,JBSWY3DPEHPK3PXP,,LP,,0\nhttps://lp2.test,"=cmd|x","<b>pw</b>","=bad",,,Work,0');
     assert.deepEqual(lpQ[0], { url: 'https://lp.test/path?a=1,2', username: 'luser', password: 'lpw', totp: 'JBSWY3DPEHPK3PXP' });
     assert.deepEqual(lpQ[1], { url: 'https://lp2.test', username: '=cmd|x', password: '<b>pw</b>', totp: '=bad' }, 'CSV cells stay plain data');
+    const lpReal = parsePasswordsCsv('url,username,password,totp,extra,name,grouping,fav\nhttp://sn,,,,"NoteType:Bank Account\nBank Name:x",Bank,,0\nexample.com/login,luser,lpw,,,Typed,,0\nshop.test:8443,suser,spw,,,Port,,0', { report: true });
+    assert.equal(lpReal.skipped, 1, 'a LastPass secure note is skipped, not failed');
+    assert.equal(lpReal.rejected, 0);
+    assert.deepEqual(lpReal.rows.map(r => r.url), ['https://example.com/login', 'https://shop.test:8443'], 'a typed address without a scheme means https');
+    assert.equal(parsePasswordsCsv('url,username,password\nhtts:/broken.url,u,p\nLanguage:en-GB,u,p\nmailto:a@b.test,u,p\nuser@b.test,u,p\nlocalhost,u,p', { report: true }).rejected, 5, 'only host-like text gains https');
   }
   console.log('files-import self-check ok');
 }

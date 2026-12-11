@@ -34,14 +34,15 @@ function available() {
   } catch { return os.freemem(); }
 }
 
-/** The chunks to run: groups balanced into about total/longest-group chunks (at most --max), and the shot pass as one more. */
+/** The chunks to run: groups balanced into about total/longest-group chunks, and the shot pass as one more. --max only says how many
+ * run at once, so `--max 1` runs the same short chunks one after another instead of one long app that leaks state between suites. */
 function plan() {
   const ms = suites.timings(), all = suites.SUITES.map(s => s.name);
   let names = only ? suites.expand(only) : all; // --only takes whole groups: a suite never runs without what it reads
   const wanted = new Set(suites.groups(names).map(g => g.group));
   names = all.filter(n => wanted.has(suites.SUITES.find(s => s.name === n).group) && n !== 'shot');
   const gs = suites.groups(names, ms), total = gs.reduce((a, g) => a + g.ms, 0), longest = Math.max(0, ...gs.map(g => g.ms));
-  const n = Math.max(1, Math.min(gs.length, 8, max, Math.ceil(total / Math.max(longest, 1)))); // no chunk shorter than needed: each costs a boot
+  const n = Math.max(1, Math.min(gs.length, 8, Math.ceil(total / Math.max(longest, 1)))); // no chunk shorter than needed: each costs a boot
   const out = names.length ? suites.chunks(n, ms, names) : [];
   if (shots) out.push({ names: ['shot'], ms: ms.shot ?? 600000 });
   return out.sort((a, b) => b.ms - a.ms).map((c, i) => ({ ...c, id: i + 1 }));
@@ -160,6 +161,7 @@ async function selftest() { // the plan covers every suite once; lock/timeout fi
   const a = require('node:assert'), p = plan(), names = p.flatMap(c => c.names);
   a.deepStrictEqual([...names].sort(), suites.SUITES.map(s => s.name).sort(), 'every suite once');
   a.ok(p.some(c => c.names.length === 1 && c.names[0] === 'shot'), 'the shot pass is its own chunk');
+  a.ok(p.length > 2, `a full run is split into groups whatever --max says (${max} at once here)`);
   a.ok(available() > 0);
   a.ok(diedAfterPassing([{ ok: true }], 3, null) && diedAfterPassing([{ ok: true }], null, 'SIGSEGV'), 'a crash on the way out is not a pass');
   a.ok(!diedAfterPassing([{ ok: true }], 0, null) && !diedAfterPassing([{ ok: false }], 1, null), 'a clean exit passes; failed checks already count');

@@ -43,6 +43,8 @@ Done closes the active Import tab from the completed report.
 
 §335: `importers/files.js` accepts trimmed, case-insensitive password CSV exports from Chrome, Edge, Brave, Firefox, Safari/Apple Passwords, 1Password, Dot (`Website`), Bitwarden (`login_uri`/`login_username`/`login_password`/`login_totp`, filtering `type === 'login'`) and LastPass (`totp`), taking the first usable http(s) URL per cell. Valid `otpauth://totp/` URIs and bare base32 secrets attach through `totp.parse`; invalid TOTP values are skipped while their logins still import, and the import summary adds a `One-time codes` row only when at least one TOTP cell was present. CSV cells remain plain data.
 
+§337: a LastPass secure note (address `http://sn`) counts as skipped, not failed, and an address without a scheme that reads as a host name (`example.com/login`, as 1Password, LastPass and Bitwarden keep typed addresses) imports as https.
+
 ## Verification
 
 `node store.js`, `node migrate.js`, `node importers/index.js`, `node backup.js`, `node recovery.js`, `node updates.js`, `node test/wave3-import.js`; suites `migration,crash,phaseF,w3import`. See [test selection](../testing.md).

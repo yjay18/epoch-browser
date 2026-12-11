@@ -175,7 +175,7 @@
   "node test/w8-tabs2.js",
   "node test/w8-chatview.js",
   "node test/e2e-suites.js",
-  "node test/run-parallel.js --selftest",
+  "node test/run-parallel.js --selftest --max 1",
   "node test/w9-shot-regressions.js",
   "node test/w9-bgread.js",
   "node test/w9-viewer2.js",

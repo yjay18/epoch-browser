@@ -35,8 +35,14 @@ function parseWindowsSignature(stdout) {
   try { parsed = JSON.parse(String(stdout || '').trim()); } catch { return false; }
   if (!parsed || typeof parsed !== 'object') return false;
   if (String(parsed.Status || '').trim() !== 'Valid') return false;
-  const subject = String(parsed.Subject || '');
-  return /(?:^|,\s*)(?:CN|O)\s*=\s*"?[^",]*\bAgileBits\b/i.test(subject);
+  // The real op.exe (2.20 to 2.43) is signed as "CN=Agilebits, O=Agilebits, [L=Toronto, ]S=Ontario, C=CA": pin the whole
+  // organisation, so a look-alike such as "O=Not Agilebits Ltd" fails.
+  const f = {};
+  for (const m of String(parsed.Subject || '').matchAll(/(?:^|,)\s*([\w.]+)\s*=\s*("(?:[^"]|"")*"|[^,]*)/g)) {
+    const v = m[2].trim();
+    f[m[1].toUpperCase()] = v.startsWith('"') ? v.slice(1, -1).replace(/""/g, '"') : v;
+  }
+  return /^agilebits$/i.test(f.O || '') && f.C === 'CA' && /^ontario$/i.test(f.S || f.ST || '');
 }
 
 function defaultExecFile(file, args, opts) {
@@ -959,7 +965,7 @@ else process.exit(1);
           platform: 'win32',
           runner: async (file, args, opts) => {
             winCalls.push({ file, args, opts });
-            return { ok: true, stdout: JSON.stringify({ Status: 'Valid', Subject: 'CN=AgileBits Inc., O=AgileBits Inc., C=CA' }) };
+            return { ok: true, stdout: JSON.stringify({ Status: 'Valid', Subject: 'CN=Agilebits, O=Agilebits, L=Toronto, S=Ontario, C=CA' }) };
           }
         });
         assert.equal(winOk.ok, true);
@@ -968,9 +974,13 @@ else process.exit(1);
         assert.equal(winCalls[0].args[1], '-NonInteractive');
         assert.ok(!winCalls[0].args.join(' ').includes(winPath), 'Windows path is never interpolated into the command');
         assert.equal(winCalls[0].opts.env.DOT_OP_PATH, winPath);
-        assert.equal(parseWindowsSignature(JSON.stringify({ Status: 'Valid', Subject: 'CN="AgileBits Inc.", O="AgileBits Inc.", C=CA' })), true);
-        assert.equal(parseWindowsSignature(JSON.stringify({ Status: 'NotSigned', Subject: 'CN=AgileBits Inc.' })), false);
-        assert.equal(parseWindowsSignature(JSON.stringify({ Status: 'HashMismatch', Subject: 'CN=AgileBits Inc.' })), false);
+        assert.equal(parseWindowsSignature(JSON.stringify({ Status: 'Valid', Subject: 'CN=Agilebits, O=Agilebits, S=Ontario, C=CA' })), true, 'op 2.20 to 2.26 have no L=');
+        assert.equal(parseWindowsSignature(JSON.stringify({ Status: 'Valid', Subject: 'CN="Agilebits", O="Agilebits", S=Ontario, C=CA' })), true);
+        assert.equal(parseWindowsSignature(JSON.stringify({ Status: 'Valid', Subject: 'CN=Not Agilebits, O=Not Agilebits, S=Ontario, C=CA' })), false, 'look-alike organisation');
+        assert.equal(parseWindowsSignature(JSON.stringify({ Status: 'Valid', Subject: 'CN="Agilebits, Ltd", O="Agilebits, Ltd", S=Ontario, C=CA' })), false, 'quoted look-alike');
+        assert.equal(parseWindowsSignature(JSON.stringify({ Status: 'Valid', Subject: 'CN=Agilebits, O=Agilebits, S=Texas, C=US' })), false, 'same name elsewhere');
+        assert.equal(parseWindowsSignature(JSON.stringify({ Status: 'NotSigned', Subject: 'CN=Agilebits, O=Agilebits, L=Toronto, S=Ontario, C=CA' })), false);
+        assert.equal(parseWindowsSignature(JSON.stringify({ Status: 'HashMismatch', Subject: 'CN=Agilebits, O=Agilebits, L=Toronto, S=Ontario, C=CA' })), false);
         assert.equal(parseWindowsSignature(JSON.stringify({ Status: 'Valid', Subject: 'CN=Other Corp, O=Other Corp' })), false);
         assert.equal(parseWindowsSignature(JSON.stringify({ Status: 'Valid', Subject: 'CN=Other, L=AgileBits, C=CA' })), false);
         assert.equal(parseWindowsSignature('not-json'), false);

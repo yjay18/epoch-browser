@@ -54,6 +54,7 @@ module.exports = async h => {
   const opened = new Set(), open = url => { const id = tabs.create({ url, activate: false }); opened.add(id); return id; };
   const saved = settings.get('blocker');
   try {
+    await until(() => blocker.status().source !== 'domains', 30000); // the shipped engine loads just after start; a chunk's first suite can get here sooner
     blocker._setListUrls({ easylist: at('127.0.0.1', '/lists/easylist.txt'), easyprivacy: at('127.0.0.1', '/lists/easyprivacy.txt'), 'ublock-filters': at('127.0.0.1', '/lists/ublock-filters.txt') });
     const later = Math.max(Date.now(), blocker.status().nextCheck || 0) + 864e5; blocker._setNow(() => later); // past the weekly check
     const r = await blocker._check();
