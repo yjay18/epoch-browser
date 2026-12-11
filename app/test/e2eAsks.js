@@ -83,6 +83,15 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
     await S("agent('do','Compare fixture shapes');true");
     await until(() => !!releaseStep);
     check('322 /do field visible during work', await S("!agentFollow.hidden && agentBusy"));
+    check('340 /do says Steer and keeps the full task in view', await S(
+      'agentSubmit.textContent==="Steer" && agentQ.textContent.includes("Compare fixture shapes") && agentFollowInput.tagName==="TEXTAREA"'));
+    check('340 IME and Shift+Enter do not steer', await S(`(() => {
+      agentFollowInput.value='A draft in progress';
+      for (const opts of [{isComposing:true},{shiftKey:true}]) {
+        agentFollowInput.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true,...opts}));
+      }
+      return agentFollowInput.value==='A draft in progress' && !agentLog.querySelector('.owner');
+    })()`));
     await S("agentFollowInput.value='Compare circles';agentFollow.requestSubmit();true");
     await until(() => S("agentLog.textContent.includes('Compare circles')"));
     releaseStep(); await until(() => S('!agentBusy'));
@@ -95,9 +104,19 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
       requests.length = 0; releaseStep = null;
       await S("agent(" + JSON.stringify(kind) + ",'Describe the fixture');true");
       await until(() => !!releaseStep);
-      await S("agentFollowInput.value='Count the shapes';agentFollow.requestSubmit();true");
+      await S("agentFollowInput.value='Do not send me';agentFollow.requestSubmit();true");
+      check('340 /' + kind + ' shows the queue in its own row', await S(
+        'agentSubmit.textContent==="Queue" && !agentQueue.hidden && agentQueue.querySelector(".draft").textContent==="Do not send me"'));
+      check('340 /' + kind + ' can remove a queued prompt', await S(
+        'agentQueue.querySelector(".remove").click(); agentQueue.hidden && !pendingFollow.length'));
+      await S("agentFollowInput.value='Count';agentFollow.requestSubmit();true");
+      check('340 /' + kind + ' edit takes the prompt off the queue', await S(
+        'agentQueue.querySelector(".edit").click(); agentQueue.hidden && agentFollowInput.value==="Count" && document.activeElement===agentFollowInput'));
+      await S("agentFollowInput.value+=' the shapes';agentFollowInput.dispatchEvent(new Event('input'));agentSubmit.click();true");
       releaseStep();
       check('322 /' + kind + ' queues Enter during the answer', !!await until(async () => requests.length === 2 && await S('!agentBusy')) && requests[1]?.includes('Count the shapes') && requests[1]?.includes('Fixture summary'));
+      check('340 /' + kind + ' removed prompt never sent, and no stale queue', !requests.some(s => s.includes('Do not send me')) &&
+        await S('agentQueue.hidden && agentSubmit.textContent==="Send" && !document.getElementById("agentEarlier").hidden'));
     }
     let sawNote = false, calls = 0;
     agent.setProvider({ name: 'confirm-steer-fixture', available: () => true, complete: async req => {
@@ -105,9 +124,13 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
       sawNote = JSON.stringify(req.messages.at(-1)).includes('Owner, while you were working: Leave the form alone');
       return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Done' }] };
     } });
-    await S("agent('do','Inspect the fixture form');true");
+    await S("agent('do','Inspect the fixture form');agentFollowInput.value='Leave the form alone';agentFollowInput.focus();true");
     await until(() => Wr.pending.size === 1);
-    await S("agentFollowInput.value='Leave the form alone';agentFollow.requestSubmit();true");
+    check('340 steering spells out the effect on the pending request', !!await until(() => S('agentSubmit.textContent==="Decline & steer"')));
+    check('A note for the previous panel task cannot affect this approval', (await S("dot.agent.steer('Old correction',agentTurn-1)")).error==='not-running' && Wr.pending.size===1);
+    await sleep(450);
+    check('An incoming approval leaves the steering field focused', await S("document.activeElement===agentFollowInput && agentFollowInput.value==='Leave the form alone'"));
+    for (const type of ['keyDown', 'char', 'keyUp']) Wr.shellView.webContents.sendInputEvent({ type, keyCode: 'Return' });
     check('322 /do note declines the pending card', !!await until(async () => sawNote && !Wr.pending.size && await S('!agentBusy')) && await W(id).executeJavaScript('window.submits') === 0);
     let questions = 0;
     browser = agent.browserTools({ profile: P0, goal: 'use this tab', confirm: async () => { questions++; return true; }, onStop() {} });

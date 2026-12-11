@@ -1872,7 +1872,7 @@ let shownPrompt = null, promptAt = 0;
 // the next one that takes its place (a page can queue a download and then a permission request behind it).
 const PROMPT_ARM_MS = 500;
 // Pass-4 cards are labelled by the shell itself, so a name an outside agent or a page picked cannot pose as Dot.
-const KIND_TAG = { cap: 'Spend cap', login: 'Save login', mcp: 'Outside agent', key: 'API key', data: 'Dot data', takeover: 'Takeover',
+const KIND_TAG = { permission: 'Site permission', action: 'Action', 'mcp-upload': 'Outside agent', cap: 'Spend cap', login: 'Save login', mcp: 'Outside agent', key: 'API key', data: 'Dot data', takeover: 'Takeover',
   steps: 'Step cap', checkin: 'Check-in', visualizer: 'Visualizer', lab:'Lab · Run code and work with files', 'lab-export':'Export', 'lab-widget':'Dashboard', 'lab-network':'This Mac',
   'tab-edits': 'Tabs', background: 'Background', ghosts: 'Background tabs', extension: 'Extension', autofill: 'Autofill',
   'space-delete': 'Spaces', signin: 'Agent sign-in', passkey: 'Passkey', twofactor: '2FA code', 'http-auth': 'Sign in', 'client-cert': 'Certificate' };
@@ -1888,7 +1888,15 @@ function renderPrompt() {
       if (document.activeElement === cmd) cmd.blur();
     }
     shownPrompt = p; promptAt = performance.now();
-    promptText.replaceChildren(...(KIND_TAG[p.kind] ? [el('span', 'tag', KIND_TAG[p.kind]), ' '] : []), ...(p.origin !== KIND_TAG[p.kind] ? [el('b', null, p.origin)] : []), ' ' + sentence(p.text));
+    const request = el('span', 'request');
+    request.dir = 'auto';
+    const [question, ...lines] = sentence(p.text).split('\n');
+    request.append(el('span', 'question', question));
+    if (lines.length) request.append('\n' + lines.join('\n'));
+    const source = el('b', null, p.origin);
+    source.dir = 'auto';
+    promptText.replaceChildren(...(KIND_TAG[p.kind] ? [el('span', 'tag', KIND_TAG[p.kind]), ' '] : []),
+      ...(p.origin && p.origin !== KIND_TAG[p.kind] ? [source, ' '] : []), request);
     promptEl.dataset.kind = p.kind; promptText.title = p.text;
     let lead = false;
     promptChoices.replaceChildren(...p.choices.map(c => {
@@ -1923,14 +1931,17 @@ function renderPrompt() {
       const user = el('input'), pass = el('input');
       user.type = 'text'; user.autocomplete = 'username'; user.placeholder = 'Username'; user.setAttribute('aria-label', 'Username'); user.spellcheck = false;
       pass.type = 'password'; pass.autocomplete = 'current-password'; pass.placeholder = 'Password'; pass.setAttribute('aria-label', 'Password');
-      for (const f of [user, pass]) { f.className = 'prompt-field'; f.maxLength = f === user ? 512 : 1024; f.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); replyPrompt(p, 'signin'); } }; }
+      for (const f of [user, pass]) { f.className = 'prompt-field'; f.maxLength = f === user ? 512 : 1024; f.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing && !e.repeat) { e.preventDefault(); replyPrompt(p, 'signin'); } }; }
       promptChoices.prepend(user, pass); p.read = () => ({ user: user.value, pass: pass.value });
     }
     term.classList.add('prompting'); promptEl.hidden = false;
-    if (p.kind === 'action') promptChoices.querySelector('button')?.focus();
+    const composingNote = document.activeElement === agentFollowInput && (agentBusy || agentFollowInput.value);
+    if (p.kind === 'action' && !composingNote) promptChoices.querySelector('button')?.focus();
     if (p.fields) promptChoices.querySelector('input')?.focus();
   }
   promptMore.textContent = prompts.length > 1 ? '+' + (prompts.length - 1) : '';
+  promptMore.title = prompts.length > 1 ? (prompts.length === 2 ? '1 more request' : (prompts.length - 1) + ' more requests') : '';
+  promptMore.setAttribute('aria-label', promptMore.title);
   window.dotConsent?.sync(p);
 }
 function dropPrompt(id) {
@@ -2004,14 +2015,27 @@ async function clearKey() {
 let pending = null, pendingAt = 0, pendingTimer = 0;
 function showPanel() { closeList(); closeStartPanel(); closeTabSearch(); panel.hidden = false; syncOverlay(); }
 function closePanel() { answer(false); panel.hidden = true; syncOverlay(); }   // closing with a confirm open means no
-function clearConfirm() { pending = null; clearTimeout(pendingTimer); confirmEl.hidden = true; }
-function note(kind, text) { agentLog.append(el('li', kind, sentence(text))); agentLog.lastChild.scrollIntoView({ block: 'nearest' }); }
-function setBusy(on) { agentBusy = on; term.classList.toggle('busy', on); stopBtn.disabled = false; syncStop(); }
+function clearConfirm() { pending = null; clearTimeout(pendingTimer); confirmEl.hidden = true; syncAgentInput(); }
+function note(kind, text) {
+  const trail = $('#agentTrail');
+  const follow = trail.scrollHeight - trail.scrollTop - trail.clientHeight < 36;
+  const row = el('li', kind, kind === 'owner' ? text : sentence(text));
+  row.dir = 'auto';
+  agentLog.append(row);
+  if (follow || kind === 'owner') row.scrollIntoView({ block: 'nearest' });
+}
+function setBusy(on) {
+  agentBusy = on;
+  term.classList.toggle('busy', on);
+  stopBtn.disabled = false;
+  syncStop();
+  syncAgentInput();
+}
 const syncStop = () => { stopBtn.hidden = !agentBusy && !paused.length; };
 // Main aborts the run and settles any open confirm with "no"; the run's own result then says "stopped".
 function stopRun() {
   if (!agentBusy) return;
-  clearConfirm(); stopBtn.disabled = true;
+  clearConfirm(); stopBtn.disabled = true; syncAgentInput();
   call(dot.agent.stop?.());
 }
 // While a task is paused, stop ends the paused tasks (Dot's own run and outside agents alike); otherwise it stops /ask, /do, /tldr.
@@ -2028,43 +2052,118 @@ document.getElementById('agentLab').onchange=e=>panel.classList.toggle('lab-on',
 // §166: /tldr and /ask answers take follow-ups in a small field; Lab and Files belong to /do only.
 let agentThread = [];
 const agentPast = document.getElementById('agentPast'), agentFollow = document.getElementById('agentFollow'), agentFollowInput = document.getElementById('agentFollowInput');
-const pendingFollow = [];
+// A correction belongs to this task. A queued question is a separate
+// exchange. Show pending questions until sent and keep failed drafts inert.
+const pendingFollow = [], returnedFollow = [];
+const agentSubmit = $('#agentSubmit'), agentQueue = $('#agentQueue');
+let agentTurn = Date.now();
+function syncAgentInput() {
+  const running = agentBusy && panel.dataset.kind === 'do';
+  const label = running ? pending ? 'Decline & steer' : 'Steer' : agentBusy ? 'Queue' : 'Send';
+  const question = running ? pending ? 'Give a different instruction' : 'Steer this task' :
+    agentBusy ? 'Queue a follow-up' : panel.dataset.kind === 'do' ? 'Continue the task' : 'Ask a follow-up';
+  const mode = panel.dataset.kind === 'do' ? 'Task' : panel.dataset.kind === 'tldr' ? 'Summary' : 'Question';
+  const state = agentBusy ? stopBtn.disabled ? 'Stopping' : pending ? 'Waiting for you' : agentFollow.hidden ? 'Planning' : panel.dataset.kind === 'do' ? 'Working' :
+    panel.dataset.kind === 'tldr' ? 'Reading' : 'Thinking' : mode;
+  if ($('#agentState').textContent !== state) $('#agentState').textContent = state;
+  panel.classList.toggle('working-now', agentBusy);
+  panel.classList.toggle('waiting', !!pending);
+  $('#agentEarlier').hidden = !agentPast.childElementCount;
+  agentSubmit.textContent = label;
+  agentSubmit.title = label + ' (Enter)';
+  agentFollowInput.placeholder = question;
+  agentFollowInput.setAttribute('aria-label', question);
+  const drafting = !!agentFollowInput.value.trim();
+  agentSubmit.disabled = !drafting || agentBusy && stopBtn.disabled;
+  for (const edit of agentQueue.querySelectorAll('.edit')) edit.disabled = drafting;
+}
+function showFollowQueue() {
+  agentQueue.replaceChildren();
+  for (const list of [pendingFollow, returnedFollow]) list.forEach((text, index) => {
+    const row = el('li'), label = el('span', 'when', list === pendingFollow ? 'Queued' : 'Draft');
+    const body = el('span', 'draft', text), edit = el('button', 'btn quiet edit', 'Edit'), remove = el('button', 'btn quiet remove', '×');
+    body.dir = 'auto'; body.title = text;
+    edit.type = remove.type = 'button';
+    remove.title = 'Remove'; remove.setAttribute('aria-label', 'Remove ' + label.textContent.toLowerCase() + ' question ' + (index + 1));
+    const take = () => {
+      list.splice(index, 1);
+      showFollowQueue();
+      agentFollowInput.focus();
+    };
+    edit.onclick = () => {
+      if (agentFollowInput.value.trim()) return;
+      agentFollowInput.value = text;
+      take();
+      agentFollowInput.setSelectionRange(text.length, text.length);
+    };
+    remove.onclick = take;
+    row.append(label, body, edit, remove);
+    agentQueue.append(row);
+  });
+  agentQueue.hidden = !agentQueue.childElementCount;
+  syncAgentInput();
+}
+function restoreFollow(texts) {
+  for (const text of texts) {
+    if (!agentFollowInput.value) agentFollowInput.value = text;
+    else returnedFollow.push(text);
+  }
+  showFollowQueue();
+}
+agentFollowInput.addEventListener('input', syncAgentInput);
+agentFollowInput.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+  e.preventDefault();
+  if (!e.repeat) agentFollow.requestSubmit();
+});
 agentFollow.addEventListener('submit', async e => {
   e.preventDefault();
   const text = agentFollowInput.value.trim();
-  if (!text) return;
+  if (!text || agentFollow.hidden || agentBusy && stopBtn.disabled) return;
   agentFollowInput.value = '';
+  syncAgentInput();
+  agentFollowInput.focus();
+  const turn = agentTurn;
   const kind = panel.dataset.kind === 'do' ? 'do' : 'ask';
   if (agentBusy && kind === 'do') {
-    const result = await call(dot.agent.steer(text));
-    if (result.ok) { note('owner', text); return; }
-    if (result.error !== 'not-running') { agentFollowInput.value = text; echo(errText(result)); return; }
+    const result = await call(dot.agent.steer(text, turn));
+    if (result.ok) { if (turn === agentTurn) note('owner', text); return; }
+    // A reply ending in the meantime must not turn a correction into a new run.
+    restoreFollow([text]);
+    echo(result.error === 'not-running' ? 'Task finished · draft kept' : errText(result));
+    return;
   }
-  if (agentBusy) pendingFollow.push(text);
+  if (agentBusy) { pendingFollow.push(text); showFollowQueue(); }
   else agent(kind, text, true);
 });
 async function agent(kind, text, follow = false) {
-  if(kind==='lab'){document.getElementById('agentLab').checked=true;panel.classList.add('lab-on');kind='do';}
   if (agentBusy) return echo(ERR.busy);
-  setBusy(true);
+  if(kind==='lab'){document.getElementById('agentLab').checked=true;panel.classList.add('lab-on');kind='do';}
+  agentTurn++;
   panel.dataset.kind = kind; agentFollow.hidden = false;
+  setBusy(true);
   if (follow && agentThread.length) {   // the answer on screen moves up into the thread
     const last = agentThread.at(-1), row = el('div', 'exchange');
     row.append(el('p', 'pq', last.q), el('div', 'answer', last.a)); agentPast.append(row);
   } else { agentThread = []; agentPast.replaceChildren(); }
-  agentQ.textContent = kind === 'do' ? '/do ' + text : kind === 'tldr' ? '/tldr' : text;
+  $('#agentEarlier').open = false;
+  agentQ.textContent = kind === 'tldr' ? 'Summarise this page' : text;
+  agentQ.scrollTop = 0;
   agentLog.replaceChildren(); clearConfirm();
   const wait = el('p', 'thinking'); wait.append(el('i', 'led'), kind === 'do' ? 'Working…' : kind === 'tldr' ? 'Reading…' : 'Thinking…');
   agentOut.replaceChildren(wait);
   showPanel();
-  const r = await call(kind === 'do' ? dot.agent.do(text,document.getElementById('agentLab').checked,false,agentThread.slice(-4)) : kind === 'tldr' ? dot.agent.tldr() : dot.agent.ask(text, agentThread.slice(-4)));
+  const r = await call(kind === 'do' ? dot.agent.do(text,document.getElementById('agentLab').checked,false,agentThread.slice(-4),agentTurn) : kind === 'tldr' ? dot.agent.tldr() : dot.agent.ask(text, agentThread.slice(-4)));
   if (r.unread?.length) pendingFollow.unshift(...r.unread);
   setBusy(false); clearConfirm();   // main has settled any confirm by now
   agentOut.replaceChildren();
-  if (!r.ok && (SETUP.has(r.error) || r.error === 'stopped') && pendingFollow.length) {
-    agentFollowInput.value = [...pendingFollow.splice(0), agentFollowInput.value].filter(Boolean).join(' ');
+  if (!r.ok && pendingFollow.length) restoreFollow(pendingFollow.splice(0));
+  if (!r.ok && SETUP.has(r.error)) {
+    if (follow) restoreFollow([text]);
+    if (agentFollowInput.value || returnedFollow.length) agentOut.append(el('p', 'err', sentence(errText(r))));
+    else { closePanel(); echo(errText(r), 4500); }
+    return r;
   }
-  if (!r.ok && SETUP.has(r.error)) { closePanel(); echo(errText(r), 4500); return r; }
   if (r.error === 'stopped') {
     if (panel.hidden) { echo(ERR.stopped); return r; }   // stopped from the bar with the panel closed: say it there
     // main logs "stopped" before it answers, but Electron does not order that event against the reply: add it here if it lags
@@ -2081,7 +2180,11 @@ async function agent(kind, text, follow = false) {
     if (meta.length) agentOut.append(el('p', 'meta', meta.join(' · ')));
   }
   if (kind === 'do' && r.receipt && typeof r.receipt === 'object') agentOut.append(receiptOf(r.receipt)); // §203
-  if (pendingFollow.length) return agent(kind === 'do' ? 'do' : 'ask', pendingFollow.shift(), true);
+  if (pendingFollow.length) {
+    const next = pendingFollow.shift();
+    showFollowQueue();
+    return agent(kind === 'do' ? 'do' : 'ask', next, true);
+  }
   loadUsage();   // the run's spend, in case no usage:update arrived
   showPanel();   // reopen if it was closed mid-run: the answer was asked for
   return r;
@@ -2090,7 +2193,7 @@ async function agent(kind, text, follow = false) {
 /** §206: /rehearse: the plan as an editable storyboard; Run sends the goal with the edited steps to /do. */
 async function rehearse(goal) {
   if (agentBusy) return echo(ERR.busy);
-  setBusy(true); panel.dataset.kind = 'do'; agentFollow.hidden = true; agentThread = []; agentPast.replaceChildren();
+  panel.dataset.kind = 'do'; agentFollow.hidden = true; agentThread = []; agentPast.replaceChildren(); setBusy(true);
   agentQ.textContent = '/rehearse ' + goal; agentLog.replaceChildren(); clearConfirm();
   const wait = el('p', 'thinking'); wait.append(el('i', 'led'), 'Planning…'); agentOut.replaceChildren(wait); showPanel();
   const r = await call(dot.agent.plan(goal));
@@ -2145,7 +2248,7 @@ $('#agentClose').onclick = closePanel;
 confirmEl.addEventListener('keydown', e => {
   if (e.key !== 'Enter' || e.isComposing || e.target.id === 'deny') return;
   e.preventDefault();
-  if (performance.now() - pendingAt > 400) answer(true);   // an Enter already on its way while typing is not a yes
+  if (!e.repeat && performance.now() - pendingAt > 400) answer(true);   // an Enter already on its way while typing is not a yes
 });
 
 // ---------- takeover (17.6, 17.13): pause, see, hand back ----------
@@ -2524,7 +2627,10 @@ dot.on('agent:confirm', req => {
   if (req.question) $('#confirmWhat').textContent = sentence(String(req.question));
   $('#confirmWhy').textContent = req.reason ? sentence(String(req.reason)) : '';
   confirmEl.classList.toggle('leave', leave);
-  confirmEl.hidden = false; showPanel(); confirmEl.focus();
+  // An approval arriving under the owner's keystrokes must not turn
+  // Enter in a correction into Yes. A notification click still focuses No.
+  confirmEl.hidden = false; syncAgentInput(); showPanel();
+  if (document.activeElement !== agentFollowInput) confirmEl.focus();
   // main counts no answer within 60 s as no; drop the card at the same time
   pendingTimer = setTimeout(() => { if (pending === req) { clearConfirm(); note('info', 'No answer in 60 s'); } }, 60000);
 });

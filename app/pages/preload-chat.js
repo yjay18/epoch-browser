@@ -22,7 +22,7 @@ if (trustedPage === 'pages/chat.html') {
     dictationState: () => call('chat:dictation-state', {}),
     dictation: () => call('chat:dictation', {}),
     stop: chatId => call('chat:stop', { chatId: s(chatId) }),
-    steer: (chatId, text) => call('chat:steer', { chatId: s(chatId), text: s(text) }),
+    steer: (chatId, text, messageId) => call('chat:steer', { chatId: s(chatId), text: s(text), messageId: s(messageId) }),
     restyle: (chatId, messageId, op) => call('chat:restyle', { chatId, messageId, op }),
     undoMemory: id => call('memory:delete', { id: s(id) }),
     list: query => call('chat:list', { query: s(query) }),

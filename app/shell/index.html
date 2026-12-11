@@ -19,6 +19,7 @@
 <link rel="stylesheet" href="materials/phosphor.css">
 <link rel="stylesheet" href="glass-menus.css">
 <link rel="stylesheet" href="confirm-card.css">
+<link rel="stylesheet" href="agent-panel.css">
 </head>
 <body>
 <!-- Toolbar glyphs on a 7x7 LED grid, drawn once and reused with <use>. -->
@@ -177,17 +178,30 @@
       </section>
       <!-- Agent answers, step log and confirm card. Shown only while the overlay is open. -->
       <section id="agent" class="agent" aria-label="Agent" tabindex="-1" hidden data-dot-ai-only>
-        <div class="agent-head"><span id="agentQ" class="q"></span><label class="lab-toggle"><input id="agentLab" type="checkbox" role="switch"><span>Lab<small>Run code and work with files</small></span></label><button id="openLab" class="tk">Files</button><button id="agentPause" class="tk" title="Pause the agent and take the wheel" hidden>Pause</button><button id="agentClose" class="esc close-button" aria-label="Close" title="Close (Esc)">×</button></div>
-        <div id="agentPast" class="agent-past"></div>
-        <ol id="agentLog" class="log" aria-live="polite"></ol>
+        <div class="agent-head">
+          <span id="agentState" role="status"></span>
+          <label class="lab-toggle" title="Run code and work with files"><input id="agentLab" type="checkbox" role="switch" aria-label="Lab · Run code and work with files"><span>Lab</span></label>
+          <button id="openLab" class="tk">Files</button>
+          <button id="agentPause" class="tk" title="Pause the agent and take the wheel" hidden>Pause</button>
+          <button id="agentClose" class="esc close-button" aria-label="Close" title="Close (Esc)">×</button>
+        </div>
+        <p id="agentQ" dir="auto"></p>
+        <div id="agentTrail">
+          <details id="agentEarlier" hidden><summary>Earlier replies</summary><div id="agentPast" class="agent-past"></div></details>
+          <ol id="agentLog" class="log" aria-live="polite"></ol>
+          <div id="agentOut" class="out" aria-live="polite"></div>
+        </div>
         <div id="confirm" class="confirm" role="alertdialog" aria-labelledby="confirmWhat" aria-describedby="confirmWhy" tabindex="-1" hidden>
-          <p class="ask">The agent wants to</p>
+          <p class="ask">Approval needed</p>
           <p id="confirmWhat" class="what"></p>
           <p id="confirmWhy" class="why"></p>
           <div class="row"><button id="deny" class="btn">No <kbd>Esc</kbd></button><button id="allow" class="btn primary">Yes <kbd>↵</kbd></button></div>
         </div>
-        <div id="agentOut" class="out" aria-live="polite"></div>
-        <form id="agentFollow" class="agent-follow" hidden><input id="agentFollowInput" aria-label="Follow-up" placeholder="Ask a follow-up" autocomplete="off" spellcheck="false" maxlength="2000"></form>
+        <ol id="agentQueue" aria-label="Follow-ups" aria-live="polite" hidden></ol>
+        <form id="agentFollow" class="agent-follow" hidden>
+          <textarea id="agentFollowInput" rows="1" dir="auto" aria-label="Follow-up" placeholder="Ask a follow-up" autocomplete="off" spellcheck="false" maxlength="2000"></textarea>
+          <button id="agentSubmit" type="submit" class="btn" disabled>Send</button>
+        </form>
       </section>
       <!-- pass 4.5: the start page panel (17.8.3): every start-page command's function, plus Show in bar. Overlay. -->
       <section id="startPanel" class="agent start" aria-label="Start page" hidden>

@@ -19,6 +19,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§340. The task panel labels whether the next input steers, declines and steers, queues a question or sends a new message. Keep focus in a correction when approval arrives. Stop or failed work gives any unread notes back as drafts. Use the existing guarded prompt controls in the expanded sheet, preserving the safe choice, arming interval and native text editing.
+
 §338. Only the current full visualizer's registered main frame can request lyrics for its own song revision. The renderer can choose an issued result or a line index. Main chooses the provider, tab, player and seek target. The screen handles Escape for its own dialogs.
 
 Settings → Outside agents lists the folders approved for each agent. Remove withdraws that folder grant through the Settings-only mcp:set handler.
@@ -157,6 +159,7 @@ Settings → Outside agents lists the folders approved for each agent. Remove wi
 - [presentation.js](../../presentation.js) — §199: presentation mode. On while a page in Dot shares the screen &#40;from the screen card&#39;s Share until that tab goes to another page or closes&#41; or…
 - [qr.js](../../qr.js) — Byte-mode QR, error correction M, versions 1–15. No renderer or network dependencies.
 - [settings-store.js](../../settings-store.js) — Typed settings with defaults and validation, shared by every main-process module. No Electron at the top level.
+- [shell/agent-panel.css](../../shell/agent-panel.css) — One request, its activity and one live input. The history gives way to a decision.
 - [shell/confirm-card.css](../../shell/confirm-card.css) — §325: the /do agent&#39;s Yes/No card reads like the chat&#39;s &#40;§322&#41;: no box or accent bar, an orange dot while Dot waits, one No &#124; Yes capsule. Loaded…
 - [shell/external-apps.css](../../shell/external-apps.css) — externalAppSheet &#123; position:fixed; z-index:135; top:calc&#40;var&#40;--bar-h&#41; + 10px&#41;; width:min&#40;420px,calc&#40;100vw - 24px&#41;&#41;; max-height:calc&#40;100vh -…
 - [shell/external-apps.js](../../shell/external-apps.js) — App links wait here for an owner action; a chip never expands or launches itself.

@@ -965,7 +965,7 @@ async function homeCommands(P) {
 let runSeq = 0;
 
 /** args: already-validated fields for the agent function (question, others, goal). The run is P's, in W. */
-async function agentCall(W, P, fn, args) {
+async function agentCall(W, P, fn, args, turn) {
   await keys.readyFor(P);
   const runId = ++runSeq, m = W.tabs;
   let n = 0;
@@ -1003,7 +1003,8 @@ async function agentCall(W, P, fn, args) {
   });
   const notes = [];
   let count = 0;
-  const panelRun = { steer(text) {
+  const panelRun = { steer(text, target) {
+    if (target !== turn || ctrl.signal.aborted) return { ok: false, error: 'not-running' };
     if (count >= 20) return { ok: false, error: 'limit', message: 'Note limit reached' };
     count++;
     notes.push(text);
@@ -1019,16 +1020,18 @@ async function agentCall(W, P, fn, args) {
   runWc?.on('did-navigate', visited);
   const sealed = () => receipt && { sites: [...receipt.sites].slice(0, 12), moreSites: Math.max(0, receipt.sites.size - 12), typed: receipt.typed, signedIn: [...receipt.signedIn].slice(0, 6), allowed: receipt.allowed, declined: receipt.declined };
   const stopped = () => { log({ kind: 'info', text: 'stopped' }); return { ok: false, runId, error: 'stopped', message: 'stopped' }; };
+  const remaining = () => notes.length ? { unread: notes.splice(0) } : {};
   try {
     let resultTab = runTab;
     const r = await fn({ ...args, notes, page, log, confirm, signal: ctrl.signal, profile: P, tabId: runTab,
       onResultTab: id => { if (Number.isInteger(id)) resultTab = id; } });
     if (receipt && r.ok) W.panelTab = r.tabId ?? resultTab;
-    const unread = notes.length ? { unread: notes.splice(0) } : {};
     // the log line goes out before the invoke resolves: the shell drops log lines after that
-    return r && r.error === 'stopped' ? { ...stopped(), ...unread, ...(receipt ? { receipt: sealed() } : {}) } : { ...r, runId, ...unread, ...(receipt ? { receipt: sealed() } : {}) };
+    const result = r?.error === 'stopped' ? stopped() : { ...r, runId };
+    return { ...result, ...remaining(), ...(receipt ? { receipt: sealed() } : {}) };
   } catch (err) {
-    return ctrl.signal.aborted ? stopped() : { ok: false, runId, error: 'internal', message: String(err && err.message || err) };
+    const result = ctrl.signal.aborted ? stopped() : { ok: false, runId, error: 'internal', message: String(err && err.message || err) };
+    return { ...result, ...remaining(), ...(receipt ? { receipt: sealed() } : {}) };
   } finally { if (W.panelRun === panelRun) delete W.panelRun; W.live.delete(ctrl); W.agentTabs.delete(runTab); if (runWc && !runWc.isDestroyed()) runWc.removeListener('did-navigate', visited); }
 }
 
@@ -1180,16 +1183,16 @@ function registerIpc() {
     const ids = [...new Set(mt.refs.map(m.resolveRef))].filter(id => id != null && id !== here).slice(0, 4);
     return agentCall(Wof(meta.profile), meta.profile, agent.ask, { question: mt.question.trim() || q, others: ids.map(m.pageFor).filter(Boolean), prior: earlier });
   });
-  handle('agent:steer', ({ text }, meta) => {
+  handle('agent:steer', ({ text, turn }, meta) => {
     const owner = meta.W, value = typeof text === 'string' && text.trim();
     if (!value || value.length > 2000) return BAD;
-    return owner.panelRun?.steer(value) || { ok: false, error: 'not-running' };
+    return owner.panelRun?.steer(value, turn) || { ok: false, error: 'not-running' };
   });
-  handle('agent:do', ({ goal, lab, background, prior }, meta) => {
+  handle('agent:do', ({ goal, lab, background, prior, turn }, meta) => {
     const g = str(goal), earlier = panelPrior(prior);
-    if (!g || !earlier) return BAD;
+    if (!g || !earlier || (turn !== undefined && (!Number.isSafeInteger(turn) || turn < 1))) return BAD;
     if (earlier.some(x => KEYISH.test(x.q) || KEYISH.test(x.a))) return KEY_IN_TEXT;
-    return agentCall(Wof(meta.profile), meta.profile, agent.run, { goal: g, lab: lab === true, background: background === true, prior: earlier });
+    return agentCall(Wof(meta.profile), meta.profile, agent.run, { goal: g, lab: lab === true, background: background === true, prior: earlier }, turn);
   });
   handle('agent:tldr', (_p, meta) => agentCall(Wof(meta.profile), meta.profile, agent.tldr, {}));
   handle('agent:plan', ({ goal }, meta) => { const g = str(goal); return g ? agentCall(Wof(meta.profile), meta.profile, agent.plan, { goal: g }) : BAD; }); // §206

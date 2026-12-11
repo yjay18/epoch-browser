@@ -1,0 +1,83 @@
+/* One request, its activity and one live input. The history gives way to a decision. */
+#agent:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: linear-gradient(var(--menu), var(--menu)), var(--bg);
+  padding: 14px 16px 16px;
+  max-height: min(660px, calc(100vh - var(--bar-h) - 24px));
+  font: 13px/1.5 var(--sans);
+  scrollbar-width: thin;
+}
+#agent > :not(#agentTrail) { flex-shrink: 0; }
+#agent .agent-head { gap: 10px; min-height: 22px; }
+#agent .agent-head > button:last-child { margin-left: 0; }
+#agentState { display: flex; align-items: center; gap: 8px; margin-right: auto; font: 500 12px var(--sans); color: var(--soft); }
+#agentState::before {
+  content: ""; flex: none; width: 13px; height: 13px;
+  background: radial-gradient(circle, currentColor 1.15px, transparent 1.48px) 0 0 / 4.4px 4.4px;
+}
+#agent.working-now #agentState::before, #agent.waiting #agentState { color: var(--accent); }
+#agent .agent-head :is(.lab-toggle,.tk) { font: 500 12px var(--sans); gap: 6px; }
+#agentQ { margin: 0; max-height: 6em; overflow-y: auto; overflow-wrap: anywhere; white-space: pre-wrap; font: 550 15px/1.45 var(--sans); letter-spacing: -.012em; }
+#agentTrail { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+#agentTrail:not(:has(#agentLog li, #agentEarlier:not([hidden]), #agentOut > :not(.thinking))) { display: none; }
+#agentEarlier { padding: 0 0 8px; }
+#agentEarlier > summary { cursor: pointer; color: var(--muted); font: 11px/1.5 var(--mono); }
+#agentEarlier[open] > summary { margin-bottom: 10px; }
+#agentEarlier .answer { overflow-wrap: anywhere; white-space: pre-wrap; }
+#agentLog { margin: 0; padding: 0; font: 12px/1.5 var(--sans); }
+#agentLog li { padding: 3px 4px 3px 18px; position: relative; }
+#agentLog li:not(.owner)::before { content: ""; position: absolute; left: 3px; top: 10px; width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+#agentLog li:not(.owner):not(:last-child)::after {
+  content: ""; position: absolute; left: 4.5px; top: 16px; height: calc(100% - 8px); background: var(--line-strong); width: 1px;
+}
+#agent.working-now #agentLog li:last-child:not(.error) { color: var(--fg); }
+#agent.working-now #agentLog li:last-child::before { color: var(--accent); }
+#agentLog li.owner {
+  margin-block: 5px; width: fit-content; max-width: 90%; margin-left: auto;
+  padding: 6px 10px; border-left: 2px solid var(--accent); border-radius: 3px 9px 9px 3px;
+  color: var(--fg); background: color-mix(in srgb, var(--fg) 5%, transparent);
+}
+#agentLog .owner::before { content: "You"; margin-right: .65em; color: var(--muted); font: 11px var(--mono); }
+#agentOut:has(> .thinking:only-child) { display: none; }
+#agentOut .meta { font: 11px/1.5 var(--mono); }
+#agentLog:empty + #agentOut { margin-top: 0; padding-top: 0; border-top: 0; }
+#agent #confirm {
+  border-radius: 12px; margin: 0; padding: 12px; gap: 5px; max-height: min(42vh, 360px); overflow: auto;
+  border: 1px solid color-mix(in srgb, var(--accent) 23%, var(--line));
+  background: color-mix(in srgb, var(--accent) 4%, transparent);
+}
+#agent #confirm .ask { color: var(--soft); font: 500 11px var(--sans); }
+#agent #confirm .what, #agent #confirm .why { overflow-wrap: anywhere; }
+#agent #confirm .why { color: var(--soft); }
+#agent #confirm .row { margin-top: 6px; }
+#agentFollow {
+  display: flex; align-items: flex-end; gap: 8px;
+  margin: 0; border: 1px solid var(--line-strong); border-radius: 12px; padding: 5px; background: color-mix(in srgb, var(--fg) 3%, transparent);
+  transition: border-color var(--t-quick);
+}
+#agentFollow:focus-within { border-color: color-mix(in srgb, var(--accent) 58%, var(--line)); }
+#agentFollowInput {
+  flex: 1; field-sizing: content; min-width: 36px; max-height: min(8.7em, 20vh); min-height: 30px;
+  padding: 5px 6px; margin: 0; background: none; color: var(--fg); outline: none; border: 0; resize: none; font: 13.5px/1.45 var(--sans);
+}
+#agentFollowInput::placeholder { color: var(--muted); }
+#agentSubmit {
+  flex: none; border: 0; background: var(--fg); color: var(--bg);
+  height: 30px; padding-inline: 12px; border-radius: 8px; font: 550 12px var(--sans);
+}
+#agentSubmit:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 88%, var(--bg)); }
+#agentSubmit:disabled { background: var(--hover); color: var(--muted); opacity: 1; }
+#agentQueue { margin: 0; padding: 0; max-height: min(130px, 18vh); overflow-y: auto; scrollbar-width: thin; list-style: none; }
+#agentQueue li { display: flex; gap: 6px; align-items: center; padding: 4px 2px; font-size: 12px; border-top: 1px solid var(--line); }
+#agentQueue .when { color: var(--muted); font: 11px var(--mono); }
+#agentQueue .draft { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#agentQueue .btn { flex: none; padding: 3px 6px; font: 12px var(--sans); }
+#agentQueue .remove { font-size: 17px; }
+#agent :is(#agentSubmit, #agentQueue button):focus-visible { outline: 1.5px solid var(--accent); outline-offset: 1px; }
+@media (max-height: 520px) {
+  #agent:not([hidden]) { gap: 8px; padding: 10px 12px; }
+  #agentQ { max-height: 2.9em; }
+  #agent #confirm { max-height: 34vh; }
+}

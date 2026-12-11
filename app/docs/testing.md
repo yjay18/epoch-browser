@@ -47,6 +47,8 @@ The quick Intel launch check is the same override with `test/electron-lock.sh np
 Use an absolute output directory for screenshots. See [shot.js](../shot.js) `EXPECTED_PNGS`
 for the current expected count; do not copy a count into documentation.
 `--no-shots` skips screenshot coverage; report that limitation explicitly.
+
+For steering, queued questions, approvals, site prompts, docked chat and Ghost tabs, set `DOT_SHOT_PASSES=passAgentControl` on the locked shot command. This opt-in pass stages synthetic tasks on loopback pages with no model or permission grant. Pair it with `asks,ui,chatui,yescards,mention,devtoolschat` for real actions, focus and delivery.
 The `packaged` suite inspects package paths/fuses; it never launches the packaged application.
 Native harnesses must retain hidden windows, mock Keychain, device stubs and throwaway paths.
 Do not run live camera, microphone, picture-in-picture or real macOS full-screen experiments as tests.

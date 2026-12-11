@@ -306,6 +306,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/run-parallel.js](../../test/run-parallel.js) — Adaptive parallel e2e runner &#40;ARCHITECTURE.md 113&#41;. Splits the suites of e2e.js into chunks &#40;whole dependency groups, balanced by…
 - [test/settings-dom.js](../../test/settings-dom.js) — Minimal Settings document fixture for the page controllers.
 - [test/settings-groups.js](../../test/settings-groups.js) — Exercise page selection, session IPC and result controls without Electron.
+- [test/shotAgentControl.js](../../test/shotAgentControl.js) — Renderer fixtures for the same task in the shell, chat and Ghost tabs. Only loopback pages. No model call, no accepted action and no capture of…
 - [test/shotAiOff.js](../../test/shotAiOff.js) — Welcome/tour and AI off captures using the shot harness profile only.
 - [test/shotDotted.js](../../test/shotDotted.js) — Twenty-four frozen real Home scenes, including HTML clocks, weather and the design canvas; shot profile only.
 - [test/shotFeedback.js](../../test/shotFeedback.js) — One hidden sheet capture with a disposable local page and main&#39;s actual masked preview.

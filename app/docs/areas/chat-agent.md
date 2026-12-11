@@ -29,6 +29,8 @@ Outside agents attach checked local file snapshots to top-level file inputs. Set
 
 §322. New consent cards record their position in the reply. A steering note declines waiting cards and joins the next model step.
 
+§340. Full and docked chat bind steering to a reply id. Refuse a stale, cancelled or over-limit correction before answering any outstanding cards. Review scrolls to the request and focuses No. Preserve unsubmitted conversation drafts and their mention tokens only in the current renderer. New chat starts empty. A live note only sends text. Keep Lab available to turn off during work.
+
 §241.1 excludes the bundled tour tab from list_tabs, mentions and numbered page context. Tab mutations, switching and page adapters refuse tour targets, including guessed ids and group members, before consent or side effects. Chat Undo also skips tour tabs when restoring layout and focus.
 
 §234 amendment: Standalone one-shot calls and active reading translation controllers abort on disable; translation callbacks cannot prompt for caps or record usage while AI is off.

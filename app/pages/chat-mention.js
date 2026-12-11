@@ -54,8 +54,9 @@
       }
     };
   }
-  function mount({ input, api, changed }) {
-    const map = tokens(), menu = document.createElement('div');
+  function mount({ input, api, changed, enabled }) {
+    let map = tokens();
+    const menu = document.createElement('div');
     menu.id = 'mentionPicker'; menu.className = 'mention-picker'; menu.hidden = true;
     menu.setAttribute('role', 'listbox'); menu.setAttribute('aria-label', 'Attach'); document.body.append(menu);
     input.setAttribute('role', 'combobox'); input.setAttribute('aria-haspopup', 'listbox');
@@ -117,6 +118,7 @@
       }
     }
     async function update() {
+      if (enabled && !enabled()) return close();
       map.sync(input.value);
       if (input.selectionStart !== input.selectionEnd || map.contains(input.selectionStart)) return close();
       const before = input.value.slice(0, input.selectionStart), match = /(?:^|\s)@([^\n@]*)$/.exec(before);
@@ -149,7 +151,12 @@
     input.addEventListener('scroll', () => { if (!menu.hidden) anchor(); });
     menu.addEventListener('scroll', () => { if (!menu.hidden) anchor(); });
     root.addEventListener('resize', close);
-    return { payload: trim => map.payload(input.value, trim), reset() { map.reset(); close(); }, close, update };
+    return {
+      payload: trim => map.payload(input.value, trim),
+      // Only this renderer can put these draft tokens back. No tab handles go on disk.
+      take() { map.sync(input.value); const old = map; map = tokens(); close(); return old; },
+      reset(saved) { map = saved || tokens(); dismissed = ''; close(); }, close, update
+    };
   }
   const api = { filter, score, tokens, mount };
   if (typeof module !== 'undefined') module.exports = api;

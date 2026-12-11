@@ -6,7 +6,8 @@
     const [sites, cookies] = reach.split(/, including /i);
     return [sites && sites[0].toUpperCase() + sites.slice(1), cookies && 'Read ' + cookies].filter(Boolean);
   }
-  const needsSheet = (p, width, available) => p?.kind === 'mcp-upload' || p?.kind === 'extension' && p.choices.some(c => c.id === 'add') || width > available;
+  const needsSheet = (p, width, available) => p?.kind === 'mcp-upload' || p?.kind === 'extension' && p.choices.some(c => c.id === 'add') ||
+    p?.text?.includes('\n') || width > available;
   if (typeof module === 'object') { module.exports = { permissions, needsSheet }; return; }
   if (new URLSearchParams(location.search).get('surface') || isRail || isSplit) return;
   const css = el('link'); css.rel = 'stylesheet'; css.href = 'consent-sheet.css'; document.head.append(css);
@@ -36,7 +37,11 @@
     }
     const focus = promptEl.contains(document.activeElement) ? document.activeElement : null;
     restore(); current = p;
-    if (!p || !needsSheet(p, promptText.scrollWidth, promptText.clientWidth)) { promptEl.style.left = ''; syncOverlay(); return; }
+    if (!p || !needsSheet(p, promptText.scrollWidth, promptText.clientWidth)) {
+      promptEl.style.left = ''; syncOverlay();
+      if (p) focus?.focus({ preventScroll: true });
+      return;
+    }
     sheet = true; trigger.textContent = p.kind === 'extension' ? 'Review extension' : 'Review request';
     parent.insertBefore(trigger, next); document.body.append(promptEl);
     promptEl.classList.add('consent-sheet'); promptEl.setAttribute('role', 'dialog'); promptEl.setAttribute('aria-describedby', 'promptText');
@@ -59,7 +64,8 @@
     trigger.setAttribute('aria-expanded', 'true'); place(); syncOverlay(); focus?.focus({ preventScroll: true });
   }
   promptEl.addEventListener('keydown', e => {
-    if (!sheet || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Tab'].includes(e.key) || e.target.tagName === 'SELECT' && e.key !== 'Tab') return;
+    if (!sheet || e.isComposing || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Tab'].includes(e.key) ||
+        (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT') && e.key !== 'Tab') return;
     const buttons = [...promptChoices.querySelectorAll('button, select, input')].filter(n => !n.disabled), i = buttons.indexOf(document.activeElement);
     if (i < 0) return;
     e.preventDefault();

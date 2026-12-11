@@ -53,6 +53,16 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     for (let i = 0; i < index; i++) await key('Down'); await key('Return');
     check('W8 Mention @AI picks a group', await C(`$('input').value==='@AI group '&&mention.payload().mentions[0]?.id===${group}`));
     check('W8 Mention group attaches its tabs', await send() && ['Claude fixture evidence', 'Model fixture evidence'].every(s => JSON.stringify(requests.at(-1).messages).includes(s)));
+    const sent = requests.length;
+    await type('@cl'); await until(() => C("!$('mentionPicker').hidden")); await key('Return');
+    await C('openChat(' + JSON.stringify(chats[0]) + ')');
+    check('Changing chats leaves the draft and page token behind', await C("!$('input').value && $('attach').hidden && !mention.payload().mentions.length && $('chats').textContent.includes('Draft · ')"));
+    await C("$('input').value='Do not send this in the other chat';autosize();true");
+    await C('openChat(' + JSON.stringify(chats[1]) + ')');
+    check('Returning restores that conversation’s exact tab, with no request sent', await C("$('input').value==='@Claude Platform ' && mention.payload().mentions[0]?.id===" + opened[0]) && requests.length===sent);
+    check('Restored attachment only sends on request', await send() && !JSON.stringify(requests.at(-1).messages).includes('Do not send this in the other chat'));
+    await C('openChat(' + JSON.stringify(chats[0]) + ')');
+    check('The second draft returns on its own', await C("$('input').value==='Do not send this in the other chat' && !mention.payload().mentions.length"));
     await C('newChat();true'); await type('@cl'); await until(() => C("!$('mentionPicker').hidden")); await key('Escape');
     check('W8 Mention Escape closes without inserting', await C("$('mentionPicker').hidden&&$('input').value==='@cl'&&mention.payload().mentions.length===0"));
     await type('@tab 2');

@@ -63,6 +63,13 @@ module.exports = async ({ check, until, tabs, loaded, P0, invoke, base }) => {
     check('W6 Chat UI empty action has a contrasting five-column waveform', await D("(()=>{const v=$('voice'),dots=[...v.querySelectorAll('circle')];return !v.hidden&&v.dataset.glyph==='voice-wave'&&new Set(dots.map(n=>n.getAttribute('cx'))).size===5&&getComputedStyle(dots[0]).fill!==getComputedStyle(v).backgroundColor})()"));
     await D("$('input').value='Hello';autosize();true");
     check('W6 Chat UI a draft can be sent while a reply can be stopped', await D("!$('send').hidden&&$('voice').hidden&&(setBusy(true),!$('stop').hidden&&!$('send').hidden&&$('voice').hidden)"));
+    check('Chat has separate hit targets for Steer and Stop', await D(String.raw`(() => {
+      const hit = id => { const b = $(id).getBoundingClientRect(); return $(id).contains(document.elementFromPoint(b.x + b.width/2, b.y + b.height/2)); };
+      return $('send').getAttribute('aria-label') === 'Steer' && hit('send') && hit('stop') && $('stop').getBoundingClientRect().right <= $('send').getBoundingClientRect().left;
+    })()`));
+    check('Only the live Lab controls remain in the menu', await D("dotChat.platform==='win32' ? $('addAttachment').hidden : ($('addAttachment').click(), document.activeElement===$('labFiles') && attachmentItems().map(e => e.id).join(',')==='labFiles,lab')"));
+    await D("closeChatMenus();$('input').focus();true");
+    check('IME Enter and Escape do not steer or stop', await D("['Enter','Escape'].every(key => $('input').dispatchEvent(new KeyboardEvent('keydown',{key,isComposing:true,bubbles:true,cancelable:true}))) && $('input').value==='Hello' && S.busy"));
     await D("setBusy(false);$('input').value='';mediaStt=false;dictationAvailable=false;autosize();true");
     check('W6 Chat UI unavailable voice leaves no blank action', await D("$('voice').hidden&&$('send').hidden&&$('stop').hidden"));
     web = tabs.create({ url: base + '/?chatui' }); await loaded(web);

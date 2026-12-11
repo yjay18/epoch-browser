@@ -124,6 +124,7 @@
         "presentation.js",
         "qr.js",
         "settings-store.js",
+        "shell/agent-panel.css",
         "shell/confirm-card.css",
         "shell/external-apps.css",
         "shell/external-apps.js",
@@ -953,6 +954,7 @@
         "test/shotDotted.js",
         "test/shotLaunch.js",
         "test/shotMaterials.js",
+        "test/shotAgentControl.js",
         "test/shotUploadCard.js",
         "test/shotMotionNative.js",
         "test/shotMotionPages.js",
@@ -4861,6 +4863,13 @@
       "edges": [
         {"kind": "amends", "target": "285", "scope": "A sung word lights a star path or an orbital stream instead of drawing a second full line"},
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
+      ]
+    },
+    "340": {
+      "summary": "Visible steering, queued questions, conversation drafts and prompt focus",
+      "areas": ["chat-agent", "shell-ipc", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "322", "scope": "A correction names its reply, discloses a pending decline and survives rejection in the composer"}
       ]
     },
     "332": {

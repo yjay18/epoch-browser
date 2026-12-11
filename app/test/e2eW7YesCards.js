@@ -93,10 +93,14 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     await C(`S.provider='custom';S.model='w7-yescards-model';$('input').value='Something here';send();true`);
     await until(() => C("!!document.querySelector('.chat-consent-actions')"), 30000); chatIds.push(await C('S.chatId'));
     check('W7 Yes cards vague widget request shows a card', await C("document.querySelector('.chat-consent-question').textContent.startsWith('Create a widget on “Personal')"));
+    check('Review takes focus to No without answering', await C("!$('reviewRequest').hidden && ($('reviewRequest').click(), document.activeElement.matches('.consent-no')) && !S.messages.at(-1).consentCards[0].answer"));
+    check('A note for a stale reply cannot decline a new request', await C("(async()=> (await dotChat.steer(S.chatId, 'Stale direction', 'old-id')).error==='not-running' && !S.messages.at(-1).consentCards[0].answer && !S.messages.at(-1).steers?.length)()"));
     await C("S.live=null;$('input').value='Leave the dashboard alone';renderAction();true");
+    check('Dock distinguishes declining and steering from Stop', await C("$('sendLabel').textContent==='Decline & steer' && $('stop').getBoundingClientRect().right <= $('send').getBoundingClientRect().left && !$('stop').hidden"));
     check('322 docked composer allows a send without its live pointer', await C("!$('send').hidden"));
     await C("send();true"); await until(() => C('!S.busy&&!S.live'), 30000);
     check('322 owner note declines the card and reaches the next request', JSON.stringify(dashboards.get(dashboard.id)) === before && await C("document.querySelector('.chat-consent-answer').textContent==='No'") && requests.some(messages => JSON.stringify(messages).includes('Owner, while you were working: Leave the dashboard alone')));
+    check('Only the note for this reply was delivered', await C("document.querySelector('.steer-state')?.textContent==='Steered' && $('reviewRequest').hidden && !$('input').value") && !JSON.stringify(requests).includes('Stale direction'));
     check('322 reply continues below the anchored card', await C("Array.from(document.querySelector('.chat-consent').parentElement.children).some(e => (document.querySelector('.chat-consent').compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING) && e.textContent.includes('Done.'))"));
     const deliver = wc.send;
     let late;

@@ -7,6 +7,7 @@
 #sideBtn { display:grid; }
 #chats .item { flex:none; width:100%; }
 #chats .sub { max-width:calc(100% - 28px); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#chats .chat-state { color:var(--soft); }
 .chat-more { position:absolute; right:3px; bottom:1px; width:28px; height:28px; opacity:0; transition:opacity var(--t-quick); }
 #chats li:is(:hover,:focus-within):not(:has(>input)) .chat-more,#chats li:has([aria-current=true]) .chat-more { opacity:1; }
 #chats li:not(:hover):not(:focus-within):not(:has([aria-current=true])) .chat-more { pointer-events:none; }

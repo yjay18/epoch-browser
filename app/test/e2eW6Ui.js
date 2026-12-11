@@ -32,6 +32,9 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     await ask({ ...req, kind: 'permission', text: 'A long consent question '.repeat(35), choices: [{ id: 'allow', label: 'Allow' }, { id: 'cancel', label: 'Cancel' }] });
     check('W6 UI overflowing non-extension questions also wrap', await S(`getComputedStyle(document.querySelector('#promptText')).whiteSpace==='normal' && document.querySelector('#prompt').classList.contains('consent-sheet')`));
     key('Escape'); await pending; pending = null;
+    await ask({ ...req, kind: 'permission', origin: 'rail.example', text: 'Allow notifications?\nLine two', choices: [{ id: 'allow', label: 'Allow' }, { id: 'cancel', label: 'Cancel' }] });
+    check('Multiline requests keep the origin and question separate', await S("promptText.querySelector('b').textContent==='rail.example' && promptText.querySelector('.request').textContent.includes('\\nLine two') && getComputedStyle(promptText.querySelector('.request')).whiteSpace==='pre-wrap'"));
+    key('Escape'); check('Escape still takes the safe choice on a multiline question', await pending === 'cancel'); pending = null;
     stop = new AbortController(); pending = mainExports.promptIn(P0, { ...req, kind: 'permission', text: 'Allow?', origin: 'Site' }, { timeoutMs: 0, signal: stop.signal });
     await until(() => S(`!document.querySelector('#prompt').hidden && !document.querySelector('#prompt').classList.contains('consent-sheet')`));
     check('W6 UI short cards stay in the bar', await S(`document.querySelector('#term').contains(document.querySelector('#prompt'))`));

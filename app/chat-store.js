@@ -1636,11 +1636,14 @@ function create(c = {}) {
   function setLab(id,on){if(typeof on!=='boolean')return bad('choose Lab on or off');const chat=find(id);if(!chat)return {ok:false,error:'not-found'};chat.lab=on;const skill=skillSessions.get(chat.id);if(skill){skill.state.lab=on;if(!on&&prof)for(const j of require('./lab').list(prof).jobs)if(j.taskId===skill.state.taskId)require('./lab').stop(prof,j.id);}persist();emit('chat:update',{kind:'lab',chatId:chat.id,lab:on});return {ok:true};}
   function stop(chatId) { const s = streams.get(idArg(chatId)); if (s) s.abort(); return { ok: true, stopped: !!s }; }
   /** §173: a note while a reply runs. The model reads it at its next step; it adds words, never permissions (cards still ask). */
-  function steer(chatId, input) {
+  function steer(chatId, input, messageId) {
     const chat = find(chatId), reply = streams.get(chatId)?.reply, text = typeof input === 'string' ? input.trim() : '';
     if (!text) return bad('type a message first');
     if (text.length > MAX_TEXT) return bad('that message is too long (16 000 characters at most)');
-    if (!chat || !streams.has(chat.id) || !reply?.streaming) return { ok: false, error: 'not-running', message: 'Nothing is answering' };
+    if (!chat || !reply?.streaming || streams.get(chatId).signal.aborted || (messageId !== undefined && messageId !== reply.id))
+      return { ok: false, error: 'not-running', message: 'That reply has finished' };
+    if (messageId !== undefined && (reply.steers?.length || 0) >= 20)
+      return { ok: false, error: 'limit', message: 'This reply has 20 notes · draft kept' };
     const note = { text, order: (reply.steers?.length || 0) + (reply.consentCards?.length || 0) };
     consents.get(chat.id)?.declineWaiting();
     if ((reply.steers?.length || 0) >= 20) {
@@ -1826,7 +1829,7 @@ function register(c) {
   H('chat:lab',(C,{chatId,on})=>C.setLab(chatId,on));
   H('chat:restyle', (C, p) => C.restyle(p));
   H('chat:stop', (C, { chatId }) => C.stop(chatId));
-  H('chat:steer', (C, { chatId, text }) => C.steer(chatId, text));
+  H('chat:steer', (C, { chatId, text, messageId }) => C.steer(chatId, text, messageId));
   // store: 'locked' (the Keychain would not unlock chats.bin: new chats are not saved yet) | 'reset' (it was damaged, set aside) | 'ok'
   H('chat:list', (C, { query }) => C.listView(query));
   H('chat:history', C => C.historyView());
@@ -2710,7 +2713,11 @@ if (require.main === module) {
       await memory.remove(marker[0]); assert.ok(!memory.list().length, 'Undo removes it');
       { // §173: a note sent while a reply streams stops its text there; the model reads it at the next step and carries on
         const n0 = reqs.length, live = () => C._chats().find(c => c.messages.at(-1)?.streaming);
-        pageScript.push({ chunks: ['Plan A ', 'goes on'], hook: () => assert.equal(C.steer(live().id, 'Use plan B').ok, true) }, { text: 'Plan B it is' });
+        pageScript.push({ chunks: ['Plan A ', 'goes on'], hook: () => {
+          const turn = live();
+          assert.equal(C.steer(turn.id, 'Stale direction', 'old-reply').error, 'not-running');
+          assert.equal(C.steer(turn.id, 'Use plan B', turn.messages.at(-1).id).ok, true);
+        } }, { text: 'Plan B it is' });
         const r = await C.send({ provider: 'anthropic', model: 'claude-haiku-5-5', text: 'Make a plan' });
         assert.ok(r.ok, JSON.stringify(r));
         const reply = C._chats().find(c => c.id === r.chatId).messages.at(-1);

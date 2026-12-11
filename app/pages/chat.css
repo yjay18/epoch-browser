@@ -274,3 +274,34 @@ body.dock #side { position:fixed; z-index:2; top:48px; left:0; bottom:0; width:m
 body.dock #side { box-shadow:8px 0 24px #0006; border-right:1px solid var(--line-strong); }
 .row .lab-toggle input:disabled { opacity:.4; border-color:var(--line-strong); background:var(--hover); }
 .row .lab-toggle input:disabled::after { background:var(--muted); box-shadow:none; transform:none; }
+
+/* While the turn runs the controls act on a single, already chosen reply.
+   Keep Stop in the row, alongside the direction. Neither covers the other. */
+#composer.steering .row { padding-right: 4px; min-width: 0; gap: 7px; }
+#composer.steering :is(#modelBtn, #addPage, #selectPage, #attachPanel, #scheduleThis, .bg-toggle) { display: none; }
+body:not(.dock) #composer.steering.empty-input:has(#addAttachment[hidden]) #input { padding-left: 12px; }
+#composer.steering :is(#stop, #send) { position: static; transform: none; }
+#composer.steering #stop {
+  color: var(--fg); border: 1px solid var(--line-strong); background: transparent;
+}
+#composer.steering #stop:hover { background: var(--hover); border-color: var(--muted); }
+#composer.steering #send {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  padding-inline: 12px; border-radius: 20px; width: auto; font: 550 12px var(--sans); white-space: nowrap;
+}
+#composer.steering #send svg { width: 12px; height: 12px; }
+#composer.steering #reviewRequest { min-width: 0; max-width: 100%; color: var(--soft); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#composer.steering #reviewRequest::before { content: ''; width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--accent); }
+#composer.steering #reviewRequest:hover { color: var(--fg); }
+#composer.steering #input { padding-right: 12px; }
+.steer-note { flex-direction: column; align-items: flex-end; gap: 4px; margin-block: 14px; }
+.steer-note .steer-state { font: 11px/1.3 var(--mono); color: var(--muted); }
+.steer-note.queued .steer-state { color: var(--soft); }
+.steer-note.queued .steer-state::before { content: ''; display: inline-block; vertical-align: middle; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); margin-right: 6px; }
+.steer-note .bubble { text-align: start; border-color: color-mix(in srgb, var(--accent) 18%, var(--line)); background: color-mix(in srgb, var(--accent) 6%, transparent); }
+@media (max-width: 380px) {
+  #composer.steering .row { gap: 4px; }
+  #composer.steering #send { padding-inline: 9px; }
+  #composer.steering #send svg { display: none; }
+  #composer.steering #reviewRequest { padding-inline: 4px; }
+}
