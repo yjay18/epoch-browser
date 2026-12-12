@@ -32,6 +32,15 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     await require('../main').showMinimalStart(owner);
     await until('native welcome', () => owner.overlayOpen && owner.shellView.getBounds().height > 200);
     await fitView(owner.shellView);
+    await until('AI on at Welcome', () => S("document.querySelector('#welcomeCard .close-button span')?.textContent==='Keep AI on'"));
+    await snap('welcome-current');
+    await resize(388,684); looks.configure({theme:'dot-light'});
+    store.set('aiFeatures', {enabled:false});
+    await until('AI off at Welcome', () => S("document.documentElement.dataset.dotTheme==='dot-light' && document.querySelector('#welcomeCard .close-button span')?.textContent==='Keep AI off'"));
+    await snap('welcome-current-narrow');
+    store.set('aiFeatures', {enabled:true}); looks.configure({theme:'dot-dark'});
+    await resize(...size);
+    await until('return to default welcome', () => S("document.documentElement.dataset.dotTheme==='dot-dark' && document.querySelector('#welcomeCard .close-button span')?.textContent==='Keep AI on'"));
     await readOnly(async () => {
       await S("document.querySelector('[data-choice=minimal]').click(); true");
       await until('setup failure', () => S("!!document.querySelector('#welcomeCard [role=alert]')?.textContent"));

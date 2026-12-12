@@ -15356,3 +15356,9 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 - The active Resume page can reopen a subset through the existing profile stack or archive. Reuse the saved address, group, position and history. Change the in-memory token after a partial reopen and keep only the remainder for the shortcut. A failed tab creation must leave its entry available. Pair split tabs when both return, unless the owner has paired one differently.
 - Keep the existing 25 entries of up to 500 tabs. Large bulk closes reserve enough entries before discarding their snapshots. If an action cannot fit even an empty stack, leave the tabs open. Chat Undo uses the same restored IDs and cannot duplicate reopened work.
 - Coalesce recent changes for each profile. Background windows should preserve checked choices, replacement review, search and scrolling on an unrelated change. Clear history revokes stale tokens, even if Resume was inactive. Cover these paths with `node resume.js`, `node tab-actions.js`, hidden `phaseF` and `passRecovery` captures.
+
+## 390. Show which AI setting Welcome keeps and retain keyboard focus
+
+- The first Welcome sheet names the current AI choice on Close. Its visible text, accessible name and Escape hint follow the existing shared setting without changing it. Keep the two original choices, artwork, initial focus, keyboard controls and the Settings route.
+- Disabling AI in a different window can close Ghost tabs in every window. Restore page focus only when a viewer was open and a prompt, Welcome or feedback sheet does not own the shell. Preserve existing pause, recording and visibility cleanup.
+- `node test/welcome.js` and `node test/w6-mem.js` cover the shell contract and viewer lifecycle. Hidden `welcome` exercises live changes, keyboard focus, Escape and closing with AI disabled. `passSetup` captures a wide and narrow first run.

@@ -694,6 +694,9 @@ function setGhosts(W, open, recordings = null) {
     W.win.contentView.addChildView(view);
     W.ghostNeedsLoad = true;
   }
+  // AI-off cleanup runs in every window, even ones without a Ghost viewer.
+  // Never send the next keystroke behind an active shell prompt.
+  const restorePageFocus = W.ghostsOpen && !W.welcomeModal && !W.feedbackModal && !W.overlayOpen;
   W.ghostsOpen = open;
   W.ghostReplayOnly = !!(open && recordings?.length);
   W.ghostRecordings = open ? recordings : null;
@@ -710,7 +713,7 @@ function setGhosts(W, open, recordings = null) {
   }
   ghost.paint();
   if (open) W.ghostView.webContents.focus();
-  else W.tabs.wcOf(W.tabs.activeId())?.focus();
+  else if (restorePageFocus) W.tabs.wcOf(W.tabs.activeId())?.focus();
   send(W, 'ghosts:view', { open });
   if (!loading && W.ghostReady && W.ghostView) notify();
   return open;

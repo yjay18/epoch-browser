@@ -3,7 +3,7 @@
 For implementation contracts and exceptions, use the [area router](index.md).
 Available controls depend on this profile’s enabled features and configured models.
 
-New installs show Welcome to Dot. Minimal turns AI features off and offers a quick tour. With AI turns them on and opens provider setup. Choose a provider, paste its key and press Save to check it. Get a key opens a tab. Set up AI in the bar resumes setup while AI is on. Switching providers or closing an editor clears its input. Set up later closes setup and skips the tour. Closing the sheet keeps the current AI choice. Upgrades keep their existing setup.
+New installs show Welcome to Dot. Minimal turns AI features off and offers a quick tour. With AI turns them on and opens provider setup. Choose a provider, paste its key and press Save to check it. Get a key opens a tab. Set up AI in the bar resumes setup while AI is on. Switching providers or closing an editor clears its input. Set up later closes setup and skips the tour. The first sheet shows **Keep AI on** or **Keep AI off**. Closing it or pressing Escape preserves that setting. Upgrades keep their existing setup.
 
 With an available model, Continue starts a longer tour. If a checked key only offers paid models and the profile is in Free mode, Choose a paid model opens Settings → AI. Select a model, review its rates and press Use paid models to change the mode and set the Chat default. Saving a key alone leaves the mode unchanged. In Chat, a refreshed local model list is also available without a cloud key. Pick a model to use it.
 

@@ -35,6 +35,15 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     check('welcome blocks shortcut IPC', (await invoke('shortcuts:run', shell, {id:'/close'})).error==='busy');
     check('welcome shortcuts leave tabs alone', tabs.list().tabs.length===tabCount && tabs.activeId()===tabBefore);
     check('welcome appears only by hook in tests', await mode('welcome'));
+    const closeLabel = on => S(`(()=>{const b=document.querySelector('#welcomeCard .close-button');
+      return b.querySelector('span')?.textContent==='Keep AI ${on}' && b.getAttribute('aria-label')==='Close and keep AI ${on}' &&
+        b.getAttribute('aria-keyshortcuts')==='Escape' && b.getClientRects().length>0})()`);
+    check('390 dismissing Welcome advertises the same AI setting as Escape', await closeLabel('on'));
+    store.set('aiFeatures', {enabled:false});
+    check('390 a live setting change updates the visible and accessible close action without moving focus',
+      !!await until(()=>closeLabel('off')) && await S("document.activeElement.dataset.choice==='minimal'"));
+    store.set('aiFeatures', {enabled:true});
+    await until(()=>closeLabel('on'));
     const debuggerAttached=shell.debugger.isAttached();if(!debuggerAttached)shell.debugger.attach();
     try {
       await shell.debugger.sendCommand('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
@@ -164,6 +173,11 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     store.set('aiFeatures', {enabled:false});
     check('welcome key writes refuse AI off', (await invoke('keys:set', shell, {provider:'groq',key:fake.valid,welcome:true})).error==='ai-off');
     check('tour never writes other settings', unchanged(store.all()) === before);
+    await mainExports.showMinimalStart(owner);
+    await until(()=>closeLabel('off'));
+    await S("document.querySelector('#welcomeCard .close-button').click();true");
+    check('390 Keep AI off closes without enabling AI or entering setup',
+      !!await mode('') && !owner.welcomeModal && !require('../settings-store').aiOn());
     check('welcome checks ran to the end', true);
   } finally {
     await S("window.dotWelcome.close(false);true").catch(() => {});

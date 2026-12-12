@@ -137,6 +137,20 @@ async function main() {
     w.ghostView?.webContents.send(ch, state);
   };
   vm.runInNewContext(mainSource.slice(begin, end) + ';this.setGhosts=setGhosts;this.setDock=setDock;', sandbox);
+  {
+    let restored = 0;
+    const owner = { ...W, ghostsOpen:false, tabs:{ ...W.tabs, activeId:()=>1, wcOf:()=>({focus:()=>restored++}) } };
+    sandbox.setGhosts(owner,false);
+    assert.equal(restored,0,'turning AI off with no Ghost viewer must leave the active input alone');
+    for (const modal of ['welcomeModal','feedbackModal','overlayOpen']) {
+      owner.ghostsOpen=true; owner[modal]=true;
+      sandbox.setGhosts(owner,false);
+      owner[modal]=false;
+      assert.equal(restored,0,'closing under a prompt leaves its focus intact');
+    }
+    owner.ghostsOpen=true; sandbox.setGhosts(owner,false);
+    assert.equal(restored,1,'closing the open viewer returns focus to the page');
+  }
   const Wi = { profile: { id: 'incognito-dock', incognito: true }, win, tabs: W.tabs, dock: null, dockOpen: false };
   assert.equal(sandbox.setDock(Wi, true), false, 'private window with AI off refuses chat dock');
   assert.equal(Wi.dock, null, 'private window with AI off never creates dock view');

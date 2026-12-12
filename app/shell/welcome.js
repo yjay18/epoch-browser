@@ -64,8 +64,17 @@
     }
     if (value === 'minimal') offer(); else providers();
   }
+  function showCloseChoice() {
+    if (mode !== 'welcome') return;
+    const b = card.querySelector('.close-button'), enabled = aiOn();
+    b.replaceChildren(el('span', '', enabled ? 'Keep AI on' : 'Keep AI off'), '×');
+    b.setAttribute('aria-label', enabled ? 'Close and keep AI on' : 'Close and keep AI off');
+    b.setAttribute('aria-keyshortcuts', 'Escape');
+    b.title = b.getAttribute('aria-label') + ' (Esc)';
+  }
   function show() {
     enter('welcome'); title.textContent = 'Welcome to Dot';
+    showCloseChoice();
     const mark = el('span', 'welcome-mark', '●'); mark.setAttribute('aria-hidden', 'true');
     title.before(mark);
     const choices = el('div', 'welcome-choices');
@@ -291,7 +300,14 @@
     }
   }, true);
   document.addEventListener('focusin', e => { if (mode && !card.contains(e.target)) card.focus(); }, true);
-  new MutationObserver(() => { if (!aiOn()) { resume.hidden = true; if (mode === 'providers') offer(); else if (!mode) card.replaceChildren(); } }).observe(document.documentElement, { attributes:true, attributeFilter:['data-dot-ai'] });
+  new MutationObserver(() => {
+    showCloseChoice();
+    if (!aiOn()) {
+      resume.hidden = true;
+      if (mode === 'providers') offer();
+      else if (!mode) card.replaceChildren();
+    }
+  }).observe(document.documentElement, { attributes:true, attributeFilter:['data-dot-ai'] });
   addEventListener('resize', position);
   addEventListener('scroll', position, true);
   window.dotWelcome = { show, start, close, active: () => !!mode, sheetOpen: () => !!mode && mode !== 'tour', tourOpen: () => mode === 'tour' };

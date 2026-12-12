@@ -4869,6 +4869,14 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "390": {
+      "summary": "Show which AI setting Welcome keeps and retain keyboard focus",
+      "areas": ["shell-ipc", "ghost-viewer", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "242", "scope": "Clarify what Close keeps without adding another choice."},
+        {"kind": "amends", "target": "355", "scope": "Avoid moving input from a shell prompt during viewer cleanup."}
+      ]
+    },
     "389": {
       "summary": "Find closed groups and archived tabs in Resume",
       "areas": ["tabs-navigation", "schedules-memory", "storage-import-recovery", "profiles-spaces", "tests"],
