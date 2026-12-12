@@ -4869,6 +4869,15 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "403": {
+      "summary": "Keep guest vocalists separate in lyric matches and timing",
+      "areas": ["voice-media", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "391", "scope": "Compare lead and guest credits across title and artist fields"},
+        {"kind": "amends", "target": "396", "scope": "Preserve version labels next to the guest credit"},
+        {"kind": "amends", "target": "338", "scope": "Recording cache and alignment identifiers"}
+      ]
+    },
     "402": {
       "summary": "Let Kaleidoscope turn into the beat",
       "areas": ["voice-media", "tests"],

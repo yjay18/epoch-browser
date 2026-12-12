@@ -60,7 +60,7 @@ function setOffsetFor(profile, hash, value) {
 // Where a video's lyrics sit, remembered per video and lyric record so a replay syncs without a clip (§279).
 function alignKey(meta, duration, result) {
   return createHash('sha256').update(JSON.stringify([meta.track.toLowerCase(), meta.artist.toLowerCase(), Math.round(duration),
-    result.duration, result.lines.map(line => line.t)])).digest('hex');
+    result.duration, result.lines.map(line => line.t), ...(meta.featured ? [meta.featured] : [])])).digest('hex');
 }
 function rememberAlign(profile, key, align) {
   if (!profile || profile.incognito || !key) return;
@@ -396,7 +396,7 @@ function setResult(s, ctx, result, manual = false) {
   const { meta, clock } = song;
   song.result = result;
   song.manual = manual;
-  song.hash = !song.once && meta.track && !result.local ? lrc.songHash(meta.track, meta.artist) : '';
+  song.hash = !song.once && meta.track && !result.local ? lrc.songHash(meta.track, meta.artist, meta.featured) : '';
   if (result.status === 'synced' && song.hash) {
     song.alignKey = alignKey(meta, clock.duration, result);
     const saved = settings.of(profile).get('visualizer').lyricAligns?.[song.alignKey];
@@ -457,7 +457,6 @@ function syncSong(s, ctx, startOnce = false) {
     const duration = number(raw?.duration, 0, Number.MAX_SAFE_INTEGER);
     // Rounded: pages refine the media length while loading, which must not restart the song.
     const metadata = { title: string('title'), artist: string('artist'), album: string('album'), duration: Math.round(duration) };
-    const meta = lrc.clean(metadata);
     const choice = once ? null : songId.choice(profile);
     song.mediaId = raw?.id;
     song.seekable = !!raw?.seekable && s.pin === wc && Number.isSafeInteger(song.mediaId);
@@ -482,11 +481,12 @@ function syncSong(s, ctx, startOnce = false) {
       if (song.align && !song.resync) song.alignArmed = false;
     }
     if (!changed) return;
+    const meta = lrc.clean(metadata);
     song.key = key;
     song.meta = meta;
     song.mediaKey = !once && meta.track ? createHash('sha256').update(JSON.stringify(metadata)).digest('hex') : '';
     song.canSave = !!song.mediaKey && metadata.duration > 0;
-    song.hash = !once && meta.track ? lrc.songHash(meta.track, meta.artist) : '';
+    song.hash = !once && meta.track ? lrc.songHash(meta.track, meta.artist, meta.featured) : '';
     song.choice = choice;
     resetTiming(s);
     invalidateClips(s);
@@ -553,7 +553,8 @@ function recordingControls(song, profile) {
 function readSong(song, profile) {
   const result = song.result;
   return { ...recordingControls(song, profile), revision: song.revision, status: song.state, manual: song.manual, once: song.once, local: !!result?.local,
-    detected: song.meta, track: result?.track || song.meta.track, artist: result?.artist || song.meta.artist,
+    detected: { track: song.meta.track, artist: song.meta.artist, album: song.meta.album },
+    track: result?.track || song.meta.track, artist: result?.artist || song.meta.artist,
     album: result?.album || '', duration: result?.duration || 0, mediaDuration: song.clock.duration,
     seekable: song.seekable, timedWords: !!result?.timedWords, lines: result?.lines.map(({ text, t }) => ({ text, t })) || [],
     choices: result?.choices && !song.matches ? presentChoices(song, result.choices) : undefined };

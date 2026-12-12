@@ -1294,6 +1294,27 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         state(W).song.manual && lookups.length === beforeDuets.queries + 3 && modelRequests.length === 1 && requests.length === beforeDuets.clips);
       key(lyricScreen, 'Escape');
       await screenReady('391 Back to the design', "!document.querySelector('#lyric-sheet').open");
+      // Same track, lead, album and duration. A guest in the video title separates two catalogue recordings.
+      const beforeGuests = lookups.length;
+      await title('Shared vocals (feat. North)');
+      await required('403 A featured singer matches a full artist credit', () =>
+        state(W).song?.result?.recordId === 7406 && !state(W).song.manual);
+      const north = { hash: state(W).song.hash, align: state(W).song.alignKey };
+      await title('Shared vocals (feat. South)');
+      await required('403 A different guest replaces the cached recording', () =>
+        state(W).song?.result?.recordId === 7407 && !state(W).song.manual);
+      check('403 These two recordings have separate timing and alignment keys', !!north.hash && !!north.align &&
+        state(W).song.hash !== north.hash && state(W).song.alignKey !== north.align);
+      key(lyricScreen, 'L');
+      await screenReady('403 The reader shows the new collaboration', "document.querySelector('#sheet-lines').textContent.includes('Southern line')");
+      key(lyricScreen, 'Escape');
+      await screenReady('403 Return from the collaboration', "!document.querySelector('#lyric-sheet').open");
+      await title('Shared vocals [ft. North]');
+      await required('403 An equivalent credit returns to the cached version', () =>
+        state(W).song?.result?.recordId === 7406 && state(W).song.hash === north.hash && state(W).song.alignKey === north.align);
+      check('403 Local guest matching keeps existing query fields and avoids model or audio requests',
+        lookups.length === beforeGuests + 4 && lookups.slice(beforeGuests).every(({ url }) =>
+          !/North|South/i.test(url.search)) && modelRequests.length === 1 && requests.length === beforeDuets.clips);
       await title('Long Song');
       await required('Another play changes the current song', () => state(W)?.song?.result?.duration === 30);
       await title('Fan upload: the song with the lights');
