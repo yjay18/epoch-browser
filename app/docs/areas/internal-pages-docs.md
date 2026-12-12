@@ -24,6 +24,8 @@ Keep product Docs separate from repository docs. Check exact installed directory
 
 ## Current rules
 
+§370. Saving for backup must keep the active editor usable and focused. Defer while an edit is incomplete. Never use the destructive leave transition for a background archive.
+
 §369. When Settings is at most 620 CSS pixels wide, section selection moves above the content. Derive options and visibility from the same section groups as the desktop navigation.
 
 §358. Check that a board editor is still open before and after each asynchronous picture request. The final save marks the end of that editor visit immediately.

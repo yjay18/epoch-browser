@@ -19,7 +19,9 @@ function allowed(name) {
   return !!m && (FILES.has(m[2]) || /^plugin-versions\/[a-z0-9-]+\.json$/.test(m[2]) || NOTES.test(m[2]) || MEDIA.test(m[2]));
 }
 // 155: Notes are one file per note, their folders and templates, and pasted images (docs.js, docs-assets.js name them)
-const NOTES = /^docs\/(?:[a-f0-9]{16}\.json|folders\.json|templates\.json|drawings\/(?:[a-f0-9]{16}|library)\.json|assets\/[a-f0-9]{32}\.(?:png|jpg|gif|webp))$/; // drawings: 159
+const NOTES = /^docs\/(?:[a-f0-9]{16}\.json|folders\.json|templates\.json|drawings\/(?:[a-f0-9]{16}|library)\.json|board-drafts\/[a-f0-9]{16}\.json|assets\/[a-f0-9]{32}\.(?:png|jpg|gif|webp))$/; // drawings: 159
+const DRAFT = /^Profiles\/(?:default|[a-z0-9]{8})\/docs\/board-drafts\/[a-f0-9]{16}\.json$/;
+const DRAWING = /^Profiles\/(?:default|[a-z0-9]{8})\/docs\/drawings\/[a-f0-9]{16}\.json$/;
 function safePath(root, name) {
   if (!allowed(name) || path.isAbsolute(name) || name.includes('\\') || name.split('/').some(s => !s || s === '..' || s === '.')) throw new Error('Invalid archive path');
   let at = root;
@@ -50,12 +52,32 @@ async function decrypt(raw, password) {
 }
 function validate(data) {
   if (data?.v !== 1 || !Array.isArray(data.files) || data.files.length > 20000) throw new Error('Invalid archive');
-  const seen = new Set(); let size = 0;
+  const seen = new Map(); let size = 0;
   for (const f of data.files) {
     if (typeof f?.name !== 'string' || !allowed(f.name) || seen.has(f.name) || typeof f.data !== 'string' || f.sealed !== SEALED.has(path.basename(f.name))) throw new Error('Invalid archive entry');
-    seen.add(f.name); size += Buffer.byteLength(f.data, 'base64'); if (size > MAX) throw new Error('Archive is too large');
+    seen.set(f.name,f); size += Buffer.byteLength(f.data, 'base64'); if (size > MAX) throw new Error('Archive is too large');
+  }
+  for (const f of data.files) if (DRAFT.test(f.name)) {
+    const core=require('./pages/draw-core'), board=seen.get(f.name.replace('/board-drafts/','/drawings/'));
+    if (!board || Buffer.byteLength(f.data,'base64') > core.LIMITS.bytes*2+4096 ||
+        Buffer.byteLength(board.data,'base64') > core.LIMITS.bytes+65536) throw new Error('Invalid board draft');
+    try {
+      const current=require('./drawings').validate(JSON.parse(Buffer.from(board.data,'base64')));
+      if (current.id !== path.basename(f.name,'.json')) throw new Error('Wrong board');
+      const d=JSON.parse(Buffer.from(f.data,'base64'));
+      core.scene(d.before); core.scene(d.after);
+    } catch { throw new Error('Invalid board draft'); }
   }
   return data;
+}
+// Restoring a settled drawing over a pending proposal would attach the local
+// Undo record to an unrelated version. Never clear an unmatched local file.
+function checkDrawingReviews(root,data) {
+  const names=new Set(data.files.map(f=>f.name));
+  for (const name of names) if (DRAWING.test(name)) {
+    const draft=name.replace('/drawings/','/board-drafts/');
+    if (!names.has(draft) && stat(safePath(root,draft))) throw new Error('Keep or undo pending drawing changes before restoring');
+  }
 }
 async function collect(root, safe, secrets = false) {
   const files = []; let size = 0;
@@ -70,7 +92,7 @@ async function collect(root, safe, secrets = false) {
           for (const [entry, data] of Object.entries({ 'dot-plugin.json': Buffer.from(JSON.stringify(snapshot.manifest)).toString('base64'), ...snapshot.files })) { const fileName = name + '/' + entry; if (!allowed(fileName)) throw new Error('Unsupported plugin path'); size += Buffer.byteLength(data, 'base64'); if (size > MAX) throw new Error('Backup exceeds 192 MB'); files.push({ name: fileName, data, sealed: false }); }
           continue;
         }
-        if (['Profiles', 'Shared', 'Shared/plugins'].includes(name) || /^Profiles\/(default|[a-z0-9]{8})(\/plugin-versions|\/docs|\/docs\/assets|\/docs\/drawings|\/art|\/captures)?$/.test(name) || name.startsWith('Shared/plugins/')) await walk(path.join(dir, d.name), name + '/'); continue; }
+        if (['Profiles', 'Shared', 'Shared/plugins'].includes(name) || /^Profiles\/(default|[a-z0-9]{8})(\/plugin-versions|\/docs|\/docs\/assets|\/docs\/drawings|\/docs\/board-drafts|\/art|\/captures)?$/.test(name) || name.startsWith('Shared/plugins/')) await walk(path.join(dir, d.name), name + '/'); continue; }
       if (!allowed(name) || (!secrets && ['vault.bin', 'autofill.bin'].includes(d.name))) continue;
       const file = safePath(root, name); if (fs.statSync(file).size > MAX - size) throw new Error('Backup exceeds 192 MB');
       let buf = fs.readFileSync(file), sealed = SEALED.has(d.name);
@@ -184,7 +206,8 @@ function applyPending(root) {
   } catch { return rollback(); }
 }
 async function stage(root, data, safe) {
-  validate(data); const dir = path.join(root, '.restore');
+  validate(data); checkDrawingReviews(root,data);
+  const dir = path.join(root, '.restore');
   if (fs.existsSync(dir)) throw new Error('A restore is already waiting');
   fs.mkdirSync(dir, { mode: 0o700 });
   const incoming = [];
@@ -208,6 +231,7 @@ const csv = items => 'URL,Title,Space,Last visit,Visits\r\n' + items.map(b => [b
 const PROBLEMS = {
   profiles:'Unlock all profiles to back up',
   tasks:'Waiting for agent tasks to finish',
+  editors:'Finish editing or save changes in Notes and drawings',
   folder:'Check the backup folder and its permissions',
   space:'Free up space in the backup folder',
   size:'Backup exceeds 192 MB',
@@ -218,6 +242,7 @@ const PROBLEMS = {
 function problemOf(e) {
   if (e?.message === 'Unlock all profiles first') return 'profiles';
   if (e?.message === 'Finish agent work first') return 'tasks';
+  if (e?.message === PROBLEMS.editors) return 'editors';
   if (e?.message === 'Backup exceeds 192 MB' || e?.message === 'Archive is too large') return 'size';
   if (['EACCES','EPERM','ENOENT','ENOTDIR','EROFS'].includes(e?.code)) return 'folder';
   if (e?.code === 'ENOSPC' || e?.code === 'EDQUOT') return 'space';
@@ -245,9 +270,14 @@ function register(ctx, { safeStorage } = {}) {
     changed(P);
   }
   async function exclusive(fn) { if (busy) throw new Error('Backup is busy'); busy = true; try { return await fn(); } finally { busy = false; } }
-  async function flush() {
+  function checkReady() {
     if (profiles.list().some(P => !profiles.isUnlocked(P))) throw new Error('Unlock all profiles first');
     if (profiles.list().some(P => require('./takeover').list(P).length)) throw new Error('Finish agent work first');
+  }
+  async function flush({ editors = true } = {}) {
+    checkReady();
+    if (editors && ctx.windows && !await require('./docs').flushForBackup(ctx.windows())) throw new Error(PROBLEMS.editors);
+    checkReady();
     ctx.saveSessions?.();
     for (const P of profiles.list()) for (const name of ['history', 'bookmarks', 'chat-store', 'memories']) { const mod = require('./' + name); if (mod.of.has(P.id)) await mod.of(P).flush?.(); }
   }
@@ -296,6 +326,7 @@ function register(ctx, { safeStorage } = {}) {
     const r = await pick(pc, { properties: ['openFile'], filters: [{ name: 'Dot backup', extensions: ['dotbackup'] }] }); if (r.canceled) return { ok: false, error: 'cancelled' };
     if (fs.statSync(r.filePaths[0]).size > MAX * 2) throw new Error('Archive is too large');
     const data = await decrypt(fs.readFileSync(r.filePaths[0], 'utf8'), password), id = crypto.randomBytes(16).toString('hex');
+    checkDrawingReviews(root,data);
     pending.set(profile.id, { id, data, password, at: Date.now() });
     setTimeout(() => { if (pending.get(profile.id)?.id === id) pending.delete(profile.id); }, 10 * 60000).unref();
     return { ok: true, id, files: data.files.map(f => ({ name: f.name, action: fs.existsSync(safePath(root, f.name)) ? 'Replace' : 'Add' })) };
@@ -315,7 +346,7 @@ function register(ctx, { safeStorage } = {}) {
   }), 'settings');
   ctx.handle('backup:export', async ({ kind }, { profile, ctx: pc }) => {
     if (!['bookmarks', 'history'].includes(kind)) throw new Error('Choose bookmarks or history');
-    await flush(); const r = await require('electron').dialog.showSaveDialog(pc.win(), { defaultPath: kind + (kind === 'bookmarks' ? '.html' : '.csv') }); if (r.canceled) return { ok: false, error: 'cancelled' };
+    await flush({editors:false}); const r = await require('electron').dialog.showSaveDialog(pc.win(), { defaultPath: kind + (kind === 'bookmarks' ? '.html' : '.csv') }); if (r.canceled) return { ok: false, error: 'cancelled' };
     const data = readJson(path.join(profile.dir, kind + '.json'), MAX), items = data?.items || data?.entries || [];
     writePrivate(r.filePath, kind === 'bookmarks' ? html(items) : csv(items)); return { ok: true };
   }, 'settings');
@@ -331,7 +362,7 @@ function register(ctx, { safeStorage } = {}) {
     if (problem) {
       if (c.problem !== problem) {
         await save(P,{...c,problem});
-        if (problem !== 'tasks' && problem !== 'profiles') ctx.notify?.({ title:'Dot · weekly backup', body:PROBLEMS[problem] });
+        if (!['tasks','profiles','editors'].includes(problem)) ctx.notify?.({ title:'Dot · weekly backup', body:PROBLEMS[problem] });
       }
       return;
     }

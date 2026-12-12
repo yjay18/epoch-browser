@@ -169,6 +169,56 @@ async function interruptedRestore(B) {
     console.log('360 interrupted restore ok · incomplete and changed staging, six boundaries, failed rollback, retry and legacy rescue');
   } finally { fs.rmSync(base,{recursive:true,force:true}); }
 }
+async function backupDrawing(B) {
+  const root=temp(), target=temp(), source=safe('source'), receiver=safe('receiver'), docs=require('../docs');
+  const P={id:'default',dir:path.join(root,'Profiles','default')};
+  // Distinct in-memory identity so that Undo must load the restored file.
+  const Q={id:'reader02',dir:path.join(target,'Profiles','default')};
+  try {
+    let url='https://example.test/pages/docs.html', sent=0, finish;
+    const wc=Object.assign(new (require('node:events').EventEmitter)(), {
+      getURL:()=>url, isDestroyed:()=>false, isCrashed:()=>false,
+      executeJavaScript:code=>{ sent++; return code.includes('backup') ? new Promise(resolve=>{finish=resolve;}) : Promise.resolve(true); }
+    });
+    const W={profile:P,tabs:{internalContents:kind=>kind==='docs'?[wc]:[]}};
+    assert.equal(await docs.flushForBackup([W]),false);
+    url=require('node:url').pathToFileURL(path.join(require('../paths').PAGES_DIR,'docs.html')).href;
+    assert.equal(await docs.flushForBackup([{...W,profile:{incognito:true}}]),true);
+    assert.equal(sent,0);
+    const late=docs.flushForBackup([W]);
+    await docs.beforeLeave([wc]);
+    finish(true);
+    assert.equal(await late,false,'an editor already leaving cannot satisfy the backup');
+    const cancelled=docs.flushForBackup([W]);
+    wc.emit('did-start-loading'); finish(true);
+    assert.equal(await cancelled,false);
+    assert.equal(wc.listenerCount('did-start-loading'),0);
+    fs.mkdirSync(P.dir,{recursive:true});
+    const board=docs.of(P).drawings.main();
+    const settled=await B.collect(root,source);
+    docs.boardEdit(P,board.id,scene=>({...scene,cover:{x:1,y:2,w:20,h:30}}));
+    const archive=await B.collect(root,source);
+    const marker=archive.files.find(f=>f.name.endsWith('board-drafts/'+board.id+'.json'));
+    assert.ok(marker);
+    assert.throws(()=>B.validate({v:1,files:[marker]}),/Invalid board draft/);
+    const broken=structuredClone(archive);
+    broken.files.find(f=>f.name===marker.name).data=Buffer.from('{"before":{},"after":{}}').toString('base64');
+    assert.throws(()=>B.validate(broken),/Invalid board draft/);
+    const auth=await B.encrypt(archive,'fixture archive');
+    await B.stage(target,await B.decrypt(auth,'fixture archive'),receiver);
+    assert.ok(B.applyPending(target).restored);
+    assert.ok(docs.hasDraft(Q,board.id));
+    assert.equal(docs.of(Q).drawings.get(board.id).scene.cover.w,20);
+    await assert.rejects(B.stage(target,settled,receiver),/Keep or undo/);
+    assert.ok(!fs.existsSync(path.join(target,'.restore')));
+    assert.ok(docs.boardDraft(Q,board.id,'undo'));
+    assert.equal(docs.of(Q).drawings.get(board.id).scene.cover,undefined);
+    assert.ok(!docs.hasDraft(Q,board.id));
+    await B.stage(target,settled,receiver);
+    assert.ok(B.applyPending(target).restored);
+    console.log('370 restored drawing still offers Undo, malformed and stale drafts refused');
+  } finally { fs.rmSync(root,{recursive:true,force:true});fs.rmSync(target,{recursive:true,force:true}); }
+}
 async function weeklyBackups(B) {
   const root=temp(), safeStorage=safe('weekly'), handlers={}, notices=[], events=[];
   const owners=['default','abcdabcd'].map(id=>({id,dir:path.join(root,'Profiles',id)}));
@@ -282,6 +332,7 @@ async function backup() {
     assert.ok(B.csv([{ title: '\t=SUM(A1)' }]).includes("'\t=SUM"));
     await interruptedRestore(B);
     await weeklyBackups(B);
+    await backupDrawing(B);
     console.log('backup self-check ok');
   } finally { fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(target, { recursive: true, force: true }); }
 }

@@ -15223,3 +15223,9 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 
 - Through 620 CSS pixels, a single native picker shares the top row with Search and the current profile. Both navigation layouts follow the same page, platform and AI visibility rules. They share the original section actions and ordering. The picker mirrors search counts and picking a section clears the search. Return to the side navigation without losing the active section when the pane grows.
 - The Settings and backup harnesses check 410 and 520 pixel widths, selecting a page under search, returning to the desktop layout and reading the folder path. The opt-in passBackup checks visible controls across available sections at 410 pixels.
+
+## 370. Save open Notes and preserve board reviews in backups
+
+- Before a manual, safety or weekly archive, ask the open Notes, drawing and Chat editors in every non-private window to save completed changes. Use only installed editor pages and the registered Notes panel. Never freeze a view, end an input composition or commit an unfinished drawing gesture. A pending edit, close, navigation or failed save defers the archive. Recheck locked profiles and active tasks after the asynchronous step. Autosaves leave the current window alone.
+- Include the board review record alongside the saved drawing. Bound it and validate both scenes, the board and its identity. Preview and staging refuse to attach an unmatched local review to a different restored board. Let the owner resolve the current change first. The ordinary bookmark and history exports are independent of editor saves.
+- An encrypted round trip exercises actual Undo in a fresh store. Checks reject malformed and unpaired drafts and late editor saves. Hidden tests request a backup before the normal save timer, verify that the archive contains the new title and that a live drawing label keeps focus, and verify that the saved board camera updates without leaving.

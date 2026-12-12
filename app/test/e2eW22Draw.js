@@ -398,7 +398,10 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     key(wc, 't');
     await drag(wc, [[280, 110], [280, 110]]);
     check('309 Text tool click opens and keeps editor focused', !!await until(() => D("document.activeElement?.classList.contains('draw-text') && window.DotDraw.state().editing === true")));
-    await wc.insertText('Hello Excalidraw'); key(wc, 'Escape');
+    await wc.insertText('Hello Excalidraw');
+    check('370 backup defers an open board label without committing or blurring it', !await docs.flushForBackup([W]) &&
+      await D("document.activeElement?.classList.contains('draw-text') && !!document.querySelector('.draw-text')"));
+    key(wc, 'Escape');
     const txt1 = await until(() => els(MAIN).find(e => e.type === 'text' && e.text === 'Hello Excalidraw'));
     check('309 Text tool commits typed text', !!txt1 && !txt1.wrap, txt1);
     key(wc, 't');
@@ -521,6 +524,8 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     await until(() => scene(MAIN).paper === 'white');
     // the view is saved on leaving and is where the canvas reopens
     nav.zoom('reset', P0); nav.zoom('in', P0); await until(async () => Math.abs((await state()).zoom - 1.5) < .01);
+    check('370 backup saves the current board view without leaving it', await docs.flushForBackup([W]) && Math.abs(scene(MAIN).camera.z - 1.5) < .01 &&
+      await D("!!document.querySelector('.draw-canvas')"), scene(MAIN).camera);
     check('W22 leaving saves the view', await D('window.DotDocs.leave()') === true && Math.abs(scene(MAIN).camera.z - 1.5) < .01, scene(MAIN).camera);
     wc.reload(); await loaded(tab); wc = tabs.wcOf(tab);
     check('W22 the canvas reopens where it was left', !!await until(() => wc.executeJavaScript("window.__drawReady === true && document.querySelector('.draw-zoom-value').textContent === '150%'")) && (await wc.executeJavaScript('window.DotDraw.state()')).count === els(MAIN).length);

@@ -89,6 +89,8 @@ In **Settings → Backup**, choose a folder and an archive password of at least 
 
 To start a schedule, select **Back up weekly** and save a backup. Dot stores the password encrypted on this device while weekly backups are on. It checks at startup and hourly while running. The last success, next due date and any problems appear here. Turn off the switch to stop the schedule and forget the stored password. **Preview restore** lists what an archive will add or replace before you decide whether to restart.
 
+Finish any active drawing gesture or text composition before making a backup. A saved drawing carries its pending **Keep** or **Undo** choice. To replace a drawing with a settled copy while you have a change waiting for review, choose Keep or Undo on the current drawing first.
+
 Cmd+T opens a tab, Cmd+W closes it, Cmd+R reloads, Cmd+F finds and Cmd+D bookmarks.
 Cmd+Plus/Minus/0 controls zoom, Cmd+P prints and Cmd+Option+I opens developer tools.
 Cmd+Shift+C copies this page’s link; Control+Tab / Control+Shift+Tab walk recent tabs in this space until you release Control (all three are rebindable in Settings › Shortcuts, and existing assignments take priority).

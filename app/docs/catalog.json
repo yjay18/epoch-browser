@@ -4868,6 +4868,15 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "370": {
+      "summary": "Save open Notes and preserve board reviews in backups",
+      "areas": ["storage-import-recovery", "internal-pages-docs", "shell-ipc", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "368", "scope": "Open editors can defer a scheduled archive."},
+        {"kind": "amends", "target": "161", "scope": "Preserve pending drawing change reviews across restore."},
+        {"kind": "amends", "target": "358", "scope": "An editor closing during backup cannot satisfy the save request."}
+      ]
+    },
     "369": {
       "summary": "Use a compact section picker when Settings has a narrow pane",
       "areas": ["internal-pages-docs", "tests"],

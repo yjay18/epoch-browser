@@ -1,6 +1,6 @@
 // Phase F: real trusted senders in the hidden harness. No real network, app restart, dialogs or credentials.
 'use strict';
-module.exports = async ({ check, until, P0, mainExports, invoke, base }) => {
+module.exports = async ({ check, until, P0, mainExports, invoke, base, loaded }) => {
   const memories = require('../memories'), resume = require('../resume'), incognito = require('../incognito');
   const W = mainExports.windowOf(P0), tabs = W.tabs, shell = W.shellView.webContents;
   const originalActive = tabs.activeId();
@@ -95,6 +95,37 @@ module.exports = async ({ check, until, P0, mainExports, invoke, base }) => {
     await I('backupWeekly.click();true');
     check('368 stop weekly works without a password', !!await until(()=>I("!backupWeekly.disabled && !backupWeekly.checked && !backupNext.textContent && backupStatus.textContent==='Weekly backups off'")) &&
       !(await I("dotInternal.backup.status()")).weekly);
+    // Intercept only the normal 600ms idle save, so this test always requests
+    // a real archive during a title edit, even on a busy machine.
+    const docs=require('../docs'), book=docs.of(P0);
+    const note=book.add({title:'Before backup',markdown:'Notes fixture'});
+    const docTab=docs.open(W,note.id).tabId;
+    await loaded(docTab);
+    const editor=tabs.wcOf(docTab), edit=code=>editor.executeJavaScript(code);
+    if (!await until(()=>edit("document.querySelector('.doc-title')?.value==='Before backup'"))) throw Error('Missing fixture editor');
+    const archive=()=>I("dotInternal.backup.now({password:'fixture archive password',weekly:false,secrets:false})");
+    try {
+      await edit(`(()=>{
+        const title=document.querySelector('.doc-title'), wait=window.setTimeout;
+        title.focus();
+        title.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));
+        try {
+          window.setTimeout=(fn,ms,...a)=>ms===600?0:wait(fn,ms,...a);
+          title.value='Edited before backup';
+          title.dispatchEvent(new Event('input',{bubbles:true}));
+        } finally { window.setTimeout=wait; }
+        return true;
+      })()`);
+      const paused=await archive();
+      check('370 an unfinished input composition defers backup without stealing focus', !paused.ok && book.get(note.id).title==='Before backup' &&
+        await edit("document.activeElement===document.querySelector('.doc-title') && !document.activeElement.readOnly"));
+      await edit("document.querySelector('.doc-title').dispatchEvent(new CompositionEvent('compositionend',{bubbles:true}));true");
+      const done=await archive();
+      const file=done.ok && (await backup.decrypt(fs.readFileSync(done.file,'utf8'),'fixture archive password')).files.find(f=>f.name.endsWith('/docs/'+note.id+'.json'));
+      check('370 the first archive after the edit includes the pending note and keeps the editor live', !!file &&
+        JSON.parse(Buffer.from(file.data,'base64')).title==='Edited before backup' &&
+        await edit("document.activeElement===document.querySelector('.doc-title') && !document.activeElement.readOnly"),done.message);
+    } finally { tabs.close(docTab); tabs.activate(settings); }
     dest=path.join(folder,'another');
     fs.mkdirSync(dest);
     await I('backupFolder.click();true');

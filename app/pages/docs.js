@@ -5,6 +5,12 @@ window.addEventListener('beforeunload', e => { if ([...docHosts].some(h => h.pen
 window.DotDocs = {
   guard(host) { docHosts.add(host); },
   findFocused() { for (const h of docHosts) if (h.findFocused?.()) return true; return false; },
+  async backup() {
+    // The workspace guard also covers its current editor on leave. Only ask
+    // actual editors to save here, without freezing the view or ending input.
+    const saved = await Promise.all([...docHosts].map(h => h.backup ? h.backup() : !h.pending()));
+    return saved.every(Boolean) && [...docHosts].every(h => !h.pending());
+  },
   async leave() {
     for (const h of docHosts) h.freeze(true);
     const ok = (await Promise.all([...docHosts].map(h => h.flush()))).every(Boolean);
@@ -29,11 +35,15 @@ window.DotDocs = {
   const undo = new window.DotDocsBlocks.History({ title: '', markdown: '' });
   const paint = (preserve = false) => { bar.hidden = title.hidden = editor.hidden = false; title.value = doc.title; blocks.set(doc.markdown, preserve); undo.reset(snapshot()); if (root.closest?.('#docsPage')) document.title = doc.title; }; // the chat pane host keeps the chat page's title
   const freeze = value => { value ||= restoring || resolving; if (value) organising?.freeze(); title.readOnly = value; blocks.freeze(value); for (const b of bar.children) b.disabled = value; };
-  async function flush() {
+  let titleComposing = false;
+  title.addEventListener('compositionstart', () => { titleComposing = true; });
+  title.addEventListener('compositionend', () => { titleComposing = false; });
+  async function flush(reason) {
+    if (reason === 'backup' && (blocks.composing || titleComposing || blocks.pending || restoring || resolving)) return false;
     if (blocks.pending) await blocks.pending;
-    blocks.commitComposition();
+    if (reason !== 'backup') blocks.commitComposition();
     clearTimeout(timer);
-    if (saving) { const ok = await saving; return ok && dirty ? flush() : ok; }
+    if (saving) { const ok = await saving; return ok && dirty ? flush(reason) : ok; }
     if (!dirty || !doc) return true;
     const version = generation, input = { id: doc.id, title: title.value.trim() ? title.value : 'Untitled', markdown: blocks.markdown, expected: doc.updatedAt };
     saving = (async () => {
@@ -44,7 +54,7 @@ window.DotDocs = {
       return true;
     })().catch(() => error());
     const ok = await saving; saving = null;
-    if (ok && dirty) return flush();
+    if (ok && dirty) return flush(reason);
     return ok;
   }
   const change = (group = 'typing') => { if (!doc) return; generation++; dirty = true; undo.record(snapshot(), group); updateLock(); clearTimeout(timer); timer = setTimeout(flush, 600); };
@@ -122,6 +132,7 @@ window.DotDocs = {
   refreshIds();
   const host = {
     findFocused: () => !!tools && root.contains(document.activeElement) && tools.openFind(),
+    backup: async () => await flush('backup') && !titleComposing,
     freeze, pending: () => blocks.composing || blocks.pending || dirty || !!saving || restoring || resolving,
     async flush() { if (restoring || resolving) return error({ message: 'Wait for the doc operation to finish' }); return flush(); },
     async load(id) { const r = await api.get(id); if (!r.ok) return error(r); if (dead) return false; doc = r.doc; saveAs.hidden = r.canSave === false || !!api.export; canExport = r.canSave !== false; paint(); organising?.refresh(); return true; },

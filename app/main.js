@@ -870,6 +870,7 @@ const testNotification = () => SMOKE || SHOT ? notificationFixture : require('el
 // the sender's window current (27.3), or ⌘⇧T, zoom and the agent's cards would go to the window just left (pass FS, 28.2)
 const PASSIVE = new Set(['resume:list', 'tabs:search', 'bookmarks:list', 'history:search', 'ui:overlay', 'ui:bar-reveal', 'limiter:status', 'reading:state', 'tasks:list', 'shortcuts:get', 'reading-list:list', 'teach:state', 'routines:list', 'routines:runs', 'navigation:hover', 'navigation:hide-hover', 'google-signin:state', 'tabs:drag-move', 'tabs:drag-cancel',
   'replays:list', 'replays:frame', 'takeover:list', 'ghosts:list', 'backup:status',
+  'docs:lock', 'docs:update', 'docs:get', 'docs:list', 'draw:save', 'draw:get',
   'plugins:list', 'themes:get', 'looks:get', 'updates:status', 'profiles:list', 'sources:list', 'dashboards:list', 'usage:get', 'home:state',
   'site:get', 'blocker:status', 'media:state', 'site-styles:state']);
 function handle(channel, fn, from = 'shell') {

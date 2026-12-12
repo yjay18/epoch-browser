@@ -558,6 +558,32 @@ function register(c) {
 }
 // Only trusted Docs/chat contents reach this handshake; an error keeps their renderer alive.
 const leaving = new WeakMap();
+/** Save open editors for an archive. Only visit registered, local editor
+ * surfaces. A close, navigation or pending edit defers the backup. */
+async function flushForBackup(windows) {
+  const editors = new Set();
+  for (const W of windows) {
+    if (!W.tabs || W.profile?.incognito) continue;
+    for (const kind of ['docs','draw','chat']) for (const wc of W.tabs.internalContents(kind)) editors.add(wc);
+    if (W.notesView) editors.add(W.notesView.webContents);
+  }
+  const results = await Promise.all([...editors].map(async wc => {
+    const visit = leaving.get(wc);
+    if (visit?.pending || wc.isDestroyed() || wc.isCrashed()) return false;
+    const url = wc.getURL();
+    if (!url || url === 'about:blank') return true; // unopened tab
+    const page = require('./internal-pages').pageOf(url);
+    if (!['pages/docs.html','pages/notes-panel.html','pages/draw.html','pages/chat.html'].includes(page)) return false;
+    const code = page === 'pages/draw.html' ? 'window.DotBoards?.backup()' :
+      page === 'pages/chat.html' ? 'Promise.all([window.DotDocs?.backup(), window.DotBoards?.backup()]).then(r => r.every(Boolean))' :
+      'window.DotDocs?.backup()';
+    try {
+      const saved = await require('./contents-wait').wait(wc, () => wc.executeJavaScript(code));
+      return saved === true && !wc.isDestroyed() && wc.getURL() === url && leaving.get(wc) === visit;
+    } catch { return false; }
+  }));
+  return results.every(Boolean);
+}
 function resume(contents) {
   return Promise.all(contents.map(wc => require('./contents-wait').wait(wc, () => wc.executeJavaScript('window.DotDocs?.resume(); true')).catch(() => {})));
 }
@@ -571,4 +597,4 @@ async function beforeLeave(contents, { signal } = {}) {
   if (!ok) resume(current);
   return ok;
 }
-module.exports = { annotate, placement, cardSources, cardFor, cardOpen, boardAdd, excerpt, boardEdit, boardDraft, hasDraft, flushBoards, boardPicture, openDrawing, newDrawing, resume, TRASH_AGE, onHardDelete(fn) { hardDeleteHooks.add(fn); return () => hardDeleteHooks.delete(fn); }, beforeLeave, create, of, register, open, workspace, newDoc, link, linkId, idOK, titleOK, markdownOK, validate, MAX_DOCS, MAX_MARKDOWN, MAX_TITLE, MAX_REVISIONS, FULL, EDITING };
+module.exports = { annotate, placement, cardSources, cardFor, cardOpen, boardAdd, excerpt, boardEdit, boardDraft, hasDraft, flushBoards, boardPicture, openDrawing, newDrawing, resume, TRASH_AGE, onHardDelete(fn) { hardDeleteHooks.add(fn); return () => hardDeleteHooks.delete(fn); }, beforeLeave, flushForBackup, create, of, register, open, workspace, newDoc, link, linkId, idOK, titleOK, markdownOK, validate, MAX_DOCS, MAX_MARKDOWN, MAX_TITLE, MAX_REVISIONS, FULL, EDITING };
