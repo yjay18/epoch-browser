@@ -16,6 +16,8 @@ Never run importers on real browser profiles in tests. Stage and verify before s
 
 ## Current rules
 
+§364. Check the Resume version and verify an interrupted copy before replacing session.json. Retry failed copies on save. Clear history cancels deferred and pending recovery.
+
 §362. Large history and bookmark v1 lists use data-format.readList with the existing count limits. Partial or unknown large input must stay in place without later writes. Do not change global JSON limits.
 
 §361. Check critical file versions in data-format.js before migration and before applying an unstarted backup. Verify compatibility again after restore or rollback. The check is per file format. Keep v first in these writers. Never infer compatibility from an app version.

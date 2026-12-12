@@ -406,17 +406,7 @@ function createWindow(P, { fill, body, bounds } = {}) {
   else {
     const saved = tabSession.loadAll(P.dir, m.spaces.ids());
     if (W.recoveryPending) {
-      m.create();
-      W.shellReady.then(async () => {
-        const choice = await prompt(W, { kind: 'recovery', origin: 'Dot', text: W.safeMode ? 'Dot did not start properly · safe mode: tabs not reopened, extensions off' : 'Dot quit unexpectedly', choices: [{ id: 'restore', label: 'Restore tabs' }, { id: 'skip', label: 'Not now' }], safe: 'skip' }, { timeoutMs: 0 });
-        if (!alive(W)) return;
-        W.recoveryPending = false;
-        if (choice === 'restore') {
-          const old = m.list().tabs.map(t => t.id); restore(m, saved); old.forEach(id => m.close(id));
-          for (const body of (saved.windows || []).slice(0, MAX_WINDOWS - 1)) createWindow(P, { body });
-        }
-        saveSoon(W);
-      });
+      offerRecovery(W, saved);
     } else { restore(m, saved); later = Array.isArray(saved.windows) ? saved.windows : []; }
   }
   if (firstOfP) {
@@ -428,6 +418,53 @@ function createWindow(P, { fill, body, bounds } = {}) {
   for (const b of later.slice(0, MAX_WINDOWS - 1)) { try { createWindow(P, { body: b }); } catch (e) { process.stderr.write(`window not restored: ${e.message}\n`); } }
   if (later.length && !SMOKE && !SHOT) win.focus();
   return W;
+}
+
+/** The fixed Home is the landing page. Any other tab belongs to the owner, even while the question is open. */
+async function offerRecovery(W, saved) {
+  const P = W.profile, m = W.tabs;
+  W.recoveryPending = true;
+  m.create();
+  await W.shellReady;
+  if (!alive(W)) return;
+  const bodies = [saved, ...(saved.windows || [])];
+  const count = bodies.reduce((n, b) => n + Object.values(b.spaces || {}).reduce((k, a) => k + a.length, 0), 0);
+  const title = W.safeMode ? 'Safe mode · Extensions off' : 'Dot quit unexpectedly';
+  if (!count) {
+    W.recoveryPending = false;
+    if (W.safeMode) send(W, 'ui:echo', { text: title });
+    saveSoon(W);
+    return;
+  }
+  const choices = [
+    { id: 'restore', label: count === 1 ? 'Restore tab' : 'Restore ' + count.toLocaleString() + ' tabs' },
+    ...(count > 1 ? [{ id: 'review', label: 'Choose tabs…' }] : []),
+    { id: 'skip', label: 'Save in Resume' }
+  ];
+  const names = Object.fromEntries(m.spaces.list().map(s => [s.id, s.name]));
+  const choice = await prompt(W, { kind:'recovery', origin:'Session recovery', text:title, choices, safe:'skip' }, { timeoutMs:0 });
+  if (!alive(W)) {
+    // The last window leaves the original session file in place. If another
+    // remains open, its next save needs the same protection as choosing Later.
+    if (!quitting && choice === 'skip' && windowsOf(P).length) require('./resume').of(P).defer(saved, names);
+    return;
+  }
+  W.recoveryPending = false;
+  if (choice === 'restore' && windowsOf(P).length + bodies.length - 1 <= MAX_WINDOWS) {
+    restore(m, saved);
+    for (const body of bodies.slice(1)) createWindow(P, { body });
+  } else if (choice !== 'cleared') {
+    // Defer before scheduling a new session write. If the owner opened other
+    // windows while deciding, never exceed the limit or drop the remainder.
+    const store = require('./resume').of(P);
+    const ok = store.defer(saved, names);
+    if (choice !== 'skip') m.openInternal('resume');
+    if (!ok) send(W, 'ui:echo', { text:'Previous session kept · Check disk space to save new tabs' });
+    else if (choice === 'restore') send(W, 'ui:echo', { text:'Window limit reached · Choose tabs in Resume' });
+    else if (choice === 'skip') send(W, 'ui:echo', { text:'Previous tabs saved in Resume' });
+    for (const w of windowsOf(P)) sendTo(w, 'resume', 'resume:changed', {});
+  }
+  saveSoon(W);
 }
 
 /**
@@ -518,11 +555,12 @@ const sessionNotice = new WeakMap();
  *  while P keeps another one, left out (its tabs close with it). */
 function saveSession(P, closing = null) {
   const open = windowsOf(P).filter(x => x.tabs && x !== closing), list = open.length ? open : closing && closing.tabs ? [closing] : [];
-  if (!list.length || P.incognito || list.some(W => W.recoveryPending)) return;
+  if (!list.length || P.incognito || closing?.recoveryPending || list.some(W => W.recoveryPending)) return;
   const [head, ...rest] = list;
   try { require('./resume').of(P).capture(resumeSnapshot(P)); } catch (e) { process.stderr.write('session history not saved\n'); }
   let text;
   try {
+    if (require('./resume').of.has(P.id) && !require('./resume').of(P).flushDeferred()) throw new Error('Pending recovery');
     const result = tabSession.saveAll(P.dir, { ...head.tabs.sessionSnapshot(), windows: rest.map(x => x.tabs.sessionSnapshot()) }, head.tabs.spaces.ids());
     if (result.limited) text = 'Only 500 tabs per space can reopen · bookmark any extras before quitting';
   } catch (e) {
@@ -830,7 +868,7 @@ const testNotification = () => SMOKE || SHOT ? notificationFixture : require('el
  */
 // the pointer at a background window's bar edge, or its bar losing focus to another window of the profile: these never make
 // the sender's window current (27.3), or ⌘⇧T, zoom and the agent's cards would go to the window just left (pass FS, 28.2)
-const PASSIVE = new Set(['tabs:search', 'bookmarks:list', 'history:search', 'ui:overlay', 'ui:bar-reveal', 'limiter:status', 'reading:state', 'tasks:list', 'shortcuts:get', 'reading-list:list', 'teach:state', 'routines:list', 'routines:runs', 'navigation:hover', 'navigation:hide-hover', 'google-signin:state', 'tabs:drag-move', 'tabs:drag-cancel',
+const PASSIVE = new Set(['resume:list', 'tabs:search', 'bookmarks:list', 'history:search', 'ui:overlay', 'ui:bar-reveal', 'limiter:status', 'reading:state', 'tasks:list', 'shortcuts:get', 'reading-list:list', 'teach:state', 'routines:list', 'routines:runs', 'navigation:hover', 'navigation:hide-hover', 'google-signin:state', 'tabs:drag-move', 'tabs:drag-cancel',
   'replays:list', 'replays:frame', 'takeover:list', 'ghosts:list',
   'plugins:list', 'themes:get', 'looks:get', 'updates:status', 'profiles:list', 'sources:list', 'dashboards:list', 'usage:get', 'home:state',
   'site:get', 'blocker:status', 'media:state', 'site-styles:state']);
@@ -1541,7 +1579,15 @@ app.whenReady().then(async () => {
   if (SMOKE || SHOT) require('./https-only').setPortal(null); // §188: tests never ask Apple's check page
   ctx = { layout: W => layout(W), windowsOf, saveSessions: () => { for (const P of profiles.list()) saveSession(P); }, promptInWindow: (W, req, o) => prompt(W, req, o), homeCommands, homeCommand:(P,text)=>homeCommand(P,text,true), app, windows: () => [...allW], userData, root: userData, isTest: SMOKE || SHOT, handle, notify, profiles,
     ghostUpdate: (P, state) => { for (const W of windowsOf(P)) { const s = state(W); send(W, 'ghosts:update', s); sendTo(W, 'ghosts', 'ghosts:update', s); } },
-    historyChanged: (P, cleared) => { for (const W of windowsOf(P)) send(W, 'history:changed', { cleared }); },
+    historyChanged: (P, cleared) => {
+      for (const W of windowsOf(P)) {
+        send(W, 'history:changed', { cleared });
+        if (cleared) {
+          for (const p of W.prompts.values()) if (p.ask.kind === 'recovery') p.finish('cleared');
+          sendTo(W, 'resume', 'resume:changed', {cleared:true});
+        }
+      }
+    },
     audioChanged: W => refreshTabSearch(W, true),
     bookmarksChanged: (P, data) => {
       for (const W of windowsOf(P)) send(W, 'bookmarks:update', W.tabs?.currentSpace() === data.space ? data : {});
@@ -1996,6 +2042,7 @@ app.on('activate', () => { if (started && !allW.size && profiles.lastUsed()) pro
 
 // for e2e and shot; nothing else imports main.js
 module.exports = { refreshTestMenu: () => { if (SMOKE || SHOT) buildMenu(); }, showMinimalStart: W => SMOKE || SHOT ? showMinimalStart(W || first) : Promise.resolve(), setTestNotification: value => { if (SMOKE || SHOT) notificationFixture = value; }, prompt: (req, o) => prompt(fallbackW(), req, o), promptIn: (P, req, o) => prompt(Wof(P), req, o), notified,
+  ...(SMOKE || SHOT ? { offerRecovery } : {}),
   importKeys: (P, file) => importFromFlag(Wof(P), file), importArg,
   windowOf: P => Wof(P), windowsOf, newWindow, openNewWindow, finishTabDrag, testDragGhost: () => SMOKE || SHOT ? dragGhost : null, firstWindow: () => first, dockView: () => { const W = fallbackW(); return W && W.dock; },
   dockOpen: () => { const W = fallbackW(); return !!W && W.dockOpen; },

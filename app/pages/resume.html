@@ -1,4 +1,44 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8">
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>Resume</title><link rel="stylesheet" href="motion.css"><link rel="stylesheet" href="fonts.css"><link rel="stylesheet" href="settings.css"><link rel="stylesheet" href="phase-f.css"></head>
-<body><main id="settings"><header class="top"><h1><span class="mark" aria-hidden="true"></span>Resume</h1><p class="addr">Past sessions</p></header><div id="states"></div><p id="resumeStatus" class="status" role="status"></p></main><script src="motion.js"></script><script src="resume.js"></script></body></html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Resume</title>
+<link rel="stylesheet" href="motion.css"><link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="settings.css"><link rel="stylesheet" href="resume.css">
+</head><body>
+<main id="resume">
+  <header>
+    <h1><span class="mark" aria-hidden="true"></span>Resume</h1>
+    <label class="find">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5"/></svg>
+      <input id="resumeQuery" type="search" class="field" placeholder="Find a tab or space" aria-label="Find a tab or space" autocomplete="off" spellcheck="false" maxlength="180">
+    </label>
+  </header>
+  <div id="sessions" hidden>
+    <nav id="states" aria-label="Past sessions"></nav>
+    <select id="sessionPicker" class="field" aria-label="Past sessions"></select>
+    <section aria-labelledby="sessionName">
+      <div class="detail">
+        <h2 id="sessionName" dir="auto"></h2>
+        <p id="sessionWhen"></p>
+        <button id="clearPicks" type="button" class="btn quiet small" hidden>Clear selection</button>
+      </div>
+      <ul id="sessionTabs" aria-label="Saved tabs"></ul>
+      <div class="open-actions" id="openActions">
+        <button type="button" class="btn lead" id="openPicks">Open tabs</button>
+        <button type="button" class="btn" id="openSpace">Open as new space</button>
+        <button type="button" class="btn quiet" id="replace">Replace current space…</button>
+      </div>
+      <div id="review" role="group" aria-labelledby="question" hidden>
+        <p id="question"></p>
+        <button type="button" class="btn" id="cancel">Cancel</button>
+        <button type="button" class="btn danger" id="replaceNow">Replace</button>
+      </div>
+    </section>
+  </div>
+  <p id="empty" role="status" hidden></p>
+  <p id="resumeStatus" class="status" role="status"></p>
+</main>
+<script src="motion.js"></script><script src="resume.js"></script>
+</body></html>

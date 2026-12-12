@@ -61,6 +61,39 @@ async function resume() {
     for (const mode of ['replace', 'new']) { R.apply(manager, savedHome, { mode }); assert.equal(active, 99); }
     captured.clear(); assert.equal(captured.list().length, 0); // 155: Clear history empties the saved states too
     assert.ok(!fs.readFileSync(path.join(root, 'resume.json'), 'utf8').includes('captured.test'));
+    // §364. Deferred windows are distinct in the same space and hour. Store
+    // ordering, pins and splits but never the local session's folder grants.
+    const saved = { current:'home', spaces:{home:[
+      {url:'https://view.test/a',fileRoots:[root],active:true,history:{entries:[{url:'https://view.test/a',title:'Map',pageState:'SECRET'}],index:0}},
+      {url:'https://view.test/b'}]}, splits:{home:[{a:0,b:1,ratio:0.6}]},
+      windows:[{current:'home',spaces:{home:[{url:'https://view.test/c',pinned:true}]}}] };
+    assert.equal(I.defer(saved, {}), false);
+    const rename = fs.renameSync;
+    try {
+      fs.renameSync = () => { throw Object.assign(new Error('full'), {code:'ENOSPC'}); };
+      assert.equal(captured.defer(saved, {home:'Studio'}), false);
+      assert.equal(captured.flushDeferred(), false, 'keep the original session while the write fails');
+      assert.equal(captured.list().filter(r=>r.interrupted).length, 2, 'still available in memory');
+    } finally { fs.renameSync = rename; }
+    assert.equal(captured.flushDeferred(), true, 'retry after a failed write');
+    captured.capture(snap('https://new.test/'));
+    const copy = R.create({profile:P,userData:root}), past = copy.list().filter(r=>r.interrupted);
+    assert.equal(past.length,2);
+    assert.deepEqual(past.map(r=>[r.name,r.window]),[['Studio',1],['Studio',2]]);
+    assert.equal(past[0].state.splits[0].ratio,0.6);
+    assert.equal(past[1].state.tabs[0].pinned,true);
+    assert.ok(!('history' in past[0].state.tabs[0]));
+    assert.equal(copy.get(past[0].id).state.tabs[0].history.entries[0].title,'Map');
+    assert.ok(!/SECRET|fileRoots/.test(fs.readFileSync(path.join(root,'resume.json'),'utf8')));
+    assert.equal(R.prune(past,7,Date.now()+8*86400000).length,0);
+    copy.clear();
+    assert.deepEqual(copy.list(),[]);
+    assert.ok(!fs.readFileSync(path.join(root,'resume.json'),'utf8').includes('view.test'));
+    const localOnly = {at:now, state:{tabs:[{url:'file:///tmp/fixture.html',fileRoots:['/tmp']}]}};
+    made.length = 0;
+    for (const mode of ['replace','new','selected']) assert.throws(()=>R.apply(manager,localOnly,{mode,selected:[0]}));
+    assert.equal(made.length,0,'an unsigned saved URL never grants local access');
+    copy.dispose();
     captured.dispose();
     manager.isOwnerTyping = () => true; assert.throws(() => R.apply(manager, row, { mode: 'replace' }));
     console.log('resume self-check ok');
@@ -199,7 +232,7 @@ async function incompatibleData() {
     fs.mkdirSync(dir,{recursive:true});
     const cases=[
       ['profiles.json',2],['Profiles/default/profile.json',2],['Profiles/default/spaces.json',2],
-      ['Profiles/default/history.json',2],['Profiles/default/bookmarks.json',2],['Profiles/default/session.json',3],
+      ['Profiles/default/history.json',2],['Profiles/default/bookmarks.json',2],['Profiles/default/session.json',3],['Profiles/default/resume.json',2],
       ['Profiles/default/settings.json',2],['Shared/settings.json',2],['Profiles/abcd1234/session.json',3]
     ];
     for (const [name,v] of cases) {
@@ -210,6 +243,11 @@ async function incompatibleData() {
       assert.ok(!fs.existsSync(file+'.bad'));
       if (name==='profiles.json' || name.endsWith('/profile.json')) assert.throws(()=>profiles.init(root),refused);
       if (name==='Profiles/default/session.json') { S.loadAll(dir); S.saveAll(dir,{current:'home',spaces:{}}); }
+      if (name==='Profiles/default/resume.json') {
+        const r=require('../resume').create({profile:P,userData:dir});
+        assert.equal(r.defer({spaces:{home:[{url:'https://demo.invalid/'}]}},{}),false);
+        r.dispose();
+      }
       if (name==='Profiles/default/history.json') {
         const h=require('../history').create({profile:P,userData:dir});
         h.add({tabId:1,space:'home',url:'https://demo.invalid/'}); h.dispose();

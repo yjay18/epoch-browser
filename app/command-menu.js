@@ -26,7 +26,7 @@
     '/incognito': 'private browsing', '/settings': 'preferences options', '/bookmarks': 'saved favorites favourites folders',
     '/visualize': 'visualizer visualiser music lyrics songs effects designs', '/do': 'agent action automate',
     '/rehearse': 'agent preview plan', '/ghosts': 'background agent tasks watch steer take over resume',
-    '/chat': 'assistant conversation messages steer', '/tldr': 'summary summarise', '/resume': 'restore windows',
+    '/chat': 'assistant conversation messages steer', '/tldr': 'summary summarise', '/resume': 'restore windows past sessions interrupted recover crash',
     '/screenshot page': 'screenshots capture', '/tasks': 'memory performance', '/schedules': 'scheduled automation'
   };
   const builtin = row => !row.source || row.source === 'dot';

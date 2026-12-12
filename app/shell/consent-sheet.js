@@ -44,7 +44,7 @@
       if (p) focus?.focus({ preventScroll: true });
       return;
     }
-    sheet = true; trigger.textContent = p.kind === 'extension' ? 'Review extension' : 'Review request';
+    sheet = true; trigger.textContent = p.kind === 'extension' ? 'Review extension' : p.kind === 'recovery' ? 'Recover tabs' : 'Review request';
     parent.insertBefore(trigger, next); document.body.append(promptEl);
     promptEl.classList.add('consent-sheet'); promptEl.setAttribute('role', 'dialog'); promptEl.setAttribute('aria-describedby', 'promptText');
     if (p.kind === 'extension' && p.choices.some(c => c.id === 'add')) {

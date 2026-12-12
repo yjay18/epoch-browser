@@ -73,6 +73,7 @@ function animation(reduced = false, unsafe = false) {
       assert.equal(search(q)[0], target, 'find ' + q);
     }
     assert.ok(search('steer').includes('/ghosts'));
+    for (const q of ['past sessions','recover windows','interrupted']) assert.equal(search(q)[0], '/resume');
     assert.equal(search('empty-fixture-871').length, 0);
     const other = { c: '/tabs', d: 'External', source: 'plugin:x' }, available = [other, ...builtIns];
     assert.equal(commands.quick([other]).length, 0);

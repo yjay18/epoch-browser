@@ -1743,6 +1743,68 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     }
   }
 
+  async function passRecovery(p) {
+    const main = require('./main'), W = main.windowOf(profile), space = tabs.currentSpace();
+    const store = require('./resume').of(profile), before = tabs.activeId(), size = win.getContentSize(), min = win.getMinimumSize();
+    const prefs = require('./plugins').of(profile), saved = { theme:prefs.data.theme, auto:structuredClone(prefs.data.auto) };
+    const snap = async name => { await sleep(SETTLE_MS + 180); await shoot(p + 'control-recovery-' + name); };
+    const info = [
+      ['Lisbon Bay on foot', 'walks'], ['The weekend tides', 'marine'],
+      ['A guide to the seabirds of Madeira', 'wildlife'], ['Morning light at Belem', 'photo'],
+      ['What to look for at low tide', 'seashore'], ['Lambay Island in photographs', 'islands'],
+      ['A field guide to Alpine wildflowers', 'garden'], ['Train times to Sintra', 'rail'],
+      ['Sea swimming by train', 'slowtravel'], ['Salt marshes and the changing shoreline', 'survey']
+    ];
+    const pages = info.map(([title, host],i) => ({ id:i+1, title, url:'https://' + host + '.test/coast/' + title.toLowerCase().replace(/ /g,'-') }));
+    const now = Date.now();
+    let rwc, rid, home;
+    try {
+      await S('closePanel();true');
+      prefs.configure({theme:'dot-dark',auto:{...saved.auto,mode:'off'}});
+      store.clear();
+      for (let i=0;i<5;i++) store.capture({spaces:{[space]:{tabs:pages.slice(i, i+6),activeId:i+1}},names:{[space]:i%2===0?'Field notes':'Home'}}, now-(7-i)*3600000);
+      const group = {name:'Coastal walk',color:require('./tab-groups').COLORS[1].hex};
+      const ready = main.offerRecovery(W, {current:space,spaces:{[space]:pages.slice(0,4).map((t,i)=>({...t,active:i===1,group:i<2 ? 0 : undefined}))},
+        groups:{[space]:[group]},windows:[{current:space,spaces:{[space]:pages.slice(6,9)}}]});
+      await until('recovery card', ()=>S("shownPrompt?.kind==='recovery'"));
+      await snap('question');
+      home = tabs.wcOf(tabs.activeId());
+      win.setMinimumSize(360,480); win.setContentSize(388,576); win.emit('resize');
+      await until('small recovery width',()=>shellView.getBounds().width===388);
+      await fit(swc,{width:388,height:576}); await fit(home,tabs.viewOf(tabs.activeId()).getBounds());
+      await snap('question-small');
+      await S("replyPrompt(shownPrompt,'review'); true");
+      await ready;
+      rid = tabs.activeId(); await loaded(rid);
+      rwc = tabs.wcOf(rid); const R = js => rwc.executeJavaScript(js);
+      await until('saved pages',()=>R("document.getElementById('states').children.length>0"));
+      await fit(rwc,tabs.viewOf(rid).getBounds()); await fit(swc,shellView.getBounds());
+      await snap('compact');
+      for (const w of [rwc,swc,home]) if (w?.debugger.isAttached()) await unfit(w);
+      win.setContentSize(...size); win.setMinimumSize(...min); win.emit('resize');
+      await until('full recovery width',()=>shellView.getBounds().width===size[0]);
+      await fit(swc,shellView.getBounds()); await fit(rwc,tabs.viewOf(rid).getBounds());
+      await snap('dark');
+      if (await R("!!document.getElementById('resumeQuery')")) {
+        prefs.configure({theme:'dot-light'});
+        await R("document.querySelector('#sessionTabs input[type=checkbox]').click(); true");
+        await snap('selected');
+        await R("document.getElementById('clearPicks').click();document.getElementById('replace').click();true");
+        await until('replacement review',()=>R("!document.getElementById('review').hidden"));
+        await snap('review');
+        await R("document.getElementById('cancel').click();true");
+        await R("const q=document.getElementById('resumeQuery');q.value='train';q.dispatchEvent(new Event('input',{bubbles:true}));true");
+        await snap('search');
+      }
+    } finally {
+      for (const w of [rwc,swc,home]) if (w && !w.isDestroyed() && w.debugger.isAttached()) await unfit(w);
+      if (rid && tabs.has(rid)) tabs.close(rid);
+      if (tabs.has(before)) tabs.activate(before);
+      win.setContentSize(...size); win.setMinimumSize(...min); win.emit('resize');
+      prefs.configure(saved);
+    }
+  }
+
   async function passLibrary(p, web) {
     const prefs = require('./plugins').of(profile), saved = { theme:prefs.data.theme, auto:structuredClone(prefs.data.auto) };
     const size = win.getContentSize(), wc = tabs.wcOf(web), space = tabs.currentSpace();
@@ -2691,7 +2753,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('#key to close', async () => !await visible('#key'));
 
       // Design iteration: DOT_SHOT_PASSES=passW26Settings,passW6SchedPanel captures only those passes (no count check).
-      if (ONLY) { const named = { passAudio, passSiteRepair, passLibrary, passImportLimits, passImportFiles, passCommands, passTabSearch, passRequests, passSetup, passAgentControl, passDrawLibrary, passUploadCard, passW76DrawText, passW7YesCards, passF, passFeedback, passWave2Keys, passWave3Import, passAiOff, passMaterials, pass5b, pass5f, passW6Widget, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW8Widgets, passW28Designs, passW26Settings, passW75Menus, passW9Docs, passWave5Listen, passLaunch };
+      if (ONLY) { const named = { passRecovery, passAudio, passSiteRepair, passLibrary, passImportLimits, passImportFiles, passCommands, passTabSearch, passRequests, passSetup, passAgentControl, passDrawLibrary, passUploadCard, passW76DrawText, passW7YesCards, passF, passFeedback, passWave2Keys, passWave3Import, passAiOff, passMaterials, pass5b, pass5f, passW6Widget, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW8Widgets, passW28Designs, passW26Settings, passW75Menus, passW9Docs, passWave5Listen, passLaunch };
         for (const name of ONLY) { if (!named[name]) throw new Error('Unknown pass ' + name); await withCity(profile, () => named[name](p, web)); }
         break; }
       if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await withCity(profile, () => pass45(p, web)); await pass46(p, web); await withCity(profile, () => pass5a(p, web)); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await withCity(profile, () => pass5f(p, web)); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web);

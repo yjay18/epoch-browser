@@ -19,6 +19,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§364. Use the exact Resume sender and its own window for opening selected pages, reviewing a space and replacing it. Resume list is passive. Recovery uses Save in Resume as the safe choice.
+
 §360. A failed restore rollback or startup storage error stops launch before normal window and quit-time writes. Hidden tests get a fixed reason code. Only an interactive launch uses native error UI.
 
 §359. Only the issuing main bar can use a live tabs:audio-result key. Recheck owner, tab and committed document before playback. Treat media:state and site-styles:state as passive reads of the sending window.

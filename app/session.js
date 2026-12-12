@@ -343,7 +343,7 @@ function savedSpaceIds(dir) {
   } catch { return []; }
 }
 
-module.exports = { load, save, loadAll, saveAll, writePrivate, keepSpace, cleanSpace, savedSpaceIds };
+module.exports = { load, save, loadAll, saveAll, writePrivate, keepSpace, cleanSpace, savedSpaceIds, encodeSession };
 
 // `node session.js`: disposable files only; Home is implicit in both session versions.
 if (require.main === module) {

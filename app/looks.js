@@ -62,7 +62,8 @@ function refresh(P) {
     if (W.tabRail) apply(W.tabRail.webContents, P, 'shell');
     for (const v of [W.sidebarView, W.panelBar, W.panelDivider, W.readAloudView, W.schedulesView, W.navigationView]) if (v) apply(v.webContents, P, 'shell');
     if (W.notesView) apply(W.notesView.webContents, P, 'docs');
-    for (const surface of ['settings', 'chat', 'ghosts', 'import', 'dashboard', 'lab', 'focus', 'captions', 'notes', 'docs', 'draw', 'art', 'image-edit', 'downloads']) for (const wc of W.tabs.internalContents(surface)) apply(wc, P, surface);
+    for (const surface of ['settings', 'chat', 'ghosts', 'import', 'dashboard', 'lab', 'focus', 'captions', 'notes', 'docs', 'draw', 'art', 'image-edit', 'downloads',
+      'resume', 'recall', 'reading-list', 'tasks']) for (const wc of W.tabs.internalContents(surface)) apply(wc, P, surface);
     if (ctx?.layout) ctx.layout(W);
   }
   if (!ctx?.layout) ctx?.forProfile(P).applyLookLayout?.();
@@ -130,12 +131,13 @@ if (require.main === module) {
       executeJavaScript: async () => {}, send: () => seen.push(name), on: (event, cb) => attached.push({ name, event, cb }) });
     const shell = content('shell'), nav = content('navigation'), fill = content('fill'), site = content('site'), privateFill = content('private-fill');
     const homes = [content('persistent-home'), content('hidden-home'), content('retained-home')], privateHome = content('private-home');
+    const tools = new Map(['resume','recall','reading-list','tasks'].map(name => [name, content(name)]));
     let currentTheme = 'dot-smoked', currentTokens = { material: 'smoked' };
     const module0 = { exports: {} }, require0 = name => ({
       './settings-store': require('./settings-store'), './colour': require('./colour'), './plugins': { look: () => ({ theme: currentTheme, tokens: currentTokens, skins: [] }) },
       electron: { nativeTheme: { shouldUseDarkColors: true } }, './art': { accent: () => null },
       './incognito': { childOf: p => p === P ? I : null },
-      './profiles': { windowOf: p => p === P ? { shellView: { webContents: shell }, navigationView: { webContents: nav }, tabs: { internalContents: () => [] } } : null },
+      './profiles': { windowOf: p => p === P ? { shellView: { webContents: shell }, navigationView: { webContents: nav }, tabs: { internalContents: name => tools.has(name) ? [tools.get(name)] : [] } } : null },
       './owner-fill': { lookContents: p => p === P ? [fill] : p === I ? [privateFill] : [] },
       './site-apps': { lookContents: p => p === P || p === B ? [site] : [] },
       './home-themes': { lookContents: p => p === P ? homes : p === I ? [privateHome] : [], sync: p => { if (homeThrows) throw Error('hidden Home without an origin'); synced.push(p.id); } }, './dashboards': { syncBackground() {} }
@@ -152,6 +154,7 @@ if (require.main === module) {
       currentTheme = theme; currentTokens = { fg: '#222', 'color-scheme': 'light' }; painted.length = 0;
       isolated.refresh(P); await new Promise(setImmediate);
       const refreshed = painted.filter(p => p.name.includes('home'));
+      for (const name of tools.keys()) a.ok(painted.some(p => p.name === name && p.css.includes('color-scheme:light!important')), name + ' follows ' + theme);
       a.equal(refreshed.length, 4);
       a.ok(refreshed.every(p => p.css.includes('--fg:#222!important') && p.css.includes('color-scheme:light!important')), 'live Home tokens follow ' + theme);
     }

@@ -6,7 +6,7 @@ const fs = require('node:fs'), path = require('node:path');
 const {PROFILES_DIRNAME,SHARED_DIRNAME} = require('./paths');
 const versions = {
   'profiles.json':1, 'profile.json':1, 'spaces.json':1, 'settings.json':1,
-  'session.json':2, 'bookmarks.json':1, 'history.json':1
+  'session.json':2, 'bookmarks.json':1, 'history.json':1, 'resume.json':1
 };
 function isNewer(name, data) {
   const v = data?.v;
@@ -29,7 +29,7 @@ function check(dir, name) {
     const info = fs.lstatSync(file,{throwIfNoEntry:false});
     if (!info?.isFile()) return;
     fd = fs.openSync(file,'r');
-    // All seven writers put v first. Avoid parsing every profile's entire
+    // These writers put v first. Avoid parsing every profile's entire
     // history and session on every launch. Accept reordered small metadata too.
     const bytes = Buffer.alloc(Math.min(info.size,256));
     const n = fs.readSync(fd,bytes,0,bytes.length,0), text = bytes.toString('utf8',0,n);

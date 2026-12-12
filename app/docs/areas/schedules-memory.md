@@ -16,6 +16,8 @@ Model memories select exact owner excerpts, never tool/page facts. Keep routine 
 
 ## Current rules
 
+§364. Keep interrupted sessions in separate, bounded rows per window and space. Search and opening use original tab indices. A replacement needs the one-use review for its unchanged pages. Use the hidden phaseF suite and passRecovery for session workflows.
+
 §241.1 excludes bundled tour tabs from local Recall capture. Their temporary snapshots are not persisted or restored.
 
 §234 amendment: AI disable pauses Teach recording/model activity without Discard, retaining captured steps, completed drafts and successful routine test state in their existing lifecycle. Recall is local lexical search with no model: capture, settings, commands, suggestions and page entry stay available while AI is off.
@@ -48,8 +50,9 @@ Model memories select exact owner excerpts, never tool/page facts. Keep routine 
 - [pages/recall-page.js](../../pages/recall-page.js) — 70: dot://recall. Results are the owner&#39;s own text from main; every string is a text node, highlights are &#60;mark&#62;.
 - [pages/recall.css](../../pages/recall.css) — 70: dot://recall. The settings page&#39;s language: calm rows, one orange highlight.
 - [pages/recall.html](../../pages/recall.html) — Markup for Recall.
+- [pages/resume.css](../../pages/resume.css) — Keep the selected session in view while browsing the timeline.
 - [pages/resume.html](../../pages/resume.html) — Markup for Resume.
-- [pages/resume.js](../../pages/resume.js) — Saved-session cards and selected-tab restoration controls.
+- [pages/resume.js](../../pages/resume.js) — Search interrupted windows and past sessions, select saved tabs and review replacements.
 - [pages/routines-editor.js](../../pages/routines-editor.js) — The Settings and sidebar editors share trigger fields, caps and the exact-test save flow.
 - [pages/routines-settings.js](../../pages/routines-settings.js) — The owner reviews the exact draft, tests it in watched ghosts, then saves that version.
 - [pages/routines.css](../../pages/routines.css) — routineEditor&#123;margin-top:24px&#125;&#35;routineEditor label&#91;for&#93;,&#35;routineEditor h3&#123;display:block;margin:18px 0 8px&#125;&#35;routineEditor…
@@ -59,7 +62,7 @@ Model memories select exact owner excerpts, never tool/page facts. Keep routine 
 - [pages/schedules-panel.js](../../pages/schedules-panel.js) — Owner sidebar editor on the same test/save contract as Settings.
 - [pages/wave3-settings.js](../../pages/wave3-settings.js) — 70: Settings › Recall through the existing validated settings writer; Clear all asks twice.
 - [recall.js](../../recall.js) — Local recall &#40;70&#41;: an encrypted, on-device full-text index of pages the owner read, searched together with their own chats and history titles.…
-- [resume.js](../../resume.js) — One latest meaningful state per active hour and space, bounded by age and total bytes.
+- [resume.js](../../resume.js) — Hourly snapshots and explicitly deferred sessions, bounded by age and total bytes.
 - [routine-format.js](../../routine-format.js) — Owner-authored routines use the same bounded skill schemas as bundled and plugin skills.
 - [routines.js](../../routines.js) — Profile-local, owner-edited skills and open-app schedules. Pages and models never configure this store.
 - [schedules-chat.js](../../schedules-chat.js) — Main-chat schedule drafts. Only an exact, live owner card can mutate the routine store.

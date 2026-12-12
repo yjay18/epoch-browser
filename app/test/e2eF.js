@@ -64,4 +64,84 @@ module.exports = async ({ check, until, P0, mainExports, invoke, base }) => {
   check('F: new settings surfaces exist', await I(`['memoryEnabled','backupNow','backupPreview','updateCheck','updateAuto','crashLog'].every(id=>!!document.getElementById(id))`));
   for (const t of tabs.list().tabs) if (!before.includes(t.id) && t.id !== settings) tabs.close(t.id);
   if (tabs.has(originalActive)) tabs.activate(originalActive);
+  // The smoke harness bypasses unclean-start detection. Drive the real
+  // recovery card with a saved session, in a separate disposable profile.
+  const profiles = require('../profiles'), session = require('../session');
+  const created = await profiles.create({name:'Recovery choices'}), P = profiles.get(created.id);
+  try {
+    await profiles.open(P.id);
+    const owner = mainExports.windowOf(P), manager = owner.tabs, bar = owner.shellView.webContents;
+    await owner.shellReady;
+    const scope = manager.currentSpace(), file = path.join(P.dir,'session.json');
+    const prev = base + '/?restore-previous', now = base + '/?restore-working', later = base + '/?recover-later';
+    const begin = async (url, choice) => {
+      session.saveAll(P.dir,{current:scope,spaces:{[scope]:{activeId:1,tabs:[{id:1,url,title:'Test page'}]}}},manager.spaces.ids());
+      const done = mainExports.offerRecovery(owner, session.loadAll(P.dir, manager.spaces.ids()));
+      const card = await until(() => [...owner.prompts.values()].find(c => c.ask.kind==='recovery'));
+      const id = manager.create({ url:now });
+      await until(() => manager.wcOf(id)?.getURL()===now && !manager.wcOf(id).isLoading());
+      if (!card || !(await invoke('prompt:reply', bar, {id:card.ask.id,choice})).ok) throw Error('recovery card unavailable');
+      await done;
+      return id;
+    };
+    const live = await begin(prev,'restore');
+    check('364 Restore opens the old pages and preserves tabs opened while deciding',
+      manager.has(live) && manager.wcOf(live).getURL()===now && manager.list().tabs.some(t=>t.url===prev));
+    const kept = await begin(later,'skip');
+    const resaved = await until(() => { const data=fs.readFileSync(file,'utf8'); return data.includes(now) && !data.includes(later); }, 5000);
+    const copy = resume.create({profile:P,userData:P.dir});
+    check('364 Later survives a same-hour save and store reopen without opening the interrupted tab',
+      resaved && manager.has(kept) && !manager.list().tabs.some(t=>t.url===later) &&
+      copy.list().some(r=>r.interrupted && r.state.tabs.some(t=>t.url===later)));
+    copy.dispose();
+    const one = base + '/?window-a', two = base + '/?window-b', other = base + '/?window-c';
+    const choose = mainExports.offerRecovery(owner,{current:scope,spaces:{[scope]:[
+      {url:one,title:'Survey notes',active:true},{url:two,title:'Afternoon tide'}]},
+      windows:[{current:scope,spaces:{[scope]:[{url:other,title:'Travel'}]}}]});
+    const question = await until(() => [...owner.prompts.values()].find(c => c.ask.kind==='recovery'));
+    check('364 the recovery prompt counts all windows and offers a non-destructive choice',
+      question.ask.safe==='skip' && question.ask.choices[0].label==='Restore 3 tabs' && question.ids.includes('review'));
+    await invoke('prompt:reply', bar, {id:question.ask.id,choice:'review'}); await choose;
+    const rid = manager.activeId(), reader = manager.wcOf(rid), R = js => reader.executeJavaScript(js, true);
+    await until(() => reader.getURL().includes('resume.html') && !reader.isLoading());
+    check('364 Choose tabs separates interrupted windows without opening them',
+      !!await until(()=>R("document.getElementById('states').textContent.includes('Window 2') && document.getElementById('sessionTabs').textContent.includes('Afternoon tide')"))
+      && !manager.list().tabs.some(t=>[one,two,other].includes(t.url)));
+    const prefs = require('../plugins').of(P);
+    const themes = [];
+    for (const theme of ['dot-dark','dot-light']) {
+      prefs.configure({theme, auto:{...prefs.data.auto,mode:'off'}});
+      if (await until(()=>R('document.documentElement.dataset.dotTheme===' + JSON.stringify(theme)))) themes.push(theme);
+    }
+    check('364 Resume follows dark and light changes with the reviewed window intact',
+      themes.length===2 && await R("$('sessionTabs').textContent.includes('Afternoon tide')"));
+    check('364 an unreviewed replacement is refused',
+      !(await R("dotResume.apply(active.row.id,'replace')")).ok && manager.has(live));
+    await R("document.getElementById('replace').click();true");
+    check('364 Cancel is the first focus for a reviewed replacement',!!await until(()=>R("document.activeElement.id==='cancel'")));
+    const arriving = manager.create({url:base+'/?keep-this-work',activate:false,lazy:true});
+    await R("document.getElementById('replaceNow').click();true");
+    check('364 a tab arriving after review invalidates the replacement', !!await until(()=>R("document.getElementById('resumeStatus').textContent.includes('Tabs changed')"))
+      && manager.has(live) && manager.has(arriving));
+    await R("query.value='tide';query.dispatchEvent(new Event('input',{bubbles:true}));true");
+    check('364 filtering to a single saved tab offers no whole-session replacement',
+      await R("$('sessionTabs').children.length===1 && $('openPicks').textContent==='Open 1 tab' && $('replace').hidden && $('openSpace').hidden"));
+    await R("$('sessionTabs').querySelector('input').click();$('openPicks').click();true");
+    check('364 selected search result uses its original index and leaves other tabs alone',
+      !!await until(()=>manager.wcOf(manager.activeId())?.getURL()===two) &&
+      manager.has(arriving) && !manager.list().tabs.some(t=>[one,other].includes(t.url)));
+    const late = mainExports.offerRecovery(owner,{current:scope,spaces:{[scope]:[{url:other}]}});
+    const waiting = await until(()=>[...owner.prompts.values()].find(c=>c.ask.kind==='recovery'));
+    const settingsId = manager.openSettings(), settingsPage = manager.wcOf(settingsId);
+    await until(()=>settingsPage.getURL().includes('settings.html') && !settingsPage.isLoading());
+    const clear = await invoke('privacy:clear', settingsPage, {history:true,spaces:'all',confirmed:true});
+    check('364 Clear history dismisses the pending recovery and clears even an inactive Resume page',
+      clear.ok && !owner.prompts.has(waiting.ask.id) && !!await until(()=>R("!$('states').children.length && !$('sessionTabs').children.length && !query.value")) &&
+      !(await invoke('prompt:reply', bar, {id:waiting.ask.id,choice:'restore'})).ok && !manager.list().tabs.some(t=>t.url===other));
+    if (owner.prompts.has(waiting.ask.id)) waiting.finish('cleared');
+    await late;
+  } finally {
+    for (const w of mainExports.windowsOf(P)) { const closed=new Promise(resolve=>w.win.once('closed',resolve)); w.win.close(); await closed; }
+    await profiles.remove(P.id); profiles.setLast(P0);
+  }
 };

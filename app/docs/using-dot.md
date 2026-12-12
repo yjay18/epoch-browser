@@ -76,6 +76,9 @@ Choose **Audio** to find playing, recently paused or muted tabs. Pause, play or 
 Group, split, busy-task and owner-typing protections also constrain bulk closes.
 
 Saved sessions restore URLs/titles, tab order, groups, pins and splits.
+After an unexpected quit, Restore reopens your previous windows and keeps any tabs opened while you were deciding. **Save in Resume** keeps the previous windows for later. **Choose tabs…** opens the same list without opening the sites.
+Use `/resume` to search saved windows by tab, address, group or space. Opening tabs adds them to this space. Choose a subset with the checkboxes. To start separately, open a complete session as a new space. Replacing the current space asks for confirmation and stops if the tabs change. Reopen local files from disk.
+Resume follows the retention period in Settings. Clearing history also clears these saved sessions.
 Dot saves up to 500 tabs per space in each window. If you have more, it prioritizes the selected tab, its split partner and pins. Bookmark extras before quitting.
 Large sessions may keep fewer Back and Forward entries.
 Only active restored tabs load immediately; background pages load on demand.

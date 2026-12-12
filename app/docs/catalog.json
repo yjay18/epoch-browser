@@ -738,6 +738,7 @@
         "pages/recall-page.js",
         "pages/recall.css",
         "pages/recall.html",
+        "pages/resume.css",
         "pages/resume.html",
         "pages/resume.js",
         "pages/routines-editor.js",
@@ -4867,6 +4868,16 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "364": {
+      "summary": "Recover interrupted windows and choose tabs without replacing new work",
+      "areas": ["schedules-memory", "storage-import-recovery", "tabs-navigation", "shell-ipc", "extensions-plugins", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "52", "scope": "Keep explicitly deferred windows distinct from the ordinary hourly history."},
+        {"kind": "amends", "target": "342", "scope": "Keep new pages open and preserve a deferred session across the next save."},
+        {"kind": "amends", "target": "343", "scope": "Include pending recovery and inactive Resume pages in the clear-history path."},
+        {"kind": "amends", "target": "361", "scope": "Protect newer Resume files in startup and direct writers."}
+      ]
+    },
     "363": {
       "summary": "Keep address-bar suggestions responsive across large histories",
       "areas": ["tabs-navigation", "tests"],
@@ -5482,8 +5493,9 @@
     "pages/notes.html": "Markup for Meeting notes.",
     "pages/preload-resume.js": "Exact-page bridge for listing and applying saved resume states.",
     "pages/recall.html": "Markup for Recall.",
+    "pages/resume.css": "Past-session timeline, compact selector and tab review styling.",
     "pages/resume.html": "Markup for Resume.",
-    "pages/resume.js": "Saved-session cards and selected-tab restoration controls.",
+    "pages/resume.js": "Search interrupted windows and past sessions, select saved tabs and review replacements.",
     "pages/schedules-panel.css": "Styles for schedules panel.",
     "pages/schedules-panel.html": "Markup for Schedules.",
     "shell/w6-memory.css": "Styles for w6 memory.",

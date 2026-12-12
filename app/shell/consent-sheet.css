@@ -54,6 +54,8 @@
 #prompt.consent-sheet[data-kind="permission"] #promptChoices .btn { min-height:36px; }
 #prompt.consent-sheet[data-kind="permission"] #promptChoices select { width:100%; overflow:hidden; text-overflow:ellipsis; }
 #prompt.consent-sheet[data-kind="permission"] #promptChoices button:disabled { opacity:.45; cursor:default; }
+#prompt.consent-sheet[data-kind="recovery"] #promptChoices { display:grid; grid-template-columns:minmax(0, 1fr); }
+#prompt.consent-sheet[data-kind="recovery"] #promptChoices button { min-height:36px; }
 #promptMore:not(:empty) { border-radius: 20px; padding: 2px 6px; background:var(--hover); color: var(--soft); }
 #consentTrigger { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 #prompt.consent-sheet :focus:not(:focus-visible) { outline: none; }
