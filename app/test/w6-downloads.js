@@ -156,7 +156,24 @@ async function attentionChecks() {
   a.equal((await handlers['downloads:drag']({ id }, meta)).ok, true); a.equal(calls.at(-1)[0], 'drag');
   const file = inst.done(id).file; fs.rmSync(file); a.equal((await handlers['downloads:open']({ id }, meta)).error, 'not-found'); a(inst.list().find(d => d.id === id).missing);
   fs.writeFileSync(file, 'restored'); a(inst.done(id)); a(!inst.list().find(d => d.id === id).missing); fs.rmSync(file);
-  a(inst.remove(cancelId)); a(!fs.existsSync(file)); inst.clear(); a.equal(inst.list().length, 0); a(fs.existsSync(path.join(out, 'installer.dmg')), 'clear never deletes files');
+  const live = item('still-running.txt'); await inst.onDownload(live, wc);
+  const runningId = inst.list()[0].id, listFile = path.join(dir,'downloads.json');
+  const before = inst.list(), original = fs.readFileSync(listFile), rename = fs.renameSync;
+  try {
+    fs.renameSync = (src, dst) => {
+      if (dst === listFile) throw Error('fixture write error at '+dst);
+      return rename(src, dst);
+    };
+    for (const [action, payload] of [['remove',{id:cancelId}],['clear',{}]]) {
+      const refused = await handlers['downloads:'+action](payload,meta);
+      a.equal(refused.error,'write'); a(!refused.ok && refused.message && !refused.message.includes(dir));
+      a.deepEqual(inst.list(),before); a.deepEqual(fs.readFileSync(listFile),original);
+    }
+  } finally { fs.renameSync = rename; }
+  a(inst.remove(cancelId)); a(!fs.existsSync(file));
+  a((await handlers['downloads:clear']({},meta)).ok); a.deepEqual(inst.list().map(d=>d.id),[runningId]);
+  a.deepEqual(recent.create({dir}).items.map(x=>x.d.id),[runningId]); live.advance(75); a.equal(inst.list()[0].received,75);
+  live.finish(); a(inst.done(runningId)); inst.clear(); a.equal(inst.list().length, 0); a(fs.existsSync(path.join(out, 'installer.dmg')), 'clear never deletes files');
   a.equal(F.size(2300000), '2.3 MB'); a.equal(F.size(0), '0 B'); a.equal(F.ago(0, 300000), '5 min ago'); a.equal(F.ago(400000, 300000), 'Just now');
   a.equal(F.middle('short.pdf'), 'short.pdf'); a(F.middle('very-long-name-'.repeat(8) + '.tar.gz').endsWith('.gz')); a.equal(F.middle('x'.repeat(80) + '.pdf').length, 36);
   a.equal(F.remaining({ received: 100, total: 1100, speed: 100 }), '10 sec left'); a.equal(F.status({ missing: true }), 'Moved or deleted');

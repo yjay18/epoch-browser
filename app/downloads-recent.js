@@ -21,10 +21,10 @@ function create({ dir, private: private_ = false }) {
     .map(d => ({ file: d.path, d: { id: d.id, filename: d.filename, host: hostOf('https://' + d.host), total: d.size,
       received: d.state === 'completed' ? d.size : 0, at: d.at, endedAt: Number.isFinite(d.endedAt) ? d.endedAt : 0,
       state: running(d) ? 'interrupted' : d.state, ...(running(d) ? { error: 'Download interrupted' } : {}) } }));
-  return { items, save() {
-    if (private_) return;
-    try { writePrivate(file, JSON.stringify({ v: 1, items: items.slice(-200).map(record) })); }
-    catch { process.stderr.write('download list could not be saved\n'); }
+  return { items, save(rows = items) {
+    if (private_) return true;
+    try { return writePrivate(file, JSON.stringify({ v: 1, items: rows.slice(-200).map(record) })) !== false; }
+    catch { process.stderr.write('download list could not be saved\n'); return false; }
   } };
 }
 module.exports = { create, record, running, retryable, hostOf };

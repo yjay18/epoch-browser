@@ -1070,7 +1070,7 @@ async function openSuggestion(s) {
 // Wait for durable removal. Do not edit a new list if the query changed.
 async function forget(s) {
   const r = await call(dot.history.delete(s.url));
-  if (!r.ok) return echo(errText(r));
+  if (!r.ok) { echo(errText(r)); if (r.error !== 'partial') return; }
   const i = sugItems.indexOf(s);
   if (i < 0) return;
   sugItems = sugItems.filter(x => x !== s);

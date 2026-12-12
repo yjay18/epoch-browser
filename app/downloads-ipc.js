@@ -7,6 +7,7 @@ function register(ctx, of, isRisky) {
   const profileIcons = new WeakMap(), from = ['shell', 'downloads'];
   const bad = { ok: false, error: 'bad-input', message: 'Choose a download' };
   const gone = { ok: false, error: 'not-found', message: 'Moved or deleted' };
+  const unsaved = { ok: false, error: 'write', message: 'Could not save the download list · check saved data and try again' };
   const shell = () => deps?.shell || (ctx.isTest ? fakeShell : require('electron').shell);
   const valid = p => Number.isSafeInteger(p.id) && p.id > 0;
   const empty = p => Object.keys(p).length === 0;
@@ -30,9 +31,13 @@ function register(ctx, of, isRisky) {
   for (const [channel, action] of [['downloads:cancel', 'cancel'], ['downloads:pause', 'pause'], ['downloads:resume', 'resume'], ['downloads:retry', 'retry'], ['downloads:remove', 'remove']]) ctx.handle(channel, (p, { profile }) => {
     if (!valid(p) || Object.keys(p).some(k => k !== 'id')) return bad;
     const inst = of(profile), ok = ['pause', 'resume'].includes(action) ? inst.control(p.id, action) : inst[action](p.id);
+    if (ok === null) return unsaved;
     return ok ? { ok: true } : { ok: false, error: 'not-found', message: 'Action unavailable' };
   }, from);
-  ctx.handle('downloads:clear', (p, { profile }) => { if (!empty(p)) return bad; of(profile).clear(); return { ok: true }; }, from);
+  ctx.handle('downloads:clear', (p, { profile }) => {
+    if (!empty(p)) return bad;
+    return of(profile).clear() ? { ok: true } : unsaved;
+  }, from);
   ctx.handle('downloads:folder', async (p, { profile }) => {
     if (!empty(p)) return bad;
     const error = await shell().openPath(of(profile).folder());

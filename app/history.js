@@ -444,7 +444,6 @@ function create(c = {}) {
     entries.clear();
     lastByTab.clear();
     index = null;
-    if(c.profile?.dir&&!c.profile.incognito)require('./site-time').clear(c.profile);
     return true;
   }
 
@@ -509,7 +508,8 @@ function register(ctx) {
     if (space == null || of(profile).remove(u, space) === false)
       return { ok:false, error:'write', message:'Could not remove this visit · check saved data and try again' };
     ctx.historyChanged?.(profile, false);
-    try { require('./highlights').of(profile).removeUrl(u); } catch {} // §179: a forgotten page keeps no highlights
+    try { require('./highlights').of(profile).removeUrl(u); }
+    catch { return { ok:false, error:'partial', message:'Visit removed · could not remove highlights' }; }
     return { ok: true };
   });
   ctx.handle('omni:suggest', ({ text: t }, { profile } = {}) => {

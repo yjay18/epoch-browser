@@ -14,24 +14,26 @@ function create(c) {
   const privateWindow = !!c.profile?.incognito, file = !privateWindow && c.userData ? path.join(c.userData, 'archived-tabs.json') : null;
   const data = file ? store.readJson(file, MAX_FILE) : null;
   let entries = data?.v === 1 && Array.isArray(data.entries) ? data.entries.slice(0, MAX).map(clean).filter((e, i, all) => e && all.findIndex(x => x?.id === e.id) === i) : [];
-  function save() { if (file) store.writePrivate(file, JSON.stringify({ v: 1, entries })); }
+  function commit(next) {
+    if (file && store.writePrivate(file, JSON.stringify({ v: 1, entries: next })) === false) return false;
+    entries = next;
+    return true;
+  }
   function search(text = '', limit = 50) {
     if (privateWindow || typeof text !== 'string' || text.length > 200 || !Number.isInteger(limit) || limit < 1 || limit > MAX) return [];
     const words = text.toLowerCase().split(/\s+/).filter(Boolean);
     return entries.filter(e => words.every(w => `${e.title} ${e.url} ${e.space}`.toLowerCase().includes(w))).slice(0, limit).map(e => ({ ...e }));
   }
   function remove(id) {
-    const old = entries; entries = entries.filter(e => e.id !== id);
-    if (entries.length === old.length) return false;
-    try { save(); return true; } catch (e) { entries = old; throw e; }
+    const next = entries.filter(e => e.id !== id);
+    return next.length !== entries.length && commit(next);
   }
-  return { search, remove, has: id => entries.some(e => e.id === id), clear() { entries = []; save(); }, // 155: with Clear history
+  return { search, remove, has: id => entries.some(e => e.id === id), clear: () => commit([]), // 155: with Clear history
     add(tab, at = Date.now()) {
       if (privateWindow) return null;
       const entry = clean({ ...tab, title: String(tab?.title || '').slice(0, 300), id: crypto.randomBytes(8).toString('hex'), at });
       if (!entry) return null;
-      const old = entries; entries = [entry, ...entries].slice(0, MAX);
-      try { save(); return { ...entry }; } catch (e) { entries = old; throw e; }
+      return commit([entry, ...entries].slice(0, MAX)) ? { ...entry } : null;
     },
     reopen(m, id = entries[0]?.id) {
       const e = entries.find(e => e.id === id);

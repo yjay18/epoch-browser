@@ -231,7 +231,28 @@ module.exports = async ({ check, until, P0, mainExports, invoke, base, loaded })
         owner.prompts.has(waiting.ask.id) && io.readFileSync(visits, 'utf8')===historyBefore &&
         historyStore.search('morning service').some(v=>v.url===one));
     } finally { io.renameSync = renameHistory; }
+    const archive = require('../archived-tabs').of(P), marks = require('../highlights').of(P);
+    const archived = archive.add({url:one,title:'Travel forecast',space:scope});
+    marks.add({id:'1234567812345678',quote:'Example',prefix:'',suffix:'',at:Date.now(),url:one,title:'Travel'});
+    const archiveFile = require('node:path').join(P.dir,'archived-tabs.json');
+    const resumeFile = require('node:path').join(P.dir,'resume.json');
+    const sessionBefore = io.readFileSync(resumeFile,'utf8'), archiveBefore = io.readFileSync(archiveFile,'utf8');
+    try {
+      io.renameSync = (src,dst) => {
+        if (dst === resumeFile || dst === archiveFile) throw Error('simulated error in '+dst);
+        return renameHistory(src,dst);
+      };
+      await settingsPage.executeJavaScript("document.getElementById('clearAsk').click();document.getElementById('clearYes').click();true");
+      const partial = await until(()=>settingsPage.executeJavaScript("document.getElementById('st-clear').textContent.includes('saved sessions') && document.getElementById('st-clear').textContent"));
+      check('374 Settings names only uncleared stores and keeps the failed Resume and archived rows',
+        partial && partial.includes('archived tabs') && !partial.includes(P.dir) && archive.has(archived.id) &&
+        io.readFileSync(archiveFile,'utf8')===archiveBefore && io.readFileSync(resumeFile,'utf8')===sessionBefore &&
+        resume.of(P).list().some(r=>r.interrupted) && owner.prompts.has(waiting.ask.id) &&
+        !historyStore.search('morning service').some(v=>v.url===one) && !marks.forUrl(one).length);
+    } finally { io.renameSync = renameHistory; }
     const clear = await invoke('privacy:clear', settingsPage, {history:true,spaces:'all',confirmed:true});
+    check('374 Clear retry removes the saved and archived rows on disk', !archive.has(archived.id) &&
+      !JSON.parse(io.readFileSync(archiveFile,'utf8')).entries.length && !JSON.parse(io.readFileSync(resumeFile,'utf8')).items.length);
     check('364 Clear history dismisses the pending recovery and clears even an inactive Resume page',
       clear.ok && !owner.prompts.has(waiting.ask.id) && !!await until(()=>R("!$('states').children.length && !$('sessionTabs').children.length && !query.value")) &&
       !(await invoke('prompt:reply', bar, {id:waiting.ask.id,choice:'restore'})).ok && !manager.list().tabs.some(t=>t.url===other));

@@ -16,6 +16,8 @@ A page cannot grant itself a permission or edit another origin. Keep threat chec
 
 ## Current rules
 
+§374. After the primary history commit, attempt the other selected stores separately. Settings reports the categories it could not clear and never echoes a disk error. Only clear recovery views after Resume accepts the write.
+
 §373. Clear the profile history file before dismissing recovery and clearing related stores. A refused write returns an error to Settings and leaves the history visible.
 
 §365. Send feedback leaves screenshot, page address and diagnostics off. Only an explicit screenshot request reads page pixels. Cancelled or stale captures cannot attach. The address switch reveals the actual sanitized address before sending. Private windows offer none of these attachments.

@@ -226,8 +226,20 @@ function create(c) {
       emit(x.d); return true;
     },
     retry(id) { const x = find(id); if (!recent.retryable(x)) return false; x.session.downloadURL(x.url); return true; },
-    remove(id) { const i = items.findIndex(x => x.d.id === id); if (i < 0 || live(items[i])) return false; items.splice(i, 1); savedStates.delete(id); history.save(); changed(); return true; },
-    clear() { for (let i = items.length - 1; i >= 0; i--) if (!live(items[i])) { savedStates.delete(items[i].d.id); items.splice(i, 1); } history.save(); changed(); },
+    // Keep the rows, their retry handles and attention state until the list is committed.
+    remove(id) {
+      const i = items.findIndex(x => x.d.id === id);
+      if (i < 0 || live(items[i])) return false;
+      if (!history.save(items.filter((_, n) => n !== i))) return null; // write failed
+      items.splice(i, 1); savedStates.delete(id); changed(); return true;
+    },
+    clear() {
+      if (!history.save(items.filter(live))) return false;
+      for (let i = items.length - 1; i >= 0; i--) if (!live(items[i])) {
+        savedStates.delete(items[i].d.id); items.splice(i, 1);
+      }
+      changed(); return true;
+    },
     folder,
     cancel(id) {
       const x = find(id);

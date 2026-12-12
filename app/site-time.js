@@ -10,12 +10,22 @@ function create(P,{now=()=>Date.now(),site=url=>require('./agent').siteOf(url)}=
    if(host&&last?.host===host&&at>=last.at&&at-last.at<=15000){let from=last.at;while(from<at){const d=new Date(from),next=new Date(d.getFullYear(),d.getMonth(),d.getDate()+1).getTime(),to=Math.min(next,at),bucket=days[day(from)]||={};if(Object.hasOwn(bucket,host)||Object.keys(bucket).length<500)bucket[host]=Math.min(86400,(bucket[host]||0)+(to-from)/1000);from=to;}dirty=true;}
    last=host?{at,host}:null;if(at-written>=60000)api.flush();}, // §211: the size check runs on flush (a minute), not every second
   week(){prune();const d=new Date(now());d.setDate(d.getDate()-(d.getDay()+6)%7);const start=day(d.getTime()),totals={};for(const [date,sites]of Object.entries(days))if(date>=start)for(const [host,sec]of Object.entries(sites))totals[host]=(totals[host]||0)+sec;const rows=Object.entries(totals).sort((a,b)=>b[1]-a[1]);return {total:rows.reduce((n,[,s])=>n+s,0),rows:rows.slice(0,8)};},
-  flush(){if(dirty&&file){prune();writePrivate(file,JSON.stringify({v:1,days}));dirty=false;written=now();}},clear(){days={};last=null;dirty=true;api.flush();},reset(){last=null;},dispose(){api.flush();}};return api;
+  flush(){
+    if(!dirty||!file)return true;
+    prune();written=now();
+    try {if(writePrivate(file,JSON.stringify({v:1,days}))===false)return false;}
+    catch {return false;}
+    dirty=false;return true;
+  },
+  clear(){
+    if(file&&writePrivate(file,JSON.stringify({v:1,days:{}}))===false)return false;
+    days={};last=null;dirty=false;written=now();return true;
+  },reset(){last=null;},dispose(){api.flush();}};return api;
 }
 const of=profiles.scoped(c=>create(c.profile));let context;
 function enabled(P){return !P.incognito&&require('./settings-store').of(P).get('siteTime').enabled;}
 function activate(P){if(!P.incognito){const s=require('./settings-store').of(P),v=s.get('siteTime');if(!v.offered)s.set('siteTime',{enabled:true,offered:true});}}
-function clear(P){if(P?.dir&&!P.incognito)of(P).clear();}
+function clear(P){if(P?.dir&&!P.incognito)return of(P).clear();}
 function register(c){context=c;const {powerMonitor}=require('electron');let locked=false;powerMonitor.on('lock-screen',()=>{locked=true;for(const P of profiles.list())if(of.has(P.id))of(P).reset();});powerMonitor.on('unlock-screen',()=>{locked=false;});
  const tick=()=>{for(const P of profiles.list())if(profiles.isUnlocked(P)){const W=(context.windowsOf?.(P)||[profiles.windowOf(P)]).find(W=>W?.win.isFocused()),m=W?.tabs,id=m?.activeId(),wc=id&&m.wcOf(id);let url=wc?.getURL()||'',focused=!!W?.win.isFocused();for(const r of require('./site-apps').live.values())if(r.profile.id===P.id&&r.win.isFocused()){url=r.view.webContents.getURL();focused=true;}of(P).sample({url,focused,active:!!url,idle:powerMonitor.getSystemIdleTime(),locked,enabled:enabled(P)});}};
  const timer=setInterval(tick,1000);timer.unref();c.app?.on('before-quit',()=>{clearInterval(timer);for(const P of profiles.list())if(of.has(P.id))of(P).flush();});

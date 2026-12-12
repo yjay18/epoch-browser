@@ -75,7 +75,7 @@
         updateRow(row, d, detail, status);
       }
       const actions = make('div', 'download-actions');
-      const run = async method => { const r = await api[method](d.id); if (!r.ok) report(r.message || 'Action unavailable'); };
+      const run = async method => { const r = await api[method](d.id); report(r.ok ? '' : r.message || 'Action unavailable'); };
       function button(method, label, glyph) {
         const b = make('button', method === 'remove' ? 'download-remove' : '', glyph ? null : label); b.type = 'button'; b.title = label; b.setAttribute('aria-label', label); b.dataset.action = method;
         if (glyph) b.innerHTML = symbol(glyph); b.onclick = e => { e.stopPropagation(); run(method); }; actions.append(b);

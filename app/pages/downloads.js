@@ -23,7 +23,10 @@
     dotPanelPresets.addMasks(r.symbols); document.getElementById('downloadsGlyph').innerHTML = dotPanelPresets.symbol('downloads'); items = r.items; paint();
   }
   query.oninput = paint; query.onkeydown = e => { if (e.key === 'Escape') { query.value = ''; paint(); query.blur(); } if (e.key === 'ArrowDown') { e.preventDefault(); groups.querySelector('.download-group:not([hidden]) .download-row')?.focus(); } };
-  for (const [id, action] of [['downloadsFolder', 'folder'], ['downloadsClear', 'clear']]) document.getElementById(id).onclick = async () => { const r = await api[action](); if (!r.ok) report(r.message || 'Action unavailable'); };
+  for (const [id, action] of [['downloadsFolder', 'folder'], ['downloadsClear', 'clear']]) document.getElementById(id).onclick = async () => {
+    const r = await api[action]();
+    report(r.ok ? '' : r.message || 'Action unavailable');
+  };
   document.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); query.focus(); } });
   api.onChanged(progress => {
     if (!progress) return refresh();

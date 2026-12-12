@@ -86,6 +86,15 @@ async function recall() {
     const kept = (await small.search('harbour', { limit: 50 })).map(h => h.id);
     assert.ok(kept.length < 6 && kept.includes(ids[5]) && !kept.includes(ids[0]), 'over the size cap the oldest go first');
     assert.ok((await small.status()).bytes <= 1200);
+    const originalRemove = fs.rmSync;
+    try {
+      fs.rmSync = (file, options) => {
+        if (file === path.join(root,'recall')) throw Error('fixture refusal');
+        return originalRemove(file, options);
+      };
+      await assert.rejects(small.clear(), /fixture refusal/);
+      assert.deepEqual((await small.search('harbour',{limit:50})).map(h=>h.id), kept);
+    } finally { fs.rmSync = originalRemove; }
     await small.clear(); assert.ok(!fs.existsSync(path.join(root, 'recall')));
     const incog = R.create({ profile: { id: 'i', incognito: true }, userData: root }, () => { throw new Error('never'); }, { config: () => conf });
     assert.equal(await incog.add({ url: 'https://x.test/', title: 'X', text: 'words' }), null); assert.deepEqual(await incog.search('words'), []);

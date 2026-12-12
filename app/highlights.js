@@ -14,14 +14,27 @@ function create(P) {
   const file = !P.incognito && P.dir ? path.join(P.dir, 'highlights.json') : null;
   const raw = file ? store.readJson(file, 8 * 1024 * 1024) : null;
   let items = raw?.v === 1 && Array.isArray(raw.items) ? raw.items.filter(valid).slice(-MAX) : [];
-  const save = () => { if (file) store.writePrivate(file, JSON.stringify({ v: 1, items })); };
+  function commit(next) {
+    if (file && store.writePrivate(file, JSON.stringify({ v: 1, items: next })) === false)
+      throw Error('Could not save highlights');
+    items = next;
+  }
   return {
     list: () => items.slice(),
     forUrl: url => { if (!web(url)) return []; const k = key(url); return items.filter(h => h.url === k); },
-    add(h) { if (!valid(h)) throw Error('Invalid highlight'); items = [...items.filter(x => x.id !== h.id), h].slice(-MAX); save(); return h; },
-    remove(id) { const before = items.length; items = items.filter(h => h.id !== id); if (items.length !== before) save(); return items.length !== before; },
-    removeUrl(url) { if (!web(url)) return 0; const k = key(url), before = items.length; items = items.filter(h => h.url !== k); if (items.length !== before) save(); return before - items.length; },
-    clear() { items = []; save(); },
+    add(h) { if (!valid(h)) throw Error('Invalid highlight'); commit([...items.filter(x => x.id !== h.id), h].slice(-MAX)); return h; },
+    remove(id) {
+      const kept = items.filter(h => h.id !== id);
+      if (items.length === kept.length) return false;
+      commit(kept); return true;
+    },
+    removeUrl(url) {
+      if (!web(url)) return 0;
+      const k = key(url), kept = items.filter(h => h.url !== k), removed = items.length - kept.length;
+      if (removed || (file && store.readJson.protected(file))) commit(kept);
+      return removed;
+    },
+    clear: () => commit([]),
     dispose() {}
   };
 }
@@ -121,7 +134,7 @@ function menuItems(tabId, p, P, m, hit) {
   const wc = m?.wcOf(tabId), url = wc?.getURL();
   if (!wc || !web(url)) return [];
   const items = [];
-  if (hit) items.push({ label: 'Remove highlight', click: () => { if (!wc.isDestroyed()) remove(P, wc, hit); } });
+  if (hit) items.push({ label: 'Remove highlight', click: () => { if (!wc.isDestroyed()) remove(P, wc, hit).catch(() => {}); } });
   else if (p.selectionText?.trim() && !p.isEditable) items.push({ label: 'Highlight', click: () => { if (!wc.isDestroyed()) highlight(P, wc).catch(() => {}); } });
   if (p.selectionText?.trim() && !p.isEditable) items.push({ label: 'Copy link to highlight', click: () => { try { require('electron').clipboard.writeText(linkTo(url, p.selectionText)); } catch {} } });
   return items;
@@ -135,6 +148,10 @@ if (require.main === module) {
     const s = create({ id: 'p', dir }), h = { id: 'a'.repeat(16), url: 'https://news.test/story', title: 'Story', quote: 'the tide came in', prefix: 'and then ', suffix: ' slowly', at: 1 };
     s.add(h); assert.deepEqual(create({ id: 'p', dir }).forUrl('https://news.test/story#part-2').map(x => x.id), [h.id], 'kept on disk; a #fragment is the same page');
     assert.throws(() => s.add({ ...h, url: 'file:///etc/passwd' })); assert.throws(() => s.add({ ...h, quote: 'x'.repeat(QUOTE + 1) }));
+    const savedFile = path.join(dir,'highlights.json');
+    store.leaveAlone(savedFile);
+    assert.throws(() => s.removeUrl(h.url)); assert.throws(() => s.clear()); assert.deepEqual(s.list(),[h]);
+    store.readJson(savedFile);
     assert.equal(s.removeUrl('https://news.test/story'), 1); assert.equal(create({ id: 'p', dir }).list().length, 0, 'deleting the page removes them');
     s.add(h); s.clear(); assert.equal(create({ id: 'p', dir }).list().length, 0, 'clear history clears them');
     const priv = create({ id: 'q', incognito: true, dir }); priv.add(h); assert.equal(priv.list().length, 1); assert.ok(!fs.existsSync(path.join(dir, 'x', 'highlights.json')), 'private: memory only');

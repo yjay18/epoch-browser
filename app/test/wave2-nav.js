@@ -54,6 +54,13 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     const am = { profile: P, resourceTabs: () => dormant, spaceOf: () => 'work', wcOf: () => null,
       listAll: () => ({ spaces: { work: { tabs: dormant } } }), close: id => { const at = dormant.findIndex(t => t.id === id); if (at < 0) return false; dormant.splice(at, 1); return true; } };
     assert.equal(archives.tick(am, 43200100, new Set([1])), 0);
+    const archiveFile = path.join(P.dir,'archived-tabs.json'), disk = require('../store');
+    const beforeArchive = archives.of(P).search('');
+    disk.leaveAlone(archiveFile);
+    assert.equal(archives.tick(am,43200100),0,'never close a tab without committing its archive');
+    assert.equal(dormant.length,2);
+    assert.deepEqual(archives.of(P).search(''),beforeArchive);
+    disk.readJson(archiveFile,2*1024*1024);
     assert.equal(archives.tick(am, 43200100), 1); assert.equal(dormant[0].id, 2);
     const saved = archives.of(P).search('idle coast')[0]; assert.ok(saved);
     assert.equal(require('../nav-extras').of(P).closed.at(-1).batch[0].archivedId, saved.id);

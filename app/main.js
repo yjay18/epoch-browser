@@ -1592,10 +1592,10 @@ app.whenReady().then(async () => {
   if (SMOKE || SHOT) require('./https-only').setPortal(null); // §188: tests never ask Apple's check page
   ctx = { layout: W => layout(W), windowsOf, saveSessions: () => { for (const P of profiles.list()) saveSession(P); }, promptInWindow: (W, req, o) => prompt(W, req, o), homeCommands, homeCommand:(P,text)=>homeCommand(P,text,true), app, windows: () => [...allW], userData, root: userData, isTest: SMOKE || SHOT, handle, notify, profiles,
     ghostUpdate: (P, state) => { for (const W of windowsOf(P)) { const s = state(W); send(W, 'ghosts:update', s); sendTo(W, 'ghosts', 'ghosts:update', s); } },
-    historyChanged: (P, cleared) => {
+    historyChanged: (P, cleared, resumeCleared = cleared) => {
       for (const W of windowsOf(P)) {
         send(W, 'history:changed', { cleared });
-        if (cleared) {
+        if (cleared && resumeCleared) {
           for (const p of W.prompts.values()) if (p.ask.kind === 'recovery') p.finish('cleared');
           sendTo(W, 'resume', 'resume:changed', {cleared:true});
         }

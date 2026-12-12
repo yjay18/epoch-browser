@@ -16,6 +16,8 @@ Stage files privately until save approval. Preserve requesting profile and sourc
 
 ## Current rules
 
+§374. Remove and Clear save the retained records first. On refusal, keep the old list visible and report the error. A retry leaves running and paused transfers alone. Clearing the list never deletes downloaded files.
+
 §348. Ongoing progress sends one safe record per update. Keep uploaded or local paths out of renderer messages. Fetch full lists on structural or state changes, merge newer progress arriving during icon lookup, and preserve the active row and keyboard target across ticks. An unknown total shows bytes, with no percentage. The reveal action reads Show in folder.
 
 Progress updates keep unchanged rows attached in the popover and downloads page.

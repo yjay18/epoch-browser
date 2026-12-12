@@ -49,7 +49,7 @@ function create(c) {
       const kept = prune([...pending, ...rows], days(), Date.now());
       if (pending.some(r => !kept.includes(r))) return false;
       const json = JSON.stringify({v:1,items:kept});
-      writePrivate(file, json);
+      if (writePrivate(file, json) === false) return false;
       // A store left alone after a failed read refuses writes without throwing.
       if (fs.readFileSync(file, 'utf8') !== json) return false;
       rows = kept; pending = null; return true;
@@ -101,7 +101,10 @@ function create(c) {
     schedule(snapshot) { if (!file) return; clearTimeout(timer); timer = setTimeout(() => { timer = null; try { capture(snapshot()); } catch { process.stderr.write('session history not saved\n'); } }, 1500); timer.unref?.(); },
     list() { return available().map(r => ({ ...r, state: { ...r.state, tabs: r.state.tabs.map(t => { const { history, ...publicTab } = t; return publicTab; }) } })); },
     get: id => available().find(r => r.id === id),
-    clear() { clearTimeout(timer); rows = []; pending = null; last.clear(); if (file) writePrivate(file, JSON.stringify({ v: 1, items: [] })); }, // 155: with Clear history
+    clear() {
+      if (file && writePrivate(file, JSON.stringify({ v: 1, items: [] })) === false) return false;
+      clearTimeout(timer); rows = []; pending = null; last.clear(); return true;
+    },
     dispose() { clearTimeout(timer); } };
 }
 const of = profiles.scoped(create);

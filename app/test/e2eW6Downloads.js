@@ -98,8 +98,22 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, S, invoke, mainExpo
     tabs.activate(web); W(web).downloadURL(base + '/file?cancel'); await confirm(S); const cancel = inst.list()[0].id;
     await invoke('downloads:cancel', shell, { id: cancel }); await until(() => inst.list().find(d => d.id === cancel)?.state === 'cancelled');
     check('W6 Downloads Retry is session-only and asks again', (await invoke('downloads:retry', shell, { id: cancel })).ok); await confirm(S, 'cancel');
-    tabs.activate(all); await run("document.getElementById('downloadsClear').click();true");
+    tabs.activate(all);
+    const rename = fs.renameSync, savedFile = path.join(P0.dir,'downloads.json');
+    const beforeClear = fs.readFileSync(savedFile,'utf8');
+    try {
+      fs.renameSync = (src,dst) => {
+        if (dst === savedFile) throw Error('fixture failed write');
+        return rename(src,dst);
+      };
+      await run("document.getElementById('downloadsClear').click();true");
+      check('374 Downloads keeps the finished rows and shows the failed Clear',
+        !!await until(()=>run("document.getElementById('downloadsStatus').textContent.includes('Could not save') && !!document.querySelector('.download-row')")) &&
+        inst.list().some(d=>d.id===cancel) && fs.readFileSync(savedFile,'utf8')===beforeClear);
+    } finally { fs.renameSync = rename; }
+    await run("document.getElementById('downloadsClear').click();true");
     check('W6 Downloads Clear removes finished rows without deleting files', !!await until(() => inst.list().length === 0) && fs.existsSync(files[0]));
+    check('374 successful retry dismisses the failed Clear', !!await until(()=>run("!document.getElementById('downloadsStatus').textContent && !document.querySelector('.download-row')")));
     await S('dotDownloadsPanel.hide()');
     const disk = fs.readFileSync(path.join(P0.dir, 'downloads.json'), 'utf8');
     await invoke('incognito:open', shell, {}); Pi = await until(() => incognito.childOf(P0)); IW = mainExports.windowOf(Pi); await IW.shellReady;

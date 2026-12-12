@@ -19,6 +19,8 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 ## Current rules
 
+§374. Auto-archive closes an idle tab only after saving the entry, including when a prior read refused further writes. Preserve saved highlights and time per site on failed clearing.
+
 §363. Discard the in-memory address-bar index when history changes. Each query supplies its own bookmark set and reads the current time. Keep the existing completion and tie ordering, including across changes of space.
 
 §362. History and bookmarks must reopen their own output up to their supported entry counts. Compact an expanded Unicode bookmark only when its canonical URL is identical.

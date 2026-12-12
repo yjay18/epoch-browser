@@ -18,24 +18,50 @@ function register(ctx) {
   ctx.handle('privacy:clear', async (p, { profile } = {}) => {
     const sp = spaces.of(profile), r = parse(p, sp.ids());
     if (!r) return { ok: false, error: 'bad-input', message: 'choose what to clear, then confirm' };
+    // Independent stores cannot be cleared atomically. Keep going after a
+    // secondary failure and name only the affected categories, never a path.
+    const failed = new Set();
+    async function attempt(label, run) {
+      try {
+        const result = await run();
+        if (result !== false && result?.ok !== false) return true;
+      } catch {}
+      failed.add(label);
+      return false;
+    }
     if (r.history) {
       // Commit the profile's main history file first. On refusal, change
       // nothing else and let Settings explain why the visits are still there.
-      if (require('./history').of(profile).clear({}) === false)
+      if (!await attempt('history', () => require('./history').of(profile).clear({})))
         return { ok:false, error:'write', message:'Could not clear history · check saved data and try again' };
-      ctx.historyChanged?.(profile, true);
       // 155: the other places that keep visited addresses or page text go with it
       const nav = require('./nav-extras');
       if (nav.of.has(profile.id)) nav.of(profile).clearClosed();
-      require('./resume').of(profile).clear(); require('./archived-tabs').of(profile).clear(); await require('./recall').of(profile).clear();
-      require('./highlights').of(profile).clear(); // §179
+      const resumed = await attempt('saved sessions', () => require('./resume').of(profile).clear());
+      ctx.historyChanged?.(profile, true, resumed);
+      await attempt('archived tabs', () => require('./archived-tabs').of(profile).clear());
+      await attempt('time per site', () => require('./site-time').clear(profile));
+      await attempt('Recall', () => require('./recall').of(profile).clear());
+      await attempt('highlights', () => require('./highlights').of(profile).clear());
     }
-    if (r.downloads) require('./downloads').of(profile).clear();
-    if (r.history || r.cookies) require('./backup').clearImports(profile); // a pre-import snapshot copies both
-    for (const ses of new Set(r.names.map(name => sp.sessionFor(name)))) {
-      if (r.cookies) { await ses.clearStorageData(); await ses.clearAuthCache(); require('./streaming').forget(ses); } // every storage type, and the client-hint opt-ins (30)
-      if (r.cache) await ses.clearCache();
+    if (r.downloads) await attempt('download list', () => require('./downloads').of(profile).clear());
+    if (r.history || r.cookies) await attempt('import backups', () => require('./backup').clearImports(profile));
+    if (r.cookies || r.cache) {
+      const sessions = new Set();
+      for (const name of r.names) {
+        try { sessions.add(sp.sessionFor(name)); }
+        catch { failed.add('space data'); }
+      }
+      for (const ses of sessions) {
+        if (r.cookies) {
+          await attempt('site data', () => ses.clearStorageData());
+          await attempt('sign-ins', () => ses.clearAuthCache());
+          require('./streaming').forget(ses);
+        }
+        if (r.cache) await attempt('cache', () => ses.clearCache());
+      }
     }
+    if (failed.size) return { ok:false, error:'partial', message:'Could not clear ' + [...failed].join(', ') + ' · try again' };
     return { ok: true, cleared: { history: r.history, cookies: r.cookies, cache: r.cache, ...(r.downloads ? { downloads: true } : {}) }, spaces: r.names };
   }, 'settings');
 }
@@ -106,6 +132,22 @@ if (require.main === module) {
     assert.deepStrictEqual(calls.splice(0), ['b imports', 'b/home:storage', 'b/home:auth', 'hints:forget'], 'only B\'s own spaces');
     assert.strictEqual((await h['privacy:clear']({ cookies: true, spaces: 'all' }, { profile: A })).error, 'bad-input');
     assert.deepStrictEqual(calls, []);
+    const all = { history:true, cookies:true, cache:true, downloads:true, spaces:'all', confirmed:true };
+    const fault = () => { throw Error('private fixture detail'); };
+    require('./archived-tabs').of = () => ({clear:fault});
+    require('./resume').of = () => ({clear:() => false});
+    require('./recall').of = () => ({clear:async () => ({ok:false})});
+    require('./downloads').of = () => ({clear:() => false});
+    const ok = fake('healthy'), broken = {...fake('broken'), clearStorageData:async () => fault()};
+    spaces.of = () => ({ids:()=>['a','b','c'],sessionFor:n => n==='a' ? broken : ok});
+    const result = await h['privacy:clear'](all,{profile:B});
+    assert.deepEqual(result, {ok:false, error:'partial',
+      message:'Could not clear saved sessions, archived tabs, Recall, download list, site data · try again'});
+    assert.deepEqual(calls.splice(0), ['b history:{}','b imports','broken:auth','hints:forget','broken:cache',
+      'healthy:storage','healthy:auth','hints:forget','healthy:cache']);
+    require('./history').of = () => ({clear:fault});
+    assert.equal((await h['privacy:clear'](all,{profile:B})).error,'write');
+    assert.deepEqual(calls,[]);
     console.log('privacy self-check ok');
   })().catch(e => { console.error(e); process.exit(1); });
 }

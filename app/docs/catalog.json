@@ -4868,6 +4868,15 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "374": {
+      "summary": "Report partial clears and keep tabs open until archived",
+      "areas": ["privacy-blocking", "tabs-navigation", "schedules-memory", "downloads", "shell-ipc", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "373", "scope": "History refusal stops the operation. Later failures name the affected stores."},
+        {"kind": "amends", "target": "364", "scope": "Keep the pending recovery card after a failed Resume clear."},
+        {"kind": "amends", "target": "348", "scope": "Keep download rows until their removal is saved."}
+      ]
+    },
     "373": {
       "summary": "Keep the latest history write and report refused deletions",
       "areas": ["storage-import-recovery", "tabs-navigation", "privacy-blocking", "shell-ipc", "tests"],

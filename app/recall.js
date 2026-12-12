@@ -182,7 +182,13 @@ function create(c, safe = () => require('electron').safeStorage, deps = {}) {
     });
   }
   const revoke = url => serial(async () => { await load(); for (const d of [...docs.values()]) if (d.url === identity(url)) drop(d.id); });
-  const clear = () => serial(async () => { docs.clear(); locked.clear(); sizes.clear(); loaded = true; chatCache.clear(); if (dir) fs.rmSync(dir, { recursive: true, force: true }); return { ok: true }; });
+  const clear = () => serial(async () => {
+    docs.clear(); locked.clear(); sizes.clear(); chatCache.clear();
+    loaded = false; // a partial deletion needs a fresh listing of the remaining files
+    if (dir) fs.rmSync(dir, { recursive: true, force: true });
+    loaded = true;
+    return { ok: true };
+  });
   const status = () => serial(async () => { await load(); evict(); return { count: docs.size, bytes: [...sizes.values()].reduce((n, b) => n + b, 0) }; });
   return { add, search, clear, status, revoke, applySettings, evict: () => applySettings(), get: id => docs.get(id), ready: () => serial(async () => { await load(); evict(); }), flush: () => queue, dispose: () => { for (const check of [...(captures.get(P?.id)?.values() || [])]) check.dispose(); captures.delete(P?.id); } };
 }
