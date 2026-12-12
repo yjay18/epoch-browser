@@ -207,55 +207,54 @@ void main() {
       return res;
     }
 
-    function compileShader(type, source) {
+    function checkShader(sh, type, source) {
+      if (gl.getShaderParameter(sh, gl.COMPILE_STATUS)) return;
+      if (isLost()) throw new Error('[DotVizGL] WebGL2 context lost.');
+      const log = gl.getShaderInfoLog(sh) || 'Unknown shader compile error';
+      throw new Error(formatShaderError(type === gl.VERTEX_SHADER ? 'VERTEX' : 'FRAGMENT', log, source));
+    }
+    function compileShader(type, source, check = true) {
       if (isLost()) throw new Error('[DotVizGL] WebGL2 context lost.');
       const sh = gl.createShader(type);
       if (!sh) throw new Error('[DotVizGL] WebGL2 context lost.');
       gl.shaderSource(sh, source);
       gl.compileShader(sh);
-      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
-        const log = gl.getShaderInfoLog(sh) || 'Unknown shader compile error';
-        gl.deleteShader(sh);
-        if (isLost()) throw new Error('[DotVizGL] WebGL2 context lost.');
-        const label = type === gl.VERTEX_SHADER ? 'VERTEX' : 'FRAGMENT';
-        throw new Error(formatShaderError(label, log, source));
+      if (check) {
+        try { checkShader(sh, type, source); }
+        catch (error) { gl.deleteShader(sh); throw error; }
       }
       return track('shaders', sh);
     }
 
     function createProgram(vertSrc, fragSrc) {
-      const vs = compileShader(gl.VERTEX_SHADER, vertSrc);
-      const fs = compileShader(gl.FRAGMENT_SHADER, fragSrc);
-      if (isLost()) {
-        gl.deleteShader(vs);
-        gl.deleteShader(fs);
-        resources.shaders.delete(vs);
-        resources.shaders.delete(fs);
-        throw new Error('[DotVizGL] WebGL2 context lost.');
+      let vs, fs, prog;
+      try {
+        // Queue both compiles and link before asking the driver for a
+        // result. Only a failed link needs the per-shader diagnostics.
+        vs = compileShader(gl.VERTEX_SHADER, vertSrc, false);
+        fs = compileShader(gl.FRAGMENT_SHADER, fragSrc, false);
+        prog = gl.createProgram();
+        if (!prog) throw new Error('[DotVizGL] WebGL2 context lost.');
+        gl.attachShader(prog, vs);
+        gl.attachShader(prog, fs);
+        gl.linkProgram(prog);
+        if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+          checkShader(vs, gl.VERTEX_SHADER, vertSrc);
+          checkShader(fs, gl.FRAGMENT_SHADER, fragSrc);
+          if (isLost()) throw new Error('[DotVizGL] WebGL2 context lost.');
+          const log = gl.getProgramInfoLog(prog) || 'Unknown program link error';
+          throw new Error('[DotVizGL] Program link failed:\n' + log.trim());
+        }
+        return track('programs', prog);
+      } catch (error) {
+        if (prog) gl.deleteProgram(prog);
+        throw error;
+      } finally {
+        for (const sh of [vs, fs]) if (sh) {
+          gl.deleteShader(sh);
+          resources.shaders.delete(sh);
+        }
       }
-      const prog = gl.createProgram();
-      if (!prog) {
-        gl.deleteShader(vs);
-        gl.deleteShader(fs);
-        resources.shaders.delete(vs);
-        resources.shaders.delete(fs);
-        throw new Error('[DotVizGL] WebGL2 context lost.');
-      }
-      gl.attachShader(prog, vs);
-      gl.attachShader(prog, fs);
-      gl.linkProgram(prog);
-      // Shaders can be deleted once linked
-      gl.deleteShader(vs);
-      gl.deleteShader(fs);
-      resources.shaders.delete(vs);
-      resources.shaders.delete(fs);
-      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
-        const log = gl.getProgramInfoLog(prog) || 'Unknown program link error';
-        gl.deleteProgram(prog);
-        if (isLost()) throw new Error('[DotVizGL] WebGL2 context lost.');
-        throw new Error(`[DotVizGL] Program link failed:\n${log.trim()}`);
-      }
-      return track('programs', prog);
     }
 
     function createFullscreenProgram(fragSrc) {

@@ -30,7 +30,9 @@ function fitPopup(select) {
   select.style.width = Math.ceil(measure.measureText(text).width + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)) + 'px';
 }
 updateSwatch();
-view.set(DotViz.getDesign(design.value));
+// The fixed clock can pose a scene before its first draw. In a live view,
+// wire the controls and the listener before starting any expensive GL work.
+if (fixed) view.set(DotViz.getDesign(design.value));
 fitPopup(design);
 design.onchange = () => { view.set(DotViz.getDesign(design.value)); fitPopup(design); syncAct(); window.dotViz?.look({ design: design.value }); };
 palette.onchange = () => { DotViz.setPalette(palette.value); updateSwatch(); window.dotViz?.look({ palette: palette.value }); };
@@ -41,7 +43,11 @@ function syncAct() {
   actPopup.hidden = design.value !== 'paradox';
   if (inst?.stats && document.activeElement !== act) { act.value = String(inst.stats.act); fitPopup(act); }
 }
-act.onchange = () => { view.inst?.jump?.(Number(act.value)); fitPopup(act); };
+act.onchange = () => {
+  if (!view.design) view.set(DotViz.getDesign(design.value));
+  view.inst?.jump?.(Number(act.value));
+  fitPopup(act);
+};
 
 // The stills are in the same order as the two menus. Make the buttons on
 // demand so Home and Mini never load the sprite or create preview renderers.
@@ -191,7 +197,7 @@ function configure(policy) {
   DotViz.setPalette(saved.palette);
   updateSwatch();
   DotViz.setIntensity(calm ? Math.min(0.45, saved.intensity) : saved.intensity);
-  if (nextDesign) view.set(DotViz.getDesign(saved.design));
+  if (nextDesign && view.design) view.set(DotViz.getDesign(saved.design));
   syncAct();
   frameQueue.setDelay(policy.visualDelay);
   syncLoop();
@@ -388,7 +394,10 @@ function syncLoop() {
     paint = 0;
   }
   if (needsLoop()) {
-    if (!raf) raf = requestAnimationFrame(animate);
+    // Let the toolbar paint before compiling the first scene.
+    if (!raf) raf = requestAnimationFrame(view.design ? animate : () => {
+      raf = requestAnimationFrame(animate);
+    });
   } else if (raf) {
     cancelAnimationFrame(raf);
     raf = 0;
@@ -404,6 +413,10 @@ if (!fixed && mode !== 'home' && window.dotViz) {
   subscribe();
 }
 function draw(now) {
+  if (!view.design) {
+    view.set(DotViz.getDesign(design.value));
+    syncAct();
+  }
   const time = now / 1000;
   let audio = DotVizAudio.idle();
   if (frame) {
@@ -449,4 +462,8 @@ if (fixed) {
 } else if (mode !== 'home') {
   showControls();
   syncLoop();
+  // A just-mounted view can have a suspended display clock during a handoff.
+  setTimeout(() => {
+    if (!view.design && mode === 'full' && visible()) draw(performance.now());
+  }, 100);
 }

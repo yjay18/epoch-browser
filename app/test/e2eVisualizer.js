@@ -219,6 +219,26 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     } finally { lyrics.clip = clip; }
   }
   async function command(text) { return S('run(' + JSON.stringify(text) + ')'); }
+  async function startCommand(text, label) {
+    const response = await command(text), observed = new Set();
+    await required(label, () => {
+      const current = state(W);
+      if (current) {
+        observed.add('screen');
+        if (current.requestedRate) observed.add('subscribed');
+        if (current.rate) observed.add('visible');
+        if (current.helper) observed.add('listener');
+        if (current.lyricReady) observed.add('configured');
+        if (current.testAudio) observed.add('sample');
+      }
+      return ready();
+    }, () => {
+      const current = state(W);
+      return { result: response?.error || response?.ok, observed: [...observed], open: !!current, mic: current?.mic,
+        helper: !!current?.helper, rate: current?.rate, requested: current?.requestedRate,
+        hidden: !!W.vizHidden, occluded: !!W.vizOccluded, mounted: !!current?.view?.getVisible() };
+    });
+  }
   async function tab(path) {
     const id = tabs.create({ url: base + path });
     ids.push(id);
@@ -380,8 +400,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     await barLists('on Home', '/vis', tabs.wcOf(tabs.homeTab()));
     tabs.activate(a);
     for (const text of ['/visualize', '/visualize tunnel', '/visualize mic', '/visualize mic vinyl']) {
-      await command(text);
-      await required(text + ' opens with fixture input', ready);
+      await startCommand(text, text + ' opens with fixture input');
       const s = state(W);
       check(text + ' has the requested mode, pin and design', s.mic === text.includes(' mic') &&
         (s.mic || s.source === first) &&
@@ -408,12 +427,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     await clickClose(state(W));
     await required('278 The following Home overlay closes', () => stopped(homeHelper));
     tabs.activate(a);
-    await command('/visualize mic');
-    await required('Mic runs before navigation', ready, () => {
-      const current = state(W);
-      return { mic: current?.mic, helper: !!current?.helper, screen: !!current?.screen,
-        rate: current?.rate, hasSample: !!current?.testAudio, active: tabs.activeId() === a };
-    });
+    await startCommand('/visualize mic', 'Mic runs before navigation');
     const mic = state(W).helper;
     await first.loadURL(base + '/new-document');
     await required('Navigation stops the microphone', () => stopped(mic));
@@ -423,8 +437,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     const capture = state(W).helper;
     tabs.activate(b);
     await required('Tab switch stops capture', () => stopped(capture));
-    await command('/visualize mic');
-    await required('Mic runs before changing source', ready);
+    await startCommand('/visualize mic', 'Mic runs before changing source');
     const oldMic = state(W).helper;
     await command('/visualize');
     await required('Switching sources disposes the old microphone', () => ready() && oldMic.isDestroyed() && state(W)?.source === second);

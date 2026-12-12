@@ -416,25 +416,31 @@ void main() {
         };
       }
 
-      const acts = ORDER.map((id) => actsNs[id].create(makeSubCtx(id)));
+      // Start with just the requested act. Every act has its own seed, so
+      // entering via the gallery gives the same scene as the long journey.
+      const acts = new Array(ORDER.length);
+      let sized = false, scale = 1;
+      function actAt(i) {
+        if (acts[i]) return acts[i];
+        const id = ORDER[i], act = actsNs[id].create(makeSubCtx(id));
+        if (sized) act.resize(W, H, scale);
+        acts[i] = act;
+        return act;
+      }
 
-      // Handover shaders (tiny fullscreen programs compiled once).
-      const hoProgs = {
-        '1to2': makeProgram(G, HO_1TO2_FS),
-        '2to3': makeProgram(G, HO_2TO3_FS),
-        '3to4': makeProgram(G, HO_3TO4_FS),
-        '4to5': makeProgram(G, HO_4TO5_FS),
-        '5to6': makeProgram(G, HO_5TO6_FS),
-        '6to7': makeProgram(G, HO_6TO7_FS),
-        '7to8': makeProgram(G, HEAD + `
+      const hoProgs = {}, hoSources = {
+        '1to2': HO_1TO2_FS, '2to3': HO_2TO3_FS, '3to4': HO_3TO4_FS,
+        '4to5': HO_4TO5_FS, '5to6': HO_5TO6_FS, '6to7': HO_6TO7_FS,
+        '7to8': HEAD + `
 uniform sampler2D uA,uB;uniform float uP;
 void main(){
  o=vec4(uP<.79?texture(uA,v_uv).rgb:texture(uB,v_uv).rgb,1.);
-}`),
-        '8to1': makeProgram(G, HO_8TO1_FS),
+}`,
+        '8to1': HO_8TO1_FS,
       };
-
-      const copyHandoff = makeProgram(G, HEAD + `
+      const joinProgram = kind => hoProgs[kind] ||= makeProgram(G, hoSources[kind]);
+      let copyHandoff;
+      const copyProgram = () => copyHandoff ||= makeProgram(G, HEAD + `
 uniform sampler2D uImage;
 void main() { o = texture(uImage, v_uv); }`);
 
@@ -500,7 +506,7 @@ void main() { o = texture(uImage, v_uv); }`);
         const id = ctx.lyrics?.line?.id;
         if (enabled && (!lyricsActive || id !== lyricId || ctx.lyrics?.mode !== 'synced')) {
           const next = ho ? ho.to : curAct;
-          if (next !== lyricAct) acts[lyricAct].drawLyrics(audio,t,W,H,true);
+          if (next !== lyricAct) acts[lyricAct]?.drawLyrics(audio,t,W,H,true);
           lyricAct = next;
         }
         lyricId = id;
@@ -515,18 +521,44 @@ void main() { o = texture(uImage, v_uv); }`);
       let kickE = 0;
       const handoffLog = [];
 
+      // Use separate idle turns for the shader and the incoming act, well
+      // before the exit cue. A manual jump never waits for a queued callback.
+      let warming = null, warmFailed = false;
+      function cancelWarmup() {
+        if (warming != null) cancelIdleCallback(warming);
+        warming = null;
+      }
+      function warmNext(i) {
+        const kind = HO_KINDS[i], next = (i + 1) % acts.length;
+        if (warming != null || warmFailed || (hoProgs[kind] && acts[next]) || fixedReview ||
+            typeof requestIdleCallback !== 'function' || document.hidden) return;
+        warming = requestIdleCallback(() => {
+          warming = null;
+          if (i !== curAct || posed || ho || document.hidden || gl.isContextLost()) return;
+          try {
+            if (!hoProgs[kind]) joinProgram(kind);
+            else actAt(next);
+          } catch {
+            // Avoid retrying a failed allocation every frame. The actual
+            // transition still uses the normal draw and context-loss path.
+            warmFailed = true;
+          }
+        }, { timeout: 2000 });
+      }
+
       function startHandoff(fromIdx, tNow, home) {
+        cancelWarmup();
         const toIdx = (fromIdx + 1) % acts.length;
         const kind = HO_KINDS[fromIdx];
         const dur = home ? 16 : 12; // 6 s @ 120 BPM (8 s in calm home mode)
-        if (acts[toIdx].prepareHandoff) acts[toIdx].prepareHandoff(kind, 'in');
+        actAt(toIdx).prepareHandoff?.(kind, 'in');
         if (acts[fromIdx].prepareHandoff) acts[fromIdx].prepareHandoff(kind, 'out');
         ho = { from: fromIdx, to: toIdx, kind, beats: 0, dur, p: 0, startT: tNow, posed: false };
         handoffLog.push({ t: +tNow.toFixed(2), end: -1, kind: 'handoff-' + kind, a: 'act' + (fromIdx + 1), b: 'act' + (toIdx + 1), held: false, beats: dur });
       }
 
       function renderHandoffPass(kind, p, t, wheelPhase, arrival) {
-        const prog = hoProgs[kind];
+        const prog = joinProgram(kind);
         const u = prog.u;
         // Resolve the moving tracery and light edges at the source scale before the UHD copy.
         const buffered = W * H > 3.2e6 && (
@@ -563,18 +595,19 @@ void main() { o = texture(uImage, v_uv); }`);
         if (buffered) {
           gl.bindFramebuffer(gl.FRAMEBUFFER, null);
           gl.viewport(0, 0, W, H);
-          gl.useProgram(copyHandoff.p);
+          const copy = copyProgram();
+          gl.useProgram(copy.p);
           gl.activeTexture(gl.TEXTURE0);
           gl.bindTexture(gl.TEXTURE_2D, hoComposite.texture);
-          gl.uniform1i(copyHandoff.u.uImage, 0);
+          gl.uniform1i(copy.u.uImage, 0);
           G.drawFullscreen();
         }
       }
 
       return {
         resize(w, h, dpr) {
-          W = w; H = h;
-          for (const a of acts) a.resize(w, h, dpr);
+          W = w; H = h; scale = dpr; sized = true;
+          for (const a of acts) a?.resize(w, h, dpr);
           if (hoA) ensureHoTargets();
         },
 
@@ -584,10 +617,11 @@ void main() { o = texture(uImage, v_uv); }`);
         //  - Handover poses `{ handoff: '1to2' | '2to3' | '3to4' | '4to5' | '5to6' | '6to7' | '7to8' | '8to1', p: 0..1, outPose?, inPose? }`
         //  - `null` -> release pose lock
         pose(spec) {
+          cancelWarmup();
           if (!spec) {
             posed = false;
             ho = null;
-            for (const a of acts) if (a.pose) a.pose(null);
+            for (const a of acts) a?.pose?.(null);
             return;
           }
           if (spec.handoff) {
@@ -597,6 +631,8 @@ void main() { o = texture(uImage, v_uv); }`);
             const kind = HO_KINDS[fromIdx];
             posed = true;
             curAct = fromIdx;
+            actAt(fromIdx);
+            actAt(toIdx);
             // Seek through the same entry points as a live join, including when
             // the capture page reuses an Act VI instance from a previous pose.
             if (kind === '5to6' || kind === '6to7' || kind === '7to8' || kind === '8to1') {
@@ -626,14 +662,15 @@ void main() { o = texture(uImage, v_uv); }`);
           posed = true;
           ho = null;
           curAct = actNum - 1;
-          if (acts[curAct].pose) acts[curAct].pose(spec);
+          actAt(curAct).pose?.(spec);
         },
 
         // Toolbar "Act" menu: leave any handover and start act n from its entry.
         jump(n) {
+          cancelWarmup();
           const i = clamp(Math.round(n), 1, acts.length) - 1;
           posed = false; ho = null; curAct = i; actBeats = 0;
-          acts[i].pose?.(null);
+          actAt(i).pose?.(null);
           if (i > 0 && acts[i].prepareHandoff) acts[i].prepareHandoff(HO_KINDS[i - 1], 'in');
         },
 
@@ -641,7 +678,7 @@ void main() { o = texture(uImage, v_uv); }`);
         trace() {
           const all = handoffLog.slice();
           for (let i = 0; i < acts.length; i++) {
-            const tr = acts[i].trace ? acts[i].trace() : [];
+            const tr = acts[i]?.trace?.() || [];
             for (const item of tr) all.push(item);
           }
           all.sort((a, b) => a.t - b.t);
@@ -663,6 +700,7 @@ void main() { o = texture(uImage, v_uv); }`);
 
         frame(audio, t, dt) {
           syncPalette();
+          actAt(curAct);
           if (hoA && ctx.quality !== lastQ) ensureHoTargets();
 
           const home = ctx.mode === 'home';
@@ -698,6 +736,7 @@ void main() { o = texture(uImage, v_uv); }`);
               // The review clock advances through the short cut. Live shows explore an
               // entire song per act before the separate bar-aligned handover.
               const nextHoKind = HO_KINDS[curAct];
+              if (actBeats >= targetBeats - 64) warmNext(curAct);
               if (actBeats >= targetBeats - 24) prepareExit = nextHoKind;
               if (actBeats >= targetBeats - 12) suppressMorph = true;
               const activeMorph = acts[curAct].isMorphing ? acts[curAct].isMorphing() : false;
@@ -744,6 +783,7 @@ void main() { o = texture(uImage, v_uv); }`);
         },
 
         dispose() {
+          cancelWarmup();
           for (const a of acts) if (a && a.dispose) a.dispose();
           if (hoA) { hoA.dispose(); hoA = null; }
           if (hoB) { hoB.dispose(); hoB = null; }

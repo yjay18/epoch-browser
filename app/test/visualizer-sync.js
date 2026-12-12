@@ -382,4 +382,104 @@ assert.equal(response().bands[4], 0);
   }
 }
 
+// Start the journey with one act. Give the next act its own idle turn,
+// inherit the latest size, and never run an old warm-up after a jump.
+{
+  const created = [], disposed = [], sizes = new Map(), pending = new Map();
+  let design, serial = 0, programs = 0;
+  const acts = {};
+  for (let i = 1; i <= 8; i++) acts['act' + i] = { create() {
+    created.push(i);
+    return { resize: (...args) => sizes.set(i, args), frame() {}, pose() {}, drawLyrics() {}, dispose: () => disposed.push(i) };
+  } };
+  const sandbox = { document: { hidden: false }, location: { search: '', hash: '' }, URLSearchParams,
+    requestIdleCallback(fn) { pending.set(++serial, fn); return serial; },
+    cancelIdleCallback(id) { pending.delete(id); },
+    DotViz: { _paradoxActs: acts, register(d) { design = d; }, util: { ...window.DotViz.util, lerp: (a, b, t) => a + (b - a) * t, createRng: () => () => 0 } } };
+  vm.runInNewContext(fs.readFileSync(require.resolve('../pages/visualizer/paradox-join.js'), 'utf8'), sandbox);
+  const context = { rand: () => 0, mode: 'full', settings: { pace: 1 },
+    palette: { id: 'dot', rgb: Array(3).fill([55, 33, 99]), bgRgb: [5, 6, 8] },
+    gl: { gl: { isContextLost: () => false, getProgramParameter: () => 0 }, createFullscreenProgram: () => ++programs } };
+  const journey = design.create(context);
+  const step = dt => journey.frame({ bpm: 120, barPhase: 0.1 }, 0, dt);
+  function idle() {
+    assert.equal(pending.size, 1);
+    const [id, fn] = pending.entries().next().value;
+    pending.delete(id); fn();
+  }
+  journey.resize(640, 400, 1);
+  step(1 / 60);
+  assert.deepEqual(created, [1]);
+  assert.equal(programs, 0);
+  assert.equal(pending.size, 0);
+  step(150);
+  idle();
+  assert.equal(programs, 1);
+  assert.deepEqual(created, [1]);
+  step(1 / 60);
+  journey.resize(1024, 800, 2);
+  idle();
+  assert.deepEqual(created, [1, 2]);
+  assert.deepEqual(sizes.get(2), [1024, 800, 2]);
+  journey.jump(5);
+  step(150);
+  assert.equal(pending.size, 1);
+  journey.jump(8);
+  assert.equal(pending.size, 0);
+  assert.deepEqual(created, [1, 2, 5, 8]);
+  journey.pose({ handoff: '6to7', p: 0.5 });
+  assert.deepEqual(created.slice(-2), [6, 7]);
+  journey.pose(null);
+  step(150);
+  assert.equal(pending.size, 1);
+  journey.dispose();
+  assert.equal(pending.size, 0);
+  assert.deepEqual(disposed, [1, 2, 5, 6, 7, 8]);
+
+  context.gl.createFullscreenProgram = () => { throw Error('allocation failed'); };
+  const retry = design.create(context);
+  retry.resize(640, 400, 1);
+  const play = dt => retry.frame({ bpm: 120, barPhase: 0.1 }, 0, dt);
+  play(150);
+  idle();
+  play(1 / 60);
+  assert.equal(pending.size, 0);
+  retry.jump(3);
+  assert.equal(retry.stats.act, 3);
+  retry.dispose();
+}
+
+// A successfully linked pair needs only one driver result. A bad fragment
+// must still report its numbered line and dispose the entire failed pair.
+{
+  const events = [], shaders = new Set(), programs = new Set();
+  let bad = '';
+  const gl = {
+    VERTEX_SHADER: 1, FRAGMENT_SHADER: 2, getExtension() {}, createVertexArray() {}, isContextLost: () => false,
+    createShader(type) { const s = { type }; shaders.add(s); return s; },
+    shaderSource() {}, compileShader(s) { events.push('compile ' + s.type); },
+    getShaderParameter(s) { events.push('check ' + s.type); return s.type !== bad; },
+    getShaderInfoLog: () => 'ERROR: 0:2: fixture', getProgramInfoLog: () => 'fixture link',
+    createProgram() { const p = {}; programs.add(p); return p; },
+    attachShader() {}, linkProgram() { events.push('link'); },
+    getProgramParameter() { events.push('result'); return !bad; },
+    deleteShader(s) { assert.ok(shaders.delete(s)); }, deleteProgram(p) { assert.ok(programs.delete(p)); }
+  };
+  const surface = { window: {}, document: { createElement: () => ({ getContext: () => gl, addEventListener() {} }) } };
+  vm.runInNewContext(fs.readFileSync(require.resolve('../pages/visualizer/gl.js'), 'utf8'), surface);
+  const scope = surface.window.DotVizGL.createScope();
+  scope.createProgram('v', 'f');
+  assert.deepEqual(events, ['compile 1', 'compile 2', 'link', 'result']);
+  bad = 2;
+  assert.throws(() => scope.createProgram('v', 'line one\nfailed line'), /FRAGMENT shader compile failed:[\s\S]*>>\s+2 \| failed line/);
+  bad = 1;
+  assert.throws(() => scope.compileShader(1, 'v'), /VERTEX shader compile failed/);
+  bad = 'link';
+  assert.throws(() => scope.createProgram('v', 'f'), /Program link failed:\nfixture link/);
+  assert.equal(shaders.size, 0);
+  assert.equal(programs.size, 1);
+  scope.dispose();
+  assert.equal(programs.size, 0);
+}
+
 console.log('visualizer sync, lyric rendering, spectrum and response checks ok');

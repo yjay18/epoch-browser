@@ -4869,6 +4869,14 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "411": {
+      "summary": "Let the visualizer request audio before compiling a scene",
+      "areas": ["voice-media", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "408", "scope": "Let the full toolbar and listener start before a live design is built."},
+        {"kind": "amends", "target": "339", "scope": "Prepare the next Paradox act close to its entrance and reuse the per-view resource scope."}
+      ]
+    },
     "410": {
       "summary": "Keep the selected Ghost recording through a missing or failed list",
       "areas": ["ghost-viewer", "tests"],
