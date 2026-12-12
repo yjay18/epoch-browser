@@ -48,7 +48,8 @@ const ISOLATED = /\b(isolated|private|incognito|signed[- ]out|logged[- ]out) (gh
  * (an HTTP failure also carries .status and a key-free .detail).
  * @typedef {{ name:string, who:string, available:()=>boolean,
  *   complete:(req:{ model:string, system:string, messages:object[], tools?:object[], maxTokens:number,
- *                   effort?:'low'|'medium'|'high', reasoning?:'auto'|'low'|'medium'|'high', signal?:AbortSignal })
+ *                   effort?:'low'|'medium'|'high', reasoning?:'auto'|'low'|'medium'|'high', signal?:AbortSignal },
+ *             transport?:{checkPrice:()=>void})
  *     => Promise<{ content:object[], stop_reason:string, usage?:{inTokens:number, outTokens:number} }> }} Provider
  */
 
@@ -146,7 +147,7 @@ function anthropicAt({ url, slot, direct = true, ep = null }) {
   return {
     name: 'anthropic', who: 'Claude',
     available: P => Boolean(getKey(slot(), P)),
-    async complete({ model, system, messages, tools, maxTokens, effort, reasoning = 'auto', signal, profile, session, cacheTtl, cachePrefix, checkPrice }) {
+    async complete({ model, system, messages, tools, maxTokens, effort, reasoning = 'auto', signal, profile, session, cacheTtl, cachePrefix }, { checkPrice } = {}) {
       require('./settings-store').requireAI();
       const key = getKey(slot(), profile); // read per call; never logged, stored or sent anywhere else
       if (!key) throw fail('no-key', direct ? NO_KEY_MESSAGE : `no API key for ${hostOf(url())} · type /key to add one`);
@@ -236,7 +237,7 @@ function openaiAt(epOf) {
   return {
     name: 'openai-compatible', who: 'the model',
     available(P) { const ep = epOf(P); return !!ep && (ep.loopback || !!getKey(ep.slot, P)); },
-    async complete({ model, system, messages, tools, maxTokens, reasoning = 'auto', signal, profile, session, checkPrice }) {
+    async complete({ model, system, messages, tools, maxTokens, reasoning = 'auto', signal, profile, session }, { checkPrice } = {}) {
       require('./settings-store').requireAI();
       const ep = epOf(profile);
       if (!ep) throw fail('no-model', NO_BASE_MESSAGE);
@@ -757,8 +758,9 @@ async function callModel(sel, req, task) {
   let res;
   // session: one id per conversation (this task, this lookup): OpenCode routes requests by it
   const checkPrice = () => { if (!sel.local) reg.checkPrice(sel.preset, sel.model, task.startedFree, reg.mode(task.profile)); };
+  // Keep the request data cloneable. Only the transport needs the live price guard on each attempt.
   const call = () => sel.p.complete({ model: sel.model, ...req, reasoning: require('./reasoning').level(task.profile, task.reasoningJob || 'agent'),
-    signal: task.signal, profile: task.profile, session: task.session || task.taskId, checkPrice });
+    signal: task.signal, profile: task.profile, session: task.session || task.taskId }, { checkPrice });
   // busy: a pause asked while the reply is on its way lets it arrive, then freezes before its tool calls run
   try { res = await task.guard(() => (task.tk ? task.tk.busy(call()) : call())); }
   catch (e) { throw explain(sel, e, task.profile); }
