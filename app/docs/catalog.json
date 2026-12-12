@@ -4869,6 +4869,14 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "417": {
+      "summary": "Reopen a one-song search during the audio delay",
+      "areas": ["voice-media", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "409", "scope": "A dismissed manual search cannot reopen from a delayed frame."},
+        {"kind": "amends", "target": "397", "scope": "A second Find lyrics action can read the player again immediately."}
+      ]
+    },
     "416": {
       "summary": "Keep permission retries out of private windows",
       "areas": ["profiles-spaces", "privacy-blocking", "tests"],

@@ -941,11 +941,17 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         "sheet.open && document.activeElement.value === 'Fixture channel Lyrics disabled fixture'"));
       check('397 No query or audio leaves the tab on open', !state(W).lyricEnabled && !modelRequests.length &&
         !requests.length && lookups.length === pendingLookups);
+      const dismissedSearch = require('../visualizer-lyrics').snapshot(state(W));
       key(onceScreen, 'Escape');
       await required('397 Escape retires the unused search and keeps the art', () => state(W)?.screen === onceScreen &&
         !state(W).song && onceJS('!sheet.open'));
-      await onceJS("document.querySelector('#open-lyrics').click();true");
+      // A compensated frame can arrive between dismissing the query and clicking again.
+      await onceJS(`sheet.update(${JSON.stringify(dismissedSearch)}, null, design.value, true);
+        document.querySelector('#open-lyrics').click(); true`);
       await required('397 The pointer can reopen the same search', () => onceJS("sheet.open && document.activeElement.id === 'lyric-query'"));
+      check('417 Reopening a dismissed search reads this player again without contacting a service',
+        state(W).song?.once && state(W).song.revision > dismissedSearch.revision && !state(W).lyricEnabled &&
+        !requests.length && !modelRequests.length && lookups.length === pendingLookups);
       await onceJS("(() => { const transfer = new DataTransfer(); transfer.items.add(new File(['[0:02]First line\\n[0:05]Only on this tab'], 'fixture.lrc')); const input = document.getElementById('lyric-file'); input.files = transfer.files; input.dispatchEvent(new Event('change')); })(); true");
       await required('397 A local file follows the clock while automatic lyrics stay off', () => state(W).song?.result?.local &&
         onceJS("document.querySelector('#sheet-lines [aria-current]')?.textContent === 'Only on this tab' && lyricsSwitch.checked && " +

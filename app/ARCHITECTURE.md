@@ -15526,3 +15526,9 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 
 - The private store keeps site decisions in memory. It never has a failed disk write to retry. Keep normal session choices and revocation available. Refuse permissions:retry in the private channel policy, and refuse a direct retry from Site settings in the same profile.
 - The channel inventory caught the missing classification. Run node incognito.js and node permissions.js to check both routes, saved profiles, failed writes and the private file tree.
+
+## 417. Reopen a one-song search during the audio delay
+
+- When the listener dismisses a search before choosing lyrics, main releases the temporary song. The same song can still appear in a delayed frame. Using its revision to reopen the reader used to close the new dialog immediately.
+- Keep the last dismissed one-song search revision in the full-window reader. Upon a new request, treat that frame or an earlier one as a fresh local find. Preserve a chosen file or recording and keep every follow-up tied to its revision. No search runs until the listener submits it.
+- The hidden visualizer test puts the dismissed frame and the pointer click in one renderer task. Check for an editable query on a newer revision, unchanged service counts and a working local file.

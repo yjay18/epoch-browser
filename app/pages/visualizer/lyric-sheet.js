@@ -50,7 +50,7 @@
     const align = get('sheet-align'), reset = get('sheet-reset'), follow = get('sheet-follow'), lines = get('sheet-lines');
     const script = get('lyric-script'), file = get('lyric-file');
     const remember = get('sheet-remember'), detectedButton = get('sheet-detected');
-    let starting = false;
+    let starting = false, dismissedSearch = 0;
     const titleOnly = get('sheet-title-only');
     let live, song, revision, request = 0, pending = false, correcting = false, following = true, edited = false, searching = false;
     let activeRow, rows = [], marks = [], captionId, captionMarks, lastSecond, lastWave = 0;
@@ -62,6 +62,9 @@
     function close() {
       if (!sheet.open) return;
       request++;
+      // Main drops an unused one-song search immediately. Its last audio
+      // frame can still be on screen when the listener clicks Find again.
+      if (song?.once && song.status === 'ready') dismissedSearch = song.revision;
       void call('close');
       starting = false;
       sheet.close();
@@ -263,6 +266,7 @@
     async function launch() {
       if (open.hidden || sheet.open) return;
       revision = live?.revision || 0;
+      if (live?.once && revision <= dismissedSearch) revision = 0;
       const findOnce = !revision;
       starting = true;
       const mark = ++request;
