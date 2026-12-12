@@ -4868,6 +4868,15 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "373": {
+      "summary": "Keep the latest history write and report refused deletions",
+      "areas": ["storage-import-recovery", "tabs-navigation", "privacy-blocking", "shell-ipc", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "220", "scope": "Latest-generation flush and history failure acknowledgement"},
+        {"kind": "amends", "target": "343", "scope": "A refused main history write leaves recently closed tabs and recovery prompts intact"},
+        {"kind": "amends", "target": "366", "scope": "Treat protected-file refusal as a failed history deletion"}
+      ]
+    },
     "372": {
       "summary": "Undelivered corrections return to the right draft",
       "areas": ["chat-agent", "providers-spend", "tests"],

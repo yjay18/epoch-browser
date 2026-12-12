@@ -9,6 +9,7 @@ const MAX_FILE = 64 * 1024 * 1024; // whole-file parse budget. Larger saves use 
 const MAX_URL = 2048;
 const MAX_TITLE = 300;
 const SAVE_DELAY_MS = 2000;
+const RETRY_MS = [1000, 4000, 16000, 60000];
 
 // Frecency: every visit adds its weight, and the sum halves each month (one decayed number per page, no visit log).
 const DAY = 86400000;
@@ -115,16 +116,53 @@ function create(c = {}) {
   const entries = new Map();
   const lastByTab = new Map(); // tabId -> last recorded URL (no hash), for in-page visits
   const typedTabs = new Map(); // tabId -> when the bar sent it somewhere (markTyped)
-  let timer = null, index = null;
+  let timer = null, index = null, revision = 0, retries = 0;
+  let dirty = false, writing = false, warned = false, disposed = false;
+  const encode = rows => JSON.stringify({ v: 1, entries: rows });
 
-  function save(now) {
-    index = null;
-    if (!file) return;
+  function warnOnce() {
+    if (warned || disposed || !P || P.incognito) return;
+    warned = true;
+    c.notify?.({ title: 'Dot · History', body: 'Recent visits could not be saved. Check free space and folder access.' });
+  }
+  function saved() {
+    clearTimeout(timer); timer = null;
+    revision++; dirty = writing = warned = false; retries = 0;
+  }
+  function schedule(delay) {
     clearTimeout(timer);
-    timer = null;
-    if (!now) { timer = setTimeout(() => { timer = null; store.writeSoon(file, JSON.stringify({ v: 1, entries: [...entries.values()] })); }, SAVE_DELAY_MS); timer.unref?.(); return; } // §220: fsync off the main thread
-    try { store.writePrivate(file, JSON.stringify({ v: 1, entries: [...entries.values()] })); }
-    catch (e) { process.stderr.write(`history not saved: ${e.code || 'error'}\n`); }
+    timer = setTimeout(() => {
+      timer = null;
+      const current = revision;
+      writing = true;
+      store.writeSoon(file, encode([...entries.values()]), ok => {
+        if (disposed || current !== revision) return;
+        writing = false;
+        if (ok) { saved(); return; }
+        // A retry always serializes the live entries. Keep the final dirty
+        // state for close even if all timed attempts failed.
+        if (retries || store.readJson.protected(file)) warnOnce();
+        if (retries < RETRY_MS.length && !store.readJson.protected(file)) schedule(RETRY_MS[retries++]);
+      });
+    }, delay);
+    timer.unref?.();
+  }
+  function save() {
+    index = null;
+    if (!file || disposed) return;
+    revision++; dirty = true; writing = false;
+    schedule(SAVE_DELAY_MS);
+  }
+  function commit(rows) {
+    if (!file) return true;
+    try {
+      if (store.writePrivate(file, encode(rows)) === false) return false;
+      saved();
+      return true;
+    } catch (e) {
+      process.stderr.write(`history not saved: ${e.code || 'error'}\n`);
+      return false;
+    }
   }
 
   /** Load <dir>/history.json (bad entries dropped; an unreadable file is moved aside by store.readJson). */
@@ -168,7 +206,7 @@ function create(c = {}) {
     e.title = realTitle(t, u) || e.title || hostOf(u);
     entries.set(k, e);
     if (entries.size > MAX_ENTRIES) entries.delete(entries.keys().next().value);
-    save(false);
+    save();
   }
 
   /**
@@ -197,14 +235,14 @@ function create(c = {}) {
     const all = [...entries.values()].sort((a, b) => a.last - b.last).slice(-MAX_ENTRIES);
     entries.clear();
     for (const e of all) entries.set(keyOf(e.space, e.url), e);
-    if (added || merged) save(false);
+    if (added || merged) save();
     return { added, merged, skipped };
   }
 
   /** A title for a visit already recorded (tabs.js onTitle). */
   function title({ space, url, title: t } = {}) {
     const u = clean(url), e = u && entries.get(keyOf(space, u)), real = e && realTitle(t, u);
-    if (real && real !== e.title) { e.title = real; save(false); }
+    if (real && real !== e.title) { e.title = real; save(); }
   }
 
   /** The title kept for url in space ('' when none): a restored tab shows it before it loads (27.4). */
@@ -392,25 +430,36 @@ function create(c = {}) {
 
   /** Forget one URL (hash ignored) in the profile. Written at once. */
   function remove(url, space) {
-    const u = clean(url);
-    if (u && entries.delete(keyOf(space, u))) save(true);
+    const u = clean(url), key = u && keyOf(space, u);
+    if (!u || !entries.has(key)) return !file || !store.readJson.protected(file);
+    const entry = entries.get(key);
+    if (!commit([...entries.values()].filter(e => e !== entry))) return false;
+    entries.delete(key); index = null;
+    return true;
   }
 
   /** Clear the profile, including callers with the legacy spaces filter. Written at once. */
   function clear({ spaces } = {}) {
-    if(c.profile?.dir&&!c.profile.incognito)require('./site-time').clear(c.profile);
+    if (!commit([])) return false;
     entries.clear();
     lastByTab.clear();
-    save(true);
+    index = null;
+    if(c.profile?.dir&&!c.profile.incognito)require('./site-time').clear(c.profile);
+    return true;
   }
 
   /** Synchronous write of pending changes (main calls it on window close). */
-  function flush() { if (timer) save(true); store.flushSoon(); }
+  function flush() {
+    if (!dirty) return true;
+    const ok = writing ? store.flushSoon(file) : commit([...entries.values()]);
+    if (!ok) warnOnce();
+    return ok;
+  }
 
   load();
   const inst = { profile: P, add, markTyped, importMany, title, titleOf, search, page, suggest, topSites, remove, clear, flush,
-    mergeSpaces() { if (file) store.writePrivate(file, JSON.stringify({ v: 1, entries: [...entries.values()] })); },
-    dispose() { flush(); clearTimeout(timer); live.delete(inst); }, _entries: entries };
+    mergeSpaces() { if (!commit([...entries.values()])) throw Error('Could not save history'); },
+    dispose() { flush(); disposed = true; clearTimeout(timer); live.delete(inst); }, _entries: entries };
   live.add(inst);
   return inst;
 }
@@ -457,7 +506,8 @@ function register(ctx) {
     const u = text(url, MAX_URL);
     if (!u) return BAD;
     const space = spaceOf(profile);
-    if (space != null) of(profile).remove(u, space);
+    if (space == null || of(profile).remove(u, space) === false)
+      return { ok:false, error:'write', message:'Could not remove this visit · check saved data and try again' };
     ctx.historyChanged?.(profile, false);
     try { require('./highlights').of(profile).removeUrl(u); } catch {} // §179: a forgotten page keeps no highlights
     return { ok: true };
@@ -707,6 +757,55 @@ if (require.main === module) {
     for (const p of [{ text: 3 }, { limit: 0 }, { limit: 1.5 }, { limit: '5' }, { offset:-1 }, { offset:50001 }, { offset:'1' }, { offset:0.5 }]) assert.deepStrictEqual(h['history:search'](p, A), BAD, JSON.stringify(p));
     assert.deepStrictEqual(h['omni:suggest']({ text: 'ipc' }, A).items.map(i => i.kind), ['url', 'search']); // the completion is that history row
     assert.deepStrictEqual(h['omni:suggest']({}, A), BAD);
+    { // §373. A failed deletion must not disappear in memory then return after a restart.
+      const rename = fs.renameSync;
+      H.flush();
+      const before = fs.readFileSync(f, 'utf8');
+      try {
+        fs.renameSync = () => { throw Object.assign(Error('simulated failure'), {code:'ENOSPC'}); };
+        assert.equal(h['history:delete']({ url:'https://ipc.test/' }, A).error, 'write');
+        assert.equal(H.clear(), false);
+        assert.equal(search('ipc').length, 1);
+        assert.equal(fs.readFileSync(f, 'utf8'), before);
+        assert.equal(fs.existsSync(f + '.tmp'), false);
+      } finally { fs.renameSync = rename; }
+    }
+    { // Step the history timers deterministically, without real delays.
+      const before = { write: store.writeSoon, timer: global.setTimeout, clear: global.clearTimeout };
+      const jobs = new Map(), writes = [];
+      const step = delay => {
+        const [handle, job] = jobs.entries().next().value;
+        jobs.delete(handle);
+        assert.equal(job.delay, delay);
+        job.fire();
+      };
+      const temp = path.join(dir,'retry'); fs.mkdirSync(temp);
+      const warnings = [], test = create({ profile:{ id:'save-check', dir:temp }, userData:temp, notify:n => warnings.push(n) });
+      const visit = i => test.add({ tabId:4, space:'home', url:'https://history-only.test/' + i });
+      try {
+        global.setTimeout = (fire, delay) => { const t = { unref() {} }; jobs.set(t, {fire,delay}); return t; };
+        global.clearTimeout = t => jobs.delete(t);
+        store.writeSoon = (file, data, settled) => writes.push({file, data, settled});
+        visit(1); step(SAVE_DELAY_MS); writes[0].settled(false);
+        assert.equal(warnings.length, 0, 'transient failure retries quietly');
+        step(RETRY_MS[0]); writes[1].settled(false);
+        assert.equal(warnings.length, 1);
+        assert.ok(!JSON.stringify(warnings).includes('history-only'));
+        step(RETRY_MS[1]); visit(2); writes[2].settled(false);
+        step(SAVE_DELAY_MS);
+        assert.equal(JSON.parse(writes[3].data).entries.length, 2, 'retry uses the latest visits');
+        writes[3].settled(false);
+        assert.equal(test.flush(), true);
+        assert.equal(JSON.parse(fs.readFileSync(writes[3].file)).entries.length, 2);
+        assert.equal(warnings.length, 1, 'one notice per failure');
+        visit(3); step(SAVE_DELAY_MS);
+        assert.ok(test.clear()); writes[4].settled(false);
+        assert.equal(jobs.size, 0, 'late failure cannot revive an earlier retry after clear');
+        assert.equal(JSON.parse(fs.readFileSync(writes[3].file)).entries.length, 0);
+      } finally {
+        test.dispose(); global.setTimeout = before.timer; global.clearTimeout = before.clear; store.writeSoon = before.write;
+      }
+    }
     // two profiles: B has its own file; A's visits never show in B, B's delete never touches A
     assert.deepStrictEqual(h['history:search']({ text: 'ipc' }, B).items, []);
     assert.deepStrictEqual(h['omni:suggest']({ text: 'ipc' }, B).items.map(i => i.kind), ['search'], 'no completion from A\'s history');

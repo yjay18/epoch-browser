@@ -18,45 +18,65 @@ function writePrivate(file, data) {
   if (isEphemeral(file)) return;
   // 155: a file that exists but could not be read this run is never replaced by the empty state loaded in its place
   if (unreadable.has(file)) { process.stderr.write(`${path.basename(file)} not saved: it could not be read earlier\n`); return false; }
-  const s = soon.get(file); if (s) s.done = ++gens; // §220: a background save of older data never lands over this one
   const tmp = file + '.tmp';
   fs.rmSync(tmp, { force: true }); // a leftover tmp would keep its old mode
   const fd = fs.openSync(tmp, 'w', 0o600);
-  try { fs.writeFileSync(fd, data); fs.fsyncSync(fd); } // on disk before the rename, or a power cut leaves an empty file
-  finally { fs.closeSync(fd); }
-  fs.renameSync(tmp, file);
+  try {
+    try { fs.writeFileSync(fd, data); fs.fsyncSync(fd); }
+    finally { fs.closeSync(fd); }
+    fs.renameSync(tmp, file);
+  } catch (e) {
+    try { fs.rmSync(tmp, { force: true }); } catch {}
+    throw e;
+  }
+  // Only a successful commit supersedes the queued AND in-flight writes.
+  // A later flush must never be able to reinstall the previous snapshot.
+  const s = soon.get(file);
+  if (s) { s.done = ++gens; s.data = null; s.settled = null; }
 }
-// §220: writePrivate for frequent saves, off the main thread. The slow part (write and fsync to a file of its own) runs in
-// the background; the rename that swaps it in is synchronous, so a newer save (or flushSoon) always wins. Only the latest
-// data per file is written. flushSoon, before a window closes or Dot quits, writes whatever is waiting or on its way.
+// §220: write and sync frequent saves off the main thread. A synchronous
+// rename commits only the latest data. Only that job reports a result.
 const soon = new Map(); let gens = 0;
-function writeSoon(file, data) {
+function writeSoon(file, data, settled) {
   if (isEphemeral(file)) return;
   let s = soon.get(file);
   if (!s) soon.set(file, s = { data: null, gen: 0, done: 0, flying: null });
-  s.data = data; s.gen = ++gens;
+  s.data = data; s.gen = ++gens; s.settled = settled;
   if (!s.flying) drain(file, s);
 }
 async function drain(file, s) {
   while (s.data !== null) {
-    const data = s.data, gen = s.gen, tmp = `${file}.${gen}.tmp`; s.data = null; s.flying = { data, gen };
+    const { data, gen, settled } = s, tmp = file + '.' + gen + '.tmp';
+    s.data = null; s.settled = null; s.flying = { data, gen, settled };
     try {
       const fh = await fs.promises.open(tmp, 'w', 0o600);
       try { await fh.writeFile(data); await fh.sync(); } finally { await fh.close(); }
-      if (gen > s.done && !unreadable.has(file)) { fs.renameSync(tmp, file); s.done = gen; } else { try { fs.rmSync(tmp, { force: true }); } catch {} }
-    } catch (e) { try { fs.rmSync(tmp, { force: true }); } catch {} process.stderr.write(`${path.basename(file)} not saved: ${e.code || 'error'}\n`); }
+      if (gen === s.gen && gen > s.done && !unreadable.has(file)) { fs.renameSync(tmp, file); s.done = gen; }
+    } catch (e) { process.stderr.write(path.basename(file) + ' not saved: ' + (e.code || 'error') + '\n'); }
+    if (s.done !== gen) { try { fs.rmSync(tmp, { force: true }); } catch {} }
+    // A superseded job must not schedule an old retry. An observer cannot stall I/O.
+    if (gen === s.gen && gen >= s.done) { try { settled?.(gen === s.done); } catch {} }
   }
   s.flying = null;
-  if (s.data === null) soon.delete(file);
+  soon.delete(file);
 }
-/** Writes every background save still waiting or on its way, now. */
-function flushSoon() {
+/** Sync the latest waiting or in-flight save, optionally for just one profile file. */
+function flushSoon(onlyFile) {
+  let ok = true;
   for (const [file, s] of soon) {
-    const next = s.data !== null ? { data: s.data, gen: s.gen } : s.flying && s.flying.gen > s.done ? s.flying : null;
-    if (!next) continue;
-    s.data = null; s.done = next.gen;
-    try { writePrivate(file, next.data); } catch (e) { process.stderr.write(`${path.basename(file)} not saved: ${e.code || 'error'}\n`); }
+    if (onlyFile !== undefined && file !== onlyFile) continue;
+    const next = s.data !== null ? s : s.flying;
+    if (!next || next.gen <= s.done) continue;
+    const { data, settled } = next;
+    try {
+      if (writePrivate(file, data) === false) { ok = false; continue; }
+      try { settled?.(true); } catch {}
+    } catch (e) {
+      ok = false;
+      process.stderr.write(path.basename(file) + ' not saved: ' + (e.code || 'error') + '\n');
+    }
   }
+  return ok;
 }
 const unreadable = new Set(); // full paths readJson could not read for a reason other than damage (EACCES, EMFILE, EIO)
 
@@ -161,6 +181,22 @@ if (require.main === module) {
       await new Promise(r => setTimeout(r, 200)); assert.equal(fs.readFileSync(hf, 'utf8'), '4');
       writeSoon(hf, '5'); writePrivate(hf, '6'); await new Promise(r => setTimeout(r, 200)); assert.equal(fs.readFileSync(hf, 'utf8'), '6', 'a direct save beats an older background one');
       assert.deepEqual(fs.readdirSync(later), ['h.json'], 'no temporary files left'); assert.equal((fs.statSync(hf).mode & 0o777), 0o600);
+      // §373. Flush must not reinstall queued history after deletion.
+      const outcomes = [], result = ok => outcomes.push(ok);
+      writeSoon(hf, 'earlier', result); writeSoon(hf, 'queued', result);
+      writePrivate(hf, 'cleared'); flushSoon();
+      assert.equal(fs.readFileSync(hf, 'utf8'), 'cleared');
+      while (soon.has(hf)) await new Promise(r => setTimeout(r, 10));
+      assert.equal(fs.readFileSync(hf, 'utf8'), 'cleared');
+      assert.deepEqual(outcomes, []);
+      const other = path.join(later, 'other');
+      writeSoon(hf, 'next', result); writeSoon(hf, 'latest', result); writeSoon(other, 'separate', result);
+      assert.equal(flushSoon(hf), true);
+      assert.equal(fs.readFileSync(hf, 'utf8'), 'latest');
+      assert.equal(fs.existsSync(other), false, 'closing one profile does not flush a different one');
+      while (soon.size) await new Promise(r => setTimeout(r, 10));
+      assert.deepEqual(outcomes, [true, true], 'only the latest commit per file is reported');
+      assert.equal(fs.readFileSync(other, 'utf8'), 'separate');
       // A failed temporary-file removal cannot strand this file's background writer.
       const open = fs.promises.open, rm = fs.rmSync;
       for (const stale of [false, true]) {

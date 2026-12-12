@@ -16,6 +16,8 @@ Never run importers on real browser profiles in tests. Stage and verify before s
 
 ## Current rules
 
+§373. History retains dirty state through a failed write and retries from live data, at most four times. A synchronous save supersedes queued and in-flight data only on success. Never reapply an earlier snapshot at close. Confirm removal only after the history file commits.
+
 §370. Save open editors before archiving. Include a validated board-drafts record only with its matching board. Refuse an unmatched pending local board change during preview and staging.
 
 §368. Treat weekly backup failures per schedule. Never advance the success date on failure or remove archives by scanning names in a folder. Save only the last four owned weekly names in the encrypted configuration. Weekly passwords are present only while enabled. The initial switch is a draft until the first successful archive.

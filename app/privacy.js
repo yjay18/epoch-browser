@@ -18,9 +18,11 @@ function register(ctx) {
   ctx.handle('privacy:clear', async (p, { profile } = {}) => {
     const sp = spaces.of(profile), r = parse(p, sp.ids());
     if (!r) return { ok: false, error: 'bad-input', message: 'choose what to clear, then confirm' };
-    if (r.downloads) require('./downloads').of(profile).clear();
     if (r.history) {
-      require('./history').of(profile).clear({}); // all: also entries of spaces that no longer exist
+      // Commit the profile's main history file first. On refusal, change
+      // nothing else and let Settings explain why the visits are still there.
+      if (require('./history').of(profile).clear({}) === false)
+        return { ok:false, error:'write', message:'Could not clear history · check saved data and try again' };
       ctx.historyChanged?.(profile, true);
       // 155: the other places that keep visited addresses or page text go with it
       const nav = require('./nav-extras');
@@ -28,6 +30,7 @@ function register(ctx) {
       require('./resume').of(profile).clear(); require('./archived-tabs').of(profile).clear(); await require('./recall').of(profile).clear();
       require('./highlights').of(profile).clear(); // §179
     }
+    if (r.downloads) require('./downloads').of(profile).clear();
     if (r.history || r.cookies) require('./backup').clearImports(profile); // a pre-import snapshot copies both
     for (const ses of new Set(r.names.map(name => sp.sessionFor(name)))) {
       if (r.cookies) { await ses.clearStorageData(); await ses.clearAuthCache(); require('./streaming').forget(ses); } // every storage type, and the client-hint opt-ins (30)

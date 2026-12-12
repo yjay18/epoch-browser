@@ -213,6 +213,24 @@ module.exports = async ({ check, until, P0, mainExports, invoke, base, loaded })
     const waiting = await until(()=>[...owner.prompts.values()].find(c=>c.ask.kind==='recovery'));
     const settingsId = manager.openSettings(), settingsPage = manager.wcOf(settingsId);
     await until(()=>settingsPage.getURL().includes('settings.html') && !settingsPage.isLoading());
+    const historyStore = require('../history').of(P), visits = require('node:path').join(P.dir, 'history.json');
+    const io = require('node:fs'), renameHistory = io.renameSync;
+    historyStore.add({tabId:live, space:scope, url:one, title:'Example morning service'});
+    historyStore.flush();
+    const historyBefore = io.readFileSync(visits, 'utf8');
+    try {
+      io.renameSync = (src, dst) => {
+        if (dst === visits) throw Object.assign(Error('simulated disk failure'), { code:'ENOSPC' });
+        return renameHistory(src,dst);
+      };
+      const blocked = await invoke('history:delete', bar, {url:one});
+      const settings = code => settingsPage.executeJavaScript(code);
+      await settings("openSettingsSection('clear');for(const id of ['cHistory','cCookies','cCache','cDownloads'])document.getElementById(id).checked=id==='cHistory';document.getElementById('clearAsk').click();document.getElementById('clearYes').click();true");
+      check('373 refused history deletion keeps the saved visit and Resume state and shows an error', blocked.error==='write' &&
+        !!await until(()=>settings("document.getElementById('st-clear').textContent.toLowerCase().includes('could not clear history')")) &&
+        owner.prompts.has(waiting.ask.id) && io.readFileSync(visits, 'utf8')===historyBefore &&
+        historyStore.search('morning service').some(v=>v.url===one));
+    } finally { io.renameSync = renameHistory; }
     const clear = await invoke('privacy:clear', settingsPage, {history:true,spaces:'all',confirmed:true});
     check('364 Clear history dismisses the pending recovery and clears even an inactive Resume page',
       clear.ok && !owner.prompts.has(waiting.ask.id) && !!await until(()=>R("!$('states').children.length && !$('sessionTabs').children.length && !query.value")) &&

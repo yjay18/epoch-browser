@@ -1067,14 +1067,15 @@ async function openSuggestion(s) {
   cmd.value = s.url; submitted = true;
   if (await go(s.url)) cmd.blur(); else submitted = false;
 }
-// Shift+Delete on a history row: gone from the list at once, and from history (Undo is not offered, as in other browsers).
+// Wait for durable removal. Do not edit a new list if the query changed.
 async function forget(s) {
+  const r = await call(dot.history.delete(s.url));
+  if (!r.ok) return echo(errText(r));
   const i = sugItems.indexOf(s);
+  if (i < 0) return;
   sugItems = sugItems.filter(x => x !== s);
   sugSel = Math.min(i, sugItems.length - 1);
   renderSuggest();
-  const r = await call(dot.history.delete(s.url));
-  if (!r.ok) echo(errText(r));
 }
 suggest.addEventListener('mousedown', e => e.preventDefault());   // keep focus in the bar
 suggest.addEventListener('click', e => {

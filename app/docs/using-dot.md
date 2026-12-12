@@ -116,6 +116,7 @@ Choose **Reload once without blocking** to try a page without ad and tracker fil
 **Reset site and disable protections…** lists the settings it will save for that site. Review the site name, including any parent domain. After saving, the same tab offers **Undo site reset** while those site choices remain unchanged.
 Clear browsing data applies to the profile’s shared browsing session.
 Clearing history removes recently closed tabs, including those a pending chat edit could reopen with Undo. Open tabs stay open.
+If Dot cannot save recent visits, it retries in the background. A failed write of the history file leaves the visits visible and shows an error when you try to remove them.
 
 Ad/tracker filters and scriptlets are bundled with update support.
 Compatibility exceptions can preserve site verification while ordinary protection stays active.
