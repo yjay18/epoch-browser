@@ -61,7 +61,7 @@ async function loadSite({ open = false, result, from } = {}) {
   $('#siteMessage').textContent = '';
   $('#siteClearConfirm').hidden = true;
   $('#siteClear').setAttribute('aria-expanded', 'false');
-  $('#siteApps').hidden = $('#siteAgentParent').hidden = true;
+  $('#sitePending').hidden = $('#siteApps').hidden = $('#siteAgentParent').hidden = true;
   $('#siteAppLinks').replaceChildren();
   $('#siteAgent').value = 'default';
   $('#siteAgent').title = '';
@@ -92,6 +92,8 @@ async function loadSite({ open = false, result, from } = {}) {
     select.onchange = () => siteEdit({ op: 'permission', permission: name, value: select.value }, select);
     label.append(select); $('#sitePermissions').append(label);
   }
+  $('#sitePending').hidden = !r.permissionsPending;
+  $('#siteSavePermissions').disabled = false;
   $('#siteApps').hidden = !r.apps.length;
   for (const app of r.apps) {
     const row = el('div', 'site-row'), label = el('span', 'site-handler'), forget = el('button', '', app.pendingRemoval ? 'Retry' : 'Forget');
@@ -117,6 +119,7 @@ async function loadSite({ open = false, result, from } = {}) {
       const current = [...document.querySelectorAll('#siteAccess [data-' + key + ']')].find(item => item.dataset[key] === from[key]);
       (current || $(key === 'permission' ? '#siteAllPermissions' : '#siteAccessTab')).focus();
     } else if (from.op === 'agent') $('#siteAgent').focus();
+    else if (from.op === 'save-permissions') $(r.permissionsPending ? '#siteSavePermissions' : '#siteAllPermissions').focus();
   }
   $('#siteSafe').textContent = 'Safe Browsing · ' + (r.safeBrowsing.enabled ? r.safeBrowsing.warning ? 'Warning' : 'On' : 'Off');
   // 69: per-site switches; each change reloads the page under the new choice
@@ -161,6 +164,7 @@ $('#siteZoomOut').onclick = () => siteEdit({ op: 'zoom', value: 'out' });
 $('#siteZoomIn').onclick = () => siteEdit({ op: 'zoom', value: 'in' });
 $('#siteZoomReset').onclick = () => siteEdit({ op: 'zoom', value: 'reset' });
 $('#siteAgent').onchange = e => siteEdit({ op: 'agent', value: e.target.value }, e.target);
+$('#siteSavePermissions').onclick = e => siteEdit({ op:'save-permissions' }, e.currentTarget);
 $('#siteAllPermissions').onclick = () => { closeShield(); openSettings('permissions'); };
 $('#siteAgentSettings').onclick = () => { closeShield(); openSettings('ai'); };
 $('#siteClear').onclick = () => {

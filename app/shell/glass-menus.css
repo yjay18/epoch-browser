@@ -196,8 +196,8 @@
 #shieldMenu#shieldMenu #siteMessage:not(:empty) { color: var(--fg); border-top: 1px dotted var(--g-rule); }
 #shieldMenu#shieldMenu .site-handler { display: grid; min-width: 0; overflow-wrap: anywhere; }
 #shieldMenu#shieldMenu .site-scheme { color: var(--muted); font: 11px/1.5 var(--mono); }
-#shieldMenu#shieldMenu #siteAppLinks button { flex: none; }
-#shieldMenu#shieldMenu #siteAppLinks button:focus-visible { outline: 1.5px solid var(--accent); }
+#shieldMenu#shieldMenu :is(#siteAppLinks, #sitePending) button { flex: none; }
+#shieldMenu#shieldMenu :is(#siteAppLinks, #sitePending) button:focus-visible { outline: 1.5px solid var(--accent); }
 #siteReview { margin-top: 8px; padding: 12px; border-radius: 12px; background: var(--g-island); }
 #siteReview strong { display:block; font-size: 13px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 #siteReviewChanges { list-style: none; padding:0; margin: 8px 0 12px; }

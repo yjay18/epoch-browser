@@ -15458,3 +15458,10 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 - Keep an unrequested permission out of Access until a choice exists. A synthetic block for an ineligible origin is not a saved choice. Only this origin’s app names, schemes and failed-removal state enter the site view. Forget validates the current name and site, preserves other schemes and origins and can retry a failed write.
 - Read and edit through the sending window, including zoom. After an asynchronous clear, reload only the original WebContents if it is still the target. An old sign-in read or site action cannot redraw a reopened sheet.
 - The offline site checks simulate a replacement page. Hidden phaseA, browse and sitesw exercise keyboard access, saved choices, app removal, a refused write, cookie scope, repair and Undo. The optional passSiteRepair captures both views and checks the Page actions fit on desktop.
+
+## 406. Show the scope of unsaved permission changes
+
+- A profile may keep a newly saved allowance only after the write succeeds. If the owner explicitly chose Always allow at a prompt and the file refuses it, grant the current tab only and tell the requesting window. A refused allowance in Site settings leaves the previous choice intact. Screen sharing stays one use.
+- Blocks and revocations apply immediately. A failed write keeps their session state and a bounded set of unsaved origins until a successful profile save. Editing or removing a decision clears matching in-tab grants. Private and memory-only profiles keep their original lifetimes.
+- The settings-only `permissions:list` includes pending origins, including an origin with no remaining choices. `permissions:retry` accepts only a currently pending origin in that profile. Site settings receives its own pending flag and can also retry. No failed permission grant is included in a subsequent unrelated save.
+- The permission self-check uses refused and throwing file writes. Hidden phaseA exercises both retry controls and reopens the file to check the saved choices. The optional passSiteRepair includes compact retry states.

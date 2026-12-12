@@ -56,7 +56,7 @@ function textFor(names) {
 // ---- store (per profile, 17.9): origin -> { name: 'allow'|'deny' }; Map order = oldest change first ----
 /** One profile's decisions: <c.userData>/permissions.json (memory only without a folder). */
 function create(c = {}) {
-  const origins = new Map();
+  const origins = new Map(), pending = new Set();
   const file = c.userData ? path.join(c.userData, 'permissions.json') : null;
   const data = file ? store.readJson(file) : null;
   const raw = data && data.v === 1 && data.origins && typeof data.origins === 'object' && !Array.isArray(data.origins) ? data.origins : {};
@@ -67,20 +67,41 @@ function create(c = {}) {
     if (Object.keys(clean).length) origins.set(o, clean);
   }
   while (origins.size > MAX_ORIGINS) origins.delete(origins.keys().next().value);
-  function save() {
-    if (!file) return;
-    try { store.writePrivate(file, JSON.stringify({ v: 1, origins: Object.fromEntries(origins) })); }
-    catch (e) { process.stderr.write(`permissions not saved: ${e.code || 'error'}\n`); }
+  function persist(next) {
+    if (file) {
+      try {
+        if (store.writePrivate(file, JSON.stringify({ v:1, origins:Object.fromEntries(next) })) === false) return false;
+      } catch (e) {
+        process.stderr.write('permissions not saved: ' + (e.code || 'error') + '\n');
+        return false;
+      }
+    }
+    pending.clear();
+    return true;
   }
+  function save() { return persist(origins); }
   function remember(origin, names, value) {
-    const d = { ...(origins.get(origin) || {}) };
-    for (const n of names) if (n !== ONCE_ONLY || value === 'deny') d[n] = value;
-    origins.delete(origin); // re-insert as the newest
-    origins.set(origin, d);
-    while (origins.size > MAX_ORIGINS) origins.delete(origins.keys().next().value);
-    save();
+    const next = new Map(origins), d = { ...next.get(origin) };
+    for (const n of names) {
+      if (value === 'ask') delete d[n];
+      else if (n !== ONCE_ONLY || value === 'deny') d[n] = value;
+    }
+    next.delete(origin);
+    if (Object.keys(d).length) next.set(origin,d);
+    while (next.size > MAX_ORIGINS) next.delete(next.keys().next().value);
+    const saved = persist(next);
+    // Never leave an unsaved allowance in the map that a later save flushes.
+    // Blocks and revocations take effect now even if disk persistence failed.
+    if (!saved && value === 'allow') return false;
+    origins.clear();
+    for (const [site, decisions] of next) origins.set(site, decisions);
+    if (!saved) {
+      pending.add(origin);
+      if (pending.size > MAX_ORIGINS) pending.delete(pending.values().next().value);
+    }
+    return saved;
   }
-  return { origins, save, remember, dispose() {} };
+  return { origins, pending, save, remember, dispose() {} };
 }
 const of = require('./profiles').scoped(create);
 
@@ -157,8 +178,12 @@ async function request(ctx, st, { origin, names, wc, sources }) {
       }
     });
     if (ctrl.signal.aborted) return false;
-    if (choice === 'always' && !screen) st.remember(origin, names, 'allow');
-    if (choice === 'deny') st.remember(origin, names, 'deny');
+    if (choice === 'always' && !screen && !st.remember(origin, names, 'allow')) {
+      if (!wc || wc.isDestroyed()) return false;
+      grantOnce(wc, origin, names);
+      ctx.notice?.('Couldn’t save access · Allowed in this tab only');
+    }
+    if (choice === 'deny' && !st.remember(origin, names, 'deny')) ctx.notice?.('Blocked until Dot quits · Retry saving in Settings');
     if (choice === 'once' && !screen && !wc.isDestroyed()) grantOnce(wc, origin, names);
     if (screen && /^src:\d+$/.test(choice)) return Number(choice.slice(4));
     return choice === 'once' || (choice === 'always' && !screen);
@@ -219,7 +244,10 @@ function register(ctx) {
     const owner = () => ctx.windowsOf(P).find(w => w.tabs?.idOf(wc) != null ||
       [...w.panels?.values() || []].some(v => v.webContents === wc));
     const window = owner();
-    return { async prompt(card, options) {
+    return { notice(text) {
+      const shell = window?.shellView?.webContents;
+      if (shell && !shell.isDestroyed() && !wc.isDestroyed() && owner() === window) shell.send('ui:echo', { text });
+    }, async prompt(card, options) {
       if (!window) return card.safe;
       const answer = await ctx.promptInWindow(window, card, options);
       return !wc.isDestroyed() && owner() === window ? answer : card.safe;
@@ -290,17 +318,21 @@ function register(ctx) {
     });
   });
 
-  ctx.handle('permissions:list', (_p, { profile } = {}) => ({ ok: true, origins: Object.fromEntries([...st(profile).origins].map(([o, d]) => [o, { ...d }])) }), 'settings');
+  ctx.handle('permissions:list', (_p, { profile } = {}) => {
+    const { origins, pending } = st(profile);
+    return { ok:true, origins:Object.fromEntries([...origins].map(([o,d])=>[o,{...d}])), pending:[...pending] };
+  }, 'settings');
+  ctx.handle('permissions:retry', ({ origin }, { profile } = {}) => retry(profile, origin), 'settings');
   ctx.handle('permissions:revoke', ({ origin, permission }, { profile } = {}) => {
-    const { origins, save } = st(profile);
+    const { origins, remember } = st(profile);
     const o = typeof origin === 'string' && origin.length <= 300 ? askableOrigin(origin.trim()) : null;
     if (!o || (permission !== undefined && !NAMES.includes(permission))) return { ok: false, error: 'bad-input' };
     const d = origins.get(o);
     if (!d || (permission !== undefined && !(permission in d))) return { ok: false, error: 'not-found', message: 'that is gone' };
-    if (permission === undefined) origins.delete(o);
-    else { delete d[permission]; if (!Object.keys(d).length) origins.delete(o); }
-    save();
-    return { ok: true };
+    const names = permission === undefined ? Object.keys(d) : [permission];
+    const saved = remember(o, names, 'ask');
+    clearOnce(profile, o, names);
+    return saved ? { ok:true } : unsaved();
   }, 'settings');
 }
 
@@ -312,19 +344,27 @@ const st = P => (P ? of(P) : loose());
 /** Owner-only site shield edits; screen sharing can only be Ask or Deny. Revoke transient grants too. */
 function setForSite(P, wc, origin, permission, value) {
   if (askableOrigin(origin) !== origin || !NAMES.includes(permission) || !['ask', 'allow', 'deny'].includes(value) || (permission === ONCE_ONLY && value === 'allow')) return { ok: false, error: 'bad-input' };
-  const st = of(P), d = { ...(st.origins.get(origin) || {}) };
-  delete d[permission];
-  if (value !== 'ask') d[permission] = value;
-  st.origins.delete(origin);
-  if (Object.keys(d).length) st.origins.set(origin, d);
-  while (st.origins.size > MAX_ORIGINS) st.origins.delete(st.origins.keys().next().value);
-  st.save();
-  // Every tab on this origin must ask again after the owner changes a decision.
-  for (const [key, names] of onceGrants) if (onceProfiles.get(key) === P.id && key.endsWith(' ' + origin)) names.delete(permission);
-  return { ok: true };
+  const saved = of(P).remember(origin, [permission], value);
+  if (!saved && value === 'allow') return { ok:false, error:'save', message:'Couldn’t save. No new access granted.' };
+  clearOnce(P, origin, [permission]);
+  return saved ? { ok:true } : unsaved();
+}
+function clearOnce(P, origin, names) {
+  if (!P) return;
+  for (const [key, granted] of onceGrants) {
+    if (onceProfiles.get(key) === P.id && key.endsWith(' ' + origin)) for (const name of names) granted.delete(name);
+  }
+}
+function unsaved() {
+  return { ok:false, error:'save', pending:true, message:'Changes apply until Dot quits. Retry saving.' };
+}
+function retry(P, origin) {
+  const local = st(P);
+  if (!local.pending.has(origin)) return { ok:false, error:'expired' };
+  return local.save() ? { ok:true } : unsaved();
 }
 
-module.exports = { media, usedFor, NAMES, ONCE_ONLY, hasOnce, setForSite, of, create, decide, namesFor, askableOrigin, textFor, permissionPrompt, register };
+module.exports = { media, usedFor, NAMES, ONCE_ONLY, hasOnce, setForSite, of, create, decide, namesFor, askableOrigin, textFor, permissionPrompt, retry, register };
 
 // `node permissions.js`: assert-based self-check in a temp dir (no Electron).
 if (require.main === module) {
@@ -461,6 +501,33 @@ if (require.main === module) {
       for (const p of [{}, { origin: 3 }, { origin: 'http://plain.example' }, { origin: 'https://ok.example', permission: 'usb' }]) {
         assert.strictEqual(h['permissions:revoke'](p).error, 'bad-input', JSON.stringify(p));
       }
+      // A file that cannot accept changes must never collect a future grant.
+      const refused = 'https://refused.example', notices = [];
+      const write = store.writePrivate, mock = { prompt:async()=>answer, notice:s=>notices.push(s) };
+      loose().remember(refused, ['camera'], 'allow');
+      try {
+        store.writePrivate = () => false;
+        answer = 'always';
+        assert.ok(await request(mock, loose(), { origin:refused, names:['microphone'], wc }));
+        assert.ok(hasOnce(wc, refused, ['microphone']) && notices.at(-1).includes('this tab only'));
+        assert.equal(loose().origins.get(refused).microphone, undefined);
+        assert.equal(h['permissions:revoke']({origin:refused,permission:'camera'}).error, 'save');
+        assert.equal(loose().origins.has(refused),false);
+        assert.equal(create({userData:dir}).origins.get(refused).camera,'allow');
+        store.writePrivate = () => { throw Object.assign(Error(), {code:'ENOSPC'}); };
+        answer = 'deny';
+        assert.equal(await request(mock, loose(), { origin:refused, names:['notifications'], wc }),false);
+        assert.equal(loose().origins.get(refused).notifications,'deny');
+        assert.ok(notices.at(-1).includes('Blocked'));
+        assert.deepEqual(h['permissions:list']({}).pending,[refused]);
+        assert.equal(h['permissions:retry']({origin:'https://another.example'}).error,'expired');
+        assert.equal(h['permissions:retry']({origin:refused}).error,'save');
+      } finally { store.writePrivate=write; }
+      assert.equal(h['permissions:retry']({origin:refused}).ok,true);
+      assert.deepEqual(h['permissions:list']({}).pending,[]);
+      assert.deepEqual(create({userData:dir}).origins.get(refused),{notifications:'deny'});
+      wc.emit('did-navigate', {}, 'https://elsewhere.example/');
+      assert.equal(hasOnce(wc, refused, ['microphone']),false);
       // the cap drops the oldest origin
       for (let i = 0; i < MAX_ORIGINS + 3; i++) loose().remember(`https://o${i}.example`, ['midi'], 'deny');
       assert.strictEqual(loose().origins.size, MAX_ORIGINS);

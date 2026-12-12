@@ -16,6 +16,8 @@ A page cannot grant itself a permission or edit another origin. Keep threat chec
 
 ## Current rules
 
+§406. §406. Never queue a failed Always allow grant for a later write. Apply a failed block or revocation this session and keep a retry visible, even for an origin whose last decision was removed.
+
 §405. §405. Site settings shows saved or requested decisions on Access. Filter remembered handlers to the exact origin. Validate the chosen handler and use the sending window for all site actions. Clear data and site reset start on Cancel.
 
 §380. Canvas export requests frequent readback only on the private temporary surface. The page’s own context remains untouched. Keep the 1080p limit in the hidden guard suite.

@@ -185,7 +185,12 @@
           <label class="site-row" data-dot-ai-only>Agent rules<select id="siteAgent" aria-label="Agent rules"><option value="default">Default</option><option value="never">Never open</option><option value="ask">Always ask</option></select></label>
           <p id="siteAgentParent" class="sm-n" data-dot-ai-only hidden></p>
           <button id="siteAgentSettings" type="button" class="site-action" data-dot-ai-only>Manage agent rules</button>
-          <div id="sitePermissions" class="site-rows"></div><button id="siteAllPermissions" type="button" class="site-action">All permissions…</button>
+          <div id="sitePermissions" class="site-rows"></div>
+          <div id="sitePending" class="site-row" hidden>
+            <span>Changes last until Dot quits</span>
+            <button type="button" id="siteSavePermissions">Retry save</button>
+          </div>
+          <button id="siteAllPermissions" type="button" class="site-action">All permissions…</button>
           <section id="siteApps" aria-labelledby="siteAppsLabel" hidden>
             <p id="siteAppsLabel" class="sm-n">Open in apps</p>
             <div id="siteAppLinks"></div>

@@ -545,16 +545,24 @@ async function loadPerms() {
   const r = await call(api.permissions.list());
   if (!r.ok) { $('perms').replaceChildren(); $('noPerms').hidden = true; fail('permissions', r); return; }
   const origins = r.origins && typeof r.origins === 'object' ? r.origins : {};
-  const rows = Object.keys(origins).sort().map(origin => {
+  const pending = new Set(r.pending || []);
+  const rows = [...new Set([...Object.keys(origins), ...pending])].sort().map(origin => {
     const decisions = Object.entries(origins[origin] || {}).filter(([, v]) => v === 'allow' || v === 'deny');
-    if (!decisions.length) return null;
+    if (!decisions.length && !pending.has(origin)) return null;
     const chips = el('div', 'chips', null, ...decisions.map(([perm, v]) => {
       const name = PERM_NAMES[perm] || perm;
       return el('span', 'chip ' + v, null, el('span', null, name), el('span', 'v', v === 'allow' ? 'Allowed' : 'Blocked'),
         button('×', 'x', `Forget ${name} for ${origin}`, () => revoke(origin, perm, name)));
     }));
+    if (pending.has(origin)) chips.prepend(el('span', 'perm-pending', 'Unsaved · Applies until Dot quits'));
     return el('li', 'perm', null, el('span', 'origin mono', origin), chips,
-      button('Revoke all', 'btn quiet small', 'Forget every decision for ' + origin, () => revoke(origin, undefined, 'everything')));
+      pending.has(origin) && button('Retry save', 'btn small', 'Retry permission changes for ' + origin, async event => {
+        event.currentTarget.disabled = true;
+        const saved = await call(api.permissions.retry(origin));
+        saved.ok ? say('permissions', 'Permission changes saved') : fail('permissions', saved);
+        await loadPerms();
+      }),
+      decisions.length && button('Revoke all', 'btn quiet small', 'Forget every decision for ' + origin, () => revoke(origin, undefined, 'everything')));
   }).filter(Boolean);
   $('perms').replaceChildren(...rows);
   $('noPerms').hidden = rows.length > 0;

@@ -1694,7 +1694,8 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     const old = Object.fromEntries(['siteSwitches','blocker','cookieBanners','fingerprint','agentSites'].map(key=>[key,store.get(key)]));
     const apps = require('./external-apps'), file = path.join(profile.dir, 'external-apps.json');
     const before = fs.existsSync(file) ? fs.readFileSync(file) : null, {origin, hostname} = new URL(url);
-    const decisions = require('./permissions').of(profile).origins, prior = decisions.get(origin);
+    const { origins:decisions, pending } = require('./permissions').of(profile), prior = decisions.get(origin);
+    const wasPending = pending.has(origin);
     const snap = async name => { await sleep(SETTLE_MS + 180); await shoot(p + 'control-repair-' + name); };
     const show = async () => {
       await S('openShield();true'); await overlay(true);
@@ -1737,12 +1738,32 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await snap('access-compact');
       await S("document.getElementById('siteClear').focus();true");
       await snap('access-end');
+      pending.add(origin);
+      await S("dotPhaseA.loadSite()");
+      await until('access retry',()=>S("document.getElementById('siteSavePermissions').checkVisibility()"));
+      await S("document.getElementById('siteSavePermissions').focus();true");
+      await snap('retry');
+      await S("closeShield();dot.settings.open('permissions')");
+      const settingsTab = tabs.activeId(), screen = tabs.wcOf(settingsTab);
+      try {
+        await until('permission retry',()=>screen.executeJavaScript("!!document.querySelector('.perm-pending')"));
+        await fit(screen, tabs.viewOf(settingsTab).getBounds());
+        await screen.executeJavaScript("openSettingsSection('permissions');true");
+        await sleep(SETTLE_MS);
+        await screen.executeJavaScript("document.querySelector('.perm-pending').scrollIntoView({block:'center',behavior:'instant'});true");
+        await snap('settings-retry');
+      } finally {
+        if (screen && !screen.isDestroyed() && screen.debugger.isAttached()) await unfit(screen);
+        if (settingsTab !== web && tabs.has(settingsTab)) tabs.close(settingsTab,{quiet:true});
+        tabs.activate(web);
+      }
     } finally {
       await S('closeShield();true').catch(()=>{});
       for (const w of [wc,swc]) if (w && !w.isDestroyed() && w.debugger.isAttached()) await unfit(w);
       if (before) require('./store').writePrivate(file, before);
       else fs.rmSync(file, {force:true});
       apps._drop(profile);
+      if (!wasPending) pending.delete(origin);
       if (prior) decisions.set(origin, prior);
       else decisions.delete(origin);
       for (const [k,v] of Object.entries(old)) store.set(k,v);

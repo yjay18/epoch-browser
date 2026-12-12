@@ -12,6 +12,15 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
+  const permissionStore = require('../permissions').of(P0), permissionFile = require('node:path').join(P0.dir, 'permissions.json');
+  const onDisk = () => require('../store').readJson(permissionFile)?.origins?.[base];
+  async function refusePermissionWrite(run) {
+    const disk = require('../store'), original = disk.writePrivate;
+    try {
+      disk.writePrivate = (file,...args) => file === permissionFile ? false : original(file,...args);
+      await run();
+    } finally { disk.writePrivate = original; }
+  }
   const make = async slug => { const id = tabs.create({ url: base + slug }); ids.push(id); await loaded(id); return id; };
   try {
     const first = await make('/one'), second = await make('/two'); tabs.activate(first);
@@ -30,6 +39,18 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     check('405 Arrow keys move from Page to Access and expose a saved block before the site asks again',
       !!await until(() => S("document.activeElement.id === 'siteAccessTab' && document.activeElement.getAttribute('aria-selected')==='true' && document.querySelector('#sitePage').hidden && document.querySelector('#sitePermissions select[data-permission=notifications]')?.value==='deny'")) &&
       !require('../permissions').usedFor(W(first),base).includes('notifications'));
+    const choose = value => S("(()=>{const s=document.querySelector('#sitePermissions select[data-permission=notifications]');s.value='"+value+"';s.dispatchEvent(new Event('change'));return true})()");
+    await refusePermissionWrite(async () => {
+      await choose('allow');
+      check('406 Refused allow restores the previous block in Access', !!await until(() => S("document.getElementById('siteMessage').textContent.includes('No new access') && document.querySelector('#sitePermissions select')?.value==='deny'")) &&
+        permissionStore.origins.get(base)?.notifications==='deny' && onDisk()?.notifications==='deny');
+      await choose('ask');
+      check('406 Ask applies for the session and exposes Retry save', !!await until(() => S("document.getElementById('siteSavePermissions').checkVisibility() && !document.getElementById('siteSavePermissions').disabled")) &&
+        !permissionStore.origins.has(base) && onDisk()?.notifications==='deny');
+    });
+    await S("document.getElementById('siteSavePermissions').click();true");
+    check('406 A retry persists the choice without the refused allowance', !!await until(() => S("!document.getElementById('sitePending').checkVisibility() && !document.getElementById('siteClear').disabled")) &&
+      !permissionStore.pending.has(base) && !onDisk());
     r = await S(`dot.site.set(${JSON.stringify(target)}, {op:'zoom',value:'in'})`);
     check('A zoom uses nav-extras and resets', r.ok && W(first).getZoomFactor() > 1);
     await S(`dot.site.set(${JSON.stringify(target)}, {op:'zoom',value:'reset'})`);
@@ -142,10 +163,26 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     store.set('limiter', saved.limiter); tabs.activate(first);
     await S(`dot.sidebar.close(); dot.sidebar.quick()`);
     await until(() => S(`!document.querySelector('#quickSettings').hidden`));
+    permissionStore.remember(base, ['notifications'], 'deny');
     await S(`document.querySelector('#quickManage').click(); true`);
     const manage = await until(() => tabs.list().tabs.find(t => t.id === tabs.activeId() && t.internal === 'settings'));
     check('A Manage opens the sidebar settings', !!manage);
-    if (manage) { tabs.close(manage.id, { quiet: true }); tabs.activate(first); }
+    if (manage) {
+      await loaded(manage.id);
+      const admin = code => W(manage.id).executeJavaScript(code, true);
+      const find = label => "[...document.querySelectorAll('#perms button')].find(b=>b.getAttribute('aria-label')===" + JSON.stringify(label + base) + ")";
+      const revoke = find('Forget notifications for '), retry = find('Retry permission changes for ');
+      await until(() => admin('!!' + revoke));
+      await admin("(()=>{const header=document.querySelector('#h-permissions button');if(header.getAttribute('aria-expanded')!=='true')header.click();return true})()");
+      await refusePermissionWrite(async () => {
+        await admin(revoke + '.click();true');
+        check('406 Settings keeps a failed revocation visible after the last choice is removed', !!await until(() => admin(retry + '?.checkVisibility()')) &&
+          !permissionStore.origins.has(base) && onDisk()?.notifications==='deny');
+      });
+      await admin(retry + '.click();true');
+      check('406 Settings retries without reviving an old grant', !!await until(() => admin('!' + retry + " && document.getElementById('st-permissions').textContent.includes('saved')")) && !onDisk());
+      tabs.close(manage.id, { quiet: true }); tabs.activate(first);
+    }
     await S(`dotPhaseA.closeQuick(); true`);
     const old = W(second); await old.executeJavaScript(`history.pushState({},'', '/two-next'); true`); await sleep(50);
     const history = old.navigationHistory.getAllEntries();

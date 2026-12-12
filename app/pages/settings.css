@@ -181,6 +181,7 @@ input.switch:checked:disabled::after { transform: translateX(14px); }
 .rows .site, .rows .origin { flex: 1; min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
 .rows .label { color: var(--fg); }
 .perm .origin { flex: 1 1 100%; }
+.perm .perm-pending { flex: 1 1 100%; color: var(--fg); font: 12px/1.5 var(--sans); }
 .perm .chips { flex: 1; display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { height: 26px; display: inline-flex; align-items: center; gap: 7px; padding: 0 3px 0 10px; border-radius: 13px; background: var(--fill); font-size: 12.5px; color: var(--soft); }
 .chip .v { font: 11px var(--mono); color: var(--muted); }

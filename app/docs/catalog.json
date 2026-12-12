@@ -4869,6 +4869,14 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "406": {
+      "summary": "Show the scope of unsaved permission changes",
+      "areas": ["privacy-blocking", "shell-ipc", "internal-pages-docs", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "347", "scope": "Give a refusal to save a prompt choice an explicit in-tab or session result"},
+        {"kind": "amends", "target": "405", "scope": "Reflect failed writes in both Access and Settings"}
+      ]
+    },
     "405": {
       "summary": "Review site access separately from page controls",
       "areas": ["shell-ipc", "privacy-blocking", "tabs-navigation", "tests"],

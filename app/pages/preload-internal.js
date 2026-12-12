@@ -73,6 +73,7 @@ if (page) {
     },
     permissions: {
       list: () => call('permissions:list', {}),
+      retry: origin => call('permissions:retry', { origin }),
       revoke: (origin, permission) => call('permissions:revoke', { origin, ...(typeof permission === 'string' ? { permission } : {}) })
     },
     ai: {

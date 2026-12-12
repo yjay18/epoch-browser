@@ -32,6 +32,7 @@ function register(ctx) {
     return { ok: true, annoyancesAvailable: t.blocking && settings.of(P).get('blocker').annoyances, tabId: t.id, url: t.url, origin, blocking: t.blocking, blocked: t.blocked, zoom: t.zoom,
       permissions: Object.fromEntries(permissions.NAMES.map(n => [n, saved[n] || (permissions.hasOnce(wc, origin, [n]) ? 'once' : permissions.askableOrigin(origin) ? 'ask' : 'deny')])),
       usedPermissions: permissions.usedFor(wc, origin),
+      permissionsPending: permissions.of(P).pending.has(origin),
       apps: require('./external-apps').forSite(P, origin),
       permissionsEditable: !!permissions.askableOrigin(origin), data,
       agent: ruleFor(settings.of(P).get('agentSites'), new URL(origin).hostname),
@@ -44,9 +45,10 @@ function register(ctx) {
     if (!x) return BAD;
     const { m, t, wc, origin } = x;
     if (p.op === 'forget-app' && typeof p.name === 'string') return require('./external-apps').forget(P, origin, p.scheme, p.name);
+    if (p.op === 'save-permissions') return permissions.retry(P, origin);
     if (p.op === 'permission') {
       const r = permissions.setForSite(P, wc, origin, p.permission, p.value);
-      if (r.ok) m.reload(t.id);
+      if (r.ok || r.pending) m.reload(t.id);
       return r;
     }
     if (p.op === 'clear' && p.confirmed === true) {
