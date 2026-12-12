@@ -9,9 +9,13 @@ const css = 'body{color:orange}' + 'p{color:black}'.repeat(1200);
 async function main() {
   const vm = require('node:vm'), source = fs.readFileSync(path.join(__dirname, '../pages/chat.js'), 'utf8');
   let notice, reads = 0, sends = 0;
+  const controls = { addAttachment: { setAttribute() {} }, attachmentWait: { hidden: true },
+    attachmentProgress: {}, attachmentMenu: {}, input: { focus() {} } };
   const renderer = vm.createContext({ S: {}, Uint8Array, status: text => { notice = text; }, call: p => p,
+    document: { hidden: false }, $: id => controls[id], renderAction() {}, renderSelection() {}, preview: { open: false },
+    selection: null, attachmentJob: null, attachmentSerial: 0,
     api: { attachFile: async () => { sends++; return { ok: false, message: 'fixture' }; } }, errText: r => r.message });
-  vm.runInContext(source.slice(source.indexOf('async function attachFile('), source.indexOf("document.addEventListener('dragover'")), renderer);
+  vm.runInContext(source.slice(source.indexOf('function startAttachment('), source.indexOf("document.addEventListener('dragover'")), renderer);
   for (const [name, type, limit, message] of [
     ['large.PDF', '', 20 * 1024 * 1024, 'Choose a PDF of 20 MB or less'],
     ['file.bin', 'application/pdf', 20 * 1024 * 1024, 'Choose a PDF of 20 MB or less'],
@@ -27,7 +31,21 @@ async function main() {
     renderer.file.size = limit;
     await vm.runInContext('attachFile(file)', renderer);
     assert.equal(reads, 1); assert.equal(sends, 1, 'the exact limit reaches main for validation'); reads = sends = 0;
+    assert.equal(controls.attachmentWait.hidden, true, 'the failed upload leaves the composer ready');
   }
+  renderer.preview.open = true;
+  await vm.runInContext('attachFile(file)', renderer);
+  assert.equal(reads, 0, 'a drop cannot replace an open preview');
+  renderer.preview.open = false;
+  let release;
+  renderer.file.arrayBuffer = () => new Promise(resolve => { release = resolve; });
+  const inFlight = vm.runInContext('attachFile(file)', renderer);
+  assert.equal(controls.attachmentWait.hidden, false);
+  vm.runInContext('cancelAttachment()', renderer);
+  release(new ArrayBuffer(1));
+  await inFlight;
+  assert.equal(sends, 0, 'a cancelled read cannot send a file later');
+  assert.equal(controls.addAttachment.disabled, false);
   const document = { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: 'a'.repeat(500000) } };
   const pdfWire = [{ role: 'user', content: [{ type: 'text', text: 'Explain this PDF' }, document] }];
   assert.equal(C.sizeOf(document), 100001, 'large PDFs count base64 length / 5 plus the JSON placeholder');

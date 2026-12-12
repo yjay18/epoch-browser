@@ -56,14 +56,14 @@ async function chatMenus() {
   open(); apiEvents['voice:closed'](); closed();
   open(); winEvents.pagehide(); closed();
   const source = read('../pages/chat');
-  let mentionsClosed = 0, historyClosed = 0;
+  let mentionsClosed = 0, historyClosed = 0, attachmentsCancelled = 0;
   Object.assign(context, { $, voice: host, api: { get: async id => ({ ok: true, chat: { id, title: 'Next', messages: [] } }), closeConsent() {} },
     viewer: { bind: async () => true, hasDocs: () => false }, S: { chatId: 'aaaaaaaaaaaaaaaa' }, selection: null,
     mention: { close: () => mentionsClosed++, take: () => [], reset() {} }, chatList: { closeMenu: () => historyClosed++ },
     closeMenu() { $('modelMenu').hidden = true; }, status() {}, call: p => p, renderSelection() {}, dashboardContext() {}, setBg() {}, setBusy() {},
     renderLog() {}, renderList() {}, closeSide() {}, autosize() {}, ctxTimer: null, loadModels() {} });
   vm.runInContext(source.slice(source.indexOf('function closeChatMenus()'), source.indexOf('// Owner-picked content')), context);
-  Object.assign(context, { startingChat:null, previewContext() {} });
+  Object.assign(context, { startingChat:null, previewContext() {}, cancelAttachment() { attachmentsCancelled++; } });
   vm.runInContext(source.slice(source.indexOf('const drafts = new Map()'), source.indexOf('// ---------- the model button')), context);
   for (const action of ["openChat('bbbbbbbbbbbbbbbb')", 'newChat()']) {
     open(); $('modelMenu').hidden = $('attachmentMenu').hidden = false;
@@ -71,7 +71,7 @@ async function chatMenus() {
     assert.equal($('modelMenu').hidden, true); assert.equal($('attachmentMenu').hidden, true);
     assert.equal($('addAttachment').attrs['aria-expanded'], 'false');
   }
-  assert.equal(mentionsClosed, 2); assert.equal(historyClosed, 2);
+  assert.equal(mentionsClosed, 2); assert.equal(historyClosed, 2); assert.equal(attachmentsCancelled, 2);
 }
 async function homeFixtures() {
   const P = { id: 'shot' }, other = { id: 'other' };
@@ -122,6 +122,6 @@ async function homeFixtures() {
   assert.deepEqual(states.get(P.id), saved); assert.equal(plugins.data.background, 'hk-street'); assert.equal(themes.backgroundId, original);
   await assert.rejects(withCity(P, async () => { plugins.configure({ background: 'fixture-art' }); throw Error('scene failed'); }), /scene failed/);
   assert.deepEqual(states.get(P.id), saved); assert.equal(plugins.data.background, 'hk-street'); assert.equal(themes.backgroundId, original);
-  assert.equal(require('../shot').EXPECTED_PNGS, 532);
+  assert.equal(require('../shot').EXPECTED_PNGS, 533); // includes the local selection preview
 }
 (async () => { omnibox(); await chatMenus(); await homeFixtures(); console.log('w9 shot regressions ok · omnibox, Chat menus and scoped Home fixtures'); })().catch(e => { console.error(e); process.exitCode = 1; });

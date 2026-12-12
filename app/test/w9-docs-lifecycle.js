@@ -46,7 +46,9 @@ module.exports = async () => {
     $: id => { if (!fields.has(id)) fields.set(id, new Node('div')); return fields.get(id); },
     call: x => x, voice: { stop() {} }, selection: null, renderSelection() {}, dashboardContext() {}, setBg() {}, setBusy() {},
     renderLog() {}, renderList() {}, closeSide() {}, closeChatMenus() {}, status() {}, autosize() {}, ctxTimer: null, loadModels() {}, mention: null });
-  Object.assign(context, { startingChat:null, previewContext() {} });
+  let cancelledAttachments=0;
+  Object.assign(context, { startingChat:null, attachmentJob:null, previewContext() {},
+    cancelAttachment() { context.attachmentJob = null; cancelledAttachments++; } });
   vm.runInContext(source.slice(source.indexOf('const drafts = new Map()'), source.indexOf('// ----------', source.indexOf('function newChat('))), context);
   await vm.runInContext('newChat()', context);
   a.equal(S.chatId, chatId, 'failed New chat keeps the conversation'); a.equal(bound, chatId); a.equal(hostRoot.hidden, false, 'failed switch keeps recovery controls visible'); a.equal((editor.contentEditable === 'false'), false);
@@ -72,9 +74,11 @@ module.exports = async () => {
   type('Saved for Expand'); delay = new Promise(r => release = r);
   const expanding = expand({ chatId: 'bbbbbbbbbbbbbbbb', draft: 'B draft' }, W);
   await new Promise(resolve => setImmediate(resolve));
+  a.equal(cancelledAttachments,0,'a rejected or pending Docs save keeps the attachment');
   a.equal(moved, 0, 'research stays in the strip while the Docs save is pending'); a.equal(S.chatId, chatId); a.equal((editor.contentEditable === 'false'), true);
   release(); delay = null;
   const expanded = await expanding; await showPending;
+  a.equal(cancelledAttachments,1,'only a completed switch can retire the previous attachment');
   a.equal(expanded.ok, true); a.equal(moved, 1); a.equal(S.chatId, 'bbbbbbbbbbbbbbbb'); a.equal(fields.get('input').value, 'B draft');
   await vm.runInContext('openChat("' + chatId + '")', context); await Promise.resolve(); editor = hostRoot.children[2];
   type('Saved on switch'); delay = new Promise(r => release = r);
@@ -117,11 +121,13 @@ module.exports = async () => {
     S.chatId = chatId; S.messages = [{ role: 'assistant', text: 'Previous answer' }];
     S.live = { chatId, messageId: 'old-reply' }; S.busy = true; S.continueFrom = chatId; S.dashboardId = 'previous-dashboard';
     context.selection = { id: 'old-image' };
+    context.attachmentJob = { kind:'file', request:1 };
     let attached = true;
     context.mention = { take: () => attached ? ['old-doc'] : [], reset: () => { attached = false; }, payload: () => attached ? { docs: ['old-doc'] } : {} };
     context.$('bg').checked = true;
     fields.get('input').value = 'Old draft';
     const fresh = vm.runInContext('newChat()', context);
+    a.equal(context.attachmentJob, null, 'the previous file cannot hold up an immediate send in the new chat');
     a.equal(S.chatId, null, 'New chat clears the previous wire synchronously, even while the viewer bind is pending');
     a.equal(S.messages.length, 0); a.equal(S.live, null); a.equal(S.busy, false); a.equal(S.continueFrom, undefined);
     a.equal(fields.get('bg').checked, false);

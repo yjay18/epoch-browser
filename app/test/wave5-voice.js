@@ -60,11 +60,11 @@ async function chatReplyDelivery() {
   // invoke() completion and streamed renderer events are separate deliveries. Test both orders, including a saved chat.
   for (const delivery of ['late-new', 'late-saved', 'late-done', 'events-first']) {
     const reply = { id: 'answer', role: 'assistant', text: 'Fixture answer.' };
-    const nodes = { input: { value: '' }, lab: { checked: false }, bg: { checked: false } };
+    const nodes = { input: { value: '' }, lab: { checked: false }, bg: { checked: false }, attachmentPreview: { open: false } };
     const S = { chatId: delivery === 'late-new' ? null : 'saved', busy: false, provider: 'openai', model: 'fixture',
       messages: delivery === 'late-saved' ? [{ id: 'previous', role: 'assistant', text: 'Previous reply.' }]
         : delivery === 'late-done' ? [{ ...reply, text: 'Fixture', streaming: true }] : [] };
-    const chat = { S, $: id => nodes[id], document: { getElementById: id => nodes[id] }, selection: null, mention: undefined,
+    const chat = { S, $: id => nodes[id], document: { getElementById: id => nodes[id] }, selection: null, attachmentJob: null, mention: undefined,
       currentModel: () => 'fixture', status() {}, setBusy: on => { S.busy = on; }, loadList() {}, autosize() {}, call: p => p,
       api: {
         async send() {
@@ -75,15 +75,16 @@ async function chatReplyDelivery() {
       } };
     const composer = chatSource.slice(chatSource.indexOf('const drafts = new Map()'), chatSource.indexOf('let opening ='));
     vm.runInNewContext(composer + chatSource.slice(chatSource.indexOf('let startingChat;'), chatSource.indexOf('async function stop()')), chat);
-    const time = timerFixture(); let events, spoken, finishSpeech;
+    const time = timerFixture(); let events, spoken, finishSpeech, failure;
     const voice = require('../pages/chat-voice').createAudio({ ...time,
       openMic: async opts => { events = opts; return { close() {} }; }, transcribe: async () => ({ ok: true, text: 'Tell me about the coast' }),
       send: text => { nodes.input.value = text; return chat.send(); },
       speak: text => { spoken = text; return new Promise(resolve => { finishSpeech = resolve; }); },
-      cancelSpeech() {}, state() {} });
+      cancelSpeech() {}, state() {}, error: e => { failure = e; } });
     await voice.start(); events.onSpeechStart(); const turn = events.onSpeechEnd(new Blob(['fake'])); await flush();
     // Deliver the events after invoke has resolved: the reply may appear even after the old loop already stopped.
     S.chatId = 'saved'; S.messages = [reply];
+    assert.equal(failure, undefined, delivery + ': ' + failure);
     assert.equal(spoken, reply.text, delivery); assert.equal(voice.phase(), 'speaking', delivery); assert(voice.active(), delivery);
     assert.equal(nodes.input.value, '', 'the completed voice turn does not reappear as a draft');
     finishSpeech(true); await turn; voice.stop();

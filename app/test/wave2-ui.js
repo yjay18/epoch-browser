@@ -20,7 +20,10 @@ module.exports = async () => {
   const body = new Node('body'), head = new Node('head'); document = { body, head, activeElement: null };
   const el = (tag, cls, text) => new Node(tag, cls, text), ids = new Map();
   for (const id of ['quickSettings', 'shieldMenu']) { const n = el('div'); n.id = id; ids.set(id, n); body.append(n); }
-  for (const [id,parent] of [['quickBrowser','quickSettings'],['siteSafe','shieldMenu']]) { const n=el('div');n.id=id;ids.set(id,n);ids.get(parent).append(n); }
+  for (const [id,parent] of [['quickBrowser','quickSettings'],['siteSafe','shieldMenu'],['sitePage','shieldMenu'],['siteTools','sitePage']]) { const n=el('div');n.id=id;ids.set(id,n);ids.get(parent).append(n); }
+  for (const id of ['siteInstallApp','siteSendPhone','siteAddPanel']) {
+    const n=el('button'); n.id=id; ids.set(id,n); ids.get('siteTools').append(n);
+  }
   const $ = s => ids.get(s.slice(1)) || [...body.children].find(n => n.id === s.slice(1));
   let current = { id: 1, url: 'https://fixture.test/article', title: 'Live' }, pending, polls = 0, overlayCalls = 0;
   const events = {}, listeners = {}, intervals = new Map(), timeouts = new Map(), updates = [], runs = [];
@@ -38,7 +41,9 @@ module.exports = async () => {
   const flush = () => new Promise(setImmediate);
   await flush();
   assert.equal(ids.get('quickBrowser').children[0].id,'quickReadingSave','reading actions stay inside the Browser group');
-  assert.equal(ids.get('shieldMenu').children[0].id,'shieldReadingSave','reading action belongs above the safety divider');
+  assert.deepEqual(ids.get('siteTools').children.map(n=>n.id),['siteInstallApp','siteSendPhone','siteAddPanel','shieldReadingSave'],
+    'the Page tab keeps the existing site actions alongside Save to reading list');
+  assert.equal(ids.get('siteSafe').children.length,0,'the safety status stays separate from reading actions');
   const sync = (tab, all = [tab]) => { current = tab; context.tabs = all; events['tabs:update'](); };
   const page = $('#wave2Page'); assert.equal(page.hidden, true); assert.equal(intervals.size, 0);
   const task = { id: 2, internal: 'tasks' };
