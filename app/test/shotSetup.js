@@ -14,6 +14,13 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     { id: 'studio-plus', pricing: { prompt: '0.000002', completion: '0.000008' } }
   ] });
   const snap = async name => { await sleep(settle + 180); await shoot(p + 'control-' + name, [], { on: owner }); };
+  const readOnly = async run => {
+    const files = require('../store'), shared = require('node:path').resolve(profile.dir, '../../Shared/settings.json');
+    const firstWarning = !files.readJson.unreadable.has('settings.json');
+    files.leaveAlone(shared);
+    try { await run(); }
+    finally { files.readJson(shared); if (firstWarning) files.readJson.unreadable.delete('settings.json'); }
+  };
   const resize = async (w, h) => {
     owner.win.setMinimumSize(360, 480); owner.win.setContentSize(w, h); owner.win.emit('resize');
     await until('native setup width', () => owner.shellView.getBounds().width === w);
@@ -25,6 +32,11 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     await require('../main').showMinimalStart(owner);
     await until('native welcome', () => owner.overlayOpen && owner.shellView.getBounds().height > 200);
     await fitView(owner.shellView);
+    await readOnly(async () => {
+      await S("document.querySelector('[data-choice=minimal]').click(); true");
+      await until('setup failure', () => S("!!document.querySelector('#welcomeCard [role=alert]')?.textContent"));
+      await snap('welcome-readonly');
+    });
     await S("document.querySelector('[data-choice=ai]').click(); true");
     const query = "document.querySelector('.welcome-provider[data-provider=openai]')";
     await until('provider list', () => S('!!' + query));
@@ -41,6 +53,12 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     await until('rate control', () => I("!!document.getElementById('aiSetupModel')?.offsetWidth"));
     await fitView(owner.shellView); await fitView(view);
     await snap('setup-dark');
+    await readOnly(async () => {
+      await I("aiFeatures.click();true");
+      await until('setting failed', () => I("aiFeatures.checked && !!aiFeaturesError.offsetHeight"));
+      await snap('setup-readonly');
+    });
+    store.set('aiFeatures', { enabled: true });
     const search = term => I("settingsSearch.focus();settingsSearch.value="+JSON.stringify(term)+";settingsSearch.dispatchEvent(new Event('input'));true");
     await search('Ghost tabs'); await snap('settings-ghost');
     await search('gesture video preferences'); await snap('settings-section');

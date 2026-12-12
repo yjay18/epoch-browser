@@ -2,10 +2,34 @@
 'use strict';
 (async () => {
   const api = window.dotInternal, input = document.getElementById('aiFeatures');
-  const apply = value => { input.checked = value.enabled; const v = value.enabled ? 'on' : 'off'; if (document.documentElement.dataset.dotAi !== v) document.documentElement.dataset.dotAi = v; };
-  const r = await api.settings.get(); if (r.ok) apply(r.settings.aiFeatures);
-  input.onchange = async () => { const r = await api.settings.set('aiFeatures', { enabled: input.checked }); if (r.ok) apply(r.value); };
+  const error = document.getElementById('aiFeaturesError');
+  let confirmed;
+  const apply = value => {
+    confirmed = value.enabled;
+    input.checked = confirmed;
+    error.hidden = true;
+    const v = confirmed ? 'on' : 'off';
+    if (document.documentElement.dataset.dotAi !== v) document.documentElement.dataset.dotAi = v;
+  };
+  input.disabled = true;
+  input.onchange = async () => {
+    const focused = document.activeElement === input;
+    input.disabled = true;
+    const r = await api.settings.set('aiFeatures', { enabled: input.checked }).catch(() => null);
+    if (r?.ok) apply(r.value);
+    else {
+      input.checked = confirmed;
+      error.textContent = r?.message || 'Couldn’t change AI features';
+      error.hidden = false;
+    }
+    input.disabled = false;
+    if (focused && document.activeElement === document.body) input.focus({ preventScroll: true });
+  };
   api.on('settings:changed', ({ key, value }) => { if (key === 'aiFeatures') apply(value); });
+  const r = await api.settings.get().catch(() => null);
+  if (r?.ok && confirmed === undefined) apply(r.settings.aiFeatures);
+  input.disabled = confirmed === undefined;
+  if (input.disabled) { error.textContent = 'Couldn’t read AI settings'; error.hidden = false; }
 })();
 window.DotAISettings = (() => {
   const $ = id => document.getElementById(id);

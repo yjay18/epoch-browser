@@ -4868,6 +4868,15 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "366": {
+      "summary": "Show when a setting could not be saved",
+      "areas": ["storage-import-recovery", "profiles-spaces", "internal-pages-docs", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "155", "scope": "Signal a no-overwrite refusal to settings callers"},
+        {"kind": "amends", "target": "238", "scope": "Keep first-run choices available on a save failure"},
+        {"kind": "amends", "target": "357", "scope": "A refused settings file cannot apply a site reset in memory"}
+      ]
+    },
     "365": {
       "summary": "Choose what goes into a feedback report",
       "areas": ["shell-ipc", "privacy-blocking", "tests"],

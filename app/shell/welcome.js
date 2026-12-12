@@ -49,9 +49,19 @@
     foot.append(button('Not now', () => close()), button('Start tour', () => start(false), 'btn lead'));
   }
   async function choose(value) {
+    const choices = [...body.querySelectorAll('[data-choice]')];
+    if (choices.some(b => b.disabled)) return;
+    for (const b of choices) b.disabled = true;
     const token = revision, result = await call(dot.welcome.choose(value));
     if (revision !== token) return;
-    if (!result.ok) { body.textContent = 'Could not save this choice'; return; }
+    if (!result.ok) {
+      for (const b of choices) b.disabled = false;
+      const notice = el('span', 'welcome-later', result.message || 'Could not save this choice');
+      notice.setAttribute('role', 'alert');
+      foot.replaceChildren(notice);
+      choices.find(b => b.dataset.choice === value)?.focus();
+      return;
+    }
     if (value === 'minimal') offer(); else providers();
   }
   function show() {

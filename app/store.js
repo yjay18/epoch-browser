@@ -13,11 +13,11 @@ const ephemeralIn = (p, root) => f => {
 };
 const isEphemeral = ephemeralIn(path, EPHEMERAL_ROOT);
 
-/** Owner-only file, swapped in whole so a crash never leaves half a file. */
+/** Owner-only file, swapped in whole. False means an earlier read blocked this write (§366). */
 function writePrivate(file, data) {
   if (isEphemeral(file)) return;
   // 155: a file that exists but could not be read this run is never replaced by the empty state loaded in its place
-  if (unreadable.has(file)) { process.stderr.write(`${path.basename(file)} not saved: it could not be read earlier\n`); return; }
+  if (unreadable.has(file)) { process.stderr.write(`${path.basename(file)} not saved: it could not be read earlier\n`); return false; }
   const s = soon.get(file); if (s) s.done = ++gens; // §220: a background save of older data never lands over this one
   const tmp = file + '.tmp';
   fs.rmSync(tmp, { force: true }); // a leftover tmp would keep its old mode
@@ -86,6 +86,7 @@ function readJson(file, maxBytes = 16 * 1024 * 1024) {
 
 readJson.damaged = new Set(); // basenames moved aside this run, so main can tell the owner once (nothing in them is shown)
 readJson.unreadable = new Set(); // basenames left in place and not written this run (155)
+readJson.protected = file => unreadable.has(file); // the exact path, unlike the notification summary
 /** A file that parsed but is not this build's format (a newer version): writePrivate leaves it alone until it reads well. */
 function leaveAlone(file) { if (!isEphemeral(file)) { unreadable.add(file); readJson.unreadable.add(path.basename(file)); } }
 
@@ -145,7 +146,7 @@ if (require.main === module) {
     if (process.getuid && process.getuid() !== 0) {
       const h = path.join(tmp, 'h.json'); writePrivate(h, '{"keep":1}'); fs.chmodSync(h, 0o000);
       assert.equal(readJson(h), undefined); assert.ok(readJson.unreadable.has('h.json') && !readJson.damaged.has('h.json') && !fs.existsSync(h + '.bad'));
-      writePrivate(h, '{}'); fs.chmodSync(h, 0o600); assert.equal(fs.readFileSync(h, 'utf8'), '{"keep":1}', 'an unreadable file is never overwritten');
+      assert.strictEqual(writePrivate(h, '{}'), false); fs.chmodSync(h, 0o600); assert.equal(fs.readFileSync(h, 'utf8'), '{"keep":1}', 'an unreadable file is never overwritten');
       const b = path.join(tmp, 'b.bin'); fs.writeFileSync(b, 'x'); fs.chmodSync(b, 0o000);
       const sealed = readSealed(b, null); assert.ok(fs.existsSync(b) && !fs.existsSync(b + '.bad')); // its file work is synchronous
       sealed.then(r => assert.deepEqual(r, { state: 'locked' }));

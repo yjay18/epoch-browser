@@ -286,6 +286,8 @@ function readFile(f, keys) {
   const data = f ? readJson(f, MAX_FILE) : undefined; // unparsable or oversized -> moved to .bad by store.js
   if (!data || typeof data !== 'object' || Array.isArray(data) || data.v !== 1) {
     if (data && !Array.isArray(data) && Number(data.v) > 1) require('./store').leaveAlone(f); // 155: a newer build's format: defaults in memory, the file is kept
+    // Never re-enable AI from defaults if the saved browser-wide choice is unreadable.
+    if (keys.includes('aiFeatures') && f && readJson.protected(f)) out.aiFeatures.enabled = false;
     if (keys.includes('ai') && f && fs.existsSync(path.join(path.dirname(f), 'chats.bin'))) out.ai = { ...out.ai, model: 'claude-sonnet-5-5', defaultsVersion: 0 };
     return out;
   }
@@ -315,6 +317,17 @@ let sharedVals = null;
 const sharedFile = () => (root ? path.join(root, SHARED_DIRNAME, FILE) : null);
 function sharedValues() { return sharedVals || (sharedVals = readFile(sharedFile(), SHARED_KEYS)); }
 function setRoot(r) { if (typeof r === 'string' && r && r !== root) { root = r; sharedVals = null; } }
+function persistSettings(file, json, createFolder = false) {
+  if (!file) return { ok: true }; // e.g. a private profile's memory-only overrides
+  try {
+    if (createFolder) fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    if (writePrivate(file, json) === false) return { ok: false, error: 'read-only', message: 'Settings are read-only. Reopen Dot to try again.' };
+    return { ok: true };
+  } catch (e) {
+    if (e.code === 'ENOSPC' || e.code === 'EDQUOT') return { ok: false, error: 'disk-full', message: 'Free some disk space and try again.' };
+    return { ok: false, error: 'write-failed', message: 'Couldn’t save settings. Check the data folder permissions.' };
+  }
+}
 /** settings.shared: the browser-wide keys, read and written for every profile at once. */
 const shared = {
   get: key => (SHARED_KEYS.includes(key) ? copy(sharedValues()[key]) : undefined),
@@ -324,7 +337,8 @@ const shared = {
     const r = validate(key, value, true, sharedValues()[key]);
     if (!r.ok) return r;
     const next = { ...sharedValues(), [key]: r.value }, f = sharedFile();
-    if (f) { fs.mkdirSync(path.dirname(f), { recursive: true, mode: 0o700 }); writePrivate(f, JSON.stringify({ v: 1, ...next }, null, 1)); }
+    const saved = persistSettings(f, JSON.stringify({ v: 1, ...next }, null, 1), true);
+    if (!saved.ok) return saved;
     sharedVals = next;
     for (const inst of [...live]) inst._emit(key, r.value);
     return { ok: true, value: copy(r.value) };
@@ -345,7 +359,8 @@ function create(c = {}) {
   function commit(next) {
     const json = JSON.stringify({ v: 1, ...next }, null, 1);
     if (Buffer.byteLength(json, 'utf8') > MAX_FILE) return { ok: false, error: 'bad-input', message: 'Settings are full. Use a smaller panel icon or remove unused panels.' };
-    if (file) writePrivate(file, json); // disk first: memory never claims what was not saved
+    const saved = persistSettings(file, json);
+    if (!saved.ok) return saved;
     values = next;
     return { ok: true };
   }
@@ -763,6 +778,48 @@ if (require.main === module) {
     assert.equal(h['settings:get'].fn({}, { profile: PA }).siteNames['xn--bcher-kva.example'], 'bücher.example', 'settings display IDNs in Unicode');
     assert.deepStrictEqual(g.spaces[0], { name: 'home', label: 'home' });
     assert.deepStrictEqual(h['settings:set'].fn({ key: 42 }, { profile: PA }).error, 'bad-input');
+
+    // A read-protected file, disk-full failure or refused overwrite cannot
+    // activate a change in memory, even briefly, or notify other windows.
+    const snapshot = of(PA).all(), count = pages.length, sharedPath = sharedFile();
+    const disk = [f, sharedPath].map(file => fs.readFileSync(file, 'utf8'));
+    for (const file of [f, sharedPath]) require('./store').leaveAlone(file);
+    for (const [key, value] of [['aiFeatures', { enabled: !snapshot.aiFeatures.enabled }], ['search', { engine:'brave' }]]) {
+      const result = h['settings:set'].fn({ key, value }, { profile: PA });
+      assert.equal(result.ok, false, 'a protected file was reported as saved');
+      assert.equal(result.error, 'read-only');
+      assert.ok(result.message && !result.message.includes(tmp));
+    }
+    assert.equal(of(PA).setSitePreferences({ ...snapshot, blocker: { ...snapshot.blocker, enabled: !snapshot.blocker.enabled } }).error, 'read-only');
+    assert.deepEqual(of(PA).all(), snapshot);
+    assert.equal(pages.length, count);
+    for (const file of [f, sharedPath]) readJson(file);
+    const open = fs.openSync;
+    try {
+      fs.openSync = function (file, ...args) {
+        if ([f + '.tmp', sharedPath + '.tmp'].includes(file)) throw Object.assign(Error('simulated at ' + tmp), { code: 'ENOSPC' });
+        return open.call(this, file, ...args);
+      };
+      for (const [key, value] of [['aiFeatures', { enabled: !snapshot.aiFeatures.enabled }], ['search', { engine:'brave' }]]) {
+        const result = of(PA).set(key, value);
+        assert(!result.ok && result.error === 'disk-full' && !result.message.includes(tmp));
+      }
+    } finally { fs.openSync = open; }
+    assert.deepEqual(of(PA).all(), snapshot);
+    assert.equal(pages.length, count);
+    assert.deepEqual([f, sharedPath].map(file => fs.readFileSync(file, 'utf8')), disk);
+    assert(of(PA).set('search', { engine:'brave' }).ok && pages.length === count + 1);
+    assert(shared.set('aiFeatures', { enabled: !snapshot.aiFeatures.enabled }).ok);
+    const read = fs.readFileSync;
+    try {
+      fs.readFileSync = function (file, ...args) {
+        if (file === sharedPath) throw Object.assign(Error('test read'), { code: 'EIO' });
+        return read.call(this, file, ...args);
+      };
+      sharedVals = null;
+      assert(!aiOn() && !shared.set('aiFeatures', { enabled:true }).ok, 'an unreadable switch cannot opt into AI');
+      assert(of(PA).set('search', { engine:'kagi' }).ok, 'a protected file does not block its same-named neighbor');
+    } finally { fs.readFileSync = read; }
   } finally {
     process.stderr.write = errWrite;
     fs.rmSync(tmp, { recursive: true, force: true });

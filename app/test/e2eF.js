@@ -51,6 +51,16 @@ module.exports = async ({ check, until, P0, mainExports, invoke, base }) => {
   check('F: hung tabs default to Wait', hung.ask.safe === 'wait' && hung.ask.choices.some(c => c.id === 'reload'));
   await invoke('prompt:reply', shell, { id: hung.ask.id, choice: 'wait' });
   const fs = require('node:fs'), path = require('node:path'), backup = require('../backup'), { dialog } = require('electron');
+  const protectedFile = path.join(P0.dir, 'settings.json'), dataStore = require('../store');
+  const warn = !dataStore.readJson.unreadable.has('settings.json');
+  try {
+    const before = await I('[crashLog.checked, resumeDays.value, updateAuto.checked]');
+    dataStore.leaveAlone(protectedFile);
+    await I("crashLog.click(); resumeDays.value=resumeDays.value==='7'?'30':'7'; resumeDays.dispatchEvent(new Event('change')); updateAuto.click();true");
+    check('366 rejected settings writes restore the crash, retention and update controls', !!await until(() => I(
+      "!crashLog.disabled && !resumeDays.disabled && !updateAuto.disabled && memoryStatus.textContent.includes('read-only') && updateStatus.textContent.includes('read-only')")) &&
+      JSON.stringify(await I('[crashLog.checked, resumeDays.value, updateAuto.checked]')) === JSON.stringify(before));
+  } finally { dataStore.readJson(protectedFile); if (warn) dataStore.readJson.unreadable.delete('settings.json'); }
   const fixture = path.join(P0.dir, 'f-preview.dotbackup'), originalPick = dialog.showOpenDialog;
   fs.writeFileSync(fixture, await backup.encrypt({ v: 1, files: [{ name: 'Profiles/' + P0.id + '/settings.json', data: Buffer.from('{"v":1}').toString('base64'), sealed: false }] }, 'fixture backup password'));
   try {

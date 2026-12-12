@@ -53,6 +53,14 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     await press('Down');check('Down wraps to Minimal',await until(()=>S("document.activeElement.dataset.choice==='minimal'")));
     await press('Left');check('Left wraps to With AI',await until(()=>S("document.activeElement.dataset.choice==='ai'")));
     await press('Up');await until(()=>S("document.activeElement.dataset.choice==='minimal'"));
+    const files = require('../store'), shared = require('node:path').resolve(P0.dir, '../../Shared/settings.json');
+    const firstWarning = !files.readJson.unreadable.has('settings.json');
+    try {
+      files.leaveAlone(shared);
+      await press('Return');
+      check('366 failed first-run choice remains on both options and can retry Minimal', !!await until(() => S(
+        "document.getElementById('welcomeOverlay').dataset.mode==='welcome' && !!document.querySelector('#welcomeCard [role=alert]')?.textContent && document.querySelectorAll('#welcomeCard [data-choice]:enabled').length === 2 && document.activeElement?.dataset.choice==='minimal'")));
+    } finally { files.readJson(shared); if (firstWarning) files.readJson.unreadable.delete('settings.json'); }
     await press('Return');check('Enter picks Minimal and explicitly disables AI', await mode('offer') && !require('../settings-store').aiOn());
     await button('Start tour'); check('Minimal opens the quick tour', await mode('tour'));
     const quickCount = await S("Number(document.getElementById('welcomeOverlay').dataset.total)");

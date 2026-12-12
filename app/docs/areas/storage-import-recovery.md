@@ -16,6 +16,8 @@ Never run importers on real browser profiles in tests. Stage and verify before s
 
 ## Current rules
 
+§366. `writePrivate` returns false for a protected file. Check for this explicitly when saving settings. Do not report a protected or failed write as a success or notify listeners. Only the exact protected path is affected.
+
 §364. Check the Resume version and verify an interrupted copy before replacing session.json. Retry failed copies on save. Clear history cancels deferred and pending recovery.
 
 §362. Large history and bookmark v1 lists use data-format.readList with the existing count limits. Partial or unknown large input must stay in place without later writes. Do not change global JSON limits.

@@ -16,9 +16,31 @@
     }
   }
   $('memoryAdd').onsubmit = async e => { e.preventDefault(); if ((await run('memory', () => api.memory.save($('memoryText').value), 'Saved to memory')).ok) { $('memoryText').value = ''; memories(); } };
-  $('memoryEnabled').onchange = () => run('memory', () => api.settings.set('memory', { enabled: $('memoryEnabled').checked }), 'Memory updated');
-  $('resumeDays').onchange = () => run('memory', () => api.settings.set('resume', { days: Number($('resumeDays').value) }), 'Session history updated');
-  $('crashLog').onchange = () => run('memory', () => api.settings.set('recovery', { log: $('crashLog').checked }), 'Crash log updated');
+  // Only a successful write (including a change from another window)
+  // replaces the last confirmed value used to restore a failed control.
+  const choices = new Map();
+  function choice(id, key, field, area, message) {
+    const input = $(id), prop = input.type === 'checkbox' ? 'checked' : 'value';
+    let confirmed;
+    const apply = value => { confirmed = value[field]; input[prop] = confirmed; };
+    choices.set(key, { apply, init(value) { if (confirmed === undefined) apply(value); input.disabled = false; } });
+    input.disabled = true;
+    input.onchange = async () => {
+      const focused = document.activeElement === input;
+      input.disabled = true;
+      const value = prop === 'value' ? Number(input.value) : input.checked;
+      const r = await run(area, () => api.settings.set(key, { [field]: value }), message);
+      if (r.ok) apply(r.value);
+      else input[prop] = confirmed;
+      input.disabled = false;
+      if (focused && document.activeElement === document.body) input.focus({ preventScroll: true });
+    };
+  }
+  choice('memoryEnabled', 'memory', 'enabled', 'memory', 'Memory updated');
+  choice('resumeDays', 'resume', 'days', 'memory', 'Session history updated');
+  choice('crashLog', 'recovery', 'log', 'memory', 'Crash log updated');
+  choice('updateAuto', 'updates', 'automatic', 'update', 'Updates changed');
+  api.on('settings:changed', ({ key, value }) => choices.get(key)?.apply(value));
   async function backupStatus() { const r = await api.backup.status(); if (r.ok) { $('backupPath').textContent = r.folder || 'No folder selected'; $('backupWeekly').checked = r.weekly; } }
   $('backupWeekly').onchange = () => run('backup', () => api.backup.weekly($('backupWeekly').checked), 'Weekly backup updated');
   $('backupFolder').onclick = async () => { await run('backup', () => api.backup.folder()); backupStatus(); };
@@ -33,7 +55,6 @@
   $('backupRestore').onclick = async () => { $('backupRestore').disabled = true; await run('backup', () => api.backup.restore(preview), 'Restore ready · restarting'); $('backupRestore').disabled = false; };
   $('exportBookmarks').onclick = () => run('backup', () => api.backup.export('bookmarks'), 'Bookmarks exported');
   $('exportHistory').onclick = () => run('backup', () => api.backup.export('history'), 'History exported');
-  $('updateAuto').onchange = () => run('update', () => api.settings.set('updates', { automatic: $('updateAuto').checked }), 'Updates changed');
   $('updateEarly').onchange = async () => { const r = await run('update', () => api.updates.early($('updateEarly').checked), 'Updates changed'); if (r.ok) updates(true); };
   function formatTime(at) {
     try { return new Date(at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); }
@@ -82,7 +103,10 @@
   $('updateMove').onclick = async () => { $('updateMove').disabled = true; const r = await run('update', () => api.updates.move(), 'Moving to Applications'); await updates(!r.ok); if (!r.ok) $('updateMove').disabled = false; };
   $('updateInstall').onclick = () => run('update', () => api.updates.install(), 'Restarting');
   api.on('updates:ready', () => updates());
-  const r = await api.settings.get(); if (r.ok) { $('resumeDays').value = r.settings.resume.days; $('crashLog').checked = r.settings.recovery.log; $('updateAuto').checked = r.settings.updates.automatic; }
+  const r = await api.settings.get();
+  if (r.ok) {
+    for (const [key, choice] of choices) choice.init(r.settings[key]);
+  }
   await Promise.all([memories(), backupStatus(), updates()]);
   setInterval(updates, 5000);
 })();
