@@ -4869,6 +4869,16 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "378": {
+      "summary": "Identify builds and show usable update options in About",
+      "areas": ["build-install", "internal-pages-docs", "privacy-blocking", "shell-ipc", "voice-media", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "377", "scope": "Check the source id and package version before inspecting the final installer."},
+        {"kind": "amends", "target": "365", "scope": "Share only the short build id shown in the report."},
+        {"kind": "amends", "target": "375", "scope": "Show the current channel selection and hide unconfigured feed controls."},
+        {"kind": "amends", "target": "239", "scope": "Read an available component version without delaying launch."}
+      ]
+    },
     "377": {
       "summary": "Verify the Windows installer payload before signing a feed",
       "areas": ["build-install", "tests"],

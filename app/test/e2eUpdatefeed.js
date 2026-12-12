@@ -67,9 +67,13 @@ module.exports=async({check,until,tabs,loaded,P0,mainExports,invoke})=>{
     } finally {io.renameSync=rename;}
     fixture.setEarlyManifest(fixture.sign({channel:'early',version:'99.1.0',file:`Dot-99.1.0-${process.arch}.zip`}));
     await invoke('updates:early',wc,{enabled:true});
+    check('378 About shows both update channels after opt-in', !!await until(()=>wc.executeJavaScript(
+      "document.getElementById('aboutChannel').textContent==='Regular and early' && !document.getElementById('updatesBody').hidden")));
     const early=await invoke('updates:check',wc,{});
     const earlyPrompt=[...W2.prompts.values()].find(p=>p.ask.kind==='update');
     await invoke('updates:early',wc,{enabled:false});
+    check('378 About returns to regular on opt-out', !!await until(()=>wc.executeJavaScript(
+      "document.getElementById('aboutChannel').textContent==='Regular'")));
     check('375 switching off early builds withdraws the obsolete restart question',earlyPrompt && !W2.prompts.has(earlyPrompt.ask.id));
     const disabled=await invoke('updates:install',wc,{});
     check('opt-out discards the early candidate and refuses direct install',early.status==='ready'&&early.channel==='early'&&!disabled.ok&&armed===0);

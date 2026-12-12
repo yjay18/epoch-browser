@@ -16,6 +16,8 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 ## Current rules
 
+§378. About lists the installed Widevine version when the component reports it. Do not block launch, request playback, or infer service compatibility from the version.
+
 §359. The sidebar and Find tabs › Audio target the observed player. Keep its element and source inside the isolated world. Unstarted previews are not a fallback. Only explicit Visualize opens a pinned presentation.
 
 §339. Use `ctx.response` for smooth accents across modes and Paradox acts. Keep the existing 128-bin spectrum as the only input for its twelve bands. Integrate velocity over frame time. Do not multiply a changing speed by absolute song time. Keep one readable lyric line even when a design depicts its words in the scene.

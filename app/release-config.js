@@ -87,4 +87,10 @@ function testLoopback(env = process.env) {
   return !!env.DOT_RELEASE_CONFIG && (process.argv.includes('--smoke') || process.argv.includes('--shot'));
 }
 
-module.exports = { testLoopback, FILE, BLOB_SUFFIX, REQUIRED_FIELDS, hasAllFields, validate, configPath, load };
+// Only a full object id qualifies. Never put a branch, local path or
+// environment override in a user-visible support report.
+function revision(value) {
+  return typeof value === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(value) ? value : '';
+}
+
+module.exports = { testLoopback, FILE, BLOB_SUFFIX, REQUIRED_FIELDS, hasAllFields, validate, configPath, load, revision };

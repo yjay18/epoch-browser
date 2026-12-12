@@ -11,6 +11,15 @@ const F = require('../feedback');
   const meta = { version: '1.2.3', os: 'macOS fixture', arch: 'arm64' };
   const prep = { id: '2345-ABCD', url: 'https://user:pass@example.test/path?q=1', image: 'jpeg-base64', errors: 'uncaughtException: boom' };
 
+  const source = 'f16c01da'.repeat(5), stamp = source.slice(0, 12);
+  const packaged = metaInfo({...meta, platform:'darwin', revision:source});
+  assert.equal(packaged.build, stamp);
+  assert.equal(packaged.metaLine, 'Dot 1.2.3 · ' + stamp + ' · macOS fixture · Apple chip');
+  const sent = F.buildPayload({note:'report', build:'forged'}, prep, packaged).payload;
+  assert.equal(sent.build, stamp);
+  assert.ok(!JSON.stringify(sent).includes(source));
+  assert.ok(!('build' in F.buildPayload({note:'report',build:stamp}, prep, meta).payload));
+  assert.ok(!('build' in metaInfo({...meta, revision:'not a commit'})));
   // §253: long page addresses
   const longQueryUrl = 'https://user:pass@example.test/path?' + 'a'.repeat(2100) + '#section';
   assert.equal(F.sanitizePageUrl(longQueryUrl), 'https://example.test/path', 'over-2048 URL drops query and hash');
@@ -151,7 +160,7 @@ const F = require('../feedback');
   const W = { shellView: { webContents: shell }, tabs: { activeId: () => 1, wcOf: () => tab } }, m = { W, sender: shell, profile: { id: 'default' } };
   vm.runInNewContext(fs.readFileSync(require.resolve('../feedback'), 'utf8'), {
     exports: mod.exports, module: mod, Buffer, URL, AbortSignal, process, console, globalThis: {},
-    require: id => id === './release-config' ? { load: () => ({ feedbackURL: 'https://example.test/send', feedbackKey: 'fixture' }) }
+    require: id => id === './release-config' ? { ...require('../release-config'), load: () => ({ feedbackURL: 'https://example.test/send', feedbackKey: 'fixture' }) }
       : id === './navigation' ? { close() {} }
       : id === './safe-browsing' ? { warningOf: () => null }
       : id.startsWith('node:') ? require(id) : require(path.resolve(__dirname, '..', id))

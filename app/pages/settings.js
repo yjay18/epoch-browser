@@ -1450,9 +1450,30 @@ function wireClear() {
 
 // ---------- 16. about ----------
 function renderAbout(a) {
-  const rows = [['dot', a.app], ['electron', a.electron], ['chromium', a.chrome], ['node', a.node],
-    ['platform', [a.platform, a.arch].filter(Boolean).join(' ')]];
-  $('about').replaceChildren(...rows.filter(([, v]) => v).flatMap(([k, v]) => [el('dt', null, k), el('dd', null, String(v))]));
+  const title = 'Dot ' + a.app;
+  const revision = a.revision || '';
+  $('aboutVersion').textContent = title;
+  $('aboutBuild').textContent = revision ? 'Build ' + revision.slice(0, 12) : 'Local build';
+  $('aboutBuild').title = revision;
+  const os = a.platform === 'win32' ? 'Windows' : a.platform === 'darwin' ? 'macOS' : a.platform;
+  const cpu = a.platform === 'darwin' ? ({arm64:'Apple chip', x64:'Intel chip'})[a.arch] || a.arch : a.arch;
+  const rows = [['Platform', [os, cpu].filter(Boolean).join(' · ')], ['Chromium', a.chrome],
+    ['Electron', a.electron], ['Node.js', a.node], ['Widevine', a.widevine]].filter(([,v]) => v);
+  const channel = $('aboutChannel');
+  $('about').replaceChildren(...rows.flatMap(([k, v]) => [el('dt', null, k), el('dd', null, String(v))]),
+    el('dt', null, 'Update channel'), channel);
+
+  const copy = $('copyBuild');
+  let reset;
+  copy.onclick = async () => {
+    clearTimeout(reset);
+    const lines = [title, revision ? 'Build ' + revision : 'Local build', ...rows.map(([key, value]) => key + ' ' + value)];
+    if (channel.textContent) lines.push('Updates ' + channel.textContent);
+    try { await navigator.clipboard.writeText(lines.join('\n')); copy.textContent = 'Copied'; }
+    catch { copy.textContent = 'Copy failed'; }
+    reset = setTimeout(() => { copy.textContent = 'Copy details'; }, 2000);
+  };
+  copy.disabled = false;
 }
 
 // ---------- 8b. long tasks (pass 4.6): /do's step cap and check-ins, this profile's ----------

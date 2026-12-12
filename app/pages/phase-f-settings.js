@@ -156,14 +156,19 @@
     const r = await api.updates.status().catch(() => null);
     if (request !== updateRevision) return;
     if (!r?.ok) {
+      $('aboutChannel').textContent = 'Unavailable';
+      $('updatesBody').hidden = false;
       $('updateStatus').textContent = 'Could not load update status';
       check.disabled = false;
       return;
     }
-    $('updateEarlyRow').hidden = r.source !== 'feed';
+    const feed = r.source === 'feed';
+    $('aboutChannel').textContent = feed ? (r.early ? 'Regular and early' : 'Regular') : 'Manual';
+    $('updatesBody').hidden = !feed && r.status !== 'move-needed' && !r.history?.length;
+    $('updateAutoRow').hidden = $('updateEarlyRow').hidden = !feed;
     early.checked = !!r.early;
     early.disabled = r.status === 'installing';
-    check.hidden = r.status === 'ready' || r.status === 'installing';
+    check.hidden = !feed || r.status === 'ready' || r.status === 'installing';
     check.disabled = !r.source || r.status === 'checking';
     check.textContent = r.status === 'error' ? 'Check again' : 'Check for updates';
     move.hidden = r.status !== 'move-needed';

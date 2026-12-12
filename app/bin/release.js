@@ -312,6 +312,9 @@ async function runRelease(opts = {}) {
   if (branch !== 'main') throw new Error(`Release must run on main (currently on ${branch || 'unknown'})`);
   const dirty = String(run('git', ['status', '--porcelain'], { cwd: repoDir, capture: true }) || '').trim();
   if (dirty) throw new Error('Git working tree is not clean');
+  const source = () => releaseConfig.revision(String(run('git', ['rev-parse', '--verify', 'HEAD'], { cwd:repoDir, capture:true })).trim());
+  const expectedRevision = source();
+  if (!expectedRevision) throw new Error('Cannot identify release commit');
 
   // Step 2: refuse before building if owner config or credentials/keys are missing.
   const cfg = loadOwnerConfig(appDir, env, fsImpl);
@@ -375,8 +378,11 @@ async function runRelease(opts = {}) {
   catch { throw new Error('Built bundle has invalid dot-release.json'); }
   if (!releaseConfig.hasAllFields(builtCfg)) throw new Error('Built bundle dot-release.json is missing required fields');
 
-  const builtVersion = win ? JSON.parse(require('@electron/asar').extractFile(path.join(resources, 'app.asar'), 'package.json')).version : run('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleShortVersionString', path.join(bundle, 'Contents/Info.plist')], { capture: true });
-  if (String(builtVersion).trim() !== version) throw new Error('Built bundle version does not match release version');
+  const packaged = JSON.parse(require('@electron/asar').extractFile(path.join(resources, 'app.asar'), 'package.json'));
+  const builtVersion = win ? packaged.version : run('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleShortVersionString', path.join(bundle, 'Contents/Info.plist')], { capture: true });
+  if (packaged.version !== version || String(builtVersion).trim() !== version) throw new Error('Built bundle version does not match release version');
+  if (releaseConfig.revision(packaged.dotRevision) !== expectedRevision || source() !== expectedRevision)
+    throw new Error('Built app does not match the current release commit. Rebuild from clean main.');
   if (builtCfg.updateFeed !== cfg.updateFeed || builtCfg.updateKey !== cfg.updateKey) {
     throw new Error('Built bundle updateFeed or updateKey does not match owner config');
   }

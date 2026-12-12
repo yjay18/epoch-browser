@@ -16,6 +16,8 @@ A page cannot grant itself a permission or edit another origin. Keep threat chec
 
 ## Current rules
 
+§378. Feedback includes the 12-character build id shown in its sheet when a valid revision is packaged. The full commit stays local unless the owner copies build details.
+
 §374. After the primary history commit, attempt the other selected stores separately. Settings reports the categories it could not clear and never echoes a disk error. Only clear recovery views after Resume accepts the write.
 
 §373. Clear the profile history file before dismissing recovery and clearing related stores. A refused write returns an error to Settings and leaves the history visible.

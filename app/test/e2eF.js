@@ -139,6 +139,38 @@ module.exports = async ({ check, until, P0, mainExports, invoke, base, loaded })
     check('F: wrong password cannot preview or restore', !(await I(`dotInternal.backup.preview('wrong password')`)).ok);
   } finally { dialog.showOpenDialog = originalPick; fs.rmSync(fixture, { force: true }); }
   const about = await I('dotInternal.updates.status()'); check('F: About status exposes no token secret', about.ok && !('token' in about));
+  if (!about.source) check('378 About reports manual updates and omits unusable feed controls',
+    !!await until(() => I("aboutChannel.textContent==='Manual' && updateCheck.hidden && updateAutoRow.hidden && updateEarlyRow.hidden")));
+  const pkg = require('../package.json'), priorRevision = pkg.dotRevision;
+  const fixtureId = 'c0ffee12'.repeat(5);
+  try {
+    pkg.dotRevision = fixtureId;
+    const report = await I(`(async () => {
+      const {about} = await dotInternal.settings.get();
+      const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+      let copied = '';
+      Object.defineProperty(navigator, 'clipboard', {configurable:true, value:{writeText: async t => { copied = t; }}});
+      try {
+        renderAbout(about);
+        const button = document.getElementById('copyBuild');
+        await button.onclick();
+        const label = button.textContent;
+        navigator.clipboard.writeText = async () => { throw Error('unavailable'); };
+        await button.onclick();
+        return { label, denied:button.textContent, copied, build:aboutBuild.textContent, version:aboutVersion.textContent };
+      } finally {
+        if (original) Object.defineProperty(navigator, 'clipboard', original);
+        else delete navigator.clipboard;
+      }
+    })()`);
+    check('378 About copies the full verified id and engine versions and reports clipboard refusal',
+      report.label === 'Copied' && report.denied === 'Copy failed' && report.version === 'Dot ' + pkg.version &&
+      report.build === 'Build ' + fixtureId.slice(0,12) && report.copied.includes(fixtureId) &&
+      report.copied.includes(process.versions.chrome) && !report.copied.includes(P0.dir) && !report.copied.includes('://'));
+  } finally {
+    if (priorRevision === undefined) delete pkg.dotRevision; else pkg.dotRevision = priorRevision;
+    await I('dotInternal.settings.get().then(r=>{renderAbout(r.about);return true;})');
+  }
   check('F: tests cannot download a real update', !(await I('dotInternal.updates.check()')).ok);
   check('F: new settings surfaces exist', await I(`['memoryEnabled','backupNow','backupPreview','updateCheck','updateAuto','crashLog'].every(id=>!!document.getElementById(id))`));
   for (const t of tabs.list().tabs) if (!before.includes(t.id) && t.id !== settings) tabs.close(t.id);

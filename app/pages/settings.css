@@ -247,6 +247,10 @@ input[type=range]:focus-visible::-webkit-slider-thumb { outline: 2px solid var(-
 .path code { font-size: 12.5px; color: var(--fg); overflow-wrap: anywhere; }
 
 /* ---------- about ---------- */
+.build-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0 15px; }
+.build-heading strong { display: block; font: 550 20px/1.3 var(--sans); letter-spacing: -.025em; color: var(--fg); }
+#aboutBuild { display: block; margin-top: 3px; font-size: 12px; color: var(--muted); user-select: text; }
+#about dd { user-select: text; max-width: 35ch; }
 .about { display: grid; grid-template-columns: minmax(0, 1fr) auto; font-size: 13px; }
 .about dt, .about dd { min-height: 40px; padding: 9px 0; border-top: 1px solid var(--line); }
 .about dt { color: var(--soft); font-family: var(--sans); }

@@ -1866,6 +1866,42 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     }
   }
 
+  async function passAbout(p) {
+    const before = tabs.activeId(), size = win.getContentSize(), min = win.getMinimumSize();
+    const looks = require('./plugins').of(profile), saved = { theme:looks.data.theme, auto:structuredClone(looks.data.auto) };
+    const fixture = await require('./test/release-fixture')(), pkg = require('./package.json'), old = pkg.dotRevision;
+    let id, wc;
+    const run = code => wc.executeJavaScript(code);
+    const snap = async name => {
+      await sleep(SETTLE_MS + 170);
+      if (await run('document.documentElement.scrollWidth>innerWidth || [...document.querySelectorAll("#s-about :is(input,button,dd)")].some(el=>el.getBoundingClientRect().right>innerWidth+1)'))
+        throw Error('About controls clipped');
+      await shoot(p + 'control-about-' + name);
+    };
+    try {
+      looks.configure({theme:'dot-dark',auto:{...saved.auto,mode:'off'}});
+      pkg.dotRevision='c0ffee12'.repeat(5);
+      id=tabs.openSettings(); await loaded(id); wc=tabs.wcOf(id);
+      await fit(wc,tabs.viewOf(id).getBounds());
+      await run("openSettingsSection('about');true");
+      await until('About and update status', () => run("aboutBuild.textContent.includes('c0ffee') && !updatesBody.hidden && !copyBuild.disabled"));
+      await snap('dark');
+      looks.configure({theme:'dot-light'});
+      win.setMinimumSize(360,480); win.setContentSize(410,760); win.emit('resize');
+      await until('compact About',()=>shellView.getBounds().width===410);
+      await fit(swc,shellView.getBounds()); await fit(wc,tabs.viewOf(id).getBounds());
+      await run("openSettingsSection('about');true");
+      await snap('small');
+    } finally {
+      if (old === undefined) delete pkg.dotRevision; else pkg.dotRevision=old;
+      for (const w of [wc,swc]) if (w && !w.isDestroyed() && w.debugger.isAttached()) await unfit(w);
+      if (id && tabs.has(id)) tabs.close(id);
+      if (tabs.has(before)) tabs.activate(before);
+      win.setContentSize(...size); win.setMinimumSize(...min); win.emit('resize'); looks.configure(saved);
+      await fixture.close();
+    }
+  }
+
   async function passLibrary(p, web) {
     const prefs = require('./plugins').of(profile), saved = { theme:prefs.data.theme, auto:structuredClone(prefs.data.auto) };
     const size = win.getContentSize(), wc = tabs.wcOf(web), space = tabs.currentSpace();
@@ -2829,7 +2865,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('#key to close', async () => !await visible('#key'));
 
       // Design iteration: DOT_SHOT_PASSES=passW26Settings,passW6SchedPanel captures only those passes (no count check).
-      if (ONLY) { const named = { passW8Google, passBackup, passRecovery, passAudio, passSiteRepair, passLibrary, passImportLimits, passImportFiles, passCommands, passTabSearch, passRequests, passSetup, passAgentControl, passDrawLibrary, passUploadCard, passW76DrawText, passW7YesCards, passF, passFeedback, passWave2Keys, passWave3Import, passAiOff, passMaterials, pass5b, pass5f, passW6Widget, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW8Widgets, passW28Designs, passW26Settings, passW75Menus, passW9Docs, passWave5Listen, passLaunch };
+      if (ONLY) { const named = { passAbout, passW8Google, passBackup, passRecovery, passAudio, passSiteRepair, passLibrary, passImportLimits, passImportFiles, passCommands, passTabSearch, passRequests, passSetup, passAgentControl, passDrawLibrary, passUploadCard, passW76DrawText, passW7YesCards, passF, passFeedback, passWave2Keys, passWave3Import, passAiOff, passMaterials, pass5b, pass5f, passW6Widget, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW8Widgets, passW28Designs, passW26Settings, passW75Menus, passW9Docs, passWave5Listen, passLaunch };
         for (const name of ONLY) { if (!named[name]) throw new Error('Unknown pass ' + name); await withCity(profile, () => named[name](p, web)); }
         break; }
       if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await withCity(profile, () => pass45(p, web)); await pass46(p, web); await withCity(profile, () => pass5a(p, web)); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await withCity(profile, () => pass5f(p, web)); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web);

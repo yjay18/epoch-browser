@@ -94,6 +94,18 @@ function hasNotaryProfile(profile) {
   } catch { return false; }
 }
 
+function sourceRevision(root, git) {
+  if (!git && !fs.existsSync(path.resolve(root, '..', '.git'))) return '';
+  const read = git || (args => execFileSync('git', args, {
+    cwd:root, encoding:'utf8', stdio:['ignore','pipe','pipe'], timeout:15000
+  }));
+  try {
+    const id = require('../release-config').revision(read(['rev-parse', '--verify', 'HEAD']).trim());
+    if (!id || read(['status', '--porcelain', '--untracked-files=normal']).trim()) return '';
+    return id;
+  } catch { return ''; } // a local build can still run, but cannot be released
+}
+
 function runDist(opts = {}) {
   const argv = opts.argv ?? process.argv.slice(2);
   const env = opts.env ?? process.env;
@@ -108,11 +120,14 @@ function runDist(opts = {}) {
   const spawnBuilder = opts.spawnBuilder || ((b, args, spawnOpts) => spawnSync(b, args, spawnOpts));
   const resolveDist = opts.electronDist || defaultElectronDist;
   const installed = path.resolve(root, 'node_modules/electron/dist');
+  const revision = sourceRevision(root, opts.git);
   for (const run of archRuns(argv, opts.hostArch)) {
     // package.json's electronDist is the installed Apple-chip copy; any other CPU's copy is passed in for this run.
     const dir = path.resolve(resolveDist(run.arch, { platform: win ? 'win32' : 'darwin' }));
     const before = ready && snapshotDmgs(distDir, version);
-    const r = spawnBuilder(bin, buildArgs(dir === installed ? run.argv : [...run.argv, '-c.electronDist=' + dir]),
+    const args = buildArgs(dir === installed ? run.argv : [...run.argv, '-c.electronDist=' + dir]);
+    if (revision) args.push('-c.extraMetadata.dotRevision=' + revision);
+    const r = spawnBuilder(bin, args,
       { stdio: 'inherit', env: ready ? { ...env, APPLE_KEYCHAIN_PROFILE: profile } : env });
     if (r.error) throw r.error;
     if (r.status !== 0) return r.status ?? 1;
@@ -121,7 +136,7 @@ function runDist(opts = {}) {
   return 0;
 }
 
-module.exports = { profileName, buildArgs, archRuns, snapshotDmgs, findDmgs, notariseDmgs, runDist };
+module.exports = { profileName, buildArgs, archRuns, snapshotDmgs, findDmgs, notariseDmgs, sourceRevision, runDist };
 
 if (require.main === module) {
   try {

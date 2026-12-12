@@ -12,7 +12,9 @@ Dot's filter lists, extension store checks, Safe Browsing refresh and automatic 
 
 ## Checking for updates
 
-Open Settings → About → Check for updates. Early builds applies to all profiles. When a verified version is ready, choose **Install and restart** or **Later**. Finish running agent work first.
+Open Settings → About for the version, build and update channels. **Copy details** copies the full commit ID on a release build, plus engine and platform information. The Widevine row shows the installed component version when available. Playback depends on the service and the build.
+
+If Updates says **Manual**, use a new installer to update. With a configured feed, choose **Check for updates**. Early builds applies to all profiles. When a verified version is ready, choose **Install and restart** or **Later**. Finish running agent work first.
 
 If a download fails verification, **Check again** gets a new copy. If the application folder has too little space, free up space and retry **Install and restart**. On a Mac running outside Applications, choose **Move** in About before updating.
 
@@ -105,7 +107,7 @@ Custom shortcut settings and the command menu are the current shortcut inventory
 
 ## Downloads, permissions and privacy
 
-If Send feedback is configured, open it from Help → Send feedback… or `/feedback`. Your note and the version, system and chip shown in the sheet go out when you choose Send. A reply email is optional. Screenshot, Page address and Recent errors all start off. Each switch shows what you’ll share, including any query or fragment left in the address. Private windows leave out all three options.
+If Send feedback is configured, open it from Help → Send feedback… or `/feedback`. Choosing **Send** shares your note and the version, build ID when present, system and chip shown in the sheet. A reply email is optional. Screenshot, Page address and Recent errors all start off. Each switch shows what you’ll share, including any query or fragment left in the address. Private windows leave out all three options.
 
 Select Screenshot to capture the current page. Open Mask details and drag over anything you want to hide. You can also choose Add mask, move it with the arrow keys and resize it with Shift and the arrows. Hold Alt for smaller steps. Delete removes a mask and Undo restores your last change. Done or Escape returns to the preview.
 

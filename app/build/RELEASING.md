@@ -61,6 +61,11 @@ Releases are feed-only (§247–§248). Every command stops at the first failure
 
 ## Test with fixtures
 
+The distribution command records the full Git commit in the packaged `package.json` only for a clean checkout.
+Release compares that value and the packaged version with the current source, including for `--no-build`.
+Packages created before commit IDs were added require a fresh build. About shows a short ID and copies the full ID.
+The update channel there describes which feeds Dot checks, since an early package can later be promoted unchanged.
+
 `node test/release.js` exercises release verification, vault sealing and upload
 arguments using generated keys, disposable payloads, a fake Vercel runner and
 fixture feed responses.

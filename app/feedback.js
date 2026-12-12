@@ -43,6 +43,7 @@ function archLabel(arch = process.arch) {
 
 function metaInfo(overrides = {}) {
   const version = overrides.version || require('./package.json').version;
+  const build = releaseConfig.revision(overrides.revision ?? require('./package.json').dotRevision).slice(0, 12);
   const platform = overrides.platform || process.platform;
   const osText = overrides.os || (platform === 'darwin' ? `macOS ${macVersion()}` : platform === 'win32' ? `Windows ${Number((overrides.release || os.release()).split('.')[2]) >= 22000 ? 11 : 10}` : platform);
   const arch = overrides.arch || process.arch;
@@ -50,7 +51,8 @@ function metaInfo(overrides = {}) {
     version,
     os: osText,
     arch,
-    metaLine: `Dot ${version} · ${osText} · ${platform === 'win32' ? arch : archLabel(arch)}`
+    ...(build ? { build } : {}),
+    metaLine: `Dot ${version}${build ? ' · ' + build : ''} · ${osText} · ${platform === 'win32' ? arch : archLabel(arch)}`
   };
 }
 
@@ -281,6 +283,7 @@ function buildPayload(input, prep, meta = metaInfo(), isPrivate = false) {
     os: String(meta.os || ''),
     arch: String(meta.arch || '')
   };
+  if (typeof meta.build === 'string' && /^[a-f0-9]{12}$/.test(meta.build)) payload.build = meta.build;
   if (replyTo) payload.replyTo = replyTo;
   if (!isPrivate) {
     const safeUrl = input?.address === true ? sanitizePageUrl(prep?.url) : null;

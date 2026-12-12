@@ -16,6 +16,8 @@ Preserve fuses, VMP-before-signing, notarization and Team ID/update gates. MCP n
 
 ## Current rules
 
+§378. Distribution stamps clean Git commits in package.json via extraMetadata.dotRevision. Both release paths compare the compiled version and full commit with the checkout before signing. Test with node test/release.js.
+
 §377. Windows releases use build/verify-windows.js to compare the x64 app inside the final NSIS installer with win-unpacked before either early or regular signing, even on --no-build. Use the fake test/release.js runners to exercise the refusal paths.
 
 §375. Use the launch guard to accept a healthy second window if the first closes. The feed and launch fixtures cover refused writes, invalid staging, rechecking and one restart offer. Native upgrade and rollback on a signed app remain separate release checks.

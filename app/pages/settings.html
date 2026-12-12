@@ -700,12 +700,16 @@
   <section id="s-about" aria-labelledby="h-about">
     <h2 id="h-about"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-about-body"><span class="n">34</span>About<span class="section-status sub"></span></button></h2><div id="s-about-body" class="section-body">
     <div class="body">
+      <div class="build-heading">
+        <div><strong id="aboutVersion">Dot</strong><span id="aboutBuild" class="mono"></span></div>
+        <button id="copyBuild" type="button" class="btn" aria-live="polite" disabled>Copy details</button>
+      </div>
+      <dl id="about" class="about mono"><dt>Update channel</dt><dd id="aboutChannel"></dd></dl>
       <div class="switch-row"><span class="label">Take the tour</span><button id="takeTour" class="btn" type="button">Start tour</button></div>
-      <dl id="about" class="about mono"></dl>
     </div>
-  <div class="body" id="updatesBody">
+  <div class="body" id="updatesBody" hidden>
       <h3>Updates</h3>
-      <label class="switch-row"><span class="label">Update automatically</span><input id="updateAuto" type="checkbox" class="switch" role="switch"></label>
+      <label id="updateAutoRow" class="switch-row" hidden><span class="label">Update automatically</span><input id="updateAuto" type="checkbox" class="switch" role="switch"></label>
       <label id="updateEarlyRow" class="switch-row" hidden><span class="label">Early builds</span><input id="updateEarly" type="checkbox" class="switch" role="switch"></label>
       <div class="actions"><button id="updateCheck" class="btn" type="button">Check for updates</button><button id="updateMove" class="btn lead" type="button" hidden>Move</button><button id="updateInstall" class="btn lead" type="button" hidden>Install and restart</button></div>
       <p id="updateStatus" class="status" role="status"></p>

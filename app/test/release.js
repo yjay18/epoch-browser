@@ -111,6 +111,33 @@ async function runFixtures(root) {
   assert.equal(C.validate({ updateKey: generatedPub }).updateKey, generatedPub);
   assert.throws(() => R.keygen(keyFile, { write: () => {} }), /overwrite/);
 
+  // Only a clean source tree gets its commit written to the packaged app.
+  const sourceId = 'c0ffee12'.repeat(5);
+  const cleanGit = ([cmd]) => cmd === 'rev-parse' ? sourceId + '\n' : '';
+  assert.equal(D.sourceRevision(root, cleanGit), sourceId);
+  assert.equal(D.sourceRevision(root, () => { throw Error('unavailable'); }), '');
+  assert.equal(D.sourceRevision(root, ([cmd]) => cmd === 'rev-parse' ? sourceId : ' M app/main.js'), '');
+  assert.equal(C.revision('local/main'), '');
+  assert.equal(C.revision('b'.repeat(64)), 'b'.repeat(64));
+  assert.equal(C.revision('c'.repeat(41)), '');
+  for (const target of ['--arm64', '--x64', '--win']) {
+    let args;
+    assert.equal(D.runDist({ root, version:'0.2.0', argv:[target], git:cleanGit, electronDist,
+      checkProfile:() => false, log() {}, spawnBuilder:(_bin, a) => { args = a; return {status:0}; } }), 0);
+    assert.ok(args.includes('-c.extraMetadata.dotRevision=' + sourceId));
+  }
+  const stampSource = path.join(root, 'stamped');
+  fs.mkdirSync(stampSource);
+  const asar = require('@electron/asar');
+  // The hidden update suite also runs these fixtures. Electron's normal fs
+  // treats an asar as a directory, but this operation copies the packed bytes.
+  const raw = process.versions.electron ? require('original-fs') : fs;
+  for (const version of ['0.2.0', '0.3.0', 'old']) {
+    fs.writeFileSync(path.join(stampSource, 'package.json'), JSON.stringify(version === 'old'
+      ? {version:'0.2.0'} : {version, dotRevision:sourceId}));
+    await asar.createPackage(stampSource, path.join(root, version + '.asar'));
+  }
+
   // §248 one-command release with injected runner
   const SECRET_BLOB = 'vercel_blob_rw_SUPER_SECRET_TOKEN_999';
   const SECRET_STARS = 'alpha-beta-gamma-constellation-secret';
@@ -135,6 +162,7 @@ async function runFixtures(root) {
       const resDir = path.join(appDir, 'dist', arch === 'arm64' ? 'mac-arm64' : 'mac', 'Dot.app/Contents/Resources');
       fs.mkdirSync(resDir, { recursive: true });
       fs.writeFileSync(path.join(resDir, 'dot-vmp.json'), JSON.stringify({ vmp: opts.vmp !== false }));
+      raw.copyFileSync(path.join(root, (opts.old ? 'old' : opts.version || '0.2.0') + '.asar'), path.join(resDir, 'app.asar'));
       const baked = opts.bakedCfg === undefined ? fullCfg : opts.bakedCfg;
       if (baked) fs.writeFileSync(path.join(resDir, C.FILE), JSON.stringify(baked));
       fs.writeFileSync(path.join(appDir, 'dist', `Dot-${opts.version || '0.2.0'}-${arch}.dmg`), Buffer.from('FAKE-DMG-BYTES'));
@@ -143,6 +171,7 @@ async function runFixtures(root) {
     const run = (cmd, args, runOpts = {}) => {
       ran.push({ cmd, args: [...args], cwd: runOpts.cwd, env: runOpts.env });
       if (opts.failOn && opts.failOn(cmd, args)) throw new Error(`Injected failure: ${cmd} ${args.join(' ')}`);
+      if (cmd === 'git' && args[0] === 'rev-parse' && args[1] === '--verify') return opts.revision ?? sourceId;
       if (cmd === 'git' && args[0] === 'rev-parse') return opts.branch ?? 'main';
       if (cmd === 'git' && args[0] === 'status') return opts.dirty ?? '';
       if (cmd === 'git' && args[0] === 'diff') return ' vault.bin | 2 +-\n';
@@ -199,7 +228,7 @@ async function runFixtures(root) {
     fs.writeFileSync(path.join(bundle, 'Dot.exe.sig'), 'fixture');
     const source = path.join(e.appDir, 'fixture-source');
     fs.mkdirSync(source);
-    fs.copyFileSync(path.join(e.appDir, 'package.json'), path.join(source, 'package.json'));
+    fs.writeFileSync(path.join(source, 'package.json'), JSON.stringify({version:'0.2.0', dotRevision:sourceId}));
     await require('@electron/asar').createPackage(source, path.join(resources, 'app.asar'));
     const file = 'Dot-0.2.0-x64-setup.exe';
     const uploaded = 'MZ fixture';
@@ -263,6 +292,13 @@ async function runFixtures(root) {
     const puts = e.ran.filter(r => r.cmd === '/fake/vercel').map(r => path.basename(r.args[2]));
     assert.deepEqual(puts, [file, early ? 'dot-update-early-win-x64.json' : 'dot-update-win-x64.json']);
     assert.equal(e.ran.some(r => r.cmd === 'npm' && r.args.at(-1) === '--win'), !early);
+  }
+
+  for (const opts of [{ revision:'a'.repeat(40) }, { old:true }]) {
+    const e = makeReleaseEnv(opts.old ? 'pre-revision' : 'other-revision', {prebuildArch:'arm64', ...opts});
+    await assert.rejects(R.runRelease({argv:['--no-build', '--feed', '--arch', 'arm64'], env:e.env,
+      appDir:e.appDir, fetch:e.fetchImpl, run:e.run, log() {}, sleep:async () => {}}), /current release commit/);
+    assert.ok(!e.ran.some(r => r.cmd === '/fake/vercel'));
   }
 
   // 1) No owner config stops BEFORE building
