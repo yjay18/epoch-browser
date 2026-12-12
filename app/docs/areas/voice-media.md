@@ -16,6 +16,8 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 ## Current rules
 
+§398. Synced lyrics have up to 350 ms of preview, shared by every word in the line. An interrupted or late entrance must still read on the first beat. Separate the line texture from the seek cursor so rewinding unlights later words and jumping ahead does not trigger a burst. Use the existing shaped caption for lines longer than 72 characters.
+
 §397. With automatic lyrics off, L and Find lyrics open a one-song search only in the full presentation on a regular web tab. Use local metadata for the editable field. Send only an explicit search to LRCLIB. Do not enable the profile switch, request a clip or AI lookup, use remembered recordings or persist timing. Clear the choice with the switch or on a source, document, player or song change. Home names the profile preference before enabling it.
 
 §396. Keep version labels when resolving song titles. Use the same title rules for the current song and catalogue results. Uncertain matches never justify extra paid identification or alignment clips. Show a picker only if it has choices.

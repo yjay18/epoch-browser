@@ -6,7 +6,7 @@
 
   function createTrack(ctx) {
     const timer = root.DotVizLyricTimer?.createTimer({ onsets: false });
-    const state = { on: false, line: null, changed: false, fired: [], litAt: [], hook: -1, hookFired: false, word: null };
+    const state = { on: false, line: null, changed: false, seeked: false, lead: 0, fired: [], litAt: [], hook: -1, hookFired: false, word: null };
     const none = [];
     let lineId, chorusDone = false, wordAt = -9, lastWord = '', seed = 0;
 
@@ -14,7 +14,7 @@
     function step(audio, t) {
       const lyr = ctx.lyrics;
       const on = !!(lyr && lyr.enabled && timer && (ctx.mode === 'full' || ctx.mode === 'alone'));
-      state.changed = false; state.hookFired = false; state.word = null;
+      state.changed = state.seeked = false; state.lead = 0; state.hookFired = false; state.word = null;
       if (ctx.lyricsChanged) {
         lineId = undefined;
         state.line = null; state.hook = -1;
@@ -32,6 +32,7 @@
         lineId = line?.id;
         state.line = line;
         state.changed = true;
+        if (line) state.lead = root.DotVizLyricTimer.entranceOffset(line);
         state.hook = -1;
         if (line && !line.chorus) chorusDone = false;
         if (line && line.chorus && !chorusDone) {
@@ -42,6 +43,7 @@
         }
       } else if (line) state.line = line;
       const result = timer.step(line, audio);
+      state.seeked = !!line && result.changed && !state.changed;
       state.fired = result.fired;
       state.litAt = result.litAt;
       if (line && state.hook >= 0 && result.fired.includes(state.hook)) state.hookFired = true;
@@ -56,7 +58,15 @@
       }
       return state;
     }
-    return { step, bare };
+    // The groove and metal use different base brightness. Restore their actual drawing
+    // buffers on a seek, including the still-unsung suffix, without uploading new textures.
+    function restoreWords(brightness, flashes, base) {
+      flashes.fill(0);
+      for (let i = 0; i < brightness.length; i++) {
+        brightness[i] = Number.isFinite(state.litAt[i]) ? 1 : base;
+      }
+    }
+    return { step, bare, restoreWords };
   }
 
   root.DotVizLyricC = { createTrack };

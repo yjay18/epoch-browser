@@ -4869,6 +4869,16 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "398": {
+      "summary": "Fit the incoming lyric before its first word",
+      "areas": ["voice-media", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "280", "scope": "Keep the compact controls in place when timing arrives."},
+        {"kind": "amends", "target": "285", "scope": "Bound word arrival by the preview, restore progress when seeking and keep a complete phrase visible."},
+        {"kind": "amends", "target": "339", "scope": "Time the tunnel arches and frame the physical lettering as part of the design."},
+        {"kind": "amends", "target": "385", "scope": "Rebuild the lights after a seek without treating the same line as a new recording."}
+      ]
+    },
     "397": {
       "summary": "Find lyrics for one song without enabling automatic lookup",
       "areas": ["voice-media", "tests"],

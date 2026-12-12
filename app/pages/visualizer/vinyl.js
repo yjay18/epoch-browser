@@ -676,6 +676,8 @@ void main() {
         if (st.changed) {
           if (st.line) {
             lyShow(st.line.words, !!st.line.chorus, false);
+            lyRev = Math.min(lyN + 1, st.lead * Math.max(6, lyN / 0.27));
+            ly1a = Math.max(0, ly1a - st.lead * 3.4);
             if (st.hook >= 0) {
               const word = track.bare(st.line.words[st.hook].text);
               if (word !== hookWord) { hookWord = word; drawHook(hookCv, word); lyUpload(hookTex, hookCv); hookA = 0; }
@@ -685,15 +687,20 @@ void main() {
         }
         if (st.word) { lyShow([{ text: st.word, content: true }], false, true); wl[0] = 1; wf[0] = 0.9 * K; lyRev = 1; lyHold = t + 2.2; nd = 1; }
         if (lyHold > 0 && t > lyHold) lyRelease();
+        if (st.seeked || (st.changed && st.lead >= 0.35)) {
+          track.restoreWords(wl, wf, 0);
+          nd = 0;
+          if (!Number.isFinite(st.litAt[st.hook])) { hookOn = false; hookA = hookF = 0; }
+        }
         const flare = clamp((0.75 + 0.5 * kickE) * K, 0, 1.2);
         for (const k of st.fired) if (k < 16) { wf[k] = flare; nd = Math.max(nd, flare); }
         if (st.line) for (let k = 0; k < Math.min(16, lyN); k++) if (Number.isFinite(st.litAt[k])) wl[k] += (1 - wl[k]) * Math.min(1, dt * 14);
         if (st.hookFired) { hookOn = true; hookA = 1; hookRot = rot % TAU; hookF = clamp(K, 0, 1.2); if (ringT < 0) ringT = 0; }
         for (let k = 0; k < 16; k++) wf[k] *= Math.exp(-dt * 4.5);
-        lyRev = Math.min(lyN + 1, lyRev + dt * Math.max(6, lyN / 0.3));
+        lyRev = Math.min(lyN + 1, lyRev + dt * Math.max(6, lyN / 0.27));
         if (lyShown) ly0a += (1 - ly0a) * Math.min(1, dt * 10);
         // the released line spins off quickly once the next one is being written over it
-        ly1a = Math.max(0, ly1a - dt * (lyShown ? 2.6 : 1.1));
+        ly1a = Math.max(0, ly1a - dt * (lyShown ? 3.4 : 1.1));
         ly1rot += omega * dt;
         nd *= Math.exp(-dt * 6);
         hookF *= Math.exp(-dt * 2.2);
@@ -717,12 +724,15 @@ void main() {
         const mini = mode === 'mini' || ctx.quality === 'tile';
         const home = mode === 'home';
         const e = camT * camT * (3 - 2 * camT);
-        const tx = (mini ? 0.12 : home ? 0.32 : 0.2) + 0.12 * e;
+        // A lyric can run right out to the rim. Dolly back and recenter in a tall
+        // window, keeping the angle of the lens (and the horizon) fixed.
+        const viewH = (mini ? 2.35 : home ? 2.85 : 2.55) * (1 - 0.06 * e);
+        const fit = mini || home ? 1 : Math.max(1, (2.53 + 0.20 * e) * H / (Math.max(1, W) * viewH));
+        const tx = (mini ? 0.12 : home ? 0.32 : 0.2) + 0.12 * e - (0.095 + 0.10 * e) * clamp((fit - 1) * 3);
         const ty = mini ? 0.02 : home ? 0.05 : 0.04;
         const el = (Math.PI / 2) * (1 - e) + 0.62 * e;
         const az = -Math.PI / 2 - 0.2 * e;
-        const d = 6 - 1.4 * e;
-        const viewH = (mini ? 2.35 : home ? 2.85 : 2.55) * (1 - 0.06 * e);
+        const distance = 6 - 1.4 * e, d = distance * fit;
         const ce = Math.cos(el), se = Math.sin(el);
         const fx = -ce * Math.cos(az), fy = -ce * Math.sin(az), fz = -se;
         cp[0] = tx - fx * d; cp[1] = ty - fy * d - 0.15 * e; cp[2] = 0.05 - fz * d;
@@ -732,7 +742,7 @@ void main() {
         cu[0] = cr[1] * cf[2] - cr[2] * cf[1];
         cu[1] = cr[2] * cf[0] - cr[0] * cf[2];
         cu[2] = cr[0] * cf[1] - cr[1] * cf[0];
-        return (viewH * 0.5) / d;
+        return (viewH * 0.5) / distance;
       }
 
       function setArm(stylusR, lift) {

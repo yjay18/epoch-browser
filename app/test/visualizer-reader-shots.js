@@ -11,6 +11,7 @@ require('../internal-pages').register(ipcMain);
 const data = mkdtempSync(join(tmpdir(), 'dot-reader-shots-'));
 app.setPath('userData', data);
 app.commandLine.appendSwitch('use-mock-keychain');
+app.commandLine.appendSwitch('disable-gpu-shader-disk-cache'); // the profile is deleted as the GPU process exits
 app.on('quit', () => rmSync(data, { recursive: true, force: true }));
 setTimeout(() => app.exit(1), 90000).unref();
 
@@ -89,9 +90,10 @@ app.whenReady().then(async () => {
       console.log('Rendered visualizer gallery');
       return;
     }
+    let take = 0;
     async function scene(design, palette, width, height, text = lines[5].text) {
       console.log('Scene', design, width, height);
-      await win.loadFile(resolve(__dirname, '../pages/visualizer.html'), { query: { shots: '1', design }, hash: 't=6&section=build' });
+      await win.loadFile(resolve(__dirname, '../pages/visualizer.html'), { query: { shots: '1', design, take: String(++take) }, hash: 't=6&section=build' });
       if (!contents.debugger.isAttached()) contents.debugger.attach();
       await contents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
       const line = lrc.analyse([{ t: 30, end: 34, text }]).lines[0];
@@ -108,12 +110,16 @@ app.whenReady().then(async () => {
     }
     async function capture(name) {
       console.log('Capturing', name);
-      await run('(async () => { await document.fonts.ready; await new Promise(requestAnimationFrame); receive(packet);' +
+      // Allow the observer to deliver a changed grid or viewport before freezing the artwork.
+      await run('(async () => { await document.fonts.ready; receive(packet);' +
+        'await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame);' +
         'for(let i = 0; i < 10; i++) view.render(packet.audio, 6.2 + i / 30, { fixedClock: true });' +
         'await new Promise(r => setTimeout(r, 420)); return true; })()');
       const invalid = await run('Array.from(document.querySelectorAll("button, #controls, #lyric-sheet, #lyric-script"))' +
         '.filter(el => { const r = el.getBoundingClientRect(); return r.width && (r.left < -1 || r.right > innerWidth + 1); }).map(el => el.id)');
       if (invalid.length) throw Error(name + ' outside viewport: ' + invalid.join(','));
+      const ratio = await run('[canvas.width,canvas.height,canvas.clientWidth,canvas.clientHeight]');
+      if (Math.abs(ratio[0] / ratio[1] - ratio[2] / ratio[3]) > 0.01) throw Error(name + ' stretched artwork ' + ratio);
       const input = await run('(() => { const q = document.getElementById("lyric-query");' +
         'return q.clientWidth ? [q.clientWidth, q.scrollWidth, q.scrollLeft] : null; })()');
       if (input && (input[0] + 1 < input[1] || input[2] > 1)) throw Error(name + ' example query clipped ' + input.join(','));
@@ -135,6 +141,30 @@ app.whenReady().then(async () => {
     await capture('lyrics-hi');
     await scene('paradox', 'ember', 640, 480, 'ضوء في آخر الليل');
     await capture('lyrics-ar');
+    await scene('paradox', 'ice', 320, 560);
+    await capture('controls-compact');
+    const toolbar = await run(`(() => {
+      const close = document.querySelector('#close').getBoundingClientRect();
+      const timing = document.querySelector('#timing').getBoundingClientRect();
+      const act = document.querySelector('#act-popup').getBoundingClientRect();
+      return close.bottom < timing.top && timing.right < act.left &&
+        Array.from(document.querySelectorAll('#controls button, #controls select, #lyrics-control')).every(item => {
+          const r = item.getBoundingClientRect();
+          return !r.width || item.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+        });
+    })()`);
+    if (!toolbar) throw Error('A compact control overlaps or cannot be clicked');
+    await scene('vinyl', 'dot', 360, 760, 'We chase the echo of a distant light');
+    await capture('record');
+    await scene('vinyl', 'dot', 360, 520, 'Every garden window gathers starlight while the midnight trains cross the river');
+    await capture('lyrics-long');
+    const onScreen = await run(`(() => {
+      const row = document.querySelector('#lyric-script.long:not([hidden])');
+      const word = row?.querySelector('.singing')?.getBoundingClientRect();
+      return !!word && !DotVizLyrics.getState().enabled && row.textContent === packet.lyrics.line.text &&
+        word.top >= row.getBoundingClientRect().top - 1 && word.bottom <= row.getBoundingClientRect().bottom + 1;
+    })()`);
+    if (!onScreen) throw Error('Long lyric is missing or its current word is outside the visible line');
     await scene('constellation', 'neon', 390, 590);
     await run('browse.click()');
     await capture('designs-small');

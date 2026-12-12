@@ -223,4 +223,67 @@ for (const gain of [0.3, 1, 1.7]) {
   }));
 }
 assert.equal(response().bands[4], 0);
-console.log('visualizer sync, spectrum and response checks ok');
+// Follow a whole 16-word line through the shared drawing paths. Capture actual uniforms,
+// including the first frame after a seek, without needing a GPU or a playing tab.
+{
+  const rig = {};
+  for (const part of ['timer', 'a', 'b', 'c']) {
+    vm.runInNewContext(fs.readFileSync(require.resolve('../pages/visualizer/lyric-' + part + '.js'), 'utf8'), rig);
+  }
+  const stub = methods => new Proxy(methods, { get: (o, k) => o[k] ?? (() => {}) });
+  const uniforms = {};
+  const gl = stub({
+    getUniformLocation: (_, key) => key,
+    uniform1fv: (key, values) => { uniforms[key] = Array.from(values); },
+    uniform4f: (key, ...values) => { uniforms[key] = values; }
+  });
+  const g = { fillRect() {}, fillText() {}, measureText: text => ({ width: text.length * 50 }) };
+  const ctx = { mode: 'full', createCanvas: () => ({ getContext: () => g }), lyrics: { enabled: true, mode: 'synced', hook: [] } };
+  const words = Array.from({ length: 16 }, (_, i) => ({ text: 'glow', at: i * .25, content: true }));
+  const line = (id, at, n = 16) => { ctx.lyrics.line = { id, at, words: words.slice(0, n), wordSync: true }; };
+  const opts = { x: 0, y: -.76, H: 720, W: 1280, rowPx: 66 };
+  const a = rig.DotVizLyricA.create(ctx, stub({ gl }), {});
+  function draw(slot, t) {
+    a.drawText(slot, t, opts);
+    assert.ok(uniforms.u_show.every(x => x >= 0 && x <= 1));
+    const [, y, , h] = uniforms.u_rect;
+    if (Math.max(...uniforms.u_show) > .05) assert.ok(y - h >= -1);
+    return uniforms.u_show;
+  }
+  line(1, -.35); a.frame(5, {});
+  line(1, 0); a.frame(5.35, {});
+  assert.equal(draw(a.cur, 5.35).filter(x => x >= .98).length, 16);
+  line(2, -.35); a.frame(6, {});
+  draw(a.prev, 6);
+  for (let i = 0; i < 38; i++) draw(a.cur, 6 + i / 100);
+  line(3, 2.4); a.frame(7, {});
+  assert.equal(draw(a.cur, 7).filter(x => x >= .98).length, 16);
+  assert.equal(Math.max(...draw(a.prev, 7)), 0);
+
+  const b = rig.DotVizLyricB.create(ctx, {});
+  const c = rig.DotVizLyricC.createTrack(ctx);
+  function sung(t, at, expected, seeked) {
+    line(5, at, 4);
+    b.step({}, t);
+    const st = c.step({}, t);
+    assert.equal(b.seeked, seeked);
+    assert.equal(st.seeked, seeked);
+    assert.equal(b.lit.filter(x => x >= 0).length, expected);
+    assert.equal(st.litAt.filter(Number.isFinite).length, expected);
+    if (seeked) {
+      assert.ok(!b.changed && !st.changed, 'keep the same line textures on a seek');
+      for (const base of [0, .62]) {
+        const light = new Array(4).fill(1), flare = new Array(4).fill(1);
+        c.restoreWords(light, flare, base);
+        assert.deepEqual(light, words.slice(0, 4).map((_, i) => i < expected ? 1 : base));
+        assert.deepEqual(flare, [0, 0, 0, 0]);
+      }
+    }
+  }
+  sung(10, .98, 4, false);
+  sung(11, .11, 1, true);
+  sung(11.15, .265, 2, false);
+  sung(12, .98, 4, true);
+  assert.equal(b.fired.length, 0);
+}
+console.log('visualizer sync, lyric rendering, spectrum and response checks ok');

@@ -84,7 +84,7 @@
       litAt = new Array(words.length).fill(NaN);
       if (!line || !words.length) return;
       // Mid-line seek: pre-light words whose window has already passed so they don't burst-fire.
-      const cut = line.wordSync ? line.at - 0.01 : line.at - windowS;
+      const cut = line.wordSync || !useOnsets ? line.at - 0.01 : line.at - windowS;
       while (nextIdx < words.length && words[nextIdx].at < cut) {
         litAt[nextIdx] = words[nextIdx].at;
         lastFireAt = words[nextIdx].at;
@@ -99,8 +99,9 @@
         if (changed) resetLine(null);
         return { lineId: null, changed, fired, litAt };
       }
-      const seekedBack = line.id === lineId && line.at < prevAt - 0.15;
-      const changed = line.id !== lineId || seekedBack;
+      // A seek can stay inside the same line. Rebuild the sung prefix in either direction
+      // without emitting the skipped words as a chord of simultaneous accents.
+      const changed = line.id !== lineId || line.at < prevAt - 0.15 || line.at > prevAt + 0.65;
       if (changed) resetLine(line);
 
       const t = line.at;
@@ -179,7 +180,14 @@
     };
   }
 
-  const api = { syllableCount, expectedTimes, createTimer, WINDOW_S, MIN_SPACING_S };
+  // Match visualizer-lyrics' 350 ms preview. If a tight preceding line, a seek or a newly
+  // opened view missed part of that preview, start its entrance partway through.
+  function entranceOffset(line) {
+    const lead = 0.35;
+    return Math.max(0, Math.min(lead, lead + (line?.at ?? -lead) - (line?.words?.[0]?.at ?? 0)));
+  }
+
+  const api = { syllableCount, expectedTimes, createTimer, entranceOffset, WINDOW_S, MIN_SPACING_S };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.DotVizLyricTimer = api;
 
@@ -272,6 +280,25 @@
     }
     assert.ok(Math.abs(exactFired[0] - 0.25) < 0.02, `exact word 0 landed at ${exactFired[0]}`);
     assert.ok(Math.abs(exactFired[1] - 0.90) < 0.02, `exact word 1 landed at ${exactFired[1]}`);
+
+    for (const wordSync of [true, false]) {
+      const cursor = createTimer({ onsets: false });
+      const words = [0, 0.25, 0.5, 0.75].map(at => ({ text: 'glow', at }));
+      const read = at => cursor.step({ id: 'seek', at, wordSync, words }, {});
+      assert.deepEqual(read(0).fired, [0]);
+      const forward = read(0.82);
+      assert.ok(forward.changed);
+      assert.deepEqual(forward.fired, []);
+      assert.deepEqual(forward.litAt, words.map(w => w.at));
+      const back = read(0.09);
+      assert.ok(back.changed);
+      assert.deepEqual(back.litAt.map(Number.isFinite), [true, false, false, false]);
+      assert.deepEqual(read(0.26).fired, [1]);
+      assert.deepEqual(read(0.26).fired, []);
+    }
+    assert.equal(entranceOffset({ at: -0.35 }), 0);
+    assert.equal(entranceOffset({ at: 2 }), 0.35);
+    assert.ok(Math.abs(entranceOffset({ at: 0.05, words: [{ at: 0.25 }] }) - 0.15) < 1e-6);
 
     // 5. Fast burst of onsets respects MIN_SPACING_S and never fires out of order.
     const burstTimer = createTimer();

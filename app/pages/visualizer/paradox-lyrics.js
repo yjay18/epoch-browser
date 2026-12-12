@@ -57,7 +57,7 @@
     const G=ctx.gl, gl=G.gl;
     let state, program, u;
     function draw(slot,t,w,h,hook) {
-      const age=t-slot.born, leave=state.prev===slot ? 1-(t-slot.died)/.48 : 1;
+      const age=t-slot.born, leave=state.prev===slot ? 1-(t-slot.died)/.31 : 1;
       if (leave<=0) return;
       const hookAge=t-state.hookAt;
       if (hook && (slot.hookIdx<0 || hookAge<0 || hookAge>1.15 || state.lit[slot.hookIdx]<0)) return;

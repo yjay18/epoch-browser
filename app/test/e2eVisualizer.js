@@ -97,7 +97,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         const recording = { trackName: 'Rain', artistName: 'Night Signals', albumName: 'Rainfall', duration: 15 };
         res.writeHead(200, { 'Content-Type': 'application/json' });
         const rows = [
-          { ...recording, id: 7401, syncedLyrics: '[0:01]Out of town\n[0:05]<0:05>बारिश <0:05.5>का <0:06>संगीत\n[0:10]We shine again' },
+          { ...recording, id: 7401, syncedLyrics: '[0:01]Out of town\n[0:05]<0:05>बारिश <0:05.5>का <0:06>संगीत\n[0:10]Every garden window gathers starlight while the midnight trains cross the river' },
           { ...recording, id: 7402, albumName: 'Acoustic', duration: 35, syncedLyrics: '[00:11]Acoustic version\n[00:20]Over the water' },
           { ...recording, id: 7403, albumName: 'Demo', plainLyrics: 'The first line\nA second line' }
         ];
@@ -182,6 +182,9 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     await bar.executeJavaScript("(() => { const c = document.querySelector('#cmd'); c.value = ''; c.dispatchEvent(new Event('input')); c.blur(); return true; })()", true);
   }
   const stopped = helper => !state(W) && helper.isDestroyed();
+  // Deliver the script's reply before the click disposes its own frame. As with the
+  // picture window, each caller verifies the actual window and capture shut down.
+  const clickClose = s => s.screen.executeJavaScript("setTimeout(() => document.querySelector('#close').click(), 0); true");
   function key(wc, keyCode, modifiers = []) {
     wc.sendInputEvent({ type: 'keyDown', keyCode, modifiers });
     wc.sendInputEvent({ type: 'keyUp', keyCode, modifiers });
@@ -325,7 +328,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       ready() && state(W)?.pin === first && state(W)?.source === first && media.current(second)?.playing);
     viz.close(W);
     const closePicture = async picture => {
-      await picture.screen.executeJavaScript("setTimeout(() => document.querySelector('#close').click(), 0); true");
+      await clickClose(picture);
       await required('Picture close button disposes the panel', () => picture.screen.isDestroyed());
     };
     (await audioMenu('Mute'))[2].click();
@@ -385,7 +388,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         await s.screen.executeJavaScript("document.querySelector('#design').value") === (text.endsWith('tunnel') ? 'tunnel' : text.endsWith('vinyl') ? 'vinyl' : 'orbit'));
       if (s.mic) check('Mic indicator is visible', await s.screen.executeJavaScript("!document.querySelector('#mic').hidden"));
       const helper = s.helper;
-      await s.screen.executeJavaScript("document.querySelector('#close').click()");
+      await clickClose(s);
       await required(text + ' closes and stops its fixture', () => stopped(helper));
     }
     // §278: from Home, /visualize pins the one tab playing, so lyrics can sync; with two playing it follows.
@@ -395,14 +398,14 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     await command('/visualize');
     await required('278 /visualize from Home pins the one playing tab', () => ready() && state(W)?.pin === first && state(W).source === first);
     let homeHelper = state(W).helper;
-    await state(W).screen.executeJavaScript("document.querySelector('#close').click()");
+    await clickClose(state(W));
     await required('278 The pinned Home overlay closes', () => stopped(homeHelper));
     await second.executeJavaScript('fixture.player.play()');
     await required('Both tabs play again', () => media.current(second)?.playing);
     await command('/visualize');
     await required('278 /visualize from Home follows while two tabs play', () => ready() && state(W)?.pin === null);
     homeHelper = state(W).helper;
-    await state(W).screen.executeJavaScript("document.querySelector('#close').click()");
+    await clickClose(state(W));
     await required('278 The following Home overlay closes', () => stopped(homeHelper));
     tabs.activate(a);
     await command('/visualize mic');
@@ -602,7 +605,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     await required('Turning off Reduce motion refreshes the open full overlay', () => mini.screen.executeJavaScript('!calm'));
     W.win.emit('blur');
     await required('Blur creates a non-focusable mini panel', () => mini.panel && !mini.panel.isFocusable());
-    await mini.screen.executeJavaScript('document.querySelector("#close").click()');
+    await clickClose(mini);
     await required('Mini close disposes the visualizer page and capture', () => mini.screen.isDestroyed() && !state(W));
     placements({ mini: true });
     await viz.open(W, { tabId: b });
@@ -1126,6 +1129,9 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       await screenReady('The first Escape returns to the running visualizer', "!document.querySelector('#lyric-sheet').open");
       await song.executeJavaScript('song.currentTime = 6; true');
       await screenReady('The artwork uses a single shaped line for complex scripts', "!document.querySelector('#lyric-script').hidden && document.querySelector('#lyric-script').textContent === 'बारिश का संगीत'");
+      await song.executeJavaScript('song.currentTime = 11; true');
+      await screenReady('A long Latin line uses a single complete reading copy even below the word cap',
+        "document.querySelector('#lyric-script.long:not([hidden])')?.textContent === 'Every garden window gathers starlight while the midnight trains cross the river' && !DotVizLyrics.getState().enabled");
       await title('Offline fixture');
       await screenReady('An outage has its own recovery state', "document.querySelector('#sync-text').textContent === 'Can’t reach LRCLIB'");
       const beforeReplay = lookups.length;

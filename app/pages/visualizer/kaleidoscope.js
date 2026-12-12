@@ -480,7 +480,7 @@ void main() {
 
           // lyrics: the newest sung word takes over the mandala; the hook word blooms into a double rosette
           const lyrOn = LB ? LB.step(audio, t) : false;
-          if (ctx.lyricsChanged) wordAt = -9;
+          if (ctx.lyricsChanged || LB?.seeked) wordAt = -9;
           const cur = lyrOn ? LB.cur : null;
           if (cur && LB.changed) lyrTex[cur.slot].update(LB.canvases[cur.slot]);
           if (cur && LB.fired.length) {
@@ -581,8 +581,8 @@ void main() {
           gl.uniform1f(UP.u_expo, 1.15 + 0.28 * burst + 0.24 * kickE * calmK);
           const prev = lyrOn ? LB.prev : null;
           // the old line shatters first, then the new one assembles shard by shard
-          const form = cur ? clamp((t - cur.born - (prev ? Math.max(0, 0.14 - (cur.born - prev.died)) : 0)) / 0.3) : 0;
-          const prevF = prev ? (t - prev.died) / 0.36 : 1;
+          const form = cur ? clamp((t - cur.born - (prev ? Math.max(0, 0.12 - (cur.born - prev.died)) : 0)) / 0.19) : 0;
+          const prevF = prev ? (t - prev.died) / 0.16 : 1;
           gl.uniform4f(UP.u_la, form > 0 ? 1 : 0, prevF < 1 ? 1 - prevF * prevF : 0, form, Math.min(1, prevF));
           if (cur || prevF < 1) {
             // centred, wide enough for three rows; chorus lines sit larger

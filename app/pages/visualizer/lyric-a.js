@@ -31,8 +31,8 @@ void main(){
   float show = u_show[id] * u_alpha, lit = u_lit[id], fl = u_flash[id];
   if (u_pass < 0.5) {
     // Let the penumbra cut through even a bright rail or flare, with no rectangular caption card.
-    float shade = smoothstep(.016, .23, s.b) * .87 + s.r * .1;
-    o = vec4(vec3(shade * show), 1.0);
+    float shade = min(.98, smoothstep(.005, .205, s.b) * .93 + s.r * .08);
+    o = vec4(vec3(shade * show * (2.0 - show)), 1.0);
     return;
   }
   vec3 c = mix(u_dim, u_on, lit) * s.r * (1.0 + 0.9 * fl) + u_glow * s.b * (0.12 + 0.5 * lit + 1.1 * fl);
@@ -58,7 +58,7 @@ void main(){
         pool.push(slot);
       }
       // `cache` holds what a design derives from the raster (points, stars); it dies with the line.
-      slot.id = id; slot.bits = null; slot.cache = {}; slot.gone = Infinity; slot.hook = -1; slot.lit.fill(-1);
+      slot.id = id; slot.bits = null; slot.cache = {}; slot.gone = Infinity; slot.captionBorn = undefined; slot.hook = -1; slot.lit.fill(-1);
       return slot;
     }
 
@@ -216,6 +216,7 @@ void main(){
             retire(t);
             if (line) {
               cur = raster(slotFor(line.id), line.words.map(w => ({ text: w.text, content: w.content })), {});
+              cur.captionBorn = t - root.DotVizLyricTimer.entranceOffset(line);
               cur.born = t; cur.chorus = !!line.chorus; cur.untimed = false;
               cur.at = line.words.map(w => w.at);
               if (!line.chorus) chorusDone = false;
@@ -236,7 +237,7 @@ void main(){
               if (!Number.isFinite(res.litAt[i])) { if (res.changed) cur.lit[i] = -1; continue; }
               if (cur.lit[i] >= 0) continue;
               const now = res.fired.includes(i);
-              cur.lit[i] = now ? t : t - 1;
+              cur.lit[i] = now ? t : Math.max(0, t - 1);
               if (now) fired.push(i);
             }
           }
@@ -274,17 +275,21 @@ void main(){
         const W = o.W, H = o.H;
         const scale = Math.min(o.rowPx / slot.rowH, (W * (o.maxW || 0.9)) / slot.usedW);
         const hw = slot.usedW * scale / W, hh = slot.usedH * scale / H;
-        const born = slot.born, gone = slot.gone;
+        // Keep the decorative trails on their longer clock. The reading line must fit the
+        // preview even with sixteen words, or appear already formed on a seek.
+        const born = slot.captionBorn ?? slot.born;
+        const gone = slot.gone < Infinity ? Math.min(slot.gone, cur?.captionBorn ?? Infinity) : Infinity;
+        const stagger = Math.min(0.016, 0.075 / Math.max(1, slot.n - 1));
         for (let i = 0; i < MAXW; i++) {
-          const arrive = i < slot.n ? Math.min(1, Math.max(0, (t - born - i * 0.035) / 0.32)) : 0;
-          const leave = gone < Infinity ? Math.max(0, 1 - (t - gone - i * 0.015) / 0.35) : 1;
+          const arrive = i < slot.n ? Math.min(1, Math.max(0, (t - born - i * stagger) / 0.19)) : 0;
+          const leave = gone < Infinity ? Math.min(1, Math.max(0, 1 - (t - gone - Math.min(i * 0.006, 0.045)) / 0.26)) : 1;
           show[i] = arrive * arrive * (3 - 2 * arrive) * leave;
           lit[i] = i < slot.n ? api.litAmount(slot, i, t) : 0;
           flash[i] = i < slot.n ? api.flashAmount(slot, i, t) * (o.flash ?? 1) : 0;
         }
         // the leaving line lifts away by a row as the next one rises into place
-        const up = gone < Infinity ? Math.min(1, (t - gone) / 0.45) : 0, inn = 1 - Math.min(1, (t - born) / 0.45);
-        const rise = (1 - (1 - up) ** 3) * hh * 2.2 - inn * inn * hh * 0.9;
+        const up = gone < Infinity ? Math.min(1, (t - gone) / 0.31) : 0, inn = 1 - Math.min(1, (t - born) / 0.30);
+        const rise = (1 - (1 - up) ** 3) * hh * 2.2 - inn * inn * Math.min(hh * 0.52, 0.05);
         gl.useProgram(prog);
         gl.uniform4f(uni.u_rect, o.x, Math.max(o.y, -0.94 + hh) + rise, hw, hh);
         gl.uniform2f(uni.u_uv, slot.usedW / TW, slot.usedH / TH);

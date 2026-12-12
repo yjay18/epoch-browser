@@ -735,6 +735,7 @@ void main() {
         }
         if (st.changed) {
           LS.target = 0;
+          LS.pres = Math.max(0, LS.pres - st.lead / 0.115);
           LS.pending = st.line ? { words: st.line.words, chorus: !!st.line.chorus, single: false } : null;
           if (st.hook >= 0 && HS.pres <= 0) {
             // a chorus line that sings the hook: the body starts gathering into the word before it is struck
@@ -749,9 +750,18 @@ void main() {
         if (LS.pending && LS.pres <= 0.02) {
           const pend = LS.pending;
           showLine(pend.words, pend.chorus, pend.single);
+          if (!pend.single) LS.pres = Math.min(1, Math.max(0, st.lead - 0.115) / 0.175);
           if (pend.single) { wr.fill(1); wg[0] = 0.9 * K; LS.hold = t + 2.3; }
         }
         if (LS.hold > 0 && t > LS.hold) { LS.target = 0; LS.hold = -1; }
+        if (st.seeked || (st.changed && st.lead >= 0.35)) {
+          track.restoreWords(wr, wg, 0.62);
+          hookFlare = 0;
+          if (!Number.isFinite(st.litAt[st.hook])) {
+            hookStruck = false; hookForm = 0; hookT = -1;
+            HS.target = st.hook >= 0 ? 1 : 0;
+          }
+        }
         const flare = clamp((0.8 + 0.4 * kickL) * K, 0, 1.2);
         for (const k of st.fired) if (k < 16) wg[k] = flare;
         if (st.line) for (let k = 0; k < 16; k++) if (Number.isFinite(st.litAt[k])) wr[k] += (1 - wr[k]) * Math.min(1, dt * 14);
@@ -763,7 +773,7 @@ void main() {
           HS.target = 0; hookStruck = false; burstNow = ctx.mode !== 'home';
         }
         hookFlare *= Math.exp(-dt * 3);
-        LS.pres = LS.target > LS.pres ? Math.min(1, LS.pres + dt / 0.22) : Math.max(0, LS.pres - dt / 0.14);
+        LS.pres = LS.target > LS.pres ? Math.min(1, LS.pres + dt / 0.175) : Math.max(0, LS.pres - dt / 0.115);
         HS.pres = HS.target > HS.pres ? Math.min(1, HS.pres + dt / (hookStruck ? 0.06 : 0.7)) : Math.max(0, HS.pres - dt / 0.16);
         const want = LS.pres > 0 || LS.pending || HS.pres > 0 ? 1 : 0;
         lyP += (want - lyP) * Math.min(1, dt * 2.5);
@@ -1118,7 +1128,7 @@ void main() {
           // --- camera (always eases via critically damped springs) ---
           camYaw += dt * 0.06 * calmK;
           const small = mode === 'mini' || q === 'tile';
-          const distTgt = (small ? 3.5 : home ? 5.6 : 4.3) - 0.25 * tension + 0.35 * wBreak + 0.45 * burst;
+          const distTgt = (small ? 3.5 : home ? 5.6 : 4.3) - 0.25 * tension + 0.35 * wBreak + 0.45 * burst + 0.78 * lyP;
           const camTx = Math.sin(camYaw) * distTgt;
           const camTy = (small ? 0.9 : 1.35) + 0.2 * Math.sin(t * 0.11) - 0.25 * tension + 0.25 * lyP;
           const camTz = Math.cos(camYaw) * distTgt;
@@ -1136,14 +1146,16 @@ void main() {
           }
 
           envRot += dt * (0.05 + 0.25 * tension + 0.15 * wDrop) * calmK;
-          // lyric letters stand on the floor in the lower third; the hook sculpture takes the body's place
+          // Stand the letters in the foreground on the same ray as their floor reflection.
+          // A surging lobe or satellite must pass behind the line, even at a low camera angle.
           const fov = small ? 1.7 : 1.85;
           if (lyP > 0.001 && (LS.pres > 0 || HS.pres > 0)) {
             cameraBasis();
             const asp = rw / Math.max(1, rh);
             if (LS.pres > 0) {
               ray(-0.36, fov);
-              const tf = aim[1] < -0.05 ? (-0.76 - camPos[1]) / aim[1] : 4;
+              const floor = aim[1] < -0.05 ? (-0.76 - camPos[1]) / aim[1] : 4;
+              const tf = Math.min(floor, Math.hypot(cx - camPos[0], cy - camPos[1], cz - camPos[2]) * 0.45);
               placeSlot(0, camPos[0] + aim[0] * tf, camPos[1] + aim[1] * tf, camPos[2] + aim[2] * tf, fov, asp, 0.86, LS);
               const r0 = slotSphere(0);
               enclose(sc[0], sc[1], sc[2], r0);

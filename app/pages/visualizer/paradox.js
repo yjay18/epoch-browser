@@ -2708,14 +2708,17 @@ void main() {
         const words = line && line.words && line.words.length ? line : null;
         const id = words ? words.id : null;
         if (id !== lineId) {
-          if (slots[cs].live) slots[cs].died = t;
+          // A whole row folds like a staircase. Fit the last step inside the preview
+          // and release the back row before new letters occupy the same surface.
+          const born = t - (words ? globalThis.DotVizLyricTimer.entranceOffset(line) : 0);
+          if (slots[cs].live) slots[cs].died = Math.min(slots[cs].died, born);
           lineId = id;
           hook = null;
           if (words) {
             cs ^= 1;
             const s = slots[cs];
             layoutLine(s, line.words);
-            s.live = true; s.born = t; s.died = -1; s.chorus = !!line.chorus; s.lit.fill(-1);
+            s.live = true; s.born = born; s.died = Infinity; s.chorus = !!line.chorus; s.lit.fill(-1);
             if (!line.chorus) chorusDone = false;
             else if (!chorusDone) {
               let k = -1;
@@ -2728,8 +2731,13 @@ void main() {
           const res = timer.step(words, audio);
           if (words) {
             const s = slots[cs];
+            if (res.changed) {
+              s.lit.fill(-1);
+              if (hook && hook.at < line.at - 0.01) hook = null;
+              if (monKind === 'hook') monAt = -9;
+            }
             for (let i = 0; i < s.n; i++) {
-              if (s.lit[i] < 0 && Number.isFinite(res.litAt[i])) s.lit[i] = res.fired.includes(i) ? t : t - 1;
+              if (s.lit[i] < 0 && Number.isFinite(res.litAt[i])) s.lit[i] = res.fired.includes(i) ? t : Math.max(0, t - 1);
             }
           }
         }
@@ -2812,18 +2820,19 @@ void main() {
         }
         for (const s of slots) {
           if (!s.live || !s.tex) continue;
-          if (s.died > 0 && t - s.died > 0.9) { s.live = false; continue; }
+          if (t - s.died > 0.15) { s.live = false; continue; }
+          const stagger = 1 / Math.max(1, s.n - 1);
           for (let i = 0; i < 16; i++) {
             if (i >= s.n) { U.alpha[i] = 0; continue; }
-            const arrive = ease((t - s.born - i * 0.04) / 0.3);
-            const leave = s.died > 0 ? ease((t - s.died - i * 0.03) / 0.35) : 0;
+            const arrive = ease((t - s.born - 0.083 - i * stagger * 0.065) / 0.17);
+            const leave = ease((t - s.died - i * stagger * 0.035) / 0.115);
             const lit = s.lit[i];
             const age = lit >= 0 ? t - lit : -1;
             const spring = age >= 0 ? 1 - Math.exp(-age * 7) * Math.cos(age * 15) : 0;
             U.depth[i] = age >= 0 ? spring * (1 + 0.3 * kickE * e.K) : 0;
             U.glow[i] = age >= 0 ? 0.55 + 0.45 * Math.exp(-age * 2.2) : 0;
             U.fold[i] = Math.max(0.0001, arrive * (1 - leave));
-            U.alpha[i] = (1 - leave) * (0.55 + 0.45 * arrive);
+            U.alpha[i] = (1 - leave) * Math.min(1, arrive * 2);
           }
           const scale = s.chorus ? 1.15 : 1;
           let qw = (s.w * (0.072 * H * scale / 150)) / W * 2;

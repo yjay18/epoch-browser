@@ -16,7 +16,7 @@
     const firedAt = new Float64Array(MAXW);
     let chorusDone = false, beatLine = null, beatN = 0, lastBeat = -9;
     const S = {
-      on: false, changed: false, cur: null, prev: null, fired: NONE, hookAt: -9,
+      on: false, changed: false, seeked: false, cur: null, prev: null, fired: NONE, hookAt: -9,
       lit: new Float32Array(MAXW).fill(-1), canvases, aspect: CW / CH, step, MAXW,
     };
 
@@ -80,7 +80,7 @@
     function step(audio, t, suspended = false) {
       const lyr = ctx.lyrics;
       const on = !!(!suspended && timer && lyr && lyr.enabled && (ctx.mode === 'full' || ctx.mode === 'alone'));
-      S.changed = false;
+      S.changed = S.seeked = false;
       S.fired = NONE;
       if (!on || ctx.lyricsChanged) {
         if (S.on) { S.cur = S.prev = null; beatLine = null; chorusDone = false; S.hookAt = -9; timer.reset(); }
@@ -123,15 +123,23 @@
           }
           // hookDue: when the hook word will be sung, so a design can start building it early.
           const hookDue = hookIdx >= 0 ? t + words[hookIdx].at - (line.at || 0) : -9;
-          S.cur = { id, slot, born: t, died: 0, chorus: !!line.chorus, n: words.length, hookIdx, hookDue, ...render(slot, words) };
+          const offset = lyr.mode === 'synced' ? root.DotVizLyricTimer.entranceOffset(line) : 0;
+          if (S.prev) S.prev.died = Math.min(S.prev.died, t - offset);
+          S.cur = { id, slot, born: t - offset, died: 0, chorus: !!line.chorus, n: words.length, hookIdx, hookDue, ...render(slot, words) };
           S.changed = true;
         }
         firedAt.fill(-1e9);
       }
       const res = timer.step(line, audio);
       if (S.cur) {
+        S.seeked = res.changed && !S.changed;
+        if (S.seeked) {
+          firedAt.fill(-1e9);
+          S.hookAt = -9;
+          if (S.cur.hookIdx >= 0) S.cur.hookDue = t + line.words[S.cur.hookIdx].at - line.at;
+        }
         for (const i of res.fired) if (i < MAXW) { firedAt[i] = t; if (i === S.cur.hookIdx) S.hookAt = t; }
-        if (S.changed) res.litAt.forEach((at, i) => { if (i < MAXW && Number.isFinite(at) && firedAt[i] < 0) firedAt[i] = t - 1; });
+        if (res.changed) res.litAt.forEach((at, i) => { if (i < MAXW && Number.isFinite(at) && firedAt[i] < 0) firedAt[i] = t - 1; });
         S.fired = res.fired;
       }
       for (let i = 0; i < MAXW; i++) S.lit[i] = firedAt[i] > -1e8 ? t - firedAt[i] : -1;

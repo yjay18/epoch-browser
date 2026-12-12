@@ -394,7 +394,7 @@
         captionId = id;
         script.hidden = true;
         script.replaceChildren();
-        if (id && (line.words.length > 16 || /[^\u0000-\u007f]/u.test(line.text.replace(/[‘’“”…—–]/g, '')) ||
+        if (id && (line.words.length > 16 || line.text.length > 72 || /[^\u0000-\u007f]/u.test(line.text.replace(/[‘’“”…—–]/g, '')) ||
             (design === 'glyph-rain' && /\d/.test(line.text)) || line.words.some(word => word.text.length > 14))) {
           script.dataset.design = design;
           script.classList.toggle('long', line.text.length > 72);

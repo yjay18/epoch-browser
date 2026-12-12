@@ -670,12 +670,12 @@ void main() {
           t0 = t;
           hookFlash *= Math.exp(-dt * 3);
           lyrOn = LB ? LB.step(audio, t) : false;
-          if (ctx.lyricsChanged) { hookAt = -9; hookFlash = 0; }
+          if (ctx.lyricsChanged || LB?.seeked) { hookAt = -9; hookFlash = 0; }
           la.fill(0);
           if (lyrOn) {
             const cur = LB.cur, prev = LB.prev;
-            if (cur && LB.changed) {
-              lyrTex[cur.slot].update(LB.canvases[cur.slot]);
+            if (cur && LB.changed) lyrTex[cur.slot].update(LB.canvases[cur.slot]);
+            if (cur && (LB.changed || LB.seeked)) {
               if (cur.hookIdx >= 0) {
                 // the range starts rising before the hook word so it peaks the moment it is sung
                 const i = cur.hookIdx, b = cur.boxes;
@@ -687,9 +687,9 @@ void main() {
             }
             const span = Math.min(asp * 0.84, 1.36) * (cur?.chorus ? 1.06 : 1);
             lr[0] = 0; lr[1] = -0.56; lr[2] = span; lr[3] = span / LB.aspect;
-            const wait = cur && prev ? Math.max(0, 0.15 - (cur.born - prev.died)) : 0;
-            if (cur) { la[0] = clamp((t - cur.born) / 0.45) * (cur.chorus ? 1.15 : 1); la[2] = clamp((t - cur.born - wait) / 0.5 * 1.2, 0, 1.2); }
-            if (prev) la[1] = Math.max(0, 1 - (t - prev.died) / 0.55);
+            const wait = cur && prev ? Math.max(0, 0.072 - (cur.born - prev.died)) : 0;
+            if (cur) { la[0] = clamp((t - cur.born) / 0.255) * (cur.chorus ? 1.15 : 1); la[2] = clamp((t - cur.born - wait) / 0.245 * 1.2, 0, 1.2); }
+            if (prev) la[1] = Math.max(0, 1 - (t - prev.died) / 0.31);
             la[3] = cur || la[1] > 0 || t - hookAt < 4.2 ? 1 : 0;
             for (const i of LB.fired) {
               const b = cur.boxes;

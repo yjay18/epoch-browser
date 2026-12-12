@@ -738,7 +738,7 @@ void main() {
 
           // --- lyrics: pour each sung word into the water; the hook word lands as a splash ---
           const lyrOn = LB ? LB.step(audio, t) : false;
-          if (ctx.lyricsChanged) hookT = -9;
+          if (ctx.lyricsChanged || LB?.seeked) { hookT = -9; pourAt.fill(-9); }
           const cur = lyrOn ? LB.cur : null, prevL = lyrOn ? LB.prev : null;
           let pourAny = false, hookPour = 0;
           if (lyrOn) {
@@ -852,12 +852,12 @@ void main() {
           gl.uniform1f(D.u.uAspect, vw / Math.max(1, vh));
           gl.uniform1f(D.u.uTime, t % 100);
           // the next line is written once the old one has lifted away
-          const wait = cur && prevL ? Math.max(0, 0.2 - (cur.born - prevL.died)) : 0;
-          const curA = cur ? clamp((t - cur.born - wait) / 0.2) : 0;
-          const prevA = prevL ? Math.max(0, 1 - (t - prevL.died) / 0.45) : 0;
+          const wait = cur && prevL ? Math.max(0, 0.078 - (cur.born - prevL.died)) : 0;
+          const curA = cur ? clamp((t - cur.born - wait) / 0.18) : 0;
+          const prevA = prevL ? Math.max(0, 1 - (t - prevL.died) / 0.30) : 0;
           const ha = t - hookT;
           const hookA = lyrOn && ha >= 0 && ha < 2.6 ? Math.min(1, ha * 8) * Math.min(1, (2.6 - ha) / 0.65) : 0;
-          gl.uniform4f(D.u.uLA, curA, prevA, cur ? clamp((t - cur.born - wait) / 0.26, 0, 1.2) : 0, hookA);
+          gl.uniform4f(D.u.uLA, curA, prevA, cur ? clamp((t - cur.born - wait) / 0.195, 0, 1.2) : 0, hookA);
           if (curA + prevA + hookA > 0) {
             lin(isDot ? DOT_SMOKE : pal.rgb[2], inkC, 1.05);
             gl.uniform3fv(D.u.uInk, inkC);

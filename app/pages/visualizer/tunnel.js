@@ -37,7 +37,7 @@ uniform vec3 uSec;
 uniform vec3 uLite;
 uniform vec3 uCon;
 uniform vec3 uBg;
-// lyrics (§285): each word is an arch sign hanging in a ring ahead; the hook word is a portal written all round
+// Lyrics (§285): incoming syllables mark the arches. Only a hook or untimed word spells out a sign.
 uniform sampler2D uTxt0, uTxt1;
 uniform int uWN;
 uniform vec4 uWBox[24], uWA[24];
@@ -173,7 +173,8 @@ void main() {
     vec2 qq = pp.xy - path(uWZ[i]);
     float r = length(qq);
     vec4 A = uWA[i];
-    bool portal = A.w > 1.5;
+    bool cue = A.w > 3.5;
+    bool portal = A.w > 1.5 && !cue;
     float r0 = (portal ? 0.5 : 0.44) * uTxtK, r1 = (portal ? 0.86 : 0.79) * uTxtK;
     if (r < r0 || r > r1) continue;
     float ang = atan(qq.y, qq.x);
@@ -183,6 +184,22 @@ void main() {
       float da = mod(ang - 1.5708 + PI, 2.0 * PI) - PI;
       s = 0.5 - da / uWSpan[i];
       if (s < 0.0 || s > 1.0) continue;
+    }
+    if (cue) {
+      // Stagger the lit edges of each arch like a pair of opposed VU meters.
+      // Ordinary words read once, on the line. Their lengths set the arc spans.
+      float f = abs(s - .5) * 2.;
+      float y = (r - r0) / (r1 - r0);
+      float band = uBands[int(clamp(floor(s * 12.), 0., 11.))];
+      float glow = exp(-12. * abs(y - .72));
+      float ticks = smoothstep(.25, .39, abs(fract(s * 18.) - .5));
+      float aperture = .085 + .31 * band + .10 * A.z;
+      float light = ticks * (1. - smoothstep(aperture, aperture + .075, abs(y - .72)));
+      float rim = (1. - smoothstep(.012, .04, abs(y - .72)));
+      float head = exp(-abs(f - .92 + .87 * A.y) * 28.);
+      col += mix(uTxtGlow, uLite, .33 + .48 * A.y) *
+        (light * (.48 + band) + .55 * rim + glow * (.24 + 1.5 * head)) * A.x * exp(-tp * uFog);
+      continue;
     }
     vec4 B = uWBox[i];
     vec2 tuv = vec2(mix(B.x, B.z, s), mix(B.y, B.w, (r - r0) / (r1 - r0)));
@@ -348,7 +365,7 @@ void main() {
           const portal = i === slot.hook, until = slot.at[i] - lineAt;
           // untimed words come out of the distance on the beat that brings them
           const rel = slot.untimed ? 5.2 - lineAt * APPROACH : portal ? PORTAL + until * APPROACH * (until > 0 ? 1 : 1.7) : PASS + until * APPROACH;
-          if (rel < 0.2 || rel > 30) continue;
+          if (rel < 0.2 || rel > (portal || slot.untimed ? 30 : 11)) continue;
           const wd = slot.words[i], m = slot.size * 0.18;
           const o = n * 4;
           wBox[o] = (wd.x0 - m) / TW; wBox[o + 1] = 1 - (wd.cy + slot.size * 0.66) / TH;
@@ -364,7 +381,7 @@ void main() {
           wA[o] = arrive * fadeOut * (slot.chorus ? 1.2 : 1) * near * (portal ? 0.85 : 1);
           wA[o + 1] = lyr.litAmount(slot, i, t);
           wA[o + 2] = lyr.flashAmount(slot, i, t) * Math.min(1, ctx.intensity);
-          wA[o + 3] = (portal ? 2 : 0) + k;
+          wA[o + 3] = (portal ? 2 : slot.untimed ? 0 : 4) + k;
           n++;
         }
         return n;
