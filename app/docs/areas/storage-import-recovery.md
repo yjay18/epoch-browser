@@ -16,6 +16,8 @@ Never run importers on real browser profiles in tests. Stage and verify before s
 
 ## Current rules
 
+§362. Large history and bookmark v1 lists use data-format.readList with the existing count limits. Partial or unknown large input must stay in place without later writes. Do not change global JSON limits.
+
 §361. Check critical file versions in data-format.js before migration and before applying an unstarted backup. Verify compatibility again after restore or rollback. The check is per file format. Keep v first in these writers. Never infer compatibility from an app version.
 
 §360. Use recovery.prepare before migration. Verify the whole pending restore before live changes. Do not remove unproven additions or continue into profile writes after an uncertain rollback. Check backup.js, recovery.js, launch-guard.js and the hidden home18 child.

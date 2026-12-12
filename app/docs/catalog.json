@@ -4867,6 +4867,14 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "362": {
+      "summary": "Reopen large history and bookmark files produced by Dot",
+      "areas": ["storage-import-recovery", "tabs-navigation", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "155", "scope": "Read writer-generated large lists without changing the general file reader."},
+        {"kind": "amends", "target": "344", "scope": "Preserve bookmark identity when percent-encoding expands a Unicode address."}
+      ]
+    },
     "361": {
       "summary": "Refuse a downgrade before rewriting newer profile data",
       "areas": ["storage-import-recovery", "profiles-spaces", "tabs-navigation", "shell-ipc", "tests"],

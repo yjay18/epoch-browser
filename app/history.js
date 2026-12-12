@@ -5,7 +5,7 @@ const store = require('./store');
 const profiles = require('./profiles');
 
 const MAX_ENTRIES = 50000;
-const MAX_FILE = 64 * 1024 * 1024; // 50 000 long URLs; past store's 16 MB default a full history would be set aside as .bad
+const MAX_FILE = 64 * 1024 * 1024; // whole-file parse budget. Larger saves use the bounded v1 list reader.
 const MAX_URL = 2048;
 const MAX_TITLE = 300;
 const SAVE_DELAY_MS = 2000;
@@ -126,7 +126,7 @@ function create(c = {}) {
   function load() {
     entries.clear();
     if (!file) return;
-    const data = store.readJson(file, MAX_FILE);
+    const data = require('./data-format').readList(file,'entries',MAX_ENTRIES,MAX_FILE);
     if (!require('./data-format').readable(file,data)) return;
     const list = data && data.v === 1 && Array.isArray(data.entries) ? data.entries : [];
     const good = [];

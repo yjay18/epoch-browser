@@ -19,6 +19,8 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 ## Current rules
 
+§362. History and bookmarks must reopen their own output up to their supported entry counts. Compact an expanded Unicode bookmark only when its canonical URL is identical.
+
 §361. Session v1 and v2 remain supported. A newer session, history or bookmark format stops normal startup. Direct readers also mark those files to prevent a later empty write.
 
 §359. Find tabs › Audio lists playing, recently paused and muted tabs. Activate the title to go there. Playback controls leave the current tab in place. Visualize pins a playing web tab in its own window.

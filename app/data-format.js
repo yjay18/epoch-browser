@@ -56,4 +56,48 @@ function checkTree(root) {
     for (const name of Object.keys(versions)) if (name!=='profiles.json') check(dir,name);
   }
 }
-module.exports = {assertReadable,readable,checkTree};
+// §362. A full history or bookmark list can exceed the old whole-file JSON
+// budget. Its v1 writer emits one flat array of objects. Decode only complete
+// objects at a time, keeping the partial row as bytes so split UTF-8 is exact.
+// The literal boundary below cannot occur in a string (the quote is escaped).
+function readList(file, key, maxCount, budget) {
+  const store = require('./store');
+  if (!file || store.isEphemeral(file)) return;
+  let fd;
+  try {
+    const stat = fs.lstatSync(file,{throwIfNoEntry:false});
+    if (!stat || stat.size<=budget) return store.readJson(file,budget);
+    const maxRow = key==='entries' ? 8192 : 32768;
+    const start = Buffer.from('{"v":1,"'+key+'":['), split = Buffer.from('},{"');
+    if (!stat.isFile() || stat.size > maxRow*maxCount + start.length+2) throw Error('list size');
+    fd = fs.openSync(file,'r');
+    const head = Buffer.alloc(start.length);
+    if (fs.readSync(fd,head)!==head.length || !head.equals(start)) throw Error('list format');
+    const rows = [], chunk = Buffer.allocUnsafe(256*1024+maxRow);
+    const add = end => {
+      if (end.length>maxRow || rows.length>=maxCount || end[0]!==123 || end.at(-1)!==125) throw Error('list entry');
+      rows.push(JSON.parse(end.toString('utf8')));
+    };
+    let tail=0, size;
+    while ((size=fs.readSync(fd,chunk,tail,chunk.length-tail,null))>0) {
+      const data=chunk.subarray(0,tail+size);
+      let from=0, index;
+      while ((index=data.indexOf(split,from))!==-1) {
+        add(data.subarray(from,index+1));
+        from=index+2;
+      }
+      tail=data.length-from;
+      if (tail>maxRow+2) throw Error('list entry');
+      data.copy(chunk,0,from);
+    }
+    if (tail<4 || chunk.toString('ascii',tail-2,tail)!==']}') throw Error('list end');
+    add(chunk.subarray(0,tail-2));
+    return {v:1,[key]:rows};
+  } catch {
+    // Unknown or incomplete large input stays intact. A partial list must
+    // never become the next save, even during normal shutdown.
+    store.leaveAlone(file);
+    return;
+  } finally { if (fd!==undefined) fs.closeSync(fd); }
+}
+module.exports = {assertReadable,readable,checkTree,readList};

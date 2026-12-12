@@ -5,7 +5,7 @@
 'use strict';
 
 const path = require('node:path');
-const { readJson, writePrivate } = require('./store');
+const { writePrivate } = require('./store');
 const profiles = require('./profiles');
 
 const FILE = 'bookmarks.json'; // { v:1, items:[Bookmark] }
@@ -15,8 +15,16 @@ const MAX = 10000;
 /** Only http(s), hash stripped, de-duplicated by folder+space+url on import. Pure. */
 function normalize(url) {
   try {
-    if (String(url).length > 2048) return null;
-    const u = new URL(String(url)); if (u.protocol !== 'http:' && u.protocol !== 'https:') return null; u.hash = ''; return u.href;
+    const raw = String(url);
+    if (raw.length > 9 * 2048) return null;
+    const u = new URL(raw);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    u.hash = '';
+    if (u.href.length <= 2048) return raw.length <= 2048 ? u.href : null;
+    // UTF-8 percent encoding can expand a short path beyond the bar's length
+    // limit. Keep the compact spelling only if it opens the very same address.
+    const short = decodeURI(u.href);
+    return short.length <= 2048 && new URL(short).href === u.href ? short : null;
   } catch { return null; }
 }
 const clip = (s, n) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().slice(0, n);
@@ -34,7 +42,7 @@ function create(c = {}) {
   /** Load <dir>/bookmarks.json, dropping malformed or duplicate items, at most MAX. */
   function load() {
     items = []; seq = 0;
-    const raw = file ? readJson(file) : undefined;
+    const raw = require('./data-format').readList(file,'items',MAX,16*1024*1024);
     if (!require('./data-format').readable(file,raw)) return;
     const seen = new Set(), ids = new Set();
     for (const b of raw && Array.isArray(raw.items) ? raw.items : []) {
@@ -189,6 +197,10 @@ if (require.main === module) {
   assert.equal(normalize('https://a.com/x#frag'), 'https://a.com/x');
   assert.equal(normalize('javascript:alert(1)'), null);
   assert.equal(normalize('https://a.com/' + 'x'.repeat(2048)), null);
+  const unicode = 'https://a.com/' + '秋'.repeat(240) + '?q=%2F',
+    encoded = new URL(unicode).href;
+  assert.ok(encoded.length > 2048 && normalize(unicode)===unicode && normalize(encoded)===unicode);
+  assert.equal(new URL(normalize(encoded)).href,encoded,'a previously saved long escape sequence opens the original URL');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-bm-'));
   const PA = { id: 'a', dir }, PB = { id: 'b', dir: path.join(dir, 'B') };
   fs.mkdirSync(PB.dir);

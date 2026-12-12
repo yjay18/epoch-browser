@@ -242,6 +242,24 @@ async function incompatibleData() {
 }
 async function recovery() {
   await incompatibleData();
+  const lists = temp();
+  try {
+    const F=require('../data-format'), store=require('../store');
+    for (const key of ['entries','items']) {
+      const file = path.join(lists,key==='entries' ? 'history.json' : 'bookmarks.json');
+      const rows = Array.from({length:400},(_,i)=>({id:i,url:'https://demo.invalid/'+i,
+        title:'Quoted },{" and a slash\\ '+ '海⭐'.repeat(260) + i}));
+      const data={v:1,[key]:rows};
+      fs.writeFileSync(file,JSON.stringify(data));
+      assert.deepEqual(F.readList(file,key,rows.length,100),data,'large v1 '+key+' cross buffers without altering UTF-8 or quoted punctuation');
+      const truncated = JSON.stringify(data).slice(0,-3);
+      fs.writeFileSync(file,truncated);
+      assert.equal(F.readList(file,key,rows.length,100),undefined,'no partial rows');
+      store.writePrivate(file,'{}');
+      assert.ok(fs.readFileSync(file,'utf8')===truncated && !fs.existsSync(file+'.bad'));
+    }
+    console.log('362 large lists ok · bounded decoding, UTF-8, escaping and incomplete file preservation');
+  } finally { fs.rmSync(lists,{recursive:true,force:true}); }
   const root = temp(), R = require('../recovery'), P = { id: 'aaaaaaaa', dir: root };
   try { assert.equal(R.begin(P), false); R.log(P, 'crashed', 3); assert.ok(!fs.existsSync(path.join(root, 'crashes.json'))); R.clean(P); fs.writeFileSync(path.join(root, 'running.json'), '{"v":1}'); assert.equal(R.begin(P), true); assert.equal(R.begin(P), false); R.clean(P); require('../settings-store').of(P).set('recovery', { log: true }); for (let i = 0; i < 110; i++) R.log(P, 'crashed', 3); assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'crashes.json'))).items.length, 100); assert.equal(R.begin({ incognito: true }), false); console.log('recovery self-check ok'); }
   finally { R.clean(P); require('../settings-store').of.drop(P.id); fs.rmSync(root, { recursive: true, force: true }); }
