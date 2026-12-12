@@ -15133,3 +15133,9 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 - Opening or focusing a window can choose the command target. Background reads of appearance, installed plugins, provider mode, usage, active profile information, Home, updates and task or replay data must leave that target intact. Resolve Home through the sender’s own window. Retain all frame, profile and private-mode gates.
 - Send ghosts:view to the retained panel on open, close and load. A closed panel can still report visible. Stop replay and routine timers and invalidate pending frames whenever the panel closes or the document hides. Retain playback position without advancing or pausing the agent. Restart one set of updates on return.
 - The phaseD, phaseE and ui hidden suites cover two-window task and configuration reads, playback suspension, resumed polling and an independent running task. Restore the hidden-window throttling setting after the replay fixtures.
+
+## 356. Keep refused pages and raw provider errors out of conversations
+
+- When /ask cannot read a page, send just its ordinal and the fact the read failed. Do not copy its host, address, title, page details or a thrown message into the request. Preserve the ordinal of each successful page for quotes, using the URL from that same read.
+- An error response may repeat part of a request. Map provider HTTP and stream failures to local text, including the numeric status where available. Keep raw diagnostics inside transport checks for compatibility, rate limits and credential status. Use fixed rejection or expiry text for a saved key, notifications and UI events. Preserve the part of a streamed answer that arrived before the failure.
+- Exercise refused and failed reads in the agent self-test and the hidden asks suite. Use the fake model catalogue in providers.js and both streaming protocols in chat-store.js to verify the text, saved messages, key flags, events and notifications.

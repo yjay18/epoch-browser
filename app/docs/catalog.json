@@ -4866,6 +4866,14 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "356": {
+      "summary": "Keep refused pages and raw provider errors out of conversations",
+      "areas": ["chat-agent", "providers-spend", "privacy-blocking", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "154", "scope": "Unsuccessful reads convey only the page number."},
+        {"kind": "amends", "target": "205", "scope": "Citations use the URL from the successful read."}
+      ]
+    },
     "355": {
       "summary": "Keep background reads passive and pause playback when Ghost tabs closes",
       "areas": ["ghost-viewer", "profiles-spaces", "shell-ipc", "tests"],

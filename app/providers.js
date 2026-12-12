@@ -270,10 +270,10 @@ async function fetchModels({ id, key, baseUrl, signal, probing = false, inline =
     const msg = errText(r.body, key);
     if (isKeyRejection(r.status, msg)) {
       if (!probing) keyRejected(e.slot, e.host, msg || `HTTP ${r.status}`, profile, inline); // a wrong probe candidate says nothing about the key
-      return { ok: false, error: /expired/i.test(msg) ? 'expired' : 'no-key', message: `${p.label} rejected the key${msg ? ': ' + msg : ''}` };
+      return { ok: false, error: /expired/i.test(msg) ? 'expired' : 'no-key', message: `${p.label} rejected the key. ${/expired/i.test(msg) ? 'Replace the expired key.' : 'Check it and try again.'}` };
     }
     if (r.status === 429) return { ok: false, error: 'quota', message: `${p.label} is rate-limiting · try again shortly` };
-    return { ok: false, error: 'api', message: `${p.label} model list: HTTP ${r.status}${msg ? ' · ' + msg : ''}` };
+    return { ok: false, error: 'api', message: providerProblem(r.status, msg, true) };
   }
   const b = r.body;
   const list = Array.isArray(b) ? b : Array.isArray(b && b.data) ? b.data : Array.isArray(b && b.models) ? b.models : null;
@@ -607,6 +607,25 @@ function isKeyRejection(status, message) {
   return status === 403 && /\b(api.?key|key|token|credential|auth\w*|expired|invalid|revoked|unauthori[sz]ed)\b/i.test(m)
     && !/\b(model|plan|region|country|quota|tier|subscription|not included|not available)\b/i.test(m);
 }
+// Providers can echo arbitrary input, including a prompt or a private address. Details
+// inform local compatibility checks only. Show Dot's own text and the HTTP status.
+function providerProblem(status, detail = '', catalog = false) {
+  const code = Number.isInteger(status) && status >= 400 && status <= 599 ? ' (' + status + ')' : '';
+  let message;
+  if (isKeyRejection(status, detail)) message = 'The provider rejected the key. Check it in Settings › AI';
+  else if (status === 402) message = 'Check the plan or remaining credit with your provider';
+  else if (status === 403) message = catalog ? 'The provider did not allow access to its model list' : 'This request was denied. Check model access or choose another model';
+  else if (status === 404) message = catalog ? 'No model list was found. Check the provider address' : 'The model or its address was not found. Check Settings › AI';
+  else if (status === 408 || status === 504) message = 'The provider timed out. Try again shortly';
+  else if (status === 429) message = 'The provider is limiting requests. Try again shortly';
+  else if (status >= 500) message = 'The provider is temporarily unavailable. Try again shortly';
+  else if (catalog) message = 'Could not load models. Check the provider settings';
+  else if (status === 413 || /\b(context[_ ]length|context window|too many tokens|prompt is too long)/i.test(detail))
+    message = 'The request is too long. Send less context or start a new chat';
+  else if (!code) message = 'The provider stopped the reply. Try again';
+  else message = 'The provider could not use this request. Try a different model';
+  return message + code;
+}
 /** A call with this key worked: a rejected mark goes, and a later rejection notifies again. */
 function keyAccepted(slot, P) {
   if (!slot) return;
@@ -618,12 +637,12 @@ function keyAccepted(slot, P) {
 /** A provider rejected a key (isKeyRejection): flag it at once (settings shows it), key:rejected, one notification per slot. */
 function keyRejected(slot, host, message, P, inline = false) {
   if (!slot) return;
-  const msg = String(message || '').replace(/\bsk-[\w-]{8,}/g, 'sk-…').slice(0, 200);
+  const msg = /expired/i.test(message || '') ? 'Key expired' : 'Key rejected';
   try { require('./keys').flagRejected(slot, msg, P || undefined); } catch {}
   if (!ctx || inline) return;
   const ev = { slot, host: host || hostOfSlot(slot), message: msg };
   everyWindow(c => { c.send('key:rejected', ev); if (c.sendTo) c.sendTo('settings', 'key:rejected', ev); });
-  if (!warned.has('rejected|' + slot)) { warned.add('rejected|' + slot); ctx.notify({ title: 'Dot · API key', body: `${ev.host} rejected your key${msg ? ': ' + msg : ''}` }); }
+  if (!warned.has('rejected|' + slot)) { warned.add('rejected|' + slot); ctx.notify({ title: 'Dot · API key', body: `${ev.host} rejected your key. Check Settings › AI.` }); }
 }
 
 // ---- IPC ----
@@ -706,7 +725,7 @@ function acceptsImages({ model } = {}) {
 module.exports = { referencePrice, acceptsImages, PRESETS, FREE_IDS, PAID_IDS, FREE_ORDER, RECOMMENDED, preset, routeFor, resolve, endpoints, effectiveBase, slotOf,
   cache, fetchModels, probeBaseUrl, refresh, modelsFor, priceOf, costOf, isFree, isFreeId, checkPrice, setPrice, applyLookup, mode, setMode, freePick,
   reportedCost, worth, isOpenCode, sessionUuid, sessionHeaders, cheapPick,
-  currentPresetId, scanExpiry, isKeyRejection, keyRejected, keyAccepted, register, _setBase };
+  currentPresetId, scanExpiry, isKeyRejection, providerProblem, keyRejected, keyAccepted, register, _setBase };
 
 // node providers.js : presets, routing, endpoints + slots, model lists (cache, provenance, merge), probing, prices,
 // free mode, expiry events. Fake fetch and a temp dir; no network, no Electron.
@@ -841,13 +860,24 @@ if (require.main === module) {
       assert.equal(effectiveBase('opencode'), 'https://opencode.ai/inference/openai/v1', 'a failed probe keeps the last good base');
 
       // a rejected key: flagged, key:rejected, never the key in the message
-      answer = () => ({ status: 401, body: { error: { message: 'API key expired: ' + vault['openai-compatible@https://api.groq.com'] } } });
+      const echoed = 'opaque-error-body';
+      assert.match(providerProblem(400, echoed + ' context_length_exceeded'), /request is too long.*400/);
+      for (const status of [0,400,401,402,403,404,408,413,429,500,504]) {
+        assert.ok(!providerProblem(status, echoed).includes(echoed));
+      }
+      answer = () => ({ status: 404, body: { error: { message: echoed } } });
+      const missing = await fetchModels({ id:'groq' });
+      assert.match(missing.message, /provider address.*404/);
+      assert.ok(!missing.message.includes(echoed));
+      answer = () => ({ status: 401, body: { error: { message: 'API key expired ' + echoed + ': ' + vault['openai-compatible@https://api.groq.com'] } } });
       const rj = await fetchModels({ id: 'groq' });
       assert.equal(rj.error, 'expired');
       const ev = events.find(([ch]) => ch === 'key:rejected');
       assert.ok(ev && ev[1].slot === 'openai-compatible@https://api.groq.com' && ev[1].host === 'api.groq.com');
       assert.ok(!JSON.stringify(events).includes('gggggggg') && !rj.message.includes('gggggggg'), 'no key in events or messages');
       assert.ok(require('./keys').info('openai-compatible@https://api.groq.com').rejected);
+      assert.ok(!JSON.stringify([events,notifications,rj,require('./keys').info(ev[1].slot).rejected]).includes(echoed),
+        'no provider echo in status, persisted rejection, events or notifications');
       keyAccepted('openai-compatible@https://api.groq.com');
       const beforeInline = [events.length, notifications.length];
       assert.equal((await fetchModels({ id: 'groq', inline: true })).error, 'expired');

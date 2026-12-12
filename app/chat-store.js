@@ -252,7 +252,7 @@ async function httpError(res, sel, key) {
     try { P().keyRejected(sel.e.slot, sel.e.host, message, sel.profile); } catch { /* the reply still reports it */ } // flags it, key:rejected (slot + host only)
     return fail('expired', message);
   }
-  return fail('api', `API error ${res.status}${detail ? ': ' + detail : ''}`);
+  return fail('api', P().providerProblem(res.status, detail));
 }
 
 // Media vision reuses the chat wire/stream machinery without opening or persisting a chat or granting tools.
@@ -401,7 +401,7 @@ async function stream({ sel, key, system, messages, signal, onText, onWait = () 
           if (anth) {
             if (j.type === 'content_block_start' && j.content_block?.type === 'tool_use') { const t = { id:j.content_block.id||hex(8), name: j.content_block.name, args: j.content_block.input && Object.keys(j.content_block.input).length ? JSON.stringify(j.content_block.input) : '' }; toolCalls.set(j.index, t); out.tools.push(t); }
             if (j.type === 'content_block_delta' && j.delta?.type === 'input_json_delta') { const t = toolCalls.get(j.index); if (t && t.args.length < 1048576) t.args += String(j.delta.partial_json || '').slice(0,1048576-t.args.length); }
-            if (j.type === 'error') throw fail('api', 'API error: ' + scrub((j.error && j.error.message) || 'stream failed', key).slice(0, 160));
+            if (j.type === 'error') throw fail('api', P().providerProblem(0, j.error?.message));
             if (j.type === 'message_start' && j.message && j.message.usage) { out.inTokens = num(j.message.usage.input_tokens) ?? null; report(j.message.usage); }
             if (j.type === 'content_block_delta' && j.delta && j.delta.type === 'text_delta') text = String(j.delta.text || '');
             if (j.type === 'message_delta') {
@@ -411,7 +411,7 @@ async function stream({ sel, key, system, messages, signal, onText, onWait = () 
             }
             if (j.type === 'message_stop') return out;
           } else {
-            if (j.error) throw fail('api', 'API error: ' + scrub((j.error && j.error.message) || j.error, key).slice(0, 160));
+            if (j.error) throw fail('api', P().providerProblem(0, j.error?.message));
             const c = Array.isArray(j.choices) ? j.choices[0] : null;
             for (const part of c?.delta?.tool_calls || []) { let t = toolCalls.get(part.index); if (!t && toolCalls.size < 4) { t = { id:part.id||hex(8), name: '', args: '' }; toolCalls.set(part.index, t); out.tools.push(t); } if (t) { t.name = (t.name + (part.function?.name || '')).slice(0,64); if (t.args.length < 1048576) t.args += String(part.function?.arguments || '').slice(0,1048576-t.args.length); } }
             if (c && c.delta && typeof c.delta.content === 'string') text = c.delta.content;
@@ -1961,13 +1961,23 @@ if (require.main === module) {
   const reqs = [];
   const pageScript = [];
   let cachedUsage = {};
-  let mode429 = false, mode401 = false, rejectOpts = false, thinker = false;
+  let mode429 = false, mode401 = false, rejectOpts = false, thinker = false, bodyFailure;
   const server = http.createServer((req, res) => {
     let raw = '';
     req.on('data', d => { raw += d; });
     req.on('end', () => {
       const body = JSON.parse(raw || '{}');
       reqs.push({ url: req.url, headers: req.headers, body });
+      if (bodyFailure) {
+        const event = JSON.stringify({ type:'error', error:{message:'Access denied for this model. opaque-error-body'} });
+        if (bodyFailure === 'http') { res.writeHead(403, {'content-type':'application/json'}); return res.end(event); }
+        const partial = req.url.endsWith('/messages')
+          ? {type:'content_block_delta', delta:{type:'text_delta', text:'Before interruption.'}}
+          : {choices:[{delta:{content:'Before interruption.'}}]};
+        res.writeHead(200, {'content-type':'text/event-stream'});
+        res.write('data: '+JSON.stringify(partial)+'\n\n');
+        return res.end('data: '+event+'\n\n');
+      }
       if (mode429) { res.writeHead(429, { 'content-type': 'application/json' }); return res.end('{"error":{"message":"slow down"}}'); }
       if (mode401) { res.writeHead(401, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: { message: 'key expired: ' + (req.headers['x-api-key'] || req.headers.authorization) } })); }
       if (body.stream_options && rejectOpts) { res.writeHead(422); return res.end('{"error":"extra field"}'); }
@@ -2213,6 +2223,20 @@ if (require.main === module) {
       const r4 = await handlers['chat:send']({ provider: 'groq', model: groqModel, text: 'again' });
       assert.equal(r4.error, 'quota'); assert.match(r4.message, /rate-limiting the free tier · try again shortly/);
       mode429 = false;
+      const checkProviderFailure = async (provider, model, phase) => {
+        bodyFailure = phase;
+        try {
+          const failed = await handlers['chat:send']({provider, model, text:'Test provider error handling'});
+          assert.equal(failed.error, 'api');
+          assert.match(failed.message, phase==='http' ? /Check model access.*403/ : /stopped the reply/);
+          const stored = await handlers['chat:get']({id:failed.chatId});
+          assert.equal(stored.chat.messages.at(-1).error, failed.message);
+          if (phase==='stream') assert.equal(stored.chat.messages.at(-1).text, 'Before interruption.');
+          assert.doesNotMatch(JSON.stringify([sent, stored, failed, rejected]), /opaque-error-body/);
+        } finally { bodyFailure = null; }
+      };
+      await checkProviderFailure('groq', groqModel, 'http');
+      await checkProviderFailure('groq', groqModel, 'stream');
       // a model that wants its earlier reasoning back gets it after asking once, and from then on; the page never sees it
       thinker = true;
       const t1 = await handlers['chat:send']({ provider: 'groq', model: groqModel, text: 'think once' });
@@ -2237,6 +2261,7 @@ if (require.main === module) {
       assert.deepEqual(rejected.at(-1).slice(0, 2), ['anthropic', new URL(base).host]);
       assert.ok(!JSON.stringify([rejected, sent, r5]).includes(keyStore.anthropic), 'the key never leaks');
       mode401 = false;
+      await checkProviderFailure('anthropic', 'claude-haiku-5-5', 'stream');
 
       // pass 4.6 · OpenCode: every streamed request carries x-opencode-session, one stable id per chat, on both routes; the
       // reply is worth the provider's list cost and says "plan" when the Go plan paid; a free model is only ever free

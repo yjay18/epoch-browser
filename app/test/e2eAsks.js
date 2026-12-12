@@ -43,6 +43,20 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
     settings.set('agentSites', { neverOpen: [], alwaysAsk: [] });
     mainExports.setTestNotification(FakeNotification);
     id = tabs.create({ url }); await loaded(id);
+    // A refused read is not permission to send that page's URL, title or error.
+    const refused = tabs.create({ url:url+'login/fixture-id?opaque_token=fixture-01234#fixture-hash' });
+    try {
+      await loaded(refused);
+      const sent = [];
+      agent.setProvider({ name:'privacy-check', available:()=>true, complete:async req=>{
+        sent.push(JSON.stringify(req.messages));
+        return {stop_reason:'end_turn',content:[{type:'text',text:'No page content.'}]};
+      } });
+      const answer = await S("dot.agent.ask('What is available?')");
+      check('356 /ask leaves refused addresses, query strings, titles and body out of the model request',
+        answer.ok && sent.length===1 && sent[0].includes('Page 1 could not be read.') &&
+        !/127\.0\.0\.1|fixture-id|opaque_token|fixture-01234|fixture-hash|Ask fixture|Show orders|Search now/.test(sent[0]));
+    } finally { tabs.close(refused); tabs.activate(id); agent.setProvider(null); }
     // A focused, visible window without putting one on the owner's screen: test windows stay hidden, so focus is
     // stubbed and what main asks of the window and the bar (show, focus) is recorded instead of read back from the OS.
     const raised = [], barFocus = [], sw = Wr.shellView.webContents;
