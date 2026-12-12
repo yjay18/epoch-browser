@@ -6,8 +6,8 @@ const permissions = require('./permissions');
 const privacy = require('./privacy');
 const BAD = { ok: false, error: 'bad-input' };
 
-function target(P, p) {
-  const m = tabs.of(P), t = m?.list().tabs.find(t => t.id === p.tabId && t.id === m.activeId());
+function target(P, p, W) {
+  const m = W ? W.tabs : tabs.of(P), t = m?.list().tabs.find(t => t.id === p.tabId && t.id === m.activeId());
   if (!t || t.isHome || t.internal || t.error || t.url !== p.url || !/^https?:\/\//.test(t.url)) return null;
   const wc = m.wcOf(t.id);
   return wc && wc.getURL() === t.url ? { m, t, wc, origin: new URL(t.url).origin } : null;
@@ -20,13 +20,15 @@ function ruleFor(lists, host) {
     inheritedValue: never.some(h => h !== host) ? 'never' : ask.some(h => h !== host) ? 'ask' : 'default' };
 }
 function register(ctx) {
-  ctx.handle('site:get', async (p, { profile: P }) => {
-    const x = target(P, p);
+  ctx.handle('site:get', async (p, { profile: P, W }) => {
+    const x = target(P, p, W);
     if (!x) return BAD;
-    const { t, wc, origin } = x, saved = permissions.of(P).origins.get(origin) || {};
+    const { wc, origin } = x;
     const data = await privacy.siteData(wc, origin);
-    if (!target(P, p)) return BAD;
-    const switches = require('./site-switches').of(P, t.url);
+    const current = target(P, p, W);
+    if (!current || current.wc !== wc) return BAD;
+    const { t } = current, saved = permissions.of(P).origins.get(origin) || {};
+    const sw = require('./site-switches'), switches = sw.of(P, t.url);
     return { ok: true, annoyancesAvailable: t.blocking && settings.of(P).get('blocker').annoyances, tabId: t.id, url: t.url, origin, blocking: t.blocking, blocked: t.blocked, zoom: t.zoom,
       permissions: Object.fromEntries(permissions.NAMES.map(n => [n, saved[n] || (permissions.hasOnce(wc, origin, [n]) ? 'once' : permissions.askableOrigin(origin) ? 'ask' : 'deny')])),
       usedPermissions: permissions.usedFor(wc, origin),
@@ -34,7 +36,7 @@ function register(ctx) {
       agent: ruleFor(settings.of(P).get('agentSites'), new URL(origin).hostname),
       safeBrowsing: { enabled: settings.of(P).get('safeBrowsing').enabled, warning: !!require('./safe-browsing').warningOf(wc) },
       guard: require('./privacy-guard').siteView(P, wc, t.url), // 69: fingerprint protection and cookie banners here
-      switches }; // §186
+      reset:sw.reviewReset(P, wc, t.url), switches }; // §186, §357
   });
   ctx.handle('site:set', async (p, { profile: P }) => {
     const x = target(P, p);
@@ -63,8 +65,12 @@ function register(ctx) {
     }
     if (p.op === 'dark' && typeof p.value === 'boolean') { const r = sw.setDark(P, wc, t.url, p.value); return r.ok ? { ok: true } : r; }
     if (p.op === 'unhide' && typeof p.value === 'string') { const r = sw.unhide(P, wc, t.url, p.value); return r.ok ? { ok: true } : r; }
-    if (p.op === 'broken') {
-      const r = sw.siteBroken(P, t.url);
+    if (p.op === 'retry' || p.op === 'restore') {
+      return require('./blocker').reloadOnce(P, wc, t.url, p.op === 'retry', () => m.reload(t.id))
+        ? { ok:true } : { ok:false, error:'refused', message:'Page changed or still loading. Try again.' };
+    }
+    if (p.op === 'undo-reset' || (p.op === 'broken' && p.confirmed === true)) {
+      const r = sw.siteBroken(P, t.url, wc, p.revision, p.op === 'undo-reset');
       if (r.ok && target(P, p)) m.reload(t.id);
       return r;
     }

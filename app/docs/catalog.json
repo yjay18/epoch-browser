@@ -4866,6 +4866,15 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "357": {
+      "summary": "Try one reload before changing saved site protections",
+      "areas": ["privacy-blocking", "tabs-navigation", "shell-ipc", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "186", "scope": "Keep the full reset behind a review and add a single-page retry."},
+        {"kind": "amends", "target": "261", "scope": "Restore saved annoyance overrides and leave other tabs filtering normally."},
+        {"kind": "amends", "target": "355", "scope": "Resolve passive site reads through the sending window."}
+      ]
+    },
     "356": {
       "summary": "Keep refused pages and raw provider errors out of conversations",
       "areas": ["chat-agent", "providers-spend", "privacy-blocking", "tests"],

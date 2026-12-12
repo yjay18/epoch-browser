@@ -178,9 +178,9 @@ const cfgOf = Pr => {
   return cfgs.get(k);
 };
 /** TabState.blocking for an http(s) page of P: false when blocking is off or its site is an exception. Cheap. */
-function blockingFor(Pr, url) {
+function blockingFor(Pr, url, wc) {
   const site = siteOf(url), c = cfgOf(Pr);
-  return !!c.enabled && !(site && c.exceptions.includes(site));
+  return !!c.enabled && !(site && c.exceptions.includes(site)) && !pausedFor(Pr, wc, url);
 }
 
 function annoyanceFor(Pr, url, cfg = cfgOf(Pr)) {
@@ -266,6 +266,32 @@ function cachedFor(url, engine = S.engine) {
 
 const watched = new WeakMap(); // tab webContents -> {Pr, dispose}; a ghost working for the agent is never in it
 
+// §357: only the requested reload, on the same watched page. No session or site exception.
+// The next document, even at the same address, always starts with the normal rules.
+function pausedFor(Pr, wc, url) {
+  const entry = wc && watched.get(wc), retry = entry?.retry;
+  if (!retry || entry.Pr !== Pr || retry.armed || wc.isDestroyed() || !/^https?:/.test(url)) return false;
+  try { return new URL(url).origin === retry.origin; } catch { return false; }
+}
+function endRetry(entry) {
+  if (entry?.retry) { clearTimeout(entry.retry.timer); delete entry.retry; }
+}
+function reloadOnce(Pr, wc, url, pause, reload) {
+  const entry = watched.get(wc);
+  if (!entry || entry.Pr !== Pr || wc.isDestroyed() || wc.getURL() !== url || !/^https?:\/\//.test(url) ||
+      wc.isLoading() || (pause ? entry.retry || !blockingFor(Pr, url) : !pausedFor(Pr, wc, url))) return false;
+  if (!pause) endRetry(entry);
+  else {
+    const retry = entry.retry = { armed:true, url, origin:new URL(url).origin };
+    // A cancelled beforeunload or a reload that never starts must not arm a future visit.
+    retry.timer = setTimeout(() => { if (entry.retry === retry) endRetry(entry); }, 2000);
+    retry.timer.unref();
+  }
+  try { if (reload() !== false) return true; } catch {}
+  endRetry(entry);
+  return false;
+}
+
 /**
  * The preload's `dot:scriptlets` (33), synchronous, once per frame that loads a document. Only main's own facts count:
  * the sending frame's URL and its top frame's, the tab it belongs to and that tab's profile; nothing the renderer sends.
@@ -282,7 +308,7 @@ function scriptletsForFrame(wc, frame) {
     if (require('./cloudflare').forFrame(wc, frame)) return null;
     const url = String(frame.url || ''), top = String((frame.top || frame).url || '');
     if (!/^https?:/i.test(url) || !/^https?:/i.test(top)) return null;
-    if (!blockingFor(w.Pr, top) || isAuth(top, AUTH_FROM) || isAuth(url, AUTH_TO) || pageAllowed(top)) return null;
+    if (!blockingFor(w.Pr, top, wc) || isAuth(top, AUTH_FROM) || isAuth(url, AUTH_TO) || pageAllowed(top)) return null;
     const base = cachedFor(url), engine = annoyanceFor(w.Pr, top);
     const extra = engine && !pageAllowed(top, engine) && cachedFor(url, engine);
     if (!base || !extra) return base || extra || null;
@@ -298,6 +324,7 @@ function scriptletsForFrame(wc, frame) {
 function watch(Pr, _tabId, wc) {
   if (!wc || typeof wc.on !== 'function') return () => {};
   if (watched.has(wc)) return watched.get(wc).dispose;
+  const entry = { Pr };
   const ears = [], on = (ev, fn) => { wc.on(ev, fn); ears.push([ev, fn]); };
   let doc = null, timer = null; // doc: this document's state (selectors inserted so far); a navigation starts a new one
   const insert = async (d, styles) => {
@@ -310,7 +337,7 @@ function watch(Pr, _tabId, wc) {
     try {
       if (wc.isDestroyed() || !S.engine) return;
       const url = wc.getURL();
-      if (!/^https?:/i.test(url) || require('./cloudflare').forFrame(wc, wc.mainFrame) || !blockingFor(Pr, url) || isAuth(url, AUTH_FROM) || pageAllowed(url)) return;
+      if (!/^https?:/i.test(url) || require('./cloudflare').forFrame(wc, wc.mainFrame) || !blockingFor(Pr, url, wc) || isAuth(url, AUTH_FROM) || pageAllowed(url)) return;
       const d = doc || (doc = { done: new Set(), base: new WeakSet() });
       const extra = annoyanceFor(Pr, url);
       const engines = extra && !pageAllowed(url, extra) ? [S.engine, extra] : [S.engine];
@@ -332,6 +359,12 @@ function watch(Pr, _tabId, wc) {
   const nav = (d, u, inPlace, isMain) => { // Electron 45: a details object; older: positional args
     const main = d && d.isMainFrame !== undefined ? d.isMainFrame : isMain, same = d && d.isSameDocument !== undefined ? d.isSameDocument : inPlace;
     const url = d && typeof d.url === 'string' ? d.url : u;
+    if (main && !same && entry.retry) {
+      if (entry.retry.armed && url === entry.retry.url) {
+        clearTimeout(entry.retry.timer);
+        entry.retry.armed = false;
+      } else endRetry(entry); // includes redirects
+    }
     if (main && !same && S.engine && /^https?:/i.test(url || '')) {
       cachedFor(url);
       const extra = annoyanceFor(Pr, url);
@@ -340,14 +373,18 @@ function watch(Pr, _tabId, wc) {
   };
   on('did-start-navigation', nav);
   on('did-redirect-navigation', nav);
+  on('will-prevent-unload', () => { if (entry.retry?.armed) endRetry(entry); });
+  on('did-fail-load', (e, _code, _reason, _url, main) => { if (e?.isMainFrame ?? main) endRetry(entry); });
+  on('render-process-gone', () => endRetry(entry));
   on('did-stop-loading', () => { run(); clearTimeout(timer); timer = setTimeout(run, 2500); });
   const dispose = () => {
     for (const [ev, fn] of ears.splice(0)) wc.removeListener(ev, fn);
-    clearTimeout(timer); doc = null;
+    clearTimeout(timer); doc = null; endRetry(entry);
     watched.delete(wc);
   };
-  on('destroyed', () => clearTimeout(timer));
-  watched.set(wc, { Pr, dispose });
+  on('destroyed', () => { clearTimeout(timer); endRetry(entry); });
+  entry.dispose = dispose;
+  watched.set(wc, entry);
   return dispose;
 }
 
@@ -521,6 +558,7 @@ function attachSession(ses, Pr) {
       let top = '';
       try { top = d.webContents && !d.webContents.isDestroyed() ? d.webContents.getURL() : ''; } catch {}
       top ||= d.referrer || '';
+      if (d.resourceType !== 'mainFrame' && pausedFor(Pr, d.webContents, top)) return cb({});
       const cfg = cfgOf(Pr);
       const requestVerdict = engine => verdict(d.url, top, d.resourceType, cfg, S.list, engine);
       let v = null;
@@ -550,7 +588,11 @@ function register(ctx) {
   S.root = ctx.root || null; S.isTest = !!ctx.isTest;
   if (settings.onAnyChange) settings.onAnyChange((Pr, key) => {
     if (key === 'siteSwitches') siteSwitches.delete(Pr.id);
-    if (key === 'blocker') { cfgs.delete(Pr.id); const m = tabs.of(Pr); if (m) m.refresh(); }
+    if (key === 'blocker') {
+      cfgs.delete(Pr.id);
+      if (ctx.windowsOf) { for (const w of ctx.windowsOf(Pr)) w.tabs?.refresh(); }
+      else tabs.of(Pr)?.refresh();
+    }
   });
 
   spaces.onSession((ses, _space, Pr) => attachSession(ses, Pr));
@@ -564,6 +606,10 @@ function register(ctx) {
     const cur = store.get('blocker'), excepted = cur.exceptions.includes(site);
     // with blocking off everywhere, a per-site flip would change nothing anyone can see: say so instead
     if (!cur.enabled) return { ok: false, error: 'blocking-off', message: 'blocking is off in settings' };
+    if (!excepted && pausedFor(profile,wc,wc.getURL())) {
+      return reloadOnce(profile,wc,wc.getURL(),false,()=>m.reload(id))
+        ? { ok:true, site, blocking:true } : { ok:false, error:'refused', message:'Wait for the page to load' };
+    }
     const exceptions = excepted ? cur.exceptions.filter(s => s !== site) : [...cur.exceptions, site];
     const r = store.set('blocker', { ...cur, exceptions });
     if (!r.ok) return r;
@@ -580,7 +626,7 @@ function register(ctx) {
   if (S.root) setImmediate(() => load().then(() => S.isTest ? schedule() : require('./first-web-page').ready.then(schedule)));
 }
 
-module.exports = { cleanUrl, attachSession, shouldBlock, parseList, register, blockingFor, watch, verdict, pageAllowed, hidingSelectors, isAuth, status, scriptletsFor, scriptletsForFrame,
+module.exports = { cleanUrl, attachSession, shouldBlock, parseList, register, blockingFor, pausedFor, reloadOnce, watch, verdict, pageAllowed, hidingSelectors, isAuth, status, scriptletsFor, scriptletsForFrame,
   LISTS, AUTH_HOSTS, AUTH_SITES, COSMETIC_WORLD,
   // tests: list URLs on a local server (also turns the schedule on in a test run), a fake clock, the hourly check now
   _setListUrls(map) { S.listUrls = map && typeof map === 'object' ? { ...map } : null; if (!S.listUrls && S.isTest && S.timer) { clearInterval(S.timer); S.timer = null; } schedule(); },

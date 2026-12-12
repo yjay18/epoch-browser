@@ -1653,6 +1653,45 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     await require('./test/shotSetup')({ p, profile, tabs, loaded, until, fit, unfit, shoot, sleep, settle: SETTLE_MS, owner: require('./profiles').windowOf(profile) });
   }
 
+  async function passSiteRepair(p, web) {
+    const prefs = require('./plugins').of(profile), saved = { theme:prefs.data.theme, auto:structuredClone(prefs.data.auto) };
+    const size = win.getContentSize(), min = win.getMinimumSize(), wc = tabs.wcOf(web);
+    const store = require('./settings-store').of(profile);
+    const old = Object.fromEntries(['siteSwitches','blocker','cookieBanners','fingerprint'].map(key=>[key,store.get(key)]));
+    const snap = async name => { await sleep(SETTLE_MS + 180); await shoot(p + 'control-repair-' + name); };
+    const show = async () => {
+      await S('openShield();true'); await overlay(true);
+      await until('site controls', ()=>S("!document.getElementById('siteJs').disabled"));
+    };
+    try {
+      prefs.configure({theme:'dot-dark', auto:{...saved.auto,mode:'off'}});
+      const sw=require('./site-switches');
+      tabs.activate(web); tabs.navigate(web,url); await loaded(web,url);
+      sw.set(profile,url,'autoplay',false);
+      await S('closePanel();closeShield();true'); await fit(wc,tabs.viewOf(web).getBounds());
+      await show(); await snap('options');
+      await S("document.getElementById('siteRetry').click();true");
+      await until('single retry',()=>S("shieldMenu.hidden && active().blockingPaused && !active().loading"));
+      await show(); await snap('paused');
+      await S("document.getElementById('siteBroken').click();true");
+      await snap('reset');
+      prefs.configure({theme:'dot-light'});
+      win.setMinimumSize(360,480); win.setContentSize(388,576); win.emit('resize');
+      await until('compact site controls', () => shellView.getBounds().width===388);
+      await fit(swc,shellView.getBounds()); await fit(wc,tabs.viewOf(web).getBounds());
+      await snap('compact');
+      await S("document.getElementById('siteReviewSave').click();true");
+      await until('saved site',()=>S("shieldMenu.hidden && !active().blockingPaused && !active().blocking && !active().loading"));
+      await show(); await snap('undo');
+    } finally {
+      await S('closeShield();true').catch(()=>{});
+      for (const w of [wc,swc]) if (w && !w.isDestroyed() && w.debugger.isAttached()) await unfit(w);
+      for (const [k,v] of Object.entries(old)) store.set(k,v);
+      win.setContentSize(...size); win.setMinimumSize(...min); win.emit('resize');
+      prefs.configure(saved);
+    }
+  }
+
   async function passLibrary(p, web) {
     const prefs = require('./plugins').of(profile), saved = { theme:prefs.data.theme, auto:structuredClone(prefs.data.auto) };
     const size = win.getContentSize(), wc = tabs.wcOf(web), space = tabs.currentSpace();
@@ -2601,7 +2640,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('#key to close', async () => !await visible('#key'));
 
       // Design iteration: DOT_SHOT_PASSES=passW26Settings,passW6SchedPanel captures only those passes (no count check).
-      if (ONLY) { const named = { passLibrary, passImportLimits, passImportFiles, passCommands, passTabSearch, passRequests, passSetup, passAgentControl, passDrawLibrary, passUploadCard, passW76DrawText, passW7YesCards, passF, passFeedback, passWave2Keys, passWave3Import, passAiOff, passMaterials, pass5b, pass5f, passW6Widget, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW8Widgets, passW28Designs, passW26Settings, passW75Menus, passW9Docs, passWave5Listen, passLaunch };
+      if (ONLY) { const named = { passSiteRepair, passLibrary, passImportLimits, passImportFiles, passCommands, passTabSearch, passRequests, passSetup, passAgentControl, passDrawLibrary, passUploadCard, passW76DrawText, passW7YesCards, passF, passFeedback, passWave2Keys, passWave3Import, passAiOff, passMaterials, pass5b, pass5f, passW6Widget, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW8Widgets, passW28Designs, passW26Settings, passW75Menus, passW9Docs, passWave5Listen, passLaunch };
         for (const name of ONLY) { if (!named[name]) throw new Error('Unknown pass ' + name); await withCity(profile, () => named[name](p, web)); }
         break; }
       if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await withCity(profile, () => pass45(p, web)); await pass46(p, web); await withCity(profile, () => pass5a(p, web)); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await withCity(profile, () => pass5f(p, web)); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web);

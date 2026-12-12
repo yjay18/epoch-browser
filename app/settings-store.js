@@ -342,6 +342,13 @@ function create(c = {}) {
   const listeners = new Set();
   const has = (key, field) => (Object.hasOwn(values, key) || SHARED_KEYS.includes(key)) && (field == null || Object.hasOwn(cur(key), field));
   const cur = key => (SHARED_KEYS.includes(key) ? sharedValues()[key] : values[key]);
+  function commit(next) {
+    const json = JSON.stringify({ v: 1, ...next }, null, 1);
+    if (Buffer.byteLength(json, 'utf8') > MAX_FILE) return { ok: false, error: 'bad-input', message: 'Settings are full. Use a smaller panel icon or remove unused panels.' };
+    if (file) writePrivate(file, json); // disk first: memory never claims what was not saved
+    values = next;
+    return { ok: true };
+  }
   const inst = {
     profile: P,
     /** @param {'search'|'downloads'|'blocker'|'ai'|'chat'|'ghost'|'vault'|'bookmarks'|'ai.mode'|…} key @returns a deep copy */
@@ -361,14 +368,25 @@ function create(c = {}) {
       if (!r.ok) return r;
       const accountChanged = key === 'vault' && r.value.onepasswordAccount !== values.vault.onepasswordAccount;
       if (accountChanged) r.value.onepasswordVault = '';
-      const next = { ...values, [key]: r.value };
-      const json = JSON.stringify({ v: 1, ...next }, null, 1);
-      if (Buffer.byteLength(json, 'utf8') > MAX_FILE) return { ok: false, error: 'bad-input', message: 'Settings are full. Use a smaller panel icon or remove unused panels.' };
-      if (file) writePrivate(file, json); // disk first: memory never claims what was not saved
-      values = next;
+      const saved = commit({ ...values, [key]: r.value });
+      if (!saved.ok) return saved;
       if (accountChanged) require('./onepassword').clearCache(P?.id);
       inst._emit(key, r.value);
       return { ok: true, value: copy(r.value) };
+    },
+    // §357: the shield's multi-setting site reset and undo are one private file change.
+    // No renderer can pass a batch of settings or observe a half-applied profile.
+    setSitePreferences(prefs) {
+      const next = { ...values }, changed = [];
+      for (const key of ['siteSwitches', 'blocker', 'fingerprint', 'cookieBanners']) {
+        const r = validate(key, prefs[key], true, values[key]);
+        if (!r.ok) return r;
+        if (JSON.stringify(r.value) !== JSON.stringify(values[key])) { next[key] = r.value; changed.push(key); }
+      }
+      if (!changed.length) return { ok:true };
+      const saved = commit(next);
+      if (saved.ok) for (const key of changed) inst._emit(key, next[key]);
+      return saved;
     },
     /** @param {(key:string, value:any)=>void} fn @returns {() => void} unsubscribe */
     onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },

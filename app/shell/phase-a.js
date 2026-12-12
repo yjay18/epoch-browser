@@ -16,10 +16,29 @@ async function siteEdit(patch) {
   siteMessage(r);
   if (r.ok) await loadSite();
 }
+async function siteReload(button, patch) {
+  const target = siteTarget, request = siteRequest;
+  if (!sameTarget(target) || button.disabled || shieldMenu.hidden) return;
+  button.disabled = true;
+  const result = await call(dot.site.set(target, patch));
+  button.disabled = false;
+  if (request !== siteRequest || !sameTarget(target) || shieldMenu.hidden) return;
+  if (result.ok) return closeShield();
+  siteMessage(result);
+  $('#siteMessage').scrollIntoView({block:'nearest'});
+}
+$('#siteRetry').onclick = () => siteReload($('#siteRetry'), {op:active()?.blockingPaused ? 'restore' : 'retry'});
+$('#siteReviewCancel').onclick = () => {
+  $('#siteReview').hidden = true;
+  $('#siteBroken').setAttribute('aria-expanded', 'false');
+  $('#siteBroken').focus();
+};
 async function loadSite() {
   const target = pageTarget(), request = ++siteRequest;
   siteTarget = target;
   $('#siteClearConfirm').hidden = true;
+  $('#siteReview').hidden = $('#siteBroken').hidden = $('#siteUndoReset').hidden = true;
+  $('#siteBroken').setAttribute('aria-expanded', 'false');
   $('#sitePermissions').replaceChildren();
   $('#siteData').textContent = 'Site data…';
   $('#siteSafe').textContent = '';
@@ -58,7 +77,7 @@ async function loadSite() {
   $('#shieldBanners').textContent = 'Reject cookie banners' + (g.banners.count ? ` · ${g.banners.count}` : '');
   $('#shieldPrint').onclick = () => siteEdit({ op: 'fingerprint', value: !g.fingerprint.on });
   $('#shieldBanners').onclick = () => siteEdit({ op: 'cookies', value: !g.banners.on });
-  // §186: the site's own switches; Site broken? puts them back and turns its protections off
+  // §186, §357: only explicitly reviewed changes persist across visits.
   const sw = r.switches;
   $('#shieldAnnoyances').hidden = !r.annoyancesAvailable;
   $('#shieldAnnoyances').setAttribute('aria-checked', String(r.annoyancesAvailable && sw.annoyances));
@@ -71,8 +90,23 @@ async function loadSite() {
     const row = el('div', 'site-row'), label = el('span', '', 'Hidden · ' + h.label), show = el('button', '', 'Show');
     show.type = 'button'; show.onclick = () => siteEdit({ op: 'unhide', value: h.sel }); row.append(label, show); return row;
   }));
+  const reset = r.reset;
+  if (!reset) return;
+  $('#siteUndoReset').hidden = !reset.undo;
+  $('#siteUndoReset').onclick = () => siteReload($('#siteUndoReset'), {op:'undo-reset', revision:reset.revision});
   $('#siteBroken').disabled = false;
-  $('#siteBroken').onclick = () => siteEdit({ op: 'broken' });
+  $('#siteBroken').hidden = !reset.changes.length;
+  $('#siteBroken').onclick = () => {
+    $('#siteReviewTitle').textContent = 'Save changes for ' + reset.site + '?';
+    $('#siteReviewChanges').replaceChildren(...reset.changes.map(text => el('li', '', text)));
+    $('#siteBroken').setAttribute('aria-expanded', 'true');
+    $('#siteReview').hidden = false;
+    shieldMenu.scrollTop = 0;
+    $('#siteReviewCancel').focus();
+  };
+  $('#siteReviewSave').onclick = () => {
+    if (!$('#siteReview').hidden) siteReload($('#siteReviewSave'), {op:'broken', confirmed:true, revision:reset.revision});
+  };
 }
 $('#siteZoomOut').onclick = () => siteEdit({ op: 'zoom', value: 'out' });
 $('#siteZoomIn').onclick = () => siteEdit({ op: 'zoom', value: 'in' });

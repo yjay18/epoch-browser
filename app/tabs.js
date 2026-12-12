@@ -318,7 +318,8 @@ function createManager(o) {
       ...(t.homeItem ? { pageGlyph: require('./data/page-glyphs.json').home } : {}),
       ...(err ? { error: err.kind } : {}),
       ...(t.meta || {}), // pass D1: video, pip (setMeta)
-      ...(opts.blockingOf && !warning && !t.internal && !err && /^https?:/i.test(url) ? { blocking: blockingOf(url) } : {}),
+      ...(opts.blockingOf && !warning && !t.internal && !err && /^https?:/i.test(url)
+        ? opts.blockingPaused?.(wc, url) ? { blocking:false, blockingPaused:true } : { blocking: blockingOf(url) } : {}),
       ...(splitOf(t.id) ? { split: splitState(t.id) } : {}),
       ...(t.pinned ? { pinned: true } : {}), ...(t.group != null ? { group: t.group } : {}), // 27.2
       ...(t.audible ? { audible: true } : {}), ...(isWeb(t) && wc.isAudioMuted() ? { muted: true } : {}) // 27.9

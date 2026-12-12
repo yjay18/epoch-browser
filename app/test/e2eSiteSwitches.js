@@ -174,6 +174,58 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke, s
     setBlocker({ exceptions: saved.blocker.exceptions }); await reloadClean();
     check('261 restoring site blocking hides the widgets and blocks annoyances again', !!await clutter(wc, false) && !await netLoaded(wc) && await hasSlCookie(wc));
 
+    // §357: retry affects this document alone, including requests, cosmetics and scriptlets.
+    const S = code => shell.executeJavaScript(code, true);
+    const readSettings = () => Object.keys(saved).map(key => settings.get(key));
+    const beforeRetry = JSON.stringify(readSettings());
+    const clickAndWait = async button => {
+      const count = seen.length;
+      await S("document.getElementById(" + JSON.stringify(button) + ").click(); true");
+      return until(() => seen.length > count && !wc.isLoading() && S('shieldMenu.hidden && !active().loading'), 8000);
+    };
+    const openControls = async () => {
+      await S('openShield(); true');
+      return until(() => S("!shieldMenu.hidden && !document.getElementById('siteJs').disabled"), 5000);
+    };
+    await clearSlCookie(wc);
+    await openControls();
+    const clicked = await clickAndWait('siteRetry');
+    check('357 retry pauses one page, shows Paused, and preserves protections and saved choices',
+      !!clicked && blocker.pausedFor(P0,wc,clutterUrl) && await S("active().blockingPaused && document.getElementById('blockedCount').textContent==='Paused'") &&
+      !!await clutter(wc, true) && await netLoaded(wc) && !await hasSlCookie(wc) && last()?.gpc==='1' && JSON.stringify(readSettings())===beforeRetry,
+      [!!clicked, blocker.pausedFor(P0,wc,clutterUrl), await netLoaded(wc), await visibleClutter(wc), last()?.gpc]);
+    const other = tabs.create({url:clutterUrl});
+    try {
+      await loaded(other);
+      const second = tabs.wcOf(other);
+      check('357 a second tab on the same origin still filters requests and clutter',
+        !blocker.pausedFor(P0,second,clutterUrl) && !!await clutter(second,false) && !await netLoaded(second) && blocker.pausedFor(P0,wc,clutterUrl));
+    } finally { tabs.close(other,{quiet:true}); tabs.activate(tab); }
+    await until(()=>S('activeId === '+tab),5000);
+    await openControls();
+    const restoreLabel = await S("document.getElementById('siteRetry').textContent");
+    check('357 Restore blocking and reload reapplies the filters without a saved change',
+      restoreLabel==='Restore blocking and reload' && !!await clickAndWait('siteRetry') && !blocker.pausedFor(P0,wc,clutterUrl) &&
+      !!await clutter(wc,false) && !await netLoaded(wc) && JSON.stringify(readSettings())===beforeRetry, restoreLabel);
+    await openControls();
+    const againPaused = !!await clickAndWait('siteRetry') && blocker.pausedFor(P0,wc,clutterUrl);
+    await reloadClean();
+    check('357 an ordinary reload ends the retry even at the same address', againPaused && !blocker.pausedFor(P0,wc,clutterUrl) &&
+      !!await clutter(wc,false) && !await netLoaded(wc) && await hasSlCookie(wc));
+    await openControls();
+    check('357 review names the affected site and changes and starts on Cancel',
+      await S("document.getElementById('siteBroken').click(); document.activeElement.id==='siteReviewCancel' && document.getElementById('siteReviewTitle').textContent.includes('clutter.test') && document.getElementById('siteReviewChanges').textContent.includes('Blocking off')"));
+    check('357 Escape leaves all saved choices unchanged and restores focus to the opener',
+      await S("onEscape(); !shieldMenu.hidden && document.activeElement.id==='siteBroken'") && JSON.stringify(readSettings())===beforeRetry);
+    await S("document.getElementById('siteBroken').click(); true");
+    check('357 a reviewed reset changes the site only on Save', !!await clickAndWait('siteReviewSave') &&
+      !blocker.blockingFor(P0,clutterUrl) && !!await clutter(wc,true) && await netLoaded(wc));
+    await openControls();
+    check('357 Undo returns all four preferences and reloads under the saved policy',
+      await S("!document.getElementById('siteUndoReset').hidden") && !!await clickAndWait('siteUndoReset') &&
+      JSON.stringify(readSettings())===beforeRetry && !!await clutter(wc,false) && !await netLoaded(wc));
+    await S('closeShield();true');
+
     // §188: a page load loses the tracking parameters the filter lists name (once the lists' engine is ready)
     if (await until(() => blocker.status().source !== 'domains', 15000)) {
       // an earlier suite in the same run may have swapped in its own lists, so the live engine says what to expect

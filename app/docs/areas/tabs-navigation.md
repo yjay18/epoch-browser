@@ -19,6 +19,8 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 ## Current rules
 
+§357. Only a watched page can pause ad filtering for a single reload. Report blockingPaused separately from the saved site policy. Never restore this flag from a session.
+
 §353. History and Bookmarks keep the search in the panel. Page by 50 and clamp after deletions. History is profile-wide. Bookmarks are space-specific. Keep the existing bar suggestion limits and ranking.
 
 §349. The search bar can find open tabs across the regular profile. Preserve ordinary tabs:all and tabs:activate scope. Only results listed in the requesting bar and still owned by the matching window can be focused. Never include a tour tab or a different profile.

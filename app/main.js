@@ -351,6 +351,7 @@ function createWindow(P, { fill, body, bounds } = {}) {
     onExternalApp: (t, url) => require('./external-apps').request(W, t, url).catch(() => {}),
     onVisibility: () => limiter.throttle(),
     blockingOf: url => blocker.blockingFor(P, url),
+    blockingPaused: (wc, url) => blocker.pausedFor(P, wc, url),
     onSplit: state => { send(W, 'split:update', { split: state || null }); ghost.paint(); }, // ghosts under the panel follow its pane
     onFullscreen: (id, on) => pageFullscreen(W, id, on), // pass FS (28)
     onFullscreenEnd: () => endPageFs(W),
@@ -831,7 +832,8 @@ const testNotification = () => SMOKE || SHOT ? notificationFixture : require('el
 // the sender's window current (27.3), or ⌘⇧T, zoom and the agent's cards would go to the window just left (pass FS, 28.2)
 const PASSIVE = new Set(['tabs:search', 'bookmarks:list', 'history:search', 'ui:overlay', 'ui:bar-reveal', 'limiter:status', 'reading:state', 'tasks:list', 'shortcuts:get', 'reading-list:list', 'teach:state', 'routines:list', 'routines:runs', 'navigation:hover', 'navigation:hide-hover', 'google-signin:state', 'tabs:drag-move', 'tabs:drag-cancel',
   'replays:list', 'replays:frame', 'takeover:list', 'ghosts:list',
-  'plugins:list', 'themes:get', 'looks:get', 'updates:status', 'profiles:list', 'sources:list', 'dashboards:list', 'usage:get', 'home:state']);
+  'plugins:list', 'themes:get', 'looks:get', 'updates:status', 'profiles:list', 'sources:list', 'dashboards:list', 'usage:get', 'home:state',
+  'site:get', 'blocker:status']);
 function handle(channel, fn, from = 'shell') {
   const froms = Array.isArray(from) ? from : from === 'both' ? ['shell', 'settings'] : [from];
   ipcMain.handle(channel, async (e, payload) => {

@@ -107,6 +107,67 @@ function windowRecord(P) {
     const siteRead=await handlers['site:get'](target,{profile:A});privacy.siteData=savedData; assert.deepEqual(siteRead.usedPermissions, []); assert.equal(Object.keys(siteRead.permissions).length,7);
     assert.ok(shield.target(A, target)); assert.equal(shield.target(B, target), null); assert.equal(shield.target(A, { ...target, url: 'https://other.test' }), null);
     assert.equal((await handlers['site:set']({ ...target, op: 'clear' }, { profile: A })).ok, false, 'confirmation mandatory');
+    // §357: a one-page retry belongs only to the requesting tab, revokes on failure and never touches disk.
+    {
+      const b = require('../blocker'), wc = m.wcOf(one), url = target.url, release = b.watch(A,one,wc);
+      const action = patch => handlers['site:set']({...target,...patch},{profile:A});
+      const start = () => wc.emit('did-start-navigation',{url,isMainFrame:true,isSameDocument:false});
+      const before = sa.all();
+      assert.equal(b.reloadOnce(B, wc, url, true, start),false,'wrong profile');
+      assert.equal(b.reloadOnce(A, wc, url, true, ()=>false),false,'refused reload');
+      start(); assert.equal(b.pausedFor(A,wc,url),false);
+      for (const reason of ['did-fail-load','did-redirect-navigation','render-process-gone','did-start-navigation']) {
+        assert.equal((await action({op:'retry'})).ok,true);
+        assert.equal(b.pausedFor(A,wc,url),false,'an armed retry does not affect the current page');
+        start();
+        assert.equal(b.blockingFor(A,url,wc),false);
+        assert.equal(b.blockingFor(A,url),true);
+        assert.equal(b.blockingFor(B,url,wc),true);
+        assert.equal(b.blockingFor(A,'https://different.test/',wc),true);
+        wc.emit('did-start-navigation',{url,isMainFrame:false,isSameDocument:false});
+        wc.emit('did-start-navigation',{url,isMainFrame:true,isSameDocument:true});
+        assert.equal(b.pausedFor(A,wc,url),true);
+        wc.emit(reason,{url,isMainFrame:true,isSameDocument:false},{reason:'clean-exit'});
+        assert.equal(b.pausedFor(A,wc,url),false,reason);
+      }
+      assert.equal(b.reloadOnce(A,wc,url,true,()=>{start();return true;}),true);
+      release(); assert.equal(b.pausedFor(A,wc,url),false,'detached page');
+      assert.deepEqual(sa.all(),before);
+      // The destructive reset needs the exact review and never undoes unrelated changes.
+      const sw=require('../site-switches'), review=()=>sw.reviewReset(A,wc,url);
+      const edit = sa.get('siteSwitches');
+      edit.sites['one.test'] = {js:false, mobile:true, hidden:[{sel:'#notice',label:'Notice'}]};
+      assert.ok(sa.set('siteSwitches',edit).ok);
+      const original=sw.of(A,url), reset={op:'broken',revision:review().revision};
+      assert.ok(review().changes.includes('Show 1 hidden element'));
+      assert.equal((await action(reset)).ok,false);
+      assert.equal((await action({op:'broken',confirmed:true})).ok,false);
+      assert.ok(sw.set(A,url,'dark',true).ok);
+      assert.equal((await action({...reset,confirmed:true})).ok,false,'stale review');
+      assert.ok(sw.set(A,url,'dark',false).ok);
+      const seen = [];
+      const stop=sa.onChange(()=>seen.push([sw.of(A,url).hidden.length,sa.get('blocker').exceptions.includes('one.test'),sa.get('cookieBanners').off.includes('one.test')]));
+      assert.equal((await action({...reset,confirmed:true})).ok,true);
+      stop();
+      assert.ok(seen.length && seen.every(([n,b,c])=>n===0&&b&&c),'all observers see one completed update');
+      assert.ok(review().undo && !sw.reviewReset(B,wc,url).undo && !sw.reviewReset(A,m.wcOf(two),url).undo);
+      const undo={op:'undo-reset',revision:review().revision};
+      assert.ok(sw.set(A,'https://two.test','dark',true).ok);
+      assert.equal((await action(undo)).ok,true);
+      assert.equal((await action(undo)).ok,false);
+      assert.deepEqual(sw.of(A,url),original);
+      assert.equal(sw.of(A,'https://two.test').dark,true);
+      assert.equal(sb.get('blocker').exceptions.length,0);
+      for (const key of ['blocker','cookieBanners','fingerprint']) assert.deepEqual(sa.get(key),before[key]);
+      assert.ok(sa.set('siteSwitches',before.siteSwitches).ok);
+      // No default reset if any of the four writes would overflow a preference limit.
+      assert.ok(sw.set(A,url,'autoplay',false).ok);
+      assert.ok(sa.set('blocker.exceptions',Array.from({length:500},(_,i)=>'site'+i+'.test')).ok);
+      const full = sa.all();
+      assert.equal((await action({op:'broken',confirmed:true,revision:review().revision})).ok,false);
+      assert.deepEqual(sa.all(),full);
+      assert.ok(sa.set('blocker',before.blocker).ok && sa.set('siteSwitches',before.siteSwitches).ok);
+    }
     assert.equal((await handlers['site:set']({ ...target, op: 'agent', value: 'never' }, { profile: A })).ok, true);
     assert.deepEqual(sa.get('agentSites').neverOpen, ['one.test']); assert.deepEqual(sb.get('agentSites').neverOpen, []);
     sa.set('agentSites', { neverOpen: ['test'], alwaysAsk: [] });

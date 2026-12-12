@@ -863,11 +863,13 @@ function renderNav() {
   const b = t?.blocked > 0 ? t.blocked : 0, off = t?.blocking === false;
   $('#localFile').hidden = !/^file:/i.test(t?.url || '') || !!t?.internal || !!t?.isHome;
   blockedBtn.hidden = typeof t?.blocking !== 'boolean' || !!t?.isHome || !!t?.internal || !!t?.error || !/^https?:/.test(t?.url || '');
-  $('#blockedCount').textContent = off ? 'off' : b || '';
-  blockedBtn.setAttribute('aria-label', 'Site settings · ' + (off ? 'blocking off' : b + ' blocked'));
-  blockedBtn.classList.toggle('off', off);
-  blockedBtn.title = 'Site settings · ' + (off ? 'Blocking off' : `${b} blocked on this page`);
-  if (blockedBtn.hidden || t?.id !== shieldTab) closeShield(); else if (!shieldMenu.hidden) renderShield();
+  const paused = !!t?.blockingPaused;
+  $('#blockedCount').textContent = paused ? 'Paused' : off ? 'off' : b || '';
+  blockedBtn.classList.toggle('off', off && !paused);
+  blockedBtn.classList.toggle('paused', paused);
+  blockedBtn.title = 'Site settings · ' + (paused ? 'Blocking paused for this page' : off ? 'Blocking off' : `${b} blocked on this page`);
+  blockedBtn.setAttribute('aria-label', blockedBtn.title);
+  if (blockedBtn.hidden || t?.id !== shieldTab || t?.url !== shieldUrl) closeShield(); else if (!shieldMenu.hidden) renderShield();
   pipBtn.hidden = !t?.video && !t?.pip;   // a picture-in-picture-capable video plays here, or floats
   pipBtn.setAttribute('aria-pressed', String(!!t?.pip));
   const z = Number(t?.zoom) || 100;
@@ -1513,10 +1515,16 @@ async function toggleBlock() {
   echo(r.blocking ? '✓ blocking on · ' + r.site : '✓ blocking off · ' + r.site + ' · reloaded', 3200);
 }
 // ---------- pass D1 (25.9): the shield's menu, picture in picture, split, print ----------
-let shieldTab = 0, shieldDate = '';
+let shieldTab = 0, shieldUrl = '', shieldDate = '';
 function renderShield() {
   const t = active();
-  $('#shieldCount').textContent = `${t?.blocked > 0 ? t.blocked : 0} blocked on this page`;
+  const paused = !!t?.blockingPaused, retry = $('#siteRetry');
+  $('#shieldCount').textContent = paused ? 'Blocking paused for this page' :
+    t?.blocking === false ? 'Blocking off' : `${t?.blocked > 0 ? t.blocked : 0} blocked on this page`;
+  retry.hidden = !paused && !t?.blocking;
+  retry.disabled = !!t?.loading;
+  retry.textContent = paused ? 'Restore blocking and reload' : 'Reload once without blocking';
+  shieldSite.disabled = paused;
   shieldSite.setAttribute('aria-checked', String(t?.blocking === true));
   $('#shieldDomain').textContent = t?.url ? new URL(t.url).host : '';
   $('#shieldConnection').textContent = t?.url?.startsWith('https:') ? 'Encrypted connection' : 'Not encrypted';
@@ -1525,7 +1533,7 @@ function renderShield() {
 }
 function openShield() {
   closeMenu(); closeSuggest(); closeList(); closeStartPanel(); closeProfileMenu(); closeTakeOverMenu(); closeTabSearch();
-  shieldTab = activeId; renderShield();
+  shieldTab = activeId; shieldUrl = active()?.url; renderShield();
   $('#shieldGrant').hidden = $('#shieldRevoke').hidden = true;
   const grantTab = shieldTab;
   call(dot.signin.site()).then(r => {
@@ -1535,7 +1543,8 @@ function openShield() {
     $('#shieldGrant').textContent = g ? `Agent sign-in · ${g.site}${g.away ? ' · also when away' : ''}` : '';
   });
   shieldMenu.hidden = false; blockedBtn.setAttribute('aria-expanded', 'true'); syncOverlay();
-  shieldSite.focus();
+  shieldMenu.scrollTop = 0;
+  (shieldSite.disabled ? $('#siteRetry') : shieldSite).focus();
   window.dotPhaseA?.loadSite();
   call(dot.blocker.status()).then(r => {
     const at = r.ok && r.updatedAt != null ? new Date(typeof r.updatedAt === 'number' ? r.updatedAt : Date.parse(r.updatedAt)) : null;
@@ -1547,6 +1556,8 @@ function closeShield() {
   if (shieldMenu.hidden) return;
   const had = shieldMenu.contains(document.activeElement);
   $('#siteClearConfirm').hidden = true;
+  $('#siteReview').hidden = true;
+  $('#siteBroken').setAttribute('aria-expanded', 'false');
   shieldMenu.hidden = true; blockedBtn.setAttribute('aria-expanded', 'false'); syncOverlay();
   if (had) blockedBtn.focus();
 }
@@ -2914,7 +2925,11 @@ function onEscape() {
   if ($('#aiPopover')?.hidden === false) return window.dotAi.close();
   if (!$('#panelEditor').hidden) return window.dotPhaseA.closePanelEditor();
   if (!$('#quickSettings').hidden) return window.dotPhaseA.closeQuick();
-  if (!shieldMenu.hidden) return closeShield();
+  if (!shieldMenu.hidden) {
+    if (!$('#siteReview').hidden) return $('#siteReviewCancel').click();
+    if (!$('#siteClearConfirm').hidden) return $('#siteClearNo').click();
+    return closeShield();
+  }
   if (!takeOverMenu.hidden) return closeTakeOverMenu();
   if (!startPanel.hidden) return closeStartPanel();
   if (!menu.hidden) return closeMenu();

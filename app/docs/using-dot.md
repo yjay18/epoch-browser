@@ -97,7 +97,11 @@ It highlights unseen activity until you open the panel, stays recent for 30 seco
 Progress and the active count remain visible during downloads; an empty closed panel has no button.
 Site requests appear in the browser bar of the window that owns the page. Not now and Escape refuse the current request without saving a block. Allow in this tab lasts while that tab stays on the same origin. Always allow and Always block save a preference. Screen sharing is for one use. If multiple screens or windows are available, choose one before pressing Share once.
 The shield exposes blocking and site policy for the live page.
-Hide annoyances filters newsletter pop-ups, social widgets, chat bubbles and prompts by default. Change it for a site in the shield or for the profile in Settings → Privacy → Blocking. Reload open pages after a Settings change. Turning off ad blocking also turns off annoyance hiding. Site broken? resets the site switches and turns off blocking for that site.
+Hide annoyances filters newsletter pop-ups, social widgets, chat bubbles and prompts by default. Change it for a site in the shield or for the profile in Settings → Privacy → Blocking. Reload open pages after a Settings change. Turning off ad blocking also turns off annoyance hiding.
+
+Choose **Reload once without blocking** to try a page without ad and tracker filters. The shield shows **Paused** for that document. Choose **Restore blocking and reload** or reload normally to return to the saved policy. Other tabs keep their own filters.
+
+**Reset site and disable protections…** lists the settings it will save for that site. Review the site name, including any parent domain. After saving, the same tab offers **Undo site reset** while those site choices remain unchanged.
 Clear browsing data applies to the profile’s shared browsing session.
 Clearing history removes recently closed tabs, including those a pending chat edit could reopen with Undo. Open tabs stay open.
 

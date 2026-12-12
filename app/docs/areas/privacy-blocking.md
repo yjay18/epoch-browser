@@ -16,6 +16,8 @@ A page cannot grant itself a permission or edit another origin. Keep threat chec
 
 ## Current rules
 
+§357. Distinguish a one-document retry from a saved site reset. The retry changes no setting. Keep blocking enabled elsewhere and keep all other privacy and permission decisions as they were. A reviewed reset and its matching Undo write all affected preferences together.
+
 §353. After a confirmed history clear, dismiss History and invalidate suggestions in all of that profile’s bars. Ignore results already in flight.
 
 §347. Dismissal refuses the current request without storing a decision. Route requests to the window holding the tab or web panel. Recheck ownership on reply. Only Always block and Always allow persist. Temporary grants end on leaving the origin or closing that tab and screen grants last one use.
@@ -50,7 +52,7 @@ A page cannot grant itself a permission or edit another origin. Keep threat chec
 
 §153 binds outgoing Home agent checks to a regular destination before a warning can replace a renderer. Owner Continue retains its gesture/token and session checks and routes registered tabs through the shared tab navigation boundary; returning Home checks the actual surface rather than its pending URL.
 
-§186: per-site JavaScript, autoplay, mobile site, dark page and hidden elements live in `site-switches.js` (settings `siteSwitches`); Site broken? resets them and turns the site's protections off; every request sends Global Privacy Control.
+§186. Per-site JavaScript, autoplay, mobile site, dark page and hidden elements live in `site-switches.js` (settings `siteSwitches`). See §357 for the reviewed reset and temporary retry. Every request sends Global Privacy Control.
 
 §187: screen sharing lists screens and windows in its card; the chosen one is shared.
 

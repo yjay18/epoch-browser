@@ -152,6 +152,8 @@
         <button id="shieldRevoke" type="button" hidden data-dot-ai-only>Revoke agent sign-in</button>
         <header class="site-header"><strong id="shieldDomain"></strong><span id="shieldConnection"></span></header>
         <p id="shieldCount" class="sm-n"></p>
+        <button id="siteRetry" type="button" class="site-action" hidden>Reload once without blocking</button>
+        <button id="siteUndoReset" type="button" class="site-action" hidden>Undo site reset</button>
         <button id="shieldSite" type="button" role="switch" aria-checked="false">Blocking</button>
         <button id="shieldAnnoyances" type="button" role="switch" aria-checked="false" hidden>Hide annoyances</button>
         <button id="shieldPrint" type="button" role="switch" aria-checked="false" hidden>Fingerprint protection</button>
@@ -161,7 +163,13 @@
         <button id="siteMobile" class="site-switch" type="button" role="switch" aria-checked="false">Mobile site</button>
         <button id="siteDark" class="site-switch" type="button" role="switch" aria-checked="false">Dark page</button>
         <div id="siteHidden" class="site-rows"></div>
-        <button id="siteBroken" type="button" class="site-action">Site broken?</button>
+        <button id="siteBroken" type="button" class="site-action" aria-controls="siteReview" aria-expanded="false" hidden>Reset site and disable protections…</button>
+        <section id="siteReview" aria-labelledby="siteReviewTitle" hidden>
+          <strong id="siteReviewTitle"></strong>
+          <ul id="siteReviewChanges"></ul>
+          <button id="siteReviewSave" type="button">Save changes and reload</button>
+          <button id="siteReviewCancel" type="button">Cancel</button>
+        </section>
         <p id="shieldWhen" class="sm-when"></p>
         <div id="siteStyleSaved" hidden><label class="site-row">Restyled by chat<select id="siteStyleEnabled" aria-label="Site style"><option value="on">On</option><option value="off">Off</option></select></label><button id="siteStyleRemove">Remove</button></div>
         <div id="sitePermissions" class="site-rows"></div><button id="siteAllPermissions" type="button" class="site-action">All permissions…</button>

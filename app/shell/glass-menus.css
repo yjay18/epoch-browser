@@ -170,6 +170,18 @@
   content: ''; position: absolute; left: 10px; right: 10px; top: -6px; border-top: 1px dotted var(--g-rule); pointer-events: none;
 }
 #shieldMenu#shieldMenu #siteBroken { margin-top: 6px; }
+#blocked.paused { color: var(--accent); }
+#shieldMenu#shieldMenu :is(#siteRetry, #siteUndoReset) { margin-bottom: 8px; background: var(--g-island); font-weight: 500; }
+#shieldMenu#shieldMenu :is(#siteRetry, #siteUndoReset):hover:not(:disabled) { background: var(--g-island-hover); }
+#shieldMenu#shieldMenu:has(#siteReview:not([hidden])) > :not(.site-header, #siteReview, #siteMessage) { display:none !important; }
+#siteReview { margin-top: 8px; padding: 12px; border-radius: 12px; background: var(--g-island); }
+#siteReview strong { display:block; font-size: 13px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+#siteReviewChanges { list-style: none; padding:0; margin: 8px 0 12px; }
+#siteReviewChanges li { padding: 7px 0; border-top: 1px dotted var(--g-rule); font-size: 12.5px; }
+#shieldMenu#shieldMenu #siteReview button { justify-content: center; margin-top: 5px; }
+#shieldMenu#shieldMenu #siteReviewSave { background: var(--g-hover); font-weight: 550; }
+#shieldMenu#shieldMenu #siteReviewSave:hover:not(:disabled) { background: var(--g-sel); }
+#shieldMenu#shieldMenu #siteReview button:focus-visible { outline:2px solid var(--accent); outline-offset: -2px; }
 #shieldMenu#shieldMenu #siteClear { margin-top: 0; }
 #shieldMenu#shieldMenu #siteSafe { margin-top: 6px; border-top: 0; }
 #shieldMenu#shieldMenu .site-confirm { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; padding: 10px 12px 12px; border: 0; border-radius: 12px; background: var(--g-island); color: var(--soft); }

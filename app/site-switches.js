@@ -1,5 +1,5 @@
 // §186: the shield's per-site switches: JavaScript, autoplay, mobile site, dark page and hidden elements. Per profile in
-// settings.siteSwitches.sites[site], holding only what differs from the default. "Site broken?" (siteBroken) puts a site
+// settings.siteSwitches.sites[site], holding only what differs from the default. The reviewed reset (siteBroken) puts a site
 // back to the defaults and turns its blocking, fingerprint protection and cookie-banner rejection off.
 // How each one works: JavaScript off adds a script-src 'none' policy to the site's documents (streaming.js headers);
 // autoplay off pauses media that starts without a click (the page preload, from forFrame); mobile site sends an Android
@@ -151,17 +151,58 @@ function unhide(P, wc, url, sel) {
   if (r.ok) uninsert(wc, sel);
   return r;
 }
-/** "Site broken?": this site's switches back to the defaults, its blocking, fingerprint protection and banner rejection off. */
-function siteBroken(P, url) {
-  const cur = of(P, url);
-  if (!cur.site) return BAD;
-  const r = save(P, cur.site, { ...ON, hidden: [] });
-  if (!r.ok) return r;
-  const s = settings.of(P), b = s.get('blocker');
-  if (!b.exceptions.includes(cur.site)) s.set('blocker', { ...b, exceptions: [...b.exceptions, cur.site] });
-  const guard = require('./privacy-guard');
-  guard.setSite(P, 'fingerprint', url, false); guard.setSite(P, 'cookies', url, false);
-  return { ok: true };
+// §357: the saved reset is separate from the blocker's one-document retry. Keep
+// only this site's previous choices, in memory, on the tab which made the change.
+const resets = new WeakMap();
+const exceptions = [['blocker', 'exceptions', 'Blocking'], ['fingerprint', 'off', 'Fingerprint protection'],
+  ['cookieBanners', 'off', 'Cookie banner rejection']];
+function snapshot(P, url) {
+  const sw = of(P, url), s = settings.of(P);
+  const off = exceptions.map(([key, field]) => s.get(key)[field].includes(sw.site));
+  const revision = require('node:crypto').createHash('sha256').update(JSON.stringify([sw, off])).digest('hex');
+  return { sw, off, revision };
+}
+function reviewReset(P, wc, url) {
+  const { sw, off, revision } = snapshot(P, url), changes = [];
+  if (!sw.site) return null;
+  for (const [i, [, , label]] of exceptions.entries()) if (!off[i]) changes.push(label + ' off');
+  if (!sw.js) changes.push('JavaScript on');
+  if (!sw.autoplay) changes.push('Autoplay on');
+  if (sw.mobile) changes.push('Desktop site');
+  if (sw.dark) changes.push('Dark page off');
+  if (!sw.annoyances) changes.push('Remove the custom annoyance rule');
+  if (sw.hidden.length) changes.push('Show ' + sw.hidden.length + ' hidden ' + (sw.hidden.length === 1 ? 'element' : 'elements'));
+  const last = resets.get(wc);
+  return { site:sw.site, revision, changes, undo:last?.profile === P && last.after === revision };
+}
+function applyChoices(P, sw, off) {
+  const s = settings.of(P), site = sw.site, prefs = { siteSwitches:s.get('siteSwitches') };
+  if (!sw.hidden.length && Object.keys(ON).every(k => ON[k] === sw[k])) delete prefs.siteSwitches.sites[site];
+  else prefs.siteSwitches.sites[site] = { ...Object.fromEntries(Object.keys(ON).map(k => [k, sw[k]])), hidden:sw.hidden };
+  for (const [i, [key, field]] of exceptions.entries()) {
+    const cfg = prefs[key] = s.get(key);
+    if (off[i] && !cfg[field].includes(site)) cfg[field].push(site);
+    if (!off[i]) cfg[field] = cfg[field].filter(v => v !== site);
+  }
+  return s.setSitePreferences(prefs);
+}
+function siteBroken(P, url, wc, revision, undo = false) {
+  const before = snapshot(P, url), site = before.sw.site;
+  if (!site) return BAD;
+  const last = resets.get(wc);
+  if ((wc && revision !== before.revision) || (undo && (last?.profile !== P || last.after !== before.revision)))
+    return { ok:false, error:'refused', message:'Site settings changed. Open site settings again.' };
+  if (undo) {
+    const r = applyChoices(P, last.before.sw, last.before.off);
+    if (r.ok) resets.delete(wc);
+    return r;
+  }
+  const r = applyChoices(P, { site, ...ON, hidden:[] }, [true, true, true]);
+  if (r.ok && wc) {
+    const after = snapshot(P, url).revision;
+    if (after !== before.revision) resets.set(wc, { profile:P, before, after });
+  }
+  return r;
 }
 
 // ---- requests and frames ----
@@ -201,7 +242,7 @@ function menuItems(tabId, p, P, m) {
   return [{ label: 'Hide element', click: () => { if (!wc.isDestroyed()) hide(P, wc, p.x, p.y).catch(() => {}); } }];
 }
 
-module.exports = { ON, of, set, setDark, hide, unhide, siteBroken, validate, safeSelector, watch, apply, forFrame, responseHeaders, requestHeaders, menuItems, pickInPage, MOBILE_UA, DARK, WORLD };
+module.exports = { ON, of, set, setDark, hide, unhide, reviewReset, siteBroken, validate, safeSelector, watch, apply, forFrame, responseHeaders, requestHeaders, menuItems, pickInPage, MOBILE_UA, DARK, WORLD };
 
 if (require.main === module) {
   const assert = require('node:assert/strict');
