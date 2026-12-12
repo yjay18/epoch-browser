@@ -4869,6 +4869,13 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "386": {
+      "summary": "Show space names on running Ghost cards",
+      "areas": ["ghost-viewer", "profiles-spaces", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "384", "scope": "Show the owner’s space name on the associated card."}
+      ]
+    },
     "385": {
       "summary": "Keep artwork and words in sync across output and song changes",
       "areas": ["voice-media", "tests"],

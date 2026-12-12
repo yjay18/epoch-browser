@@ -265,6 +265,7 @@ function register(ctx) {
     of(profile).rename(name, label);
     const m = tabs.of(profile);
     if (m) m.refresh();
+    require('./ghost').refresh();
     return { ok: true };
   }, ['shell', 'settings']);
 }

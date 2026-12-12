@@ -73,7 +73,14 @@ function list(P) {
   });
 }
 const recording = P => !P?.incognito && require('./settings-store').of(P).get('ghost').replay !== 'off';
-const state = (P, W = require('./profiles').windowOf(P)) => ({ ghosts: list(P), cap: prefs(P).cap, peek: peeking && (!P || same(ghosts.get(peeking.id) || {}, P)) && (!peeking.window || peeking.window === W) ? peeking.id : null });
+function state(P, W = require('./profiles').windowOf(P)) {
+  const rows = list(P);
+  // Resolve display names only on Dot's UI copy. Keep the stable routing
+  // id and the public list for external agents unchanged.
+  for (const row of rows) row.spaceLabel = W?.tabs?.spaces?.labelOf(row.space) || '';
+  const peek = peeking && (!P || same(ghosts.get(peeking.id) || {}, P)) && (!peeking.window || peeking.window === W);
+  return { ghosts: rows, cap: prefs(P).cap, peek: peek ? peeking.id : null };
+}
 
 /** ghosts:update {ghosts, cap, peek} to each profile's bar and ghost panels, at most every 100 ms. */
 const touched = new Map(); // profile id -> profile that had ghosts: it hears when the last one goes
@@ -827,7 +834,9 @@ if (require.main === module) {
   for (const fn of ['surface', 'submerge', 'keep', 'takeOver']) assert.deepEqual(of(B)[fn](7), NOT_FOUND, fn);
   assert.equal(of(B).close(7), false);
   assert.equal(ownerOf(ghosts.get(7).wc), null, 'a surfaced ghost is the owner\'s tab while paused');
-  const watchA = { tabs: {} }, watchB = { tabs: {} };
+  const watchA = { tabs: { spaces: { labelOf: id => id === 'home' ? 'Fieldwork' : null } } }, watchB = { tabs: {} };
+  assert.equal(state(A, watchA).ghosts[0].spaceLabel, 'Fieldwork');
+  assert.equal('spaceLabel' in of(A).list()[0], false);
   peeking = { id: 7, tabs: watchA.tabs, window: watchA };
   assert.equal(state(A, watchA).peek, 7); assert.equal(state(A, watchB).peek, null); assert.equal(state(B, watchA).peek, null);
   peek(null, false, A, watchB); assert.equal(peeking.id, 7, 'another window cannot stop this watch');

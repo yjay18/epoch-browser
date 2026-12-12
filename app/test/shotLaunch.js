@@ -475,6 +475,8 @@ module.exports = async ({ profile, win, shellView, tabs, layout, loaded, until, 
       'document.querySelectorAll("#list li.has-thumb").length === 3 && [...document.querySelectorAll("#list li.has-thumb img")].every(i => i.complete && i.naturalWidth > 0)'
     ), 15000);
     await until('ghost count lit in bar', () => S('document.querySelector("#ghosts .ghost-count")?.textContent === "3"'));
+    await until('ghost cards show the space name', () => gwc.executeJavaScript(
+      'cards.size === 3 && [...cards.values()].every(card => card.space.textContent === "Fieldwork")'));
     await until('replay frames recorded', async () => {
       const list = await replays.of(profile).list();
       return list.filter(r => r.live && r.frames.length > 0).length === 3;

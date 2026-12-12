@@ -76,6 +76,14 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
       await G(`players.size === 1 && document.querySelectorAll('#replayIndex button').length >= 2 && document.querySelectorAll('.replay-screen').length === 1`));
     check('the live recording link stays out of the stored index', !('ghostId' in (await replayStore.list()).find(r => r.id === recording.id)) &&
       await G(`replayLinks.get(${g.id}) === ${JSON.stringify(recording.id)}`));
+    const route = () => require('../ghost').list(P0).find(row => row.id === g.id);
+    const space = route().space, oldLabel = tabs.spaces.labelOf(space);
+    const rename = label => S(`dot.spaces.rename(${JSON.stringify(space)}, ${JSON.stringify(label)})`);
+    try {
+      await rename('Rail planning');
+      check('a running task shows the renamed space and keeps its original route', !!await until(() =>
+        G(`cards.get(${g.id})?.space.textContent === 'Rail planning'`)) && route().space === space && !('spaceLabel' in route()));
+    } finally { await rename(oldLabel); }
     const search = term => G(`replaySearch.value = ${JSON.stringify(term)}; replaySearch.dispatchEvent(new Event('input')); true`);
     await search('receipts');
     check('search matches recorded steps and clears the previous image without opening another one',

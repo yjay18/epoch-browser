@@ -172,7 +172,7 @@ function card(g) {
   c.url.title = g.title || g.url || '';
   c.step.textContent = statusLine(g, t, state);
   c.cost.textContent = costText(g);
-  c.space.textContent = g.space;
+  c.space.textContent = g.spaceLabel || '';
   c.iso.textContent = g.shownAs != null ? 'Visible tab' : g.isolated ? 'Isolated session' : '';
   c.peek.textContent = peekId === g.id ? 'Stop watching' : 'Watch';
   c.peek.title = peekId === g.id ? 'Back to this panel' : 'Show this tab here, live · the agent keeps working';
