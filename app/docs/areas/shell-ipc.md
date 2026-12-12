@@ -19,6 +19,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§341. Resolve the panel Pause by the /do turn and task id. In the bar select one task before pausing or handing back. Keep the note and tab choice with that task through list updates. The trusted `ghosts:steer` route checks the profile, page and task before using the live correction queue.
+
 §340. The task panel labels whether the next input steers, declines and steers, queues a question or sends a new message. Keep focus in a correction when approval arrives. Stop or failed work gives any unread notes back as drafts. Use the existing guarded prompt controls in the expanded sheet, preserving the safe choice, arming interval and native text editing.
 
 §338. Only the current full visualizer's registered main frame can request lyrics for its own song revision. The renderer can choose an issued result or a line index. Main chooses the provider, tab, player and seek target. The screen handles Escape for its own dialogs.

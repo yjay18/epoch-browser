@@ -2026,6 +2026,7 @@ function note(kind, text) {
 }
 function setBusy(on) {
   agentBusy = on;
+  if (!on) { panelTaskId = null; agentPauseBtn.hidden = true; }
   term.classList.toggle('busy', on);
   stopBtn.disabled = false;
   syncStop();
@@ -2038,10 +2039,10 @@ function stopRun() {
   clearConfirm(); stopBtn.disabled = true; syncAgentInput();
   call(dot.agent.stop?.());
 }
-// While a task is paused, stop ends the paused tasks (Dot's own run and outside agents alike); otherwise it stops /ask, /do, /tldr.
+// The bar's controls and its draft all belong to the same selected task.
 stopBtn.onclick = () => {
   if (!paused.length) return stopRun();
-  for (const t of paused) call(dot.takeover.stop(t.id)).then(r => { if (!r.ok) echo(errText(r)); });
+  if (handTaskId) call(dot.takeover.stop(handTaskId)).then(r => { if (!r.ok) echo(errText(r)); });
 };
 
 // Setup problems say what to do in the bar instead of opening an empty panel.
@@ -2257,12 +2258,32 @@ confirmEl.addEventListener('keydown', e => {
 let keepTab = false, panelHeld = false, dotPaused = false;
 const setKeep = on => { keepTab = on; keepTabBtn.setAttribute('aria-pressed', String(on)); };
 const ownersOf = list => [...new Set(list.map(t => String(t.owner || 'The agent').slice(0, 60)))].join(', ');
+const runningTask = $('#runningTask'), pausedTask = $('#pausedTask'), handDrafts = new Map();
+let handTaskId = null, watchTaskId = null, panelTaskId = null;
+function taskChoice(select, list, selected) {
+  const task = list.find(t => t.id === selected) || list.find(t => t.ownerKind === 'agent') || list[0];
+  select.hidden = list.length < 2;
+  // Live step updates must not reset a native picker while it is open.
+  if (list.length !== select.options.length || list.some((t,i) => select.options[i].value !== t.id)) {
+    select.replaceChildren(...list.map(t => {
+      const owner = (t.ownerKind === 'mcp' ? 'Outside · ' : '') + (t.owner || 'Dot');
+      const opt = el('option', null, [owner, t.label].filter(Boolean).join(' · '));
+      opt.value = t.id;
+      return opt;
+    }));
+  }
+  if (task && select.value !== task.id) select.value = task.id;
+  select.title = select.selectedOptions[0]?.textContent || '';
+  return task;
+}
+pausedTask.onchange = () => renderTakeover(pausedTask.value);
+runningTask.onchange = () => { runningTask.title = runningTask.selectedOptions[0]?.textContent || ''; };
 function setTasks(list) {
   if (!Array.isArray(list)) return;
   tasks = list.filter(t => typeof t?.id === 'string' && typeof t.state === 'string' && t.state !== 'ended');
   renderTakeover();
 }
-function renderTakeover() {
+function renderTakeover(chosen = handTaskId) {
   const running = tasks.filter(t => t.state === 'running' && !t.idle), pausing = tasks.some(t => t.state === 'pausing');   // idle: an outside agent not acting now
   const was = paused.length > 0;
   paused = tasks.filter(t => t.state === 'paused');
@@ -2272,19 +2293,23 @@ function renderTakeover() {
   takeOverBtn.disabled = !running.length;   // only "pausing": nothing left to pause
   takeOverBtn.textContent = running.length ? 'Take over' : 'Pausing · finishing the current step';
   if (takeOverBtn.hidden || takeOverBtn.disabled) closeTakeOverMenu();
-  const bg = running.find(t => Array.isArray(t.ghosts) && t.ghosts.length && t.surfaced !== true);
+  if (!takeOverMenu.hidden && !running.some(t => t.id === runningTask.value)) closeTakeOverMenu();
+  const lead = running.find(t => t.id === panelTaskId) || running.find(t => t.ownerKind === 'agent') || running[0];
+  taskChoice(runningTask, running, takeOverMenu.hidden ? lead?.id : runningTask.value);
+  const background = running.filter(t => t.ghosts?.length && !t.surfaced);
+  const bg = background.find(t => t.ghosts.includes(ghostPeek)) || background.find(t => t === lead) || background[0];
+  watchTaskId = bg?.id;
   watchBtn.hidden = on || !bg;
   const watching = !!bg && ghostPeek != null && bg.ghosts.includes(ghostPeek);
   watchBtn.textContent = watching ? 'Stop watching' : 'Watch';
   watchBtn.setAttribute('aria-pressed', String(watching));
-  const lead = running.find(t => t.ownerKind === 'agent') || running[0];
   workingEl.hidden = on || !lead;
   term.classList.toggle('agent-at-work', !workingEl.hidden);
   workingEl.querySelector('.wt').textContent = lead ? (typeof lead.step === 'string' && lead.step ? lead.step : 'Working') : '';
   workingEl.title = lead ? `${String(lead.owner || 'The agent').slice(0, 60)} · ${String(lead.label || '').slice(0, 120)}` : '';
-  agentPauseBtn.hidden = tasks.find(t => t.ownerKind === 'agent')?.state !== 'running';
+  agentPauseBtn.hidden = !running.some(t => t.id === panelTaskId);
   // Dot's own run paused: its panel (and any confirm card) gets out of the owner's way, and comes back at hand back.
-  const dp = paused.some(t => t.ownerKind === 'agent');
+  const dp = paused.some(t => t.id === panelTaskId);
   if (dp && !dotPaused && !panel.hidden) { panelHeld = true; clearConfirm(); panel.hidden = true; syncOverlay(); }
   if (!dp && dotPaused) { if (panelHeld && agentBusy) showPanel(); panelHeld = false; }
   dotPaused = dp;
@@ -2292,24 +2317,37 @@ function renderTakeover() {
     leaveKeyMode(); leaveFind(); closeMenu();
     if (document.activeElement === cmd) cmd.blur();
   }
-  if (!on && was) { handNote.value = ''; setKeep(false); }
+  const selected = taskChoice(pausedTask, paused, chosen);
+  for (const id of handDrafts.keys()) if (!paused.some(t => t.id === id)) handDrafts.delete(id);
+  if (handTaskId !== (selected?.id || null)) {
+    if (paused.some(t => t.id === handTaskId)) handDrafts.set(handTaskId, { text: handNote.value, keepTab });
+    handTaskId = selected?.id || null;
+    const saved = handDrafts.get(handTaskId);
+    handNote.value = saved?.text || ''; setKeep(!!saved?.keepTab);
+    handDrafts.delete(handTaskId);
+  }
   term.classList.toggle('paused', on); $('#takeover').hidden = !on;
+  handNote.hidden = selected?.why === 'verification';
+  stopBtn.title = on ? 'Stop ' + pausedTask.title : 'Stop the agent';
   syncStop();
-  keepTabBtn.hidden = !paused.some(t => t.surfaced === true);   // only while a ghost is out as a visible tab
+  keepTabBtn.hidden = !selected?.surfaced;   // only while a ghost is out as a visible tab
   if (keepTabBtn.hidden) setKeep(false);
   // after "later" on a request card (or a pause from elsewhere) the agent's ghost is still hidden: one click brings it out
-  showTabBtn.hidden = !paused.some(t => Array.isArray(t.ghosts) && t.ghosts.length && t.surfaced !== true);
-  handBackBtn.textContent = paused.some(t => t.why === 'verification') ? 'Resume' : paused.some(t => t.why === 'cap') ? 'Hand back · raises the cap' : paused.some(t => t.why === 'steps') ? 'Hand back · +50 steps' : 'Hand back';
+  showTabBtn.hidden = !selected?.ghosts?.length || selected.surfaced === true;
+  handBackBtn.textContent = selected?.why === 'verification' ? 'Resume' : selected?.why === 'cap' ? 'Hand back · raises the cap' : selected?.why === 'steps' ? 'Hand back · +50 steps' : 'Hand back';
   if (!on || tkEcho) return;   // an echo holds the text until it times out
-  const who = ownersOf(paused), req = paused.find(t => t.why === 'request' && typeof t.reason === 'string' && t.reason);
-  const off = paused.some(t => t.surfaced === true);   // a ghost view never shows dialogs (made so while hidden)
-  tkText.replaceChildren(...(paused.some(t => t.mode === 'see')
-    ? ['Paused · ', el('b', null, who), ' sees what you do · never passwords']
-    : paused.some(t => t.why === 'verification') ? ['Needs you · ', el('b', null, paused.find(t => t.why === 'verification').reason)]
+  const who = ownersOf([selected]), req = selected.why === 'request' && selected.reason ? selected : null;
+  const off = selected.surfaced === true;   // a ghost view never shows dialogs (made so while hidden)
+  const showing = paused.filter(t => t.mode === 'see');
+  tkText.classList.toggle('recording', !!showing.length);
+  tkText.replaceChildren(...(showing.length
+    ? paused.length > 1 ? ['Showing actions', el('span', 'tk-detail', ' to ' + ownersOf(showing) + ' · never passwords')] :
+      ['Paused · ', el('b', null, ownersOf(showing)), ' sees what you do · never passwords']
+    : selected.why === 'verification' ? ['Needs you · ', el('b', null, selected.reason || 'Verification')]
     : req ? ['Paused · ', el('b', null, String(req.owner || 'The agent').slice(0, 60)), ' ' + (typeof req.needs === 'string' ? req.needs : 'Needs you · ' + req.reason).slice(0, 220)]
-      : ['Paused · you’re driving · ', el('b', null, who)]),
-    ...(off ? [' · site alerts off here'] : []));
-  tkText.title = off ? "Site dialogs disabled during takeover" : '';
+      : paused.length > 1 ? [off ? 'Site alerts off' : 'Paused'] : ['Paused · you’re driving · ', el('b', null, who)]),
+    ...(off && (paused.length === 1 || showing.length || req || selected.why === 'verification') ? [el('span', 'tk-detail', ' · site alerts off here')] : []));
+  tkText.title = [tkText.textContent, pausedTask.title].filter(Boolean).join(' · ');
 }
 // mode 'pause' | 'see'; no taskId = every running task of this profile
 async function pauseTasks(mode, taskId) {
@@ -2320,7 +2358,7 @@ async function pauseTasks(mode, taskId) {
 function openTakeOverMenu() {
   closeSuggest(); closeProfileMenu(); closeStartPanel(); closeShield(); closeTabSearch();
   takeOverMenu.hidden = false; takeOverBtn.setAttribute('aria-expanded', 'true'); syncOverlay();
-  pauseBtn.focus();
+  (runningTask.hidden ? pauseBtn : runningTask).focus();
 }
 function closeTakeOverMenu() {
   if (takeOverMenu.hidden) return;
@@ -2330,33 +2368,44 @@ function closeTakeOverMenu() {
 }
 takeOverBtn.onclick = () => (takeOverMenu.hidden ? openTakeOverMenu() : closeTakeOverMenu());
 takeOverMenu.addEventListener('keydown', e => {
+  if (e.target === runningTask) return;
   const items = [pauseBtn, seeBtn], i = items.indexOf(document.activeElement);
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus(); }
 });
-pauseBtn.onclick = () => { closeTakeOverMenu(); pauseTasks('pause'); };
-seeBtn.onclick = () => { closeTakeOverMenu(); pauseTasks('see'); };
+function takeSelected(mode) {
+  const id = runningTask.value;
+  closeTakeOverMenu();
+  if (id) pauseTasks(mode, id);
+}
+pauseBtn.onclick = () => takeSelected('pause');
+seeBtn.onclick = () => takeSelected('see');
 watchBtn.onclick = async () => {
-  const t = tasks.find(x => x.state === 'running' && Array.isArray(x.ghosts) && x.ghosts.length);
+  if (!watchTaskId) return;
   const on = watchBtn.getAttribute('aria-pressed') !== 'true';
-  const r = await call(dot.takeover.watch(t?.id, on));
+  const r = await call(dot.takeover.watch(watchTaskId, on));
   if (!r.ok) echo(errText(r), 4000);
 };
-agentPauseBtn.onclick = () => pauseTasks('pause', tasks.find(t => t.ownerKind === 'agent')?.id);
+agentPauseBtn.onclick = () => {
+  if (panelTaskId && !agentPauseBtn.hidden) pauseTasks('pause', panelTaskId);
+};
 keepTabBtn.onclick = () => setKeep(!keepTab);
 showTabBtn.onclick = async () => {
-  const t = paused.find(x => Array.isArray(x.ghosts) && x.ghosts.length && x.surfaced !== true);
+  const t = paused.find(x => x.id === handTaskId && x.ghosts?.length && x.surfaced !== true);
   if (!t) return;
   const r = await call(dot.takeover.show(t.id));
   if (!r.ok) echo(errText(r), 4000);
 };
 handBackBtn.onclick = async () => {
-  const note = handNote.value.trim();
+  const taskId = handTaskId;
+  if (!taskId || handBackBtn.disabled) return;
+  const note = handNote.hidden ? '' : handNote.value.trim();
   if (KEYISH.test(note)) { handNote.value = ''; return echo(ERR['key-in-text'], 4000); }   // sent nowhere
-  handBackBtn.disabled = true;
-  const r = await call(dot.takeover.handBack({ note, keepTab }));
-  handBackBtn.disabled = false;
+  handBackBtn.disabled = handNote.readOnly = true;
+  const r = await call(dot.takeover.handBack({ taskId, note, keepTab }));
+  handBackBtn.disabled = handNote.readOnly = false;
   if (!r.ok) return echo(r.error === 'not-found' ? 'Nothing is paused' : errText(r), 4000);
-  handNote.value = ''; setKeep(false);
+  handDrafts.delete(taskId);
+  if (taskId === handTaskId) { handNote.value = ''; setKeep(false); }
 };
 dot.on('takeover:update', d => setTasks(d?.tasks));
 
@@ -2613,6 +2662,11 @@ dot.on('ui:focus', d => {
   else if (d?.target === 'tabs') openTabSearch(typeof d.text === 'string' ? d.text : '');   // the rail's search button (27.6)
 });
 dot.on('agent:log', e => {
+  if (e?.kind === 'task' && agentBusy && e.turn === agentTurn && typeof e.taskId === 'string') {
+    panelTaskId = e.taskId;
+    renderTakeover();
+    return;
+  }
   if (agentBusy && typeof e?.text === 'string') note(['step', 'tool', 'info', 'error'].includes(e.kind) ? e.kind : 'info', e.text);
 });
 dot.on('agent:confirm', req => {

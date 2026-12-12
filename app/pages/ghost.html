@@ -14,7 +14,10 @@
 <header class="top">
   <div class="bar" id="normal">
     <h1><span class="mark" aria-hidden="true"></span>Ghost tabs<span class="count mono" id="count"></span></h1>
-    <p class="addr mono">Background tabs where agents work for you</p>
+    <div class="actions">
+      <button id="waiting" type="button" class="btn quiet" aria-pressed="false" aria-controls="list" hidden></button>
+      <button id="manageSchedules" type="button" class="btn quiet">Schedules</button>
+    </div>
   </div>
   <div class="bar" id="peekbar" hidden>
     <p class="peeking"><span class="mark" aria-hidden="true"></span><span class="mono">Watching</span><span id="peekWho"></span><span class="mono sub" id="peekUrl"></span></p>
@@ -26,32 +29,48 @@
   </div>
 </header>
 <main>
-  <p class="sub mono" id="cap"></p>
-  <p class="empty" id="empty">No ghost tabs</p>
+  <p class="empty" id="empty" hidden><svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path stroke-dasharray=".1 3.2" d="M5 26V14a11 11 0 0 1 22 0v12l-5-4-6 5-6-5-5 4Z"/><path stroke-width="3" d="M12 14h.1M20 14h.1"/></svg>No ghost tabs</p>
   <ul class="grid" id="list" aria-label="Ghost tabs"></ul>
-  <section id="routineRuns" aria-label="Runs"><h2>Runs</h2><button id="manageSchedules" type="button" class="btn quiet">Schedules</button><div id="routineRunList"></div></section>
-  <section id="replays" aria-label="Replays"><h2>Replays</h2><div id="replayList"></div></section>
+  <section id="routineRuns" aria-label="Runs" hidden><h2>Runs</h2><div id="routineRunList"></div></section>
+  <section id="replays" aria-label="Replays" hidden><h2>Replays</h2><div id="replayList"></div></section>
   <p class="status" id="status" role="status" aria-live="polite"></p>
 </main>
 <template id="card">
   <li class="ghost">
-    <div class="thumb"><img alt=""><span class="nothumb mono">Blank page</span><button class="btn small watch" data-act="peek" type="button">Watch</button></div>
-    <div class="meta">
-      <p class="who"><span class="kind mono"></span><span class="owner"></span></p>
-      <p class="url mono"></p>
-      <p class="step"></p>
-      <p class="facts mono"><span class="cost"></span><span class="space"></span><span class="iso"></span></p>
-      <p class="paused mono" hidden></p>
+    <div class="thumb">
+      <img alt=""><span class="nothumb mono">Blank page</span>
+      <span class="phase"></span>
+      <button class="btn small watch" data-act="peek" type="button">Watch</button>
+      <button class="btn small watch" data-act="show" type="button" hidden>Go to tab</button>
     </div>
+    <div class="meta">
+      <p class="who"><span class="kind"></span><span class="owner" dir="auto"></span><span class="cost mono"></span></p>
+      <h2 class="goal" dir="auto"></h2>
+      <p class="url mono"></p>
+      <p class="step" dir="auto"></p>
+      <p class="paused" dir="auto" hidden></p>
+      <p class="facts mono"><span class="space" dir="auto"></span><span class="iso"></span></p>
+    </div>
+    <form class="steer" hidden>
+      <textarea rows="1" dir="auto" class="field" placeholder="Steer this task" aria-label="Steer this task" maxlength="1000" autocomplete="off"></textarea>
+      <div class="steer-controls">
+        <button class="btn small quiet" data-act="cancel-steer" type="button">Cancel</button>
+        <button class="btn small primary" type="submit" disabled>Send note</button>
+      </div>
+    </form>
     <!-- while paused: an optional note that goes with the hand-back (Enter hands back too) -->
     <form class="hand" hidden>
       <input class="field" type="text" maxlength="1000" placeholder="Note for the agent (optional)" aria-label="Note for the agent, sent with the hand-back" autocomplete="off" spellcheck="false">
     </form>
     <!-- first the one thing to do (take over, or hand back), then how you take over (pause or show what I do); Watch is on the picture -->
     <div class="actions">
+      <button class="btn small" data-act="steer" type="button" aria-expanded="false" hidden>Steer</button>
       <button class="btn small primary" data-act="take" type="button" title="Pause and take control">Take over</button>
       <button class="btn small primary" data-act="hand" type="button" hidden>Hand back</button>
-      <div class="seg mono" role="group" aria-label="How you take over">
+      <button class="btn small more" data-act="options" type="button" aria-expanded="false" aria-label="Takeover options" title="Takeover options" hidden>
+        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2 4 4 4 4-4"/></svg>
+      </button>
+      <div class="seg" role="group" aria-label="How you take over" hidden>
         <button type="button" data-mode="pause" aria-pressed="true" title="Pause and take control">Pause</button>
         <button type="button" data-mode="see" aria-pressed="false" title="The agent gets your clicks and typing at hand back · never passwords">Show what I do</button>
       </div>

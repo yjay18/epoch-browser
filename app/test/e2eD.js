@@ -49,8 +49,8 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
     store.discard(dashboard.id); check('D: Discard restores dashboard', JSON.stringify(store.get(dashboard.id)) === JSON.stringify(baseline));
     const watched = require('../widget-service').fromSelection(P0, a, 'watch'); check('D: Watch this uses the Watch locator path', watched.widget.watch.locator.css === '#metric'); store.discard(dashboard.id);
     settings.set('ghost', { ...oldGhost, replay: '1d' });
-    g = require('../ghost').of(P0).open({ owner: 'Phase D fixture' }); await g.navigate(url); g.report('Read orders');
-    await until(async () => (await replays.of(P0).list()).some(r => r.owner === 'Phase D fixture' && r.frames.some(f => f.step === 'Read orders')));
+    g = require('../ghost').of(P0).open({ owner: 'Phase D fixture' }); await g.navigate(url); g.report('Read orders'); g.report('Compare totals');
+    await until(async () => (await replays.of(P0).list()).some(r => r.owner === 'Phase D fixture' && r.frames.some(f => f.step === 'Compare totals')));
     recording = (await replays.of(P0).list()).find(r => r.owner === 'Phase D fixture');
     check('D: ghost records labelled encrypted frames in its profile', recording.live && fs.existsSync(path.join(P0.dir, 'replays', recording.id, 'run.bin')));
     await S('dot.ghosts.open()'); await until(() => W.ghostView && !W.ghostView.webContents.isLoading()); const G = js => W.ghostView.webContents.executeJavaScript(js);
@@ -65,6 +65,20 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
     check('D: player has scrubber, step markers, step list and playback speeds', await G(`!!document.querySelector('.replay-controls input[type=range]') && !!document.querySelector('.replay-markers button') && [...document.querySelector('.replay-controls select').options].map(o=>o.textContent).join(',')==='1×,2×,4×'`));
     await G(`(p=>{p.following=false;p.seek(0)})([...players.values()].find(p=>p.run.owner==='Phase D fixture'));true`);
     check('D: a live run can scrub back', await G(`[...players.values()].find(p=>p.run.owner==='Phase D fixture').following===false`));
+    const player = code => G(`(async p=>{${code}})(players.get(${JSON.stringify(recording.id)}))`);
+    await until(() => player('return !!p.shown && p.shown === p.run.id+":"+p.run.frames[0].n'));
+    check('341 scrubbing back to the displayed frame cancels a late decode', await player(`
+      const current = p.shown, late = p.seek(1); await p.seek(0); await late;
+      return p.index === 0 && p.shown === current;
+    `));
+    check('341 a step jump pauses play and updates the accessible action', await player(`
+      p.play.click();p.steps.querySelector('button').click();
+      return !p.playing && !p.following && p.play.getAttribute('aria-label')==='Play replay';
+    `));
+    check('341 scrubbing pauses playback with a consistent name', await player(`
+      if(!p.playing) p.play.click();p.range.value=0;p.range.dispatchEvent(new Event('input'));
+      return !p.playing && !p.following && p.play.getAttribute('aria-label')==='Play replay';
+    `));
     await G(`(p=>p.live.click())([...players.values()].find(p=>p.run.owner==='Phase D fixture'));true`);
     check('D: Live resumes following', await G(`[...players.values()].find(p=>p.run.owner==='Phase D fixture').following===true`));
     g.close(); g = null;

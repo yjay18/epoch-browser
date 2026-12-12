@@ -1198,7 +1198,7 @@ async function run(opts) {
   }
   return runLoop(opts);
 }
-function runLoop({ goal, notes = [], prior = [], page, log = () => {}, confirm, signal, inTab, profile, tabId, lab = false, background = false, unattended = false, scheduled = false, routine = false, dryRun = false, budget, onCost, onGhost, onTask, onResultTab, personalValues = [], voiceTainted = false }) {
+function runLoop({ goal, notes = [], prior = [], page, log = () => {}, confirm, signal, inTab, profile, tabId, lab = false, background = false, unattended = false, scheduled = false, routine = false, dryRun = false, budget, onCost, onGhost, onTask, onResultTab, onSteer, personalValues = [], voiceTainted = false }) {
   const safetyStart = require('./safe-browsing').warningVersion();
   const P = profileOr(profile);
   return exclusive({ cheap: goal.length < 80 && SINGLE_CLICK.test(goal), job: routine ? '' : 'agent' }, P, async sel => {
@@ -1217,6 +1217,7 @@ function runLoop({ goal, notes = [], prior = [], page, log = () => {}, confirm, 
     const used = () => all().filter((g, i, a) => g && !g.gone && g.exec && a.indexOf(g) === i).slice(0, takeover.LIMITS.tabs);
     let skillSession;
     const tk = takeover.task({ workspaceSnapshot:()=>skillSession?.state.lab?require('./lab').snapshot(P):'',profile: P, owner: 'Dot agent', ownerKind: 'agent', label: goal, tabs: used,
+      onSteer: unattended || scheduled || routine || dryRun ? undefined : onSteer,
       images: () => (override ? override.acceptsImages === true : reg.acceptsImages({ preset: sel.preset, model: sel.model })), onStop: () => own.abort() });
     onTask?.(tk);
     const say = e => {

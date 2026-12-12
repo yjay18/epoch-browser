@@ -80,8 +80,17 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
       if (requests.length === 1) await new Promise(resolve => { releaseStep = resolve; });
       return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Fixture summary' }] };
     } });
-    await S("agent('do','Compare fixture shapes');true");
-    await until(() => !!releaseStep);
+    const other = takeover.task({profile:P0,owner:'Dot chat',label:'Earlier background task'});
+    try {
+      await S("agent('do','Compare fixture shapes');true");
+      await until(() => !!releaseStep);
+      const current = takeover.list(P0).find(t => t.label==='Compare fixture shapes');
+      check('341 Pause in a /do panel belongs to its task even when Chat started first',
+        !!current && !!await until(() => S('!agentPauseBtn.hidden && panelTaskId === '+JSON.stringify(current.id))));
+      takeover.pause(P0, {taskId:other.id});
+      await until(() => S('handTaskId === '+JSON.stringify(other.id)));
+      check('341 pausing another Dot task leaves the panel and draft open', await S('!panel.hidden && !agentPauseBtn.hidden'));
+    } finally { other.end(); }
     check('322 /do field visible during work', await S("!agentFollow.hidden && agentBusy"));
     check('340 /do says Steer and keeps the full task in view', await S(
       'agentSubmit.textContent==="Steer" && agentQ.textContent.includes("Compare fixture shapes") && agentFollowInput.tagName==="TEXTAREA"'));

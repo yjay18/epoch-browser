@@ -1650,7 +1650,9 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
   }
 
   async function passAgentControl(p, web) {
-    await require('./test/shotAgentControl')({ p, profile, tabs, web, url, shell: swc, S, until, overlay, setDock, dockView, setGhosts, ghostView,
+    const controls = require('./test/shotAgentControl');
+    Object.assign(D1_PAGES, controls.pages);
+    await controls({ p, profile, tabs, web, url, shell: swc, S, until, overlay, setDock, dockView, setGhosts, ghostView, dir, files,
       loaded, fit, unfit, shoot, sleep, settle: SETTLE_MS });
   }
   async function passUploadCard(p) { // §324, design iteration only

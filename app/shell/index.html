@@ -106,10 +106,11 @@
       </div>
       <!-- pass 4.5: an AI task is paused and the owner drives; row 2 is the strip until hand back. Never takes focus, no overlay. -->
       <div id="takeover" class="tkstrip" role="group" aria-label="You have the wheel" hidden>
+        <select id="pausedTask" class="task-choice" aria-label="Paused task" hidden></select>
         <p id="takeoverText" class="ptext" aria-live="polite"></p>
         <input id="handNote" placeholder="Note (optional)" aria-label="Note for the agent" maxlength="1000" autocomplete="off" spellcheck="false">
         <button id="showTab" class="tk" title="Bring the agent's tab to the front" hidden>Go to its tab</button>
-        <button id="keepTab" class="tk keep" aria-pressed="false" title="After hand back, the agent's tab stays a normal tab" hidden>Keep this tab</button>
+        <button id="keepTab" class="tk keep" aria-pressed="false" title="After hand back, the agent's tab stays a normal tab" hidden>Keep tab</button>
         <button id="handBack" class="btn lead" data-dot-ai-only>Hand back</button>
       </div>
       <button id="dl" class="chip" title="Downloads" hidden></button>
@@ -127,6 +128,7 @@
       <div class="tkwrap">
         <button id="takeOver" class="tk" aria-haspopup="menu" aria-expanded="false" aria-controls="takeOverMenu" title="Take the wheel from the agent" hidden>Take over</button>
         <div id="takeOverMenu" class="tkmenu" role="menu" aria-label="Take over" hidden data-dot-ai-only>
+          <select id="runningTask" class="task-choice" aria-label="Task to take over" hidden></select>
           <button id="pause" role="menuitem" type="button" data-dot-ai-only><span class="n">Pause the agent</span><span class="s">You drive until you hand back</span></button>
           <button id="see" role="menuitem" type="button" data-dot-ai-only><span class="n">Show the agent what I do</span><span class="s">Your clicks and typing, never passwords</span></button>
         </div>

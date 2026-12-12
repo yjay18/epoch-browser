@@ -147,10 +147,14 @@ Drop a PNG, JPEG, WebP, PDF or text file onto chat, or paste a file into its box
 Text files can be up to 200 KB and PDFs up to 20 MB. PDFs need a model using Anthropic Messages; pictures need an image-capable model.
 
 Browser work uses the visible page unless Background is enabled or separately approved.
-Background pages appear in the ghost panel; inspect, stop or take over them there.
+Open Ghost tabs to watch, stop or take over background pages. Waiting filters the list to tasks that need attention.
+Use Steer on a running Dot task to send a correction for its next step. Escape keeps an unsent note on its card.
+If the agent needs approval, review the request in its chat or task panel first.
 Clicking, scrolling or typing in an agent-controlled page pauses its task.
-Take over can pause or record a masked demonstration; Hand back resumes with your note
-and a bounded before/after outline. Secrets and payment fields are excluded.
+Take over pauses the task. Select Show what I do in its options to record a masked demonstration.
+When several tasks are paused, choose which one to resume in the bar. Each keeps its own draft and Keep tab choice.
+Hand back resumes with your note and a short before/after outline. Secrets and payment fields are excluded.
+After a verification check, use Resume. In replays, choose a step to pause there or Live to follow the task again.
 Stop/Escape ends a task and withdraws outstanding permission cards.
 Security-sensitive operations keep their exact target and trusted-sender checks.
 

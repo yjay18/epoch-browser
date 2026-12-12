@@ -13,11 +13,13 @@ if (trustedPage === 'pages/ghost.html') {
     replays: () => call('replays:list', {}),
     replayFrame: (id, n) => call('replays:frame', { id, n }),
     list: () => call('ghosts:list', {}),
+    close: () => call('ghosts:open', { close: true }),
     stop: id => call('ghosts:stop', { id }),
+    steer: (ghostId, taskId, text) => call('ghosts:steer', { ghostId, taskId, text }),
     takeOver: id => call('ghosts:take-over', { id }),   // pass 4.5: shown as "keep this tab, end task" (17.6.4)
     // pass 4.5 (ARCHITECTURE.md 17.6.4): "take over" pauses the ghost's task (mode 'pause' | 'see'); hand back resumes it
     pause: (id, mode) => call('ghosts:pause', { id, mode: mode === 'see' ? 'see' : 'pause' }),
-    handBack: (id, note) => call('takeover:hand-back', { ghostId: id, note: typeof note === 'string' ? note : '' }),
+    handBack: (id, note, taskId) => call('takeover:hand-back', { ghostId: id, taskId, note: typeof note === 'string' ? note : '' }),
     peek: (id, on) => call('ghosts:peek', { id, on: on === true }),
     tasks: () => call('takeover:list', {}),   // pass 4.5: this profile's paused/pausing tasks, for a panel opened mid-pause
     show: taskId => call('takeover:show', { taskId: typeof taskId === 'string' ? taskId : '' }), // a paused task's tab to the front

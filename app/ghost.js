@@ -760,7 +760,7 @@ function register(c) {
     if (from === 'ghosts' && watched(profile)) for (const g of ghosts.values()) if (same(g, profile) && g.shownAs == null) { reveal(g, true); thumb(g); }
     return { ok: true, ...state(profile, W) };
   }, ['shell', 'ghosts']);
-  c.handle('ghosts:open', (_p, { W } = {}) => c.toggleGhosts(W), ['shell', 'ghosts']);
+  c.handle('ghosts:open', (p, { W } = {}) => p?.close && !W?.ghostsOpen ? { ok: true } : c.toggleGhosts(W), ['shell', 'ghosts']);
   c.handle('ghosts:stop', (p, { profile } = {}) => (idOf(p) ? (close(idOf(p), 'stop', profile) ? { ok: true } : NOT_FOUND) : BAD), 'ghosts');
   // pass 4.5: shown as "keep this tab, end task" (pass 4's take over)
   c.handle('ghosts:take-over', (p, { profile } = {}) => (idOf(p) ? takeOver(idOf(p), profile) : BAD), 'ghosts');

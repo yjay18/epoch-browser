@@ -49,11 +49,12 @@ const pctx = P => (ctx && P && typeof ctx.forProfile === 'function' ? ctx.forPro
  * One pausable task. tabs() -> the Page handles it used (ghost handles or tabs.pageFor pages, a visible one carrying
  * tabId), current first; images() -> whether its model takes pictures. onStop (optional): the owner stopped it from Dot.
  */
-function task({ profile, owner = '', ownerKind = 'agent', label = '', tabs = () => [], images = () => false, onStop, workspaceSnapshot } = {}) {
+function task({ profile, owner = '', ownerKind = 'agent', label = '', tabs = () => [], images = () => false, onStop, onSteer, workspaceSnapshot } = {}) {
   const T = { id: 't' + (++seq), profile, owner: clip(owner, 80), ownerKind: ownerKind === 'mcp' ? 'mcp' : 'agent', label: clip(label, 200),
     workspaceSnapshot:typeof workspaceSnapshot==='function'?workspaceSnapshot:null,workspaceBefore:'',
     tabsFn: typeof tabs === 'function' ? tabs : () => [], imagesFn: typeof images === 'function' ? images : () => false,
     onStop: typeof onStop === 'function' ? onStop : null,
+    onSteer: ownerKind === 'agent' && typeof onSteer === 'function' ? onSteer : null,
     state: 'running', mode: null, why: null, reason: '', step: '', auto: false, since: 0, inflight: 0, waiters: [], wants: [], focus: null, front: true,
     prep: null, before: null, beforeShot: null, tabsAt: new Map(), surfaced: new Map(), own: new Set(), see: null,
     downloads: new Map(), stopped: false, card: null, resuming: null, lastBusy: env.now(), idleTimer: null };
@@ -109,7 +110,7 @@ const sameProfile = (T, P) => !!P && !!T.profile && T.profile.id === P.id;
 /** Tasks of P, by task id or by one of its ghosts; none given = every task in one of `states`. */
 function pick(P, { taskId, ghostId } = {}, states) {
   const mine = [...tasks.values()].filter(T => sameProfile(T, P) && T.state !== 'ended');
-  if (taskId != null) return mine.filter(T => T.id === taskId);
+  if (taskId != null) return mine.filter(T => T.id === taskId && (ghostId == null || usedPages(T, true).some(p => p.isGhost && p.id === ghostId)));
   if (ghostId != null) return mine.filter(T => usedPages(T, true).some(p => p.isGhost && p.id === ghostId));
   return mine.filter(T => states.includes(T.state) && !idle(T)); // an idle outside agent is never grabbed by a plain pause
 }
@@ -260,6 +261,7 @@ async function handBack(P, { taskId, ghostId, note, keepTab } = {}) {
   const hit = pick(P, { taskId, ghostId }, ['pausing', 'paused']).filter(T => T.state === 'pausing' || T.state === 'paused');
   if (!hit.length) return NOTHING_PAUSED;
   const n = typeof note === 'string' ? clip(note, LIMITS.noteChars) : '';
+  if (hit.length > 1 && (n || keepTab)) return { ok:false, error:'ambiguous', message:'Choose a task to hand back' };
   for (const T of hit) await resume(T, { note: n, keepTab: keepTab === true });
   return { ok: true, tasks: list(P) };
 }
@@ -406,6 +408,15 @@ function show(P, taskId) {
   return tabId == null ? NOTHING : { ok: true, tabId };
 }
 
+// A correction belongs to a specific *running* Dot turn and one of its
+// current ghost pages. Unlike Hand back this never changes task state.
+const steerable = T => !!T.onSteer && !T.stopped && !T.verification && !T.waiting && T.state === 'running';
+function steerGhost(P, { taskId, ghostId, text }) {
+  const T = tasks.get(taskId);
+  if (!T || !sameProfile(T, P) || !steerable(T) ||
+      !usedPages(T, true).some(p => p.isGhost && !p.gone && p.id === ghostId)) return NOTHING;
+  return T.onSteer(text);
+}
 function viewOf(T) {
   const pages = usedPages(T, true);
   return { id: T.id, owner: T.owner, ownerKind: T.ownerKind, state: T.state, mode: T.mode, why: T.why,
@@ -415,6 +426,7 @@ function viewOf(T) {
     ...(idle(T) ? { idle: true } : {}),
     ...(T.state === 'paused' && T.since ? { since: T.since } : {}), ...(T.why === 'cap' ? { capRaise: true } : {}),
     ...(T.waiting && T.state === 'running' ? { waiting: T.waiting } : {}),
+    ...(steerable(T) && pages.some(p => p.isGhost && !p.gone) ? { canSteer: true } : {}),
     ...(T.step ? { step: T.step } : {}), ...(T.auto ? { auto: true } : {}) };
 }
 /** @returns {object[]} TaskView[] for one profile */
@@ -945,6 +957,10 @@ function register(c) {
   const ids = p => ((p.taskId !== undefined && !tid(p.taskId)) || (p.ghostId !== undefined && !gid(p.ghostId)) ? null
     : { taskId: tid(p.taskId) || undefined, ghostId: gid(p.ghostId) || undefined });
   c.handle('takeover:list', (_p, { profile } = {}) => ({ ok: true, tasks: list(profile) }), from);
+  c.handle('ghosts:steer', (p, { profile } = {}) => {
+    if (!tid(p.taskId) || !gid(p.ghostId) || typeof p.text !== 'string' || !p.text.trim() || p.text.length > LIMITS.noteChars) return BAD;
+    return steerGhost(profile, { taskId: p.taskId, ghostId: p.ghostId, text: p.text.trim() });
+  }, 'ghosts');
   c.handle('takeover:pause', (p, { profile } = {}) => {
     const mode = p.mode === undefined ? 'pause' : p.mode, o = ids(p);
     return !o || !MODES.includes(mode) ? BAD : pause(profile, { ...o, mode });
@@ -1145,6 +1161,30 @@ if (require.main === module) {
     for (const ch of ['takeover:list', 'takeover:pause', 'takeover:hand-back', 'takeover:show', 'takeover:end', 'takeover:stop']) assert.deepEqual(h[ch].from, ['shell', 'ghosts', 'lab', 'chat'], ch);
     const meta = { profile: P };
     assert.deepEqual(h['takeover:list'].fn({}, meta), { ok: true, tasks: [] });
+    {
+      const sent = [], steer = h['ghosts:steer'].fn;
+      assert.equal(h['ghosts:steer'].from, 'ghosts');
+      const testTask = (ownerKind, page) => task({ profile: P, ownerKind, tabs: () => [page], onSteer: v => { sent.push(v); return { ok: true }; } });
+      const live = testTask('agent', g);
+      const message = { taskId: live.id, ghostId: g.id, text: ' Change course ' };
+      assert.equal(list(P)[0].canSteer, true);
+      for (const extra of [{taskId:''}, {ghostId:0}, {text:[]}, {text:'  '}, {text:'s'.repeat(1001)}])
+        assert.deepEqual(steer({ ...message, ...extra }, meta), BAD);
+      assert.deepEqual(steer(message, {profile:Q}), NOTHING);
+      assert.deepEqual(steer({ ...message, ghostId: 99 }, meta), NOTHING);
+      assert.deepEqual(steer({ ...message, taskId: 't999' }, meta), NOTHING);
+      assert.ok(steer(message, meta).ok);
+      live.waiting('cap');
+      assert.deepEqual(steer(message, meta), NOTHING);
+      live.waiting(null); pause(P, {taskId:live.id});
+      assert.deepEqual(steer(message, meta), NOTHING);
+      live.end();
+      assert.deepEqual(steer(message, meta), NOTHING);
+      for (const other of [testTask('mcp', g), testTask('agent', { ...g, isGhost:false }), testTask('agent', { ...g, gone:true })]) {
+        assert.deepEqual(steer({ ...message, taskId:other.id }, meta), NOTHING); other.end();
+      }
+      assert.deepEqual(sent, ['Change course']);
+    }
     assert.deepEqual(h['takeover:pause'].fn({}, meta), NOTHING);
     for (const p of [{ mode: 'watch' }, { taskId: 5 }, { taskId: 'x1' }, { ghostId: 0 }, { ghostId: '3' }]) assert.deepEqual(h['takeover:pause'].fn(p, meta), BAD, JSON.stringify(p));
     for (const p of [{ note: 5 }, { note: 'n'.repeat(1001) }, { keepTab: 'yes' }, { taskId: {} }]) assert.deepEqual(await h['takeover:hand-back'].fn(p, meta), BAD, JSON.stringify(p));

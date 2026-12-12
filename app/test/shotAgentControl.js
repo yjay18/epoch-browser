@@ -2,18 +2,23 @@
 // No model call, no accepted action and no capture of anything outside the disposable window.
 'use strict';
 module.exports = async ({ p, profile, tabs, web, url, shell, S, until, overlay, setDock, dockView, setGhosts, ghostView,
-  loaded, fit, unfit, shoot, sleep, settle }) => {
+  loaded, fit, unfit, shoot, sleep, settle, dir, files }) => {
   const plugins = require('../plugins').of(profile), theme = plugins.data.theme;
   const ghost = require('../ghost').of(profile), takeover = require('../takeover');
   const ghosts = [], tasks = [], snaps = async (label, views) => { await sleep(settle + 130); await shoot(p + 'control-' + label, views); };
   const draft = 'Focus on the morning departures and leave the booking open.';
   const goal = 'Compare the first three trains from Lisbon to Porto tomorrow';
+  const capture = async (wc, label, width, height) => {
+    const { data } = await wc.debugger.sendCommand('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,clip:{x:0,y:0,width,height,scale:1}});
+    const file = require('node:path').join(dir,p+'control-'+label+'.png');
+    require('node:fs').writeFileSync(file, Buffer.from(data,'base64')); files.push(file);
+  };
   const chat = async (wc, form, mode) => {
     const run = script => wc.executeJavaScript(script);
     await until('chat controls', () => !wc.isLoading() && run("typeof renderLog === 'function' && typeof newChat === 'function'"));
     await run('newChat().then(() => true)');
     await sleep(settle);
-    const reply = { id: 'r1', role: 'assistant', text: 'I found three services. The earliest leaves at 07:30 and needs one change.',
+    const reply = { id: 'r1', role: 'assistant', text: 'I found three services. The first direct train leaves at 07:30.',
       at: Date.now(), streaming: true, model: 'dot-demo', toolSteps: [{ kind: 'read', title: 'Journey planner', host: 'rail.example', state: 'running' }],
       stepSymbols: require('../data/chat-steps-symbols.json'), steers: [{ text: 'Direct trains only, please.', at: 23, order: 0 }] };
     if (form === 'approval') reply.consentCards = [{ id: 'dccccccc-cccc-cccc-cccc-cccccccccccc', origin: 'rail.example',
@@ -25,8 +30,11 @@ module.exports = async ({ p, profile, tabs, web, url, shell, S, until, overlay, 
     await snaps(mode + '-' + form, form === 'approval' ? [dockView()] : []);
     await run('newChat().then(() => true)');
   };
+  const original = web;
   let tab, dwc, gwc;
   try {
+    web = tabs.create({url:url+'d1/rail'});
+    await loaded(web, url+'d1/rail');
     tabs.activate(web);
     await S('closePanel(); closeList(); true');
     for (const mode of ['dark','light']) {
@@ -34,6 +42,8 @@ module.exports = async ({ p, profile, tabs, web, url, shell, S, until, overlay, 
       await sleep(settle);
       await S('panel.dataset.kind="do"; agentQ.textContent=' + JSON.stringify(goal) +
         '; agentLog.replaceChildren(); agentOut.replaceChildren(); agentFollow.hidden=false; setBusy(true); showPanel(); true');
+      const sample = {id:'t4000',ownerKind:'agent',owner:'Dot agent',label:goal,state:'running',step:'Checking fares'};
+      await S('panelTaskId="t4000";setTasks(['+JSON.stringify(sample)+']);true');
       await overlay(true);
       for (const text of ['Reading rail.example', 'Comparing departures', 'Checking fares']) shell.send('agent:log', {kind:'tool', text});
       await S('agentFollowInput.value=' + JSON.stringify(draft) + ';agentFollowInput.dispatchEvent(new Event("input")); agentFollowInput.focus();true');
@@ -43,7 +53,7 @@ module.exports = async ({ p, profile, tabs, web, url, shell, S, until, overlay, 
       await snaps(mode + '-confirm');
       shell.send('agent:confirm', {id:'control-1',settled:true});
       await until('settled', () => S('!pending'));
-      await S('panel.dataset.kind="ask"; agentQ.textContent="What is the first direct service?"; agentLog.replaceChildren(); setBusy(true);' +
+      await S('panelTaskId=null;setTasks([]);panel.dataset.kind="ask"; agentQ.textContent="What is the first direct service?"; agentLog.replaceChildren(); setBusy(true);' +
         'agentFollowInput.value="What about the last train home?";agentFollow.requestSubmit();true');
       await snaps(mode + '-queue');
       await S('pendingFollow.length=0; showFollowQueue();setBusy(false);closePanel();true');
@@ -69,27 +79,95 @@ module.exports = async ({ p, profile, tabs, web, url, shell, S, until, overlay, 
     for (const [i, owner] of ['Dot chat','Rail planner','Dot agent'].entries()) {
       const g = ghost.open({ owner, ownerKind: i===1 ? 'mcp' : 'agent', isolated:i===1, taskCount:0 });
       ghosts.push(g);
-      await g.navigate(url + '?service=' + i);
-      const task = takeover.task({profile,owner,label:[goal,'Check the last train back','Read the refund conditions'][i],tabs:()=>[g]});
+      await g.navigate(url + 'd1/' + ['rail','return','refunds'][i]);
+      const task = takeover.task({profile,owner,ownerKind:i===1?'mcp':'agent',label:[goal,'Check the last train back','Read the refund conditions'][i],
+        tabs:()=>[g],onSteer:()=>({ok:true})});
       tasks.push(task);
       const message = ['Comparing direct trains', 'Reading return times', 'Checking fares'][i];
       task.step(message); g.report(message); g.setCost(.0042*(i+1));
     }
+    // Stage both kinds of pause without handing a site or any input to an agent.
+    const active=takeover.list(profile), states=active.map(t=>t.id===tasks[1].id?{...t,state:'paused',why:'verification',reason:'Complete verification'}:
+      t.id===tasks[2].id?{...t,state:'paused',mode:'pause'}:t);
+    await S('setTasks('+JSON.stringify(active)+');takeOverBtn.click();true');
+    await overlay(true);
+    await snaps('choose-task');
+    await S('closeTakeOverMenu();setTasks('+JSON.stringify(states)+');handNote.value="Check the change fee too.";handNote.focus();true');
+    await overlay(false);
+    await snaps('hand-back');
+    // At the minimum supported window size, also check a surfaced task
+    // with an explicit cap increase and both tab ownership choices.
+    const capped=states.map(t=>t.id===tasks[2].id?{...t,surfaced:true,why:'steps'}:t);
+    await fit(shell,{width:760,height:480});
+    try {
+      await S('setTasks('+JSON.stringify(capped)+');true');
+      await sleep(settle);
+      const fits=await S(`[pausedTask, handNote, keepTabBtn, handBackBtn, stopBtn].every(e=>!e.hidden &&
+        e.getBoundingClientRect().right<=innerWidth && e.getBoundingClientRect().width>36)`);
+      if (!fits || !await S('handNote.offsetWidth>=150 && handBackBtn.scrollHeight<=handBackBtn.offsetHeight'))
+        throw Error('Clipped task actions on a 760px window');
+      await capture(shell,'hand-compact',760,80);
+      await S('setTasks('+JSON.stringify(capped.map(t=>t.why==='steps'?{...t,mode:'see'}:t))+');true');
+      await sleep(settle);
+      if (!await S('tkText.scrollWidth<=tkText.offsetWidth && pausedTask.offsetWidth>=120 && handBackBtn.getBoundingClientRect().right<stopBtn.getBoundingClientRect().left'))
+        throw Error('Clipped task picker or recording status');
+      await capture(shell,'hand-showing',760,80);
+    } finally { await shell.debugger.sendCommand('Emulation.clearDeviceMetricsOverride'); }
+    await S('setTasks('+JSON.stringify(active)+');true');
     setGhosts(true); const gv=ghostView(); gwc=gv.webContents;
     await until('ghost previews', () => !gwc.isLoading() && gwc.executeJavaScript("document.querySelectorAll('#list li.has-thumb').length===3"),15000);
     await fit(gwc,gv.getBounds());
-    // Stage both kinds of pause without handing a site or any input to an agent.
-    const states=takeover.list(profile).map(t=>t.id===tasks[1].id?{...t,state:'paused',why:'verification',reason:'Complete verification'}:
-      t.id===tasks[2].id?{...t,state:'paused',mode:'pause'}:t);
-    await gwc.executeJavaScript('ghosts[2].shownAs=7; setTasks('+JSON.stringify(states)+'); true');
+    const stage = 'ghosts[2].shownAs=7; setTasks('+JSON.stringify(states)+'); true';
+    await gwc.executeJavaScript(stage);
     await snaps('ghosts',[gv]);
+    await gwc.executeJavaScript('(()=>{const form=document.querySelector(".steer"); document.querySelector("[data-act=steer]").click(); '+
+      'const input=form.querySelector("textarea");input.value="Only show direct trains before midday.";input.dispatchEvent(new Event("input"));return true})()');
+    await snaps('ghost-steer',[gv]);
+    await gwc.executeJavaScript('document.querySelector("[data-act=cancel-steer]").click();document.querySelector("[data-act=options]").click();true');
+    await snaps('ghost-options',[gv]);
+    plugins.configure({theme:'dot-light'}); await sleep(settle);
+    await gwc.executeJavaScript('document.querySelector("[data-act=options]").click();'+stage);
+    await snaps('ghost-light',[gv]);
+    await gwc.executeJavaScript('document.getElementById("waiting").click();true');
+    await snaps('ghost-waiting',[gv]);
+    await gwc.executeJavaScript('document.getElementById("waiting").click();'+stage);
+    for (const width of [720,490,390]) {
+      await fit(gwc,{width,height:750});
+      const clipped = await gwc.executeJavaScript(`document.documentElement.scrollWidth>innerWidth ||
+        [...document.querySelectorAll('button, textarea, input')].some(b=>b.getClientRects().length && b.getBoundingClientRect().right>innerWidth+1)`);
+      if (clipped) throw Error('Clipped Ghost tab controls at ' + width);
+    }
+    await capture(gwc,'ghost-narrow',390,750);
     await unfit(gwc); setGhosts(false);
   } finally {
     if (tab && tabs.has(tab)) tabs.close(tab);
     for(const t of tasks)t.end();
     for(const g of ghosts)g.close();
     setGhosts(false); setDock(false);
+    if (web !== original && tabs.has(web)) tabs.close(web);
+    if (tabs.has(original)) tabs.activate(original);
     await S('clearConfirm();setBusy(false);closePanel();true');
     plugins.configure({theme});
   }
+};
+
+// Three views of the same fictitious journey. Distinct content makes a swapped
+// or stale thumbnail apparent without sending any requests to a real website.
+function trains(title, label, colour, rows) {
+  return `<!doctype html><meta charset="utf-8"><title>${title}</title><style>
+    html{background:#f9f8f2;color:#182f2e;font:16px/1.5 -apple-system,sans-serif}
+    body{margin:0} header{background:${colour};color:white;padding:2.6vw 10vw 4vw}
+    b{letter-spacing:.13em;font-size:13px}h1{font:4.7vw/1.1 Georgia;margin:.75em 0 .28em}
+    main{width:80%;margin:1.75vw auto}article{display:flex;align-items:center;gap:4vw;border-bottom:1px solid #ccd3ce;padding:1.6vw 0}
+    strong{font-size:clamp(16px,2.1vw,30px);font-variant-numeric:tabular-nums}span{margin-left:auto;font-weight:600}
+    </style><header><b>WESTBOUND &nbsp; / &nbsp; RAIL</b><h1>${title}</h1>${label}</header>
+    <main>${rows.map(([a,b,c])=>`<article><strong>${a}</strong>${b}<span>${c}</span></article>`).join('')}</main>`;
+}
+module.exports.pages={
+  '/d1/rail':trains('Lisbon → Porto','Tomorrow morning · Outbound','#195448',
+    [['07:30 – 09:55','Direct · 2h 25m','€24'],['08:00 – 10:50','1 change · 2h 50m','€21'],['09:45 – 12:10','Direct · 2h 25m','€27']]),
+  '/d1/return':trains('Porto → Lisbon','Tomorrow evening · Return','#344764',
+    [['17:15 – 19:45','Direct · 2h 30m','€19'],['18:30 – 21:05','Direct · 2h 35m','€24'],['19:10 – 21:50','1 change · 2h 40m','€17']]),
+  '/d1/refunds':trains('Fares and refunds','Before departure · Fare conditions','#743725',
+    [['Standard','Changes up to 24 hours before travel','€5 fee'],['Flex','Change or cancel up to 1 hour before travel','No fee']])
 };

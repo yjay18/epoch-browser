@@ -4865,6 +4865,15 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "341": {
+      "summary": "Targeting one live task from Ghost tabs, the task panel and the bar",
+      "areas": ["chat-agent", "shell-ipc", "ghost-viewer", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "340", "scope": "A live correction from a Ghost tab uses the owning task and never answers an approval"},
+        {"kind": "amends", "target": "17", "scope": "Single task pause and hand-back with a separate draft and keep-tab choice for each paused task"},
+        {"kind": "amends", "target": "50", "scope": "Playback follows the latest seek and pauses on a step jump"}
+      ]
+    },
     "340": {
       "summary": "Visible steering, queued questions, conversation drafts and prompt focus",
       "areas": ["chat-agent", "shell-ipc", "tests"],

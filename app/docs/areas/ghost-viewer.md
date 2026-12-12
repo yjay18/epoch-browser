@@ -16,6 +16,8 @@ Never expose a native page bridge to model content. Ordinary live transfers pres
 
 ## Current rules
 
+§341. Ghost tabs keeps each card attached to its own page and task. Offer Steer only on live interactive Dot tasks. The trusted panel can supply a plain-text correction but cannot use it to answer a pending approval. Escape closes a menu or draft before leaving the panel. Keep verification separate from hand-back notes. Replays honour the last seek even across late frame decodes and repeated index polls.
+
 Outside agents can open a ghost as a background tab in their own regular profile window with ghost_open visible. The tab keeps its ghost id and session. Owner input pauses the connection until hand-back.
 
 Outside agents attach checked local file snapshots to top-level file inputs. Settings → Outside agents lists removable folder grants for each agent. Files outside granted folders require owner approval.

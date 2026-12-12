@@ -106,7 +106,7 @@ const CODES = new Set(['forbidden', 'bad-input', 'command', 'blocked-url', 'no-t
   'locked', 'no-touch-id', 'no-window', 'hidden-command', // pass 4.5 (17.11)
   'incognito']); // pass D1 (25.2): refused in an incognito window
 const KEYISH = history.KEYISH; // sk-ant-…, sk-proj-…, sk-or-v1-…, gsk_…, xai-…, AIza…, pplx-…, fw_…, hf_…
-const KEY_GUARDED = new Set(['nav:go', 'tabs:new', 'agent:ask', 'agent:do', 'agent:steer', 'omni:suggest', 'chat:send', 'chat:steer', 'chat:bar', 'takeover:hand-back', 'looks:change', 'widget:generate', 'dashboard:generate', 'watch:pick', 'tabs:act', 'groups:update', 'recall:search', 'recall:suggest', 'write-ai:rewrite', 'write-ai:space', 'media:transcribe', 'media:speak', 'media:see', 'media:generate-image', 'media:edit-image', 'image:generate', 'image:edit', 'image:save-library', 'image:card-action', 'notes:copy']); // a pasted key must not become a search, a prompt or a note
+const KEY_GUARDED = new Set(['nav:go', 'tabs:new', 'agent:ask', 'agent:do', 'agent:steer', 'omni:suggest', 'chat:send', 'chat:steer', 'chat:bar', 'ghosts:steer', 'takeover:hand-back', 'looks:change', 'widget:generate', 'dashboard:generate', 'watch:pick', 'tabs:act', 'groups:update', 'recall:search', 'recall:suggest', 'write-ai:rewrite', 'write-ai:space', 'media:transcribe', 'media:speak', 'media:see', 'media:generate-image', 'media:edit-image', 'image:generate', 'image:edit', 'image:save-library', 'image:card-action', 'notes:copy']); // a pasted key must not become a search, a prompt or a note
 const KEY_IN_TEXT = { ok: false, error: 'key-in-text', message: 'that looks like an API key · use /key' };
 const FORBIDDEN = { ok: false, error: 'forbidden' };
 const SECTIONS = new Set(['profiles', 'links', 'search', 'shortcuts', 'looks', 'plugins', 'startpage', 'downloads', 'browsing', 'blocking', 'permissions', 'sidebar', 'apps', 'ai', 'spending', 'usage', 'chat', 'ghost', 'vault', 'wallet', 'import', 'agents', 'privacy', 'clear', 'widgets', 'skills', 'routines', 'extensions', 'memory', 'recall', 'backup', 'about', 'accounts', 'media', 'lab', 'visualizer']); // settings:open {section}: the settings page scrolls there (#hash)
@@ -1024,6 +1024,15 @@ async function agentCall(W, P, fn, args, turn) {
   try {
     let resultTab = runTab;
     const r = await fn({ ...args, notes, page, log, confirm, signal: ctrl.signal, profile: P, tabId: runTab,
+      onTask: receipt && turn ? task => send(W, 'agent:log', { kind: 'task', runId, turn, taskId: task.id }) : undefined,
+      onSteer: receipt && turn ? text => {
+        if (W.panelRun !== panelRun) return { ok: false, error: 'not-running' };
+        if ([...W.pending.keys()].some(id => id.startsWith(runId + ':')))
+          return { ok: false, error: 'approval', message: 'Review the task request first' };
+        const result = panelRun.steer(text, turn);
+        if (result.ok) log({ kind: 'info', text: 'Steered from Ghost tabs' });
+        return result;
+      } : undefined,
       onResultTab: id => { if (Number.isInteger(id)) resultTab = id; } });
     if (receipt && r.ok) W.panelTab = r.tabId ?? resultTab;
     // the log line goes out before the invoke resolves: the shell drops log lines after that
@@ -1713,7 +1722,12 @@ app.on('web-contents-created', (_e, wc) => {
     if (owner && require('./tab-keys').input(owner, wc, e, i)) return;
     if (owner) { require('./voice-command').input(owner, e, i); sidebar.input(owner, wc, e, i); }
     const W = P && windowsOf(P).find(w => w.ghostsOpen && [w.shellView, w.tabRail, w.ghostView].some(v => v?.webContents === wc));
-    if (W && i.type === 'keyDown' && i.key === 'Escape') { e.preventDefault(); setGhosts(W, false); return; }
+    // Inside the panel, Escape dismisses the active editor, menu or
+    // preview before the panel itself. Shell focus still closes directly.
+    if (W && i.type === 'keyDown' && i.key === 'Escape') {
+      if (W.ghostView?.webContents !== wc) { e.preventDefault(); setGhosts(W, false); }
+      return;
+    }
     if (P && i.type==='keyDown' && i.key==='Escape' && pluginHost.transitions.has(P.id)) { e.preventDefault(); pluginHost.endTransition(P); }
   });
 });

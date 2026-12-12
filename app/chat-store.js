@@ -889,6 +889,13 @@ function create(c = {}) {
             owner: 'Dot chat',
             label: text,
             tabs: () => [...new Set([...(browser?.tabs() || []), ...(viewer?.read() || [])])], // viewer pages read or pictured belong to the task too
+            onSteer: note => {
+              // The ghost panel cannot see the choices. It must not
+              // answer, decline or bypass a request in the conversation.
+              if (reply.consentCards?.some(c => !c.answer)) return { ok: false, error: 'approval', message: 'Review the request in Chat first' };
+              const result = steer(chat.id, note, reply.id);
+              return result.ok ? { ok: true } : result;
+            },
             onStop: () => ctrl.abort()
           })
         : null;
@@ -1500,6 +1507,7 @@ function create(c = {}) {
         ? { ok: false, error: 'stopped', message: 'stopped' }
         : { ok: false, error: 'internal', message: short(e && e.message, 200) };
     } finally {
+      ctrl.finishing = true;
       await devtools.release(devOwner);
       consent.dispose();
       if (consents.get(chat.id) === consent) { consents.delete(chat.id); }
@@ -1640,7 +1648,8 @@ function create(c = {}) {
     const chat = find(chatId), reply = streams.get(chatId)?.reply, text = typeof input === 'string' ? input.trim() : '';
     if (!text) return bad('type a message first');
     if (text.length > MAX_TEXT) return bad('that message is too long (16 000 characters at most)');
-    if (!chat || !reply?.streaming || streams.get(chatId).signal.aborted || (messageId !== undefined && messageId !== reply.id))
+    if (!chat || !reply?.streaming || streams.get(chatId).signal.aborted ||
+        (messageId !== undefined && (messageId !== reply.id || streams.get(chatId).finishing)))
       return { ok: false, error: 'not-running', message: 'That reply has finished' };
     if (messageId !== undefined && (reply.steers?.length || 0) >= 20)
       return { ok: false, error: 'limit', message: 'This reply has 20 notes · draft kept' };

@@ -162,6 +162,32 @@ module.exports = async h => {
     const thumb = await until(() => G(`(li => li && li.classList.contains('has-thumb') && li.querySelector('img').src.startsWith('data:image/jpeg'))(document.querySelector('#list li'))`), 10000);
     const view = () => ghost._views(P0).find(v => v.id === gl[0].id);
     check('6 the ghost card has a live thumbnail (never "No preview" while a page is loaded)', !!thumb && await G(`document.querySelector('#list li .nothumb').textContent`) !== 'No preview');
+    const task = takeover.list(P0).find(t => t.ghosts.includes(gl[0].id));
+    const steering = { taskId: task.id, ghostId: gl[0].id, text:'Only the direct trains' };
+    check('341 live Dot task has a title and an available Steer action', !!await until(() => G("document.querySelector('.goal')?.textContent==='read this page' && !document.querySelector('[data-act=steer]').hidden")));
+    check('341 web and shell content cannot send notes through the ghost panel',
+      (await h.invoke('ghosts:steer', W(web), steering)).error==='forbidden' && (await h.invoke('ghosts:steer', Wr.shellView.webContents, steering)).error==='forbidden');
+    check('341 ghost steering refuses a stale task, an empty note and guessed pages',
+      (await h.invoke('ghosts:steer', GP, { ...steering, taskId:'t99999' })).error==='not-found' &&
+      (await h.invoke('ghosts:steer', GP, { ...steering, text:'   ' })).error==='bad-input' &&
+      (await h.invoke('ghosts:steer', GP, { ...steering, ghostId:gl[0].id+1 })).error==='not-found');
+    await G("document.querySelector('[data-act=options]').click();true");
+    check('341 takeover opens with Pause as the default', await G("!document.querySelector('.seg').hidden && document.activeElement.matches('[data-mode=pause][aria-pressed=true]')"));
+    GP.sendInputEvent({type:'keyDown', keyCode:'Down'}); GP.sendInputEvent({type:'keyUp', keyCode:'Down'});
+    check('341 arrows only move focus until a takeover mode is chosen', !!await until(() => G("document.activeElement.matches('[data-mode=see][aria-pressed=false]')")));
+    GP.sendInputEvent({type:'keyDown', keyCode:'Escape'}); GP.sendInputEvent({type:'keyUp', keyCode:'Escape'});
+    check('341 Escape leaves the task running and closes just its options', !!await until(() => G("document.querySelector('.seg').hidden && document.activeElement.matches('[data-act=options]')")) && Wr.ghostsOpen);
+    await G(`(() => { document.querySelector('[data-act=steer]').click(); const f=document.querySelector('.steer textarea');
+      f.value=${JSON.stringify(steering.text)}; f.dispatchEvent(new Event('input'));
+      for (const props of [{isComposing:true},{shiftKey:true}]) f.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true,...props}));
+      draw();return true; })()`);
+    check('341 live refresh, composition and Shift+Enter keep the draft unsent', await G("document.activeElement===document.querySelector('.steer textarea') && document.activeElement.value==='Only the direct trains'") && !await D("S.messages.at(-1)?.steers?.length"));
+    GP.sendInputEvent({type:'keyDown',keyCode:'Escape'}); GP.sendInputEvent({type:'keyUp',keyCode:'Escape'});
+    check('341 Escape keeps an editable unsent note on its own card', !!await until(() => G("document.querySelector('.steer').hidden && document.activeElement.textContent==='Edit note'")));
+    await G("document.querySelector('[data-act=steer]').click();true");
+    GP.sendInputEvent({type:'keyDown',keyCode:'Return'}); GP.sendInputEvent({type:'keyUp',keyCode:'Return'});
+    check('341 Enter sends the correction once without taking over', !!await until(() => D("S.messages.at(-1)?.steers?.length===1 && S.messages.at(-1).steers[0].text==='Only the direct trains'")) &&
+      takeover.list(P0).find(t=>t.id===task.id)?.state==='running' && await G("document.querySelector('.steer').hidden"));
     check('6 while the panel is on screen the ghost paints under it (shown, at the bottom of the window)', !!await until(() => { const v = view(); return v && v.revealed && v.view.getVisible() && Wr.win.contentView.children[0] === v.view; }));
     tabs.activate(web);
     check('6 recording keeps the ghost below an opaque native cover when the panel closes', !!await until(() => { const v = view(), children=Wr.win.contentView.children; return v && v.revealed && v.view.getVisible() && v.shield?.getVisible() && children.indexOf(v.shield)>children.indexOf(v.view) && children.indexOf(Wr.tabs.viewOf(Wr.tabs.activeId()))>children.indexOf(v.shield); }, 4000));
@@ -170,6 +196,8 @@ module.exports = async h => {
     await idle();
     rep = await lastReply();
     check('6 the task ends: its one background tab closes with a one-line note', !!await until(() => ghost.list().length === 0) && rep.note === 'Closed 1 background tab', rep);
+    check('341 matching chat receives the direction on its next model step', JSON.stringify(wire.at(-1).messages).includes('Owner, while you were working: Only the direct trains'));
+    check('341 a closed ghost can no longer steer', (await h.invoke('ghosts:steer', GP, steering)).error==='not-found');
 
     // ---- 4. the agent asks first: ghosts only after the owner's Yes; then "Keep these tabs" ----
     tabs.activate(web); await sleep(100);
@@ -206,6 +234,33 @@ module.exports = async h => {
       && tabs.list().tabs.length === count && !!pair && pair.left === chatTab && pair.right === beside && tabs.activeId() === chatTab,
       { url: moved && moved.url, pair, active: tabs.activeId(), tabs: tabs.list().tabs.length - count });
     tabs.unsplit(chatTab);
+
+    // Two tasks can coexist in one profile. The owner chooses a single
+    // recipient in the bar even if another task pauses or ends mid-edit.
+    const first = takeover.task({profile:P0,owner:'Dot chat',label:'Compare trains'});
+    const second = takeover.task({profile:P0,owner:'Rail planner',ownerKind:'mcp',label:'Read terms'});
+    try {
+      await until(() => S("!runningTask.hidden && runningTask.options.length===2"));
+      await S("takeOverBtn.click();runningTask.value=" + JSON.stringify(second.id) + ";pauseBtn.click();true");
+      check('341 the bar pauses only the selected task', !!await until(() => second.state()==='paused') && first.state()==='running');
+      await until(() => S('handTaskId===' + JSON.stringify(second.id)));
+      await S("handNote.value='Check return fares';true");
+      takeover.pause(P0, {taskId:first.id});
+      const a = first.checkpoint(), b = second.checkpoint();
+      check('341 a new pause cannot replace an active hand-back draft', !!await until(() => S("!pausedTask.hidden && pausedTask.value===" + JSON.stringify(second.id) + " && handNote.value==='Check return fares'")));
+      check('341 an untargeted note cannot go to both agents', (await S("dot.takeover.handBack({note:'No recipient'})")).error==='ambiguous' && second.state()==='paused' && first.state()==='paused');
+      const select = id => S("pausedTask.value=" + JSON.stringify(id) + ";pausedTask.dispatchEvent(new Event('change'));handNote.value");
+      check('341 switching targets keeps the other note out of the box', await select(first.id)==='');
+      await S("handNote.value='Only direct services';true");
+      check('341 returning restores the correct note', await select(second.id)==='Check return fares');
+      await S("handBackBtn.click();true");
+      const answer = await Promise.race([b,sleep(3000)]);
+      check('341 the outside task sees only its own note', answer?.text.includes('Check return fares') && !answer.text.includes('Only direct services') && first.state()==='paused');
+      check('341 the remaining note stays put across the async reply', !!await until(()=>S("pausedTask.hidden && !handBackBtn.disabled && handNote.value==='Only direct services'")));
+      await S("handBackBtn.click();true");
+      const last = await Promise.race([a,sleep(3000)]);
+      check('341 the first task gets only its own note', last?.text.includes('Only direct services') && !last.text.includes('Check return fares'));
+    } finally { first.end(); second.end(); }
 
     // ---- 5. nothing defaults to swarm mode (it is not built); ghosts stay for plugins, widgets, /watch, MCP, price lookups ----
     check('6 no setting defaults to a swarm', !/swarm/i.test(JSON.stringify(settings.all())));
