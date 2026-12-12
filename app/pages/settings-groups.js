@@ -4,6 +4,8 @@
   const api = window.dotInternal,
     groups = [...document.querySelectorAll('main > section[id^="s-"]')];
   const search = document.getElementById('settingsSearch'),
+    picker = document.getElementById('settingsPagePicker'),
+    options = new Map(),
     nav = document.getElementById('settingsSections');
   const summaries = {
     links: 'Route links to a space, profile or Peek.',
@@ -112,6 +114,9 @@
       nav.append(link);
     }
     links.set(page, link);
+    const option = new Option(title, page);
+    picker.add(option);
+    options.set(page, option);
     link.onclick = () => {
       if (show(ids.find(available))) main.scrollTop = 0;
     };
@@ -262,6 +267,10 @@
       }
       const link = links.get(page),
         count = results.length - start;
+      const option = options.get(page);
+      option.hidden = option.disabled = !visible.length;
+      const caption = titles[page] + (searching && count ? ' · ' + count : '');
+      if (option.text !== caption) option.text = caption;
       if (page !== 'profiles') link.hidden = !visible.length;
       if (searching) link.removeAttribute('aria-current');
       else link.setAttribute('aria-current', selected === page ? 'page' : 'false');
@@ -271,6 +280,7 @@
       link.querySelector('.n').textContent = searching && count ? String(count) : '';
     }
     results.sort((a,b) => a.rank - b.rank);
+    picker.value = searching ? '' : selected;
     $('settingsTitle').textContent = searching
       ? results.length
         ? results.length + ' setting' + (results.length === 1 ? '' : 's')
@@ -350,6 +360,11 @@
   if (api?.platform === 'win32') $('settingsKeys').querySelector(':scope > span:last-child .kc').textContent = 'Ctrl';
   $('settingsKeys').setAttribute('aria-live', 'polite');
   $('settingsSearchForm').addEventListener('submit', (e) => e.preventDefault());
+  picker.addEventListener('change', () => {
+    const id = pages[picker.value]?.find(available);
+    if (id) show(id);
+    else display();
+  });
   window.openSettingsSection = show;
   const hash = () => {
     if (location.hash) show(location.hash.slice(1));

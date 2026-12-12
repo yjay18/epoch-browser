@@ -249,3 +249,29 @@ body { background: var(--bg); }
   #settingsKeys { margin-inline: -22px; padding-inline: 22px; }
 }
 @media (max-width: 650px) { :root { --nav-w: 180px; } }
+
+/* A split pane still needs navigation, the active profile and a usable form. */
+#settingsPagePicker { display: none; }
+@media (max-width: 620px) {
+  :root { --gap: 8px; --panel-r: 16px; }
+  #settingsNavigation {
+    left: var(--gap); right: var(--gap); bottom: auto; width: auto; height: 50px;
+    padding: 9px 10px; flex-direction: row; align-items: center; gap: 8px;
+  }
+  #settingsSections { display: none; }
+  #settingsSearchForm { margin: 0; min-width: 0; flex: 1; }
+  #settingsPagePicker.field { display: block; min-width: 0; width: 39%; max-width: 168px; height: 30px; border-radius: 10px; }
+  #who.me { width: 32px; height: 32px; margin: 0; padding: 1px; border-radius: 50%; }
+  #who.me .me-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #who.me > .n { display: none; }
+  #settings#settings { top: calc(50px + var(--gap) * 2); left: var(--gap); right: var(--gap);
+    width: auto; padding: 18px 14px 40px; gap: 18px; }
+  #settingsHead { gap: 10px; }
+  #settingsHead .tile { width: 36px; height: 36px; border-radius: 11px; }
+  #settingsTitle { font-size: 22px; overflow-wrap: anywhere; }
+  #settingsKeys { gap: 6px 12px; margin-inline: -14px; padding: 8px 14px; flex-wrap: wrap; }
+  #settings :is(.switch-row, .toggle-row, .choice) { column-gap: 12px; }
+  #settings .island > .actions { flex-wrap: wrap; row-gap: 6px; }
+  #s-backup .switch-row:has(#backupPassword) > .label { flex-basis: 114px; }
+  #s-backup #backupNext { max-width: 45%; text-align: right; }
+}

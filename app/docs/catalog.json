@@ -4868,6 +4868,14 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "369": {
+      "summary": "Use a compact section picker when Settings has a narrow pane",
+      "areas": ["internal-pages-docs", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "317", "scope": "Use full content width for Settings in a narrow pane."},
+        {"kind": "amends", "target": "354", "scope": "Keep result counts and search actions in sync across both navigation layouts."}
+      ]
+    },
     "368": {
       "summary": "Show when a weekly backup succeeded, failed or needs attention",
       "areas": ["storage-import-recovery", "internal-pages-docs", "shell-ipc", "tests"],

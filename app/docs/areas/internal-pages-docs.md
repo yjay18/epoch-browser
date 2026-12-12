@@ -24,6 +24,8 @@ Keep product Docs separate from repository docs. Check exact installed directory
 
 ## Current rules
 
+§369. When Settings is at most 620 CSS pixels wide, section selection moves above the content. Derive options and visibility from the same section groups as the desktop navigation.
+
 §358. Check that a board editor is still open before and after each asynchronous picture request. The final save marks the end of that editor visit immediately.
 
 Drawing text supports paragraph styles, mixed inline marks, lists, six fonts, numeric sizes and line spacing. Plain text remains the searchable and exported representation for Mermaid and Excalidraw. Paste and drop insert plain text.

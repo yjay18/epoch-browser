@@ -101,6 +101,27 @@ module.exports = async ({ mainExports, loaded, check, until }) => {
       'Settings field has painted pixels',
       await run("settingsField.getContext('2d').getImageData(0,0,64,64).data.some(v=>v>0)")
     );
+    const wc=tabs.wcOf(tab);
+    wc.debugger.attach('1.3');
+    try {
+      for (const width of [410,520]) {
+        await wc.debugger.sendCommand('Emulation.setDeviceMetricsOverride',{width,height:700,deviceScaleFactor:1,mobile:false});
+        await run("openSettingsSection('backup');true");
+        check('369 compact Settings gives the folder a readable width at '+width,!!await until(()=>run(
+          "settingsPagePicker.offsetWidth>80 && !settingsSections.offsetWidth && settingsPagePicker.value==='backup' && backupPath.offsetWidth>=150 && settings.offsetWidth>=innerWidth-24")));
+        await search('vertical tabs');
+        check('369 compact picker follows visible search results at '+width, await run(
+          "settingsPagePicker.value==='' && settingsPagePicker.querySelector('[value=looks]').text.includes(' · ') && settingsSearch.value==='vertical tabs'"));
+        await run("settingsPagePicker.value='looks';settingsPagePicker.dispatchEvent(new Event('change'));true");
+        check('369 compact navigation opens the selected page and clears search at '+width, await run(
+          "settingsTitle.textContent==='Looks' && !settingsSearch.value && settingsPagePicker.value==='looks' && document.querySelector('#settingsSections [data-page=looks]').getAttribute('aria-current')==='page'"));
+      }
+    } finally {
+      await wc.debugger.sendCommand('Emulation.clearDeviceMetricsOverride');
+      wc.debugger.detach();
+    }
+    check('369 returning to desktop restores the same section',!!await until(()=>run(
+      "settingsSections.offsetWidth>0 && !settingsPagePicker.offsetWidth && settingsTitle.textContent==='Looks'")));
   } finally {
     await profiles.remove(id);
   }

@@ -1841,6 +1841,22 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await fit(sw,shellView.getBounds()); await fit(wc,tabs.viewOf(id).getBounds());
       await run("openSettingsSection('backup');true");
       await snap('compact');
+      if (await run('backupPath.offsetWidth<150 || backupPath.offsetHeight>90 || !settingsPagePicker.offsetWidth')) throw Error('Compact backup settings unreadable');
+      await run("settingsPagePicker.value='general';settingsPagePicker.dispatchEvent(new Event('change'));true");
+      await snap('general');
+      await run("settingsSearch.value='tab';settingsSearch.dispatchEvent(new Event('input'));settingsSearch.focus();true");
+      await snap('search');
+      const pages=await run("[...settingsPagePicker.options].filter(o=>!o.disabled && o.value).map(o=>o.value)");
+      for (const page of pages) {
+        await run('settingsPagePicker.value='+JSON.stringify(page)+';settingsPagePicker.dispatchEvent(new Event("change"));true');
+        await sleep(SETTLE_MS);
+        const issues=await run(`[...document.querySelectorAll('main button, main select, main input, main textarea, main .label, main [role=switch]')].filter(el=> {
+          const b=el.getBoundingClientRect();
+          return b.width && b.height && (b.right>innerWidth-6 || b.left<0 || el.classList.contains('label') && b.width<28 && el.textContent.trim().length>4);
+        }).map(el=>[el.id||el.className,el.textContent.trim().slice(0,30),Math.round(el.getBoundingClientRect().width),Math.round(el.getBoundingClientRect().right)])`);
+        if (issues.length || ['ai','usage','automation'].includes(page)) await snap('pane-'+page);
+        if (issues.length) throw Error('Compact controls clipped in '+page+': '+JSON.stringify(issues.slice(0,6)));
+      }
     } finally {
       for (const w of [wc,sw]) if (w && !w.isDestroyed() && w.debugger.isAttached()) await unfit(w);
       if (id && tabs.has(id)) tabs.close(id);
