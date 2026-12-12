@@ -190,8 +190,9 @@
       query.value = [song.artist, song.track].filter(Boolean).join(' ').slice(0, 300);
       // A video channel is not always the performer. On a miss offer a
       // shorter query, but send it only when the listener asks.
-      titleOnly.hidden = song.status !== 'none' || !song.artist || !song.track || !!song.lines.length;
-      note(({ missing: 'Saved recording unavailable', busy: 'LRCLIB is busy. Try again shortly.',
+      titleOnly.hidden = !['none', 'missing', 'uncertain', 'changed'].includes(song.status) || !song.artist || !song.track || !!song.lines.length;
+      note(({ uncertain: 'No confirmed recording', changed: 'Saved version changed in another window',
+        missing: 'Saved recording unavailable', busy: 'LRCLIB is busy. Try again shortly.',
         unavailable: 'Can’t reach LRCLIB. Try again.' })[song.status] || '');
       results.replaceChildren();
       if (song.choices) choices(song.choices);

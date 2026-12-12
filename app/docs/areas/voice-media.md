@@ -16,6 +16,8 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 ## Current rules
 
+§396. Keep version labels when resolving song titles. Use the same title rules for the current song and catalogue results. Uncertain matches never justify extra paid identification or alignment clips. Show a picker only if it has choices.
+
 §392. Only a strong, suitably spaced low pair may override the hi-hat veto for a new vocal accent. Do not shift lyric timestamps or add another spectral pass.
 
 §391. Keep separate artist credits when parsing titles. Try complete credits before a single shared performer. Surface competing partial credits in the reader, without paid fallback. Only a fully credited, near-duration instrumental may end the direct lookup.

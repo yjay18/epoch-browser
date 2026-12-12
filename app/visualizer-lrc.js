@@ -31,18 +31,39 @@ const STOPWORDS = new Set([
 // appear as "Jo, Lin" on another service, but is not the solo artist "Jolin".
 function credits(artist) {
   return artist.replace(/\s+(?:feat\.?|ft\.?|featuring)\s+.*$/i, '')
-    .split(/\s*,\s+|\s+(?:&|x|×|·)\s+/).map(part => name(part).replace(/\s/g, '')).filter(Boolean);
+    .split(/\s*,\s+|\s+(?:&|x|×|·|•)\s+/).map(part => name(part).replace(/\s/g, '')).filter(Boolean);
 }
 const artistKey = artist => credits(artist).sort().join('|');
 
+// Compare the entire label after normalising punctuation and accents. For
+// example, "Vídeo oficial" is packaging, while "Video Games" and a live
+// performance in "Video oficial en vivo" can identify a different track.
+const VIDEO_TAGS = new Set([
+  'video oficial', 'videoclip oficial', 'clip oficial', 'clipe oficial', 'video musical oficial',
+  'clip officiel', 'video officielle', 'video ufficiale', 'videoclip ufficiale',
+  'offizielles musikvideo', 'offizielles video', 'официальное видео', 'официальный клип',
+  'الفيديو الرسمي', '公式mv', 'ミュージックビデオ', '公式ミュージックビデオ',
+  '官方mv', '官方完整版mv', '官方音乐视频', '官方音樂錄影帶'
+]);
+const MEDIA_WORDS = new Set('official video audio lyric lyrics visualiser visualizer mv hd uhd hq 4k 8k 1080p explicit clean'.split(' '));
+const QUALIFIERS = new Set(['music', 'full', 'only', 'version']);
+function presentation(label) {
+  if (/^(?:feat|ft|featuring) /.test(label)) return !/\b(?:live|remix|acoustic|cover|karaoke|sped up|slowed|demo|instrumental)\b/.test(label);
+  if (/^(?:\d{4} )?remaster(?:ed)?(?: \d{4})?$/.test(label)) return true;
+  const words = label.split(' ');
+  return words.some(word => MEDIA_WORDS.has(word)) && words.every(word => MEDIA_WORDS.has(word) || QUALIFIERS.has(word));
+}
+
 function clean({ title = '', artist = '', album = '' }) {
-  const promo = /\b(?:official (?:music |lyrics? )?(?:video|audio|visuali[sz]er)|lyrics? video|official mv)\b/i.test(title);
+  let promo = /\b(?:official (?:music |lyrics? )?(?:video|audio|visuali[sz]er)|lyrics? video|official mv)\b/i.test(title);
   artist = artist.trim().replace(/(?:\s*VEVO| [-–—] Topic| Official)$/i, '').trim();
   // Strip presentation tags before testing the credit at either end. A title
   // with a real version label must keep that label for the recording search.
-  let track = title.replace(/\([^()]*\)|\[[^\[\]]*\]|【[^【】]*】|（[^（）]*）/g, tag =>
-    !/\b(?:live|remix|acoustic|cover|karaoke|sped up|slowed|demo|instrumental)\b/i.test(tag) &&
-    /\b(?:official|video|audio|lyrics?|visuali[sz]er|mv|hd|4k|remaster(?:ed)?|explicit|clean|feat|ft|featuring)\b/i.test(tag) ? '' : tag);
+  let track = title.replace(/\([^()]*\)|\[[^\[\]]*\]|【[^【】]*】|（[^（）]*）/g, tag => {
+    const label = name(tag);
+    if (VIDEO_TAGS.has(label)) { promo = true; return ''; }
+    return presentation(label) ? '' : tag;
+  });
   if (track.trimEnd() !== title.trimEnd()) track = track.replace(/\s[-–—]\s*$/, '');
   track = track.replace(/\s{2,}/g, ' ').trim().replace(/ [-–—] (?:official (?:music |lyrics? )?(?:video|audio|visuali[sz]er|mv)|lyrics? video)$/i, '');
   const credit = artistKey(artist);
@@ -59,8 +80,12 @@ function clean({ title = '', artist = '', album = '' }) {
   const split = /^(.+?) [-–—] (.+)$/.exec(track);
   // Dots and colons also appear inside track names. Only remove a credit
   // when the complete performer field agrees, keeping any internal subtitle.
-  const separated = /^(.+?)(?:\s+·\s+|[:：]\s+)(.+)$/.exec(track);
-  if (!creditFirst && separated && by(separated[1])) track = separated[2];
+  const separated = /^(.+?)(?:\s+[·•]\s+|[:：]\s+)(.+)$/.exec(track);
+  const quoted = /^([^「『《]+?)(?:「([^「」]+)」|『([^『』]+)』|《([^《》]+)》)\s*(?:(?:official )?(?:music video|mv|audio))?$/i.exec(track);
+  if (!creditFirst && quoted && by(quoted[1])) {
+    artist = quoted[1].trim();
+    track = quoted[2] || quoted[3] || quoted[4];
+  } else if (!creditFirst && separated && by(separated[1])) track = separated[2];
   else if (!creditFirst && separated && by(separated[2])) track = separated[1];
   else if (split && !creditFirst) {
     const [, left, right] = split;
@@ -427,6 +452,9 @@ function compare(a, b, { duration, album }) {
 }
 
 const MAX_MATCHES = 20;
+// An instrumental with only part of the credit is uncertain, not a miss
+// that may trigger paid identification. Never offer an empty picker.
+const choice = choices => choices.length ? { ...empty('choose'), choices } : empty('uncertain');
 function records(data) {
   const choices = [], seen = new Set();
   for (const raw of data.slice(0, MAX_MATCHES)) {
@@ -544,14 +572,14 @@ async function lookupRaw(meta, options) {
       }
     }
     if (!artist && (instrumental || new Set(matches.map(item => artistKey(item.artist))).size > 1)) {
-      return { ...empty('choose'), choices: matches };
+      return choice(matches);
     }
     if (best?.status === 'synced' && close(best, duration)) break;
   }
   // An ambiguous result must not trigger paid identification or a clip.
   if (!best && instrumental === FULL) return empty('instrumental');
   if (!best && (shared.size > 1 || instrumental || (failed && shared.size))) {
-    return { ...empty('choose'), choices: [...shared.values()].slice(0, MAX_MATCHES) };
+    return choice([...shared.values()].slice(0, MAX_MATCHES));
   }
   if (failed && !best) return failure();
   if (!best && shared.size === 1) best = shared.values().next().value;
@@ -899,6 +927,18 @@ if (require.main === module) {
     assert.equal(clean({ title: '月夜【Official Music Video】', artist: 'Aria' }).track, '月夜');
     assert.equal(clean({ title: 'Moon: Part II', artist: 'Aria' }).track, 'Moon: Part II');
     assert.equal(clean({ title: 'Moon · Part II', artist: 'Aria' }).track, 'Moon · Part II');
+    for (const [title, artist, track] of [
+      ['Moon • Aria • Rain', 'Aria, Rain', 'Moon'], ['Moon • Part II', 'Aria', 'Moon • Part II'],
+      ['風の家「海の底」Official Music Video', '風の家', '海の底'], ['光《月光》【官方完整版MV】', '光', '月光'],
+      ['風の家『光』', '夜', '風の家『光』'], ['光「月光」 Part II', '光', '光「月光」 Part II'],
+      ['Rui — Mar (Clipe Oficial)', 'Rui', 'Mar'], ['Mar (Vídeo Oficial)', 'Rui', 'Mar'],
+      ['Lumière — Écho (Clip officiel)', 'Lumière', 'Écho'], ['Ночь (официальное видео)', 'Маяк', 'Ночь']
+    ]) assert.equal(clean({ title, artist }).track, track, title);
+    for (const suffix of ['(Video Games)', '(Clean Slate)', '(Lyrics for a Friend)', '(Video Oficial en Vivo)', '（ライブMV）']) {
+      const track = 'Moon ' + suffix;
+      assert.equal(clean({ title: track, artist: 'Aria' }).track, track);
+      assert.equal(identity({ track, artist: 'Aria' }, moon), 0);
+    }
     assert.equal(identity({ track: 'Moon', artist: 'Jo & Lin' }, { ...moon, artist: 'Jolin' }), 0);
     assert.equal(identity({ track: 'Moon', artist: 'Aria x Rain' }, { ...moon, artist: 'Aria, Rain' }), FULL);
     assert.equal(identity({ track: 'Moon', artist: 'Rain & Aria' }, { ...moon, artist: 'Aria, Rain' }), FULL);
@@ -933,7 +973,10 @@ if (require.main === module) {
     assert.equal(optionsByArtist.status, 'choose');
     assert.deepEqual(optionsByArtist.choices.map(item => item.artist), [duet.artistName, other.artistName]);
     assert.equal((await catalogue(null, [{ ...right, instrumental: true }], [], 3)).status, 'instrumental');
-    assert.equal((await catalogue({ ...duet, instrumental: true }, [], [], 3)).status, 'choose');
+    const uncertain = await catalogue({ ...duet, instrumental: true }, [], [], 3);
+    assert.equal(uncertain.status, 'uncertain');
+    assert.equal(uncertain.choices, undefined);
+    assert.equal((await catalogue(null, [{ ...right, instrumental: true }], [], 1, { ...moon, artist: '' })).status, 'uncertain');
     const plain = { ...right, syncedLyrics: '', plainLyrics: 'The shorter recording' };
     assert.equal((await catalogue(null, [{ ...right, duration: 3600 }, plain], [], 3)).status, 'plain');
     const options = { ...local, fetch: async url => url.pathname === '/api/get' ? json(wrong[0]) : json([...wrong, right]) };

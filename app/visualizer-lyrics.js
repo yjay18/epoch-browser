@@ -486,7 +486,7 @@ function syncSong(s, ctx) {
       void lrc.recording(saved, provider(ctx, profile, lookup.signal)).then(result => {
         if (!current() || lookup.signal.aborted) return;
         if (savedRecording(profile, song) !== saved) {
-          song.state = 'choose';
+          song.state = 'changed';
           sync(s, ctx);
           return;
         }

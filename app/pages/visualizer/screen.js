@@ -216,6 +216,7 @@ const syncChip = document.querySelector('#sync'), syncText = document.querySelec
 const SYNC_TEXT = { finding: 'Finding lyrics', listening: 'Listening for lyrics', none: 'No lyrics found',
   untimed: 'Lyrics without timing', waiting: 'Waiting for vocals', syncing: 'Syncing lyrics', synced: 'Lyrics synced',
   failed: 'Couldn’t sync lyrics', mismatch: 'Lyrics are for another version', choose: 'Choose a recording',
+  uncertain: 'No confirmed recording', changed: 'Saved version changed',
   busy: 'LRCLIB is busy', unavailable: 'Can’t reach LRCLIB', instrumental: 'Instrumental', missing: 'Saved recording unavailable' };
 let shownSync = '', syncTimer;
 // Resync (§279): look for where this video's lyrics sit again, with fresh clips.

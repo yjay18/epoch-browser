@@ -4869,6 +4869,14 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "396": {
+      "summary": "Keep real subtitles when matching lyrics and explain empty choices",
+      "areas": ["voice-media", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "391", "scope": "Recognise complete video labels, quoted titles and bullet-separated credits without losing subtitles."},
+        {"kind": "amends", "target": "381", "scope": "Report a changed saved recording and offer manual search when the automatic lookup cannot be confirmed."}
+      ]
+    },
     "395": {
       "summary": "Keep the selected tab visible and show one app-link action",
       "areas": ["tabs-navigation", "shell-ipc", "tests"],

@@ -14,6 +14,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
   let response = 'words';
   const fixtureKey = 'synthetic-visualizer-fixture-value';
   const lookups = [], modelRequests = [];
+  let forgetOnRead = false;
   let answer = JSON.stringify({ track: 'Identified Song', artist: 'Identified Artist' });
   function silentWav(seconds) {
     const wav = Buffer.alloc(44 + 8000 * 2 * seconds);
@@ -64,6 +65,17 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     if (url.pathname.startsWith('/api/')) {
       const track = url.searchParams.get('track_name');
       lookups.push({ url, agent: req.headers['user-agent'] });
+      if (track === 'Southern sun' || url.searchParams.get('q') === 'Fixture Artist Southern sun') {
+        const duet = { id: 7408, trackName: 'Southern sun', artistName: 'Fixture Artist & North', duration: 15, instrumental: true };
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify(url.pathname === '/api/get' ? duet : [duet]));
+      }
+      if (track === 'Quiet (Video Games)') {
+        const near = { id: 7409, trackName: 'Quiet', artistName: 'Fixture Artist', duration: 15, syncedLyrics: '[00:01]Earlier take' };
+        const correct = { ...near, id: 7410, trackName: track, duration: 16, syncedLyrics: '[00:01]New take' };
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify(url.pathname === '/api/get' ? near : [near, correct]));
+      }
       if (track === 'Shared vocals' || url.searchParams.get('q') === 'Fixture Artist Shared vocals') {
         const a = { id: 7406, trackName: 'Shared vocals', artistName: 'Fixture Artist & North', duration: 15,
           syncedLyrics: '[00:01]Northern line' };
@@ -77,6 +89,10 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
           duration: 15, syncedLyrics: '[00:01]First line' }]));
       }
       if (url.searchParams.get('q') === 'Delayed fixture') return;
+      if (url.pathname === '/api/get/7401' && forgetOnRead) {
+        forgetOnRead = false;
+        preferences.set('visualizer.lyricRecordings', {});
+      }
       if (['Night Signals', 'Before edit'].includes(url.searchParams.get('q')) || url.pathname === '/api/get/7401') {
         const recording = { trackName: 'Rain', artistName: 'Night Signals', albumName: 'Rainfall', duration: 15 };
         res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -1062,6 +1078,21 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       check('381 Forget removes the saved choice', !Object.keys(savedVersions()).length);
       await title('Offline fixture');
       await screenReady('Leaving a saved song closes its sheet', "!document.querySelector('#lyric-sheet').open && document.querySelector('#sync-text').textContent === 'Can’t reach LRCLIB'");
+      // A second window can forget this choice before the catalogue responds.
+      settings.set('visualizer.lyricRecordings', versions);
+      forgetOnRead = true;
+      const beforeForgotten = lookups.length;
+      await title('No match fixture');
+      await screenReady('396 Report a saved version forgotten during a request',
+        "document.querySelector('#sync-text').textContent === 'Saved version changed'");
+      check('396 A superseded response installs no lyrics and sends no other query', !state(W).song.result &&
+        !forgetOnRead && !Object.keys(savedVersions()).length && lookups.length === beforeForgotten + 1);
+      key(lyricScreen, 'L');
+      await screenReady('396 Keep search available after another window changes the recording',
+        "document.querySelector('#sheet-notice').textContent === 'Saved version changed in another window' && !document.querySelector('#sheet-title-only').hidden");
+      key(lyricScreen, 'Escape');
+      await title('Offline fixture');
+      await screenReady('396 Leave the changed recording', "!document.querySelector('#lyric-sheet').open && document.querySelector('#sync-text').textContent === 'Can’t reach LRCLIB'");
       // Reapply only the preference read from disk after clearing this profile's in-memory choice.
       settings.set('visualizer.lyricRecordings', versions);
       const beforeRestored = lookups.length;
@@ -1144,6 +1175,22 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
           title: 'Fan upload: the song with the lights', artist: 'Fixture Artist', album: '', duration: 15
         }));
       check('Song identification records usage', !!require('../usage').breakdown('feature')['song-lookup']);
+      const beforeLabels = { clips: requests.length, queries: lookups.length };
+      await title('Fixture Artist • Quiet (Video Games) (Clip officiel)');
+      await required('396 A real subtitle survives the video label and beats the shorter title',
+        () => state(W).song?.result?.recordId === 7410);
+      check('396 Both searches used the whole title and the existing credit',
+        lookups.length === beforeLabels.queries + 2 && lookups.slice(-2).every(({ url }) =>
+          url.searchParams.get('track_name') === 'Quiet (Video Games)' && url.searchParams.get('artist_name') === 'Fixture Artist'));
+      await title('Fixture Artist「Southern sun」Official Music Video');
+      await screenReady('396 Partial instrumental credits have no empty picker', "document.querySelector('#sync-text').textContent === 'No confirmed recording'");
+      key(lyricScreen, 'L');
+      await screenReady('396 Offer a manual search without selecting a recording',
+        "document.querySelector('#lyric-query').value === 'Fixture Artist Southern sun' && document.querySelector('#sheet-notice').textContent === 'No confirmed recording' && !document.querySelector('#sheet-title-only').hidden && !document.querySelector('#lyric-results button')");
+      check('396 An uncertain credit does not identify a song or capture a clip',
+        lookups.length === beforeLabels.queries + 5 && modelRequests.length === 1 && requests.length === beforeLabels.clips);
+      key(lyricScreen, 'Escape');
+      await screenReady('396 Return from a manual search', "!document.querySelector('#lyric-sheet').open");
       const beforeDuets = { clips: requests.length, queries: lookups.length };
       await title('Shared vocals');
       await screenReady('391 Competing duets offer a choice', "document.querySelector('#sync-text').textContent === 'Choose a recording'");
