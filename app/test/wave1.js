@@ -55,6 +55,7 @@ try {
 const source = fs.readFileSync(path.join(__dirname, '../pages/ghost.js'), 'utf8');
 const list = new Node('div'), calls = [], decodes = [];
 const context = vm.createContext({ window: { DotCopy: copy }, document: { createElement: tag => new Node(tag) }, $: () => list,
+  ghosts: [], taskRecordings: null,
   api: { replayFrame: (id, n) => new Promise(resolve => calls.push({ id, n, resolve })) },
   Image: class { decode() { return new Promise((resolve, reject) => decodes.push({ resolve, reject })); } }, setTimeout, clearTimeout });
 vm.runInContext(source.slice(source.indexOf('const players ='), source.indexOf('let replayLoading =')), context);
@@ -74,10 +75,17 @@ const flush = () => new Promise(setImmediate);
   assert.equal(player.img.src, 'data:image/jpeg;base64,bmV3', 'late scrub responses never overwrite the newest frame');
   const missing = player.seek(0); calls[2].resolve({ image: null }); await missing;
   assert.equal(player.img.hidden, true); assert.equal(player.img.src, undefined); assert.match(player.placeholder.textContent, /unavailable/);
-  const corrupt = player.seek(0); calls[3].resolve({ image: 'data:image/jpeg;base64,bm90LWEtanBlZw==' }); await flush(); decodes[1].reject(Error('bad JPEG')); await corrupt;
+  const retry = () => {
+    const b = player.placeholder.children.at(-1);
+    assert.equal(b.tag, 'button'); assert.equal(b.textContent, 'Retry'); b.onclick();
+  };
+  await player.seek(0); assert.equal(calls.length, 3, 'an index poll does not keep requesting a missing picture');
+  retry(); calls[3].resolve({ image: 'data:image/jpeg;base64,bm90LWEtanBlZw==' }); await flush(); decodes[1].reject(Error('bad JPEG')); await flush();
   assert.equal(player.img.hidden, true); assert.equal(player.img.src, undefined);
-  const retry = player.seek(0); calls[4].resolve({ image: 'data:image/jpeg;base64,cmV0cnk=' }); await flush(); decodes[2].resolve(); await retry;
-  assert.equal(player.img.hidden, false, 'failed frames can recover on the next poll');
+  await player.seek(0); assert.equal(calls.length, 4, 'a corrupt picture also waits for an explicit retry');
+  retry(); calls[4].resolve({ image: 'data:image/jpeg;base64,cmV0cnk=' }); await flush(); decodes[2].resolve(); await flush();
+  assert.equal(player.img.hidden, false, 'Retry can recover a previously corrupt picture');
+  assert.equal(player.img.src, 'data:image/jpeg;base64,cmV0cnk=');
   player.run = { ...run, frames: [] }; await player.seek(0); assert.equal(player.img.hidden, true); assert.equal(player.img.src, undefined);
   console.log('wave 1 self-check ok · every tool label, icon validation, empty/missing/corrupt replay and scrub races');
 })().catch(e => { console.error(e); process.exitCode = 1; });
