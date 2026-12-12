@@ -14,6 +14,11 @@ module.exports = async h => {
   const sse = x => 'data: ' + JSON.stringify(x) + '\n\ndata: [DONE]\n\n';
   const tool = (name, input) => ({ name, input });
   const server = http.createServer((req, res) => {
+    if (req.method === 'GET') {
+      res.setHeader('content-type', 'text/html');
+      res.end('<!doctype html><title>Fixture form</title><form><button>Send</button></form><script>window.sent=0;document.onsubmit=e=>{e.preventDefault();window.sent++}</script>');
+      return;
+    }
     let text = '';
     req.on('data', b => (text += b));
     req.on('end', async () => {
@@ -198,6 +203,54 @@ module.exports = async h => {
     check('6 the task ends: its one background tab closes with a one-line note', !!await until(() => ghost.list().length === 0) && rep.note === 'Closed 1 background tab', rep);
     check('341 matching chat receives the direction on its next model step', JSON.stringify(wire.at(-1).messages).includes('Owner, while you were working: Only the direct trains'));
     check('341 a closed ghost can no longer steer', (await h.invoke('ghosts:steer', GP, steering)).error==='not-found');
+
+    // A real, pending consent in the dock. The owner was typing a note
+    // about the task in Ghost tabs when the provider requested an action.
+    const formTab = tabs.create({ url: 'http://127.0.0.1:' + server.address().port + '/approval' });
+    opened.push(formTab); await loaded(formTab);
+    script.push(tool('use_skill', { name: 'browsing' }), tool('skill_call', { skill: 'browsing', action: 'read_page', input: {} }),
+      { ...tool('skill_call', { skill: 'browsing', action: 'click', input: { text: 'Send' } }), hold: true },
+      { text: 'Left the form alone.', hold: true });
+    await say('Check the sample form in the background', { background:true });
+    if (!await until(() => hold && ghost.list().length, 10000)) throw Error('No background form');
+    await S('dot.ghosts.open()');
+    if (!await until(() => G("!!document.querySelector('#list [data-act=steer]:not([hidden])')"))) throw Error('No Steer action');
+    await G("document.querySelector('[data-act=steer]').click();const draft=document.querySelector('.steer textarea'); draft.value='Do not send'; draft.dispatchEvent(new Event('input'));true");
+    release();
+    const openCard = "document.querySelector('.chat-consent[data-answer=\"\"]')";
+    if (!await until(() => D("!!" + openCard), 10000)) throw Error('No dock decision for Send');
+    const waitingTask = takeover.list(P0).find(t => t.ghosts.length);
+    const review = { taskId: waitingTask.id, ghostId: waitingTask.ghosts[0], review: waitingTask.review };
+    const action = "document.querySelector('#list [data-act=review]:not([hidden])')";
+    const shown = await until(() => G("!!" + action), 2200);
+    check('367 Chat approval switches the card from Steer to Review without interrupting the draft', shown && !waitingTask.canSteer &&
+      await G("document.querySelector('#list .attention .phase')?.textContent==='Approval' && document.querySelector('.steer [type=submit]').hidden && document.activeElement===draft && draft.value==='Do not send'"), {phase:await G("document.querySelector('#list .phase')?.textContent")});
+    if (shown) {
+      await G("draft.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));true");
+      check('367 Enter neither sends the note nor follows the review link', Wr.ghostsOpen && !hold &&
+        await G("document.activeElement===draft && draft.value==='Do not send'") &&
+        !(await h.invoke('ghosts:steer', GP, { taskId:review.taskId, ghostId:review.ghostId, text:'Do not send' })).ok);
+      check('367 a page, the bar, a stale request or an added answer cannot review', (await h.invoke('ghosts:review', W(formTab), review)).error==='forbidden' &&
+        (await h.invoke('ghosts:review', Wr.shellView.webContents, review)).error==='forbidden' &&
+        !(await h.invoke('ghosts:review', GP, {...review, review:review.review+1})).ok &&
+        !(await h.invoke('ghosts:review', GP, {...review, yes:true})).ok && Wr.ghostsOpen);
+      await G(action + ".click();true");
+      check('367 Review returns to the original dock and focuses No without answering', !!await until(() =>
+        !Wr.ghostsOpen && Wr.dockOpen && D("document.activeElement===" + openCard + "?.querySelector('.consent-no')")) && !hold);
+    }
+    if (Wr.ghostsOpen) await S('dot.ghosts.open()');
+    await D(openCard + ".querySelector('.consent-no').focus();true");
+    await sleep(500);
+    for (const type of ['keyDown', 'char', 'keyUp']) dwc().sendInputEvent({ type, keyCode: 'Return' });
+    if (!await until(() => hold, 10000)) throw Error('Chat did not resume after the decline');
+    await S('dot.ghosts.open()');
+    if (shown) {
+      check('367 old requests expire while the task continues, without losing the note', !!await until(() =>
+        G("!document.querySelector('.steer').hidden && !document.querySelector('.steer [type=submit]').hidden && document.querySelector('.steer textarea').value==='Do not send'")) &&
+        !(await h.invoke('ghosts:review', GP, review)).ok && Wr.ghostsOpen);
+    }
+    await S('dot.ghosts.open()');
+    release(); await idle(); await until(() => !ghost.list().length);
 
     // ---- 4. the agent asks first: ghosts only after the owner's Yes; then "Keep these tabs" ----
     tabs.activate(web); await sleep(100);

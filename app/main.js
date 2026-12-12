@@ -1046,20 +1046,29 @@ async function agentCall(W, P, fn, args, turn) {
   const runTab = receipt && args.prior?.length && m.has(W.panelTab) ? W.panelTab : agent.frontId(m); // the run stays bound to the tab active at the start (a split's page beside a Dot page), even if the user switches
   const confirm = req => new Promise(resolve => {
     const id = `${runId}:${++n}`;
-    let decision;
+    let decision, releaseReview;
     const finish = ok => {
       W.pending.delete(id);
+      releaseReview?.();
       send(W, 'agent:confirm', { id, settled: true });
       if (receipt) { if (ok) receipt.allowed++; else receipt.declined++; }
       resolve(ok);
     };
     W.pending.set(id, ok => decision?.answer(ok));
+    releaseReview = panelRun.task?.offerReview('bar', () => {
+      if (!alive(W) || W.feedbackModal || W.welcomeModal || W.panelRun !== panelRun || !W.pending.has(id) || W.shellView.webContents.isDestroyed()) return false;
+      if (W.ghostsOpen) setGhosts(W, false);
+      focusWindow(W);
+      W.shellView.webContents.focus();
+      send(W, 'agent:confirm', { id, focus: true });
+      return true;
+    });
     // asked while another tab (or space) is on screen: name the tab the answer is for
     const t = runTab !== m.activeId() && m.listAll().spaces[m.spaceOf(runTab)]?.tabs.find(x => x.id === runTab);
     const where = t ? `in ${m.spaces.labelOf(t.space) || t.space} · “${agent.safeLabel(t.title)}” · ` : '';
     endPageFs(W); // pass FS: never asked behind a page in full screen
     send(W, 'agent:confirm', { id, runId, action: req.action, target: String(req.target ?? ''), reason: where + String(req.reason ?? ''), question: req.question });
-    if (W.win.isFocused()) W.shellView.webContents.focus();
+    if (!W.ghostsOpen && W.win.isFocused()) W.shellView.webContents.focus();
     decision = require('./agent-confirm').question({ win: W.win, Notification: testNotification(), body: req.question || 'Allow this action?',
       focus: () => { W.win.restore(); W.win.show(); W.win.focus(); W.shellView.webContents.focus(); send(W, 'agent:confirm', { id, focus: true }); },
       settle: finish, timeoutMs: CONFIRM_TIMEOUT_MS, signal: req.signal });
@@ -1087,7 +1096,10 @@ async function agentCall(W, P, fn, args, turn) {
   try {
     let resultTab = runTab;
     const r = await fn({ ...args, notes, page, log, confirm, signal: ctrl.signal, profile: P, tabId: runTab,
-      onTask: receipt && turn ? task => send(W, 'agent:log', { kind: 'task', runId, turn, taskId: task.id }) : undefined,
+      onTask: receipt && turn ? task => {
+        panelRun.task = task;
+        send(W, 'agent:log', { kind: 'task', runId, turn, taskId: task.id });
+      } : undefined,
       onSteer: receipt && turn ? text => {
         if (W.panelRun !== panelRun) return { ok: false, error: 'not-running' };
         if ([...W.pending.keys()].some(id => id.startsWith(runId + ':')))
@@ -1601,6 +1613,22 @@ app.whenReady().then(async () => {
     chatWith: async (W, text, extra) => { if (!setDock(W, true) || !W.dock) return settings.AI_OFF; const wc = W.dock.webContents; if (wc.isLoading()) await new Promise(resolve => wc.once('did-finish-load', resolve)); return chatStore.of(W.profile).barSend(text, W.tabs, extra); }, // §201
     sketchToChat: async (W, text, selectionId) => { if (!setDock(W, true) || !W.dock) return settings.AI_OFF; const wc = W.dock.webContents; if (wc.isLoading()) await new Promise(resolve => wc.once('did-finish-load', resolve)); return chatStore.of(W.profile).barSend(text, W.tabs, { selectionId }); },
     openDock: W => ctx.openVoiceChat(W), // §121: the full chat tab goes back to the side panel
+    reviewChatRequest(W, wc, request) {
+      if (!alive(W) || W.feedbackModal || W.welcomeModal || !wc || wc.isDestroyed() || wc.isCrashed()) return false;
+      const dock = W.dock?.webContents === wc, tab = W.tabs.idOf(wc);
+      if (!dock && (tab == null || !W.tabs.internalContents('chat').includes(wc))) return false;
+      if (W.ghostsOpen) setGhosts(W, false);
+      if (dock) {
+        if (!W.dockOpen && !setDock(W, true)) return false;
+      } else {
+        W.tabs.activate(tab);
+        if (W.tabs.activeId() !== tab) return false;
+      }
+      focusWindow(W);
+      wc.focus();
+      wc.send('chat:update', { kind: 'review', ...request });
+      return true;
+    },
     runVoiceAgent: (W, goal, voiceTainted) => agentCall(W, W.profile, agent.run, { goal, voiceTainted }),
     newWindow, // 27.3: another window of a profile (Move to new window)
     focusWindow, // §311: cross-window tab meld target activation

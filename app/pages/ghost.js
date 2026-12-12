@@ -29,8 +29,16 @@ function options(c, open) {
   c.options.setAttribute('aria-expanded', String(open));
   if (open) c.modes.find(b => !b.disabled)?.focus();
 }
+// A question may arrive while typing. Leave the textarea and selection in
+// place, and allow only an explicit visit to the original decision.
+function reviewPosition(c) {
+  const slot = c.reviewId && !c.form.hidden ? c.send : c.steer;
+  if (c.review.parentElement !== slot.parentElement) slot.before(c.review);
+  c.send.hidden = !!c.reviewId;
+}
 function compose(c, open) {
   c.form.hidden = !open;
+  reviewPosition(c);
   c.steer.textContent = !open && c.input.value.trim() ? 'Edit note' : 'Steer';
   c.steer.setAttribute('aria-expanded', String(open));
   c.li.classList.toggle('editing', open);
@@ -47,7 +55,7 @@ function wireCard(c, id) {
     const action = b.dataset.act;
     if (action === 'options') return options(c, c.seg.hidden);
     if (action === 'steer') { compose(c, c.form.hidden); return; }
-    if (action === 'cancel-steer') { c.input.value = ''; c.send.disabled = true; compose(c, false); c.steer.focus(); return; }
+    if (action === 'cancel-steer') { c.input.value = ''; c.send.disabled = true; compose(c, false); (c.reviewId ? c.review : c.steer).focus(); return; }
     if (b.dataset.mode) {
       options(c, false); c.options.focus();
       pickMode(id, b.dataset.mode);
@@ -75,6 +83,7 @@ function wireCard(c, id) {
   });
   c.form.addEventListener('submit', async e => {
     e.preventDefault();
+    if (c.reviewId) { say('Review the request first'); return; }
     const text = c.input.value.trim(), taskId = c.taskId;
     if (!text || !taskId || c.form.hidden || c.sending || c.pending) return;
     c.sending = true; c.send.disabled = true; c.input.readOnly = true;
@@ -84,7 +93,7 @@ function wireCard(c, id) {
       if (taskId === c.taskId) {
         const focus = c.form.contains(document.activeElement);
         c.input.value = ''; compose(c, false);
-        if (focus) c.steer.focus();
+        if (focus) (c.reviewId ? c.review : c.steer).focus();
       }
       say('Note sent to the task');
     } catch { say('Could not send this note'); }
@@ -103,6 +112,7 @@ function stateOf(g) {
 function statusLine(g, t, state) {
   if (t?.why === 'verification' || g.needsYou) return 'Needs you · ' + (t?.reason || 'verification check');
   if (state === 'pausing') return 'Pausing · finishing the current step';
+  if (t?.review) return 'Waiting for your decision';
   if (state !== 'paused' && t && t.waiting) return t.waiting === 'steps' ? 'Paused at the step cap · answer in the bar' : 'Paused at the spending cap · answer in the bar';
   if (state !== 'paused') return window.DotCopy.toolStatus(g.step || 'Starting');
   if (t && g.shownAs == null) return 'Paused · waiting for you'; // "later" on its request: the tab is not out yet
@@ -126,7 +136,7 @@ function card(g) {
       iso: q('.iso'), peek: q('[data-act=peek]'), take: q('[data-act=take]'), keep: q('[data-act=keep]'), modes: [...li.querySelectorAll('[data-mode]')],
       paused: q('.paused'), hand: q('.hand'), handBtn: q('[data-act=hand]'), note: q('.hand input'), mode: 'pause' };
     Object.assign(c, { goal: q('.goal'), phase: q('.phase'), options: q('[data-act=options]'), seg: q('.seg'), show: q('[data-act=show]'),
-      steer: q('[data-act=steer]'), form: q('.steer'), input: q('.steer textarea'), send: q('.steer [type=submit]') });
+      review: q('[data-act=review]'), steer: q('[data-act=steer]'), form: q('.steer'), input: q('.steer textarea'), send: q('.steer [type=submit]') });
     wireCard(c, g.id);
     cards.set(g.id, c);
   }
@@ -137,15 +147,20 @@ function card(g) {
     compose(c, false); options(c, false);
   }
   c.taskId = t?.id;
-  const attention = !!(held || verification || t?.waiting);
+  c.reviewId = !held && !verification && !t?.waiting && typeof api.review === 'function' ? t?.review : null;
+  const attention = !!(held || verification || t?.waiting || c.reviewId);
   c.attention = attention;
   c.li.classList.toggle('attention', attention);
-  c.phase.textContent = verification ? 'Verification' : state === 'pausing' ? 'Pausing' : t?.waiting ? 'Waiting' :
+  c.phase.textContent = verification ? 'Verification' : state === 'pausing' ? 'Pausing' : c.reviewId ? 'Approval' : t?.waiting ? 'Waiting' :
     held ? t?.mode === 'see' ? 'Showing actions' : g.shownAs == null ? 'Needs you' : 'Your turn' : t?.idle ? 'Idle' : 'Working';
   c.goal.textContent = t?.label || g.title || where(g.url);
   c.goal.title = c.goal.textContent;
   c.steer.hidden = !t?.canSteer || attention || typeof api.steer !== 'function';
-  if (c.steer.hidden) compose(c, false);
+  c.review.hidden = !c.reviewId;
+  if (c.reviewId) c.review.textContent = t.reviewIn === 'chat' ? 'Review in Chat' : 'Review in bar';
+  c.take.classList.toggle('primary', !c.reviewId);
+  if (c.steer.hidden && !c.reviewId) compose(c, false);
+  else reviewPosition(c);
   const kind = KIND[g.ownerKind] || g.ownerKind;
   c.kind.textContent = String(g.owner).toLowerCase() === String(kind).toLowerCase() || (g.ownerKind === 'agent' && /^dot\b/i.test(g.owner)) ? '' : kind; // "Dot agent" once, not "dot agent Dot agent"
   c.owner.textContent = g.owner;
@@ -268,6 +283,11 @@ async function act(what, id) {
 }
 async function perform(what, id, c) {
   let r;
+  if (what === 'review') {
+    if (c.reviewId && (await api.review(id, c.taskId, c.reviewId))?.ok) return;
+    say('This request is no longer available');
+    return;
+  }
   if (what === 'stop') r = await api.stop(id);
   else if (what === 'keep') r = await api.takeOver(id); // pass 4's take over: the page becomes a normal tab and the task ends
   else if (what === 'show' || what === 'take' && stateOf(ghosts.find(x => x.id === id) || {}).state === 'paused') { // already paused: bring it out
@@ -313,7 +333,7 @@ if (!api) {
     for (const c of cards.values()) {
       if (!c.seg.hidden) { options(c, false); c.options.focus(); return; }
       if (e.target === c.note) { c.note.blur(); return; }
-      if (!c.form.hidden && c.li.contains(e.target)) { compose(c, false); c.steer.focus(); return; }
+      if (!c.form.hidden && c.li.contains(e.target)) { compose(c, false); (c.reviewId ? c.review : c.steer).focus(); return; }
     }
     if (filtering) { filtering = false; draw(); return; }
     api.close();

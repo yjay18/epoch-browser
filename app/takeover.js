@@ -55,6 +55,7 @@ function task({ profile, owner = '', ownerKind = 'agent', label = '', tabs = () 
     tabsFn: typeof tabs === 'function' ? tabs : () => [], imagesFn: typeof images === 'function' ? images : () => false,
     onStop: typeof onStop === 'function' ? onStop : null,
     onSteer: ownerKind === 'agent' && typeof onSteer === 'function' ? onSteer : null,
+    review: null, requestSeq: 0,
     state: 'running', mode: null, why: null, reason: '', step: '', auto: false, since: 0, inflight: 0, waiters: [], wants: [], focus: null, front: true,
     prep: null, before: null, beforeShot: null, tabsAt: new Map(), surfaced: new Map(), own: new Set(), see: null,
     downloads: new Map(), stopped: false, card: null, resuming: null, lastBusy: env.now(), idleTimer: null };
@@ -75,6 +76,14 @@ function task({ profile, owner = '', ownerKind = 'agent', label = '', tabs = () 
     handoff: (page, kind, probe) => handoff(T, page, kind, probe),
     /** 'steps' | 'cap' while the task waits on its step-cap or spend-cap card (the panel says so); null when it goes on */
     waiting: why => { T.waiting = why === 'steps' || why === 'cap' ? why : null; emit(T.profile); },
+    // Ghost tabs receives a request number, never the consent card or its answer function.
+    // Finishing an older question must not remove a newer route on the same task.
+    offerReview: (place, focus) => {
+      if (!T.onSteer || !['chat', 'bar'].includes(place) || typeof focus !== 'function' || T.state === 'ended') return () => {};
+      const request = { id: ++T.requestSeq, place, focus };
+      T.review = request; emit(T.profile);
+      return () => { if (T.review === request) { T.review = null; emit(T.profile); } };
+    },
     /** the live step line the chat and the bar show ("Opening youtube.com"); model or page words, shown as text only */
     step: text => { const v = clip(text, 160); if (v !== T.step) { T.step = v; emit(T.profile); } },
     end: () => end(T)
@@ -328,6 +337,7 @@ function end(T) {
   release(T);
   clearTimeout(T.idleTimer);
   T.state = 'ended';
+  T.review = null;
   tasks.delete(T.id);
   const err = stoppedErr();
   for (const w of T.waiters.splice(0)) w.reject(err);
@@ -410,15 +420,17 @@ function show(P, taskId) {
 
 // A correction belongs to a specific *running* Dot turn and one of its
 // current ghost pages. Unlike Hand back this never changes task state.
-const steerable = T => !!T.onSteer && !T.stopped && !T.verification && !T.waiting && T.state === 'running';
+const interactive = T => !!T.onSteer && !T.stopped && !T.verification && !T.waiting && T.state === 'running';
+const steerable = T => interactive(T) && !T.review;
+const ownsGhost = (T, id) => usedPages(T, true).some(p => p.isGhost && !p.gone && p.id === id);
 function steerGhost(P, { taskId, ghostId, text }) {
   const T = tasks.get(taskId);
-  if (!T || !sameProfile(T, P) || !steerable(T) ||
-      !usedPages(T, true).some(p => p.isGhost && !p.gone && p.id === ghostId)) return NOTHING;
+  if (!T || !sameProfile(T, P) || !steerable(T) || !ownsGhost(T, ghostId)) return NOTHING;
   return T.onSteer(text);
 }
 function viewOf(T) {
   const pages = usedPages(T, true);
+  const liveGhost = interactive(T) && pages.some(p => p.isGhost && !p.gone);
   return { id: T.id, owner: T.owner, ownerKind: T.ownerKind, state: T.state, mode: T.mode, why: T.why,
     ...(T.reason ? { reason: T.reason } : {}), ...(T.why === 'verification' ? { needs: 'Needs you' } : {}), ...(T.why === 'request' ? { needs: needsText(T.reason) } : {}), label: T.label,
     tabs: [...new Set([...pages.filter(p => p.tabId != null).map(p => p.tabId), ...pages.filter(p => p.hostTabId != null).map(p => p.hostTabId), ...T.surfaced.values()])], // a viewer page's chat tab is in use too
@@ -426,7 +438,7 @@ function viewOf(T) {
     ...(idle(T) ? { idle: true } : {}),
     ...(T.state === 'paused' && T.since ? { since: T.since } : {}), ...(T.why === 'cap' ? { capRaise: true } : {}),
     ...(T.waiting && T.state === 'running' ? { waiting: T.waiting } : {}),
-    ...(steerable(T) && pages.some(p => p.isGhost && !p.gone) ? { canSteer: true } : {}),
+    ...(liveGhost && T.review ? { review: T.review.id, reviewIn: T.review.place } : liveGhost ? { canSteer: true } : {}),
     ...(T.step ? { step: T.step } : {}), ...(T.auto ? { auto: true } : {}) };
 }
 /** @returns {object[]} TaskView[] for one profile */
@@ -961,6 +973,13 @@ function register(c) {
     if (!tid(p.taskId) || !gid(p.ghostId) || typeof p.text !== 'string' || !p.text.trim() || p.text.length > LIMITS.noteChars) return BAD;
     return steerGhost(profile, { taskId: p.taskId, ghostId: p.ghostId, text: p.text.trim() });
   }, 'ghosts');
+  c.handle('ghosts:review', (p, { profile, W, sender }) => {
+    if (!p || Object.keys(p).length !== 3 || !tid(p.taskId) || !gid(p.ghostId) || !Number.isSafeInteger(p.review) || p.review < 1) return BAD;
+    const T = tasks.get(p.taskId);
+    if (!W?.ghostsOpen || W.ghostView?.webContents !== sender || !T || !sameProfile(T, profile) || !interactive(T) ||
+        T.review?.id !== p.review || !ownsGhost(T, p.ghostId)) return NOTHING;
+    return T.review.focus() === true ? { ok: true } : { ok: false, error: 'not-found', message: 'This request is no longer available' };
+  }, 'ghosts');
   c.handle('takeover:pause', (p, { profile } = {}) => {
     const mode = p.mode === undefined ? 'pause' : p.mode, o = ids(p);
     return !o || !MODES.includes(mode) ? BAD : pause(profile, { ...o, mode });
@@ -1174,6 +1193,31 @@ if (require.main === module) {
       assert.deepEqual(steer({ ...message, ghostId: 99 }, meta), NOTHING);
       assert.deepEqual(steer({ ...message, taskId: 't999' }, meta), NOTHING);
       assert.ok(steer(message, meta).ok);
+      const sender = {}, source = { ...meta, sender, W: { ghostsOpen: true, ghostView: { webContents: sender } } };
+      const review = h['ghosts:review'].fn;
+      assert.equal(h['ghosts:review'].from, 'ghosts');
+      let opened = 0;
+      const focus = () => { opened++; return true; };
+      const old = live.offerReview('chat', focus);
+      const first = { taskId: live.id, ghostId: g.id, review: list(P)[0].review };
+      assert.equal(list(P)[0].reviewIn, 'chat');
+      assert.equal(list(P)[0].canSteer, undefined);
+      assert.deepEqual(steer(message, meta), NOTHING);
+      assert.deepEqual(review({ ...first, yes: true }, source), BAD);
+      for (const extra of [{ profile: Q }, { sender: {} }, { W: { ...source.W, ghostsOpen: false } }])
+        assert.deepEqual(review(first, { ...source, ...extra }), NOTHING);
+      assert.deepEqual(review({ ...first, ghostId:99 }, source), NOTHING);
+      const withdraw = live.offerReview('bar', focus);
+      old();
+      assert.deepEqual(review(first, source), NOTHING);
+      assert.equal(opened, 0);
+      assert.equal(list(P)[0].reviewIn, 'bar');
+      assert.ok(review({ ...first, review:list(P)[0].review }, source).ok);
+      assert.equal(opened, 1);
+      assert.equal(list(P)[0].state, 'running');
+      assert.equal(list(P)[0].reviewIn, 'bar');
+      withdraw();
+      assert.equal(list(P)[0].canSteer, true);
       live.waiting('cap');
       assert.deepEqual(steer(message, meta), NOTHING);
       live.waiting(null); pause(P, {taskId:live.id});

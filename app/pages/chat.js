@@ -662,10 +662,20 @@ const QUICK = /^\s*(?:please\s+)?(?:open|go\s+to|goto|visit|show\s+me|take\s+me\
 function setBg(on) { $('bg').checked = on; document.body.classList.toggle('bg-on', on); }
 
 // ---------- events from main ----------
+function focusReview(cardId) {
+  const message = replyNode(activeReply()?.id || '');
+  const row = [...(message?.querySelectorAll('.chat-consent[data-answer=""]') || [])].find(el => !cardId || el.dataset.consent === cardId);
+  row?.scrollIntoView({ block: 'center' });
+  row?.querySelector('.consent-no')?.focus({ preventScroll: true });
+}
 function listen() {
   api.on('voice:closed', closeChatMenus);
   api.on('chat:update', async d => {
     if (!d) return;
+    if (d.kind === 'review') {
+      if (d.chatId === S.chatId && d.messageId === activeReply()?.id) focusReview(d.cardId);
+      return;
+    }
     if (d.kind === 'models') readMedia();
     if (d.kind === 'image-selection') { if (S.busy) return status('Stop the current reply before attaching an image', true); selection = d.selection; renderSelection(); $('input').value = 'Continue discussing this image'; autosize(); $('input').focus(); return; }
     if (d.kind === 'voice-transcript' && d.message) {
@@ -917,11 +927,7 @@ function init() {
   $('voiceState').onclick = () => { if (dictationCapture || dictationStarting) stopDictation(); else voice.stop(); };
   $('mic').onclick = () => { if (dictationCapture || dictationStarting) return stopDictation(); voice.stop(); dictate(); };
   call(api.dictationState()).then(r => { dictationAvailable = r.ok && r.supported; dictationHelp = r.help || ''; $('mic').hidden = !(dictationAvailable || mediaStt); renderAction(); });
-  $('reviewRequest').onclick = () => {
-    const row = replyNode(activeReply()?.id || '')?.querySelector('.chat-consent[data-answer=""]');
-    row?.scrollIntoView({ block: 'center' });
-    row?.querySelector('.consent-no')?.focus({ preventScroll: true });
-  };
+  $('reviewRequest').onclick = () => focusReview();
   $('stop').addEventListener('click', stop);
   $('input').addEventListener('input', e => { autosize(); previewContext(); voice.changed(e.isComposing); });
   $('input').addEventListener('compositionstart', () => voice.changed(true));

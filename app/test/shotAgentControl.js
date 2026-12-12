@@ -123,6 +123,10 @@ module.exports = async ({ p, profile, tabs, web, url, shell, S, until, overlay, 
     await gwc.executeJavaScript('(()=>{const form=document.querySelector(".steer"); document.querySelector("[data-act=steer]").click(); '+
       'const input=form.querySelector("textarea");input.value="Only show direct trains before midday.";input.dispatchEvent(new Event("input"));return true})()');
     await snaps('ghost-steer',[gv]);
+    const approval = 'setTasks(' + JSON.stringify(states.map((t,i) => i ? t : {...t,canSteer:false,review:1,reviewIn:'chat'})) + ');true';
+    await gwc.executeJavaScript(approval);
+    await snaps('ghost-review-draft',[gv]);
+    await gwc.executeJavaScript(stage);
     await gwc.executeJavaScript('document.querySelector("[data-act=cancel-steer]").click();document.querySelector("[data-act=options]").click();true');
     await snaps('ghost-options',[gv]);
     plugins.configure({theme:'dot-light'}); await sleep(settle);
@@ -130,6 +134,8 @@ module.exports = async ({ p, profile, tabs, web, url, shell, S, until, overlay, 
     await snaps('ghost-light',[gv]);
     await gwc.executeJavaScript('document.getElementById("waiting").click();true');
     await snaps('ghost-waiting',[gv]);
+    await gwc.executeJavaScript(approval);
+    await snaps('ghost-review',[gv]);
     await gwc.executeJavaScript('document.getElementById("waiting").click();'+stage);
     for (const width of [720,490,390]) {
       await fit(gwc,{width,height:750});
@@ -138,6 +144,8 @@ module.exports = async ({ p, profile, tabs, web, url, shell, S, until, overlay, 
       if (clipped) throw Error('Clipped Ghost tab controls at ' + width);
     }
     await capture(gwc,'ghost-narrow',390,750);
+    await gwc.executeJavaScript(approval);
+    await capture(gwc,'ghost-review-narrow',390,750);
     await unfit(gwc); setGhosts(false);
   } finally {
     if (tab && tabs.has(tab)) tabs.close(tab);

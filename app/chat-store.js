@@ -879,9 +879,22 @@ function create(c = {}) {
       skills,
       browser;
     const turnWindow = ownerWindow || (prof ? require('./profiles').windowOf(prof) : null);
-    const consent = consentCards.turn({ chatId: chat.id, message: reply, signal: ctrl.signal, source: sender || (p.fromBar ? turnWindow?.dock?.webContents : null),
+    const turnSource = sender || (p.fromBar ? turnWindow?.dock?.webContents : null);
+    let reviewing, releaseReview;
+    const consent = consentCards.turn({ chatId: chat.id, message: reply, signal: ctrl.signal, source: turnSource,
       running: () => streams.get(chat.id) === ctrl, tainted: () => !!(skills?.state.tabTainted || skills?.state.viewTainted || skills?.state.dashboardTainted),
-      changed: () => { persist(); emit('chat:update', { kind: 'consent', chatId: chat.id, messageId: reply.id, consentCards: reply.consentCards }); } });
+      changed: () => {
+        persist();
+        emit('chat:update', { kind: 'consent', chatId: chat.id, messageId: reply.id, consentCards: reply.consentCards });
+        const card = reply.consentCards?.find(c => !c.answer);
+        if (card === reviewing) return;
+        releaseReview?.();
+        reviewing = card;
+        releaseReview = card && turnSource && ctx?.reviewChatRequest ? tk?.offerReview('chat', () => {
+          if (card.answer || streams.get(chat.id) !== ctrl || !reply.consentCards.includes(card)) return false;
+          return ctx.reviewChatRequest(turnWindow, turnSource, { chatId: chat.id, messageId: reply.id, cardId: card.id });
+        }) : null;
+      } });
     consents.set(chat.id, consent);
     const turnPrompt = consent.prompt;
     const viewer = require('./chat-viewer').turn(prof, chat.id, ownerWindow, sender, chat.viewerUrls, sent.beside);

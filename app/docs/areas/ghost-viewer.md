@@ -16,6 +16,8 @@ Never expose a native page bridge to model content. Ordinary live transfers pres
 
 ## Current rules
 
+§367. Approval on an interactive task replaces Steer with Review. Only the original owner may show or resolve the decision. Retain unsent text, reject stale request numbers and prevent Enter in the draft from taking any action during approval.
+
 §355. Respect panel visibility and document visibility together. Closing Ghost tabs pauses playback and cancels polling while work continues.
 
 §341. Ghost tabs keeps each card attached to its own page and task. Offer Steer only on live interactive Dot tasks. The trusted panel can supply a plain-text correction but cannot use it to answer a pending approval. Escape closes a menu or draft before leaving the panel. Keep verification separate from hand-back notes. Replays honour the last seek even across late frame decodes and repeated index polls.

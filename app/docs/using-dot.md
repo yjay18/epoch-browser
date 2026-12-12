@@ -174,6 +174,7 @@ Text files can be up to 200 KB and PDFs up to 20 MB. PDFs need a model using Ant
 Browser work uses the visible page unless Background is enabled or separately approved.
 Open Ghost tabs to watch, stop or take over background pages. Waiting filters the list to tasks that need attention.
 Use Steer on a running Dot task to send a correction for its next step. Escape keeps an unsent note on its card.
+If the agent needs approval, choose **Review in Chat** or **Review in bar** to visit the original request. Review leaves the decision to you. You can finish your note when the task resumes.
 If the agent needs approval, review the request in its chat or task panel first.
 Clicking, scrolling or typing in an agent-controlled page pauses its task.
 Take over pauses the task. Select Show what I do in its options to record a masked demonstration.

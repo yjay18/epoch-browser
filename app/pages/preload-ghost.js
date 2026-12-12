@@ -16,6 +16,7 @@ if (trustedPage === 'pages/ghost.html') {
     close: () => call('ghosts:open', { close: true }),
     stop: id => call('ghosts:stop', { id }),
     steer: (ghostId, taskId, text) => call('ghosts:steer', { ghostId, taskId, text }),
+    review: (ghostId, taskId, review) => call('ghosts:review', { ghostId, taskId, review }),
     takeOver: id => call('ghosts:take-over', { id }),   // pass 4.5: shown as "keep this tab, end task" (17.6.4)
     // pass 4.5 (ARCHITECTURE.md 17.6.4): "take over" pauses the ghost's task (mode 'pause' | 'see'); hand back resumes it
     pause: (id, mode) => call('ghosts:pause', { id, mode: mode === 'see' ? 'see' : 'pause' }),

@@ -4868,6 +4868,14 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "367": {
+      "summary": "Return from Ghost tabs to the unanswered decision",
+      "areas": ["shell-ipc", "chat-agent", "ghost-viewer", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "341", "scope": "Offers Review instead of an unusable Steer action during approval."},
+        {"kind": "amends", "target": "340", "scope": "Returns to the original request in the owning window."}
+      ]
+    },
     "366": {
       "summary": "Show when a setting could not be saved",
       "areas": ["storage-import-recovery", "profiles-spaces", "internal-pages-docs", "tests"],

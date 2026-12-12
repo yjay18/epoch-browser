@@ -155,6 +155,47 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
     check('An incoming approval leaves the steering field focused', await S("document.activeElement===agentFollowInput && agentFollowInput.value==='Leave the form alone'"));
     for (const type of ['keyDown', 'char', 'keyUp']) Wr.shellView.webContents.sendInputEvent({ type, keyCode: 'Return' });
     check('322 /do note declines the pending card', !!await until(async () => sawNote && !Wr.pending.size && await S('!agentBusy')) && await W(id).executeJavaScript('window.submits') === 0);
+    // Review must return to the exact decision without taking it.
+    const savedGhost = agent.setGhost(null);
+    try {
+      calls = 0;
+      await S("agent('do','Inspect the fixture form in the background');true");
+      if (!await until(() => Wr.pending.size === 1, 12000)) throw Error('Background approval did not appear');
+      const request = [...Wr.pending.keys()][0];
+      await S('dot.ghosts.open()');
+      const wc = Wr.ghostView.webContents, G = code => wc.executeJavaScript(code);
+      const row = () => G("document.querySelector('#list li .phase')?.textContent");
+      await until(() => !wc.isLoading() && row());
+      const review = "document.querySelector('#list [data-act=review]:not([hidden])')";
+      const listed = await until(() => G("!!" + review), 2200);
+      check('367 /do ghost counts a pending approval as waiting and offers Review', listed &&
+        await G("document.querySelector('#list .attention .phase')?.textContent==='Approval' && document.querySelector('[data-act=steer]').hidden"), { phase: await row() });
+      if (listed) {
+        await G(review + ".click();true");
+        check('367 /do Review focuses No on that request and does not answer it',
+          !!await until(() => !Wr.ghostsOpen && S("document.activeElement===document.getElementById('deny') && !panel.hidden")) &&
+          Wr.pending.has(request) && calls === 1);
+        let other;
+        try {
+          if (!mainExports.newWindow(P0, () => {}).ok) throw Error('No second window for Review');
+          other = mainExports.windowOf(P0); await other.shellReady;
+          await other.shellView.webContents.executeJavaScript('dot.ghosts.open()');
+          const second = other.ghostView.webContents;
+          if (!await until(() => !second.isLoading() && second.executeJavaScript('!!' + review))) throw Error('Approval missing from second window');
+          await second.executeJavaScript(review + '.click();true');
+          check('367 Review from a second window focuses the one that owns the approval',
+            !!await until(() => mainExports.windowOf(P0) === Wr && S("document.activeElement===document.getElementById('deny')")) &&
+            Wr.pending.has(request) && !other.pending.size && calls === 1);
+        } finally {
+          if (other && other !== Wr && !other.win.isDestroyed()) other.win.close();
+          await until(() => mainExports.windowOf(P0) === Wr);
+        }
+      }
+      if (Wr.ghostsOpen) await S('dot.ghosts.open()');
+      await S("agentFollowInput.value='Leave the form alone';agentFollow.requestSubmit();true");
+      check('367 declining from the original panel settles only that task', !!await until(() => !Wr.pending.size && S('!agentBusy')) &&
+        await W(id).executeJavaScript('window.submits') === 0);
+    } finally { agent.setGhost(savedGhost); }
     let questions = 0;
     browser = agent.browserTools({ profile: P0, goal: 'use this tab', confirm: async () => { questions++; return true; }, onStop() {} });
     await browser.call('type', { into: 'Search', text: 'socks' });

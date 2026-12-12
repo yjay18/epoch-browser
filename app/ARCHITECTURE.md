@@ -15206,3 +15206,9 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 - Read protection is specific to the file. If the browser-wide AI preference cannot be read, use AI off until a successful read on restart. A fresh install with no file keeps the normal Welcome flow.
 - Welcome preserves both choices after a failure. Settings restores the AI switch and the memory, session history, crash log and automatic update controls from confirmed values. The last confirmed value also follows other windows.
 - `node store.js`, `node settings-store.js` and hidden `settingsglass`, `welcome`, `phaseF` and `aioff` cover protected files, a full disk, a failed AI choice, retry, private state and unchanged controls.
+
+## 367. Return from Ghost tabs to the unanswered decision
+
+- The owner of a running Chat or address-bar task can register one live destination for Review. The Ghost view gets only an increasing request number and the destination label. While that request is active the task joins Waiting and the main process rejects steering. Stop, pause and the original confirmation rules continue to apply.
+- Only the open trusted Ghost view for that profile can invoke `ghosts:review` with exactly the task, page and request identifiers. Check the task and page again, then visit the original window and focus No on the exact pending request. Never send a choice or copy the request into the Ghost view. Answer, cancellation and task teardown retire that route. Late withdrawals cannot clear a newer request.
+- If a note was in progress when approval arrived, retain its text and selection. Suppress submission even from Enter while Review is visible. The note can be sent after the task resumes. The focused checks cover stale routes, the wrong profile and sender, typed drafts, opening from a second window and both consent surfaces.
