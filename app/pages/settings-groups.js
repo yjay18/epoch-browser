@@ -114,8 +114,10 @@
       nav.append(link);
     }
     links.set(page, link);
-    const option = new Option(title, page);
-    picker.add(option);
+    const option = document.createElement('option');
+    option.value = page;
+    option.textContent = title;
+    picker.append(option);
     options.set(page, option);
     link.onclick = () => {
       if (show(ids.find(available))) main.scrollTop = 0;
@@ -270,7 +272,7 @@
       const option = options.get(page);
       option.hidden = option.disabled = !visible.length;
       const caption = titles[page] + (searching && count ? ' · ' + count : '');
-      if (option.text !== caption) option.text = caption;
+      if (option.textContent !== caption) option.textContent = caption;
       if (page !== 'profiles') link.hidden = !visible.length;
       if (searching) link.removeAttribute('aria-current');
       else link.setAttribute('aria-current', selected === page ? 'page' : 'false');
