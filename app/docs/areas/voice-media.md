@@ -16,6 +16,8 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 ## Current rules
 
+§412. For changes to Paradox handovers run the continuous journey as well as still poses. Keep light, materials and camera motion continuous at the real cut, including on rates which never draw p = 1.
+
 §411. Keep live startup independent of shader compilation. Paradox loads the requested act and uses cancellable idle work for the next one. Preserve synchronous positioning in fixed-clock renders.
 
 §409. §409 resolves the current song only on explicit reader open. Later operations must match its revision. An empty frame identifies the most recent song cleared on that subscription so it cannot dismiss a newer reader.

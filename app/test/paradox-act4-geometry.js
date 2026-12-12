@@ -4,8 +4,31 @@
 const assert = require('node:assert/strict');
 const {
   movementLayout, patentStudy, profiles, pitchRadius, toothAngle,
-  train, oddTrain, oddRear, escapeWheel, wheelAngle, chapters,
+  train, oddTrain, oddRear, escapeWheel, wheelAngle, wheelApproach, chapters,
 } = require('../pages/visualizer/paradox-act4');
+
+// Each speed starts from the actual tooth and arrives at the same locked
+// pose. An immediate jump may have no lead, a normal exit has up to a bar.
+for (const home of [true, false]) for (const lead of [0, 0.25, 3.98, 4]) {
+  const start = 173.43, length = lead + .14 * (home ? 16 : 12);
+  const final = wheelApproach(start, lead, length, home);
+  assert.equal(final.progress, 1);
+  assert.equal(final.beat, final.stop);
+  assert.deepEqual(wheelApproach(start, lead, length + 4, home), final);
+  for (const fps of [30, 60, 120]) {
+    let prev = wheelApproach(start, lead, 0, home);
+    assert.equal(prev.beat, start);
+    const dt = 2 / fps;
+    for (let t = dt; t <= length + dt; t += dt) {
+      const step = wheelApproach(start, lead, t, home);
+      assert.equal(step.stop, final.stop);
+      assert.ok(step.beat >= prev.beat && step.beat - prev.beat <= dt + 1e-8);
+      assert.ok(step.progress >= prev.progress && step.progress <= 1);
+      prev = step;
+    }
+    assert.ok(Math.abs(prev.beat - final.stop) < 1e-8);
+  }
+}
 
 const EPS = 0.00015;
 const { sin, cos, abs, hypot, min, max } = Math;

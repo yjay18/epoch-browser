@@ -2918,7 +2918,11 @@ void main() {
           const ho = opts && opts.handoff ? opts.handoff : null;
           const arriving = ho?.kind === '8to1' && ho.role === 'in';
           const posedLanding = J.hold && landingBeat != null && arriving;
-          const eclipse = arriving ? 1 : J.a.shadowLanding && !J.tr ? 1 - ease(clamp((J.a.lb - 14) / 16)) : 0;
+          // The sky stays eclipsed as the paper is inked. Start the dawn from
+          // the last rendered landing, even if a morph follows on the next bar.
+          if (arriving) J.a.eclipseAt = J.a.lb;
+          const eclipse = J.a.shadowLanding
+            ? 1 - ease(clamp(Math.max((J.a.lb - (J.a.eclipseAt ?? 14)) / 16, J.tr?.P || 0))) : 0;
           const suppressMorph = !!(opts && opts.suppressMorph) || !!ho;
           const mode = ctx.mode, q = ctx.quality, home = mode === 'home';
           const K = ctx.intensity * (home ? 0.5 : 1);

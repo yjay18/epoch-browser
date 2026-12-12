@@ -881,17 +881,19 @@ void main(){
         gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);gl.enable(gl.DEPTH_TEST);gl.depthMask(true);gl.depthFunc(gl.LEQUAL);
         map.bind();gl.clearColor(0,0,0,1);gl.clearDepth(1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
         gl.useProgram(shadow.p);gl.drawArrays(gl.TRIANGLES,0,count/10);
-        const studio=s.i===0?smooth((s.p-.28)/.72):s.i===6?1-.18*smooth(s.p):s.i===7?0:1;
+        // Keep the last night exposure as the closed book starts to open.
+        const opening=hand?.role==='out'?smooth(hand.p/.36):1;
+        const studio=s.i===0?smooth((s.p-.28)/.72):s.i===6?(1-.18*smooth(s.p))*opening:s.i===7?0:1;
         target.bind();gl.clearColor(mix(.245,.94,studio),mix(.196,.862,studio),mix(.183,.748,studio),1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
         gl.useProgram(lit.p);const u=lit.u;
         gl.uniform3fv(u.eye,eye);gl.uniform3fv(u.right,right);gl.uniform3fv(u.up,up);gl.uniform3fv(u.aim,[x,y,z]);
         gl.uniform2f(u.size,iw,ih);gl.uniform1f(u.span,span/1.53);gl.uniform1f(u.persp,persp);
-        gl.uniform1f(u.closingCard,s.i===6?1:0);gl.uniform1f(u.edition,edition);gl.uniform1f(u.mono,ctx.palette?.id==='mono'?1:0);
+        gl.uniform1f(u.closingCard,s.i===6?opening:0);gl.uniform1f(u.edition,edition);gl.uniform1f(u.mono,ctx.palette?.id==='mono'?1:0);
         gl.uniform3fv(u.tint,(ctx.palette?.rgb?.[1]||[255,226,196]).map(v=>v/255));
         const darkness=s.i===0?.34*(1-s.p):s.i===6?smooth(s.p):s.i===7?1:0;
         const bloom=s.i===0?.12:s.i===1?mix(.12,.67,smooth(s.p)):s.i===2?.67:
           s.i===3?mix(.67,1,smooth(s.p/.14)):s.i===6?1-.18*smooth(s.p):s.i===7?0:1;
-        gl.uniform1f(u.bloom,hand?.role==='out'?.28:bloom);gl.uniform1f(u.studio,studio);gl.uniform1f(u.night,darkness);gl.uniform1f(u.energy,energy);
+        gl.uniform1f(u.bloom,hand?.role==='out'?.28*opening:bloom);gl.uniform1f(u.studio,studio);gl.uniform1f(u.night,darkness);gl.uniform1f(u.energy,energy);
         gl.uniform1f(u.lastPage,hand?.kind==='7to8'?hand.p:0);
         gl.uniform1f(u.arrival,hand?.source && hand.role==='in'?1-smooth(hand.p/.83):0);
         gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,hand?.source||map.texture);gl.uniform1i(u.room,1);

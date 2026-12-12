@@ -1406,9 +1406,20 @@
   const draftCam = { target: [0, 0, 0], pitch: 0, yaw: 0, size: DRAFT_SIZE, focus: 0 };
   const barrelCamera = actCameras.winding;
   const draftHalfScale = (asp) => max(1, 1.6 / asp);
+  // Integrate a linear brake. Aim at the final jewel position throughout
+  // the push so the camera never chases the spinning cage.
+  function wheelApproach(start, lead, elapsed, home) {
+    const duration = lead + (home ? 16 : 12) * 0.14;
+    const fraction = clamp(elapsed / duration);
+    return {
+      beat: start + duration * fraction * (1 - 0.5 * fraction),
+      stop: start + 0.5 * duration,
+      progress: ease(fraction),
+    };
+  }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { movementLayout, patentStudy, profiles, pitchRadius, toothAngle, train, oddTrain, oddRear, escapeWheel, wheelAngle, chapters };
+    module.exports = { movementLayout, patentStudy, profiles, pitchRadius, toothAngle, train, oddTrain, oddRear, escapeWheel, wheelAngle, wheelApproach, chapters };
   }
   if (typeof DotViz === 'undefined') return;
 
@@ -1554,7 +1565,7 @@
 
       let W = 2, H = 2, pose = null, current = 'orrery', next = null, passage = 0;
       let startBeat = 0, entered = 0, lastPhase, beatBase = 0, beat = 0, dropBeat = -100;
-      let kick = 0, snare = 0, dark = 0, wind = 0, lastPrepared = '', exitWheelBeat;
+      let kick = 0, snare = 0, dark = 0, wind = 0, lastPrepared = '', approach;
       const history = [];
       function startMorph(b, t, kind, duration = 7) {
         next = { a: current, b, started: beat, duration, kind };
@@ -1566,7 +1577,7 @@
       return {
         get stats() { return { rw: renderW, rh: renderH }; },
         resize(w, h) { W = w; H = h; },
-        pose(spec) { pose = spec; },
+        pose(spec) { pose = spec; approach = null; },
         trace() { return history.slice(); },
         getMorphs() { return history.slice(); },
         isMorphing() { return Boolean(pose?.b || next); },
@@ -1576,7 +1587,7 @@
             current = kind === '3to4' ? 'orrery' : 'return';
             next = null;
             if (kind === '3to4') { startBeat = entered = beat; passage = 0; lastPrepared = ''; }
-            exitWheelBeat = undefined;
+            if (role === 'in') approach = null;
           }
         },
 
@@ -1699,16 +1710,19 @@
 
           if (in34 >= 0) camera = cameraMix(draftCam, camera, ease5((in34 - 0.73) / 0.27));
           let wheelBeat = lBeat;
-          if (out45 >= 0) {
-            exitWheelBeat ??= Math.floor(lBeat / 4) * 4 + 3;
-            wheelBeat = mix(lBeat, exitWheelBeat, ease5(out45 / 0.14));
-            const tick = wheelBeat * TAU / 4;
+          const prepare = opts.prepareExit === '4to5' && opts.remainingBeats <= 4 && !next && current === 'return' && !pose;
+          if (prepare || out45 >= 0) {
+            approach ??= { start: lBeat, lead: prepare ? opts.remainingBeats : 0 };
+            const elapsed = approach.lead + (prepare ? -opts.remainingBeats : out45 * (home ? 16 : 12));
+            const move = wheelApproach(approach.start, approach.lead, elapsed, home);
+            wheelBeat = move.beat;
+            const tick = move.stop * TAU / 4;
             const x = cageCenter[0] + escapeCenter[0] * cos(tick) - escapeCenter[1] * sin(tick);
             const y = cageCenter[1] + escapeCenter[0] * sin(tick) + escapeCenter[1] * cos(tick);
             const wheelView = { target: [x, y, -0.02], pitch: 0, yaw: 0,
               size: 0.59 / draftHalfScale(asp), focus: 0.02 };
-            camera = cameraMix(camera, wheelView, ease5(out45 / 0.12));
-          }
+            camera = cameraMix(camera, wheelView, move.progress);
+          } else approach = null;
 
           const orient = rot3(camera.pitch, camera.yaw, 0);
           const front = mul3v(orient, [0, 0, 1]);

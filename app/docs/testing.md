@@ -185,6 +185,12 @@ test/electron-lock.sh env -u ELECTRON_RUN_AS_NODE ./node_modules/.bin/electron t
 test/electron-lock.sh env -u ELECTRON_RUN_AS_NODE ./node_modules/.bin/electron test/visualizer-reader-shots.js /tmp/dot-reader-shots
 ```
 
+§412. Compare the live Paradox handovers with the clock at 30, 60 and 120 Hz. Run each rate in its own output directory. This uses synthetic beats and hidden Electron. Dwell frames advance at 10 Hz. The three seconds before the scheduled exit and the handover run at the selected rate. It saves the adjacent rendered images on both sides for comparison, checks for lost or black frames and measures average per-channel change on an 80 × 45 sample. The 12-level bound applies to the exposures that should match, including the night desk, drawn sheet, entrance and eclipse. The script does not measure realtime throughput.
+
+```sh
+test/electron-lock.sh env -u ELECTRON_RUN_AS_NODE ./node_modules/.bin/electron test/paradox-shots.js /tmp/dot-journey-30 --journey 30
+```
+
 §295 adds `node test/paradox-act4-geometry.js` to the Node gate. It samples the same part layout that the Act IV renderer consumes, including the shared front-face projection and exploded layers. The test checks rendered tooth outlines, pitch-center distance, inverse tooth speeds and the escape wheel’s beat lock without WebGL.
 
 §297 adds `node test/paradox-act5-score.js` to check all eight cathedral cues at review and live pace. The hidden Paradox capture script includes Act V and the watch handover.

@@ -139,7 +139,7 @@ void main(){
     const drawLyrics=globalThis.DotVizParadoxLyrics?.create(ctx,8)||(()=>{});
     const G=ctx.gl,gl=G.gl,seed=ctx.rand();
     let surface,present,sampler,snareRow=0,previousChapter=-1;
-    let W=2,H=2,beat=0,posed=null,s=cue(0,360),program,vao,indices,depth,dw,dh;
+    let W=2,H=2,beat=0,tail=0,posed=null,s=cue(0,360),program,vao,indices,depth,dw,dh;
     const uniforms={};
     const scalar=(k,v)=>gl.uniform1f(uniforms[k],v);
     const vector=(k,v)=>gl.uniform3fv(uniforms[k],v);
@@ -179,16 +179,22 @@ void main(){color=texture(sheet,v_uv);}`);
     return {
       resize(w,h){W=w;H=h;},pose(v){posed=v;},trace(){return [];},
       isMorphing(){return false;},isReadyForExit(){return true;},
-      prepareHandoff(k,r){if(r==='in'){beat=0;s=cue(0,360);posed=null;}},
+      prepareHandoff(k,r){if(r==='in'){beat=tail=0;s=cue(0,360);posed=null;}},
       get stats(){return {chapter:chapters[s.i],beat};},
       frame(audio,t,dt,opts={}){
         if(!program)init();
         const duration=opts.durationBeats||(review?reviewLength:ctx.mode==='home'?480:360);
-        if(!posed && !opts.handoff)beat+=dt*(audio.bpm||120)/60;
+        // The drawing ends on an empty page. Keep the camera drifting as we
+        // wait for the next bar and while the first staircase lines appear.
+        const advance=dt*(audio.bpm||120)/60;
+        if(!posed && !opts.handoff){
+          beat+=advance;
+          tail=Math.max(0,beat-duration)*360/duration;
+        }else if(!posed && opts.handoff?.role==='out')tail+=advance;
         s=cue(beat,duration);
         if(posed){const i=Math.max(0,chapters.indexOf(posed.a)),p=clamp(posed.p??.5);s={i,p,b:cuts[i]+p*(cuts[i+1]-cuts[i])};}
         if(opts.handoff)s=cue(opts.handoff.role==='in'?0:360,360);
-        const {i,p,b}=s,w=opts.outW||W,h=opts.outH||H,cam=camera(b);
+        const {i,p,b}=s,w=opts.outW||W,h=opts.outH||H,cam=camera(b+(posed?0:tail));
         const pageDive=opts.handoff?.role==='in'?1-ease((opts.handoff.p-.72)/.28):0;
         if(pageDive){
           const yaw=-.32*(1-pageDive),elevation=cam.tilt+(1.54-cam.tilt)*pageDive;
@@ -225,7 +231,7 @@ void main(){color=texture(sheet,v_uv);}`);
         const rail=i>1&&i<5?2.3:row/23-1.00;
         const params={lens:cam.lens,aspect:w/h,kind:0,seed,relief:active*(.78+.48*energy),shoulder:ease((b-105)/18),rows,
           twist:swirl*(.53+.84*energy),density:swirl*(.52+.48*energy),rings:2.4*ease((b-208)/21)*(1-ease((b-272)/16)),
-          rail,nib,music:energy,evening:ease((b-310)/50),wet:audio.hat?.hit?1:0,pencil:opts.handoff?.role==='in'?1:pageDive};
+          rail,nib,music:energy,evening:ease((b-310)/50),wet:audio.hat?.hit?1:0,pencil:pageDive};
         for(const [k,v] of Object.entries(params))scalar(k,v);
         vector('accent',ctx.palette?.id==='mono'?[.34,.31,.29]:[.67,.17,.074]);
         gl.drawElements(gl.TRIANGLES,indices,gl.UNSIGNED_SHORT,0);

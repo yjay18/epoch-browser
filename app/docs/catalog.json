@@ -4869,6 +4869,15 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "412": {
+      "summary": "Carry light, camera position and drawing state across Paradox acts",
+      "areas": ["voice-media", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "411", "scope": "Exercise lazy setup and the running journey."},
+        {"kind": "amends", "target": "298", "scope": "Match the watch handover and the nave lighting."},
+        {"kind": "amends", "target": "327", "scope": "Carry night light into the final spread."}
+      ]
+    },
     "411": {
       "summary": "Let the visualizer request audio before compiling a scene",
       "areas": ["voice-media", "tests"],

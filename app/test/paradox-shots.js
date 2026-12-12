@@ -1,5 +1,5 @@
 // Hidden fixed-clock captures of the Paradox design (§286): posed chapters, mid-transition frames, lyrics, palettes, mini.
-// Usage: test/electron-lock.sh env -u ELECTRON_RUN_AS_NODE ./node_modules/.bin/electron test/paradox-shots.js /abs/dir [only]
+// Usage: test/electron-lock.sh env -u ELECTRON_RUN_AS_NODE ./node_modules/.bin/electron test/paradox-shots.js /abs/dir [only | --journey [30|60|120]]
 'use strict';
 const { app, BrowserWindow, nativeImage, ipcMain } = require('electron');
 const { mkdtempSync, mkdirSync, rmSync, writeFileSync } = require('node:fs');
@@ -12,7 +12,7 @@ const data = mkdtempSync(join(tmpdir(), 'dot-paradox-shots-'));
 app.setPath('userData', data);
 app.commandLine.appendSwitch('use-mock-keychain');
 app.on('quit', () => rmSync(data, { recursive: true, force: true }));
-setTimeout(() => app.exit(1), 300000).unref();
+setTimeout(() => app.exit(1), only === '--journey' ? 600000 : 300000).unref();
 
 // name, pose, section, seconds simulated, extra: palette, lyrics fixture time, mode
 const SHOTS = [
@@ -48,6 +48,83 @@ const SHOTS = [
     .flatMap(([tr, a, b]) => [0.4, 0.9].map((p) => ['h-' + tr + '-' + p * 100, { a, b, tr, p, held: true }, 'build', 2])),
 ];
 
+// Play the live scheduler between real acts. Advance uneventful spans at
+// 10 Hz, then bring the clock up to the requested rate through each join.
+// Read the composited pixels so renderer or GPU failures cannot pass as a
+// successful change of act. This measures continuity, not display speed.
+async function playJourney(hz) {
+  while (document.title !== 'ready') await new Promise(requestAnimationFrame);
+  history.replaceState(null, '', '?journey=1');
+  view.set(null);
+  const design = DotViz.getDesign('paradox');
+  DotViz.setSetting(design, 'pace', 2, false);
+  view.set(design);
+  const probe = document.createElement('canvas');
+  probe.width = 80; probe.height = 45;
+  const g = probe.getContext('2d', { willReadFrequently: true });
+  const held = document.createElement('canvas'), copy = held.getContext('2d');
+  const results = [], captures = {};
+  let time = 0, frames = 0, previous;
+  function tick(dt, sample) {
+    time += dt;
+    view.render(DotVizAudio.fixture(time, 'build'), time, { fixedClock: true, skipBlit: !sample });
+    frames++;
+    if (!view.inst || view.needsFallback || !view.w) throw Error('Lost Paradox at ' + time);
+    if (!sample) return;
+    g.drawImage(canvas, 0, 0, 80, 45);
+    const pixels = g.getImageData(0, 0, 80, 45).data;
+    let delta = 0, brightest = 0;
+    for (let i = 0; i < pixels.length; i++) {
+      if (i % 4 === 3) continue;
+      brightest = Math.max(brightest, pixels[i]);
+      if (previous) delta += Math.abs(pixels[i] - previous[i]);
+    }
+    if (!brightest) throw Error('Black frame at ' + time);
+    previous = pixels;
+    return +(delta / (80 * 45 * 3)).toFixed(2);
+  }
+  tick(1 / 60, false);
+  held.width = canvas.width; held.height = canvas.height;
+  for (let act = 1; act <= 8; act++) {
+    const next = act % 8 + 1, kind = act + 'to' + next;
+    if (view.inst.stats.act !== act) throw Error('Expected act ' + act);
+    for (let i = 0; i < 870; i++) {
+      tick(.1, false);
+      if (view.inst.stats.handoff) throw Error('Unexpected early handoff ' + kind);
+      if (i % 48 === 0) await new Promise(r => requestIdleCallback(r, { timeout: 90 }));
+    }
+    previous = null;
+    const row = { kind, enter: 0, exit: 0, worst: 0, frames: 0 };
+    let progress = -1;
+    for (let n = 0; n < 30 * hz; n++) {
+      const change = tick(1 / hz, true), stats = view.inst.stats;
+      if (stats.handoff) {
+        if (stats.handoff !== kind || stats.hoP <= progress) throw Error('Invalid handoff ' + kind);
+        if (!row.frames) {
+          captures[kind + '-before'] = held.toDataURL();
+          captures[kind + '-start'] = canvas.toDataURL();
+          row.enter = change;
+        }
+        row.worst = Math.max(row.worst, change);
+        row.frames++;
+        progress = stats.hoP;
+      } else if (row.frames) {
+        if (stats.act !== next) throw Error('Wrong arrival ' + kind);
+        captures[kind + '-last'] = held.toDataURL();
+        captures[kind + '-after'] = canvas.toDataURL();
+        row.exit = change;
+        break;
+      }
+      if (!row.frames || progress > .98) copy.drawImage(canvas, 0, 0);
+      if (n % 48 === 0) await new Promise(r => setTimeout(r, 0));
+    }
+    if (!captures[kind + '-after'] || Math.abs(row.frames - 6 * hz) > 1) throw Error('Incomplete handoff ' + kind);
+    results.push(row);
+  }
+  view.set(null);
+  return { frames, results, captures };
+}
+
 app.whenReady().then(async () => {
   app.dock?.hide();
   mkdirSync(output, { recursive: true });
@@ -58,6 +135,25 @@ app.whenReady().then(async () => {
   const errors = [];
   contents.on('console-message', e => { if (e.level === 'error') errors.push(e.message); });
   try {
+    if (only === '--journey') {
+      const hz = Number(process.argv[4] || 30);
+      if (![30, 60, 120].includes(hz)) throw Error('Use 30, 60 or 120 Hz');
+      win.setContentSize(640, 360);
+      await win.loadFile(file, { query: { shots: '1', design: 'paradox' }, hash: 't=0&section=calm' });
+      const { frames, results, captures } = await contents.executeJavaScript('(' + playJourney + ')(' + hz + ')');
+      for (const [k, uri] of Object.entries(captures)) writeFileSync(join(output, k + '.png'), nativeImage.createFromDataURL(uri).toPNG());
+      console.log('Paradox journey', JSON.stringify({ hz, frames, results }));
+      if (errors.length) throw Error(errors.join('\n'));
+      // These three adjacent pairs should hold the same scene and exposure.
+      // Other joins can straddle hard percussion hits and fast-moving objects.
+      for (const row of results) {
+        if ((row.kind === '7to8' && row.enter > 12) ||
+            (['4to5', '7to8', '8to1'].includes(row.kind) && row.exit > 12)) {
+          throw Error('Visible jump at ' + row.kind);
+        }
+      }
+      return;
+    }
     for (const [name, pose, section, secs, extra = {}] of SHOTS) {
       if (only && !name.includes(only)) continue;
       const mode = extra.mode || 'full';

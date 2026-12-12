@@ -344,7 +344,7 @@ vec2 roseWall(vec3 p) {
   vec2 q=p.xy-vec2(0.,uRoseLift);
   float z=abs(p.z-uRose);
   float r=length(q);
-  float high=step(uRose,20.);
+  float high=uRoseGear>=0.?1.:step(uRose,20.);
   float blank=max(z-.43,max(abs(p.x)-PIER-.15,p.y-16.7));
   float lancet=arch(vec2(p.x,p.y-7.5),4.21,6.47);
   float lower=arch(vec2(p.x,p.y-2.85),2.97,1.60);
@@ -762,9 +762,9 @@ void main() {
     c=mix(c,vec3(.027,.073,.105),.15*dwarf)+uSun*.18*beam*dwarf;
     depth=mix(length(vec3(0.,5.04,28.92)-uEye),depth,smoothstep(.53,.96,uPortalMove));
   }
-  if(uDive<.5 && uWorld!=1 && uWorld!=2 && uRose>500.) {
+  if(uDive<.5 && uWorld!=1 && uWorld!=2 && (uRose>500. || (uRoseGear>=0. && uRose>24.))) {
     float axis=exp(-sq(rd.x*7.9)-sq((rd.y+.012)*14.));
-    float veil=smoothstep(25.,73.,depth)*axis;
+    float veil=smoothstep(25.,73.,depth)*axis*smoothstep(24.,76.,uRose);
     c=mix(c,horizon+mix(vec3(.020,.030,.037),vec3(.019,.052,.109),uNight),veil*.67);
   }
   if(uDive>.5) {
@@ -803,7 +803,10 @@ void main() {
   float stop=min(depth,80.);
   float period=18.;
   float first=floor((origin.z-9.)/period)*period+5.0;
-  if(uDoorFlag>.5 && origin.z<2.) first=6.6;
+  // Fade the side shafts while the opening camera retreats. Keep
+  // the remaining one anchored in the same bay as the dawn shot.
+  float door=origin.z<2.?uDoorFlag:0.;
+  if(door>=1.) first=6.6;
   vec3 light=vec3(0);
   float water=surfaceT(origin,rd);
   // Continue the integration on the far side of the water plane.
@@ -811,7 +814,7 @@ void main() {
   float drop=smoothstep(.72,1.,uGrowth);
   vec3 warm=mix(uSun*vec3(1.,.83,.56),vec3(.21,.48,1.),uNight)
     *(.24+.14*uMusic.x+.087*build)*uPower;
-  if(uDoorFlag>.5) warm*=1.53;
+  warm*=mix(1.,1.53,uDoorFlag);
   warm*=1.+.79*uNight;
   bool submerged=origin.y<0.;
   vec3 nearOrigin=vec3(origin.x,abs(origin.y),origin.z);
@@ -822,18 +825,23 @@ void main() {
   vec3 nearColor=submerged?mix(warm*vec3(.67,.75,.86),teal,uDive):warm;
   vec3 farColor=submerged?warm:mix(warm*vec3(.66,.75,.87),teal,uDive);
   for(int i=0;i<5;i++) {
-    if(uWorld==1 || (uDoorFlag>.5 && origin.z<2. && i>0)) break;
+    if(uWorld==1 || (door>=1. && i>0)) break;
     float gate=first+period*float(i);
+    float weight=1.;
+    if(door>0. && door<1.) {
+      if(abs(gate-5.)<.1) gate=mix(gate,6.6,door);
+      else weight=1.-door;
+    }
     float key=rayTube(nearOrigin,nearRay,min(stop,water),gate,0.,.84+.21*build);
     float split=rayTube(nearOrigin,nearRay,min(stop,water),gate+1.5,.57,.30);
     float flare=0.;
     if(drop>.03) flare=rayTube(nearOrigin,nearRay,min(stop,water),gate-2.1-.41*sin(uTime*.6),-.40,.30);
     float spread=.24+.37*build;
-    light+=nearColor*(key+spread*split+.42*drop*flare);
+    light+=weight*nearColor*(key+spread*split+.42*drop*flare);
     if(water<stop) {
       float reflectTime=stop-water;
       float reflection=rayTube(reflectionOrigin,reflectionRay,reflectTime,gate,-.08,.91);
-      light+=farColor*reflection*exp(-water*.025)*smoothstep(0.,2.8,reflectTime)*mix(.83,.73,uDive);
+      light+=weight*farColor*reflection*exp(-water*.025)*smoothstep(0.,2.8,reflectTime)*mix(.83,.73,uDive);
     }
   }
   if(uWorld==3 && uRose<500.) {
@@ -864,7 +872,7 @@ void main() {
     vec3 prism=mix(vec3(1.,.51,.22),spectral,.44+.22*drop+.24*band);
     spill+=fine*exp(-r*1.18)*smoothstep(.33,.96,dot(rd,cone))*(.16*band+.08*uVoice);
     float stops=1.-exp(-stop*.22);
-    float retract=uRose<20.?smoothstep(.7,3.6,uRoseRadius)*mix(.21,1.,smoothstep(.32,1.,uRoseGear)):1.;
+    float retract=uRose<20. || uRoseGear>=0.?smoothstep(.7,3.6,uRoseRadius)*mix(.21,1.,smoothstep(.32,1.,uRoseGear)):1.;
     light+=prism*spill*uPower*stops*retract;
   }
   if(uWorld==3) {
@@ -1085,8 +1093,12 @@ void main() { o=texture(uImage,v_uv); }`;
             const dawn=shot(0,0);
             const aim=dawn[1].map((v,i)=>lerp([0,8.67,12][i],v,pull));
             const eye=dawn[0].map((v,i)=>lerp([0,8.67,4.57][i],v,pull));
-            const riseOut=smooth((p-.89)/.11);
-            camera=[eye,aim,lerp(1.19,dawn[2],pull),0,0,0,p>.995?600:12,0,pull>.36?1:0,dawn[9]*pull];
+            // Withdraw the tracery into the depth haze before the first
+            // nave shot. A last-frame switch misses the cut at 30 Hz.
+            const riseOut=smooth((p-.74)/.23);
+            // The doorway starts behind the camera. Keep it in the scene as
+            // we pass through it so the arch enters at the viewport edges.
+            camera=[eye,aim,lerp(1.19,dawn[2],pull),0,0,0,lerp(12,108,riseOut),0,1,dawn[9]*pull];
             roseLift=8.67+riseOut*7.8;
             roseRadius=lerp(4.02,.08,riseOut);
             roseGear=smooth((p-.135)/.335);
@@ -1120,7 +1132,8 @@ void main() { o=texture(uImage,v_uv); }`;
           }
           const intensity=(ctx.intensity||1)*(ctx.mode==='home'?.7:1);
           const clock=posed ? (posed.at ?? 7)+t*.15 : t;
-          const power=lerp(index===0?.98:index===3?1.23:index===5?1.18:index===7?1.09:1.01,.94,portal)
+          const doorway=handoff?.kind==='4to5'?smooth((handoff.p-.56)/.38):index===0?1:0;
+          const power=lerp(index===0?.98:index===3?lerp(1.23,.98,doorway):index===5?1.18:index===7?1.09:1.01,.94,portal)
             +energy*intensity*.45+growth*growth*.39;
           const [eye,target,lens,roll,world,dive,rose,,door,shift=0]=camera;
           const large=w*h>3.2e6;
@@ -1194,7 +1207,7 @@ void main() { o=texture(uImage,v_uv); }`;
           volume.bind();
           gl.useProgram(fog.p);
           common(fog.u);
-          gl.uniform1f(fog.u.uDoorFlag,index===0?1:0);
+          gl.uniform1f(fog.u.uDoorFlag,doorway);
           bind(scene.texture,0,fog.u.uScene);
           G.drawFullscreen();
 

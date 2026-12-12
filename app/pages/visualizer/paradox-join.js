@@ -749,7 +749,8 @@ void main() { o = texture(uImage, v_uv); }`);
 
           // ---- outside a handover: only the active act runs, straight to screen (zero overhead!)
           if (!ho) {
-            acts[curAct].frame(audio, t, dt, { outFbo: null, outW: W, outH: H, journeyLyrics: true, suppressMorph, prepareExit, durationBeats: targetBeats, barEdge });
+            acts[curAct].frame(audio, t, dt, { outFbo: null, outW: W, outH: H, journeyLyrics: true,
+              suppressMorph, prepareExit, remainingBeats: Math.max(0, targetBeats - actBeats), durationBeats: targetBeats, barEdge });
             drawLyrics(audio,t);
             return;
           }
