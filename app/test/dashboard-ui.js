@@ -138,13 +138,15 @@ const flush=()=>new Promise(setImmediate);
  }finally{K.render=render;document.activeElement=null;}
  // Exercise the production chat event handler and sender when the panel adopts another chat.
  const chatHTML=fs.readFileSync(path.join(__dirname,'../pages/chat.html'),'utf8'),chatNodes=new Map([...chatHTML.matchAll(/\bid="([^"]+)"/g)].map(([,id])=>[id,new Element('div')]));
- const chatEvents={},sent=[];
+ const chatEvents={},sent=[],chatWindow=new EventEmitter();
+ const addEventListener=chatWindow.on.bind(chatWindow);
  const chatAPI={closeConsent(){},on:(ch,fn)=>chatEvents[ch]=fn,send:async(text,options)=>{sent.push({text,...options});return {ok:true,chatId:options.chatId,messageId:'reply'};}};
  const chatDocument={getElementById:id=>chatNodes.get(id),body:new Element('body')};
  chatDocument.addEventListener=()=>{};
- const chatContext=vm.createContext({addEventListener:()=>{},window:{dotChat:chatAPI,DotVoice:require('../pages/chat-voice'),DotChatList:{install:()=>({closeDrawer(){},closeMenu(){}})}},document:chatDocument,URLSearchParams,location:{search:'?dock=1'},setTimeout,clearTimeout});
+ const chatContext=vm.createContext({addEventListener,window:{addEventListener,dotChat:chatAPI,DotVoice:require('../pages/chat-voice'),DotChatList:{install:()=>({closeDrawer(){},closeMenu(){}})}},document:chatDocument,URLSearchParams,location:{search:'?dock=1'},setTimeout,clearTimeout});
  const chatCode=fs.readFileSync(path.join(__dirname,'../pages/chat.js'),'utf8');
  vm.runInContext(chatCode.slice(0,chatCode.indexOf('\ninit();')),chatContext);
+ assert.equal(chatWindow.emit('resize'),true,'the chat preview receives window resizes when embedded in the dock');
  vm.runInContext(`renderLog=()=>{};loadList=()=>{};renderSpend=()=>{};autosize=()=>{};listen();S.provider='fixture';S.model='fixture-model';dashboardContext('previous','Previous');S.chatId='previous-chat';`,chatContext);
  const start=(id,dashboardId,dashboardName)=>({kind:'start',fromBar:true,chatId:id,title:'Bar chat',dashboardId,dashboardName,user:{id:'user',text:'Hello'},reply:{id:'reply',text:''}});
  chatEvents['chat:update'](start('bar-chat',null,''));
