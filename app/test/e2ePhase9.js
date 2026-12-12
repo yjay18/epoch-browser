@@ -111,7 +111,27 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports }) => {
     const pic = await until(() => docs.boardPicture(P0, d.id), 5000);
     const img = pic && require('electron').nativeImage.createFromDataURL(pic), size = img?.getSize();
     check('214 the board is drawn as a picture for the model', !!size && size.width > 100 && size.height > 40 && size.width / size.height > 1.5, size);
-    check('214 with no editor of it open there is no picture', (tabs.close(DT, { quiet: true }), await docs.boardPicture(P0, d.id)) === null);
+    // Hold the real editor's save acknowledgement and one real picture independently.
+    // Closing must prevent both a new read and a reply that crosses the close request.
+    const board = tabs.wcOf(DT), execute = board.executeJavaScript;
+    let releaseImage, releaseSave, requested = 0;
+    board.executeJavaScript = async function(code, ...args) {
+      const result = await execute.call(this,code,...args);
+      if (code.includes('DotBoards?.picture') && ++requested === 1) await new Promise(resolve=>{ releaseImage=resolve; });
+      if (code.includes('DotDocs?.leave')) await new Promise(resolve=>{ releaseSave=resolve; });
+      return result;
+    };
+    try {
+      const pendingImage = docs.boardPicture(P0,d.id);
+      if (!await until(()=>!!releaseImage,5000)) throw Error('Board image did not reach the pending read');
+      tabs.close(DT, {quiet:true});
+      if (!await until(()=>!!releaseSave,5000)) throw Error('Board close did not reach the pending save');
+      check('358 closing the editor prevents new model pictures during its last save',
+        await docs.boardPicture(P0,d.id) === null && requested === 1);
+      releaseImage();
+      check('358 pictures returned after Close are discarded', await pendingImage === null);
+    } finally { board.executeJavaScript = execute; releaseImage?.(); releaseSave?.(); }
+    check('214 with no editor of it open there is no picture', !!await until(()=>!tabs.has(DT),5000) && await docs.boardPicture(P0, d.id) === null);
 
     // §215: on the draw page, a side handle stretches one way, the turn handle turns, and the hand-drawn font is a switch
     const t = ds.drawings.add(), box2 = { id: 'p9turn01', type: 'rect', x: 0, y: 0, w: 200, h: 100, stroke: 'ink', width: 2, rough: 0, seed: 4, fill: 'blue' };

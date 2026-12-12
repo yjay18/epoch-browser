@@ -4866,6 +4866,13 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "358": {
+      "summary": "Stop model pictures when the drawing editor starts closing",
+      "areas": ["internal-pages-docs", "chat-agent", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "214", "scope": "Do not supply an image from an editor already leaving."}
+      ]
+    },
     "357": {
       "summary": "Try one reload before changing saved site protections",
       "areas": ["privacy-blocking", "tabs-navigation", "shell-ipc", "tests"],

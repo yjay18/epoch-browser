@@ -339,9 +339,13 @@ async function flushBoards(profile, id) {
 async function boardPicture(profile, id) {
   const scene = JSON.stringify(of(profile).drawings.get(id).scene);
   for (const W of context?.windows?.() || []) if (W.profile === profile) for (const wc of [...W.tabs.internalContents('draw'), ...W.tabs.internalContents('chat')]) {
-    if (wc.isDestroyed()) continue;
+    // Saving on exit is asynchronous. Once Close starts, even a queued picture
+    // from that editor is stale. A resumed editor can serve a new request.
+    const visit = leaving.get(wc);
+    if (wc.isDestroyed() || visit?.pending) continue;
     try {
       const url = await require('./contents-wait').wait(wc, () => wc.executeJavaScript(`window.DotBoards?.picture?.(${JSON.stringify(id)}, ${scene}) ?? null`));
+      if (wc.isDestroyed() || leaving.get(wc) !== visit || W.profile !== profile) continue;
       if (typeof url === 'string' && url.length < 8e6 && PNG_URL.test(url)) return url;
     } catch {}
   }
@@ -558,12 +562,12 @@ function resume(contents) {
   return Promise.all(contents.map(wc => require('./contents-wait').wait(wc, () => wc.executeJavaScript('window.DotDocs?.resume(); true')).catch(() => {})));
 }
 async function beforeLeave(contents, { signal } = {}) {
-  const operation = {};
+  const operation = { pending:true };
   for (const wc of contents) leaving.set(wc, operation);
   const results = await Promise.all(contents.map(async wc => { try { return await require('./contents-wait').wait(wc, () => wc.executeJavaScript('window.DotDocs?.leave() ?? true'), { signal }); } catch { return false; } }));
   const ok = results.every(r => r === true);
   const current = contents.filter(wc => leaving.get(wc) === operation);
-  for (const wc of current) leaving.delete(wc);
+  operation.pending = false; // keep the identity (weakly) for replies crossing this save
   if (!ok) resume(current);
   return ok;
 }

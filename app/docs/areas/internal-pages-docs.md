@@ -24,6 +24,8 @@ Keep product Docs separate from repository docs. Check exact installed directory
 
 ## Current rules
 
+§358. Check that a board editor is still open before and after each asynchronous picture request. The final save marks the end of that editor visit immediately.
+
 Drawing text supports paragraph styles, mixed inline marks, lists, six fonts, numeric sizes and line spacing. Plain text remains the searchable and exported representation for Mermaid and Excalidraw. Paste and drop insert plain text.
 
 Settings groups existing section keys into pages. Preserve live controls and their listeners when grouping rows or filtering search results. The Looks preview uses the installed Dotted renderer and the Settings stylesheet loads after the shared internal-page styles.
