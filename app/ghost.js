@@ -294,7 +294,7 @@ const inPage = (op, arg) => `(${String(ghostTool)})(${JSON.stringify(op)},${JSON
 // ---- views --------------------------------------------------------------------------------------------------------
 
 const winOf = P => { const c = pc(P); return c && c.win ? c.win() : null; };
-const panelWindow = P => { const W = require('./profiles').windowOf(P); return W?.ghostsOpen ? W : ctx?.ghostWindow?.(P); };
+const panelWindow = P => { const W = require('./profiles').windowOf(P); return W?.ghostsOpen && !W.ghostReplayOnly ? W : ctx?.ghostWindow?.(P); };
 /** The tab area of P's window (the active tab's bounds), where hidden ghosts lay out at a realistic size. */
 function area(P, W = panelWindow(P) || require('./profiles').windowOf(P)) {
   const tabs = W?.tabs || T(P), v = W?.ghostsOpen ? W.ghostView : tabs && tabs.viewOf(tabs.activeId()), win = winOf(P);
@@ -340,13 +340,13 @@ function reveal(g, on) {
   g.view.setVisible(on);
 }
 async function thumb(g, tries = 3) {
-  if (g.capturing || g.wc.isDestroyed()) return;
+  if (g.capturing || g.wc.isDestroyed() || !watched(g.profile)) return;
   g.capturing = true;
   let img = null;
   try { img = await Promise.race([require('./page-capture').capture(g.wc), new Promise(r => setTimeout(r, 3000, null))]); } // a capture that never answers must not stop later ones
   catch {} // no display surface yet: the first frame after reveal() takes a moment
   finally { g.capturing = false; }
-  if (ghosts.get(g.id) !== g) return;
+  if (ghosts.get(g.id) !== g || !watched(g.profile)) return;
   if (img && !img.isEmpty()) (pc(g.profile).sendToAll || pc(g.profile).sendTo)('ghosts', 'ghosts:thumb', { id: g.id, dataUrl: 'data:image/jpeg;base64,' + img.resize({ width: THUMB_W }).toJPEG(70).toString('base64') });
   else if (tries > 1) setTimeout(() => thumb(g, tries - 1), 250);
 }
@@ -763,11 +763,22 @@ function register(c) {
   });
   const idOf = p => (Number.isInteger(p.id) && p.id > 0 ? p.id : null);
   // every call acts on the sender's profile only: another profile's ghost id is "gone"
-  c.handle('ghosts:list', (_p, { from, profile, W } = {}) => {
+  c.handle('ghosts:list', (p, { from, profile, W, sender } = {}) => {
+    // A linked result needs the waiting count but no live previews. Returning
+    // to the list resumes only this window's subscription. Shell reads never do.
+    if (from === 'ghosts' && p?.previews === true && W?.ghostsOpen && sender === W.ghostView?.webContents && !W.ghostRecordings) W.ghostReplayOnly = false;
     if (from === 'ghosts' && watched(profile)) for (const g of ghosts.values()) if (same(g, profile) && g.shownAs == null) { reveal(g, true); thumb(g); }
     return { ok: true, ...state(profile, W) };
   }, ['shell', 'ghosts']);
-  c.handle('ghosts:open', (p, { W } = {}) => p?.close && !W?.ghostsOpen ? { ok: true } : c.toggleGhosts(W), ['shell', 'ghosts']);
+  c.handle('ghosts:open', (p, { W, from, sender } = {}) => {
+    if (!p?.close) return c.toggleGhosts(W);
+    if (from === 'ghosts' && sender !== W.ghostView?.webContents) {
+      const tab = W.tabs.idOf(sender);
+      if (tab != null) W.tabs.close(tab);
+      return { ok:true };
+    }
+    return W?.ghostsOpen ? c.toggleGhosts(W) : { ok:true };
+  }, ['shell', 'ghosts']);
   c.handle('ghosts:stop', (p, { profile } = {}) => (idOf(p) ? (close(idOf(p), 'stop', profile) ? { ok: true } : NOT_FOUND) : BAD), 'ghosts');
   // pass 4.5: shown as "keep this tab, end task" (pass 4's take over)
   c.handle('ghosts:take-over', (p, { profile } = {}) => (idOf(p) ? takeOver(idOf(p), profile) : BAD), 'ghosts');
@@ -886,8 +897,15 @@ if (require.main === module) {
   let prevented = false; firstView.webContents.emit('will-navigate', { preventDefault() { prevented = true; } }); assert.ok(prevented);
   host(wa, false); assert.equal(firstView.visible, false); assert.ok(A.focused); assert.ok(hidden.includes(wa.tabs)); assert.equal(wb.ghostsOpen, true);
   firstView.webContents.emit('did-finish-load'); // A late finish must not restart polling in a closed panel.
-  assert.deepEqual(firstView.webContents.events, [['ghosts:view', true], ['ghosts:view', false], ['ghosts:view', false]]);
-  assert.deepEqual(wb.ghostView.webContents.events, [['ghosts:view', true]]);
+  assert.deepEqual(firstView.webContents.events, [['ghosts:view', false]], 'the closed view never starts live playback');
+  assert.deepEqual(wb.ghostView.webContents.events, [], 'do not choose a default recording before the view is ready');
+  const wc = wb.ghostView.webContents;
+  const inbox = [];
+  wc.send = (name, data) => inbox.push({ name, open:data.open, ids:data.recordings });
+  host(wb, true, ['older']); host(wb, true, ['most recent']);
+  wc.emit('did-finish-load');
+  assert.deepEqual(inbox, [{name:'ghosts:view', open:true, ids:['most recent']}]);
+  assert.equal(wb.ghostRecordings, null);
   host(wa, true); assert.equal(wa.ghostView, firstView); assert.equal(hosted.length, 2);
   assert.deepEqual(firstView.webContents.events.at(-1), ['ghosts:view', true]);
   assert.equal(host(wi, true), false); assert.equal(hosted.length, 2); pi.ai = true; host(wi, true);

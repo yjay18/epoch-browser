@@ -16,6 +16,8 @@ Never expose a native page bridge to model content. Ordinary live transfers pres
 
 ## Current rules
 
+§387. Open result links with their scope on the first ready event. Only the matching recorded tabs belong in the detail view. Clear Watch in the opening window without pausing any live task. Never fall back to another recording for a stale link.
+
 §386. Show the current profile’s space name on a task card. Keep its stable routing ID and the external ghost list unchanged.
 
 §384. The visible replay list requests pixels only for the selected run. Search metadata locally. Only an explicit selection seeks a matching step. Use profile-local live associations for card links and never substitute a different image after expiry. Inspect reuses the already masked frame and drops it on close or retention changes.

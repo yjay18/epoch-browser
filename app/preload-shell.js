@@ -154,6 +154,7 @@ if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.
   agent: {
     ask: (question, prior) => call('agent:ask', prior?.length ? { question, prior } : { question }),
     steer: (text, turn) => call('agent:steer', { text, turn }),
+    replay: runId => call('agent:replay', { runId }),
     do: (goal,lab=false,background=false,prior=[],turn) => call('agent:do', { goal,lab:lab===true,background:background===true,prior,turn }), // background: ghost tabs (front screen otherwise)
     tldr: () => call('agent:tldr', {}),
     plan: goal => call('agent:plan', { goal }), // §206

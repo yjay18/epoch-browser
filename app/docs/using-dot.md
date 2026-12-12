@@ -201,7 +201,10 @@ Hand back resumes with your note and a short before/after outline. Secrets and p
 After a verification check, use **Resume**.
 
 Choose **Replay** on a task preview to see its recorded steps. Search recordings by name or step, then press Enter to pause at a match. **Inspect** enlarges the recorded picture without opening the live page. Choose **Zoom in** for details or **Fit** to see it all. Escape returns to that step. Choose **Live** to follow a running task again. Closing Ghost tabs leaves your tasks running.
-Stop/Escape ends a task and withdraws outstanding permission cards.
+
+When a task has a recording, choose **Replay task** under the Chat reply or the latest `/do` receipt. If the task used several recorded tabs, the button shows how many. Choose **All replays** to see the other recordings or **Ghost tabs** to return to live tasks. These shortcuts last until you quit Dot or the recordings expire.
+
+Use **Stop** to end a task and withdraw outstanding permission cards.
 Security-sensitive operations keep their exact target and trusted-sender checks.
 
 ## Notes

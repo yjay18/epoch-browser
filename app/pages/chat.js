@@ -187,6 +187,19 @@ function fillReply(node, m) {
     line.append(undo); body.append(line);
   }
   body.append(...window.DotChatSchedules.render(m, S.chatId, node));
+  if (!m.streaming && m.recordedTabs) {
+    const chatId = S.chatId;
+    const button = el('button', 'btn small replay-result', m.recordedTabs === 1 ? 'Replay task' : 'Replay ' + m.recordedTabs + ' tabs');
+    button.onclick = async () => {
+      button.disabled = true;
+      const r = await call(api.replay(chatId, m.id));
+      button.disabled = false;
+      if (r?.ok || S.chatId !== chatId || !button.isConnected) return;
+      if (r?.error === 'unavailable') { delete m.recordedTabs; button.remove(); }
+      status(r?.message || 'Couldn’t open replay', true);
+    };
+    body.append(button);
+  }
   body.append(...anchors.filter(a => !Number.isInteger(a.at)).map(a => a.element));
   const steps = window.DotChatSteps.render(m, node);
   const live = liveNode(m);

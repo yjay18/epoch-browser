@@ -2478,6 +2478,7 @@ async function agent(kind, text, follow = false) {
     if (panel.hidden) { echo(ERR.stopped); return r; }   // stopped from the bar with the panel closed: say it there
     // main logs "stopped" before it answers, but Electron does not order that event against the reply: add it here if it lags
     if (agentLog.lastChild?.textContent !== 'Stopped') note('info', ERR.stopped);
+    offerReplay(r);
     return r;
   }
   if (!r.ok) agentOut.append(el('p', 'err', sentence(errText(r))));
@@ -2489,7 +2490,10 @@ async function agent(kind, text, follow = false) {
     const meta = [kind === 'do' && n ? n + (n === 1 ? ' step' : ' steps') : '', r.spend ? spendText(r.spend) : typeof r.usd === 'number' ? money(usdOf(r.usd)) : ''].filter(Boolean);
     if (meta.length) agentOut.append(el('p', 'meta', meta.join(' · ')));
   }
-  if (kind === 'do' && r.receipt && typeof r.receipt === 'object') agentOut.append(receiptOf(r.receipt)); // §203
+  if (kind === 'do' && r.receipt && typeof r.receipt === 'object') {
+    agentOut.append(receiptOf(r.receipt)); // §203
+    offerReplay(r);
+  }
   if (pendingFollow.length) {
     const next = pendingFollow.shift();
     showFollowQueue();
@@ -2531,6 +2535,23 @@ function citedNodes(text, links) {
   }
   if (at < text.length) out.push(document.createTextNode(text.slice(at)));
   return out;
+}
+function offerReplay({ runId, receipt }) {
+  const count = receipt?.recordedTabs;
+  if (!count) return;
+  const button = el('button', 'btn replay-result', count === 1 ? 'Replay task' : 'Replay ' + count + ' tabs');
+  button.onclick = async () => {
+    button.disabled = true;
+    const result = await call(dot.agent.replay(runId));
+    button.disabled = false;
+    if (!button.isConnected) return;
+    if (result.ok) closePanel();
+    else {
+      if (result.error === 'unavailable') button.remove();
+      echo(result.message || 'Couldn’t open replay', 3500);
+    }
+  };
+  agentOut.append(button);
 }
 /** §203: what a /do run did, as plain lines: where it went, what it typed or signed into, the cards answered. */
 function receiptOf(x) {

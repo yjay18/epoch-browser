@@ -15335,3 +15335,11 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 
 - Resolve each live task’s space name from the receiving window’s profile. A rename refreshes the UI while the tab route stays bound to its original ID. Omit a missing label. Keep these UI names out of the list exposed to outside agents.
 - The hidden task check renames a live space and verifies both the new display and the stable route. The launch fixture checks all three cards against its named space.
+
+## 387. Return to a task’s recordings from Chat or a command receipt
+
+- The background browser path links each recorded Ghost tab to the exact in-memory reply or latest `/do` receipt. The link starts no recorder. The bar and Chat see only a count, never recording IDs. Keep this association out of model requests, saved messages, feedback and exports. After a restart the retained recordings remain in Ghost tabs without these shortcuts.
+- Resolve the current window and profile again on activation. A stale, running or removed result, a private window, a disabled recorder and an expired or empty link cannot fall through to a different recording. Stop Watch only in the opening window. Send the latest request with the first ready event so a cold panel never requests another task’s frame first.
+- In the linked view show only that task’s recordings. Keep live controls and drafts mounted but hidden. Back to Ghost tabs returns to live tasks. All replays restores the full index at the selected recording. A single frame keeps Inspect and has no playback controls.
+- Suppress live thumbnails for a drawer showing just one result. A separate Ghost tab has its own ready and close events. The drawer must never redirect, suspend or close that tab. The normal list resumes previews when the owner leaves the detail view.
+- `node replays.js`, `node ghost.js`, `node tabs.js`, `node test/w6-mem.js`, `pass6`, `phaseD` and `passAgentControl` cover ownership, retention, cold opens, replacement, standalone tabs, Watch, returns, focus and narrow rendering.

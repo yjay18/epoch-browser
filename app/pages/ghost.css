@@ -146,6 +146,14 @@ main:has(#routineRuns:not([hidden]), #replays:not([hidden])) .empty { display: n
 #replays { margin-top:32px; scroll-margin-top:64px; }
 .replay-heading, .replay-info { display:flex; align-items:center; justify-content:space-between; gap:14px; margin-bottom:12px; }
 .replay-heading h2 { font-size:17px; font-weight:550; letter-spacing:-.02em; }
+.replay-heading { flex-wrap:wrap; row-gap:8px; }
+.replay-heading #allReplays { margin-right:auto; }
+#backToGhosts { font:inherit; margin-left:-10px; padding-inline:5px 8px; color:var(--fg); }
+body.task-replay :is(#normal .mark, #ghostLabel, #empty, #list, #routineRuns) { display:none; }
+body.task-replay #replays { margin-top:0; }
+@media (max-width:555px) {
+  .replay-heading:has(#allReplays:not([hidden])) #replaySearch { width:100%; }
+}
 #replayCount { font:12px var(--mono); color:var(--muted); margin-left:5px; }
 #replaySearch { width:min(240px, 52%); padding:6px 10px; }
 .replay-browser, .replay-body { display:grid; grid-template-columns:minmax(0, 1fr); align-items:start; gap:16px; }

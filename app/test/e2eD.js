@@ -193,10 +193,19 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
     await until(() => player('return !!p.shown && !p.loading'));
     await player('p.img.click(); return true');
     check('the frame is open before the recording expires', await G('viewer.open'));
+    const receipt = { runId:900002 };
+    await replays.associate(P0, receipt, g);
     g.close(); g = null;
     await until(async () => !(await replays.of(P0).list()).find(r => r.id === recording.id)?.live);
     check('D: ended runs remain playable', !!await replays.of(P0).frame(recording.id, recording.frames[0].n));
+    const wasLinked = replays.recordings(receipt, P0).includes(recording.id);
     settings.set('ghost', { ...oldGhost, replay: 'off' }); await replays.of(P0).purge(); check('D: Off deletes prior recordings', (await replays.of(P0).list()).length === 0);
+    const previous = W.panelReplay;
+    try {
+      W.panelReplay = receipt;
+      check('387 switching recording off revokes even the latest command shortcut',
+        wasLinked && !replays.recordings(receipt, P0).length && (await S('dot.agent.replay(900002)')).error === 'unavailable');
+    } finally { W.panelReplay = previous; }
     await G('refreshReplays(true)');
     check('turning replay off removes all links and decoded frames', await G(`!replayLinks.size && !players.size && !replayRows.size &&
       !viewer.open && !viewer.querySelector('img') && !document.getElementById('inspectTitle').textContent &&

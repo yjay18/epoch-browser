@@ -653,10 +653,24 @@ function layout(W) {
   if (!options.verticalTabs && W.tabRail) motion.settled().then(() => { if (!W.tabRail?.getVisible()) W.memory?.release(W, 'tabRail'); });
 }
 
+function showTaskReplay(W, result) {
+  const ids = W && require('./replays').recordings(result, W.profile);
+  if (!ids?.length || !setGhosts(W, true, ids)) {
+    return { ok: false, error: 'unavailable', message: 'Recording expired or unavailable' };
+  }
+  return { ok: true };
+}
 /** The ghost list covers this window's tab area without becoming a tab or changing the active page. */
-function setGhosts(W, open) {
+function setGhosts(W, open, recordings = null) {
   if (!alive(W)) return false;
   open = !!open && settings.aiOn() && !(W.profile.incognito && !incognito.aiOn(W.profile));
+  // Send the requested scope with the first open event so a cold load
+  // never requests an unrelated frame before receiving the task link.
+  const notify = () => {
+    const wc = W.ghostView?.webContents;
+    if (wc && !wc.isDestroyed()) wc.send('ghosts:view', { open: W.ghostsOpen, recordings: W.ghostRecordings });
+    W.ghostRecordings = null;
+  };
   if (open && !W.ghostView) {
     const view = W.ghostView = new WebContentsView({ webPreferences: { ...OFFSCREEN,
       ...(W.profile.incognito ? { session: incognito.uiSession(W.profile) } : {}),
@@ -664,24 +678,41 @@ function setGhosts(W, open) {
     const wc = view.webContents;
     profiles.tag(wc, W.profile); looks.attach(wc, W.profile, 'ghosts');
     W.tabs.dockView('ghosts', wc);
-    wc.on('did-finish-load', () => { if (!wc.isDestroyed()) wc.send('ghosts:view', { open: W.ghostsOpen }); });
+    W.ghostReady = false;
+    wc.on('did-finish-load', () => {
+      if (W.ghostView !== view) return;
+      W.ghostReady = true; notify();
+    });
     wc.on('will-navigate', e => e.preventDefault()); wc.on('will-redirect', e => e.preventDefault());
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
-    wc.on('render-process-gone', (_e, d) => { if (d.reason !== 'clean-exit') { setGhosts(W, false); setImmediate(() => { if (!wc.isDestroyed()) wc.reload(); }); } });
+    wc.on('render-process-gone', (_e, d) => {
+      if (W.ghostView !== view || d.reason === 'clean-exit') return;
+      W.ghostReady = false; setGhosts(W, false);
+      setImmediate(() => { if (!wc.isDestroyed() && W.ghostView === view) wc.reload(); });
+    });
     view.setBackgroundColor(motion.color(W.profile)); view.setVisible(false);
     W.win.contentView.addChildView(view);
     W.ghostNeedsLoad = true;
   }
   W.ghostsOpen = open;
-  if (!open) ghost.panelClosed(W.tabs);
-  else { endPageFs(W); ownerFill.close(W.win); }
+  W.ghostReplayOnly = !!(open && recordings?.length);
+  W.ghostRecordings = open ? recordings : null;
+  // A replay replaces Watch in this window. A live page must never cover
+  // the masked recording or keep receiving input behind its controls.
+  if (!open || recordings) ghost.panelClosed(W.tabs);
+  if (open) { endPageFs(W); ownerFill.close(W.win); }
   layout(W);
-  if (W.ghostNeedsLoad) { W.ghostNeedsLoad = false; W.ghostView.webContents.loadURL(tabs.GHOSTS_URL).catch(() => setGhosts(W, false)); }
+  const loading = open && W.ghostNeedsLoad;
+  if (loading) {
+    W.ghostNeedsLoad = false;
+    const view = W.ghostView;
+    view.webContents.loadURL(tabs.GHOSTS_URL).catch(() => { if (W.ghostView === view) { W.ghostNeedsLoad = true; setGhosts(W, false); } });
+  }
   ghost.paint();
   if (open) W.ghostView.webContents.focus();
   else W.tabs.wcOf(W.tabs.activeId())?.focus();
   send(W, 'ghosts:view', { open });
-  sendTo(W, 'ghosts', 'ghosts:view', { open });
+  if (!loading && W.ghostReady && W.ghostView) notify();
   return open;
 }
 
@@ -1090,18 +1121,26 @@ async function agentCall(W, P, fn, args, turn) {
     return { ok: true };
   } };
   if (receipt && W.panelRun) return { ok: false, error: 'busy' };
-  if (receipt) W.panelRun = panelRun;
+  const replay = receipt && { runId };
+  if (receipt) { W.panelRun = panelRun; W.panelReplay = replay; }
   const page = m.pageFor(runTab);
   const ctrl = new AbortController();
   W.live.add(ctrl); W.agentTabs.add(runTab);
   const runWc = receipt ? m.wcOf(runTab) : null, visited = (_e, url) => { const h = hostOf(url); if (h) receipt.sites.add(h); };
   runWc?.on('did-navigate', visited);
-  const sealed = () => receipt && { sites: [...receipt.sites].slice(0, 12), moreSites: Math.max(0, receipt.sites.size - 12), typed: receipt.typed, signedIn: [...receipt.signedIn].slice(0, 6), allowed: receipt.allowed, declined: receipt.declined };
+  const sealed = () => {
+    if (!receipt) return;
+    const recordedTabs = require('./replays').recordings(replay, P).length;
+    return { ...(recordedTabs ? { recordedTabs } : {}), sites: [...receipt.sites].slice(0, 12),
+      moreSites: Math.max(0, receipt.sites.size - 12), typed: receipt.typed, signedIn: [...receipt.signedIn].slice(0, 6),
+      allowed: receipt.allowed, declined: receipt.declined };
+  };
   const stopped = () => { log({ kind: 'info', text: 'stopped' }); return { ok: false, runId, error: 'stopped', message: 'stopped' }; };
   const remaining = () => notes.length ? { unread: notes.splice(0) } : {};
   try {
     let resultTab = runTab;
     const r = await fn({ ...args, notes, page, log, confirm, signal: ctrl.signal, profile: P, tabId: runTab,
+      onGhost: receipt ? g => require('./replays').associate(P, replay, g) : undefined,
       onTask: receipt && turn ? task => {
         panelRun.task = task;
         send(W, 'agent:log', { kind: 'task', runId, turn, taskId: task.id });
@@ -1278,11 +1317,13 @@ function registerIpc() {
     if (!value || value.length > 2000) return BAD;
     return owner.panelRun?.steer(value, turn) || { ok: false, error: 'not-running' };
   });
+  handle('agent:replay', ({ runId }, { W }) =>
+    showTaskReplay(W, Number.isSafeInteger(runId) && W.panelReplay?.runId === runId && !W.panelRun ? W.panelReplay : null));
   handle('agent:do', ({ goal, lab, background, prior, turn }, meta) => {
     const g = str(goal), earlier = panelPrior(prior);
     if (!g || !earlier || (turn !== undefined && (!Number.isSafeInteger(turn) || turn < 1))) return BAD;
     if (earlier.some(x => KEYISH.test(x.q) || KEYISH.test(x.a))) return KEY_IN_TEXT;
-    return agentCall(Wof(meta.profile), meta.profile, agent.run, { goal: g, lab: lab === true, background: background === true, prior: earlier }, turn);
+    return agentCall(meta.W, meta.profile, agent.run, { goal: g, lab: lab === true, background: background === true, prior: earlier }, turn);
   });
   handle('agent:tldr', (_p, meta) => agentCall(Wof(meta.profile), meta.profile, agent.tldr, {}));
   handle('agent:plan', ({ goal }, meta) => { const g = str(goal); return g ? agentCall(Wof(meta.profile), meta.profile, agent.plan, { goal: g }) : BAD; }); // §206
@@ -1611,7 +1652,8 @@ app.whenReady().then(async () => {
     bookmarksChanged: (P, data) => {
       for (const W of windowsOf(P)) send(W, 'bookmarks:update', W.tabs?.currentSpace() === data.space ? data : {});
     },
-    ghostWindow: P => windowsOf(P).find(W => W.ghostsOpen),
+    ghostWindow: P => windowsOf(P).find(W => W.ghostsOpen && !W.ghostReplayOnly),
+    showTaskReplay,
     toggleGhosts: W => ({ ok: true, open: setGhosts(W, !W.ghostsOpen) }),
     layoutWindow: W => layout(W),
     openBrowser: P => openWindow(P),

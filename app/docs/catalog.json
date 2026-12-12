@@ -4869,6 +4869,15 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "387": {
+      "summary": "Return to a task’s recordings from Chat or a command receipt",
+      "areas": ["ghost-viewer", "chat-agent", "tabs-navigation", "shell-ipc", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "384", "scope": "Scope the same viewer to one result and treat one frame as a snapshot."},
+        {"kind": "amends", "target": "203", "scope": "Offer an in-memory replay link on the current command receipt."},
+        {"kind": "amends", "target": "341", "scope": "Connect completed replies to recorded background tabs."}
+      ]
+    },
     "386": {
       "summary": "Show space names on running Ghost cards",
       "areas": ["ghost-viewer", "profiles-spaces", "tests"],

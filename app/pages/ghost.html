@@ -13,7 +13,13 @@
 <!-- The header is exactly --peek-top tall: a peek covers the page below it, so these buttons stay reachable. -->
 <header class="top">
   <div class="bar" id="normal">
-    <h1><span class="mark" aria-hidden="true"></span>Ghost tabs<span class="count mono" id="count"></span></h1>
+    <h1>
+      <span class="mark" aria-hidden="true"></span><span id="ghostLabel">Ghost tabs</span>
+      <button id="backToGhosts" type="button" class="btn quiet" aria-label="Back to Ghost tabs" hidden>
+        <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path d="m10 3-5 5 5 5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>Ghost tabs
+      </button>
+      <span class="count mono" id="count"></span>
+    </h1>
     <div class="actions">
       <button id="waiting" type="button" class="btn quiet" aria-pressed="false" aria-controls="list" hidden></button>
       <button id="manageSchedules" type="button" class="btn quiet">Schedules</button>
@@ -35,7 +41,8 @@
   <section id="routineRuns" aria-label="Runs" hidden><h2>Runs</h2><div id="routineRunList"></div></section>
   <section id="replays" aria-label="Replays" hidden>
     <div class="replay-heading">
-      <h2>Replays <span id="replayCount"></span></h2>
+      <h2><span id="replayHeading">Replays</span> <span id="replayCount"></span></h2>
+      <button id="allReplays" class="btn small" type="button" aria-controls="replayIndex" hidden>All replays</button>
       <input id="replaySearch" class="field" type="search" aria-label="Search replays" placeholder="Search replays" autocomplete="off" spellcheck="false">
     </div>
     <div class="replay-browser">

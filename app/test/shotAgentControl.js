@@ -35,6 +35,14 @@ module.exports = async ({ p, profile, tabs, web, url, shell, S, until, overlay, 
       await run('$("input").value=' + JSON.stringify(sample.slice(0, 16042)) + '; autosize(); $("input").scrollTop=0; true');
       await snaps(mode + '-limit', [dockView()]);
     }
+    await run(`(() => {
+      S.live = null; S.chats[0].streaming = false;
+      const m = S.messages.at(-1);
+      Object.assign(m, { streaming:false, steers:[m.steers[0]], consentCards:[], recordedTabs:2,
+        text:'I found three services. The first direct train leaves at 07:30. Two tickets cost €48.', note:'Closed 2 background tabs' });
+      m.toolSteps[0].state='done'; $("input").value=''; setBusy(false); autosize(); renderList(); renderLog(); return true;
+    })()`);
+    await snaps(mode + (form === 'approval' ? '-dock-result' : '-result'), form === 'approval' ? [dockView()] : []);
     await run('newChat().then(() => true)');
   };
   const original = web;
@@ -63,7 +71,15 @@ module.exports = async ({ p, profile, tabs, web, url, shell, S, until, overlay, 
       await S('panelTaskId=null;setTasks([]);panel.dataset.kind="ask"; agentQ.textContent="What is the first direct service?"; agentLog.replaceChildren(); setBusy(true);' +
         'agentFollowInput.value="What about the last train home?";agentFollow.requestSubmit();true');
       await snaps(mode + '-queue');
-      await S('pendingFollow.length=0; showFollowQueue();setBusy(false);closePanel();true');
+      await S(`(() => {
+        pendingFollow.length=0; showFollowQueue(); panel.dataset.kind='do'; setBusy(false); agentFollowInput.value='';
+        agentQ.textContent='Compare two direct trains to Porto'; agentLog.replaceChildren();
+        const receipt={recordedTabs:2,sites:['rail.example'],typed:0,allowed:1,declined:0};
+        agentOut.replaceChildren(el('div','answer','The 07:30 is €3 cheaper per person than the 09:45.'),receiptOf(receipt));
+        offerReplay({runId:81,receipt}); showPanel(); return true;
+      })()`);
+      await snaps(mode + '-receipt');
+      await S('closePanel();true');
       shell.send('prompt:ask', { id: 'rail', kind: 'permission', origin:'rail.example', text:'Allow notifications?\nTrain and platform updates can appear when this tab is closed.',
         choices:[{id:'allow',label:'Allow'},{id:'block',label:'Block'},{id:'later',label:'Not now'}],safe:'later' });
       shell.send('prompt:ask', { id: 'other', kind: 'permission', origin: 'news.example', text: 'Allow notifications?',
@@ -158,6 +174,15 @@ module.exports = async ({ p, profile, tabs, web, url, shell, S, until, overlay, 
     ghosts[0].report('Compare three direct departures');
     await until('recorded train steps', async () => (await require('../replays').of(profile).list())
       .some(r => r.id === replayId && r.frames.some(f => f.step === 'Compare three direct departures')));
+    const stored = require('../replays').of(profile), ids = [];
+    for (const [i, name] of ['Compare direct trains to Porto', 'Check the last train back'].entries()) {
+      const live = await ghosts[i].replayId();
+      const row = (await stored.list()).find(r=>r.id===live);
+      const data = (await stored.frame(live,row.frames.at(-1).n)).split(',')[1];
+      const archived = await stored.start('Dot chat');
+      await stored.append(archived,data,name);
+      await stored.end(archived); ids.push(archived);
+    }
     for (const [mode, width, height] of [['light',390,750], ['light',1080,732], ['dark',1280,800], ['dark',720,760]]) {
       plugins.configure({ theme: 'dot-' + mode }); await sleep(settle);
       await fit(gwc, { width, height });
@@ -186,6 +211,17 @@ module.exports = async ({ p, profile, tabs, web, url, shell, S, until, overlay, 
           await capture(gwc, 'detail-' + mode + '-' + width, width, height, await gwc.executeJavaScript('scrollY'));
         }
         await gwc.executeJavaScript("document.getElementById('inspectClose').click();true");
+        await gwc.executeJavaScript(`refreshReplays(true,{ids:new Set(${JSON.stringify(ids)})})`);
+        await until('two linked recordings',()=>gwc.executeJavaScript(`
+          document.querySelectorAll('#replayIndex button:not([hidden])').length===2 &&
+          !document.getElementById('allReplays').hidden && !!players.get(selectedReplay)?.shown`));
+        await gwc.executeJavaScript("document.activeElement?.blur();document.getElementById('replays').scrollIntoView({block:'start'});true");
+        await sleep(settle);
+        if (await gwc.executeJavaScript(`document.documentElement.scrollWidth>innerWidth ||
+          document.getElementById('list').getClientRects().length || document.querySelector('.replay-controls').getClientRects().length ||
+          [...document.querySelectorAll('button,input,select,img')].some(el=>el.getClientRects().length && el.getBoundingClientRect().right>innerWidth+1)`))
+          throw Error('Clipped or distracting task controls at '+width);
+        await capture(gwc,'linked-'+mode+'-'+width,width,height,await gwc.executeJavaScript('scrollY'));
       }
     }
     await unfit(gwc); setGhosts(false);

@@ -12,7 +12,7 @@ if (trustedPage === 'pages/ghost.html') {
     runs: () => call('routines:runs', {}),
     replays: () => call('replays:list', {}),
     replayFrame: (id, n) => call('replays:frame', { id, n }),
-    list: () => call('ghosts:list', {}),
+    list: previews => call('ghosts:list', previews === true ? { previews:true } : {}),
     close: () => call('ghosts:open', { close: true }),
     stop: id => call('ghosts:stop', { id }),
     steer: (ghostId, taskId, text) => call('ghosts:steer', { ghostId, taskId, text }),

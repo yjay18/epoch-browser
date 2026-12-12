@@ -24,9 +24,15 @@ module.exports = async h => {
     let text = '';
     req.on('data', b => (text += b));
     req.on('end', async () => {
-      wire.push(JSON.parse(text));
+      const request = JSON.parse(text);
+      wire.push(request);
       const next = script.shift() || { text: 'Done.' };
       if (next.hold) await new Promise(r => { hold = r; });
+      if (!request.stream) {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ choices: [{ message: { role:'assistant', content:next.text }, finish_reason:'stop' }],
+          usage: { prompt_tokens:20, completion_tokens:10 } }));
+      }
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       res.end(sse(next.name
         ? { choices: [{ delta: { tool_calls: [next, ...(next.more || [])].map((t, index) => ({
@@ -159,6 +165,8 @@ module.exports = async h => {
     await say('read this page', { background: true });
     await until(() => hold, 10000);
     const gl = ghost.list();
+    const recordings = require('../replays'), store = recordings.of(P0);
+    const chatRecording = await ghost.of(P0).get(gl[0].id).replayId();
     check('6 Background on: the chat works in a ghost tab; the visible tab is left alone', gl.length === 1 && gl[0].owner === 'Dot chat' && gl[0].url === BASE + '/next'
       && active().id === web && W(web).getURL() === BASE + '/next', gl);
     check('6 the bar offers Watch for a background task', await until(() => visible('#watch')) && await S(`document.querySelector('#watch').textContent`) === 'Watch');
@@ -167,7 +175,55 @@ module.exports = async h => {
     check('6 Watch shows the ghost live, without pausing it', peeked && takeover.list(P0).some(t => t.state === 'running' && t.ghosts.includes(gl[0].id))
       && await until(async () => (await S(`document.querySelector('#watch').textContent`)) === 'Stop watching'));
     await S(`document.querySelector('#watch').click(); true`);
-    check('6 Stop watching hides it again', !!await until(async () => (await S(`dot.ghosts.list()`)).peek === null));
+    check('6 Stop watching hides it again', !!await until(async () => (await S(`dot.ghosts.list()`)).peek === null &&
+      await S("watchBtn.textContent==='Watch' && watchBtn.getAttribute('aria-pressed')==='false'")));
+    // Two stored runs belong to an earlier result. A third, unrelated task
+    // is live. A cold link must never request the default live frame.
+    const previousReceipt = Wr.panelReplay, example = { runId:900001 }, related = [], reads = [];
+    const originalFrame = store.frame;
+    try {
+      if (!await until(() => store.recorded(chatRecording))) throw Error('Missing live comparison frame');
+      const live = (await store.list()).find(row => row.id === chatRecording);
+      const jpeg = (await store.frame(live.id, live.frames[0].n)).split(',')[1];
+      for (const step of ['First comparison', 'Return journey']) {
+        const id = await store.start('Dot agent');
+        await store.append(id, jpeg, step); await store.end(id);
+        await recordings.associate(P0, example, { replayId:() => id });
+        related.push(id);
+      }
+      Wr.panelReplay = example;
+      await S(`document.querySelector('#watch').click();true`);
+      const watching = await until(async () => (await S('dot.ghosts.list()')).peek === gl[0].id);
+      store.frame = (id, n) => { reads.push(id); return originalFrame(id, n); };
+      const opened = await S(`dot.agent.replay(${example.runId})`);
+      const wc = Wr.ghostView.webContents;
+      await until(() => !wc.isLoading());
+      const before = wc.getBackgroundThrottling();
+      wc.setBackgroundThrottling(false);
+      try {
+        const scoped = await until(() => wc.executeJavaScript(`taskRecordings?.size === 2 &&
+          !!players.get(selectedReplay)?.shown && document.querySelectorAll('#replayIndex button:not([hidden])').length === 2`));
+        check('387 a cold replay opens only the linked tabs and never fetches the unrelated live task',
+          opened.ok && !!scoped && reads.length === 1 && related.includes(reads[0]), { opened, count:reads.length, scoped });
+        const afterWatch = (await S('dot.ghosts.list()')).peek;
+        const stillRunning = takeover.list(P0).some(t => t.state === 'running' && t.ghosts.includes(gl[0].id));
+        check('387 entering a recording ends this window’s Watch without pausing its live task',
+          watching && afterWatch === null && stillRunning, { watching, afterWatch, stillRunning });
+        check('387 the snapshot shows the recorded step, with live controls and the empty timeline out of the way',
+          await wc.executeJavaScript(`((p) => p?.controls.hidden && p.position.textContent === '1 frame' &&
+            !document.getElementById('list').getClientRects().length && ['First comparison','Return journey'].includes(p.title.textContent) &&
+            !document.getElementById('backToGhosts').hidden)(players.get(selectedReplay))`));
+        check('387 the recording view needs no thumbnails for unrelated live tasks', Wr.ghostReplayOnly &&
+          await wc.executeJavaScript("!!document.querySelector('#list li') && !document.querySelector('#list .has-thumb')"));
+        check('387 return to live activity restarts previews and preserves its task and the last replay',
+          await wc.executeJavaScript(`(() => {const prior=selectedReplay; document.getElementById('backToGhosts').click();
+            return !taskRecordings && prior===selectedReplay && !!document.getElementById('list').getClientRects().length;})()`) &&
+          !!await until(() => !Wr.ghostReplayOnly && wc.executeJavaScript("!!document.querySelector('#list .has-thumb')")));
+      } finally { wc.setBackgroundThrottling(before); }
+    } finally {
+      store.frame = originalFrame; Wr.panelReplay = previousReceipt;
+      if (Wr.ghostsOpen) await S('dot.ghosts.open()');
+    }
     await S('dot.ghosts.open()');
     const GP = mainExports.windowOf(P0).ghostView.webContents; await until(() => !GP.isLoading());
     const G = js => GP.executeJavaScript(js, true);
@@ -210,6 +266,76 @@ module.exports = async h => {
     check('6 the task ends: its one background tab closes with a one-line note', !!await until(() => ghost.list().length === 0) && rep.note === 'Closed 1 background tab', rep);
     check('341 matching chat receives the direction on its next model step', JSON.stringify(wire.at(-1).messages).includes('Owner, while you were working: Only the direct trains'));
     check('341 a closed ghost can no longer steer', (await h.invoke('ghosts:steer', GP, steering)).error==='not-found');
+
+    // The result is the reference. The viewer alone can see recording IDs.
+    const chatLink = await D(`({chatId:S.chatId, messageId:S.messages.at(-1).id})`);
+    const saved = require('../chat-store').of(P0)._chats().find(c => c.id === chatLink.chatId).messages.at(-1);
+    const oldThrottle = GP.getBackgroundThrottling();
+    GP.setBackgroundThrottling(false);
+    try {
+      check('387 the completed reply offers its own recorded task without storing an id in the chat',
+        !!chatRecording && store.recorded(chatRecording) && !JSON.stringify(saved).includes(chatRecording) && !('recordedTabs' in saved) &&
+        await D(`!JSON.stringify(S.messages).includes(${JSON.stringify(chatRecording)}) && S.messages.at(-1).recordedTabs === 1 &&
+          document.querySelector('.msg.ai .replay-result')?.textContent === 'Replay task'`));
+      check('387 replay refuses pages, other surfaces and stale replies',
+        (await h.invoke('chat:replay', W(web), chatLink)).error === 'forbidden' &&
+        (await h.invoke('chat:replay', Wr.shellView.webContents, chatLink)).error === 'forbidden' &&
+        (await h.invoke('chat:replay', dwc(), { ...chatLink, messageId:'missing' })).error === 'unavailable' && !Wr.ghostsOpen);
+      await D(`document.querySelector('.msg.ai .replay-result')?.click();true`);
+      check('387 the Chat link opens the exact recording and keeps the conversation beside it', !!await until(() =>
+        Wr.ghostsOpen && Wr.dockOpen && G(`taskRecordings?.size === 1 && selectedReplay === ${JSON.stringify(chatRecording)} &&
+          !!players.get(selectedReplay)?.shown && !document.getElementById('allReplays').hidden`)));
+      if (Wr.ghostsOpen) await S('dot.ghosts.open()');
+
+      script.push({ text:'Reviewed the timetable.', hold:true });
+      const read = S(`dot.agent.do('Read the timetable and report its title', false, true)`);
+      if (!await until(() => hold && ghost.list().length, 10000)) throw Error('Missing receipt task');
+      const commandRecording = await ghost.of(P0).get(ghost.list()[0].id).replayId();
+      await until(() => store.recorded(commandRecording));
+      release();
+      const result = await read;
+      check('387 a successful /do receipt exposes a count, never a recording id', result.ok && result.receipt?.recordedTabs === 1 &&
+        !JSON.stringify(result).includes(commandRecording) && !JSON.stringify(wire).includes(chatRecording), result);
+      check('387 web, Chat and stale bar receipts cannot open a command replay',
+        (await h.invoke('agent:replay', W(web), {runId:result.runId})).error === 'forbidden' &&
+        (await h.invoke('agent:replay', dwc(), {runId:result.runId})).error === 'forbidden' &&
+        (await S(`dot.agent.replay(${result.runId - 1})`)).error === 'unavailable' && !Wr.ghostsOpen);
+      await S(`agentOut.replaceChildren(receiptOf(${JSON.stringify(result.receipt)}));offerReplay(${JSON.stringify(result)});showPanel();
+        agentOut.querySelector('.replay-result')?.click();true`);
+      check('387 the receipt selects its own task, separate from the Chat recording', !!await until(() =>
+        Wr.ghostsOpen && G(`taskRecordings?.size === 1 && selectedReplay === ${JSON.stringify(commandRecording)} &&
+          !!players.get(selectedReplay)?.shown && replayRows.get(${JSON.stringify(chatRecording)})?.b.hidden`)) && await S('panel.hidden'));
+      await G(`document.getElementById('allReplays').click();true`);
+      check('387 All replays restores other recordings without losing the selected step', await G(
+        `!taskRecordings && selectedReplay === ${JSON.stringify(commandRecording)} && !replayRows.get(${JSON.stringify(chatRecording)}).b.hidden`));
+      await S('dot.ghosts.open()');
+      const standalone = tabs.openGhosts();
+      opened.push(standalone); await loaded(standalone);
+      const independent = js => W(standalone).executeJavaScript(js, true);
+      try {
+        const initial = await independent('({open:panelOpen, hidden:document.hidden, polling:!!replayTimer})');
+        // The entire app is hidden for e2e. Simulate foreground visibility
+        // for this tab alone and require its real visibilitychange to resume.
+        if (initial.hidden) W(standalone).setBackgroundThrottling(false);
+        check('387 dot://ghosts opened as a tab can load recordings without a drawer event',
+          !!await until(() => independent('panelOpen && !!players.get(selectedReplay)?.shown && !taskRecordings'), 4800),
+          { initial, after:await independent('({open:panelOpen, hidden:document.hidden, polling:!!replayTimer, runs:replayRuns.length, players:players.size})') });
+        await independent("window.drawerEvents=[]; api.on('ghosts:view', e=>window.drawerEvents.push(e));true");
+        await S(`dot.agent.replay(${result.runId})`);
+        const selected = await until(() => G(`taskRecordings?.size === 1 && selectedReplay === ${JSON.stringify(commandRecording)}`));
+        if (Wr.ghostsOpen) await S('dot.ghosts.open()');
+        check('387 opening and closing a linked result does not redirect or suspend a separate Ghost tab',
+          selected && await independent('panelOpen && !taskRecordings && window.drawerEvents.length===0'));
+        await independent("setTimeout(()=>document.getElementById('closeGhosts').click(),0);true");
+        check('387 Close on a standalone Ghost tab closes just that tab',
+          !!await until(() => !tabs.has(standalone), 1800) && !Wr.ghostsOpen && !GP.isDestroyed() && tabs.has(web));
+      } finally { if (tabs.has(standalone)) tabs.close(standalone); }
+    } finally {
+      release();
+      if (Wr.ghostsOpen) await S('dot.ghosts.open()');
+      GP.setBackgroundThrottling(oldThrottle);
+      await S('closePanel();true');
+    }
 
     const formTab = tabs.create({ url: 'http://127.0.0.1:' + server.address().port + '/approval' });
     opened.push(formTab); await loaded(formTab);

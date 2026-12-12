@@ -234,7 +234,13 @@ function chatSpend(c) {
     estCalls: costed.filter(m => m.est).length };
 }
 const ECHO_REASONING = new Set(); // 'url\nmodel' of models that asked for their reasoning back
-const pub = m => { const { context, pageInfo, reasoning, wire, continuation, ...rest } = m; return { ...rest, ...(m.toolSteps?.length || m.pageReads?.length || m.widgetSteps?.length ? { stepSymbols } : {}) }; }; // attached page text and model reasoning stay in main
+// Attached page text, model reasoning and recording identifiers stay in main.
+const pub = m => {
+  const { context, pageInfo, reasoning, wire, continuation, ...rest } = m;
+  const count = !m.streaming && m.role === 'assistant' && require('./replays').recordings(m).length;
+  return { ...rest, ...(count ? { recordedTabs: count } : {}),
+    ...(m.toolSteps?.length || m.pageReads?.length || m.widgetSteps?.length ? { stepSymbols } : {}) };
+};
 
 // ---- streaming HTTP ---------------------------------------------------------------------------------
 
@@ -934,6 +940,7 @@ function create(c = {}) {
         if (typeof p.background === 'boolean') chat.background = p.background;
         browser = require('./agent').browserTools({
           profile: prof, viewer, chatId: chat.id,
+          onGhost: g => require('./replays').associate(prof, reply, g),
           // §121: show_tabs moves owner tabs into this full chat tab's viewer (a split beside a page becomes one pane)
           showTabs: require('./chat-viewer').fullSender(ownerWindow, sender) ? ids => require('./chat-viewer').showTabs(prof, chat.id, ownerWindow, sender, ids, tk?.id) : null,
           showTargets: ids => require('./chat-viewer').showTargets(ownerWindow, sender, ids),
@@ -1864,6 +1871,10 @@ function create(c = {}) {
       return { ok: true };
     },
     closeConsent: chatId => { consents.get(chatId)?.close(); return { ok: true }; },
+    replay(chatId, messageId, W) {
+      const reply = find(chatId)?.messages.find(m => m.id === messageId && m.role === 'assistant' && !m.streaming);
+      return ctx.showTaskReplay(W, reply);
+    },
     steer, saveViewer(id, urls) { const chat = find(id); if (!chat || prof?.incognito) return; const value = require('./chat-viewer').urlsOnly(urls); if (JSON.stringify(value) === JSON.stringify(chat.viewerUrls)) return; chat.viewerUrls = value; persist(); },
     confirmSchedule, voiceMessage, list, catalog, send, setLab, purgeNow, listView, historyView, stop, getChat, rename, remove, context, models, setModel, modeView, openLink, expand, collapse, setReasoning,
     _chats: () => chats,
@@ -1892,6 +1903,7 @@ function register(c) {
   H('chat:restyle', (C, p) => C.restyle(p));
   H('chat:stop', (C, { chatId }) => C.stop(chatId));
   H('chat:steer', (C, { chatId, text, messageId }) => C.steer(chatId, text, messageId));
+  H('chat:replay', (C, { chatId, messageId }, { W }) => C.replay(chatId, messageId, W));
   // store: 'locked' (the Keychain would not unlock chats.bin: new chats are not saved yet) | 'reset' (it was damaged, set aside) | 'ok'
   H('chat:list', (C, { query }) => C.listView(query));
   H('chat:history', C => C.historyView());

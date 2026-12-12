@@ -539,7 +539,13 @@ function createManager(o) {
       }
     });
     // pass 4.5 (17.8.3): the start page finished loading in this tab; main applies the profile's start-page prefs
-    on('did-finish-load', () => { if (opts.onHomeReady && mine() && isHomeUrl(wc.getURL())) { try { opts.onHomeReady(t.id); } catch {} } });
+    on('did-finish-load', () => {
+      if (!mine()) return;
+      if (opts.onHomeReady && isHomeUrl(wc.getURL())) { try { opts.onHomeReady(t.id); } catch {} }
+      // The standalone Ghost tab has its own lifecycle. Only the drawer
+      // receives the recording scope attached to a specific reply.
+      if (t.internal === 'ghosts' && internalOf(wc.getURL()) === 'ghosts') wc.send('ghosts:view', { open: true });
+    });
     t.closed = new Promise((_, reject) => wc.once('destroyed', () => reject(new Error('tab closed'))));
     t.closed.catch(() => {});
     // pass D1 (25.2): picture in picture and the blocker's cosmetic filtering watch every tab's page (they add their own listeners)

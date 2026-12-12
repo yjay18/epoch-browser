@@ -6,6 +6,23 @@ const RETENTIONS = { off: 0, '1h': 3600e3, '1d': 86400e3, '7d': 7 * 86400e3 };
 const RUN_CAP = 40 * 1024 * 1024, TOTAL_CAP = 200 * 1024 * 1024, MAX_FRAMES = 7200;
 const ID = /^\d{13}-[a-f0-9-]{36}$/;
 const stores = new Map(), recorders = new Set();
+// A return path belongs to the in-memory reply (or command receipt). Never
+// serialize recording IDs into conversation history or a model request.
+const byResult = new WeakMap();
+async function associate(P, result, ghost) {
+  const store = P && !P.incognito && stores.get(P.id);
+  if (!store || !result) return;
+  const id = await ghost.replayId?.();
+  if (!id || !store.active(id)) return;
+  let link = byResult.get(result);
+  if (!link) byResult.set(result, link = { store, ids: new Set() });
+  if (link.store === store) link.ids.add(id);
+}
+function recordings(result, P) {
+  const link = byResult.get(result);
+  if (!link || (P && (P.incognito || stores.get(P.id) !== link.store))) return [];
+  return [...link.ids].filter(link.store.recorded);
+}
 let testSafe = null;
 function testEncryption() {
   const key = crypto.randomBytes(32);
@@ -73,6 +90,10 @@ function create(P, { safe = () => testSafe || require('electron').safeStorage, p
   const store = {
     profile: P, ready,
     active: id => !!duration() && runs.has(id),
+    recorded(id) {
+      const run = runs.get(id), keep = duration();
+      return !!(keep && run?.frames.length && now() - run.at <= keep);
+    },
     start: owner => serial(async () => {
       if (!root || !duration()) return null;
       expired(); const r = { id: now() + '-' + crypto.randomUUID(), at: now(), owner: label(owner), live: true, next: 0, frames: [] };
@@ -145,7 +166,7 @@ function register(c) {
   const timer = setInterval(() => { for(const P of c.profiles.list())sweep(P);for (const s of stores.values()) if(c.profiles.isUnlocked(s.profile))s.purge().catch(() => {}); }, 3600e3); timer.unref();
   c.app?.on('before-quit', () => { clearInterval(timer); for (const r of recorders) r.end(); });
 }
-module.exports = { sweep, create, of, start, register, RETENTIONS, RUN_CAP, TOTAL_CAP };
+module.exports = { sweep, create, of, start, register, associate, recordings, RETENTIONS, RUN_CAP, TOTAL_CAP };
 if (require.main === module) {
   (async () => {
     const assert = require('node:assert/strict'), os = require('node:os'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-replay-'));
@@ -154,7 +175,17 @@ if (require.main === module) {
     const opts = { safe: () => safe, now: () => time, prefs: () => ({ replay: retention }), runCap: 3000, totalCap: 7000 };
     try {
       const P = { id: 'A', dir: tmp }, s = create(P, opts), id = await s.start('Dot agent');
+      stores.set(P.id, s);
+      const result = {}, link = { replayId: async () => id };
+      await associate(P, result, link);
+      assert.deepEqual(recordings(result, P), [], 'an empty recording gets no shortcut');
       assert.ok(id); assert.ok(await s.append(id, 'first', 'Open page')); assert.equal(await s.append(id, 'first'), false);
+      await associate(P, result, link);
+      assert.deepEqual(recordings(result, P), [id], 'one link per recorded tab');
+      assert.deepEqual(recordings(result, { id: 'different' }), []);
+      assert.deepEqual(recordings(result, { ...P, incognito: true }), []);
+      assert.deepEqual(recordings({ ...result }, P), [], 'no serialized result can reopen a task');
+      assert.equal(JSON.stringify(result), '{}');
       time += 500; assert.ok(await s.append(id, 'first', 'Read page'));
       const list = await s.list(); assert.equal(list[0].frames.length, 2); assert.equal(list[0].live, true);
       assert.equal(await s.frame(id, 0), 'data:image/jpeg;base64,first'); assert.equal(await s.frame('../escape', 0), null);
@@ -166,7 +197,9 @@ if (require.main === module) {
       const B = create({ id: 'B', dir: path.join(tmp, 'B') }, opts); assert.deepEqual(await B.list(), []); assert.equal(await B.frame(id, 1), null);
       const incog = create({ id: 'I', incognito: true, dir: '/must-not-touch' }, { safe: () => { throw Error('Keychain touched'); } });
       assert.equal(await incog.start('x'), null); assert.deepEqual(await incog.list(), []);
-      retention = 'off'; await s.purge(); assert.deepEqual(await s.list(), []);
+      retention = 'off'; assert.deepEqual(recordings(result, P), []);
+      await s.purge(); assert.deepEqual(await s.list(), []);
+      stores.delete(P.id);
       retention = '1h'; const expired = await s.start('x'); time += 3600e3 + 1; fs.writeFileSync(path.join(tmp,'settings.json'),JSON.stringify({ghost:{replay:'1h'}}));sweep(P,time);assert.ok(!fs.existsSync(path.join(tmp,'replays',expired)),'launch cleanup needs no unlocked profile or Keychain');await s.purge();assert.deepEqual(await s.list(),[]);
       console.log('replays self-check ok');
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }

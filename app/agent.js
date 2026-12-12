@@ -1438,7 +1438,7 @@ function runLoop({ goal, notes = [], prior = [], page, log = () => {}, confirm, 
 // Chat owns the model loop; this lazy browser session shares /do's tool boundary, gates and takeover task. Front screen
 // first, as /do: the visible tab the owner was on at Send (a new visible tab when that is a Dot page, such as the chat
 // tab), new visible tabs for new_tab; ghosts only with the composer's Background switch on, or after the owner's Yes.
-function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => {}, background = false, readPage, tabState, pageSession, startTabId, frontTab, viewer, researchTitle, docked = false, unattended = false, scheduled = false, chatId, showTabs, showTargets }) {
+function browserTools({ profile, goal, signal, tk, onStop, onGhost, confirm, log = () => {}, background = false, readPage, tabState, pageSession, startTabId, frontTab, viewer, researchTitle, docked = false, unattended = false, scheduled = false, chatId, showTabs, showTargets }) {
   const own = new AbortController();
   signal = signal ? AbortSignal.any([signal, own.signal]) : own.signal;
   const guard = guardFor(signal), env = { goal, returnOnOpen: !viewer, unattended: unattended === true || scheduled === true, profile, page: null, ghosts: [], background: require('./settings-store').of(profileOr(profile)).get('backgroundAgent')?.enabled !== false && (background === true || BACKGROUND.test(goal)) }, jump = { url: '' };
@@ -1488,6 +1488,7 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
         onStop();
       } });
     env.ghosts.push(g);
+    if (onGhost) Promise.resolve(onGhost(g)).catch(() => {});
     g.setGate?.(url => gate(url, g));
     return g;
   };
