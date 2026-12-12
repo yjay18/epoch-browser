@@ -69,11 +69,11 @@ body.overlay::before { content: ''; position: fixed; inset: var(--bar-h) 0 0; ba
 /* The strip takes the free width, then scrolls sideways; the spacer after + keeps a drag handle. */
 #tabs { position: relative; /* the drag's geometry is offsetLeft/Top within the strip */ flex: 1 1 0; display: flex; gap: 0; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 #tabs::-webkit-scrollbar { display: none; }
-/* A long strip fades out at an end with tabs past it (after the pins in the top row); the pins never scroll out of sight */
+/* Fade the scrollable part only. Keep enough contrast for one tab in compact windows. */
 #tabs { scroll-padding-inline-start: var(--pins, 0px); --fade-s: #000; --fade-e: #000; }
 #tabs.more-start { --fade-s: transparent; }
 #tabs.more-end { --fade-e: transparent; }
-#tabs:is(.more-start, .more-end) { mask-image: linear-gradient(to right, #000 var(--pins, 0px), var(--fade-s) var(--pins, 0px), #000 calc(var(--pins, 0px) + 24px), #000 calc(100% - 24px), var(--fade-e)); }
+#tabs:is(.more-start, .more-end) { --fade-width: min(24px, 8%); mask-image: linear-gradient(to right, #000 var(--pins, 0px), var(--fade-s) var(--pins, 0px), #000 calc(var(--pins, 0px) + var(--fade-width)), #000 calc(100% - var(--fade-width)), var(--fade-e)); }
 :root.rail #tabs:is(.more-start, .more-end) { mask-image: linear-gradient(to bottom, var(--fade-s), #000 24px, #000 calc(100% - 24px), var(--fade-e)); }
 .tab { container: tab / inline-size; /* a narrow tab hides parts (below) */
        position: relative; flex: 1 1 0; width: 196px; min-width: 112px; max-width: 196px; /* width, not flex-basis, so the strip's own size counts it */
@@ -513,7 +513,7 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 /* Pinned tabs: icon only, at the start (the rail: a grid at the top); the speaker and PiP mark sit on the icon's corners */
 .tab.pinned { flex: none; width: 32px; min-width: 32px; padding: 0; gap: 0; justify-content: center; }
 /* The top row keeps its pins in sight while it scrolls: each sticks at its slot (--pin-x), opaque over the tabs going under */
-:root:not(.rail) #tabs > .tab.pinned { position: sticky; left: var(--pin-x, 0px); z-index: 1; --tint: transparent;
+:root:not(.rail) #tabs:not(.flow-pins) > .tab.pinned { position: sticky; left: var(--pin-x, 0px); z-index: 1; --tint: transparent;
   background: linear-gradient(var(--tint), var(--tint)) var(--bg); box-shadow: 0 0 0 2px var(--bg), 4px 0 0 2px var(--bg); }
 :root:not(.rail) #tabs > .tab.pinned:hover { --tint: color-mix(in srgb, var(--fg) 3%, transparent); }
 :root:not(.rail) #tabs > .tab.pinned[aria-selected="true"] { --tint: color-mix(in srgb, var(--fg) 5.5%, transparent); }

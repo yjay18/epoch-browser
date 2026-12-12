@@ -70,7 +70,7 @@ function clear(W) {
 function state(W) {
   const r = pending.get(W);
   if (!valid(W, r)) { if (r) clear(W); return { closed: true }; }
-  return { token: r.token, mode: r.mode, name: r.name, host: new URL(r.origin).host, scheme: r.scheme, private: !!W.profile.incognito, message: r.message, symbols: require('./data/external-app-symbols.json') };
+  return { token: r.token, mode: r.mode, name: r.name, host: new URL(r.origin).host, origin: r.origin, scheme: r.scheme, private: !!W.profile.incognito, message: r.message, symbols: require('./data/external-app-symbols.json') };
 }
 async function launch(W, r, remember = false) {
   if (!valid(W, r) || page(r.wc).launched || W.profile.incognito && remember) return { ok: false, error: 'expired', message: 'Open the link again' };

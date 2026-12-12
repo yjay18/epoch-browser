@@ -19,6 +19,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§395. Show one app-link action per request. Keep the site and link type clear and the default focus on Cancel in the consent sheet.
+
 §393. An app-link state read must not undo newer offers or dismissals. A failed open or write cannot add an automatic allowance. If revocation cannot be saved, block automatic opens until restart and expose Retry removal in Settings.
 
 §390. Show the live AI setting on the initial Welcome close control. Keep the existing behavior on Escape and preserve keyboard focus while the setting changes.

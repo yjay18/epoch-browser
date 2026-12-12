@@ -44,6 +44,9 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     await click(wc, '#app');
     check('W6 Browse gesture opens the app consent sheet', !!await until(() => S("!document.getElementById('externalAppSheet').hidden && document.getElementById('externalAppTitle').textContent==='Open “Test app”?'")) && opens.length === 0);
     check('W6 Browse sheet starts on Cancel', await S("document.activeElement.textContent==='Cancel'"));
+    check('W6 Browse shows one Open control and names the exact site and link type',
+      await S("document.getElementById('externalAppChip').hidden && document.getElementById('externalAppSite').textContent === " +
+        JSON.stringify('From ' + fixture.base) + " && document.getElementById('externalAppRemember').parentElement.textContent.includes('dot-test-app:')"));
     shell.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' }); shell.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' });
     check('W6 Browse Tab reaches Open', !!await until(() => S("document.activeElement.id==='externalAppOpen'")));
     shell.sendInputEvent({ type: 'keyDown', keyCode: 'Left' }); shell.sendInputEvent({ type: 'keyUp', keyCode: 'Left' });
@@ -73,7 +76,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     check('W6 Browse Remove revokes the remembered allow', !!await until(() => swc.executeJavaScript("document.getElementById('externalAppAllows').children.length===0")));
     const auto = await page('/auto');
     check('W6 Browse auto redirect offers only a chip', !!await until(() => apps.state(W).mode === 'chip'), { mode: apps.state(W).mode });
-    const visible = await until(() => S("document.getElementById('externalAppSheet').hidden && !document.getElementById('externalAppChip').hidden && !document.getElementById('externalAppChip').disabled && document.getElementById('externalAppChip').textContent.includes('Test app')"));
+    const visible = await until(() => S("document.getElementById('externalAppSheet').hidden && document.getElementById('externalAppChip').checkVisibility() && !document.getElementById('externalAppChip').disabled && document.getElementById('externalAppChip').textContent.includes('Test app')"));
     check('W6 Browse auto redirect shows a chip and never launches', !!visible && apps.state(W).mode === 'chip' && opens.length === 2,
       { opens: opens.length, mode: apps.state(W).mode, visible: !!visible });
     const cancelled = apps.state(W); await invoke('external-apps:reply', shell, { token: cancelled.token, open: false, remember: false });

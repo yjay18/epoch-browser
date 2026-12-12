@@ -322,16 +322,28 @@ function renderTabs() {
     if (duration) for (const [n, x, y] of after) { const p = before.get(n); if (p.x !== x || p.y !== y) n.animate([{ transform: `translate(${p.x - x}px,${p.y - y}px)` }, { transform: 'none' }], { duration, easing }); }
   }
   if (typing && document.activeElement !== field && field.isConnected) field.focus();
-  tabsEl.style.setProperty('--pins', pins * PIN_STEP + 'px');   // the top row's pins stay in sight as it scrolls
-  if (activeId !== shownActive) { shownActive = activeId; revealActiveTab(); }
+  const pinsChanged = layoutPins(pins);
+  if (activeId !== shownActive || pinsChanged) { shownActive = activeId; revealActiveTab(); }
   edges();
   const p = editPending; editPending = 0;
   if (p && labelNodes.has(p)) editGroup(p);
 }
-function revealActiveTab() {
+function layoutPins(count) {
+  const width = count * PIN_STEP;
+  // When the fixed buttons would cover the selected tab, let them scroll
+  // with the row. Drag and fade calculations share the same visible inset.
+  const flow = !isRail && width > 0 && tabsEl.clientWidth < width + 112;
+  tabsEl.dataset.pinCount = count;
+  const inset = (flow ? 0 : width) + 'px';
+  if (tabsEl.classList.contains('flow-pins') === flow && tabsEl.style.getPropertyValue('--pins') === inset) return false;
+  tabsEl.classList.toggle('flow-pins', flow);
+  tabsEl.style.setProperty('--pins', inset);
+  return true;
+}
+function revealActiveTab(animate = true) {
   const n = tabNodes.get(activeId), frame = tabsEl.getBoundingClientRect(), r = n?.getBoundingClientRect();
   const start = isRail ? frame.top : frame.left + (n?.classList.contains('pinned') ? 0 : parseFloat(tabsEl.style.getPropertyValue('--pins')) || 0);
-  if (r && !n.hidden && (isRail ? r.top < start || r.bottom > frame.bottom : r.left < start || r.right > frame.right)) n.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: motionDuration('--t-base') ? 'smooth' : 'instant' });
+  if (r && !n.hidden && (isRail ? r.top < start || r.bottom > frame.bottom : r.left < start || r.right > frame.right)) n.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: animate && motionDuration('--t-base') ? 'smooth' : 'instant' });
 }
 const PIN_STEP = 32;   // pinned width; the horizontal strip has no gap
 // A soft fade at an end of the strip with tabs past it, so a long strip says it holds more than it shows.
@@ -341,7 +353,14 @@ function edges() {
 }
 tabsEl.addEventListener('scroll', edges, { passive: true });
 tabsEl.addEventListener('transitionend', e => { if (e.target.parentElement === tabsEl) edges(); });
-addEventListener('resize', edges);
+// The strip also changes width when a dock, profile or toolbar button changes.
+// Reconcile geometry without moving a manual scroll on ordinary tab updates.
+new ResizeObserver(() => {
+  if (!tabsEl.clientWidth || !tabsEl.clientHeight) return;
+  layoutPins(Number(tabsEl.dataset.pinCount) || 0);
+  if (!drag && !settle && !editing) revealActiveTab(false);
+  edges();
+}).observe(tabsEl);
 // A mouse wheel over the top row scrolls it sideways (a trackpad's sideways swipe already does).
 tabsEl.addEventListener('wheel', e => {
   if (isRail || !e.deltaY || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
@@ -842,7 +861,8 @@ function paintUrl(leaving = false) {
   const line = el('span');
   if (u && /^https?:$/.test(u.protocol) && u.href === cmd.value) {
     const who = u.username ? u.username + (u.password ? ':' + u.password : '') + '@' : '';
-    line.append(u.protocol + '//' + who, el('span', 'h', u.host), u.pathname + u.search + u.hash);
+    line.append(el('span', 'url-extra', u.protocol + '//' + who), el('span', 'h', u.host),
+      el('span', 'url-extra', u.pathname + u.search + u.hash));
   } else line.append(el('span', /^dot:\/\//.test(cmd.value) ? 'i' : '', cmd.value));
   urlView.replaceChildren(line);
 }

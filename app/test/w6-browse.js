@@ -35,6 +35,8 @@ async function promptOrdering() {
   const escape = { key: 'Escape', preventDefault() {}, stopImmediatePropagation() {} };
   document.activeElement = el(); keys.keydown(escape);
   assert.deepEqual(replies, [], 'a chip does not take Escape away from an editor');
+  document.activeElement = document.body; chip.checkVisibility = () => false; keys.keydown(escape);
+  assert.deepEqual(replies, [], 'a chip hidden during an agent turn cannot take Escape');
   document.activeElement = chip; keys.keydown(escape);
   assert.deepEqual(replies, [['c', false]]);
 }

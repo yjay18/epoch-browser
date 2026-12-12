@@ -871,6 +871,11 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
           await until('Compact extension controls', () => shellView.getBounds().width === 410);
           await fit(shellView.webContents, shellView.getBounds()); await fit(swc, tabs.viewOf(set).getBounds());
           await snap('narrow');
+          await until('Compact Settings tab remains on screen', () => S(`(() => {
+            const tab = document.querySelector('#tabs .tab[aria-selected="true"]');
+            const bounds = tab.getBoundingClientRect();
+            return document.elementFromPoint(bounds.left + bounds.width/2, bounds.top + bounds.height/2)?.closest('.tab') === tab;
+          })()`));
           await swc.executeJavaScript("document.querySelector('#extList summary').click(); document.querySelector('#extDeveloper summary').click(); true");
           await snap('developer');
         } finally {
@@ -1663,7 +1668,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
   }
 
   async function passW6Browse(p) {
-    await require('./test/shotW6Browse')({ p, profile, tabs, loaded, until, fit, unfit, shoot, sleep, settle: SETTLE_MS, shell: shellView.webContents });
+    await require('./test/shotW6Browse')({ p, profile, tabs, loaded, until, fit, unfit, shoot, sleep, settle: SETTLE_MS, shell: shellView.webContents, compact: ONLY && { win, shellView } });
   }
 
   async function passWave5Voice(p) {

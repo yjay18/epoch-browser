@@ -87,6 +87,35 @@ module.exports = async h => {
     key(bar, 'Shift'); // a hidden window delivers input at the next discrete event
     check('a vertical mouse wheel over the top row scrolls it sideways', !!await until(async () => (await T(`document.getElementById('tabs').scrollLeft`)) < strip0.left - 100, 3000));
 
+    // Keep the same active id throughout. The area available for tabs also
+    // contracts when the controls on either side change without a resize event.
+    const activeStrip = () => T(`(() => {
+      const strip = document.getElementById('tabs'), r = strip.getBoundingClientRect();
+      const tab = strip.querySelector('.tab[aria-selected="true"]'), b = tab.getBoundingClientRect();
+      const fixed = getComputedStyle(strip.querySelector('.tab.pinned:not([hidden])')).position === 'sticky';
+      return { fixed, width: r.width, left: b.left - r.left, right: r.right - b.right,
+        hit: document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)?.closest('.tab') === tab };
+    })()`);
+    // The hidden fixture normally stops painting. Let Chromium deliver the
+    // real ResizeObserver callback for the two layouts under test.
+    const throttle = bar.getBackgroundThrottling();
+    try {
+      bar.setBackgroundThrottling(false);
+      await T("document.getElementById('tabs').style.maxWidth = '124px'");
+      check('A compact strip exposes the active tab instead of covering it with pins', !!await until(async () => {
+        const s = await activeStrip();
+        return !s.fixed && s.width === 124 && s.left >= -1 && s.right >= -1 && s.hit;
+      }) && m.activeId() === many[57], await activeStrip());
+      await T("document.getElementById('tabs').style.removeProperty('max-width')");
+      check('Pins stick again with space for a full tab', !!await until(async () => {
+        const s = await activeStrip();
+        return s.fixed && s.left >= 63 && s.right >= -1 && s.hit;
+      }), await activeStrip());
+    } finally {
+      await T("document.getElementById('tabs').style.removeProperty('max-width')");
+      bar.setBackgroundThrottling(throttle);
+    }
+
     // ---------- real use 12: a narrow tab: no × spilling into the next one, and room for the speaker on the shown one ----------
     // §63 raised the narrowest tab to 112 px so the × keeps a 28 px target; a tab at that floor is the narrow case
     const nar = many[30], nw = m.wcOf(nar);

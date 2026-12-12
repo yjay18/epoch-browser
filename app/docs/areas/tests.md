@@ -328,7 +328,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/shotW26Settings.js](../../test/shotW26Settings.js) — Settings pages &#40;317&#41;: every page in dark, the busiest again in light, the ends of the long pages, live search, Looks under each material and the…
 - [test/shotW28Designs.js](../../test/shotW28Designs.js) — One mixed dashboard &#40;zoomed out to fit&#41; in each named design &#40;§165&#41;, dark and light, the dashboard Design menu and the Add-widget gallery…
 - [test/shotW6Aiset.js](../../test/shotW6Aiset.js) — Three renderer-only scenes; no refresh, key write, model request or provider page.
-- [test/shotW6Browse.js](../../test/shotW6Browse.js) — Four visual fixtures in the disposable shot profile; no protocol request is launched.
+- [test/shotW6Browse.js](../../test/shotW6Browse.js) — Visual fixtures in the disposable shot profile; no protocol request is launched.
 - [test/shotW6Chat.js](../../test/shotW6Chat.js) — Four transcript scenes. Synthetic messages only, using the real chat rendering and theme tokens.
 - [test/shotW6ChatUi.js](../../test/shotW6ChatUi.js) — Reuse the four transcript captures for the list, menu, inline rename, collapsed list and compact voice action.
 - [test/shotW6Downloads.js](../../test/shotW6Downloads.js) — Six download scenes, confined to the shot profile and test-only renderer/list fixtures.

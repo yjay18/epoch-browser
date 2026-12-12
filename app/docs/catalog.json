@@ -4869,6 +4869,15 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "395": {
+      "summary": "Keep the selected tab visible and show one app-link action",
+      "areas": ["tabs-navigation", "shell-ipc", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "27", "scope": "Let pinned tabs scroll when they would hide the selected tab."},
+        {"kind": "amends", "target": "63", "scope": "Use the 112 px minimum to decide when to release pinned tabs."},
+        {"kind": "amends", "target": "393", "scope": "Present the toolbar action or the sheet, one at a time."}
+      ]
+    },
     "394": {
       "summary": "Manage installed extensions and inspect requested access in Settings",
       "areas": ["extensions-plugins", "shell-ipc", "tests"],
