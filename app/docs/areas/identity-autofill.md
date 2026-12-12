@@ -16,6 +16,8 @@ Passwords, card numbers and OTP secrets never reach AI. Fill only exact approved
 
 ## Current rules
 
+§380. Settings listens for `onepassword:copy-progress` during its own transfer. Pass only item number and total to that exact Settings frame. Reporting can fail independently of the copy. The owner can still cancel between items.
+
 §379. An unavailable authenticator hides new password checks and new weekly grants. Keep the existing report on Mac and let the owner turn off an existing schedule.
 
 §376. A rejected Google sign-in opens a review before import. Cancel it when the original page or tab changes. Vault and 1Password availability may hide controls but never substitutes for checking approval for the individual operation.

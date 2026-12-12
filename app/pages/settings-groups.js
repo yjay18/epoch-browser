@@ -374,7 +374,8 @@
   window.addEventListener('hashchange', hash);
   api?.on('settings:section', ({ section }) => show(section));
   api?.settings.sections().then((r) => {
-    if (!changed && r.ok && r.open.length) show(r.open[0], false);
+    if (changed) return;
+    if (r.ok && r.open.length) show(r.open[0], false);
     hash();
   });
   const observer = new MutationObserver(display);

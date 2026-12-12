@@ -621,7 +621,7 @@ async function transferFromVault(P, opts = {}) {
   finally { transfers.delete(key); }
 }
 
-async function copyLogins(P, { vaultId }, progress) {
+async function copyLogins(P, { vaultId, onProgress }, progress) {
   if (P && P.incognito) return { ok: false, error: 'refused', message: 'Not available in a Private window.' };
   if (!enabled(P)) return { ok: false, error: 'unavailable', message: 'Turn on 1Password in Settings.' };
   const vaultMod = require('./vault');
@@ -667,6 +667,7 @@ async function copyLogins(P, { vaultId }, progress) {
     if (accountOf(P) !== progress.account || !enabled(P)) progress.cancelled = true;
     if (progress.cancelled) break;
     progress.done++;
+    onProgress?.(progress.done, progress.total);
     const site = l.site || vaultMod.siteKeyOf(l.origin);
     const uKey = String(l.username || '').trim().toLowerCase();
     const dedupKey = `${transferSite(l.origin || site)}\0${uKey}`;
@@ -797,7 +798,22 @@ function register(ctx) {
       if (current && p?.cancel === true) current.cancelled = true;
       return { ok: true, done: current?.done || 0, total: current?.total || 0 };
     }, 'settings');
-    ctx.handle('onepassword:transfer', async (p, { profile }) => transferFromVault(profile, { vaultId: p && p.vaultId }), 'settings');
+    ctx.handle('onepassword:transfer', async (p, { profile, sender, W }) => {
+      // Only the Settings document that started the copy gets counts. Its timers
+      // can be throttled while Touch ID or another window has focus.
+      const senderFrame = sender.mainFrame;
+      let last = 0;
+      return transferFromVault(profile, { vaultId: p && p.vaultId, onProgress(done, total) {
+        const now = Date.now();
+        if (done !== 1 && done !== total && now - last < 80) return;
+        last = now;
+        try {
+          if (!sender.isDestroyed() && W.tabs.isSettingsSender({ sender, senderFrame })) {
+            senderFrame.send('onepassword:copy-progress', { done, total });
+          }
+        } catch { /* The original page closed. Reporting progress never interrupts a copy. */ }
+      } });
+    }, 'settings');
     ctx.handle('onepassword:clear-transferred', async (_, { profile }) => clearTransferred(profile), 'settings');
     ctx.handle('onepassword:export-csv', async (p, { profile, W }) => exportCsv(profile, W && W.win), 'settings');
   }
@@ -1174,7 +1190,9 @@ else process.exit(1);
         assert.equal((await exportCsv(P, null, { filePath: path.join(tmp, 'out.csv') })).error, 'refused');
 
         vaultMod._setTouchId(async () => true);
-        const tr = await transferFromVault(P);
+        const counts = [];
+        const tr = await transferFromVault(P, { onProgress: (done, total) => counts.push([done, total]) });
+        assert.deepEqual(counts, [[1, 3], [2, 3], [3, 3]]);
         assert.equal(tr.ok, true);
         assert.equal(tr.created, 2);
         assert.equal(tr.skipped, 1);

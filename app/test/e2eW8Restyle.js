@@ -60,9 +60,13 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     check('W8 Compare original is left with no draft CSS', tabs.list().tabs.find(t => t.id === original).split.side === 'left' && await originalPage("getComputedStyle(document.querySelector('h1')).fontSize") === '30px' && await page("getComputedStyle(document.querySelector('h1')).fontSize") === '42px');
     tabs.wcOf(original).reload(); await loaded(original);
     check('W8 Compare bypass survives reload', await originalPage("getComputedStyle(document.querySelector('h1')).fontSize") === '30px');
-    tabs.activate(original); await until(() => S("!document.getElementById('siteStyleDraft').hidden"));
+    tabs.activate(original);
+    const ready = !!await until(() => S(`activeId === ${original} && !document.getElementById('siteStyleDraft').hidden && document.getElementById('siteStyleCompare').getAttribute('aria-pressed') === 'true'`));
+    check('W8 the original side shows the active Compare controls', ready, { active: tabs.activeId(), original });
     await S("document.getElementById('siteStyleUndo').click();true");
-    check('W8 Undo from original closes Compare and split', !!await until(() => !tabs.has(original) && !tabs.list().tabs.find(t => t.id === web)?.split && !styles.state(host).draft) && tabs.activeId() === web);
+    const undone = !!await until(() => !tabs.has(original) && !tabs.list().tabs.find(t => t.id === web)?.split && !styles.state(host).draft);
+    check('W8 Undo from original closes Compare and split', undone && tabs.activeId() === web,
+      { original: tabs.has(original), split: !!tabs.list().tabs.find(t => t.id === web)?.split, draft: styles.state(host).draft, active: tabs.activeId(), web });
     flow(); await S("run('/restyle')");
     const shell = W.shellView.webContents, key = code => { for (const type of code === 'Return' ? ['keyDown', 'char', 'keyUp'] : ['keyDown', 'keyUp']) shell.sendInputEvent({ type, keyCode: code }); };
     await until(() => S("!document.getElementById('siteStyleDraft').hidden")); // the new draft's bar is up before keys go to it
@@ -71,8 +75,14 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     key('Right'); check('W8 Restyle arrows reach Compare', !!await until(() => S("document.activeElement.id==='siteStyleCompare'")));
     key('Return'); await until(() => tabs.list().tabs.find(t => t.id === web)?.split?.side === 'right');
     const keyboardOriginal = tabs.list().tabs.find(t => t.id === web).split.with; opened.push(keyboardOriginal); await loaded(keyboardOriginal);
-    await S("document.getElementById('siteStyleCompare').focus();true"); key('Escape');
-    check('W8 Restyle Escape closes Compare and retains the draft', !!await until(() => !tabs.has(keyboardOriginal) && !tabs.list().tabs.find(t => t.id === web)?.split) && styles.state(host).draft);
+    // Escape during a tab transition skips the transition. Start testing Compare
+    // once the bar has received the split and is accepting keyboard input again.
+    const armed = !!await until(() => S(`!transitionActive && !document.getElementById('siteStyleDraft').hidden && document.getElementById('siteStyleCompare').getAttribute('aria-pressed') === 'true'`));
+    check('W8 the active Compare button can receive Escape', armed && await S("document.getElementById('siteStyleCompare').focus();document.activeElement.id === 'siteStyleCompare'"));
+    key('Escape');
+    const unsplit = !!await until(() => !tabs.has(keyboardOriginal) && !tabs.list().tabs.find(t => t.id === web)?.split);
+    check('W8 Restyle Escape closes Compare and retains the draft', unsplit && styles.state(host).draft,
+      { unsplit, draft: styles.state(host).draft, active: tabs.activeId() });
     await S("document.getElementById('siteStyleUndo').click();true"); await until(() => !styles.state(host).draft);
     check('W8 Restyle web sender cannot resolve or compare', (await invoke('site-styles:resolve', tabs.wcOf(web), { tabId: web, url: base + '/story', op: 'compare', draftId: 'forged' })).error === 'forbidden');
     // Exercise the real reading pump and world 1009, with no provider transport or credentials.

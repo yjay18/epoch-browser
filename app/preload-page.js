@@ -316,7 +316,9 @@ function inPage(opts) {
         if (!cw || !ch || cw * ch > 1 << 24) return null;
         const c = apply(createElement, doc, ['canvas']);
         apply(w.set, c, [cw]); apply(h.set, c, [ch]);
-        const x = apply(getContext, c, ['2d']);
+        // This scratch canvas always goes straight from draw to readback and
+        // encoding. Avoid a GPU round trip without changing the site's context.
+        const x = apply(getContext, c, ['2d', { willReadFrequently: true }]);
         apply(drawImage, x, [canvas, 0, 0]);
         apply(putImageData, x, [read(apply(getImageData, x, [0, 0, cw, ch])), 0, 0]);
         return c;

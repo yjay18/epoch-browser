@@ -16,6 +16,8 @@ A page cannot grant itself a permission or edit another origin. Keep threat chec
 
 ## Current rules
 
+§380. Canvas export requests frequent readback only on the private temporary surface. The page’s own context remains untouched. Keep the 1080p limit in the hidden guard suite.
+
 §378. Feedback includes the 12-character build id shown in its sheet when a valid revision is packaged. The full commit stays local unless the owner copies build details.
 
 §374. After the primary history commit, attempt the other selected stores separately. Settings reports the categories it could not clear and never echoes a disk error. Only clear recovery views after Resume accepts the write.

@@ -501,8 +501,15 @@ async function main() {
   await SW.executeJavaScript(`document.querySelector('#s-ai .section-toggle').click(); true`);
   await S(`dot.settings.open('ai')`);
   check('opening an unchanged deep link reveals its controls', !!await until(() => SW.executeJavaScript(`document.querySelector('#s-ai .section-toggle').getAttribute('aria-expanded') === 'true'`)));
-  await SW.executeJavaScript(`document.querySelector('#settingsSearch').value = 'Passwords'; document.querySelector('#settingsSearch').dispatchEvent(new Event('input')); true`);
-  check('Settings search reveals matching controls while typing', await SW.executeJavaScript(`document.querySelector('#s-vault .section-toggle').getAttribute('aria-expanded') === 'true'`));
+  await SW.executeJavaScript(`settingsSearch.focus(); settingsSearch.value = 'Use 1Password'; settingsSearch.dispatchEvent(new Event('input')); true`);
+  check('Settings search reveals matching controls while typing', await SW.executeJavaScript(`document.querySelector('#s-vault .section-toggle').getAttribute('aria-expanded') === 'true' && !!document.querySelector('#opOn').getClientRects().length`));
+  await SW.executeJavaScript(`settingsSearch.value = 'Passwords'; settingsSearch.dispatchEvent(new Event('input')); true`);
+  check('an exact Passwords search offers to open the section', await SW.executeJavaScript(`settingsKeysAct.textContent === 'Open' && !!document.querySelector('#s-vault[data-search-selected][data-search-destination]:not([hidden])') && document.querySelector('#s-vault .section-toggle').getAttribute('aria-expanded') === 'false'`));
+  check('Enter opens Passwords without changing a preference', await SW.executeJavaScript(`(() => {
+    const before = opOn.checked;
+    settingsSearch.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    return opOn.checked === before && !settingsSearch.value && document.querySelector('#s-vault .section-toggle').getAttribute('aria-expanded') === 'true' && !!opOn.getClientRects().length;
+  })()`));
   r = await SW.executeJavaScript(`dotInternal.settings.get()`);
   check('settings:get from the page', r.ok && r.settings.search.engine === 'duckduckgo' && JSON.stringify(r.spaces) === '[{"name":"home","label":"home"}]' && r.profile.id === P0.id && !('dir' in r.profile)
     && r.about.electron === process.versions.electron && typeof r.defaultsDownloadsDir === 'string', r.ok ? r.settings : r);

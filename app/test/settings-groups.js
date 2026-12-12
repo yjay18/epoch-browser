@@ -105,6 +105,20 @@ assert.equal(a.clicked,true);
 search.value='absent-test-row'; search.dispatchEvent(new Event('input'));
 assert.equal(nodes.get('settingsKeys').hidden,true);
 press('Escape');
+// A slow reply about the last page must not reopen that URL over a live query.
+{
+  const fresh = require('./settings-dom')();
+  fresh.globals.location.hash = '#looks';
+  let restore;
+  const settings = { sections: ids => ids ? Promise.resolve() : { then: fn => { restore = fn; } } };
+  const page = { DotSettingsGlyphs: fresh.glyphs, addEventListener() {}, dotInternal: { on() {}, settings } };
+  vm.runInNewContext(fs.readFileSync(require.resolve('../pages/settings-groups'), 'utf8'), { window: page, ...fresh.globals });
+  const box = fresh.nodes.get('settingsSearch');
+  box.value = 'browsing'; box.dispatchEvent(new Event('input'));
+  restore({ ok: true, open: ['looks'] });
+  assert.equal(box.value, 'browsing');
+  assert.equal(fresh.nodes.get('settingsKeysAct').textContent, 'Open');
+}
 console.log('settings pages and keyboard search ok');
 
 // A later direct append joins the last island. Segment buttons and the native value

@@ -53,6 +53,14 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     await swc.executeJavaScript("openSettingsSection('media');true");
     check('Wave 5 Voice settings engine toggle renders', !!await until(() => swc.executeJavaScript("document.querySelectorAll('#media-voice [data-engine]').length===2")));
     check('Wave 5 Voice Standard hides Realtime-only fields', await swc.executeJavaScript("document.getElementById('realtimeModel').closest('.media-controls').hidden"));
+    const rtLocation = await until(() => swc.executeJavaScript(`(() => {
+      const el = document.querySelector('#media-voice [data-engine="realtime"]');
+      if (!el || el.hidden || el.disabled) return false;
+      el.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+      const r = el.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return el.contains(hit) && { x: r.x, y: r.y, h: r.height, innerHeight };
+    })()`));
+    check('Wave 5 Voice pointer hits the Realtime engine', !!rtLocation, rtLocation);
     await click(swc, '#media-voice [data-engine="realtime"]');
     check('Wave 5 Voice settings engine choice saves per profile', !!await until(() => settings.get('media').voiceEngine === 'realtime'));
     check('Wave 5 Voice Realtime shows labelled minutes and fields', !!await until(() => swc.executeJavaScript("!document.getElementById('realtimeModel').closest('.media-controls').hidden && document.getElementById('realtimeMaxMinutes').parentElement.textContent==='min' && parseFloat(getComputedStyle(document.getElementById('realtimeMaxMinutes')).width)>=56")));

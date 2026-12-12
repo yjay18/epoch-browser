@@ -341,7 +341,9 @@ module.exports = async h => {
 
         // Drop last remaining tab (M3) from WT into W1 -> melds M3 AND closes the emptied WT window!
         const wtClosed = new Promise(res => WT.win.once('closed', res));
-        const meld2 = await WTJ(`dot.tabs.dragEnd({ ids: [${keptM3.id}], screenX: ${dropX}, screenY: ${dropY} })`);
+        // The successful drop destroys WT's renderer. Observe the reply at the IPC handler so
+        // it cannot race with disposal of the frame we just asked Dot to close.
+        const meld2 = await invoke('tabs:drag-end', WT.shellView.webContents, { ids: [keptM3.id], x: dropX, y: dropY });
         await wtClosed;
         check('311 melding the last tab of a window into another Dot window closes the emptied source window',
           meld2.ok && meld2.mode === 'meld' && meld2.closedSource === true && mainExports.windowsOf(PF).length === 1 && m.list().tabs.some(t => t.url.includes('/m3')),
@@ -351,8 +353,18 @@ module.exports = async h => {
         m.activate(M4); await drawn();
         await T(`document.querySelector('.tab[data-id="${M4}"]')?.scrollIntoView({ behavior: 'instant', inline: 'center' }); true`);
         await sleep(60);
-        const m4Rect = await T(`(() => { const r = document.querySelector('.tab[data-id="${M4}"]').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), innerW: innerWidth, innerH: innerHeight }; })()`);
+        // A drop or cancellation can scroll the strip. Reacquire the actual hit target
+        // before each press instead of using a coordinate from four interactions ago.
+        const locateM4 = () => until(() => T(`(() => {
+          const el = document.querySelector('.tab[data-id="${M4}"]');
+          if (!el) return false;
+          const r = el.getBoundingClientRect(), x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2);
+          if (!el.contains(document.elementFromPoint(x, y))) { el.scrollIntoView({ behavior:'instant', inline:'center' }); return false; }
+          return { x, y, innerW: innerWidth, innerH: innerHeight };
+        })()`));
         for (const reason of ['Escape', 'lost capture', 'return']) {
+          const m4Rect = await locateM4();
+          check('312 pointer targets M4 before ' + reason, !!m4Rect, m4Rect);
           bar.sendInputEvent({ type: 'mouseDown', x: m4Rect.x, y: m4Rect.y, button: 'left', clickCount: 1 });
           await sleep(40);
           for (const dy of [10, 26, 46, 70, 120]) {
@@ -378,6 +390,8 @@ module.exports = async h => {
           check('312 panel removed after ' + reason, lifted && await until(() => !mainExports.testDragGhost()) && ids().join() === sourceOrder.join(), { lifted, held: m.has(M4), ghost: !!mainExports.testDragGhost() });
           await sleep(100);
         }
+        const m4Rect = await locateM4();
+        check('311 pointer targets M4 before detach', !!m4Rect, m4Rect);
         bar.sendInputEvent({ type: 'mouseDown', x: m4Rect.x, y: m4Rect.y, button: 'left', clickCount: 1 });
         await sleep(40);
         for (const yOff of [10, 26, 46, 70, 120]) {
@@ -386,7 +400,7 @@ module.exports = async h => {
         }
         bar.sendInputEvent({ type: 'mouseUp', x: m4Rect.x + 12, y: m4Rect.y + 120, button: 'left', clickCount: 1 });
         const WP = await until(() => mainExports.windowsOf(PF)[1], 5000);
-        check('311 real pointer drag below the tab strip tears the tab off into a new Dot window', !!WP && WP.win.isClosable() && WP.win.isFocusable() && !m.has(M4) && WP.tabs.list().tabs.some(t => t.url.includes('/m4')), { wins: mainExports.windowsOf(PF).length, hasM4: m.has(M4), m4Rect });
+        check('311 real pointer drag below the tab strip tears the tab off into a new Dot window', !!WP && WP.win.isClosable() && WP.win.isFocusable() && !m.has(M4) && WP.tabs.list().tabs.some(t => t.url.includes('/m4')), { wins: mainExports.windowsOf(PF).length, hasM4: m.has(M4), m4Rect, moved: WP?.tabs.list().tabs.map(t => t.url.split('/').pop()) });
       }
     }
 

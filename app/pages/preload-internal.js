@@ -179,7 +179,7 @@ if (page) {
     labWorkspaces: { list: () => call('lab-workspaces:list', {}), remove: name => call('lab-workspaces:delete', { name, confirmed: true }) }
   };
   const EVENTS = page === 'import' ? ['import:update', 'profiles:update']
-    : ['looks:update', 'settings:section', 'routines:update', 'settings:changed', 'usage:update', 'key:expiring', 'key:rejected', 'keys:update', 'mcp:update', 'profiles:update', 'sources:update', 'startpage:update', 'themes:update', 'plugins:update', 'dashboards:update', 'extensions:update', 'accounts:update', 'updates:ready', 'updates:changed', 'backup:changed'];
+    : ['looks:update', 'settings:section', 'routines:update', 'settings:changed', 'usage:update', 'key:expiring', 'key:rejected', 'keys:update', 'mcp:update', 'profiles:update', 'sources:update', 'startpage:update', 'themes:update', 'plugins:update', 'dashboards:update', 'extensions:update', 'accounts:update', 'updates:ready', 'updates:changed', 'backup:changed', 'onepassword:copy-progress'];
   api.on = (event, cb) => {
     if (!EVENTS.includes(event)) throw new Error('dotInternal.on: unknown event ' + event);
     const handler = (_e, data) => cb(data);

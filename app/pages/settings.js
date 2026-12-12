@@ -1368,10 +1368,10 @@ function wireSections() {
     if (b.dataset.copying) { await call(api.onepassword.progress(true)); return; }
     b.dataset.copying = '1';
     b.textContent = 'Cancel';
-    const timer = setInterval(async () => {
-      const p = await call(api.onepassword.progress(false));
+    say('op', 'Preparing transfer…', 'note');
+    const unsubscribe = api.on('onepassword:copy-progress', p => {
       if (b.dataset.copying && p?.total) say('op', `Copying ${p.done} of ${p.total}`, 'note');
-    }, 250);
+    });
     try {
       const r = await call(api.onepassword.transfer(S.settings.vault.onepasswordVault || ''));
       if (!r.ok) { say('op', r.message || 'Transfer failed', 'err'); return; }
@@ -1385,7 +1385,7 @@ function wireSections() {
         say('op', msg, r.failed ? 'note' : 'ok');
       } else if (r.skipped > 0 && !r.failed) say('op', 'All saved logins are already in 1Password', 'ok');
       else say('op', r.message || `Could not transfer (${r.failed || 0} failed)`, 'err');
-    } finally { clearInterval(timer); delete b.dataset.copying; b.textContent = 'Transfer to 1Password'; b.disabled = !opState.installed; }
+    } finally { unsubscribe(); delete b.dataset.copying; b.textContent = 'Transfer to 1Password'; b.disabled = !opState.installed; }
   });
   $('opClearTransferred').addEventListener('click', async () => {
     const b = $('opClearTransferred');

@@ -4869,6 +4869,16 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "380": {
+      "summary": "Keep Settings input and copy progress live during navigation",
+      "areas": ["internal-pages-docs", "identity-autofill", "privacy-blocking", "tabs-navigation", "shell-ipc", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "354", "scope": "Give current keyboard input precedence over a delayed section restore."},
+        {"kind": "amends", "target": "334", "scope": "Send copy counts only to the initiating Settings page."},
+        {"kind": "amends", "target": "69", "scope": "Avoid an extra graphics readback on the private export surface."},
+        {"kind": "amends", "target": "312", "scope": "Follow the intended tab as the strip reflows during repeated native drags."}
+      ]
+    },
     "379": {
       "summary": "Keep profile locks and weekly password checks usable across device changes",
       "areas": ["identity-autofill", "profiles-spaces", "privacy-blocking", "internal-pages-docs", "tests"],

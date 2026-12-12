@@ -149,6 +149,9 @@ module.exports = Object.assign(async ({ S, check, until, sleep, tabs, W, loaded,
       await until(() => js("!!document.querySelector('#profiles li') && !!document.getElementById('pwCheck').onclick"));
       await js("openSettingsSection('vault'); true");
     };
+    // The smoke window is always hidden, so returning to a Settings tab opened
+    // under the previous fixture's authenticator never fires visibilitychange.
+    await showChecks();
     check('379 no device hides profile locking, password check and weekly opt-in',
       !!await until(() => js("!!document.querySelector('#profiles li') && !document.querySelector('#profiles .lockrow') && pwCheck.hidden && pwWeeklyRow.hidden")));
     let lockPrompts = 0;

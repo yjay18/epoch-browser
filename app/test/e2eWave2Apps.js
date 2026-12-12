@@ -40,8 +40,11 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, PB, mainExports, in
     check('W2 Settings Apps provides Open, Rename and two-step Uninstall', await sw.executeJavaScript(`['Open','Rename','Uninstall'].every(label => [...document.querySelectorAll('#installedApps button')].some(b => b.textContent === label))`));
     r = await invoke('settings:set', sw, { key: 'siteApps', value: [] }); check('W2 generic settings writes cannot bypass app lifecycle', r.error === 'forbidden');
     tabs.activate(id);
-    await S(`run('/send to phone')`);
-    check('W2 Send to phone renders a QR code', !!await until(() => S(`!document.getElementById('phonePopover').hidden && !document.getElementById('phoneQR').hidden`)) && phone.state() === a.url);
+    check('W2 the shell targets the selected web page before sharing', !!await until(() => S(`activeId === ${id} && active()?.url === ${JSON.stringify(a.url)}`)));
+    const share = await S(`run('/send to phone')`);
+    const qr = !!await until(() => S(`!document.getElementById('phonePopover').hidden && !document.getElementById('phoneQR').hidden && document.getElementById('phoneQR').width > 0`));
+    check('W2 Send to phone renders a QR code', qr && phone.state() === a.url,
+      { qr, published: phone.state() === a.url, selected: tabs.activeId() === id, ok: share?.ok, error: share?.error });
     check('W2 phone rejects stale targets and long QR URLs', !(await S(`dot.phone.send({tabId:${id},url:'https://stale.test/'})`)).ok);
     await make('/next'); check('W2 changing tabs invalidates the QR popover', !!await until(() => S(`document.getElementById('phonePopover').hidden`)));
     await incognito.open(P0); privateP = incognito.childOf(P0); if (privateP) {

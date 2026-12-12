@@ -97,7 +97,9 @@ module.exports = async h => {
   vault._setTouchId(fakeConfirm);
   try {
     // ---------------- settings: add, list (last 4 only), edit, replace the number; channels refuse other senders ----------------
+    const existing = new Set(tabs.list().tabs.map(t => t.id));
     const sid = tabs.openSettings();
+    if (!existing.has(sid)) opened.push([tabs, sid]);
     await until(() => { const w = tabs.wcOf(sid); return w && !w.isLoading() && w.getURL().includes('settings.html'); }, 10000);
     const SW = tabs.wcOf(sid), I = js => SW.executeJavaScript(js, true);
     await I(`openSettingsSection('wallet'); true`);
@@ -183,6 +185,8 @@ module.exports = async h => {
     await store.importMany('addresses', [{ ...home, id: undefined, at: undefined, label: 'Home again' }]);
     const dup = store.addresses().find(a => a.label === 'Home again');
     const SHW = await focusedTab('/d3/short');
+    const beforeClick = await SHW.executeJavaScript('({ blurs: __blur.slice(), focused: document.hasFocus() })');
+    check('the loaded form has focus before clicking an address', beforeClick.focused, beforeClick);
     await ownerClick(SHW, '[name=street]');
     check('a short address form shows the list on a click', !!await shown());
     check('two identical saved addresses show once', !!dup && (await until(() => pop().open && pop().open.items.length)) === 1, pop().open && pop().open.items.length);
@@ -530,11 +534,18 @@ else process.exit(1);
       check('settings asks for an account', !!await until(() => I(`!document.getElementById('opAccountRow').hidden && document.getElementById('st-op').textContent.includes('Choose')`)));
       await I(`document.getElementById('opAccount').value = 'account1'; document.getElementById('opAccount').dispatchEvent(new Event('change')); true`);
       check('vault dropdown loads Personal and Work vaults on refresh', !!await until(() => I(`[...document.getElementById('opVault').options].some(o => o.textContent === 'Work')`), 6000));
-      await I(`document.getElementById('opTransfer').click(); true`);
+      await I(`window.copyCounts = [];
+        window.stopCopyCounts = dotInternal.on('onepassword:copy-progress', p => copyCounts.push(p));
+        document.getElementById('opTransfer').click(); true`);
       check('active copy offers cancellation', !!await until(() => I(`document.getElementById('opTransfer').textContent === 'Cancel'`)));
+      check('the copy starts on the selected Settings tab', tabs.activeId() === sid, { visibility: await I('document.visibilityState'), active: tabs.activeId(), sid });
       const progressSeen = !!await until(() => I(`/^Copying \\d+ of \\d+$/.test(document.getElementById('st-op').textContent)`), 6000); // other suites in the same run may have saved logins too
       check('copy progress reports the current item and total', progressSeen, await I(`document.getElementById('st-op').textContent`));
       const copied = !!await until(() => I(`/^Copied \\d+ to 1Password · \\d+ already in 1Password/.test(document.getElementById('st-op').textContent)`), 60000);
+      const counts = await I('stopCopyCounts(); copyCounts');
+      check('the initiating Settings page gets only item numbers and total', counts[0]?.done === 1 && counts.at(-1)?.done === counts[0].total &&
+        counts.every((p, i) => Object.keys(p).sort().join() === 'done,total' && Number.isInteger(p.total) && p.total === counts[0].total &&
+          Number.isInteger(p.done) && (!i || counts[i - 1].done < p.done)));
       check('transfer copies Dot login+TOTP to 1Password and skips duplicate', copied
         && vStore.listFor(`127.0.0.1:${PORT}`).length === 2
         && JSON.parse(fs.readFileSync(opStateFile, 'utf8')).items.some(it => it.additional_information === 'dot@x.test' && it.fields.some(f => f.type === 'OTP' && f.value.includes('JBSWY3DPEHPK3PXP')))
