@@ -87,13 +87,18 @@ async function nativeFindRoute() {
   const source = fs.readFileSync(require.resolve('../main'), 'utf8'), start = source.indexOf('async function focusShell('), end = source.indexOf('// ---- one-time key import', start);
   let focused, handled = true, sameFocus = true, queried = 0, shellFocus = 0, sent = 0;
   const installed = { isDestroyed: () => false, isFocused: () => sameFocus, executeJavaScript: async code => { a.equal(code, 'window.DotDocs?.findFocused() === true'); queried++; return handled; } };
-  const shell = { isDestroyed: () => false, focus: () => shellFocus++ }, W = { tabs: { internalContents: name => name === 'docs' ? [installed] : [] }, shellView: { webContents: shell } };
-  const route = vm.runInNewContext(source.slice(start, end) + '\nfocusShell', { require: name => { a.equal(name, 'electron'); return { webContents: { getFocusedWebContents: () => focused } }; }, endPageFs() {}, layout() {}, send: () => sent++ });
+  const shell = { isDestroyed: () => false, focus: () => shellFocus++ }, W = { profile:{id:'notes'}, tabs: { internalContents: name => name === 'docs' ? [installed] : [] }, shellView: { webContents: shell } };
+  let transitions = 0;
+  const pluginHost = { endTransition(profile, reason, owner) {
+    a.equal(profile, W.profile); a.equal(reason, 'bar'); a.equal(owner, W); transitions++;
+  } };
+  const route = vm.runInNewContext(source.slice(start, end) + '\nfocusShell', { pluginHost, require: name => { a.equal(name, 'electron'); return { webContents: { getFocusedWebContents: () => focused } }; }, endPageFs() {}, layout() {}, send: () => sent++ });
   focused = installed; await route(W, 'find'); a.equal(queried, 1); a.equal(shellFocus, 0, 'native Find stays in the focused note');
   handled = false; await route(W, 'find'); a.equal(shellFocus, 1, 'a Notes tree without a focused note uses normal find'); a.equal(sent, 1);
   focused = { isDestroyed: () => false }; await route(W, 'find'); a.equal(queried, 2, 'web content cannot receive the document entry point'); a.equal(shellFocus, 2);
   focused = installed; sameFocus = false; await route(W, 'find'); a.equal(shellFocus, 2, 'late handoff cannot move focus after the owner leaves');
   W.notesView = { webContents: installed }; W.tabs.internalContents = () => []; handled = true; sameFocus = true; await route(W, 'find'); a.equal(queried, 4, 'native Notes panel uses the same focused handoff');
+  a.equal(transitions, 2, 'only a Find that reached the bar takes over a transition in this window');
 }
 
 async function toolsUI() {
