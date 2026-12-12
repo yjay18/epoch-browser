@@ -61,10 +61,31 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-phase-d-'));
   let isolatedHandler, confirmations = 0;
   Module._load = function(id,...args){return id==='electron'?{ipcMain:{handle:(_name,fn)=>isolatedHandler=fn}}:load.call(this,id,...args);};
   try {
-    picker.register({handle:(name,fn)=>channels[name]=fn,promptInWindow:async(_W,question)=>{confirmations++;assert.equal(question.safe,'no');return 'no';}});
-    const privateWindow={win:{isDestroyed:()=>false},tabs:{}};
+    let url = 'https://local.invalid/one', respond = () => 'no';
+    const wc = { getURL:() => url, getZoomFactor:() => 1 };
+    picker.register({handle:(name,fn)=>channels[name]=fn,promptInWindow:async(_W,question,opts)=>{confirmations++;assert.equal(question.safe,'no');return respond(opts.signal);}});
+    const privateWindow={win:{isDestroyed:()=>false},tabs:{list:()=>({tabs:[{id:7}]}),activeId:()=>7,wcOf:()=>wc,viewOf:()=>({getBounds:()=>({width:444,height:333})})}};
     assert.equal((await channels['chat:select-page']({}, {profile:{incognito:true},W:privateWindow})).error,'cancelled');
     assert.equal(confirmations,1,'incognito needs a separate explicit owner confirmation');
+    const sender = new (require('node:events').EventEmitter)(), meta = {profile:{incognito:true},W:privateWindow,sender};
+    respond = () => { url = 'https://local.invalid/another'; return 'yes'; };
+    await assert.rejects(channels['chat:select-page']({request:4}, meta), /Page changed/);
+    let waiting;
+    respond = signal => new Promise(resolve => {
+      waiting = signal; signal.addEventListener('abort', () => resolve('no'), {once:true});
+    });
+    const pending = channels['chat:select-page']({request:5}, meta);
+    assert.equal(channels['chat:cancel-selection']({request:5}, {...meta,sender:{}}).ok, false);
+    assert.equal(waiting.aborted, false);
+    sender.emit('dot-chat-closed');
+    assert.equal((await pending).error,'cancelled');
+    assert.ok(waiting.aborted);
+    assert.equal(sender.eventNames().length,0);
+    const stop = new AbortController();
+    const queued = capture.capture(wc, undefined, stop.signal);
+    stop.abort();
+    await assert.rejects(queued, {name:'AbortError'});
+    assert.equal(channels['chat:cancel-selection']({request:5}, meta).ok, false);
     assert.equal((await isolatedHandler({sender:{},senderFrame:{}},{commit:true,x:1,y:1})).ok,false,'a page cannot invoke the picker IPC');
   } finally { Module._load=load; }
   const source = fs.readFileSync(path.join(__dirname, '../pages/preload-selection.js'), 'utf8');

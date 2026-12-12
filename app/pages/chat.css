@@ -204,9 +204,22 @@ body.dock .row .lab-toggle { padding: 0 3px; }
 .prompt-card p { margin-bottom: 8px; font-size: 13px; }
 .prompt-card .btn { margin-right: 8px; }
 
-.attachment-menu{position:absolute;bottom:72px;left:16px;z-index:5;background:var(--panel,#18181b);border:1px solid var(--line,#424244);padding:6px;border-radius:8px}.selection-chip{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0;padding:8px;border:1px solid var(--line,#424244);border-radius:8px}.selection-chip[hidden]{display:none}.selection-chip img{width:72px;height:48px;object-fit:cover;object-position:left top;border-radius:4px}.selection-chip .selection-name{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.selection-actions{display:flex;gap:4px;flex-basis:100%}
+.attachment-menu{position:absolute;bottom:72px;left:16px;z-index:5;background:var(--panel,#18181b);border:1px solid var(--line,#424244);padding:6px;border-radius:8px}
+.selection-chip { display:flex; gap:7px 10px; align-items:center; flex-wrap:wrap; margin:8px 0; padding:9px; border:1px solid var(--line); border-radius:14px; background:color-mix(in srgb,var(--fg) 3%,var(--bg)); }
+.selection-chip[hidden] { display:none; }
+.selection-chip img { width:72px; height:auto; max-height:56px; object-fit:contain; border-radius:4px; }
+.selection-name { flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:500 13px 'Geist',sans-serif; }
+.selection-actions { display:flex; flex-wrap:wrap; gap:3px; flex-basis:100%; align-items:center; }
+.selection-actions .btn { padding:0 7px; color:var(--fg); }
+.selection-actions .btn:last-child { margin-left:auto; color:var(--muted); }
+.selection-chip.file .selection-name { flex-basis:88px; }
+.selection-chip.file .selection-actions { flex-basis:auto; }
+#attachmentWait .btn { color:var(--fg); }
 
 /* One box in both chat sizes; the plus is the only tool entry point. */
+#attachmentWait { padding:5px 6px 5px 13px; flex-wrap:nowrap; background:color-mix(in srgb,var(--accent) 5%,var(--bg)); }
+#attachmentProgress { display:flex; align-items:center; gap:9px; flex:1; min-width:0; font-size:13px; }
+#attachmentProgress::before { content:""; flex:none; width:6px; height:6px; border-radius:50%; background:var(--accent); }
 .composer-box { position:relative; border:1px solid var(--line-strong); border-radius:22px; background:color-mix(in srgb,var(--fg) 4%,var(--bg)); padding:6px; }
 .composer-box:has(:focus-visible) { border-color:color-mix(in srgb,var(--accent) 50%,transparent); }
 #input, #input:focus-visible { border:0; border-radius:16px; background:none; padding:12px 14px; min-height:72px; }

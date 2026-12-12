@@ -4,6 +4,7 @@
 // Safety: model, page and chat text only ever go into the DOM as textContent / createElement nodes, never as HTML.
 'use strict';
 let selection = null;
+let attachmentJob = null, attachmentSerial = 0;
 const sentence=window.DotCopy?.sentence||(text=>text);
 
 const api = window.dotChat;
@@ -308,6 +309,7 @@ function keepDraft(id, text, tokens) {
 }
 function switchComposer(id) {
   if (id && id === S.chatId) return;
+  cancelAttachment();
   if (S.chatId && S.live?.messageId) {
     departedReplies.delete(S.chatId);
     departedReplies.set(S.chatId, S.live.messageId);
@@ -587,6 +589,7 @@ function previewContext() {
 
 // ---------- send / stop ----------
 function setBusy(on) {
+  if (on) cancelAttachment();
   S.busy = on;
   $('composer').classList.toggle('steering', on);
   $('stop').hidden = !on;
@@ -614,6 +617,7 @@ async function steerReply(chatId, messageId, text) {
   }
 }
 async function send() {
+  if (attachmentJob) { $('cancelAttachment').focus(); return; }
   const text = $('input').value.trim();
   if (text.length > MAX_MESSAGE) { renderAction(); $('input').focus(); return; }
   if (text && S.busy && startingChat?.nonce === S.nonce) {
@@ -633,7 +637,7 @@ async function send() {
   }
   if (!text || S.busy) return;
   S.model = currentModel();
-  if ((!S.provider || !S.model) && !QUICK.test(text)) return status(modelNeeded(), true);
+  if ((!S.provider || !S.model) && (selection || !QUICK.test(text))) return status(modelNeeded(), true);
   status('');
   S.nonce = Math.random().toString(36).slice(2);
   setBusy(true);
@@ -692,15 +696,19 @@ function focusReview(cardId) {
   row?.querySelector('.consent-no')?.focus({ preventScroll: true });
 }
 function listen() {
-  api.on('voice:closed', closeChatMenus);
+  api.on('voice:closed', () => { cancelAttachment(); closeChatMenus(); });
   api.on('chat:update', async d => {
     if (!d) return;
+    if (d.kind === 'selection-ready') {
+      if (attachmentJob?.kind === 'picker' && attachmentJob.request === d.request) $('attachmentProgress').textContent = 'Select on page';
+      return;
+    }
     if (d.kind === 'review') {
       if (d.chatId === S.chatId && d.messageId === activeReply()?.id) focusReview(d.cardId);
       return;
     }
     if (d.kind === 'models') readMedia();
-    if (d.kind === 'image-selection') { if (S.busy) return status('Stop the current reply before attaching an image', true); selection = d.selection; renderSelection(); $('input').value = 'Continue discussing this image'; autosize(); $('input').focus(); return; }
+    if (d.kind === 'image-selection') { if (S.busy) return status('Stop the current reply before attaching an image', true); cancelAttachment(); selection = d.selection; renderSelection(); $('input').value = 'Continue discussing this image'; autosize(); $('input').focus(); return; }
     if (d.kind === 'voice-transcript' && d.message) {
       if (S.chatId !== d.chatId) { switchComposer(d.chatId); S.chatId = d.chatId; S.messages = []; $('title').textContent = d.title; autosize(); }
       const i = S.messages.findIndex(m => m.id === d.message.id); if (i >= 0) S.messages[i] = d.message; else S.messages.push(d.message);
@@ -825,40 +833,88 @@ function closeChatMenus() {
 // Owner-picked content remains attached until Send or Remove.
 
 function renderSelection() {
-  const chip = $('selectionChip'); chip.replaceChildren(); chip.hidden = !selection;
-  if (!selection) return;
+  const chip = $('selectionChip'); chip.replaceChildren(); chip.hidden = !selection || !!attachmentJob;
+  if (chip.hidden) return;
   if (selection.thumbnail) {
     const img = document.createElement('img'); img.src = selection.thumbnail; img.alt = selection.dropped ? 'Image' : 'Page selection'; chip.append(img);
   }
   const actions = el('div', 'selection-actions');
-  chip.append(el('span', 'selection-name mono', selection.text || 'Page selection'), actions);
-  for (const [action, title] of [...(selection.dropped ? [] : [['widget', 'Make a widget'], ['watch', 'Watch this']]), ['ask', 'Ask'], ['remove', 'Remove']]) {
+  const name = el('span', 'selection-name', selection.text || 'Page selection');
+  name.dir = 'auto'; name.title = name.textContent;
+  const widgets = !selection.dropped && selection.canWidget !== false;
+  chip.classList.toggle('file', !widgets);
+  chip.append(name, actions);
+  for (const [action, title] of [...(widgets ? [['widget', 'Make a widget'], ['watch', 'Watch this']] : []), ['ask', 'Ask'], ['remove', 'Remove']]) {
     const b = el('button', 'btn small quiet', title); b.type = 'button';
     b.addEventListener('click', async () => {
       if (action === 'ask') { $('input').focus(); return; }
-      const r = await call(api.selectionAction(selection.id, action));
+      const target = selection;
+      const r = await call(api.selectionAction(target.id, action));
+      if (selection !== target) return;
       if (!r.ok) return status(errText(r), true);
-      if (action === 'remove') { selection = null; renderSelection(); } else status('Review the dashboard draft');
+      if (action === 'remove') { selection = null; renderSelection(); renderAction(); $('input').focus(); } else status('Review the dashboard draft');
     }); actions.append(b);
   }
 }
+// A draft can have no chat ID. Own the asynchronous work by this exact
+// attempt, including the time spent reading a drop before it reaches main.
+function startAttachment(kind, label) {
+  const job = attachmentJob = { kind, request: ++attachmentSerial, previous: selection };
+  $('attachmentMenu').hidden = true; $('addAttachment').setAttribute('aria-expanded', 'false');
+  $('addAttachment').disabled = true;
+  $('attachmentWait').hidden = false;
+  $('attachmentProgress').textContent = label;
+  status(''); renderSelection(); renderAction();
+  return job;
+}
+function closeAttachment() {
+  attachmentJob = null;
+  $('attachmentWait').hidden = true; $('attachmentProgress').textContent = '';
+  $('addAttachment').disabled = false;
+  renderSelection(); renderAction();
+}
+function cancelAttachment(focus = false) {
+  if (!attachmentJob) return;
+  if (attachmentJob.kind === 'picker') void call(api.cancelSelection(attachmentJob.request));
+  closeAttachment();
+  if (focus) $('input').focus();
+}
+function finishAttachment(job, r) {
+  if (job !== attachmentJob) {
+    // A replacement may already have committed in main when Cancel won
+    // locally. Retire only that result. Its predecessor has been pruned.
+    if (r.ok && r.selection?.id) {
+      void call(api.selectionAction(r.selection.id, 'remove'));
+      if (selection && selection === job.previous) { selection = null; renderSelection(); }
+    }
+    return;
+  }
+  if (r.ok) selection = r.selection;
+  closeAttachment();
+  if (!r.ok && r.error !== 'cancelled') status(errText(r), true);
+  if (!document.hidden) $('input').focus();
+}
 async function attachFile(file) {
-  if (S.busy) return;
+  if (S.busy || attachmentJob) return;
   const pdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
   const text = !pdf && (file.type.startsWith('text/') || file.type === 'application/json' || /\.(txt|md|markdown|csv|tsv|json|log|xml|yaml|yml|js|ts|py|html|css|sh|sql)$/i.test(file.name));
   if (file.size > (text ? 200 * 1024 : 20 * 1024 * 1024)) return status(pdf ? 'Choose a PDF of 20 MB or less' : text ? 'Choose a text file of 200 KB or less' : 'Images must be 20 MB or less', true);
-  const r = await call(api.attachFile(new Uint8Array(await file.arrayBuffer()), file.name, file.type));
-  if (r.ok) { selection = r.selection; renderSelection(); status(''); $('input').focus(); } else status(errText(r), true);
+  const job = startAttachment('file', 'Attaching file…');
+  let bytes;
+  try { bytes = new Uint8Array(await file.arrayBuffer()); } catch {
+    if (attachmentJob === job) { closeAttachment(); status('Couldn’t read this file', true); }
+    return;
+  }
+  if (job !== attachmentJob) return;
+  finishAttachment(job, await call(api.attachFile(bytes, file.name, file.type)));
 }
 document.addEventListener('dragover', e => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
 document.addEventListener('drop', e => { const f = e.dataTransfer?.files[0]; if (!f) return; e.preventDefault(); attachFile(f); });
 $('input').addEventListener('paste', e => { const f = e.clipboardData?.files[0]; if (f) { e.preventDefault(); attachFile(f); } });
 async function selectOnPage() {
-  if (S.busy) return;
-  $('attachmentMenu').hidden = true; $('addAttachment').setAttribute('aria-expanded', 'false');
-  const r = await call(api.selectPage());
-  if (r.ok) { selection = r.selection; renderSelection(); $('input').focus(); }
-  else if (r.error !== 'cancelled') status(errText(r), true);
+  if (S.busy || attachmentJob) return;
+  const job = startAttachment('picker', 'Preparing selection…');
+  finishAttachment(job, await call(api.selectPage(job.request)));
 }
 
 let mediaStt = false;
@@ -886,11 +942,11 @@ function renderAction() {
   $('sendLabel').hidden = !S.busy;
   if ($('sendLabel').textContent !== label) $('sendLabel').textContent = label;
   $('send').setAttribute('aria-label', label);
-  const quick = !ready && !S.busy && QUICK.test($('input').value);
-  $('send').disabled = !!warning || !ready && !S.busy && !quick;
-  $('send').title = warning || ($('send').disabled ? modelNeeded() : label + ' (Enter)');
-  $('voice').hidden = S.busy || text || !(dictationAvailable || mediaStt) || !ready && !window.dotVoiceChat?.canStartWithoutModel?.();
-  if ($('voiceEngineButton')) $('voiceEngineButton').hidden = S.busy || !!text || !(dictationAvailable || mediaStt); // the engine choice shows whenever voice can start
+  const quick = !ready && !S.busy && !selection && QUICK.test($('input').value);
+  $('send').disabled = !!attachmentJob || !!warning || !ready && !S.busy && !quick;
+  $('send').title = warning || (attachmentJob ? 'Finish or cancel the attachment' : $('send').disabled ? modelNeeded() : label + ' (Enter)');
+  $('voice').hidden = !!attachmentJob || S.busy || text || !(dictationAvailable || mediaStt) || !ready && !window.dotVoiceChat?.canStartWithoutModel?.();
+  if ($('voiceEngineButton')) $('voiceEngineButton').hidden = !!attachmentJob || S.busy || !!text || !(dictationAvailable || mediaStt);
 }
 function stopDictation() {
   dictationGeneration++; dictationStarting = false; clearTimeout(dictationTimer);
@@ -989,6 +1045,7 @@ function init() {
   document.addEventListener('keydown', e => {
     if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'n') { e.preventDefault(); newChat(); return; }
     if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented) return;
+    if (attachmentJob) { e.preventDefault(); cancelAttachment(true); return; }
     if (voice.active()) voice.stop();
     else if (S.busy) stop();
     else if (document.body.classList.contains('side-open')) closeSide();
@@ -1021,6 +1078,7 @@ $('addAttachment').addEventListener('click', () => {
   if (!menu.hidden) attachmentItems()[0]?.focus();
 });
 $('selectPage').addEventListener('click', selectOnPage);
+$('cancelAttachment').addEventListener('click', () => cancelAttachment(true));
 document.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 's') { e.preventDefault(); selectOnPage(); } if (e.key === 'Escape') { $('attachmentMenu').hidden = true; $('addAttachment').setAttribute('aria-expanded', 'false'); } });
 document.addEventListener('mousedown', e => { if (!e.target.closest('#attachmentMenu,#addAttachment')) { $('attachmentMenu').hidden = true; $('addAttachment').setAttribute('aria-expanded', 'false'); } });
 

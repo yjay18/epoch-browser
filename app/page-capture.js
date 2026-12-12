@@ -121,17 +121,21 @@ async function scan(wc) {
   return { ...top, masks: [...top.masks, ...closed.masks] };
 }
 const attestations = new WeakMap();
-async function captureFrame(wc, area) {
+async function captureFrame(wc, area, check) {
+  check(); // A request may have been cancelled or expired in the per-page queue.
   const documents = require('./page-document'), document = documents.snapshot(wc), url = wc.getURL();
   if (!/^https?:/.test(url)) throw Error('Open a web page first');
   require('./safe-browsing').assertPage(wc);
   const before = await scan(wc);
   let raw;
   for (let i = 0; ; i++) { // just after a load or a resize there is no frame yet (UnknownVizError)
+    check();
     try { raw = await wc.capturePage(undefined, { stayHidden: true, stayAwake: true }); break; }
     catch (e) { if (i >= 5 || wc.isDestroyed()) throw e; await new Promise(r => setTimeout(r, 150)); }
   }
+  check();
   const after = await scan(wc);
+  check();
   if(JSON.stringify(before.masks)!==JSON.stringify(after.masks))throw Error('Fields moved · try again');
   if (raw.isEmpty() && documents.current(wc, document)) throw Error('No painted frame. Use read_page for text, or switch to this tab first.');
   if (!documents.current(wc, document) || before.width !== after.width || before.height !== after.height || raw.isEmpty()) throw Error('Page changed · select again');
@@ -146,12 +150,32 @@ async function captureFrame(wc, area) {
   return out;
 }
 const captures = new WeakMap();
-function capture(wc, area) {
-  const previous=captures.get(wc)||Promise.resolve();
-  const work=previous.catch(()=>{}).then(()=>captureFrame(wc,area));captures.set(wc,work);
-  work.finally(()=>{if(captures.get(wc)===work)captures.delete(wc);}).catch(()=>{});
-  let timer;
-  return Promise.race([work,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Preview unavailable')),4000);})]).finally(()=>clearTimeout(timer));
+function capture(wc, area, signal) {
+  // Under Rosetta the first DOM scan after a subframe changes can itself exceed
+  // four seconds. Keep both scans and a finite deadline, including time queued.
+  const ms = process.platform === 'darwin' && require('electron').app?.runningUnderARM64Translation ? 10000 : 4000;
+  const timeout = () => Error('Preview took too long · try again');
+  let expired = false, timer, cancel;
+  const check = () => {
+    signal?.throwIfAborted();
+    if (expired) throw timeout();
+  };
+  const previous = captures.get(wc) || Promise.resolve();
+  const work = previous.catch(() => {}).then(() => captureFrame(wc, area, check));
+  captures.set(wc, work);
+  work.finally(() => { if (captures.get(wc) === work) captures.delete(wc); }).catch(() => {});
+  const stop = new Promise((_, reject) => {
+    timer = setTimeout(() => { expired = true; reject(timeout()); }, ms);
+    if (signal) {
+      cancel = () => reject(signal.reason);
+      if (signal.aborted) cancel();
+      else signal.addEventListener('abort', cancel, { once: true });
+    }
+  });
+  return Promise.race([work, stop]).finally(() => {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', cancel);
+  });
 }
 module.exports = { attestation: image => attestations.get(image), scan, WORLD, probe, source, inspect, capture, blacken, withDom, closedMasks, framesSensitive };
 if (require.main === module) {

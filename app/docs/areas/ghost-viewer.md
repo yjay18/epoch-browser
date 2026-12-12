@@ -16,6 +16,8 @@ Never expose a native page bridge to model content. Ordinary live transfers pres
 
 ## Current rules
 
+§399. Cancel the exact picker on sender loss, draft change or window close. Validate the same page and bounds after each wait. Preserve both mask scans and queue ordering on timeout and cancellation.
+
 §390. Closing a viewer returns focus to the page only if it was open and the shell has no modal or overlay. Cleanup runs even when no viewer was open.
 
 §387. Open result links with their scope on the first ready event. Only the matching recorded tabs belong in the detail view. Clear Watch in the opening window without pausing any live task. Never fall back to another recording for a stale link.

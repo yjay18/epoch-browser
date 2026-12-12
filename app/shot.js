@@ -2816,19 +2816,20 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await fit(wc, tabs.viewOf(web).getBounds()); await fit(view.webContents, view.getBounds());
       await C(`document.querySelector('#addAttachment').click(); true`);
       await shoot(p + '91-selection-menu', [view]);
-      await C(`document.querySelector('#attachmentMenu').hidden=true;true`);
-      started = selection.begin({profile,W});
+      started = C('selectOnPage().then(() => !!selection)');
       await until('the page picker', () => selection.pending.has(W)); const picker = selection.pending.get(W);
       await until('the picker to load', () => !picker.view.webContents.isLoading());
       await fit(picker.view.webContents, picker.b);
       const point = await wc.executeJavaScript(`(b=>({x:b.x+8,y:b.y+8}))(document.querySelector('h1').getBoundingClientRect())`);
       const hit = await picker.view.webContents.executeJavaScript(`dotSelection.pick(${JSON.stringify(point)})`);
+      if (!hit?.rect) throw Error('Missing selection preview');
       await picker.view.webContents.executeJavaScript(`box(${JSON.stringify(hit.rect)});true`);
+      await sleep(SETTLE_MS);
       await shoot(p + '92-selection-picker', [view,picker.view]);
       await picker.view.webContents.executeJavaScript(`dotSelection.pick(${JSON.stringify({...point,commit:true})})`).catch(() => {}); // a commit closes the picker view, sometimes before this call returns
-      const result = await started;
-      if(!result.ok)throw Error('selection fixture failed');
-      await C(`selection=${JSON.stringify(result.selection)};renderSelection();true`);
+      if (!await started || !await C("!$('selectionChip').hidden && $('attachmentWait').hidden")) throw Error('selection fixture failed');
+      await until('selection image', () => C(`$('selectionChip').querySelector('img')?.naturalWidth > 0`));
+      await sleep(SETTLE_MS);
       await shoot(p + '93-selection-chip', [view]);
       await unfit(view.webContents); await unfit(wc); setDock(false);
       settings.set('ghost',{...savedGhost,replay:'1d'});
@@ -2937,7 +2938,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('#key to close', async () => !await visible('#key'));
 
       // Design iteration: DOT_SHOT_PASSES=passW26Settings,passW6SchedPanel captures only those passes (no count check).
-      if (ONLY) { const named = { passExt, passW6Browse, passAbout, passW8Google, passBackup, passRecovery, passAudio, passSiteRepair, passLibrary, passImportLimits, passImportFiles, passCommands, passTabSearch, passRequests, passSetup, passAgentControl, passDrawLibrary, passUploadCard, passW76DrawText, passW7YesCards, passF, passFeedback, passWave2Keys, passWave3Import, passAiOff, passMaterials, pass5b, pass5f, passW6Widget, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW8Widgets, passW28Designs, passW26Settings, passW75Menus, passW9Docs, passWave5Listen, passLaunch };
+      if (ONLY) { const named = { passD, passExt, passW6Browse, passAbout, passW8Google, passBackup, passRecovery, passAudio, passSiteRepair, passLibrary, passImportLimits, passImportFiles, passCommands, passTabSearch, passRequests, passSetup, passAgentControl, passDrawLibrary, passUploadCard, passW76DrawText, passW7YesCards, passF, passFeedback, passWave2Keys, passWave3Import, passAiOff, passMaterials, pass5b, pass5f, passW6Widget, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW8Widgets, passW28Designs, passW26Settings, passW75Menus, passW9Docs, passWave5Listen, passLaunch };
         for (const name of ONLY) { if (!named[name]) throw new Error('Unknown pass ' + name); await withCity(profile, () => named[name](p, web)); }
         break; }
       if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await withCity(profile, () => pass45(p, web)); await pass46(p, web); await withCity(profile, () => pass5a(p, web)); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await withCity(profile, () => pass5f(p, web)); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web);

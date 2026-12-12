@@ -47,6 +47,10 @@
     <form id="composer" class="empty-input" autocomplete="off">
       <p id="dashboardContext" class="mono" hidden></p><ul id="attach" class="attach" aria-label="Attached tabs" hidden></ul>
       <div id="selectionChip" class="selection-chip" hidden></div>
+      <div id="attachmentWait" class="selection-chip" hidden>
+        <span id="attachmentProgress" role="status"></span>
+        <button id="cancelAttachment" type="button" class="btn small quiet" title="Cancel attachment (Esc)">Cancel</button>
+      </div>
       <div class="composer-box">
         <textarea id="input" rows="1" placeholder="Message" aria-label="Message" aria-describedby="messageLimit" spellcheck="true"></textarea>
         <div class="row">

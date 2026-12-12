@@ -2,4 +2,15 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Select on page</title><link rel="stylesheet" href="motion.css"><link rel="stylesheet" href="fonts.css"><link rel="stylesheet" href="selection.css"></head>
-<body><img id="page" alt=""><div id="shade"></div><div id="area" hidden></div><p id="hint" role="status">Select on page · Drag or click · Esc cancels</p><script src="motion.js"></script><script src="selection.js"></script></body></html>
+<body>
+  <img id="page" alt=""><div id="shade"></div><div id="area" hidden></div>
+  <div id="controls">
+    <svg aria-hidden="true" width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+      <path d="M7 3H4Q3 3 3 4V7M13 3H16Q17 3 17 4V7M3 13V16Q3 17 4 17H7M17 13V16Q17 17 16 17H13M7.5 10H12.5M10 7.5V12.5"/>
+    </svg>
+    <span id="hint" role="status">Click or drag to select</span>
+    <button id="cancel" type="button" aria-keyshortcuts="Escape" title="Cancel selection (Esc)">Cancel <kbd aria-hidden="true">Esc</kbd></button>
+    <kbd id="escape" hidden>Esc</kbd>
+  </div>
+  <script src="motion.js"></script><script src="selection.js"></script>
+</body></html>

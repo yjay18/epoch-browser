@@ -19,17 +19,98 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
     await C(`document.querySelector('#addAttachment').click(); true`);
     check('D: + opens Select on page', await C(`!document.querySelector('#attachmentMenu').hidden`));
     await C(`document.querySelector('#addAttachment').click(); true`); // + again closes the menu; the picker starts through the API below
+    // Two unnamed drafts have the same null chat ID. Resolve a delayed local read
+    // only after switching between them, and a picker after a separate switch.
+    const later = await C(`(async () => {
+      await newChat();
+      let finish;
+      const read = attachFile({ name: 'draft.txt', type: 'text/plain', size: 5,
+        arrayBuffer: () => new Promise(resolve => { finish = resolve; }) });
+      await newChat();
+      $('input').value = 'New draft';
+      finish(new TextEncoder().encode('notes').buffer);
+      await read;
+      return $('selectionChip').hidden && $('input').value === 'New draft';
+    })()`);
+    check('399 a late dropped file cannot attach to a new blank conversation', later);
+    await C('newChat()');
+    await C(`document.querySelector('#addAttachment').click(); document.querySelector('#selectPage').click(); true`);
+    const activeSelection = await until(() => selection.pending.get(W));
+    if (!activeSelection) throw Error('No selection from the attachment menu');
+    await until(() => !activeSelection.view.webContents.isLoading());
+    check('399 only the ready picker prompts for a selection', !!await until(() => C(`!$('attachmentWait').hidden && $('attachmentProgress').textContent === 'Select on page'`)));
+    check('399 the dock owns Cancel while the page shows the Escape shortcut', await activeSelection.view.webContents.executeJavaScript(`
+      document.getElementById('cancel').hidden && !document.getElementById('escape').hidden`));
+    await C('newChat()');
+    const retired = !!await until(() => !selection.pending.has(W), 800);
+    if (!retired) activeSelection.end();
+    check('399 changing drafts retires the visible page picker', retired);
+    // Hold preparation while the owner types. The wrong request must not
+    // cancel this one, and completing a cancelled job must not open a view.
+    const cap = require('../page-capture'), original = cap.capture;
+    let release, signal, finished = false;
+    try {
+      cap.capture = async (target, area, abort) => {
+        if (target !== wc) return original(target, area, abort);
+        signal = abort;
+        await new Promise(resolve => { release = resolve; });
+        finished = true;
+        signal.throwIfAborted();
+        return original(target, area, abort);
+      };
+      await C(`$('input').value = 'open example.com'; $('input').dispatchEvent(new Event('input'));
+        $('addAttachment').click(); $('selectPage').click(); true`);
+      if (!await until(() => release)) throw Error('No delayed selection');
+      check('399 pending selection allows drafting but blocks Send and Enter', await C(`(() => {
+        $('input').dispatchEvent(new KeyboardEvent('keydown', { key:'Enter', bubbles:true, cancelable:true }));
+        return !S.busy && $('send').disabled && !$('attachmentWait').hidden &&
+          $('attachmentProgress').textContent === 'Preparing selection…' && $('input').value === 'open example.com';
+      })()`));
+      check('399 an old request cannot stop the pending capture', !(await C('dotChat.cancelSelection(999999)')).ok && !signal.aborted);
+      await C(`$('cancelAttachment').click(); true`);
+      const aborted = !!await until(() => signal.aborted);
+      release();
+      await until(() => finished);
+      check('399 Cancel retires preparation and restores the editor', aborted && finished && !selection.pending.has(W) && await C(`
+        $('attachmentWait').hidden && !$('addAttachment').disabled && document.activeElement === $('input') &&
+        $('input').value === 'open example.com' && !$('send').disabled`));
+    } finally { release?.(); cap.capture = original; await C('newChat()'); }
+    check('399 Escape during a replacement preserves the existing attachment and draft', await C(`(async () => {
+      await attachFile(new File(['one'], 'first.txt', { type:'text/plain' }));
+      const first = selection?.id;
+      $('input').value = 'My draft';
+      let finish;
+      const later = attachFile({ name:'next.txt', type:'text/plain', size:3,
+        arrayBuffer: () => new Promise(resolve => { finish = resolve; }) });
+      $('input').dispatchEvent(new KeyboardEvent('keydown', { key:'Escape', bubbles:true, cancelable:true }));
+      finish(new TextEncoder().encode('two').buffer);
+      await later;
+      return !!first && selection?.id === first && !$('selectionChip').hidden && $('attachmentWait').hidden && $('input').value === 'My draft';
+    })()`));
+    await C('newChat()');
     pickerPromise = C('dotChat.selectPage()');
     await until(() => selection.pending.has(W)); let p = selection.pending.get(W);
     if (!p) throw new Error('no picker: ' + JSON.stringify(await Promise.race([pickerPromise, new Promise(r => setTimeout(r, 2000, 'pending'))])));
     await until(() => !p.view.webContents.isLoading());
     check('D: picker has a separate WebContents and page cannot read it', p.view.webContents !== wc && await wc.executeJavaScript(`!window.dotSelection && !document.querySelector('#area')`));
-    await final(p, `dotSelection.pick({cancel:true})`); const cancelled = await pickerPromise;
-    check('D: cancelling leaves no attachment or overlay', cancelled.error === 'cancelled' && !selection.pending.has(W));
+    check('399 a picker without a draft control has its own Cancel', !!await until(() => p.view.webContents.executeJavaScript(`
+      document.getElementById('page').naturalWidth > 0 && !document.getElementById('cancel').hidden &&
+      document.getElementById('cancel').getBoundingClientRect().width > 0`)));
+    await final(p, `document.getElementById('cancel').click(); true`);
+    const closed = !!await until(() => !selection.pending.has(W));
+    if (!closed) p.end();
+    const cancelled = await pickerPromise;
+    check('D: cancelling leaves no attachment or overlay', closed && cancelled.error === 'cancelled' && !selection.pending.has(W));
     pickerPromise = C('dotChat.selectPage()'); await until(() => selection.pending.has(W)); p = selection.pending.get(W);
     await until(() => !p.view.webContents.isLoading());
     const point = await wc.executeJavaScript(`(b=>({x:(b.x+5)*devicePixelRatio/devicePixelRatio,y:(b.y+5)}))(document.querySelector('#metric').getBoundingClientRect())`);
-    const picked = await final(p, `dotSelection.pick(${JSON.stringify({ ...point, commit: true })})`);
+    const picker = p.view.webContents;
+    picker.sendInputEvent({ type:'mouseMove', x:Math.floor(point.x), y:Math.floor(point.y) });
+    check('399 the page under the pointer is outlined before committing', !!await until(() => picker.executeJavaScript(`
+      !area.hidden && area.getBoundingClientRect().width > 200 && area.getBoundingClientRect().height > 30`)));
+    for (const type of ['mouseDown','mouseUp']) picker.sendInputEvent({ type, x:Math.floor(point.x), y:Math.floor(point.y), button:'left', clickCount:1 });
+    const picked = { ok:!!await until(() => !selection.pending.has(W)) };
+    if (!picked.ok) { p.end(); throw Error('Pointer click did not commit'); }
     const result = await pickerPromise, a = selection.get(result.selection.id, P0, tabs);
     check('D: selection carries a crop, safe text, structure, locator and URL', picked.ok && result.ok && a.image.data && a.text === '42 orders' && a.locator.css === '#metric' && a.structure.role === 'status' && a.url === url);
     check('D: no password, card or OTP value in attachment metadata', !/password-private|4242424242424242|485921|frame-private/.test(JSON.stringify({ text: a.text, structure: a.structure, locator: a.locator })));

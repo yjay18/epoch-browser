@@ -9,6 +9,7 @@ if (trustedPage === 'pages/chat.html') {
   const EVENTS = ['chat:delta', 'chat:update','prompt:ask','prompt:settled','takeover:update', 'voice:realtime-ended', 'voice:settings', 'voice:realtime-visibility', 'voice:closed', 'chat:viewer-update']; // streamed reply text; chat start/done, list, mode changes; the live step and paused state
   const call = (channel, payload) => ipcRenderer.invoke(channel, payload);
   const s = v => (typeof v === 'string' ? v : undefined);
+  const selectionRequest = n => Number.isSafeInteger(n) && n > 0 ? n : undefined;
   contextBridge.exposeInMainWorld('dotChat', {
     platform: process.platform,
     // send streams 'chat:delta' events, then resolves with the reply's cost; opts: { chatId?, provider, model, nonce? }
@@ -31,7 +32,8 @@ if (trustedPage === 'pages/chat.html') {
     get: id => call('chat:get', { id: s(id) }),
     rename: (id, title) => call('chat:rename', { id: s(id), title: s(title) }),
     delete: id => call('chat:delete', { id: s(id) }),
-    selectPage: () => call('chat:select-page', {}),
+    selectPage: request => call('chat:select-page', { request: selectionRequest(request) }),
+    cancelSelection: request => call('chat:cancel-selection', { request: selectionRequest(request) }),
     attachFile: (bytes, name, type) => call('chat:attach-image', { bytes: bytes instanceof Uint8Array ? bytes : new Uint8Array(0), name: s(name) || '', type: s(type) || '' }),
     selectionAction: (id, action) => call('chat:selection-action', { id, action }),
     context: (text, refs = {}) => call('chat:context', { text: s(text), mentions: refs.mentions, mentionSpans: refs.mentionSpans }),   // which tabs @page / @tab n would attach (titles only)

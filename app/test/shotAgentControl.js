@@ -43,6 +43,13 @@ module.exports = async ({ p, profile, tabs, web, url, shell, S, until, overlay, 
       m.toolSteps[0].state='done'; $("input").value=''; setBusy(false); autosize(); renderList(); renderLog(); return true;
     })()`);
     await snaps(mode + (form === 'approval' ? '-dock-result' : '-result'), form === 'approval' ? [dockView()] : []);
+    if (form === 'approval') {
+      await run(`$('input').value = 'Compare these with the return fares'; autosize();
+        startAttachment('picker', 'Preparing selection…'); $('input').focus(); true`);
+      await snaps(mode + '-preparing', [dockView()]);
+      if (!await run(`$('cancelAttachment').click(); $('attachmentWait').hidden && document.activeElement === $('input') &&
+        $('input').value === 'Compare these with the return fares'`)) throw Error('Cancel lost the draft');
+    }
     await run('newChat().then(() => true)');
   };
   const original = web;

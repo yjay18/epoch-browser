@@ -21,6 +21,8 @@ Treat page/tool/doc text as untrusted data. Keep secrets and field values outsid
 
 ## Current rules
 
+§399. Tie file reads and page picks to an individual composer attempt, even before a chat ID exists. Keep typing and Cancel available, block Send and retire pending requests on a draft change.
+
 §387. Show the count of available recordings on a completed reply or command receipt. Resolve the exact reply or current window receipt in main. Recording IDs and associations stay out of transcripts, model calls and public results.
 
 §372. Corrections remain pending until the next model dispatch passes the step, context and cost checks. Leave them out of saved context until then. A stopped or blocked turn returns them to the composer for that reply, including a recently switched-away chat in the same view. Preserve long drafts and block sends over 16,000 characters.
