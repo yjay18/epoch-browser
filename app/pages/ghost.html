@@ -48,7 +48,10 @@
     <div class="replay-browser">
       <div id="replayIndex" role="group" aria-label="Recorded tasks"></div>
       <div id="replayList"></div>
-      <p class="replay-blank" id="replayBlank" role="status" hidden></p>
+      <div class="replay-blank" id="replayBlank" hidden>
+        <span id="replayHint" role="status"></span>
+        <button id="retryReplays" class="btn small" type="button" aria-label="Retry loading replays" hidden>Retry</button>
+      </div>
     </div>
   </section>
   <p class="status" id="status" role="status" aria-live="polite"></p>

@@ -89,6 +89,7 @@ function create(P, { safe = () => testSafe || require('electron').safeStorage, p
   }
   const store = {
     profile: P, ready,
+    get enabled() { return !!root && !!duration(); },
     active: id => !!duration() && runs.has(id),
     recorded(id) {
       const run = runs.get(id), keep = duration();
@@ -153,8 +154,9 @@ function register(c) {
   for (const P of c.profiles.list()) sweep(P);
   require('./settings-store').onAnyChange((P, key) => { if (key === 'ghost') sweep(P); });
   c.handle('replays:list', async (_p, { profile }) => {
-    if (profile.incognito) return { ok: true, runs: [] };
+    if (profile.incognito) return { ok: true, off: true, runs: [] };
     const store = of(profile), runs = await store.list();
+    if (!store.enabled) return { ok: true, off: true, runs: [] };
     // The association lives only in this process and only on the viewer's copy.
     // Never persist a reusable tab ID or send recording IDs to pages or agents.
     const live = new Map();

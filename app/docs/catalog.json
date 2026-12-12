@@ -4869,6 +4869,14 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "410": {
+      "summary": "Keep the selected Ghost recording through a missing or failed list",
+      "areas": ["ghost-viewer", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "384", "scope": "Keep one selected recording across failed or empty refreshes."},
+        {"kind": "amends", "target": "387", "scope": "Retry links in their original task scope."}
+      ]
+    },
     "409": {
       "summary": "Open lyrics on the current recording during an output delay",
       "areas": ["voice-media", "tests"],

@@ -15483,3 +15483,9 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 - A compensated frame can still show the previous performer after the player changes. Opening the reader resolves the current recording in main. Reads, choices, search, close and timing actions stay bound to the returned revision and the same player, document and lyrics policy.
 - An empty frame carries the last revision cleared for this subscriber. The renderer ignores frames older than an open reader and still closes when this song actually ends. Escape while opening retires the request. A late reply cannot close a reader the listener has reopened.
 - The hidden fixture delivers an earlier empty frame into one-song search and opens the previous guest credit after the player has switched. Verify both transitions, reject stale operations and reopen the correct recording with L.
+
+## 410. Keep the selected Ghost recording through a missing or failed list
+
+- The replay viewer makes one initial choice. If an empty list is followed by a different task, remove old images, preserve the search and wait for an explicit selection. A link to an expired task also keeps that boundary when the list is empty.
+- On a list error, clear every decoded frame, show Retry and suspend automatic listing. Retrying preserves the requested task or direct link. A new selection supersedes pending work. A separate off response clears the selection, search, task filter and panel content when recording is disabled.
+- Exercise the retained Ghost panel with an empty list, an unrelated live recording, a failed direct link and a successful retry. The ordinary playback, retention and inspection checks still run, including turning recording off.

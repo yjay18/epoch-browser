@@ -177,6 +177,7 @@ body.task-replay #replays { margin-top:0; }
 #replayIndex span:empty { display:none; }
 .replay, .replay-blank { min-width:0; padding:16px; border:1px solid var(--line); border-radius:14px; background:color-mix(in srgb, var(--fg) 3%, var(--bg)); }
 .replay-blank { color:var(--soft); text-align:center; font-size:13px; padding-block:56px; }
+#retryReplays { display:block; margin:12px auto 0; }
 .replay { scroll-margin-block:58px 20px; }
 .replay h3 { margin:0; font:500 14px/1.4 var(--sans); }
 .replay-info span { flex-shrink:0; font:11px var(--mono); color:var(--soft); }

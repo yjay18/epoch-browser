@@ -575,6 +575,7 @@ function replayPlayer(run, jump) {
 let replayLoading = false, replayGeneration = 0, replayTimer, runsTimer;
 let replayRuns = [], selectedReplay = null, replayIntent = 0;
 let taskRecordings = null, pendingTask = null;
+let replayError = false;
 const replaySearch = $('replaySearch');
 function focusReplay() {
   const p = players.get(selectedReplay);
@@ -629,8 +630,8 @@ function paintReplays(jump) {
   const query = replaySearch.value.trim().toLocaleLowerCase();
   const ids = new Set(replayRuns.map(r => r.id));
   for (const [id, row] of replayRows) if (!ids.has(id)) { row.b.remove(); replayRows.delete(id); }
-  if (!ids.size) { selectedReplay = null; replaySearch.value = ''; }
-  // Choose an initial recording once. Never substitute a different task's screenshots when this one expires.
+  // An empty refresh is still part of the same view. Keep the selection and
+  // query through an empty or failed list so the next arrival cannot take over.
   if (!selectedReplay) selectedReplay = replayRuns.find(r => r.live && r.frames.length)?.id || replayRuns[0]?.id || null;
   let visible = 0;
   for (const [i, run] of replayRuns.entries()) if (replayRow(run, i, query)) visible++;
@@ -647,31 +648,39 @@ function paintReplays(jump) {
   }
   const total = taskRecordings ? replayRuns.filter(r => taskRecordings.has(r.id)).length : replayRuns.length;
   setReplayScope(!!taskRecordings);
-  $('replays').hidden = !taskRecordings && !replayRuns.length;
+  $('replays').hidden = !taskRecordings && !replayRuns.length && !selectedReplay && !replayError;
   $('replayHeading').textContent = taskRecordings ? 'Task replays' : 'Replays';
   $('allReplays').hidden = !taskRecordings;
-  $('replayCount').textContent = query ? visible + ' / ' + total : String(total);
+  $('replayCount').textContent = replayError ? '' : query ? visible + ' / ' + total : String(total);
   $('replayIndex').hidden = (total < 2 && !!active) || !visible;
-  replaySearch.hidden = total < 2 && !query && document.activeElement !== replaySearch;
+  replaySearch.hidden = replayError || (total < 2 && !query && document.activeElement !== replaySearch);
   $('replayBlank').hidden = !!active;
-  const hint = !total ? 'This replay has expired' : !visible ? 'No matching replays' : ids.has(selectedReplay) ? 'Choose a replay' : 'This replay has expired';
-  if (!active && $('replayBlank').textContent !== hint) $('replayBlank').textContent = hint;
+  const hint = replayError ? 'Couldn’t load replays' : !total ? 'This replay has expired' :
+    !visible ? 'No matching replays' : ids.has(selectedReplay) ? 'Choose a replay' : 'The selected replay has expired';
+  if (!active && $('replayHint').textContent !== hint) $('replayHint').textContent = hint;
+  $('retryReplays').hidden = !replayError;
   $('replayList').hidden = !active;
   if (active) replayPlayer(active, jump);
 }
 async function refreshReplays(force = false, target = null) {
-  if (!api?.replays || !panelOpen || (replayLoading || document.hidden) && force !== true) return;
+  if (!api?.replays || !panelOpen || (replayLoading || document.hidden || replayError) && force !== true) return;
   const generation = ++replayGeneration, intent = replayIntent;
   replayLoading = true;
   try {
-    const result = await api.replays();
+    const result = await api.replays().catch(() => null);
     if (generation !== replayGeneration) return;
-    if (target) pendingTask = null;
-    replayRuns = result?.ok ? result.runs : [];
+    if (replayIntent !== intent) target = null;
+    replayError = !result?.ok || !Array.isArray(result.runs);
+    pendingTask = replayError ? target : null;
+    replayRuns = replayError ? [] : result.runs;
+    if (result?.off) {
+      // Disabling recording deliberately forgets the entire replay view.
+      target = taskRecordings = selectedReplay = null;
+      replaySearch.value = '';
+    }
     replayLinks.clear();
     for (const run of replayRuns) if (run.live && Number.isInteger(run.ghostId)) replayLinks.set(run.ghostId, run.id);
     for (const [id, c] of cards) c.replay.hidden = !replayLinks.has(id);
-    if (replayIntent !== intent) target = null;
     const found = target && replayRuns.find(r => target.ids ? target.ids.has(r.id) :
       r.id === target.id && (target.ghostId == null || r.ghostId === target.ghostId));
     if (target) {
@@ -682,7 +691,7 @@ async function refreshReplays(force = false, target = null) {
       replaySearch.value = '';
     }
     paintReplays();
-    if (target) {
+    if (target && !replayError) {
       if (found) focusReplay();
       else say('Replay expired or recording is off');
     }
@@ -691,6 +700,15 @@ async function refreshReplays(force = false, target = null) {
 function showReplay(id, ghostId) {
   return refreshReplays(true, { id, ghostId });
 }
+$('retryReplays').onclick = async function () {
+  if (replayLoading) return;
+  this.setAttribute('aria-busy', 'true');
+  await refreshReplays(true, pendingTask);
+  this.removeAttribute('aria-busy');
+  if (!panelOpen || replayError || document.activeElement !== document.body) return;
+  if (players.has(selectedReplay)) focusReplay();
+  else ($('replayIndex').querySelector('button:not([hidden])') || $('closeGhosts')).focus();
+};
 // An opened result is a recording, even when other tasks are live. Keep
 // their controls and drafts mounted, out of the picture and out of tab order.
 function setReplayScope(on) {
@@ -710,7 +728,7 @@ function showActivity(waiting) {
 }
 $('backToGhosts').onclick = () => showActivity(false);
 $('allReplays').onclick = () => {
-  ++replayIntent; taskRecordings = null; replaySearch.value = '';
+  ++replayIntent; pendingTask = taskRecordings = null; replaySearch.value = '';
   paintReplays();
   if ($('replays').hidden) return showActivity(false);
   $('replays').scrollIntoView({ block: 'start' });
@@ -774,7 +792,7 @@ function syncReplayVisibility() {
     return;
   }
   if (api?.replays) {
-    if (pendingTask) refreshReplays(true, pendingTask);
+    if (pendingTask || replayError) refreshReplays(true, pendingTask);
     else refreshReplays();
     replayTimer = setInterval(refreshReplays, 1000);
   }

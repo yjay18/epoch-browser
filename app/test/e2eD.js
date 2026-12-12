@@ -209,6 +209,33 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
     await G(`replayRows.get(${JSON.stringify(archive)}).b.click(); true`);
     check('returning to an archive keeps just the previous scrub position',
       !!await until(() => G(`players.get(${JSON.stringify(archive)})?.index === 1 && !!players.get(${JSON.stringify(archive)})?.shown`)));
+    // An empty refresh must not turn a later unrelated arrival into a selection.
+    const listReplays = replayStore.list;
+    try {
+      replayStore.list = async () => [];
+      await G("replaySearch.value = 'Older fixture'; refreshReplays(true)");
+      check('410 Empty list clears displayed pixels but keeps the selected recording and search', await G(`
+        selectedReplay === ${JSON.stringify(archive)} && replaySearch.value === 'Older fixture' &&
+        !players.size && !document.querySelector('.replay-screen img')`));
+      const readCount = requested.length;
+      replayStore.list = async () => (await listReplays()).filter(r => r.id === recording.id);
+      await G("replaySearch.value = ''; refreshReplays(true)");
+      check('410 An unrelated arrival cannot take the missing recording’s place', await G(`
+        !players.size && !document.getElementById('replayBlank').hidden &&
+        document.getElementById('replayBlank').textContent.includes('expired')`) && requested.length === readCount);
+      await G(`replayRows.get(${JSON.stringify(recording.id)}).b.click(); true`);
+      check('410 Choosing another recording still works', !!await until(() =>
+        G(`!!players.get(${JSON.stringify(recording.id)})?.shown`)));
+      replayStore.list = async () => { throw Error('Fixture list unavailable'); };
+      await G(`showReplay(${JSON.stringify(archive)})`);
+      check('410 List failure offers Retry and drops the former picture', await G(`
+        !players.size && !document.getElementById('retryReplays').hidden &&
+        document.getElementById('replayBlank').textContent.includes('load') && !document.querySelector('.replay-screen img')`));
+      replayStore.list = listReplays;
+      await G("document.getElementById('retryReplays').click(); true");
+      check('410 Retry returns to the requested recording', !!await until(() =>
+        G(`players.size === 1 && !!players.get(${JSON.stringify(archive)})?.shown && document.getElementById('retryReplays').hidden`)));
+    } finally { replayStore.list = listReplays; }
     await G(`showReplay(${JSON.stringify(pendingReplay)})`);
     check('a stale direct replay link never opens a different task', await G(`!players.size &&
       document.getElementById('replayBlank').textContent.includes('expired') && !document.querySelector('.replay-screen img')`));
@@ -308,6 +335,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
     } finally { W.panelReplay = previous; }
     await G('refreshReplays(true)');
     check('turning replay off removes all links and decoded frames', await G(`!replayLinks.size && !players.size && !replayRows.size &&
+      !selectedReplay && !pendingTask && !taskRecordings && !replaySearch.value &&
       !viewer.open && !viewer.querySelector('img') && !document.getElementById('inspectTitle').textContent &&
       document.getElementById('replays').hidden && !document.querySelector('.replay-screen img')`));
   } finally {

@@ -154,6 +154,9 @@ module.exports = async ({ p, profile, tabs, web, url, shell, S, until, overlay, 
     setGhosts(true); const gv=ghostView(); gwc=gv.webContents;
     await until('ghost previews', () => !gwc.isLoading() && gwc.executeJavaScript("document.querySelectorAll('#list li.has-thumb').length===3"),15000);
     await fit(gwc,gv.getBounds());
+    const replayId = await ghosts[0].replayId();
+    await gwc.executeJavaScript(`showReplay(${JSON.stringify(replayId)})`);
+    await gwc.executeJavaScript('document.activeElement?.blur(); window.scrollTo(0,0); true');
     const stage = 'ghosts[2].shownAs=7; setTasks('+JSON.stringify(states)+'); true';
     await gwc.executeJavaScript(stage);
     await snaps('ghosts',[gv]);
@@ -183,7 +186,6 @@ module.exports = async ({ p, profile, tabs, web, url, shell, S, until, overlay, 
     await capture(gwc,'ghost-narrow',390,750);
     await gwc.executeJavaScript(approval);
     await capture(gwc,'ghost-review-narrow',390,750);
-    const replayId = await ghosts[0].replayId();
     ghosts[0].report('Compare three direct departures');
     await until('recorded train steps', async () => (await require('../replays').of(profile).list())
       .some(r => r.id === replayId && r.frames.some(f => f.step === 'Compare three direct departures')));
@@ -237,6 +239,15 @@ module.exports = async ({ p, profile, tabs, web, url, shell, S, until, overlay, 
         await capture(gwc,'linked-'+mode+'-'+width,width,height,await gwc.executeJavaScript('scrollY'));
       }
     }
+    const listReplays = stored.list;
+    try {
+      stored.list = async () => { throw Error('Fixture list unavailable'); };
+      await fit(gwc, { width: 390, height: 600 });
+      await gwc.executeJavaScript('refreshReplays(true)');
+      await gwc.executeJavaScript("document.getElementById('retryReplays').focus(); true");
+      await sleep(settle);
+      await capture(gwc,'replay-retry',390,600,await gwc.executeJavaScript('scrollY'));
+    } finally { stored.list = listReplays; }
     await unfit(gwc); setGhosts(false);
   } finally {
     if (tab && tabs.has(tab)) tabs.close(tab);
