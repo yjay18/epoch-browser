@@ -594,12 +594,16 @@ function create(c = {}) {
   function catalog() {
     const m = mode(), cache = P().cache();
     const out = [];
+    let paidKey = false;
     for (const p of P().PRESETS) {
       const e = P().endpoints(p.id);
       if (!e) continue;
       const models = P().modelsFor(p.id, m, prof).map(r => ({ id: r.id, free: (m === 'free' && r.freeEligible) || !!r.free, inPrice: r.inPrice, outPrice: r.outPrice,
         priceSource: r.priceSource, recommended: !!r.pinned, reasoning: require('./reasoning').supports(r.id, r) }));
-      if (m === 'free' && !models.length) continue; // a paid-only provider with no free models
+      if (m === 'free' && !models.length) {
+        if (p.needsKey && cache[p.id]?.models?.length && keyFor(e.slot) && !deps().keys.info?.(e.slot, prof)?.rejected) paidKey = true;
+        continue;
+      }
       out.push({ id: p.id, label: p.label, free: models.length > 0 && models.every(r => r.free), local: e.loopback, keySet: !p.needsKey || e.loopback || !!keyFor(e.slot),
         models, refreshedAt: (cache[p.id] || {}).at || null });
     }
@@ -612,7 +616,8 @@ function create(c = {}) {
     if (m === 'free') try { fp = P().freePick(prof); } catch { /* no default: the page picks the first usable provider */ }
     const ai = settingsOf().get('ai'), saved = { provider: ai.provider === 'openai-compatible' ? (P().resolve(ai.baseUrl)?.id || 'custom') : ai.provider, model: ai.model };
     const selected = out.find(p => p.id === saved.provider && p.keySet && (m === 'paid' || p.models.some(r => r.id === saved.model)));
-    return { ok: true, mode: m, providers: out, reasoning: settingsOf().get('reasoning')?.chat || 'auto', pick: selected ? saved : fp ? { provider: fp.id, model: fp.model } : null };
+    return { ok: true, mode: m, providers: out, ...(paidKey ? { paidKey: true } : {}),
+      reasoning: settingsOf().get('reasoning')?.chat || 'auto', pick: selected ? saved : fp ? { provider: fp.id, model: fp.model } : null };
   }
 
   /** Validate a provider + model for a send under the current mode. -> { sel } | { err: Result } */

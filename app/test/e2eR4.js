@@ -38,6 +38,11 @@ module.exports = async ({ check, until, sleep, P0, mainExports, invoke, base }) 
     const picked = await C(`({provider:S.provider,model:S.model,cat:S.cat})`);
     await C(`S.cat={providers:[]};S.provider='';S.model='';renderPick();true`);
     check('W1 keyless composer makes Add a key primary and disables Send', await C(`$('send').disabled && $('modelBtn').classList.contains('nokey') && $('modelBtn').textContent.includes('Add a key') && $('newTop').getAttribute('aria-label')==='New chat'`));
+    await C(`S.cat.paidKey=true;S.cat.providers.push({id:'ollama',label:'Ollama',keySet:true,local:true,models:[{id:'local-test',free:true}]});renderPick();true`);
+    check('346 a saved paid key offers a model choice without using a bundled local suggestion', await C(`$('send').disabled && $('send').title===$('modelBtn').title && $('modelBtn').textContent.includes('Choose a paid model') && !S.provider`));
+    await C(`S.cat.providers[0].refreshedAt=Date.now();renderPick();$('modelBtn').click();true`);
+    check('346 a local-only list opens without asking for a key or choosing a model automatically', await C(`!$('modelMenu').hidden && $('modelPane').textContent.includes('local-test') && $('send').disabled && !S.provider && !S.model`));
+    await C(`closeMenu();true`);
     await C(`Object.assign(S,${JSON.stringify(picked)});renderPick();true`);
     await C(`$('addAttachment').click(); true`);
     check('R4: plus menu owns attachments and toggles', await C(`['selectPage','attachPanel','addPage','labFiles','lab','bg'].every(id=>$('attachmentMenu').contains($(id))) && !$('attachmentMenu').hidden`));

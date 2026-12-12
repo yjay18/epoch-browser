@@ -376,7 +376,12 @@ window.dotShowChat = async ({ chatId, draft }) => {
 // Free/Paid lives in Settings › AI: the catalog main sends already follows it, and a change there reloads it here.
 // The menu lists providers that have a key (local ones need none), then the hovered or chosen provider's models.
 const shortId = id => String(id).replace(/^.*\//, '');   // "deepseek/deepseek-v4-flash" reads as its model name
-const keyed = () => !!S.cat && S.cat.providers.some(p => p.keySet && !p.local);
+// A successful local model list can be the only available option. Do not select
+// it on the owner's behalf, or treat a bundled Ollama suggestion as a connection.
+const menuProvider = () => S.cat?.providers.find(p => p.keySet && !p.local)
+  || S.cat?.providers.find(p => p.keySet && p.local && p.models.length && (p.refreshedAt || p.id === 'custom'));
+const modelNeeded = () => S.provider || menuProvider() ? 'Pick a model first' :
+  S.cat?.paidKey ? 'Choose a paid model in Settings › AI' : 'Add an API key in Settings › AI';
 // reset: start from the saved default instead of the current pick. The current pick stays until the catalog answers,
 // so a click or send in between never sees an empty provider.
 async function loadModels(reset = false) {
@@ -403,12 +408,13 @@ function selectModel(providerId, model) {
 const currentModel = () => S.model;
 function rememberModel() { if (S.provider && S.model) call(api.ai.setModel(S.provider, S.model)); }
 function renderPick() {
-  const b = $('modelBtn'), p = S.cat && S.cat.providers.find(x => x.id === S.provider), add = !p && !keyed();
+  const b = $('modelBtn'), p = S.cat && S.cat.providers.find(x => x.id === S.provider), add = !p && !menuProvider();
+  const setup = add && S.cat?.paidKey;
   b.classList.toggle('nokey', add);
-  b.querySelector('.mn').textContent = p && S.model ? shortId(S.model) + (window.DotReasoning?.suffix(S.cat, S.provider, S.model) || '') : add ? 'Add a key' : 'Pick a model';
+  b.querySelector('.mn').textContent = p && S.model ? shortId(S.model) + (window.DotReasoning?.suffix(S.cat, S.provider, S.model) || '') : setup ? 'Choose a paid model' : add ? 'Add a key' : 'Pick a model';
   b.querySelector('.mp').textContent = p ? p.label : '';
-  b.title = p && S.model ? `${S.model} · ${p.label}` : add ? 'Add an API key in Settings › AI' : 'Choose a model';
-  b.setAttribute('aria-label', add ? 'Add an API key in Settings' : 'Model: ' + b.title);
+  b.title = p && S.model ? `${S.model} · ${p.label}` : add ? modelNeeded() : 'Choose a model';
+  b.setAttribute('aria-label', setup ? b.title : add ? 'Add an API key in Settings' : 'Model: ' + b.title);
   renderReasoning();
   renderAction();
 }
@@ -431,8 +437,8 @@ function option(kind, id, text, tag, selected) {
 }
 function openMenu() {
   if (!S.cat) return;
-  if (!S.provider && !keyed()) return call(api.settings('ai')); // "Add a key" opens Settings › AI
-  menuProv = S.provider || (S.cat.providers.find(p => p.keySet) || {}).id || '';
+  menuProv = S.provider || menuProvider()?.id || '';
+  if (!menuProv) return call(api.settings('ai'));
   $('modelFilter').value = '';
   $('modelMenu').hidden = false; $('modelBtn').setAttribute('aria-expanded', 'true');
   const trigger = $('modelBtn').getBoundingClientRect(), menu = $('modelMenu').getBoundingClientRect();
@@ -604,7 +610,7 @@ async function send() {
   }
   if (!text || S.busy) return;
   S.model = currentModel();
-  if ((!S.provider || !S.model) && !QUICK.test(text)) return status(keyed() || S.provider ? 'Pick a model first' : 'Add an API key in Settings › AI', true);
+  if ((!S.provider || !S.model) && !QUICK.test(text)) return status(modelNeeded(), true);
   status('');
   S.nonce = Math.random().toString(36).slice(2);
   setBusy(true);
@@ -821,7 +827,7 @@ function renderAction() {
   $('send').setAttribute('aria-label', label);
   const quick = !ready && !S.busy && QUICK.test($('input').value);
   $('send').disabled = !ready && !S.busy && !quick;
-  $('send').title = $('send').disabled ? 'Add a key to send' : label + ' (Enter)';
+  $('send').title = $('send').disabled ? modelNeeded() : label + ' (Enter)';
   $('voice').hidden = S.busy || text || !(dictationAvailable || mediaStt) || !ready && !window.dotVoiceChat?.canStartWithoutModel?.();
   if ($('voiceEngineButton')) $('voiceEngineButton').hidden = S.busy || !!text || !(dictationAvailable || mediaStt); // the engine choice shows whenever voice can start
 }

@@ -93,44 +93,88 @@
   }
   async function providers() {
     enter('providers'); title.textContent = 'Set up AI';
-    const token = revision, connected = new Set();
-    const later = button('Set up later', start), proceed = button('Continue', start, 'btn lead'); proceed.disabled = true;
+    const token = revision, connected = new Set(), paid = new Set();
+    const later = button('Set up later', () => close()), proceed = button('Continue', async () => {
+      if (token !== revision || !aiOn() || proceed.disabled) return;
+      if (connected.size) return start(true);
+      if (!paid.size) return;
+      // A checked key alone cannot switch the profile to paid use. Settings owns both the choice and the rate.
+      proceed.disabled = true;
+      await close(true, false);
+      if (!mode && aiOn()) {
+        const r = await call(dot.settings.open('ai'));
+        if (!r.ok) echo('Open Settings › AI to choose a model', 3500);
+      }
+    }, 'btn lead');
+    const update = () => {
+      proceed.disabled = !connected.size && !paid.size;
+      proceed.textContent = !connected.size && paid.size ? 'Choose a paid model…' : 'Continue';
+    };
+    update();
     foot.append(later, proceed);
     const result = await call(dot.ai.providers());
     if (token !== revision) return;
     if (!result.ok) { body.textContent = 'Could not load providers'; return; }
+    let activeEditor;
     for (const free of [false, true]) {
       const group = el('section', 'welcome-group');
       group.append(el('h2', '', free ? 'Free' : 'Paid')); body.append(group);
       for (const p of result.presets.filter(p => p.free === free)) {
         const row = el('form', 'welcome-provider'); row.dataset.provider = p.id;
-        row.append(el('span', '', p.label));
-        const url = p.keysUrl || p.docsUrl || p.pricingUrl;
-        if (url) {
-          const link = el('a', '', p.id === 'ollama' ? 'Open docs' : 'Get a key'); link.href = url;
-          link.onclick = e => { e.preventDefault(); suspend(); call(dot.tabs.new(url)); }; row.append(link);
-        } else row.append(el('span'));
+        const editor = el('div', 'welcome-key'); editor.id = 'keyFor' + p.id; editor.hidden = true;
         const needsKey = p.presetNeedsKey;
         const input = needsKey ? el('input') : null;
+        const save = button(needsKey ? 'Save' : 'Connect', () => {}); save.type = 'submit';
+        const status = el('output'); status.setAttribute('aria-live', 'polite'); status.id = 'checked' + p.id;
+        const opener = button('', () => toggle(editor.hidden, true), 'welcome-pick');
+        opener.setAttribute('aria-expanded', 'false'); opener.setAttribute('aria-controls', editor.id);
+        opener.setAttribute('aria-describedby', status.id);
+        const symbol = el('span', 'welcome-plus', '+'); symbol.setAttribute('aria-hidden', 'true');
+        opener.append(el('span', '', p.label), symbol);
+        function toggle(on, focus = false) {
+          if (on && activeEditor && activeEditor !== toggle) activeEditor(false);
+          if (on) activeEditor = toggle;
+          else {
+            if (activeEditor === toggle) activeEditor = null;
+            if (input) input.value = '';
+          }
+          editor.hidden = !on;
+          opener.setAttribute('aria-expanded', String(on));
+          if (focus) (on ? input || save : opener).focus();
+        }
         if (input) {
           input.type = 'password'; input.autocomplete = 'off'; input.spellcheck = false; input.maxLength = 512;
-          input.placeholder = 'Paste a key'; input.setAttribute('aria-label', p.label + ' API key'); row.append(input);
-        } else row.append(el('span'));
-        const save = button(needsKey ? 'Save' : 'Connect', () => {}); save.type = 'submit';
-        const status = el('output'); status.setAttribute('aria-live', 'polite'); row.append(save, status);
+          input.placeholder = 'Paste a key'; input.setAttribute('aria-label', p.label + ' API key'); editor.append(input);
+        }
+        const url = p.keysUrl || p.docsUrl || p.pricingUrl;
+        editor.append(save);
+        if (url) {
+          const link = el('a', '', p.id === 'ollama' ? 'Open docs' : 'Get a key'); link.href = url;
+          link.setAttribute('aria-label', link.textContent + ' · ' + p.label);
+          link.onclick = e => { e.preventDefault(); suspend(); call(dot.tabs.new(url)); }; editor.append(link);
+        }
+        row.append(opener, editor, status);
         row.onsubmit = async e => {
           e.preventDefault(); if (save.disabled) return;
           if (!aiOn() || mode !== 'providers') { if (input) input.value = ''; return; }
-          save.disabled = true; connected.delete(p.id); proceed.disabled = !connected.size;
+          save.disabled = true; if (input) input.readOnly = true;
+          connected.delete(p.id); paid.delete(p.id); update();
           status.textContent = 'Connecting'; status.dataset.state = '';
           const saved = input ? await call(window.DotProviderKey.save({ keys: { set: dot.welcome.key } }, p.id, input)) : { ok: true };
           const checked = saved.ok ? await call(dot.welcome.check(p.id)) : saved;
           if (token !== revision) return;
-          save.disabled = false; status.dataset.state = checked.ok ? 'connected' : 'error';
-          // Provider errors already redact credentials in providers.js. Plain text only.
-          status.textContent = checked.ok ? 'Connected' : String(checked.message || 'Could not connect').replace(/[-–—]/g, ' ');
-          if (checked.ok) connected.add(p.id);
-          proceed.disabled = !connected.size;
+          save.disabled = false; if (input) input.readOnly = false;
+          if (!checked.ok || !checked.models?.length) {
+            status.dataset.state = 'error';
+            status.textContent = checked.ok ? 'No chat models available' : String(checked.message || 'Could not connect').replace(/[-–—]/g, ' ');
+          } else {
+            const needsPaid = (checked.mode || result.mode) === 'free' && !checked.models.some(m => m.freeEligible);
+            (needsPaid ? paid : connected).add(p.id);
+            status.dataset.state = 'connected';
+            status.textContent = needsPaid ? 'Key saved · Paid models off' : 'Connected';
+            toggle(false, editor.contains(document.activeElement));
+          }
+          update();
         };
         group.append(row);
       }
@@ -224,7 +268,11 @@
       }
       if (e.key === 'Enter' && i >= 0) { e.preventDefault(); choices[i].click(); }
     }
-    if (e.key === 'Escape') { e.preventDefault(); close(); }
+    if (e.key === 'Escape' && !e.isComposing) {
+      e.preventDefault();
+      const editable = mode === 'providers' && card.querySelector('.welcome-pick[aria-expanded=true]');
+      if (editable) editable.click(); else close();
+    }
     if (e.key === 'Tab') {
       e.preventDefault();
       const nodes = [...card.querySelectorAll('button,a,input')].filter(n => !n.disabled && n.getClientRects().length);

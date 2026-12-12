@@ -19,6 +19,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§346. Welcome has one active key editor. Clear the input on close and switch. Continue needs an available model. Set up later closes setup. Paid-only keys can open Settings without activating paid use.
+
 §344. The focused window's bookmark shortcut can request the folder chooser through bookmarks:update by id. Ordinary broadcasts only refresh each window's own space. Task Manager labels a normal close as Close tab and offers no such action for a fixed Home.
 
 §341. Resolve the panel Pause by the /do turn and task id. In the bar select one task before pausing or handing back. Keep the note and tab choice with that task through list updates. The trusted `ghosts:steer` route checks the profile, page and task before using the live correction queue.

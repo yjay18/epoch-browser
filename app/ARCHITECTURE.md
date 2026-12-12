@@ -15065,3 +15065,10 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 - Chat, the agent fallback and Settings roles use the same eligibility decision. Settings can still inspect the entire catalog, including the prices of unavailable models. Chat marks a provider free only when every visible model is free.
 - Check the current profile mode and model again before sending each Chat or agent request, including retries. An intervening price change can stop the pending request without redirecting it. Use the actual sending profile for provider key status. A refused translation request records no usage.
 - Check the synthetic free-tier model in test/w6-aiset.js and the hidden aiset and reasoning suites. Test cap waits and agent retries without external calls.
+
+## 346. Complete setup with an available model
+
+- Welcome groups providers in two compact lists with one key editor open at a time. Closing or switching clears the field. Set up later closes without a tour. Only a usable model enables Continue. A checked paid-only key in Free mode opens Settings for the explicit paid decision.
+- Settings offers a model, its rate and the spend controls for that case. Before saving the chosen model and mode together, refresh the local catalog and compare provider, key metadata, price and mode. A mismatch requires a fresh selection. The defaults show only currently available choices.
+- Chat gives the same next action when there is no eligible cloud key. A refreshed local catalog can still be opened without choosing a model automatically. A bundled recommendation alone does not count as a connected server.
+- The Welcome, AI settings and R4 checks cover blank editors, rejection, later, price changes, recataloging, a paid selection and manual local selection. The opt-in passSetup captures the actual handoff at desktop and narrow widths using a disposable loopback catalog.

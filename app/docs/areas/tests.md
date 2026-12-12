@@ -315,6 +315,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/shotMotionNative.js](../../test/shotMotionNative.js) — Local native-view transitions. The parent owns the hidden, disposable profile and compositor.
 - [test/shotMotionPages.js](../../test/shotMotionPages.js) — Uses only the shot run&#39;s disposable profile. No model calls, jobs, imports or page actions are sent.
 - [test/shotMotionShell.js](../../test/shotMotionShell.js) — Supplemental motion frames; synthetic renderer data in the shot run&#39;s throwaway profile only.
+- [test/shotSetup.js](../../test/shotSetup.js) — Opt-in review of the handoff from Welcome to Settings. Output is composed with the real bar and tab.
 - [test/shotSketch.js](../../test/shotSketch.js) — One capture of Sketch to change &#40;§184&#41;: the page&#39;s masked picture with the owner&#39;s marks and the note bar.
 - [test/shotTrail.js](../../test/shotTrail.js) — One capture of the trail map &#40;§182&#41; under Back: a tab that went back and took another way.
 - [test/shotUploadCard.js](../../test/shotUploadCard.js) — §324: the outside-agent upload card in both themes, with synthetic paths; runs only via DOT&#95;SHOT&#95;PASSES=passUploadCard.

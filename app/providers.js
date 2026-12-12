@@ -517,7 +517,9 @@ async function refresh(id, { signal, lookup = false, inline = false, profile } =
   if (!r.ok) return r;
   const looked = lookup ? await lookupPrices(id, { signal, profile }) : null;
   const e = store()[id];
-  return { ok: true, provider: id, baseUrl: effectiveBase(id), at: e.at, source: e.source, models: modelsFor(id, 'paid', profile), summary: require('./ai-settings').summary(modelsFor(id, 'paid', profile)), ...(looked ? { lookup: looked } : {}) };
+  const models = modelsFor(id, 'paid', profile);
+  return { ok: true, provider: id, baseUrl: effectiveBase(id), at: e.at, source: e.source, models,
+    ...(inline ? { mode: mode(profile) } : {}), summary: require('./ai-settings').summary(models), ...(looked ? { lookup: looked } : {}) };
 }
 
 // ---- Free / Paid ----

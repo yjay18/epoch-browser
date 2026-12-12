@@ -955,6 +955,7 @@
         "test/shotLaunch.js",
         "test/shotMaterials.js",
         "test/shotAgentControl.js",
+        "test/shotSetup.js",
         "test/shotUploadCard.js",
         "test/shotMotionNative.js",
         "test/shotMotionPages.js",
@@ -4863,6 +4864,15 @@
       "edges": [
         {"kind": "amends", "target": "285", "scope": "A sung word lights a star path or an orbital stream instead of drawing a second full line"},
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
+      ]
+    },
+    "346": {
+      "summary": "Complete setup with an available model",
+      "areas": ["providers-spend", "shell-ipc", "internal-pages-docs", "chat-agent", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "240", "scope": "Welcome key setup and tour entry"},
+        {"kind": "amends", "target": "89", "scope": "Visible paid default and price selection"},
+        {"kind": "amends", "target": "345", "scope": "Key handoff obeys free eligibility"}
       ]
     },
     "345": {

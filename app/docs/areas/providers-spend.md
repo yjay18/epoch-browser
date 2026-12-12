@@ -16,6 +16,8 @@ Never log credentials or raw sensitive responses. Bind approval to provider/mode
 
 ## Current rules
 
+§346. A checked paid-only key in Free mode offers Settings → AI, where a priced selection is rechecked before saving mode and Chat model together. A local list in Chat is selectable after an explicit refresh without requiring a cloud key. Keep local recommendations out of automatic fallback.
+
 §345. A positive published or non-exempt manual rate overrides a provider’s free tier in Free mode. modelsFor returns freeEligible to the pickers. A request waiting for a cap choice or transport retry must recheck the selected model and profile mode before it goes out.
 
 §321: Mistral is a paid provider. Its key link opens Vibe keys, and Mistral Vibe is a paid plan, so Mistral is never offered or picked in Free mode and its calls are priced (Dot's estimate when Mistral publishes no price), counted in Spending and held to the caps.

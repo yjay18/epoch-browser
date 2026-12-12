@@ -27,8 +27,11 @@ window.DotAISettings = (() => {
     });
     return node;
   }
-  function dropdown(label, value, groups, save) {
-    const row = el('div', 'ai-default'), text = el('div'), trigger = button(value || 'Add a provider', () => open(), 'btn ai-pick');
+  function dropdown(label, value, groups, save, provider) {
+    const selectable = item => item.text === value && (!provider || provider === item.p?.id);
+    const selected = groups.flatMap(g => g.items).find(selectable);
+    const row = el('div', 'ai-default'), text = el('div'), trigger = button(selected?.text || 'Choose a model', () => open(), 'btn ai-pick');
+    if (selected?.p) trigger.title = selected.p.label + ' · ' + selected.text;
     trigger.setAttribute('aria-label', label); trigger.setAttribute('aria-haspopup', 'listbox'); trigger.setAttribute('aria-expanded', 'false');
     text.append(el('span', 'label', label));
     trigger.hidden = !groups.some(g => g.items.length);
@@ -43,7 +46,7 @@ window.DotAISettings = (() => {
         box.append(el('div', 'sub', group.label));
         for (const item of group.items) {
           const b = button(item.text, async () => { close(); trigger.focus(); await save(item); document.querySelector(`#aiDefaults [aria-label="${CSS.escape(label)}"]`)?.focus(); }, 'ai-option');
-          b.setAttribute('role', 'option'); b.setAttribute('aria-selected', String(item.text === value)); box.append(b);
+          b.setAttribute('role', 'option'); b.setAttribute('aria-selected', String(item === selected)); box.append(b);
         }
         if (group.items.length) menu.append(box);
       }
@@ -73,6 +76,66 @@ window.DotAISettings = (() => {
     const r = await env.call(env.api.settings.set('ai', { ...pick(item.p, item.m), mode: env.S.settings.ai.mode }));
     if (!r.ok) env.fail('ai', r); else { env.S.settings.ai = r.value; env.renderAi(); }
   }
+  // Only for a profile with a usable key but no cloud model it can use in Free mode.
+  // Keep the existing Settings writer as the only way to activate a paid default.
+  function setup() {
+    const root = $('aiSetup'), { S, api, call } = env;
+    const connected = S.presets.filter(p => p.keySet && !p.rejected && p.models.length);
+    const candidates = connected.filter(p => p.at && !p.models.some(m => m.freeEligible));
+    const show = S.settings.ai.mode === 'free' && candidates.length && !connected.some(p => p.models.some(m => m.freeEligible));
+    const previous = root.querySelector('select')?.value;
+    root.replaceChildren(); root.hidden = !show;
+    if (!show) return;
+    const label = el('label', 'label', 'Paid Chat model'), select = el('select', 'field mono');
+    label.htmlFor = select.id = 'aiSetupModel';
+    const models = new Map(), rate = el('output', 'mono'), warning = el('output', 'status');
+    rate.id = 'aiSetupRate'; rate.setAttribute('for', select.id);
+    select.setAttribute('aria-describedby', rate.id);
+    const caps = el('a', 'sub', 'Spend caps'); caps.href = '#spending';
+    const stamp = (p, m) => JSON.stringify([p.id, p.baseUrl, p.addedAt, m.id, m.inPrice, m.outPrice, m.priceSource, m.freeEligible]);
+    for (const p of candidates) for (const m of p.models) {
+      const key = p.id + ':' + m.id, option = el('option', '', p.label + ' · ' + m.id);
+      option.value = key; select.append(option); models.set(key, { p, m });
+    }
+    if (models.has(previous)) select.value = previous;
+    const priceText = n => n > 0 && n < 0.0001 ? '< $0.0001' : price(n);
+    const showRate = () => {
+      if (!models.has(select.value)) { rate.textContent = ''; return; }
+      const { m } = models.get(select.value);
+      rate.textContent = (m.est ? 'Estimated · ' : '') + priceText(m.inPrice) + ' in / ' + priceText(m.outPrice) + ' out per 1M tokens';
+      warning.hidden = true;
+    };
+    select.onchange = showRate; showRate();
+    const activate = button('Use paid models', async () => {
+      if (activate.disabled || !root.contains(select) || !models.has(select.value) || document.documentElement.dataset.dotAi === 'off') return;
+      const { p, m } = models.get(select.value);
+      select.disabled = activate.disabled = true;
+      try {
+        // A second window can replace the key, change the rate or turn AI off while this sheet is open.
+        const fresh = await call(api.ai.providers(true));
+        if (!root.contains(select) || document.documentElement.dataset.dotAi === 'off') return;
+        const current = fresh.presets?.find(x => x.id === p.id), model = current?.models.find(x => x.id === m.id);
+        if (!fresh.ok || fresh.mode !== 'free' || !current?.keySet || current.rejected || !model || stamp(current, model) !== stamp(p, m)) {
+          await env.loadProviders();
+          env.say('ai', 'The key or model changed. Check the current selection.', 'err');
+          return;
+        }
+        const result = await call(api.settings.set('ai', { ...pick(p, m), mode: 'paid' }));
+        if (!result.ok) {
+          warning.textContent = 'Could not save this model'; warning.hidden = false;
+          return;
+        }
+        S.settings.ai = result.value;
+        await env.loadProviders();
+        env.say('ai', '✓ ' + p.label + ' · ' + m.id);
+        $('aiDefaults').querySelector('.ai-pick')?.focus({ preventScroll: true });
+      } finally { select.disabled = activate.disabled = false; }
+    }, 'btn lead');
+    activate.id = 'aiSetupUse'; activate.setAttribute('aria-describedby', rate.id);
+    const controls = el('div', 'ai-setup-controls'), actions = el('div', 'ai-setup-actions');
+    controls.append(label, select, rate); actions.append(activate, caps);
+    root.append(controls, actions, warning);
+  }
   function defaults() {
     const focused = document.activeElement?.dataset.reasoning, focusGroup = document.activeElement?.parentElement?.getAttribute('aria-label');
     const { S } = env, ai = S.settings.ai, cur = env.presetIdOf(ai), selected = S.presets.find(p => p.id === cur);
@@ -81,11 +144,11 @@ window.DotAISettings = (() => {
     const translationGroups = groups.filter(g => g.label === selected?.label);
     const dashGroups = [{ label: 'Automatic', items: [{ text: 'Chat model', value: 'chat' }, { text: 'Cheapest model', value: 'cheap' }] }, ...groups];
     $('aiDefaults').replaceChildren(
-      dropdown('Chat', ai.model, groups, saveAI),
+      dropdown('Chat', ai.model, groups, saveAI, cur),
       dropdown('Agent (/do)', S.settings.agentModel?.model || 'Chat model', [{ label: 'Automatic', items: [{ text: 'Chat model', value: 'chat' }] }, ...groups], async item => { // §219
         const r = await env.call(env.api.settings.set('agentModel', item.value === 'chat' ? { preset: '', model: '' } : { preset: item.p.id, model: item.m.id }));
         if (!r.ok) env.fail('ai', r); else { S.settings.agentModel = r.value; defaults(); }
-      }),
+      }, S.settings.agentModel?.preset),
       dropdown('Translate and writing help', translated, translationGroups, async item => {
         const r = await env.call(env.api.settings.set('translation', { model: item.m.id }));
         if (!r.ok) env.fail('ai', r); else { S.settings.translation = r.value; defaults(); }
@@ -94,7 +157,7 @@ window.DotAISettings = (() => {
         const model = item.value || item.p.id + ':' + item.m.id;
         const r = await env.call(env.api.dashboards.configure({ model }));
         if (!r.ok) env.fail('ai', r); else { dashboard = model; defaults(); }
-      })
+      }, dashboard.includes(':') ? dashboard.slice(0, dashboard.indexOf(':')) : null)
     );
     [...$('aiDefaults').children].forEach((row, i) => {
       const job = ['chat', 'agent', 'translation', 'dashboard'][i], box = el('div', 'ai-job');
@@ -103,6 +166,7 @@ window.DotAISettings = (() => {
         if (!r.ok) env.fail('ai', r); else S.settings.reasoning = r.value;
         return r;
       }, ['Chat', 'Agent', 'Translate and writing', 'Dashboards and routines'][i] + ' reasoning');
+      box.hidden = row.querySelector('.ai-pick').hidden;
       row.replaceWith(box); box.append(row, control);
     });
     if (focused && focusGroup) $('aiDefaults').querySelector(`[aria-label="${CSS.escape(focusGroup)}"] [data-reasoning="${focused}"]`)?.focus();
@@ -169,6 +233,7 @@ window.DotAISettings = (() => {
   }
   function providers(e) {
     env = e; const { S } = e; S.chips.clear(); S.dates.clear(); S.scopes.clear();
+    setup();
     const keyed = S.presets.filter(eligible), rest = S.presets.filter(p => !eligible(p));
     $('provList').replaceChildren(...keyed.map(card)); $('aiAddList').replaceChildren(...rest.map(card));
     $('aiAddProvider').hidden = !rest.length;
