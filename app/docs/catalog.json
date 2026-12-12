@@ -4869,6 +4869,16 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "400": {
+      "summary": "Inspect Chat attachments before sending",
+      "areas": ["chat-agent", "ghost-viewer", "tests", "shell-ipc"],
+      "edges": [
+        {"kind": "amends", "target": "399", "scope": "Inspect an attachment without replacing it or changing the draft."},
+        {"kind": "amends", "target": "50", "scope": "Show the masked crop and text already held for this owner."},
+        {"kind": "amends", "target": "212", "scope": "Review a dropped or pasted picture locally."},
+        {"kind": "amends", "target": "221", "scope": "Show plain text without loading PDFs in the Chat renderer."}
+      ]
+    },
     "399": {
       "summary": "A pending attachment belongs to the draft that started it",
       "areas": ["chat-agent", "ghost-viewer", "tests", "shell-ipc"],

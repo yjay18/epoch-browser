@@ -19,12 +19,17 @@ module.exports = async ({ check, until, tabs, loaded, P0 }) => {
     const C = js => tabs.wcOf(CT).executeJavaScript(js);
     await until(() => C(`typeof attachFile === 'function'`), 5000);
     const drop = (name, type, bytes) => C(`(() => { const dt = new DataTransfer(); dt.items.add(new File([Uint8Array.from(atob(${JSON.stringify(bytes.toString('base64'))}), c => c.charCodeAt(0))], ${JSON.stringify(name)}, { type: ${JSON.stringify(type)} })); document.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); return true; })()`);
-    const chip = () => C(`(c => c.hidden ? null : { name: c.querySelector('.selection-name')?.textContent, buttons: [...c.querySelectorAll('button')].map(b => b.textContent), images: c.querySelectorAll('img').length })(document.getElementById('selectionChip'))`);
+    const chip = () => C(`(c => c.hidden ? null : { name: c.querySelector('.selection-name')?.textContent, buttons: [...c.querySelectorAll('.selection-actions button')].map(b => b.textContent), images: c.querySelectorAll('img').length })(document.getElementById('selectionChip'))`);
 
-    const text = '# Fixture notes\nThe moon is made of fixture cheese.';
+    const text = '# Fixture notes\nThe moon is made of fixture cheese. <b>Plain text</b>';
     await drop('notes.md', '', Buffer.from(text));
     check('221 a dropped Markdown file has Ask and Remove without a thumbnail', !!await until(async () => JSON.stringify(await chip()) === JSON.stringify({ name: 'notes.md', buttons: ['Ask', 'Remove'], images: 0 }), 5000), await chip());
     let n = requests.length;
+    await C(`$('selectionChip').querySelector('.attachment-open').click(); true`);
+    check('400 a text preview treats markup as literal text and makes no provider request', !!await until(() => C(`
+      $('attachmentPreview').open && $('previewText').textContent === ${JSON.stringify(text)} &&
+      !$('previewText').childElementCount && $('previewCrop').hidden && !$('previewWords').hidden`)) && requests.length === n);
+    await C(`$('previewDone').click(); true`);
     const sent = await chat.send({ provider: 'custom', model: 'p10-text', text: 'Summarize the file', selectionId: await C('selection.id') });
     const parts = requests.slice(n).at(-1)?.messages?.at(-1)?.content;
     const context = Array.isArray(parts) ? parts.filter(p => p.type === 'text').map(p => p.text).join('\n') : parts || '';
@@ -36,6 +41,8 @@ module.exports = async ({ check, until, tabs, loaded, P0 }) => {
     await drop('report.pdf', 'application/pdf', Buffer.from('%PDF-1.7\nfixture'));
     check('221 a dropped PDF is attached without a thumbnail', !!await until(async () => (await chip())?.name === 'report.pdf' && (await chip()).images === 0, 5000), await chip());
     n = requests.length;
+    check('400 an attached PDF has no inline document renderer', await C(`(async () =>
+      !$('selectionChip').querySelector('button.attachment-open') && !(await dotChat.selectionAction(selection.id, 'preview')).ok)()`));
     const refused = await chat.send({ provider: 'custom', model: 'claude-p10', text: 'Summarize the PDF', selectionId: await C('selection.id') });
     check('221 an OpenAI-compatible Claude cannot receive PDFs and sends nothing', !refused.ok && refused.message === 'this model can’t read PDFs · pick another' && requests.length === n, refused);
 

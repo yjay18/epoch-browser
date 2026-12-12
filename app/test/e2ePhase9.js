@@ -28,13 +28,45 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports }) => {
     await until(() => C(`typeof attachFile === 'function'`), 5000);
     const file = (name, type, b64) => `new File([Uint8Array.from(atob(${JSON.stringify(b64)}), c => c.charCodeAt(0))], ${JSON.stringify(name)}, { type: ${JSON.stringify(type)} })`;
     const drop = f => C(`(() => { const dt = new DataTransfer(); dt.items.add(${f}); document.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); return true; })()`);
-    const chip = () => C(`(c => c.hidden ? null : { name: c.querySelector('.selection-name')?.textContent, buttons: [...c.querySelectorAll('button')].map(b => b.textContent) })(document.getElementById('selectionChip'))`);
+    const chip = () => C(`(c => c.hidden ? null : { name: c.querySelector('.selection-name')?.textContent, buttons: [...c.querySelectorAll('.selection-actions button')].map(b => b.textContent) })(document.getElementById('selectionChip'))`);
+
+    // Inspect a local image at actual size, return to Fit and dismiss without
+    // losing the file or changing the draft, even if the image is very wide.
+    const wide = require('electron').nativeImage.createFromBitmap(Buffer.alloc(1750 * 200 * 4, 176), { width:1750, height:200 }).toPNG().toString('base64');
+    await drop(file('panorama.png', 'image/png', wide));
+    if (!await until(async () => (await chip())?.name === 'panorama.png')) throw Error('Missing panorama');
+    await C(`$('selectionChip').querySelector('.attachment-open').click(); true`);
+    const fit = !!await until(() => C(`!$('previewCrop').hidden && !$('previewSize').disabled &&
+      $('previewImage').clientWidth < $('previewImage').naturalWidth`));
+    check('400 actual size scrolls within the dialog, then returns to Fit', fit && await C(`(() => {
+      const crop = $('previewCrop'), size = $('previewSize');
+      size.click();
+      const actual = $('previewImage').clientWidth === 1750 && crop.scrollWidth > crop.clientWidth &&
+        crop.scrollLeft > 0 && $('attachmentPreview').scrollWidth <= $('attachmentPreview').clientWidth;
+      size.click();
+      return actual && crop.scrollWidth <= crop.clientWidth && size.getAttribute('aria-pressed') === 'false';
+    })()`));
+    const sender = tabs.wcOf(CT);
+    for (const type of ['keyDown','keyUp']) sender.sendInputEvent({type, keyCode:'Escape'});
+    const dismissed = !!await until(() => C(`!$('attachmentPreview').open && !$('previewImage').hasAttribute('src') &&
+      document.activeElement === $('selectionChip').querySelector('.attachment-open') && selection?.text === 'panorama.png'`));
+    check('400 Escape returns to the intact file and releases the preview', dismissed);
+    if (!dismissed) await C('closePreview()');
 
     // §212: a dropped picture becomes the attachment, with Ask and Remove only (no page behind it)
     await drop(file('square.png', 'image/png', png));
     check('212 a picture dropped on chat is attached with Ask and Remove', !!await until(async () => JSON.stringify(await chip()) === JSON.stringify({ name: 'square.png', buttons: ['Ask', 'Remove'] }), 5000), await chip());
     const id = await C('selection.id');
     let n = requests.length;
+    await C(`$('selectionChip').querySelector('.attachment-open').click(); true`);
+    check('400 reviewing a picture uses only the local file', !!await until(() => C(`
+      $('attachmentPreview').open && $('previewImage').naturalWidth && !$('previewCrop').hidden &&
+      $('previewImage').src === ${JSON.stringify('data:image/png;base64,' + png)} && $('previewWords').hidden`)) && requests.length === n);
+    check('400 Done clears the decoded picture and returns focus to Preview', await C(`(() => {
+      $('previewDone').click();
+      return !$('attachmentPreview').open && !$('previewImage').hasAttribute('src') &&
+        document.activeElement === $('selectionChip').querySelector('.attachment-open');
+    })()`));
     const sent = await chat.send({ provider: 'custom', model: 'gpt-4o-p9', text: 'What is this?', selectionId: id });
     const parts = requests.slice(n).at(-1)?.messages?.at(-1)?.content;
     check('212 the model is sent the picture with the question', sent.ok && Array.isArray(parts) && parts.some(p => p.type === 'image_url' && p.image_url.url === 'data:image/png;base64,' + png) && parts.some(p => p.type === 'text' && p.text.includes('What is this?')), { sent, parts: JSON.stringify(parts)?.slice(0, 300) });

@@ -112,6 +112,14 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
     const picked = { ok:!!await until(() => !selection.pending.has(W)) };
     if (!picked.ok) { p.end(); throw Error('Pointer click did not commit'); }
     const result = await pickerPromise, a = selection.get(result.selection.id, P0, tabs);
+    await C(`selection = ${JSON.stringify(result.selection)}; renderSelection(); $('selectionChip').querySelector('.attachment-open').click(); true`);
+    check('400 preview shows the same masked crop plus selected text and host', !!await until(() => C(`
+      $('attachmentPreview').open && !$('previewCrop').hidden && $('previewImage').naturalWidth &&
+      $('previewImage').src === ${JSON.stringify('data:image/jpeg;base64,' + a.image.data)} &&
+      $('previewText').textContent === '42 orders' && $('previewSite').textContent === ${JSON.stringify(new URL(url).host)}`)));
+    await C('newChat()');
+    check('400 a draft switch closes the preview and clears its contents', await C(`
+      !$('attachmentPreview').open && !$('previewImage').hasAttribute('src') && !$('previewText').textContent && !$('previewSite').textContent`));
     check('D: selection carries a crop, safe text, structure, locator and URL', picked.ok && result.ok && a.image.data && a.text === '42 orders' && a.locator.css === '#metric' && a.structure.role === 'status' && a.url === url);
     check('D: no password, card or OTP value in attachment metadata', !/password-private|4242424242424242|485921|frame-private/.test(JSON.stringify({ text: a.text, structure: a.structure, locator: a.locator })));
     let foreign = false; try { selection.get(a.id, { id: P0.id }, tabs); } catch { foreign = true; }

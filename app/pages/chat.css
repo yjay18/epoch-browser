@@ -207,13 +207,38 @@ body.dock .row .lab-toggle { padding: 0 3px; }
 .attachment-menu{position:absolute;bottom:72px;left:16px;z-index:5;background:var(--panel,#18181b);border:1px solid var(--line,#424244);padding:6px;border-radius:8px}
 .selection-chip { display:flex; gap:7px 10px; align-items:center; flex-wrap:wrap; margin:8px 0; padding:9px; border:1px solid var(--line); border-radius:14px; background:color-mix(in srgb,var(--fg) 3%,var(--bg)); }
 .selection-chip[hidden] { display:none; }
-.selection-chip img { width:72px; height:auto; max-height:56px; object-fit:contain; border-radius:4px; }
-.selection-name { flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:500 13px 'Geist',sans-serif; }
+.selection-chip img { max-width:76px; height:auto; max-height:52px; object-fit:contain; border-radius:4px; }
+.selection-name { flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:500 13px var(--sans); }
+.attachment-open { display:flex; align-items:center; gap:9px; flex:1 1 100%; min-width:0; min-height:32px; border:0; background:none; padding:2px 6px; border-radius:8px; text-align:start; }
+button.attachment-open { cursor:pointer; }
+button.attachment-open:hover { background:var(--hover); }
+.attachment-open svg { flex:none; color:var(--accent); }
+.preview-link { color:var(--soft); font-size:11.5px; }
+.attachment-open:hover .preview-link { color:var(--fg); }
 .selection-actions { display:flex; flex-wrap:wrap; gap:3px; flex-basis:100%; align-items:center; }
 .selection-actions .btn { padding:0 7px; color:var(--fg); }
 .selection-actions .btn:last-child { margin-left:auto; color:var(--muted); }
-.selection-chip.file .selection-name { flex-basis:88px; }
-.selection-chip.file .selection-actions { flex-basis:auto; }
+.selection-chip.file .attachment-open { flex-basis:202px; }
+.selection-chip.file .selection-actions { flex:auto; }
+#attachmentPreview { padding:0; margin:auto; width:min(660px,calc(100vw - 24px)); max-width:none; max-height:min(88dvh,850px); color:var(--fg); background:var(--panel); border:1px solid var(--line-strong); border-radius:18px; box-shadow:0 12px 48px #0005; overflow:hidden; }
+#attachmentPreview[open] { display:flex; flex-direction:column; }
+#attachmentPreview::backdrop { background:#08080899; }
+.preview-head { display:flex; gap:14px; align-items:center; justify-content:space-between; padding:14px 16px; border-bottom:1px solid var(--line); }
+.preview-head > div { min-width:0; }
+#previewName,#previewSite { display:block; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+#previewName { font:550 15px/1.35 var(--sans); }
+#previewSite { color:var(--soft); font-size:11.5px; margin-top:3px; }
+.preview-content { padding:16px; overflow:auto; overscroll-behavior:contain; user-select:text; }
+#previewState { color:var(--soft); }
+#previewCrop { max-height:56dvh; overflow:auto; border-radius:6px; background:var(--hover); }
+#previewSize { display:flex; width:100%; min-height:64px; align-items:center; justify-content:center; padding:0; border:0; background:none; cursor:zoom-in; outline-offset:-2px; }
+#previewSize:disabled { opacity:1; cursor:default; }
+#previewImage { display:block; max-width:100%; max-height:56dvh; }
+#previewSize[aria-pressed=true] { width:max-content; min-width:100%; cursor:zoom-out; }
+#previewSize[aria-pressed=true] img { max-width:none; max-height:none; }
+#previewCrop:not([hidden]) + #previewWords { margin-top:16px; }
+#previewLabel { color:var(--soft); font:12px var(--mono); margin-bottom:6px; }
+#previewText { white-space:pre-wrap; overflow-wrap:anywhere; font:14px/1.55 var(--sans); }
 #attachmentWait .btn { color:var(--fg); }
 
 /* One box in both chat sizes; the plus is the only tool entry point. */

@@ -49,6 +49,12 @@ module.exports = async ({ p, profile, tabs, web, url, shell, S, until, overlay, 
       await snaps(mode + '-preparing', [dockView()]);
       if (!await run(`$('cancelAttachment').click(); $('attachmentWait').hidden && document.activeElement === $('input') &&
         $('input').value === 'Compare these with the return fares'`)) throw Error('Cancel lost the draft');
+      await run(`attachFile(new File(['SUNDAY · Porto → Lisbon\\n\\nTwo adults, returning after 17:00.\\nDirect service preferred.\\n\\n17:15   €52\\n18:05   €49\\n19:20   €44'], 'Return fares.txt', { type:'text/plain' })).then(() => true)`);
+      await snaps(mode + '-file', [dockView()]);
+      await run(`$('selectionChip').querySelector('.attachment-open').click(); true`);
+      await until('local file preview', () => run(`$('attachmentPreview').open && !$('previewWords').hidden`));
+      await snaps(mode + '-file-preview', [dockView()]);
+      await run(`$('previewDone').click(); true`);
     }
     await run('newChat().then(() => true)');
   };

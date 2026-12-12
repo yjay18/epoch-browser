@@ -16,6 +16,8 @@ Never expose a native page bridge to model content. Ordinary live transfers pres
 
 ## Current rules
 
+§400. The Chat preview reuses the saved masked image from the same window and profile. Never recapture or return widget tooling for a preview.
+
 §399. Cancel the exact picker on sender loss, draft change or window close. Validate the same page and bounds after each wait. Preserve both mask scans and queue ordering on timeout and cancellation.
 
 §390. Closing a viewer returns focus to the page only if it was open and the shell has no modal or overlay. Cleanup runs even when no viewer was open.

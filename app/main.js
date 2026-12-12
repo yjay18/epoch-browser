@@ -934,8 +934,8 @@ function handle(channel, fn, from = 'shell') {
     }
     if (!via) return FORBIDDEN;
     if (!settings.aiOn() && (/^(schedules:(?:open|run-now|chat|replay)|agent:|chat:|ghost|voice:|dictation:|media:(?:transcribe|speak|realtime|stream|stt-start|arm-mic|generate-image|edit-image|see|text)|listen:(?:.*(?:start|begin)|confirm-notes|arm-mic)|captions:.*(?:start|begin)|meeting-notes:.*(?:start|begin)|write-ai:|image:(?:open-art|screenshot|ask|describe|generate|edit)|teach:|routines:(?:run|test)|lab:(?:open|widget|run|exec)|skills:|memory:|providers:|ai:|pricing:|reading:translate|looks:change|sketch:start|takeover:(?:hand-back|show|watch)|watch:refind|widget:(?:generate|refind)|dashboards?:(?:generate|chat))/.test(channel) || channel === 'image:card-action' && ['ask', 'ocr', 'chat'].includes(payload?.action))) return settings.AI_OFF;
-    const retiring = channel === 'chat:selection-action' && payload?.action === 'remove';
-    if (windows.get(P.id) !== W && !PASSIVE.has(channel) && !retiring && !(channel === 'ai:mode' && payload?.mode === undefined)) setCurrent(W);
+    const localAttachment = channel === 'chat:selection-action' && ['remove', 'preview'].includes(payload?.action);
+    if (windows.get(P.id) !== W && !PASSIVE.has(channel) && !localAttachment && !(channel === 'ai:mode' && payload?.mode === undefined)) setCurrent(W);
     if (P.incognito && !sidebar.privateAllowed(W, channel)) { const no = incognito.refuse(channel, P); if (no) return no; } // pass D1 (25.4): AI off, nothing persisted
     const p = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
     if (KEY_GUARDED.has(channel) && Object.values(p).some(v => typeof v === 'string' && KEYISH.test(v))) return KEY_IN_TEXT;

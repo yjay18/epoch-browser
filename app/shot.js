@@ -14,7 +14,7 @@ const { homeReady, withCity } = require('./test/home-harness');
 const SIZES = [[1280, 800], [1440, 900]];
 const MOTION = process.argv.includes('--motion'); // slow-motion frames (§76) only on request: they outlast the normal run's deadline
 const W3_ANSWERS = { rewrite: 'Hello world. Thanks for the quick note, see you on Friday.', space: 'The Fresnel lens guided ships past the reef at night [1], and keepers read the tide from a brass gauge [1].', video: '[0:01] A welcome at the harbour\n[0:20] The tide turns at the lighthouse\n[0:41] A short goodbye' };
-const EXPECTED_PNGS = 532; // --motion frames (§76) keep their own manifests
+const EXPECTED_PNGS = 533; // --motion frames (§76) keep their own manifests
 const ONLY = process.env.DOT_SHOT_PASSES ? process.env.DOT_SHOT_PASSES.split(',').filter(Boolean) : null;
 const SETTLE_MS = 600; // a few frames after the DOM says ready; 300 ms caught stale frames on a loaded machine
 const TITLE = 'Account settings';
@@ -2831,6 +2831,11 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('selection image', () => C(`$('selectionChip').querySelector('img')?.naturalWidth > 0`));
       await sleep(SETTLE_MS);
       await shoot(p + '93-selection-chip', [view]);
+      await C(`$('selectionChip').querySelector('.attachment-open').click(); true`);
+      await until('the actual crop', () => C(`$('attachmentPreview').open && !$('previewCrop').hidden && $('previewImage').naturalWidth > 0`));
+      await sleep(SETTLE_MS);
+      await shoot(p + '93a-selection-preview', [view]);
+      await C(`$('previewDone').click(); true`);
       await unfit(view.webContents); await unfit(wc); setDock(false);
       settings.set('ghost',{...savedGhost,replay:'1d'});
       g=require('./ghost').of(profile).open({owner:'Orders review'});await g.navigate(url);g.report('Read the selected section');

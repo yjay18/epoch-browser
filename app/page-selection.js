@@ -132,7 +132,7 @@ function attachImage(P, tabs, tabId, bytes, mime) {
   attachments.set(id, { id, profile: P, tabs, at: Date.now(), url, space: tabs.spaceOf(tabId), text: '', structure: { tag: 'img', role: 'img', label: '', links: [] }, locator: { css: 'img', tag: 'img', attrs: {}, anchor: '', pattern: { kind: 'text', prefix: '', suffix: '' } }, image: { mime, data: bytes.toString('base64') } });
   return { id, url, ...(!image.isEmpty() ? { thumbnail: image.resize({ width: 180 }).toDataURL() } : {}), text: 'Image', ...(P.incognito ? { canWidget:false } : {}) };
 }
-/** §221: dropped files have no page behind them, so only Ask and Remove apply. */
+/** §221: dropped files have no page behind them. They cannot create widgets or watches. */
 function attachFile(P, tabs, bytes, name, type = '') {
   const buf = Buffer.isBuffer(bytes) ? bytes : bytes instanceof Uint8Array ? Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength) : Buffer.alloc(0);
   const unknown = 'Choose a PNG, JPEG, WebP, PDF or text file';
@@ -162,7 +162,7 @@ function attachFile(P, tabs, bytes, name, type = '') {
   const id = crypto.randomUUID(), label = clean(name, 80) || (kind === 'image' ? 'Image' : 'File');
   prune(tabs);
   attachments.set(id, { id, profile: P, tabs, at: Date.now(), url: '', dropped: true, kind, text: '', structure: { tag: kind === 'image' ? 'img' : kind, role: kind === 'image' ? 'img' : '', label, links: [] }, ...content });
-  return { id, ...(thumbnail ? { thumbnail } : {}), text: label, dropped: true };
+  return { id, ...(thumbnail ? { thumbnail } : {}), text: label, dropped: true, kind };
 }
 const dropped = id => attachments.get(id)?.dropped === true;
 function closeWindow(W) {
@@ -184,6 +184,12 @@ function register(c) {
   c.handle('chat:selection-action', ({ id, action }, { profile, W }) => {
     const a = get(id, profile, W.tabs);
     if (action === 'remove') { attachments.delete(id); return { ok: true }; }
+    if (action === 'preview') {
+      // The exact in-memory crop or file already owned by this window. Never
+      // reopen a path, recapture a page, render a PDF, or return page tooling.
+      if (a.kind === 'pdf') return { ok: false, error: 'unsupported' };
+      return { ok: true, text: a.text, image: a.image ? 'data:' + a.image.mime + ';base64,' + a.image.data : '' };
+    }
     if (a.dropped) throw Error('Invalid selection action');
     if (profile.incognito) throw Error('Widgets are unavailable in incognito');
     if (!['widget', 'watch'].includes(action)) throw Error('Invalid selection action');

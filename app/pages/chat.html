@@ -86,6 +86,29 @@
     </form>
   </main>
 </div>
+<template id="attachmentIcon">
+  <svg aria-hidden="true" width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M7 3H4Q3 3 3 4V7M13 3H16Q17 3 17 4V7M3 13V16Q3 17 4 17H7M17 13V16Q17 17 16 17H13M7.5 10H12.5M10 7.5V12.5"/>
+  </svg>
+</template>
+<dialog id="attachmentPreview" aria-labelledby="previewName" closedby="any">
+  <div class="preview-head">
+    <div><h3 id="previewName" dir="auto"></h3><span class="mono" id="previewSite" hidden></span></div>
+    <button id="previewDone" type="button" class="btn small" autofocus>Done</button>
+  </div>
+  <div class="preview-content">
+    <p id="previewState" role="status"></p>
+    <div id="previewCrop" hidden>
+      <button id="previewSize" type="button" aria-label="Actual size" aria-pressed="false">
+        <img id="previewImage" alt="Attachment">
+      </button>
+    </div>
+    <div id="previewWords" hidden>
+      <h4 id="previewLabel">Selected text</h4>
+      <pre id="previewText" dir="auto"></pre>
+    </div>
+  </div>
+</dialog>
 <script src="motion.js"></script><script src="ui-copy.js"></script>
 <script src="spend-words.js"></script>
 <script src="chat-voice.js"></script><script src="audio-capture.js"></script><script src="../read-aloud.js"></script><script src="realtime-client.js"></script><script src="panel-presets.js"></script><script src="chat-voice-host.js"></script>

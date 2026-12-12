@@ -617,6 +617,7 @@ async function steerReply(chatId, messageId, text) {
   }
 }
 async function send() {
+  if ($('attachmentPreview').open) return;
   if (attachmentJob) { $('cancelAttachment').focus(); return; }
   const text = $('input').value.trim();
   if (text.length > MAX_MESSAGE) { renderAction(); $('input').focus(); return; }
@@ -696,7 +697,7 @@ function focusReview(cardId) {
   row?.querySelector('.consent-no')?.focus({ preventScroll: true });
 }
 function listen() {
-  api.on('voice:closed', () => { cancelAttachment(); closeChatMenus(); });
+  api.on('voice:closed', () => { closePreview(); cancelAttachment(); closeChatMenus(); });
   api.on('chat:update', async d => {
     if (!d) return;
     if (d.kind === 'selection-ready') {
@@ -832,18 +833,94 @@ function closeChatMenus() {
 
 // Owner-picked content remains attached until Send or Remove.
 
+const preview = $('attachmentPreview'), previewImage = $('previewImage'), previewSize = $('previewSize');
+let inspecting = null;
+function closePreview() {
+  inspecting = null;
+  if (preview.open) preview.close();
+  previewImage.onload = previewImage.onerror = null;
+  previewImage.removeAttribute('src');
+  $('previewCrop').hidden = $('previewWords').hidden = $('previewSite').hidden = true;
+  $('previewName').textContent = $('previewSite').textContent = $('previewText').textContent = $('previewState').textContent = '';
+  previewSize.setAttribute('aria-pressed', 'false');
+}
+async function previewAttachment(event) {
+  if (!selection || attachmentJob || preview.open) return;
+  const task = inspecting = { target:selection };
+  const name = $('previewName'), site = $('previewSite'), state = $('previewState');
+  name.textContent = selection.dropped ? selection.text : 'Page selection';
+  if (selection.url) {
+    try { site.textContent = new URL(selection.url).host; site.hidden = !site.textContent; } catch {}
+  }
+  state.textContent = 'Opening…'; state.hidden = false;
+  // showModal remembers this button for Done, Escape and backdrop dismissals.
+  event.currentTarget.focus({ preventScroll:true });
+  preview.showModal();
+  preview.querySelector('.preview-content').scrollTop = 0;
+  const r = await call(api.selectionAction(task.target.id, 'preview'));
+  if (inspecting !== task || !preview.open || task.target !== selection) return;
+  if (!r.ok) { state.textContent = errText(r); return; }
+  if (r.text) {
+    $('previewText').textContent = r.text;
+    $('previewLabel').hidden = !!selection.dropped;
+    $('previewWords').hidden = false;
+  }
+  if (!r.image) { state.hidden = !!r.text; state.textContent = r.text ? '' : 'Empty file'; return; }
+  previewImage.onload = () => {
+    if (inspecting !== task) return;
+    state.hidden = true; $('previewCrop').hidden = false;
+    $('previewCrop').scrollTo(0, 0);
+    fitPreview();
+  };
+  previewImage.onerror = () => { if (inspecting === task) state.textContent = 'Image unavailable'; };
+  previewImage.src = r.image;
+}
+function fitPreview() {
+  if (!preview.open || $('previewCrop').hidden || previewSize.getAttribute('aria-pressed') === 'true') return;
+  previewSize.disabled = previewImage.clientWidth >= previewImage.naturalWidth && previewImage.clientHeight >= previewImage.naturalHeight;
+  previewSize.title = previewSize.disabled ? '' : 'Actual size';
+}
+previewSize.onclick = e => {
+  const crop = $('previewCrop'), b = previewImage.getBoundingClientRect();
+  const actual = previewSize.getAttribute('aria-pressed') === 'false';
+  previewSize.setAttribute('aria-pressed', String(actual));
+  if (!actual) { fitPreview(); return; }
+  previewSize.title = 'Fit';
+  const x = e.detail ? (e.clientX - b.left) / b.width : .5, y = e.detail ? (e.clientY - b.top) / b.height : .5;
+  crop.scrollTo(previewImage.clientWidth * x - crop.clientWidth / 2, previewImage.clientHeight * y - crop.clientHeight / 2);
+};
+window.addEventListener('resize', fitPreview);
+$('previewDone').onclick = closePreview;
+preview.addEventListener('keydown', e => e.stopPropagation());
+// A hidden view can defer the close event until a later paint. Clear the
+// decoded crop immediately when Escape or a backdrop press requests dismissal.
+preview.addEventListener('cancel', e => { e.preventDefault(); closePreview(); });
+preview.addEventListener('close', () => { if (!preview.open) closePreview(); });
 function renderSelection() {
+  if (inspecting) closePreview();
   const chip = $('selectionChip'); chip.replaceChildren(); chip.hidden = !selection || !!attachmentJob;
   if (chip.hidden) return;
+  const canPreview = selection.kind !== 'pdf';
+  const entry = canPreview ? button('', 'attachment-open', 'Preview ' + (selection.text || 'page selection'), previewAttachment) : el('div', 'attachment-open');
+  if (canPreview) entry.setAttribute('aria-haspopup', 'dialog');
+  if (!selection.dropped) entry.append($('attachmentIcon').content.cloneNode(true));
   if (selection.thumbnail) {
-    const img = document.createElement('img'); img.src = selection.thumbnail; img.alt = selection.dropped ? 'Image' : 'Page selection'; chip.append(img);
+    const img = document.createElement('img'); img.alt = '';
+    img.onload = () => {
+      const ratio = img.naturalWidth / img.naturalHeight;
+      if (ratio > 4 || ratio < .27) img.hidden = true;
+      else entry.querySelector('svg')?.remove();
+    };
+    img.src = selection.thumbnail; entry.append(img);
   }
   const actions = el('div', 'selection-actions');
   const name = el('span', 'selection-name', selection.text || 'Page selection');
   name.dir = 'auto'; name.title = name.textContent;
   const widgets = !selection.dropped && selection.canWidget !== false;
   chip.classList.toggle('file', !widgets);
-  chip.append(name, actions);
+  entry.append(name);
+  if (canPreview) entry.append(el('span', 'preview-link mono', 'Preview'));
+  chip.append(entry, actions);
   for (const [action, title] of [...(widgets ? [['widget', 'Make a widget'], ['watch', 'Watch this']] : []), ['ask', 'Ask'], ['remove', 'Remove']]) {
     const b = el('button', 'btn small quiet', title); b.type = 'button';
     b.addEventListener('click', async () => {
@@ -895,7 +972,7 @@ function finishAttachment(job, r) {
   if (!document.hidden) $('input').focus();
 }
 async function attachFile(file) {
-  if (S.busy || attachmentJob) return;
+  if (S.busy || attachmentJob || preview.open) return;
   const pdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
   const text = !pdf && (file.type.startsWith('text/') || file.type === 'application/json' || /\.(txt|md|markdown|csv|tsv|json|log|xml|yaml|yml|js|ts|py|html|css|sh|sql)$/i.test(file.name));
   if (file.size > (text ? 200 * 1024 : 20 * 1024 * 1024)) return status(pdf ? 'Choose a PDF of 20 MB or less' : text ? 'Choose a text file of 200 KB or less' : 'Images must be 20 MB or less', true);
@@ -912,7 +989,7 @@ document.addEventListener('dragover', e => { if (e.dataTransfer?.types.includes(
 document.addEventListener('drop', e => { const f = e.dataTransfer?.files[0]; if (!f) return; e.preventDefault(); attachFile(f); });
 $('input').addEventListener('paste', e => { const f = e.clipboardData?.files[0]; if (f) { e.preventDefault(); attachFile(f); } });
 async function selectOnPage() {
-  if (S.busy || attachmentJob) return;
+  if (S.busy || attachmentJob || preview.open) return;
   const job = startAttachment('picker', 'Preparing selection…');
   finishAttachment(job, await call(api.selectPage(job.request)));
 }
