@@ -123,7 +123,8 @@ function showTiming(value) {
   offsetOut.value = (offset > 0 ? '+' : offset < 0 ? '−' : '') + Math.abs(offset).toFixed(2) + ' s';
 }
 // Frames wait out the measured playback delay so the picture lands with the sound (Bluetooth).
-let visualDelay = 0;
+const frameQueue = DotVizAudio.createFrameQueue(receive);
+let allowLyrics = false;
 const sheet = DotVizLyricSheet.create(showControls);
 // Keep native Escape handling when there is no dialog, including if focus
 // has just returned from a modal or a menu in the renderer.
@@ -140,14 +141,16 @@ function configure(policy) {
   if (!policy) return;
   calm = policy.calm;
   document.body.classList.toggle('calm', !!calm);
-  visualDelay = Math.max(0, Math.min(0.4, Number(policy.visualDelay) || 0));
+  const allowed = !!(policy.mode === 'full' && policy.lyricsAvailable && policy.settings.lyrics);
+  if (mode !== policy.mode || allowLyrics !== allowed) frameQueue.clear();
+  allowLyrics = allowed;
   document.body.dataset.mode = mode = policy.mode;
   if (view.mode !== mode || view.quality !== policy.quality) view.setMode(mode, policy.quality);
   const saved = policy.settings;
   if (mode !== 'full' && gallery.open) gallery.close();
   lyricsControl.hidden = !policy.lyricsAvailable;
   lyricsSwitch.checked = saved.lyrics;
-  if (mode !== 'full' || !policy.lyricsAvailable || !saved.lyrics) {
+  if (!allowLyrics) {
     sheet.close();
     lyrics = undefined;
     reading = sheet.update(null);
@@ -169,6 +172,7 @@ function configure(policy) {
   DotViz.setIntensity(calm ? Math.min(0.45, saved.intensity) : saved.intensity);
   if (nextDesign) view.set(DotViz.getDesign(saved.design));
   syncAct();
+  frameQueue.setDelay(policy.visualDelay);
   syncLoop();
   if (!fixed && mode === 'mini' && active && visible()) draw(performance.now());
 }
@@ -297,7 +301,7 @@ function receive(value) {
     document.body.classList.toggle('fading', !active);
   }
   if (!value?.audio && value?.active != null) return;
-  lyrics = lyricsSwitch.checked || value?.mic ? value?.lyrics : null;
+  lyrics = allowLyrics && lyricsSwitch.checked ? value?.lyrics : null;
   if (mode === 'full') {
     showTiming(lyrics);
     showSync(lyrics);
@@ -313,10 +317,7 @@ function receive(value) {
   if (!frame) seen = null;
   if (mode === 'mini' && active && visible()) draw(frameAt);
 }
-window.dotViz?.onFrame(value => {
-  if (visualDelay > 0.005) setTimeout(receive, visualDelay * 1000, value);
-  else receive(value);
-});
+window.dotViz?.onFrame(frameQueue.push);
 window.dotVizHome = value => {
   if (mode !== 'home') return;
   configure(value.policy);
@@ -346,6 +347,7 @@ function syncLoop() {
   }
 }
 function subscribe() {
+  if (!visible()) { frameQueue.clear(); frame = seen = null; }
   dotViz.subscribe(visible() ? 60 : 0);
   syncLoop();
 }

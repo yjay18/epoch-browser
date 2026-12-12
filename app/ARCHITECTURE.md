@@ -15324,3 +15324,9 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 - Inspect pauses playback and moves the decoded frame to a local dialog. Zoom and Fit use the same masked capture. There is no live navigation or new permission. Purging recordings or leaving the viewer clears the enlarged image as well as the player.
 - Retry a frame that cannot be read only on a deliberate request. Group Replay with Watch, apart from the two actions that end a task.
 - Hidden Electron tests use a masked fixture, a live recording, a multi-step archive and an expired link. The UI captures cover narrow and wide layouts, light and dark themes, the task card, timeline, enlarged frame and keyboard controls.
+
+## 385. Keep artwork and words in sync across output and song changes
+
+- Each full or mini player uses one bounded frame queue for its measured output delay. Retime pending audio together when the device changes. Deliver only the newest due frame after a stall. Source resets and visibility or lyric-policy changes discard waiting frames. Keep Home and the bar on their existing delivery paths.
+- The visualizer host signals a change of enabled recording revision on the first frame of the new version. Clear retired text, hooks and word timers together across the ten designs and the Paradox acts. Keep ordinary within-song fades, beat motion and the underlying scene running.
+- Exercise a simulated 180 ms to wired output switch, longer delays, a reset, hidden output and a stalled clock. The reader fixture changes track in the same scene without an intervening empty frame. Verify that search has no residual letters and compare the fixed-clock lyric shots.

@@ -12,6 +12,54 @@ vm.runInNewContext(fs.readFileSync(require.resolve('../pages/visualizer/audio.js
 const audio = window.DotVizAudio;
 const sampleRate = 48000;
 
+// Change devices in the middle of a line, and advance a stalled renderer
+// without relying on real wall-clock scheduling.
+{
+  let now = 0, index = 0;
+  const pending = new Map(), shown = [];
+  const queue = audio.createFrameQueue(value => shown.push(value?.audio?.id ?? value), {
+    performance: { now: () => now },
+    setTimeout(fn, ms) { pending.set(index, { fn, at: now + ms }); return index++; },
+    clearTimeout(id) { pending.delete(id); }
+  });
+  function advance(ms) {
+    now += ms;
+    for (const [id, timer] of pending) {
+      if (timer.at > now) continue;
+      pending.delete(id);
+      timer.fn();
+    }
+    assert.ok(pending.size <= 1);
+  }
+  const frame = id => queue.push({ audio: { id } });
+  queue.setDelay(0.18);
+  frame(1); advance(20); frame(2); advance(159);
+  assert.deepEqual(shown, []);
+  advance(1);
+  assert.deepEqual(shown, [1]);
+  // The pending second frame becomes due when switching to speakers. It
+  // cannot arrive after a newer frame or bring a dismissed line back.
+  queue.setDelay(0.002); frame(3); advance(300);
+  assert.deepEqual(shown, [1, 2, 3]);
+  queue.setDelay(0.1); frame(4); advance(50);
+  queue.setDelay(0.3); advance(200);
+  assert.equal(shown.at(-1), 3);
+  advance(50);
+  assert.equal(shown.at(-1), 4);
+  frame(5); advance(10); frame(6); queue.push(null); advance(600);
+  assert.deepEqual(shown, [1, 2, 3, 4, null]);
+  frame(7); queue.clear(); advance(500);
+  assert.equal(shown.at(-1), null);
+  queue.setDelay(5);
+  frame(8); advance(399); advance(1);
+  assert.equal(shown.at(-1), 8);
+  for (let id = 9; id < 75; id++) frame(id);
+  assert.equal(pending.size, 1);
+  advance(1500);
+  assert.deepEqual(shown.slice(-2), [8, 74]);
+  assert.equal(pending.size, 0);
+}
+
 for (const bpm of [95, 120, 126, 132]) {
   for (const gain of [0.1, 0.2, 0.5, 1]) {
     const beat = 60 / bpm;

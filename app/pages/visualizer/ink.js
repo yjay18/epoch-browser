@@ -738,6 +738,7 @@ void main() {
 
           // --- lyrics: pour each sung word into the water; the hook word lands as a splash ---
           const lyrOn = LB ? LB.step(audio, t) : false;
+          if (ctx.lyricsChanged) hookT = -9;
           const cur = lyrOn ? LB.cur : null, prevL = lyrOn ? LB.prev : null;
           let pourAny = false, hookPour = 0;
           if (lyrOn) {

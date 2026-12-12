@@ -15,6 +15,12 @@
       const lyr = ctx.lyrics;
       const on = !!(lyr && lyr.enabled && timer && (ctx.mode === 'full' || ctx.mode === 'alone'));
       state.changed = false; state.hookFired = false; state.word = null;
+      if (ctx.lyricsChanged) {
+        lineId = undefined;
+        state.line = null; state.hook = -1;
+        wordAt = -9; lastWord = ''; chorusDone = false;
+        timer?.reset();
+      }
       if (!on) {
         if (state.on || state.line) { state.on = false; state.line = null; state.changed = true; chorusDone = false; lineId = undefined; timer?.step(null, audio); }
         state.fired = none;

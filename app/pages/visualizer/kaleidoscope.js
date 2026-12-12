@@ -480,6 +480,7 @@ void main() {
 
           // lyrics: the newest sung word takes over the mandala; the hook word blooms into a double rosette
           const lyrOn = LB ? LB.step(audio, t) : false;
+          if (ctx.lyricsChanged) wordAt = -9;
           const cur = lyrOn ? LB.cur : null;
           if (cur && LB.changed) lyrTex[cur.slot].update(LB.canvases[cur.slot]);
           if (cur && LB.fired.length) {

@@ -715,7 +715,7 @@ void main(){ o = vec4(texture(u_neb, v_uv).rgb * u_on, 1.0); }`;
 
           // ----- lyric constellations -----
           lyr.frame(t, audio);
-          if (!lyr.active) hookFig = null;
+          if (!lyr.active || ctx.lyricsChanged) hookFig = null;
           const bar = (60 / clamp(audio.bpm || 120, 70, 180)) * 4;
           const cur = lyr.cur;
           if (cur && cur.hook >= 0 && (!hookFig || hookFig.line !== cur)) {

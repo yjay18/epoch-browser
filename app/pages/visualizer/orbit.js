@@ -625,7 +625,7 @@ void main(){
 
           // ----- lyrics: word trails and the hook word -----
           lyr.frame(t, audio);
-          if (!lyr.active) hook = null;
+          if (!lyr.active || ctx.lyricsChanged) hook = null;
           const cur = lyr.cur;
           if (cur && cur.hook >= 0 && (!hook || hook.line !== cur) && cur.lit[cur.hook] < 0) {
             const until = cur.at[cur.hook] - lyr.lineAt(cur, t);

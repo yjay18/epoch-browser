@@ -141,9 +141,23 @@ app.whenReady().then(async () => {
     await contents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width: 320, height: 480, deviceScaleFactor: 1, mobile: false });
     await capture('recordings-compact');
     await run('sheet.close(); true');
-    Object.assign(song, { status: 'none', lines: [], manual: false, remembered: false, saved: false, canSave: false,
+    Object.assign(song, { revision: 2, status: 'none', lines: [], manual: false, remembered: false, saved: false, canSave: false,
       artist: 'Video channel', album: '' });
-    await scene('constellation', 'neon', 390, 590);
+    await contents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width: 390, height: 590, deviceScaleFactor: 1, mobile: false });
+    // Switch recordings without a navigation or an intervening empty frame.
+    // While looking for another recording, no letters from the old version
+    // should float behind the search box.
+    const changed = await run(`(() => {
+      receive(packet); view.render(packet.audio, 6.6, { fixedClock: true });
+      const before = view.lyricSource;
+      packet.lyrics = { ...packet.lyrics, artist: 'Video channel', revision: 2, state: 'none',
+        mode: 'none', line: null, words: [], hook: [] };
+      receive(packet); view.render(packet.audio, 6.63, { fixedClock: true });
+      const switched = view.lyricsChanged && view.lyricSource === 2;
+      view.render(packet.audio, 6.66, { fixedClock: true });
+      return before === 1 && switched && !view.lyricsChanged;
+    })()`);
+    if (!changed) throw Error('Lyric version did not change exactly once');
     await run('sheet.launch()');
     await capture('search-title');
     const lookup = await run('({ open: sheet.open, status: lyrics?.state, header: document.getElementById("sheet-title").textContent, ' +

@@ -727,11 +727,11 @@ void main() {
         burstNow = false;
         if (!track) return;
         const st = track.step(audio, t);
-        if (!st.on) {
+        if (!st.on || ctx.lyricsChanged) {
           LS.pending = null;
           LS.target = LS.pres = HS.target = HS.pres = lyP = hookFlare = 0;
           hookStruck = false;
-          return;
+          if (!st.on) return;
         }
         if (st.changed) {
           LS.target = 0;

@@ -2696,12 +2696,13 @@ void main() {
       const bare = (w) => w.replace(/'/g, '');
       function lyricsUpdate(t, audio, on) {
         const L = ctx.lyrics;
-        if (!on) {
+        if (!on || ctx.lyricsChanged) {
           if (lineId !== null || slots[0].live || slots[1].live || monAt > -9) {
             lineId = null; slots[0].live = slots[1].live = false; monAt = -9; hook = null;
             if (timer) timer.step(null, audio);
           }
-          return;
+          chorusDone = false; lastWordAt = -9;
+          if (!on) return;
         }
         const line = L.mode === 'synced' ? L.line : null;
         const words = line && line.words && line.words.length ? line : null;

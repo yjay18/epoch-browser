@@ -82,10 +82,11 @@
       const on = !!(!suspended && timer && lyr && lyr.enabled && (ctx.mode === 'full' || ctx.mode === 'alone'));
       S.changed = false;
       S.fired = NONE;
-      if (!on) {
+      if (!on || ctx.lyricsChanged) {
         if (S.on) { S.cur = S.prev = null; beatLine = null; chorusDone = false; S.hookAt = -9; timer.reset(); }
         S.on = false;
-        return false;
+        lastBeat = -9;
+        if (!on) return false;
       }
       S.on = true;
       let line = null;

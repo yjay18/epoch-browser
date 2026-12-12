@@ -429,6 +429,14 @@ void main(){
       let lineId, hookPlan = null, chorusDone = false, bigWord = '', hookFlash = -9;
       const bare = text => text.replace(/'/g, '');
       function updateLine(t, bpm, home, audio) {
+        if (ctx.lyricsChanged) {
+          // Remove both timed letters and the untimed word particles.
+          // The rain itself is independent and keeps moving.
+          falive.fill(0);
+          lineId = undefined; hookPlan = null; chorusDone = false;
+          wordT = 99; bigWord = ''; hookFlash = -9;
+          timer?.reset();
+        }
         const line = home || !timer ? null : ctx.lyrics?.line;
         const words = line?.words?.length ? line : null;
         if (line?.id !== lineId) {

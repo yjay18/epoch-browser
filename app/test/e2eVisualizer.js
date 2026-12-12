@@ -949,11 +949,11 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         [t.hidden, l.hidden] = was;
         return Math.abs(x - y); })()`);
       check('278 The design menu stays put when lyric controls come and go', moved < 0.5, moved);
-      const comp = state(W).compensation, frameDelay = await lyricScreen.executeJavaScript('visualDelay');
+      const comp = state(W).compensation, frameDelay = await lyricScreen.executeJavaScript('frameQueue.delay');
       check('270 Delay compensation is measured, applied and clamped', !!comp &&
         ['capture', 'output', 'base', 'display', 'lyric', 'visual'].every(name => Number.isFinite(comp[name])) &&
         comp.visual >= 0 && comp.visual <= 0.4 && comp.lyric >= -0.05 && comp.lyric <= 0.45 &&
-        Math.abs(frameDelay - comp.visual) < 1e-9, { comp, frameDelay });
+        Math.abs(frameDelay - (comp.visual > 0.005 ? comp.visual : 0)) < 1e-9, { comp, frameDelay });
       async function title(track) {
         await song.executeJavaScript(`song.currentTime = 6; navigator.mediaSession.metadata = new MediaMetadata({
           title: ${JSON.stringify(track)}, artist: 'Fixture Artist' }); true`);

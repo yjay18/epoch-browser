@@ -670,6 +670,7 @@ void main() {
           t0 = t;
           hookFlash *= Math.exp(-dt * 3);
           lyrOn = LB ? LB.step(audio, t) : false;
+          if (ctx.lyricsChanged) { hookAt = -9; hookFlash = 0; }
           la.fill(0);
           if (lyrOn) {
             const cur = LB.cur, prev = LB.prev;

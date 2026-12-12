@@ -886,8 +886,51 @@
   }
   const emptySpectrum = new Float32Array(128);
   const emptyWaveform = new Float32Array(2048);
+  // Match the output device with one timer. Retiming the entire queue keeps
+  // queued Bluetooth frames from playing after a switch to speakers.
+  function createFrameQueue(receive, clock = root) {
+    const queue = [];
+    let delay = 0, timer;
+    function cancel() {
+      if (timer !== undefined) clock.clearTimeout(timer);
+      timer = undefined;
+    }
+    function clear() { cancel(); queue.length = 0; }
+    function flush() {
+      timer = undefined;
+      const now = clock.performance.now();
+      let ready;
+      while (queue.length) {
+        const remaining = queue[0].at + delay - now;
+        if (remaining > 0) {
+          timer = clock.setTimeout(flush, Math.ceil(remaining));
+          break;
+        }
+        ready = queue.shift();
+      }
+      // Events have cumulative counters. After a stall, draw the newest due
+      // frame once instead of replaying every missed beat in a single paint.
+      if (ready) receive(ready.value);
+    }
+    function setDelay(seconds) {
+      const ms = Math.min(400, (Number(seconds) || 0) * 1000);
+      const next = ms > 5 ? ms : 0;
+      if (delay === next) return;
+      delay = next;
+      if (queue.length) { cancel(); flush(); }
+    }
+    function push(value) {
+      if (!value?.audio) { clear(); receive(value); return; }
+      if (!delay) { receive(value); return; }
+      // At most 24 frames at 60 Hz and 400 ms, with a little scheduling slack.
+      if (queue.length === 30) queue.shift();
+      queue.push({ value, at: clock.performance.now() });
+      if (timer === undefined) flush();
+    }
+    return { push, setDelay, clear, get delay() { return delay / 1000; } };
+  }
   root.DotVizAudio = {
-    update, idle,
+    update, idle, createFrameQueue,
     attach(context, node) {
       SR = context.sampleRate;
       computeSpecEdges();

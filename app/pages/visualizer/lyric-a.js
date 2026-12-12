@@ -194,6 +194,12 @@ void main(){
         const L = ctx.lyrics;
         const on = !!(L?.enabled && (ctx.mode === 'full' || ctx.mode === 'alone'));
         api.active = on;
+        if (ctx.lyricsChanged) {
+          cur = prev = api.keep = null;
+          chorusDone = false;
+          lastUntimed = -9;
+          timer?.reset();
+        }
         if (prev && t - prev.gone > 3) prev = null;
         if (!on) {
           // off costs nothing per frame: the timer only hears about it once

@@ -667,11 +667,11 @@ void main() {
       function lyrics(audio, t, dt, K) {
         if (!track) return;
         const st = track.step(audio, t);
-        if (!st.on) {
+        if (!st.on || ctx.lyricsChanged) {
           lyShown = hookOn = false;
           lyHold = -1;
           ly0a = ly1a = hookA = hookF = nd = 0;
-          return;
+          if (!st.on) return;
         }
         if (st.changed) {
           if (st.line) {

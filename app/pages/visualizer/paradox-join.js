@@ -409,6 +409,7 @@ void main() {
           get frameMs() { return ctx.frameMs; },
           get sprites() { return ctx.sprites; },
           get lyrics() { return ctx.lyrics; },
+          get lyricsChanged() { return ctx.lyricsChanged; },
           get settings() { return ctx.settings; },
           rand: subRand,
           createCanvas: ctx.createCanvas,

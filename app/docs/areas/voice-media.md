@@ -16,6 +16,8 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 ## Current rules
 
+§385. Output-device changes retime the screen’s existing bounded frame queue. Clear pending data at a source or consent boundary. A change of lyric version resets lettering and hook state in each design while ordinary line transitions still animate.
+
 §382. Measure the two strongest rising vocal-band peaks independently of the kick. Never suppress a voice based on bass level alone. Keep display timing separate. A debounced media event arriving during another playback read needs one trailing read even if the first result is inactive.
 
 §381. Remember is available only for a chosen catalogue record and an identified source with known duration. Profile storage maps source hashes to recording IDs, capped at 200. No lyric or local-file contents are saved. A failed remembered lookup does not arm a paid lookup or audio request. Use the reader to forget one choice and Settings to clear all.

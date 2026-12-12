@@ -55,6 +55,7 @@
  *    - `ctx.createCanvas(w, h)` : Allocates an offscreen 2D canvas without touching `document`
  *    - `ctx.sprites`       : Live cached sprites for the active palette:
  *                            { accent, secondary, light, vignette }
+ *    - `ctx.lyricsChanged` : First painted frame of a different version, or a switch on/off
  *    - `ctx.lyrics`        : Live lyrics state:
  *                            { enabled, status, words: [...ranked], latest: [...] }
  *                            (read-only snapshot; empty/disabled unless turned on)
@@ -611,6 +612,7 @@
           get frameMs() { return self.frameMs; },
           get sprites() { return getSpritesForPalette(activePalette); },
           get lyrics() { return root.DotVizLyrics ? root.DotVizLyrics.getState() : EMPTY_LYRICS; },
+          get lyricsChanged() { return self.lyricsChanged; },
           settings,
           response: this.response,
           rand,
@@ -713,6 +715,12 @@
         ? Object.assign({}, audio, { beat: true, kick: { hit: true, strength: Math.max(audio.kick.strength, 0.85) } })
         : audio;
       this.response.update(frameAudio, dt, intensityMultiplier * (this.mode === 'full' ? 1 : 0.55));
+      // Keep ordinary line transitions, but drop the previous version's
+      // lettering even when a new track arrives between two render ticks.
+      const lyrics = root.DotVizLyrics?.getState();
+      const source = lyrics?.enabled ? lyrics.revision ?? 0 : null;
+      this.lyricsChanged = this.lyricSource !== undefined && this.lyricSource !== source;
+      this.lyricSource = source;
 
       if (isGL) {
         if (!root.DotVizGL || !root.DotVizGL.isSupported()) {

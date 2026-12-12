@@ -4869,6 +4869,15 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "385": {
+      "summary": "Keep artwork and words in sync across output and song changes",
+      "areas": ["voice-media", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "270", "scope": "Keep the measured visual output delay in one resettable queue."},
+        {"kind": "amends", "target": "339", "scope": "Discard a previous recording’s letter and hook state in each design."},
+        {"kind": "amends", "target": "381", "scope": "Keep a newly selected version visually distinct through an instant track change."}
+      ]
+    },
     "384": {
       "summary": "Search Ghost recordings and inspect one replay at a time",
       "areas": ["ghost-viewer", "chat-agent", "schedules-memory", "tests"],
