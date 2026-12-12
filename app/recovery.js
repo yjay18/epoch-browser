@@ -6,11 +6,21 @@ const opened = new Set();
 // Prepare before any migration or profile opens. An interrupted restore must
 // either finish rolling back or stop the launch with its journal still available.
 function prepare(root, version) {
+  let result;
+  try { result = require('./backup').applyPending(root); }
+  catch (cause) {
+    if (cause?.code==='NEWER_DATA') throw cause;
+    throw Object.assign(new Error('Restore needs attention',{cause}), {code:'RESTORE_BLOCKED'});
+  }
+  require('./data-format').checkTree(root);
   if (version != null) require('./launch-guard').start(root,version);
-  try { return require('./backup').applyPending(root); }
-  catch (cause) { throw Object.assign(new Error('Restore needs attention',{cause}), {code:'RESTORE_BLOCKED'}); }
+  return result;
 }
 function startupMessage(error) {
+  if (error?.code==='NEWER_DATA') return {
+    error:'newer-data', title:'This data needs a newer version of Dot',
+    body:'Reopen the version of Dot you last used, or install a newer version. Keep this data folder in place.'
+  };
   const full = ['ENOSPC','EDQUOT'].includes(error?.cause?.code || error?.code);
   if (error?.code==='RESTORE_BLOCKED') return {
     error:'restore-pending', title:'Dot couldn’t finish restoring your data',

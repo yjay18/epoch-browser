@@ -237,6 +237,7 @@ const readFile = dir => {
   try {
     // §175: the shared reader: a damaged file is set aside, one that could not be read is left alone and never saved over
     const data = readJson(path.join(dir, FILE), RECOVERY_BYTES);
+    if (!require('./data-format').readable(path.join(dir,FILE),data)) return null;
     if (!data || typeof data !== 'object') return null;
     const proof = data?.fileProof;
     if (data && typeof data === 'object') delete data.fileProof;

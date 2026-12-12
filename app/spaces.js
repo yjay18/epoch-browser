@@ -43,7 +43,7 @@ function sessionOf(P, id) {
 /** spaces.json -> [{id, name}]: valid, unique ids and names; missing or unreadable -> the default list for P. */
 function load(P) {
   const data = readJson(path.join(P.dir, FILE), 256 * 1024), out = [];
-  if (data && data.v === 1 && Array.isArray(data.spaces)) {
+  if (require('./data-format').readable(path.join(P.dir,FILE),data) && data?.v === 1 && Array.isArray(data.spaces)) {
     for (const s of data.spaces) {
       if (out.length >= MAX_SPACES || !s || typeof s.id !== 'string' || !ID_RE.test(s.id) || out.some(x => x.id === s.id)) continue;
       const name = cleanName(s.name);

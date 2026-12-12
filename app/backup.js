@@ -154,6 +154,11 @@ function applyPending(root) {
   }
   if (tx.applying) return rollback();
   if (stat(originals)) throw restoreFailure();
+  // Never apply an older backup over a newer profile, or import a format
+  // that this reader cannot open. Already started rollback always runs first.
+  const formats = require('./data-format');
+  formats.checkTree(root);
+  formats.checkTree(staged);
   const incoming = rows.map(r => digest(r.next));
   if (incoming.some((v,i)=>!v || (!legacy && v!==tx.incoming[i]))) {
     retire(dir); // the staged backup is incomplete, no live file was touched
@@ -188,6 +193,7 @@ async function stage(root, data, safe) {
       writePrivate(dest,local);
       incoming.push(crypto.createHash('sha256').update(local).digest('hex'));
     }
+    require('./data-format').checkTree(path.join(dir,'new'));
     writePrivate(path.join(dir, 'manifest.json'), JSON.stringify({ v:1, names:data.files.map(f => f.name), incoming }));
   } catch (e) { fs.rmSync(dir, { recursive: true, force: true }); throw e; }
 }

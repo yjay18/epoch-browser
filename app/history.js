@@ -127,6 +127,7 @@ function create(c = {}) {
     entries.clear();
     if (!file) return;
     const data = store.readJson(file, MAX_FILE);
+    if (!require('./data-format').readable(file,data)) return;
     const list = data && data.v === 1 && Array.isArray(data.entries) ? data.entries : [];
     const good = [];
     for (const e of list) {

@@ -35,6 +35,7 @@ function create(c = {}) {
   function load() {
     items = []; seq = 0;
     const raw = file ? readJson(file) : undefined;
+    if (!require('./data-format').readable(file,raw)) return;
     const seen = new Set(), ids = new Set();
     for (const b of raw && Array.isArray(raw.items) ? raw.items : []) {
       if (items.length >= MAX) break;

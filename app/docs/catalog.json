@@ -702,6 +702,7 @@
     "storage-import-recovery": {
       "files": [
         "backup.js",
+        "data-format.js",
         "importers/chromium.js",
         "importers/files.js",
         "importers/index.js",
@@ -4864,6 +4865,14 @@
       "edges": [
         {"kind": "amends", "target": "285", "scope": "A sung word lights a star path or an orbital stream instead of drawing a second full line"},
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
+      ]
+    },
+    "361": {
+      "summary": "Refuse a downgrade before rewriting newer profile data",
+      "areas": ["storage-import-recovery", "profiles-spaces", "tabs-navigation", "shell-ipc", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "155", "scope": "Protect newer file versions across profile stores and reject incompatible launches."},
+        {"kind": "amends", "target": "360", "scope": "Run compatibility checks around pending restore and before the launch guard writes its marker."}
       ]
     },
     "360": {

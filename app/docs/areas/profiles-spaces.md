@@ -19,6 +19,8 @@ Profiles never share browsing sessions. Private windows use memory sessions and 
 
 ## Current rules
 
+§361. Unknown newer registry, profile metadata and spaces formats cannot be rebuilt from defaults. Recovery checks all ordinary profile folders before opening one, including the last-used and other profiles.
+
 §349. Regular tab search can focus a tab in another window of that same profile. A private window has only its own open tabs. Keep archived tabs and tabs:focus-result unavailable there.
 
 §342. When the saved space list is missing or damaged, recover valid ids from the primary and secondary session windows before restoring tabs. The same profile limit and id checks apply.

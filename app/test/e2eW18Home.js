@@ -20,6 +20,16 @@ module.exports = async ({ S, check, until, mainExports, invoke, BASE, child }) =
     check('360 Incomplete rollback stops real startup before migration and keeps the recovery folder',
       await refusedLaunch(interrupted,'restore-pending') && fs.readFileSync(old,'utf8')==='{"v":1,"entries":[]}' &&
       !fs.existsSync(path.join(interrupted,'profiles.json')) && !fs.existsSync(path.join(interrupted,'Profiles')));
+    for (const [name,v] of [['profiles.json',2],['Profiles/default/session.json',3],['Profiles/default/history.json',2]]) {
+      const newer = path.join(root,'newer-'+path.basename(name)), file = path.join(newer,name);
+      fs.mkdirSync(path.dirname(file),{recursive:true});
+      const text = JSON.stringify({v,future:true,payload:'synthetic'});
+      fs.writeFileSync(file,text);
+      check('361 A newer '+path.basename(name)+' stops startup before any profile opens',
+        await refusedLaunch(newer,'newer-data') && fs.readFileSync(file,'utf8')===text &&
+        !fs.existsSync(file+'.bad') && !fs.existsSync(path.join(newer,'Profiles/default/running.json')) &&
+        !fs.existsSync(path.join(newer,'Profiles/default/profile.json')));
+    }
     // These child launches use the actual startup restore and save paths, including legacy duplicate entries.
     const dir = path.join(root, 'Profiles', 'default'); fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'spaces.json'), JSON.stringify({ v: 1, spaces: [{ id: 'home', name: 'Home' }, { id: 'work', name: 'Work' }] }));

@@ -16,6 +16,8 @@ Never run importers on real browser profiles in tests. Stage and verify before s
 
 ## Current rules
 
+§361. Check critical file versions in data-format.js before migration and before applying an unstarted backup. Verify compatibility again after restore or rollback. The check is per file format. Keep v first in these writers. Never infer compatibility from an app version.
+
 §360. Use recovery.prepare before migration. Verify the whole pending restore before live changes. Do not remove unproven additions or continue into profile writes after an uncertain rollback. Check backup.js, recovery.js, launch-guard.js and the hidden home18 child.
 
 §352. Browser import bounds are 10,000 bookmarks, 10,000 logins and 50,000 history rows. Expose a partial result only if a source record remains beyond the bound. Keep clipboard reports counts-only and ignore untrusted limits. File exports use their own parser limits.
@@ -61,6 +63,7 @@ Done closes the active Import tab from the completed report.
 
 <!-- generated:files:start -->
 - [backup.js](../../backup.js) — Portable local archives. Only Dot-owned stores enter; browser partitions, credentials and symlinks never do.
+- [data-format.js](../../data-format.js) — §361. Check the version of Dot&#39;s profile stores before migration, restore or normal startup can rewrite them. Never open a Chromium partition or…
 - [importers/chromium.js](../../importers/chromium.js) — Main-only browser readers. Every database is opened from a private, disposable copy, including its WAL/journal.
 - [importers/files.js](../../importers/files.js) — File import: a passwords CSV and a bookmarks HTML export dropped onto Dot. Pure parsers &#40;no Electron, no disk here — the caller reads the file and…
 - [importers/index.js](../../importers/index.js) — Main-only import orchestration. Shell IPC, fixture-only tests, one target, one backup, isolated categories.

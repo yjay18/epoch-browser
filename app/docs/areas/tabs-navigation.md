@@ -19,6 +19,8 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 ## Current rules
 
+§361. Session v1 and v2 remain supported. A newer session, history or bookmark format stops normal startup. Direct readers also mark those files to prevent a later empty write.
+
 §359. Find tabs › Audio lists playing, recently paused and muted tabs. Activate the title to go there. Playback controls leave the current tab in place. Visualize pins a playing web tab in its own window.
 
 §357. Only a watched page can pause ad filtering for a single reload. Report blockingPaused separately from the saved site policy. Never restore this flag from a session.

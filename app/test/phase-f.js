@@ -192,7 +192,56 @@ async function backup() {
     console.log('backup self-check ok');
   } finally { fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(target, { recursive: true, force: true }); }
 }
+async function incompatibleData() {
+  const R=require('../recovery'), profiles=require('../profiles'), B=require('../backup'), S=require('../session');
+  const root=temp(), dir=path.join(root,'Profiles','default'), P={id:'default',dir};
+  try {
+    fs.mkdirSync(dir,{recursive:true});
+    const cases=[
+      ['profiles.json',2],['Profiles/default/profile.json',2],['Profiles/default/spaces.json',2],
+      ['Profiles/default/history.json',2],['Profiles/default/bookmarks.json',2],['Profiles/default/session.json',3],
+      ['Profiles/default/settings.json',2],['Shared/settings.json',2],['Profiles/abcd1234/session.json',3]
+    ];
+    for (const [name,v] of cases) {
+      const file=path.join(root,name), text=JSON.stringify({v,future:true});
+      fs.mkdirSync(path.dirname(file),{recursive:true}); fs.writeFileSync(file,text);
+      const refused=e=>R.startupMessage(e).error==='newer-data';
+      assert.throws(()=>R.prepare(root,null),refused,name+' refuses startup independently');
+      assert.ok(!fs.existsSync(file+'.bad'));
+      if (name==='profiles.json' || name.endsWith('/profile.json')) assert.throws(()=>profiles.init(root),refused);
+      if (name==='Profiles/default/session.json') { S.loadAll(dir); S.saveAll(dir,{current:'home',spaces:{}}); }
+      if (name==='Profiles/default/history.json') {
+        const h=require('../history').create({profile:P,userData:dir});
+        h.add({tabId:1,space:'home',url:'https://demo.invalid/'}); h.dispose();
+      }
+      if (name==='Profiles/default/bookmarks.json') {
+        const b=require('../bookmarks').create({profile:P,userData:dir});
+        b.add({space:'home',url:'https://demo.invalid/'}); b.dispose();
+      }
+      if (name==='Profiles/default/spaces.json') {
+        const spaces=require('../spaces'); spaces.of(P).create('New space'); spaces.of.drop(P.id);
+      }
+      assert.equal(fs.readFileSync(file,'utf8'),text,name+' survives direct writes byte for byte');
+      fs.unlinkSync(file);
+      require('../store').readJson(file); // clear the direct reader's no-overwrite marker in this disposable folder
+    }
+    const header=path.join(dir,'session.json');
+    fs.writeFileSync(header,JSON.stringify({payload:'x'.repeat(1024),v:'3'}));
+    assert.throws(()=>R.prepare(root,null),{code:'NEWER_DATA'},'reordered metadata');
+    fs.writeFileSync(header,'{"v":2,"spaces":{}}');
+    assert.doesNotThrow(()=>R.prepare(root,null));
+    await assert.rejects(B.stage(root,{v:1,files:[{name:'Profiles/default/history.json',data:Buffer.from('{"v":2}').toString('base64'),sealed:false}]},{}),{code:'NEWER_DATA'});
+    assert.ok(!fs.existsSync(path.join(root,'.restore')),'a future archive cannot leave an unusable restore request');
+    const future=JSON.stringify({v:3,future:true});
+    await B.stage(root,{v:1,files:[{name:'Profiles/default/session.json',data:Buffer.from('{"v":2}').toString('base64'),sealed:false}]},{});
+    fs.writeFileSync(header,future);
+    assert.throws(()=>R.prepare(root,null),{code:'NEWER_DATA'});
+    assert.equal(fs.readFileSync(header,'utf8'),future,'an old staged restore cannot overwrite a newer store');
+    console.log('361 newer data ok · individually checked stores, direct writers, second profile and pending restore');
+  } finally { fs.rmSync(root,{recursive:true,force:true}); }
+}
 async function recovery() {
+  await incompatibleData();
   const root = temp(), R = require('../recovery'), P = { id: 'aaaaaaaa', dir: root };
   try { assert.equal(R.begin(P), false); R.log(P, 'crashed', 3); assert.ok(!fs.existsSync(path.join(root, 'crashes.json'))); R.clean(P); fs.writeFileSync(path.join(root, 'running.json'), '{"v":1}'); assert.equal(R.begin(P), true); assert.equal(R.begin(P), false); R.clean(P); require('../settings-store').of(P).set('recovery', { log: true }); for (let i = 0; i < 110; i++) R.log(P, 'crashed', 3); assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'crashes.json'))).items.length, 100); assert.equal(R.begin({ incognito: true }), false); console.log('recovery self-check ok'); }
   finally { R.clean(P); require('../settings-store').of.drop(P.id); fs.rmSync(root, { recursive: true, force: true }); }

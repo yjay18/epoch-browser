@@ -60,6 +60,7 @@ function writeRegistry() { // locks: kept here too, so a damaged profile.json ne
 
 function readMeta(id) {
   const m = readJson(path.join(dirOf(id), META), 64 * 1024); // unreadable -> profile.json.bad, rebuilt below
+  require('./data-format').assertReadable(META,m);
   if (!m || typeof m !== 'object' || m.id !== id) return null;
   return { id, name: cleanName(m.name) || (id === DEFAULT_ID ? 'main' : 'profile ' + id), color: PALETTE.includes(m.color) ? m.color : PALETTE[0],
     locked: m.locked === true, dir: dirOf(id), createdAt: Number.isFinite(m.createdAt) ? m.createdAt : 0 };
@@ -76,6 +77,7 @@ function init(r) {
   root = r;
   records.clear(); tags.clear(); windows.clear(); unlocked.clear(); ephemerals.clear();
   const reg = readJson(path.join(root, REGISTRY), 1024 * 1024);
+  require('./data-format').assertReadable(REGISTRY,reg);
   const locks = reg && typeof reg === 'object' && Array.isArray(reg.locks) ? reg.locks : [];
   let ids = [];
   try { ids = fs.readdirSync(path.join(root, PROFILES_DIRNAME), { withFileTypes: true }).filter(d => d.isDirectory() && ID_RE.test(d.name)).map(d => d.name); } catch {}
