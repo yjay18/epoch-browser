@@ -85,6 +85,57 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     await I("document.getElementById('aiSetupUse').click();true");
     await until('default applied to fake endpoint', () => store.get('ai.mode') === 'paid' && I("document.getElementById('aiSetup').hidden"));
     await snap('setup-ready');
+    // Populate only this renderer with a large catalog. No model or key
+    // change leaves the page. Include duplicate names and unknown rates.
+    await I(`(() => {
+      window.setupCatalog = { presets: S.presets, agentDefault: S.agentDefault, saved: S.settings.agentModel };
+      const a = S.presets.find(p => p.id === 'openai');
+      S.presets = [{ ...a, models: [
+        { id: 'studio-mini', inPrice: .25, outPrice: 1.5 },
+        { id: 'studio-plus', inPrice: 2, outPrice: 8 },
+        { id: 'studio-preview' },
+        { id: 'canvas-small', free: true },
+        { id: 'canvas-large', inPrice: 1, outPrice: 5 }
+      ]}, { id: 'groq', label: 'Groq', keySet: true, at: 1, models: [
+        { id: 'studio-mini', inPrice: .15, outPrice: .85 },
+        { id: 'studio-plus', inPrice: 1.92, outPrice: 7.5, est: true },
+        { id: 'motion', inPrice: 1, outPrice: 5 },
+        { id: 'motion-preview', free: true }
+      ]}];
+      S.agentDefault = S.settings.agentModel = { preset: 'groq', model: 'studio-mini' };
+      DotAISettings.defaults();
+      return true;
+    })()`);
+    const openModels = async () => {
+      await I("document.querySelector('[data-job=agent] .ai-pick').click();true");
+      await until('searchable model picker', () => I("!!document.querySelector('.ai-pick-menu:popover-open input')"));
+    };
+    const closeModels = () => I("document.querySelector('.ai-pick-menu:popover-open')?.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));true");
+    const findModels = term => I("(()=>{const b=document.querySelector('.ai-pick-menu:popover-open input');b.value="+JSON.stringify(term)+";b.dispatchEvent(new Event('input',{bubbles:true}));return true})()");
+    await snap('models-roles');
+    await openModels();
+    await findModels('studio');
+    await snap('models-search');
+    await closeModels();
+    await I("aiOtherDefaults.open=true;true");
+    await snap('models-more');
+    await I("aiOtherDefaults.open=false;true");
+    looks.configure({ theme: 'dot-dark' }); await sleep(settle);
+    await resize(410, 745); await fitView(view);
+    await I("openSettingsSection('ai');true");
+    await snap('models-compact');
+    await openModels();
+    await findModels('studio');
+    await snap('models-search-compact');
+    await findModels('missing');
+    await snap('models-empty');
+    await closeModels();
+    await I("S.presets[1].keySet=false;S.agentDefault={preset:'openai',model:'studio-mini'};DotAISettings.defaults();true");
+    await snap('models-fallback');
+    await resize(...size); await fitView(view);
+    looks.configure({ theme: 'dot-light' }); await sleep(settle);
+    await snap('models-fallback-light');
+    await I("S.presets=setupCatalog.presets;S.agentDefault=setupCatalog.agentDefault;S.settings.agentModel=setupCatalog.saved;delete window.setupCatalog;DotAISettings.defaults();true");
     await I("document.getElementById('aiAddProvider').open=true;document.getElementById('aiAddProvider').scrollIntoView({block:'start'});true");
     await snap('settings-add');
     await I("document.querySelector('#aiAddProvider .ai-key-editor').open=true;true");

@@ -82,6 +82,7 @@ if (page) {
       models: () => call('ai:models', {}),
       setModel: (provider, model, baseUrl) => call('ai:set-model', strs({ provider, model, baseUrl })),
       providers: (all = false) => call('ai:providers', all === true ? { all: true } : {}),
+      agentDefault: () => call('ai:providers', { only: 'agent' }),
       mode: m => call('ai:mode', typeof m === 'string' ? { mode: m } : {}),
       // the live /models fetch, then the pricing-page lookup in a ghost tab for models still unpriced
       refreshModels: provider => call('ai:refresh-models', prov(provider)),

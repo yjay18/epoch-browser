@@ -19,6 +19,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§413. Model list reads (`ai:providers` including the Settings-only agent projection, and `ai:models`) are passive. Opening a catalogue in a second window must not move the destination of the next shortcut or approval.
+
 §395. Show one app-link action per request. Keep the site and link type clear and the default focus on Cancel in the consent sheet.
 
 §393. An app-link state read must not undo newer offers or dismissals. A failed open or write cannot add an automatic allowance. If revocation cannot be saved, block automatic opens until restart and expose Retry removal in Settings.

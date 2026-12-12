@@ -16,6 +16,8 @@ Never log credentials or raw sensitive responses. Bind approval to provider/mode
 
 ## Current rules
 
+§413. Settings → AI keeps Chat and Agent visible when defaults are available. Folding the two secondary roles preserves their saved choices. Show the effective /do choice via the same main selector as the run. Only Settings can request `{only:"agent"}` on `ai:providers`. The reply carries just the preset and model or null. List choices use the provider id and model id together. A price alone does not connect a keyless server. A single filtered choice can be saved on Enter. Multiple matches require a selection. Closing or rebuilding the list invalidates old options.
+
 §356. A provider error can echo private input. Classify it inside the transport. Use local messages for key status, model-list errors, streamed replies and task failures.
 
 §354. Settings labels stored cap zero as No limit. Positive values are required in Limit to mode. Send changed fields only. Show saved limits and check them again before switching to a paid model in first-run setup.

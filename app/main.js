@@ -910,7 +910,7 @@ const testNotification = () => SMOKE || SHOT ? notificationFixture : require('el
 const PASSIVE = new Set(['resume:list', 'tabs:search', 'bookmarks:list', 'history:search', 'ui:overlay', 'ui:bar-reveal', 'limiter:status', 'reading:state', 'tasks:list', 'shortcuts:get', 'reading-list:list', 'teach:state', 'routines:list', 'routines:runs', 'navigation:hover', 'navigation:hide-hover', 'google-signin:state', 'tabs:drag-move', 'tabs:drag-cancel',
   'replays:list', 'replays:frame', 'takeover:list', 'ghosts:list', 'backup:status', 'chat:cancel-selection', 'chat:attach-image',
   'extensions:bar', 'extensions:list', 'sidebar:state', 'external-apps:state', 'feedback:status', 'commands:menu',
-  'trail:get', 'voice:state', 'downloads:list', 'settings:get', 'incognito:state',
+  'trail:get', 'voice:state', 'downloads:list', 'settings:get', 'incognito:state', 'ai:providers', 'ai:models',
   'docs:lock', 'docs:update', 'docs:get', 'docs:list', 'draw:save', 'draw:get',
   'plugins:list', 'themes:get', 'looks:get', 'updates:status', 'profiles:list', 'sources:list', 'dashboards:list', 'dashboards:current', 'usage:get', 'home:state',
   'site:get', 'blocker:status', 'media:state', 'site-styles:state']);

@@ -4869,6 +4869,16 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "413": {
+      "summary": "Identify the next /do model and search role defaults",
+      "areas": ["providers-spend", "internal-pages-docs", "shell-ipc", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "219", "scope": "Project saved and effective agent models separately."},
+        {"kind": "amends", "target": "345", "scope": "Filter by provider and name with the mode and rate shown at selection."},
+        {"kind": "amends", "target": "354", "scope": "Search for folded model roles without switching on paid usage."},
+        {"kind": "amends", "target": "388", "scope": "Read model lists without changing the active window."}
+      ]
+    },
     "412": {
       "summary": "Carry light, camera position and drawing state across Paradox acts",
       "areas": ["voice-media", "tests"],

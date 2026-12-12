@@ -150,7 +150,7 @@
     const list = [],
       seen = new Set();
     for (const el of g.querySelectorAll(
-      '.grid > *, .switch-row,.toggle-row,.choice,.checks label,.rows > li,.inline,details'
+      '.grid > *, .switch-row,.toggle-row,.choice,.checks label,.rows > li,.inline,details,.ai-job'
     )) {
       if (seen.has(el) || el.closest('[hidden]') || el.getClientRects().length === 0) continue;
       if (list.some((unit) => unit.some((cell) => cell.contains(el)))) continue;
@@ -339,6 +339,7 @@
     const hit = results[index],
       [kind, control] = action(hit);
     if (e.metaKey || (api?.platform === 'win32' && e.ctrlKey) || kind === 'Open') {
+      const terms = search.value.toLowerCase().trim().split(/\s+/);
       show(hit.id);
       if (hit.destination) return;
       if (hit.id === 'extensions') {
@@ -346,6 +347,16 @@
         const detail = row.matches('details') ? row : row.querySelector('details');
         if (detail) detail.open = true;
         (detail?.querySelector('summary') || row.querySelector('.switch'))?.focus({ preventScroll: true });
+      }
+      if (hit.id === 'ai') {
+        const row = hit.cells[0];
+        if (row.id === 'aiOtherDefaults') row.open = true;
+        if (row.matches('.ai-job,#aiOtherDefaults')) {
+          const buttons = [...row.querySelectorAll('.ai-pick:not([hidden])')];
+          const score = b => terms.filter(word => b.getAttribute('aria-label').toLowerCase().includes(word)).length;
+          const target = buttons.sort((a, b) => score(b) - score(a))[0];
+          target?.focus({ preventScroll: true });
+        }
       }
       hit.cells[0].scrollIntoView({ block: 'nearest' });
       mark(hit.cells, 'data-flash', true);

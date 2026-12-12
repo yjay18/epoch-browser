@@ -52,6 +52,23 @@ const ai = require('../ai-settings'), providers = require('../providers'), setti
     assert.equal((await providers.refresh('anthropic', { profile: Pi, lookup: true })).error, 'forbidden');
     assert.equal(requests, 1, 'private refresh does not fetch');
     assert.equal(handlers['ai:providers'].fn({ all: true }, { profile: A, from: 'shell' }).error, 'bad-input');
+    const agentRead = (body, from = 'settings') => handlers['ai:providers'].fn(body, { profile: A, from });
+    for (const [body, from] of [[{ only: 'agent' }, 'shell'], [{ only: 'agent', all: true }], [{ only: 'other' }]]) {
+      assert.equal(agentRead(body, from).error, 'bad-input');
+    }
+    const active = () => {
+      const current = agentRead({ all: true }).current;
+      assert.deepEqual(agentRead({ only: 'agent' }), { ok: true, agent: current.agent });
+      return current.agent;
+    };
+    assert.ok(!('agent' in payload.current));
+    assert.deepEqual(active(), { preset: 'anthropic', model: 'claude-sonnet-5-5' });
+    settings.of(A).set('agentModel', { preset: 'anthropic', model: 'z-owner-model' });
+    assert.deepEqual(active(), { preset: 'anthropic', model: 'z-owner-model' });
+    settings.of(A).set('agentModel', { preset: 'retired', model: 'z-owner-model' });
+    assert.deepEqual(active(), { preset: 'anthropic', model: 'claude-sonnet-5-5' });
+    settings.of(A).set('agentModel', { preset: '', model: '' });
+    assert.equal(requests, 1, 'showing the next /do does not contact a provider');
     settings.of(A).set('ai.mode', 'free');
     assert.equal(handlers['ai:providers'].fn({}, { profile: A }).presets.find(p => p.id === 'anthropic').models.length, 1);
     assert.equal(handlers['ai:providers'].fn({ all: true }, { profile: A, from: 'settings' }).presets.find(p => p.id === 'anthropic').models.length, 4);
@@ -91,6 +108,11 @@ const ai = require('../ai-settings'), providers = require('../providers'), setti
     const catalog = () => C.catalog().providers.find(p => p.id === 'groq');
     assert.deepEqual(catalog().models.map(m => m.id), ['studio-basic', 'studio-free', 'studio-retry']);
     assert.notEqual(C.catalog().pick?.model, 'studio-plus');
+    settings.of(A).set('agentModel', { preset: 'groq', model: 'studio-plus' });
+    const replacement = providers.freePick(A);
+    assert.deepEqual(active(), { preset: replacement.id, model: replacement.model });
+    assert.equal(settings.of(A).get('agentModel').model, 'studio-plus', 'reading the fallback leaves the saved choice intact');
+    settings.of(A).set('agentModel', { preset: '', model: '' });
     assert.equal(providers.isFree('groq', 'studio-plus'), false);
     assert.equal(providers.costOf({ provider: 'groq', model: 'studio-plus', mode: 'free', inTokens: 1e6, outTokens: 1e6 }), 10);
     const beforeSend = requests;

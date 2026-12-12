@@ -576,6 +576,13 @@ function select(cheap, P, job = '') {
   return alt.err ? alt : { ...alt, note: `free mode · using ${alt.label} ${alt.model}` };
 }
 
+/** Show the /do fallback without exposing the route's endpoint or functions. */
+function agentDefault(P) {
+  if (!require('./settings-store').aiOn()) return null;
+  const choice = select(false, P, 'agent');
+  return choice.err ? null : { preset: choice.preset, model: choice.model };
+}
+
 const SLD = new Set(['co', 'com', 'net', 'org', 'gov', 'edu', 'ac', 'or', 'ne', 'go', 'gob', 'mil']);
 // Shared-hosting suffixes where every subdomain belongs to someone else (the busiest private PSL entries).
 const SHARED = new Set(['github.io', 'gitlab.io', 'vercel.app', 'netlify.app', 'pages.dev', 'workers.dev', 'web.app', 'firebaseapp.com',
@@ -1994,7 +2001,7 @@ function register(ctx) {
 }
 
 module.exports = { plan, planSteps, networkCode, isBusy: P => busy.has(P?.id), assertAgentSite, safeLabel, NO_KEY_MESSAGE, NO_MODEL_MESSAGE, MODELS, MAX_STEPS, STEPS, READ_PAGE_JS, USE_TAB, BACKGROUND, hasKey, ask, run, quick, quickIntent, frontId, stepWords, tldr, oneShot, compact, sizeOf,
-  toChat, stepSettings, browserTools, setProvider, setKeySource, setGhost, setLogin, keyFor: getKey, siteOf, currentProvider, keySlot, parseMentions, register, providers: PROVIDERS };
+  toChat, stepSettings, browserTools, setProvider, setKeySource, setGhost, setLogin, keyFor: getKey, siteOf, currentProvider, keySlot, parseMentions, register, agentDefault, providers: PROVIDERS };
 
 // node agent.js --selftest : tool loop, risky-click confirm, request shape, retry, step limit,
 // busy, refusal and the no-key path, all against fakes (no network, no Electron).

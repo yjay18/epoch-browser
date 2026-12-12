@@ -119,7 +119,8 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
       const setup = code => tabs.wcOf(sid).executeJavaScript(code);
       check('346 Settings opens on AI and shows a priced model before any change', await mode('') && !!await until(() => setup(
         "location.hash==='#ai' && !!document.getElementById('aiSetupModel')?.offsetWidth && document.getElementById('aiSetupRate').value.includes('$0.20 in / $0.80 out')")) &&
-        store.get('ai.mode') === 'free' && await setup("document.querySelector('#aiDefaults .ai-pick')?.textContent==='Choose a model' && document.getElementById('aiDefaults').hidden"));
+        store.get('ai.mode') === 'free' && await setup("document.querySelector('#aiDefaults .ai-pick')?.textContent==='Choose a model' && document.getElementById('aiDefaults').hidden"),
+        await setup("({setup:!!document.getElementById('aiSetupModel')?.offsetWidth, price:document.getElementById('aiSetupRate')?.value.includes('$0.20 in / $0.80 out'), defaultsHidden:document.getElementById('aiDefaults').hidden})"));
       const choosePro = "(()=>{const sel=document.getElementById('aiSetupModel');if(!sel)return false;sel.value='openai:studio-plus';sel.dispatchEvent(new Event('change'));return document.getElementById('aiSetupRate').value})()";
       check('346 changing the proposed model changes the visible rate and does not enable spending', (await setup(choosePro))?.includes?.('$2.00 in / $8.00 out') && store.get('ai.mode') === 'free');
       providers.setPrice({ provider: 'openai', model: 'studio-plus', inPrice: 3, outPrice: 9, free: false });

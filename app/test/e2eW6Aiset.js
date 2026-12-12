@@ -4,7 +4,7 @@ const fs = require('node:fs'), path = require('node:path');
 module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke }) => {
   const providers = require('../providers'), settings = require('../settings-store').of(P0), keys = require('../keys');
   const ai = require('../ai-settings'), fake = await require('./real-keys').fakeServers(), previous = tabs.activeId();
-  const savedAI = settings.get('ai'), savedTranslation = settings.get('translation'), realFetch = globalThis.fetch;
+  const savedAI = settings.get('ai'), savedAgent = settings.get('agentModel'), savedTranslation = settings.get('translation'), realFetch = globalThis.fetch;
   const file = path.join(P0.dir, ai.FILE), saved = fs.existsSync(file) ? fs.readFileSync(file) : null;
   let tab, chat, web, I, D, slot;
   globalThis.fetch = (url, options) => new URL(String(url)).hostname === '127.0.0.1' ? realFetch(url, options) : Promise.reject(new Error('Local fixtures only'));
@@ -48,6 +48,97 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     check('W6 Aiset Escape closes Advanced', await I("!document.getElementById('aiAdvanced').open && document.activeElement===document.querySelector('#aiAdvanced>summary')"));
     await I("document.querySelector('#aiDefaults .ai-pick').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));true");
     check('W6 Aiset default menu arrows and Escape', await I("(()=>{const menu=document.querySelector('.ai-pick-menu:popover-open');if(!menu)return false;menu.dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true,cancelable:true}));const end=document.activeElement===[...menu.querySelectorAll('[role=option]')].at(-1);menu.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));return end && document.activeElement===document.querySelector('#aiDefaults .ai-pick')})()"));
+    // Another settings window can change the default while this one is open.
+    settings.set('agentModel', { preset: 'commandcode', model: 'plain-model' });
+    check('413 a model edit reaches the open Agent row without reloading Settings', !!await until(() => I(
+      "document.querySelector('[data-job=agent] .ai-pick')?.textContent==='plain-model'")));
+    const picker = await I(`(() => {
+      const presets = S.presets, active = S.agentDefault, choice = S.settings.agentModel;
+      const button = job => document.querySelector('#aiDefaults [data-job=' + job + '] .ai-pick');
+      const menu = () => document.querySelector('.ai-pick-menu:popover-open');
+      const key = (el, name, composing = false) => el.dispatchEvent(new KeyboardEvent('keydown', {
+        key: name, bubbles: true, cancelable: true, isComposing: composing }));
+      const type = (input, value) => { input.value = value; input.dispatchEvent(new Event('input', { bubbles: true })); };
+      const run = {};
+      try {
+        const sample = (id, label, rate) => ({ id, label, kind: 'openai-compatible', keySet: true, at: 1, models: [
+          {id:'plain-model', inPrice:rate, outPrice:2.5}, {id:'local-free', free:true},
+          {id:'no-price'}, {id:'low-rate', inPrice:.000001, outPrice:2.5, est:true},
+          {id:'a-long-model-name-' + 'segment-'.repeat(16)}] });
+        S.presets = [sample('first', 'Studio North', 1), sample('commandcode', 'Studio South', 2)];
+        S.presets[0].baseUrl = S.settings.ai.baseUrl;
+        S.presets.push({ id:'offline', label:'Old server', keySet:false, at:0, needsKey:false,
+          models:[{id:'cached-price-only', priceSource:'manual', inPrice:1, outPrice:2}] });
+        S.agentDefault = choice;
+        DotAISettings.defaults();
+        run.compact = !aiOtherDefaults.open && button('agent').checkVisibility();
+        run.folded = !button('dashboard').checkVisibility() && button('dashboard').closest('details') === aiOtherDefaults;
+        run.provider = button('agent').previousElementSibling.querySelector('.ai-source').textContent === 'Studio South';
+        button('agent').scrollIntoView({ block: 'end' });
+        button('agent').click();
+        const field = menu().querySelector('input'), items = () => [...menu().querySelectorAll('[role=option]:not([hidden])')];
+        const searchTop = field.getBoundingClientRect().top;
+        run.initial = document.activeElement === field && items().length === 11 &&
+          items().find(b=>b.ariaSelected==='true')?.closest('[role=group]').getAttribute('aria-label') === 'Studio South';
+        run.disconnected = !items().some(b => b.textContent === 'cached-price-only');
+        run.rates = items().some(b => b.dataset.rate === 'Free') && items().some(b => b.dataset.rate === 'Rate unknown') &&
+          items().some(b => b.dataset.rate === '≈ < $0.0001 / $2.50');
+        type(field,'plain-model'); key(field,'Enter');
+        run.ambiguous = document.activeElement === items()[0] && items().length === 2;
+        key(document.activeElement,'ArrowUp');
+        type(field, 'SOUTH plain');
+        run.specific = document.activeElement === field && items().length === 1 && items()[0].dataset.rate === '$2.00 / $2.50';
+        key(field,'Enter',true);
+        run.ime = !!menu() && document.activeElement === field;
+        type(field,'not-in-this-list');
+        key(field,'ArrowDown'); key(field,'Enter');
+        run.empty = items().length === 0 && !menu().querySelector('[role=status]').hidden && document.activeElement === field;
+        run.steady = Math.abs(field.getBoundingClientRect().top - searchTop) < 1;
+        key(field,'Escape');
+        run.escape = !menu() && document.activeElement === button('agent');
+        button('agent').click();
+        const stale = menu().querySelector('[role=option]');
+        S.presets = [S.presets[0]];
+        S.agentDefault = { preset: 'first', model: 'local-free' };
+        DotAISettings.defaults();
+        stale.click();
+        run.stale = !menu() && document.activeElement === button('agent') && button('agent').textContent === 'Saved · commandcode · plain-model' &&
+          document.querySelector('[data-job=agent] .ai-source').textContent === 'Using Studio North · local-free';
+        type(settingsSearch,'/do'); key(settingsSearch,'Enter');
+        run.search = document.activeElement === button('agent');
+        type(settingsSearch,'dashboards and routines'); key(settingsSearch,'Enter');
+        run.nested = aiOtherDefaults.open && document.activeElement === button('dashboard');
+        key(button('dashboard'),'Escape');
+        run.disclosure = !aiOtherDefaults.open && document.activeElement === aiOtherDefaults.querySelector('summary');
+        return run;
+      } finally {
+        S.presets = presets; S.agentDefault = active;
+        openSettingsSection('ai'); DotAISettings.defaults();
+      }
+    })()`);
+    for (const [name, ok] of Object.entries(picker)) check('413 model picker ' + name, ok, picker);
+    check('413 no stale or composing selection changed the model', settings.get('agentModel').model === 'plain-model');
+    await I("document.querySelector('[data-job=agent] .ai-pick').click();" +
+      "document.querySelector('.ai-pick-menu:popover-open [role=option]').click();settingsSearch.focus();true");
+    check('413 resetting the agent model preserves focus in the next field', !!await until(() => !settings.get('agentModel').model &&
+      I("document.activeElement===settingsSearch && document.querySelector('[data-job=agent] .ai-pick').textContent==='Chat model'")));
+    await I(`(() => {
+      const owner = S.presets.find(p => p.id === 'commandcode'), original = owner.models;
+      try {
+        owner.models = original.concat(Array.from({ length: 10 }, (_, n) => ({ id: 'alternate-' + n })));
+        DotAISettings.defaults();
+        document.querySelector('[data-job=agent] .ai-pick').click();
+        const search = document.querySelector('.ai-pick-menu:popover-open .ai-filter');
+        search.value = 'commandcode plain-model';
+        search.dispatchEvent(new Event('input'));
+        search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        return true;
+      } finally { owner.models = original; }
+    })()`);
+    check('413 Enter saves the unique provider and model then restores the Agent button',
+      !!await until(() => settings.get('agentModel').preset === 'commandcode' && settings.get('agentModel').model === 'plain-model' &&
+        I("document.activeElement===document.querySelector('[data-job=agent] .ai-pick') && document.activeElement.textContent==='plain-model'")));
+    settings.set('agentModel', { preset: '', model: '' });
     const shell = mainExports.windowOf(P0).shellView.webContents;
     web = tabs.create({ url: fake.base + '/fixture' }); await loaded(web);
     for (const sender of [shell, tabs.wcOf(web)]) check('W6 Aiset recommendation write refuses ' + (sender === shell ? 'shell' : 'web'), (await invoke('ai:recommended', sender, { provider: 'commandcode', reset: true })).error === 'forbidden');
@@ -61,7 +152,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     await until(() => I("S.loadedMode==='free' && !document.getElementById('aiPaid').checked"));
     check('345 the provider catalog labels the priced row even in Free mode', await I(
       "document.querySelector('[data-model=studio-plus]')?.closest('li').querySelector('.price')?.textContent==='$2.00 / $8.00'"));
-    const roleChoices = i => I('(()=>{const b=document.querySelectorAll("#aiDefaults .ai-pick")['+i+'];b.click();' +
+    const roleChoices = i => I('(()=>{const b=document.querySelectorAll("#aiDefaults .ai-pick")['+i+'];if(b.closest("details"))b.closest("details").open=true;b.click();' +
       'const menu=document.querySelector(".ai-pick-menu:popover-open"), choices=[...menu.querySelectorAll(".ai-option")].map(e=>e.textContent);' +
       'menu.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}));return choices})()');
     for (const [i, role] of [[0, 'Chat'], [1, 'Agent'], [3, 'Dashboard']]) {
@@ -77,7 +168,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
       tag?.includes('$2') && tag.includes('$8')) && (await roleChoices(1)).includes('studio-plus'), tags);
   } finally {
     providers._setBase('groq', null);
-    settings.set('ai', savedAI); settings.set('translation', savedTranslation);
+    settings.set('ai', savedAI); settings.set('agentModel', savedAgent); settings.set('translation', savedTranslation);
     if (saved) require('../store').writePrivate(file, saved); else fs.rmSync(file, { force: true });
     if (slot) await keys.clear(slot); providers._setBase('commandcode', null);
     globalThis.fetch = realFetch;

@@ -887,10 +887,23 @@ async function loadKeyStates() {
     if (d && document.activeElement !== d) d.value = r.ok && typeof r.expires === 'string' ? r.expires : '';
   }));
 }
+let catalogVersion = 0, agentVersion = 0;
+async function updateAgentDefault() {
+  // An edit in a different window must not rebuild a partially filled key editor.
+  const version = ++agentVersion;
+  S.agentDefault = undefined;
+  const r = await call(api.ai.agentDefault());
+  if (version !== agentVersion || !r.ok) return;
+  S.agentDefault = r.agent;
+  window.DotAISettings.showAgent();
+}
 async function loadProviders() {
+  const version = ++catalogVersion, agent = ++agentVersion;
   const mode = S.settings.ai.mode, r = await call(api.ai.providers(true));
-  if (r.ok) S.presets = normProviders(r);
-  else fail('prov', r);
+  if (version !== catalogVersion || mode !== S.settings.ai.mode || (r.ok && r.mode !== mode)) return;
+  if (!r.ok) { fail('prov', r); return; }
+  S.presets = normProviders(r);
+  if (agent === agentVersion) S.agentDefault = r.current?.agent;
   S.loadedMode = mode;
   S.provSig = null;
   renderAi();
@@ -1604,7 +1617,7 @@ function wireLinks() {
 }
 
 const RENDER = { links: renderLinks, siteApps: renderSiteApps, navigation: renderBrowsing, sidebar: renderSidebarSettings, safeBrowsing: renderSafe, search: renderSearch, downloads: renderDownloads, blocker: renderBlocker, ai: renderAi, pip: renderBrowsing, spellcheck: renderBrowsing,
-  chat: renderChat, ghost: renderGhost, vault: renderVaultSetting, bookmarks: renderBookmarks, translation: () => window.DotAISettings.defaults(), agent: renderSteps, agentSites: renderAgentSites, weather: renderWeather, reasoning: () => window.DotAISettings.defaults(), googleSignIn: () => { $('googleSignInOn').checked = S.settings.googleSignIn.enabled; }, fadeSleepingTabs: renderBrowsing };
+  chat: renderChat, ghost: renderGhost, vault: renderVaultSetting, bookmarks: renderBookmarks, translation: () => window.DotAISettings.defaults(), agent: renderSteps, agentModel: () => window.DotAISettings.defaults(), agentSites: renderAgentSites, weather: renderWeather, reasoning: () => window.DotAISettings.defaults(), googleSignIn: () => { $('googleSignInOn').checked = S.settings.googleSignIn.enabled; }, fadeSleepingTabs: renderBrowsing };
 
 async function start() {
   if (!api) { $('settings').replaceChildren(el('p', 'empty', 'Open in Dot')); return; }
@@ -1613,6 +1626,7 @@ async function start() {
   S.settings = r.settings;
   S.defaultsDir = typeof r.defaultsDownloadsDir === 'string' ? r.defaultsDownloadsDir : '';
   S.presets = pr.ok ? normProviders(pr) : FALLBACK();
+  S.agentDefault = pr.current?.agent;
   S.loadedMode = r.settings.ai.mode;
   // --scope user: every project folder, not only the one Claude Code was in; --name: the name the approval card shows
   $('mcpCmd').textContent = 'claude mcp add --scope user dot -- node ' + JSON.stringify(typeof r.mcpBridge === 'string' ? r.mcpBridge : 'bin/dot-mcp.js') + ' --name claude-code';
@@ -1632,7 +1646,16 @@ async function start() {
   $('listsUpdate').addEventListener('click', updateLists);
   renderAbout(r.about || {});
   for (const fn of Object.values(RENDER)) fn();
-  api.on('settings:changed', ({ key, value } = {}) => { if (RENDER[key]) { S.settings[key] = value; RENDER[key](); } });
+  api.on('settings:changed', ({ key, value } = {}) => {
+    if (key === 'aiFeatures') {
+      if (value.enabled) updateAgentDefault();
+      else { ++agentVersion; S.agentDefault = null; }
+    }
+    if (!RENDER[key]) return;
+    S.settings[key] = value;
+    if (key === 'agentModel' || (key === 'ai' && value.mode === S.loadedMode)) updateAgentDefault();
+    RENDER[key]();
+  });
   api.on('usage:update', () => loadUsage());
   api.on('key:expiring', () => loadProviders());
   api.on('keys:update', () => { loadSafeKey(); renderKey(); loadProviders(); });

@@ -35,7 +35,7 @@ window.DotAISettings = (() => {
   const $ = id => document.getElementById(id);
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const button = (text, fn, cls = 'btn quiet small') => { const b = el('button', cls, text); b.type = 'button'; b.onclick = fn; return b; };
-  let env, dashboard = 'chat', popup;
+  let env, dashboard = 'chat', listVersion = 0, popup;
   const eligible = p => p.keySet || p.needsKey === false;
   const free = m => m.free || (env.S.settings.ai.mode === 'free' && m.freeEligible);
   const choices = p => p.models.filter(m => env.S.settings.ai.mode === 'paid' || m.freeEligible);
@@ -51,47 +51,141 @@ window.DotAISettings = (() => {
     });
     return node;
   }
+  // A role can inherit a model. Keep the saved choice separate from the
+  // request route, which can fall back when a key disappears or mode changes.
+  function showAgent() {
+    const { S } = env, route = S.agentDefault;
+    const job = $('aiDefaults').querySelector('[data-job=agent]');
+    if (!job || route === undefined) return;
+    const source = job.querySelector('.ai-source'), button = job.querySelector('.ai-pick');
+    const custom = S.settings.agentModel?.preset ? S.settings.agentModel : null;
+    const chat = S.settings.ai;
+    const wanted = custom || { preset: env.presetIdOf(chat), model: chat.model };
+    const same = route && (route.preset === wanted.preset ||
+      (!custom && route.preset === 'local' && wanted.preset === 'custom'));
+    const exact = same && route.model === wanted.model;
+    const preset = route && S.presets.find(p => p.id === route.preset);
+    const provider = preset?.label || (route?.preset === 'local' ? 'Local' : 'Custom');
+    const info = route ? provider + ' · ' + route.model : 'No model available';
+    const saved = custom && !exact ? 'Saved · ' + (S.presets.find(p => p.id === custom.preset)?.label || custom.preset) + ' · ' + custom.model : '';
+    if (custom) button.querySelector('span').textContent = saved || custom.model;
+    source.textContent = !route ? info : !exact ? 'Using ' + info : custom ? provider : info;
+    source.title = info;
+    source.classList.toggle('fallback', !exact);
+    button.title = saved ? saved + ' · ' + source.textContent : info;
+    button.setAttribute('aria-description', button.textContent + ' · ' + source.textContent);
+  }
+  const priceText = n => !Number.isFinite(n) ? '?' : n > 0 && n < 0.0001 ? '< $0.0001' : price(n);
+  function optionRate(m) {
+    if (!m) return '';
+    if (free(m)) return 'Free';
+    if (!Number.isFinite(m.inPrice) && !Number.isFinite(m.outPrice)) return 'Rate unknown';
+    return (m.est ? '≈ ' : '') + priceText(m.inPrice) + ' / ' + priceText(m.outPrice);
+  }
   function dropdown(label, value, groups, save, provider) {
-    const selectable = item => item.text === value && (!provider || provider === item.p?.id);
-    const selected = groups.flatMap(g => g.items).find(selectable);
-    const row = el('div', 'ai-default'), text = el('div'), trigger = button(selected?.text || 'Choose a model', () => open(), 'btn ai-pick');
-    if (selected?.p) trigger.title = selected.p.label + ' · ' + selected.text;
-    trigger.setAttribute('aria-label', label); trigger.setAttribute('aria-haspopup', 'listbox'); trigger.setAttribute('aria-expanded', 'false');
-    text.append(el('span', 'label', label));
-    trigger.hidden = !groups.some(g => g.items.length);
+    const options = groups.flatMap(g => g.items);
+    const selected = options.find(item => item.text === value && (!provider || provider === item.p?.id));
+    const row = el('div', 'ai-default'), text = el('div', 'ai-role'), source = el('span', 'ai-source', selected?.p?.label);
+    const trigger = button(null, open, 'btn ai-pick');
+    trigger.append(el('span', '', selected?.text || 'Choose a model'));
+    trigger.title = selected?.p ? selected.p.label + ' · ' + selected.text : trigger.textContent;
+    trigger.setAttribute('aria-label', label); trigger.setAttribute('aria-description', trigger.title);
+    trigger.setAttribute('aria-haspopup', 'listbox'); trigger.setAttribute('aria-expanded', 'false');
+    text.append(el('span', 'label', label), source);
+    trigger.hidden = !options.length;
     row.append(text, trigger);
+    const available = () => document.documentElement.dataset.dotAi !== 'off' &&
+      env.S.loadedMode === env.S.settings.ai.mode && trigger.isConnected &&
+      !trigger.closest('[hidden],[inert],details:not([open])');
     function open() {
-      if (popup && popup._trigger === trigger) { close(); trigger.focus(); return; }
+      if (!available()) return;
+      if (popup?._trigger === trigger) { close(); trigger.focus(); return; }
       close();
-      const menu = el('div', 'ai-pick-menu'); menu.popover = 'auto'; menu.setAttribute('role', 'listbox'); menu.setAttribute('aria-label', label);
+      const menu = el('div', 'ai-pick-menu'); menu.popover = 'auto';
       menu._trigger = trigger; popup = menu;
+      const list = el('div', 'ai-pick-list'), entries = [];
+      list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', label);
+      const filter = el('input', 'field ai-filter'), empty = el('div', 'ai-pick-empty sub', 'No matching models');
+      empty.setAttribute('role', 'status'); empty.hidden = true;
+      filter.type = 'search'; filter.placeholder = 'Search models and providers';
+      filter.setAttribute('aria-label', 'Search ' + label + ' models');
+      if (options.length > 8) menu.append(filter);
+      menu.append(list, empty);
       for (const group of groups) {
+        if (!group.items.length) continue;
         const box = el('div', 'ai-pick-group'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', group.label);
-        box.append(el('div', 'sub', group.label));
+        const heading = el('div', 'sub', group.label);
+        if (group.items.some(item => item.m && !free(item.m))) heading.append(el('span', '', 'In / out per 1M tokens'));
+        box.append(heading);
         for (const item of group.items) {
-          const b = button(item.text, async () => { close(); trigger.focus(); await save(item); document.querySelector(`#aiDefaults [aria-label="${CSS.escape(label)}"]`)?.focus(); }, 'ai-option');
-          b.setAttribute('role', 'option'); b.setAttribute('aria-selected', String(item === selected)); box.append(b);
+          const b = button(null, () => {
+            if (popup !== menu || !menu.matches(':popover-open') || !available() || b.hidden) return;
+            close(); trigger.focus({ preventScroll: true });
+            save(item);
+          }, 'ai-option');
+          b.append(el('span', '', item.text));
+          const rate = optionRate(item.m);
+          if (rate) b.dataset.rate = rate;
+          b.title = [group.label, item.text, rate && (rate.includes('/') ? rate + ' in / out per 1M tokens' : rate)].filter(Boolean).join(' · ');
+          b.setAttribute('aria-label', b.title);
+          b.setAttribute('role', 'option'); b.setAttribute('aria-selected', String(item === selected));
+          box.append(b);
+          entries.push({ b, text: [group.label, item.p?.id, item.text].join(' ').toLowerCase() });
         }
-        if (group.items.length) menu.append(box);
+        list.append(box);
       }
+      const visible = () => entries.filter(item => !item.b.hidden).map(item => item.b);
+      filter.oninput = () => {
+        const words = filter.value.trim().toLowerCase().split(/\s+/);
+        for (const item of entries) item.b.hidden = !words.every(word => item.text.includes(word));
+        for (const box of list.children) box.hidden = !box.querySelector('[role=option]:not([hidden])');
+        empty.hidden = !!visible().length;
+        list.scrollTop = 0;
+      };
       document.body.append(menu);
-      const r = trigger.getBoundingClientRect(), width = Math.min(460, window.innerWidth - 24);
+      const r = trigger.getBoundingClientRect(), width = Math.min(484, window.innerWidth - 24);
+      menu._top = r.top;
       menu.style.width = width + 'px'; menu.style.left = Math.max(12, Math.min(r.right - width, window.innerWidth - width - 12)) + 'px';
       const below = window.innerHeight - r.bottom, above = r.top;
-      menu.style.maxHeight = Math.max(100, Math.min(360, Math.max(below, above) - 20)) + 'px';
+      menu.style.maxHeight = Math.max(100, Math.min(380, Math.max(below, above) - 20)) + 'px';
       if (below >= above) { menu.style.top = r.bottom + 5 + 'px'; menu.style.transformOrigin = 'right top'; }
       else { menu.style.bottom = window.innerHeight - r.top + 5 + 'px'; menu.style.transformOrigin = 'right bottom'; }
       trigger.setAttribute('aria-expanded', 'true');
-      menu.addEventListener('toggle', e => { if (e.newState === 'closed') { trigger.setAttribute('aria-expanded', 'false'); if (popup === menu) popup = null; setTimeout(() => menu.remove(), window.DotPageMotion?.time('--t-quick') || 0); } });
-      menu.addEventListener('keydown', e => {
-        const items = [...menu.querySelectorAll('[role=option]')], index = items.indexOf(document.activeElement);
-        if (e.key === 'Escape') { e.preventDefault(); close(); trigger.focus(); }
-        else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
-          e.preventDefault(); const at = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (index + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
-          items[at]?.focus();
-        } else if (e.key === 'Tab') close();
+      menu.addEventListener('toggle', e => {
+        if (e.newState !== 'closed') return;
+        if (popup === menu) popup = null;
+        if (popup?._trigger !== trigger) trigger.setAttribute('aria-expanded', 'false');
+        setTimeout(() => menu.remove(), window.DotPageMotion?.time('--t-quick') || 0);
       });
-      menu.showPopover(); (menu.querySelector('[aria-selected=true]') || menu.querySelector('[role=option]'))?.focus();
+      menu.addEventListener('keydown', e => {
+        if (e.isComposing || e.keyCode === 229) return;
+        const items = visible(), index = items.indexOf(document.activeElement);
+        if (e.key === 'Escape') {
+          e.preventDefault(); e.stopPropagation(); close(); trigger.focus({ preventScroll: true });
+        } else if (e.key === 'Enter' && e.target === filter) {
+          e.preventDefault();
+          if (filter.value.trim() && items.length === 1) items[0].click();
+          else items[0]?.focus();
+        } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
+          if (e.target === filter && (e.key === 'Home' || e.key === 'End')) return;
+          e.preventDefault();
+          if (!items.length) return;
+          if (index === 0 && e.key === 'ArrowUp' && filter.isConnected) { filter.focus(); return; }
+          const at = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1
+            : e.key === 'ArrowUp' && index < 0 ? items.length - 1 : (index + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+          items[at].focus();
+        } else if (e.key === 'Tab') {
+          close(); trigger.focus({ preventScroll: true });
+        }
+      });
+      menu.showPopover();
+      const active = list.querySelector('[aria-selected=true]') || entries[0]?.b;
+      if (filter.isConnected) {
+        // Filtering a list above its button must not move the search field.
+        if (above > below) menu.style.height = menu.offsetHeight + 'px';
+        filter.focus({ preventScroll: true });
+        active?.scrollIntoView({ block: 'nearest', container: 'nearest' });
+      } else active?.focus();
     }
     trigger.onkeydown = e => { if (['ArrowDown', 'ArrowUp'].includes(e.key)) { e.preventDefault(); open(); } };
     return row;
@@ -138,7 +232,6 @@ window.DotAISettings = (() => {
       option.value = key; select.append(option); models.set(key, { p, m });
     }
     if (models.has(previous)) select.value = previous;
-    const priceText = n => n > 0 && n < 0.0001 ? '< $0.0001' : price(n);
     const showRate = () => {
       if (!models.has(select.value)) { rate.textContent = ''; return; }
       const { m } = models.get(select.value);
@@ -187,16 +280,22 @@ window.DotAISettings = (() => {
     showCaps(savedCaps);
   }
   function defaults() {
-    const focused = document.activeElement?.dataset.reasoning, focusGroup = document.activeElement?.parentElement?.getAttribute('aria-label');
+    const root = $('aiDefaults'), wasOpen = $('aiOtherDefaults')?.open;
+    const focused = popup?.contains(document.activeElement) ? popup._trigger : document.activeElement;
+    const role = focused?.closest('.ai-job')?.dataset.job, level = focused?.dataset.reasoning;
+    const inSummary = focused?.matches('#aiOtherDefaults > summary');
+    close();
     const { S } = env, ai = S.settings.ai, cur = env.presetIdOf(ai), selected = S.presets.find(p => p.id === cur);
-    const groups = S.presets.filter(eligible).map(p => ({ label: p.label, items: choices(p).map(m => ({ text: m.id, p, m })) }));
+    // A cached price alone cannot tell us whether a local server is available.
+    const groups = S.presets.filter(p => !p.rejected && (p.keySet || (p.needsKey === false && p.at)))
+      .map(p => ({ id: p.id, label: p.label, items: choices(p).map(m => ({ text: m.id, p, m })) }));
     // Keep the first setup focused on connecting, including a keyless server after Refresh.
-    const available = S.presets.some(p => (p.keySet && !p.rejected || p.needsKey === false && p.at) && choices(p).length);
+    const available = groups.some(g => g.items.length);
     $('aiDefaultsLabel').hidden = $('aiDefaults').hidden = !available && cur !== 'custom';
     const translated = S.settings.translation.model === 'claude-haiku-5-5' && selected?.kind !== 'anthropic' && !/(?:^|\/)claude-/.test(ai.model) ? ai.model : S.settings.translation.model;
-    const translationGroups = groups.filter(g => g.label === selected?.label);
+    const translationGroups = groups.filter(g => g.id === cur);
     const dashGroups = [{ label: 'Automatic', items: [{ text: 'Chat model', value: 'chat' }, { text: 'Cheapest model', value: 'cheap' }] }, ...groups];
-    $('aiDefaults').replaceChildren(
+    const rows = [
       dropdown('Chat', ai.model, groups, saveAI, cur),
       dropdown('Agent (/do)', S.settings.agentModel?.model || 'Chat model', [{ label: 'Automatic', items: [{ text: 'Chat model', value: 'chat' }] }, ...groups], async item => { // §219
         const r = await env.call(env.api.settings.set('agentModel', item.value === 'chat' ? { preset: '', model: '' } : { preset: item.p.id, model: item.m.id }));
@@ -209,20 +308,33 @@ window.DotAISettings = (() => {
       dropdown('Dashboards and routines', dashboard === 'chat' ? 'Chat model' : dashboard === 'cheap' ? 'Cheapest model' : dashboard.slice(dashboard.indexOf(':') + 1), dashGroups, async item => {
         const model = item.value || item.p.id + ':' + item.m.id;
         const r = await env.call(env.api.dashboards.configure({ model }));
-        if (!r.ok) env.fail('ai', r); else { dashboard = model; defaults(); }
+        if (!r.ok) env.fail('ai', r); else { ++listVersion; dashboard = model; defaults(); }
       }, dashboard.includes(':') ? dashboard.slice(0, dashboard.indexOf(':')) : null)
-    );
-    [...$('aiDefaults').children].forEach((row, i) => {
+    ];
+    const jobs = rows.map((row, i) => {
       const job = ['chat', 'agent', 'translation', 'dashboard'][i], box = el('div', 'ai-job');
+      box.dataset.job = job;
       const control = window.DotReasoning.control(S.settings.reasoning?.[job] || 'auto', async level => {
         const r = await env.call(env.api.settings.set('reasoning', { ...S.settings.reasoning, [job]: level }));
         if (!r.ok) env.fail('ai', r); else S.settings.reasoning = r.value;
         return r;
       }, ['Chat', 'Agent', 'Translate and writing', 'Dashboards and routines'][i] + ' reasoning');
       box.hidden = row.querySelector('.ai-pick').hidden;
-      row.replaceWith(box); box.append(row, control);
+      box.append(row, control);
+      return box;
     });
-    if (focused && focusGroup) $('aiDefaults').querySelector(`[aria-label="${CSS.escape(focusGroup)}"] [data-reasoning="${focused}"]`)?.focus();
+    const more = disclosure(el('details')), summary = el('summary', '',
+      jobs[2].hidden ? 'Dashboards and routines' : 'Translation and dashboards');
+    more.id = 'aiOtherDefaults'; more.open = !!wasOpen;
+    more.append(summary, jobs[2], jobs[3]);
+    root.replaceChildren(jobs[0], jobs[1], more);
+    showAgent();
+    // Restore only the control that owned focus when the update arrived.
+    // An earlier save must never move focus out of another editor.
+    const owner = jobs.find(job => job.dataset.job === role);
+    const target = inSummary || owner?.hidden ? summary :
+      owner?.querySelector(level ? `[data-reasoning="${CSS.escape(level)}"]` : '.ai-pick');
+    if (!root.hidden) target?.focus({ preventScroll: true });
     $('aiPaid').checked = ai.mode === 'paid';
   }
   function modelList(p) {
@@ -317,14 +429,28 @@ window.DotAISettings = (() => {
   function init(e) {
     env = e;
     $('aiPaid').onchange = () => e.setMode($('aiPaid').checked ? 'paid' : 'free');
-    e.api.dashboards.list().then(r => { if (r.ok) { dashboard = r.prefs.model; if (env.S.settings) defaults(); } }).catch(() => {});
-    e.api.on('dashboards:update', () => e.api.dashboards.list().then(r => { if (r.ok) { dashboard = r.prefs.model; defaults(); } }));
+    async function readDashboard() {
+      const request = ++listVersion, r = await e.call(e.api.dashboards.list());
+      if (request !== listVersion || !r.ok || dashboard === r.prefs.model) return;
+      dashboard = r.prefs.model;
+      if (env.S.settings) defaults();
+    }
+    readDashboard();
+    e.api.on('dashboards:update', readDashboard);
     document.querySelectorAll('#s-ai details').forEach(disclosure);
     $('aiAddProvider').addEventListener('toggle', () => {
       if (!$('aiAddProvider').open) for (const editor of $('aiAddList').querySelectorAll('details.ai-key-editor[open]')) editor.open = false;
     });
-    window.addEventListener('scroll', close, { passive: true });
-    document.addEventListener('click', e => { if (popup && !popup.contains(e.target) && e.target !== popup._trigger) close(); });
+    e.api.on('settings:changed', ({ key, value }) => {
+      if (key === 'aiFeatures' && !value.enabled || key === 'ai' && value.mode !== e.S.loadedMode) close();
+    });
+    window.addEventListener('scroll', e => {
+      if (!popup || e.composedPath().includes(popup)) return;
+      // A scroll queued before opening or inside the list should not close it.
+      if (Math.abs(popup._trigger.getBoundingClientRect().top - popup._top) > 1) close();
+    }, { passive: true, capture: true });
+    window.addEventListener('resize', close);
+    document.addEventListener('click', e => { if (popup && !popup.contains(e.target) && !popup._trigger.contains(e.target)) close(); });
   }
-  return { init, providers, defaults, age, summary, showCaps };
+  return { init, providers, defaults, age, summary, showCaps, showAgent };
 })();

@@ -300,6 +300,9 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
       ]).then(a=>a.map(x=>x.ok))`);
       check('388 background bar refreshes leave shortcuts and agent prompts in the current window',
         mainExports.windowOf(P0)===other && require('../tabs').of(P0)===other.tabs && read.every(Boolean), read);
+      const models = await W.shellView.webContents.executeJavaScript(`Promise.all([dot.ai.providers(),dot.ai.models()]).then(a=>a.map(x=>x.ok))`);
+      check('413 background model lists keep shortcuts and prompts in the current window',
+        models.every(Boolean) && mainExports.windowOf(P0)===other && require('../tabs').of(P0)===other.tabs, models);
       // Force the retained dashboard's 30-second poll, independent of how fast this machine loads a second window.
       const board = await tabs.wcOf(watched.tabId).executeJavaScript('dotDashboard.current().then(r=>r.ok && r.id)');
       check('401 refreshing a retained dashboard leaves shortcuts and agent prompts in the active window',

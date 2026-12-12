@@ -34,8 +34,9 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     await until(() => I("document.querySelectorAll('#aiDefaults .reasoning-choice').length===4"));
     await I("openSettingsSection('ai');document.querySelector('[aria-label=\"Agent reasoning\"] [data-reasoning=medium]').click();true");
     await until(() => settings.get('reasoning').agent === 'medium');
-    await I("document.querySelector('[aria-label=\"Translate and writing reasoning\"] [data-reasoning=low]').click();true");
+    await I("document.querySelector('#aiOtherDefaults > summary').click();document.querySelector('[aria-label=\"Translate and writing reasoning\"] [data-reasoning=low]').click();true");
     await until(() => settings.get('reasoning').translation === 'low');
+    check('413 changing writing reasoning keeps other defaults expanded', await I("!!document.querySelector('#aiOtherDefaults[open] [data-job=dashboard] .ai-pick')?.getClientRects().length"));
     await I("document.querySelector('[aria-label=\"Dashboards and routines reasoning\"] [data-reasoning=high]').click();true");
     await until(() => settings.get('reasoning').dashboard === 'high');
     check('W6 Aiset reasoning defaults save per job', settings.get('reasoning').chat === 'auto' && settings.get('reasoning').agent === 'medium' && settings.get('reasoning').translation === 'low' && settings.get('reasoning').dashboard === 'high');

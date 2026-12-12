@@ -673,12 +673,19 @@ function register(c) {
   require('./ai-settings').register(c);
   ctx = c; dir = c.root || c.userData; mem = null; // models.json is shared: the userData root (17.9)
   const providerArg = (v, P) => { const id = typeof v === 'string' && v ? v.trim().toLowerCase() : currentPresetId(P); if (!preset(id)) throw fail('bad-input', 'unknown provider'); return id; };
-  c.handle('ai:providers', ({ all }, { profile, from } = {}) => {
+  c.handle('ai:providers', ({ all, only }, { profile, from } = {}) => {
+    if (only !== undefined) {
+      if (only !== 'agent' || from !== 'settings' || all !== undefined) return { ok: false, error: 'bad-input' };
+      return { ok: true, agent: require('./agent').agentDefault(profile) };
+    }
     if (all !== undefined && (typeof all !== 'boolean' || from !== 'settings')) return { ok: false, error: 'bad-input' };
     const m = mode(profile);
     let ai = {};
     try { ai = settingsOf(profile).get('ai') || {}; } catch {}
-    return { ok: true, symbols: require('./data/ai-settings-symbols.json'), mode: m, current: { preset: currentPresetId(profile), model: String(ai.model || '') }, free: [...FREE_IDS], paid: [...PAID_IDS], presets: publicPresets(m, profile, all === true) };
+    const current = { preset: currentPresetId(profile), model: String(ai.model || '') };
+    if (all === true) current.agent = require('./agent').agentDefault(profile);
+    return { ok: true, symbols: require('./data/ai-settings-symbols.json'), mode: m, current,
+      free: [...FREE_IDS], paid: [...PAID_IDS], presets: publicPresets(m, profile, all === true) };
   }, 'both');
   c.handle('ai:refresh-models', ({ provider, lookup, welcome }, { profile, W, sender, from } = {}) => {
     if (welcome !== undefined && typeof welcome !== 'boolean') return { ok: false, error: 'bad-input' };

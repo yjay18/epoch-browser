@@ -126,11 +126,11 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports }) => {
     {
       const SET = tabs.openSettings(); open.push(SET); await loaded(SET);
       const I = js => tabs.wcOf(SET).executeJavaScript(js);
-      await I("openSettingsSection('ai'); loadProviders(); true");
+      await I("openSettingsSection('ai'); loadProviders().then(()=>true)");
       check('219 the Agent row starts on Chat model', !!await until(() => I(`document.querySelector('#aiDefaults [aria-label="Agent (/do)"]')?.textContent.includes('Chat model')`), 5000));
       await I(`document.querySelector('#aiDefaults [aria-label="Agent (/do)"]').click(); true`);
-      check('219 its menu offers Chat model first, selected', !!await until(() => I(`(o => !!o && o.textContent === 'Chat model' && o.getAttribute('aria-selected') === 'true')(document.querySelector('.ai-pick-menu[aria-label="Agent (/do)"] [role=option]'))`), 3000));
-      await I(`document.querySelector('.ai-pick-menu [role=option]').click(); true`);
+      check('219 its menu offers Chat model first, selected', !!await until(() => I(`(o => !!o && o.textContent === 'Chat model' && o.getAttribute('aria-selected') === 'true')(document.querySelector('.ai-pick-menu:popover-open [role=listbox][aria-label="Agent (/do)"] [role=option]'))`), 3000));
+      await I(`document.querySelector('.ai-pick-menu:popover-open [role=option]').click(); true`);
       check('219 choosing Chat model saves an empty agent model', !!await until(() => JSON.stringify(store.get('agentModel')) === '{"preset":"","model":""}', 3000), store.get('agentModel'));
     }
 
