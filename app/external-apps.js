@@ -27,7 +27,27 @@ function store(P) {
     if (Array.isArray(data?.allows)) for (const r of data.allows.slice(0, 1000)) {
       if (r && site(r.origin) === r.origin && classify(r.scheme + ':x')?.scheme === r.scheme && typeof r.name === 'string' && r.name.length <= 100) rows.set(r.origin + '\n' + r.scheme, { origin: r.origin, scheme: r.scheme, name: r.name });
     }
-    stores.set(P, { rows, save() { if (file) require('./store').writePrivate(file, JSON.stringify({ v: 1, allows: [...rows.values()] })); } });
+    stores.set(P, {
+      rows,
+      set(key, item) {
+        const next = new Map([...this.rows].filter(([, row]) => !row.pendingRemoval));
+        next.delete(key);
+        if (item) {
+          if (next.size >= 1000) next.delete(next.keys().next().value);
+          next.set(key, item);
+        }
+        try {
+          if (file && require('./store').writePrivate(file, JSON.stringify({ v: 1, allows: [...next.values()] })) !== false) {
+            this.rows = next;
+            return true;
+          }
+        } catch {}
+        // A failed grant never starts working. A failed removal still blocks
+        // automatic opens this session and stays visible for a retry.
+        if (!item && this.rows.has(key)) this.rows.get(key).pendingRemoval = true;
+        return false;
+      }
+    });
   }
   return stores.get(P);
 }
@@ -56,11 +76,23 @@ async function launch(W, r, remember = false) {
   if (!valid(W, r) || page(r.wc).launched || W.profile.incognito && remember) return { ok: false, error: 'expired', message: 'Open the link again' };
   page(r.wc).launched = true;
   clear(W);
+  const report = text => {
+    const shell = W.shellView.webContents;
+    if (!shell.isDestroyed()) shell.send('ui:echo', { text });
+  };
   try {
-    if (remember) { const s = store(W.profile); if (s.rows.size >= 1000) s.rows.delete(s.rows.keys().next().value); s.rows.set(r.origin + '\n' + r.scheme, { origin: r.origin, scheme: r.scheme, name: r.name }); s.save(); }
     await deps.open(r.url, { activate: true });
-    return { ok: true };
-  } catch { return { ok: false, error: 'unavailable', message: 'Could not open this app' }; }
+  } catch {
+    // The consent card closed before the system opener finished.
+    const message = 'Could not open this app';
+    report(message);
+    return { ok: false, error: 'unavailable', message };
+  }
+  if (remember && !store(W.profile).set(r.origin + '\n' + r.scheme, { origin: r.origin, scheme: r.scheme, name: r.name })) {
+    report('Opened once. Could not save “Always allow”.');
+    return { ok: true, remembered: false };
+  }
+  return { ok: true };
 }
 async function request(W, t, value) {
   const link = classify(value); if (!link) return { ok: false, error: 'blocked-url' };
@@ -74,8 +106,12 @@ async function request(W, t, value) {
   let name; try { name = await deps.name(link.url); } catch {}
   const r = { ...link, t, wc, origin, document, name: String(name || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 100), token: crypto.randomUUID(), until: Date.now() + TTL };
   if (!valid(W, r)) return { ok: false, error: 'expired' };
-  if (!r.name) { p.missing.add(link.scheme); r.mode = 'notice'; r.message = `No app on this Mac opens ${link.scheme}: links`; }
-  else r.mode = decision({ agent: !!t.gate, private: W.profile.incognito, remembered: store(W.profile).rows.has(origin + '\n' + link.scheme), foreground: foreground(W, t), launched: p.launched, gestureAt: t.gestureAt });
+  if (!r.name) { p.missing.add(link.scheme); r.mode = 'notice'; r.message = `No app opens ${link.scheme}: links`; }
+  else {
+    const allow = store(W.profile).rows.get(origin + '\n' + link.scheme);
+    r.mode = decision({ agent: !!t.gate, private: W.profile.incognito, remembered: !!allow && !allow.pendingRemoval,
+      foreground: foreground(W, t), launched: p.launched, gestureAt: t.gestureAt });
+  }
   if (r.mode === 'ignore') return { ok: false, error: 'already-offered' };
   if (r.mode === 'open') return launch(W, r);
   clear(W); pending.set(W, r); r.timer = setTimeout(() => { if (pending.get(W) === r) clear(W); }, TTL); r.timer.unref?.();
@@ -96,7 +132,9 @@ function register(c) {
   c.handle('external-apps:list', (p, { profile: P }) => Object.keys(p).length ? { ok: false, error: 'bad-input' } : { ok: true, items: P.incognito ? [] : [...store(P).rows.values()] }, 'settings');
   c.handle('external-apps:remove', (p, { profile: P }) => {
     if (P.incognito || Object.keys(p).sort().join(',') !== 'origin,scheme' || site(p.origin) !== p.origin || classify(p.scheme + ':x')?.scheme !== p.scheme) return { ok: false, error: 'bad-input' };
-    const s = store(P); s.rows.delete(p.origin + '\n' + p.scheme); s.save(); return { ok: true };
+    const s = store(P), key = p.origin + '\n' + p.scheme;
+    if (s.rows.has(key) && !s.set(key, null)) return { ok: false, error: 'save' };
+    return { ok: true };
   }, 'settings');
 }
 module.exports = { classify, decision, request, register, state, OWNER, TTL,

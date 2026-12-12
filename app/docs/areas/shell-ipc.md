@@ -19,6 +19,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§393. An app-link state read must not undo newer offers or dismissals. A failed open or write cannot add an automatic allowance. If revocation cannot be saved, block automatic opens until restart and expose Retry removal in Settings.
+
 §390. Show the live AI setting on the initial Welcome close control. Keep the existing behavior on Escape and preserve keyboard focus while the setting changes.
 
 §388. An automatic read must leave the active window and its command target alone. Read a window’s state through the validated sender’s `W` even when another window currently owns profile actions.

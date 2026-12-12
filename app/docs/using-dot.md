@@ -108,6 +108,8 @@ Custom shortcut settings and the command menu are the current shortcut inventory
 
 ## Downloads, permissions and privacy
 
+For app links, **Always allow** applies to that site and link type after the app opens. Review or remove those choices in Settings › Privacy › Sites › Open other apps. If removal cannot be saved, Dot blocks automatic opening until restart. Choose **Retry removal** to make it permanent.
+
 If Send feedback is configured, open it from Help → Send feedback… or `/feedback`. Choosing **Send** shares your note and the version, build ID when present, system and chip shown in the sheet. A reply email is optional. Screenshot, Page address and Recent errors all start off. Each switch shows what you’ll share, including any query or fragment left in the address. Private windows leave out all three options.
 
 Select Screenshot to capture the current page. Open Mask details and drag over anything you want to hide. You can also choose Add mask, move it with the arrow keys and resize it with Shift and the arrows. Hold Alt for smaller steps. Delete removes a mask and Undo restores your last change. Done or Escape returns to the preview.

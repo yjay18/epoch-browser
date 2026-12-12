@@ -45,12 +45,31 @@
     if (e.key === 'Tab') { const i = buttons.indexOf(document.activeElement), next = (i + (e.shiftKey ? -1 : 1) + buttons.length) % buttons.length; e.preventDefault(); buttons[next]?.focus(); }
     if (['ArrowLeft', 'ArrowRight'].includes(e.key)) { e.preventDefault(); (document.activeElement === open ? cancel : open).focus(); }
   });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !e.isComposing && state && !state.closed) { e.preventDefault(); e.stopImmediatePropagation(); reply(false); } }, true);
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || e.isComposing || !state?.token) return;
+    // A background app link must not eat Escape in the bar or a different prompt.
+    if (sheet.hidden && document.activeElement !== chip && document.activeElement !== document.body) return;
+    e.preventDefault(); e.stopImmediatePropagation(); reply(false);
+  }, true);
   document.addEventListener('mousedown', e => { if (!sheet.hidden && !e.target.closest('#externalAppSheet,#externalAppChip')) reply(false); });
   dot.on('external-apps:update', render);
-  let refreshing = false;
-  dot.on('tabs:update', async () => { if (refreshing || !state || state.closed) return; refreshing = true; try { const r = await dotExternalApps.state(); if (r.closed || r.token !== state?.token) render(r); } finally { refreshing = false; } });
+  let reading = false, again = false;
+  async function refresh() {
+    if (reading) { again = true; return; }
+    reading = true;
+    try {
+      do {
+        again = false;
+        // A pushed offer or dismissal always supersedes an older state read.
+        // In particular, never repaint a live sheet and reset Remember or focus.
+        const before = state;
+        const next = await dotExternalApps.state();
+        if (state === before && next?.ok && (next.closed || next.token !== before?.token)) render(next);
+      } while (again && !state?.closed);
+    } finally { reading = false; }
+  }
+  dot.on('tabs:update', () => { if (state?.token) void refresh(); });
   window.addEventListener('resize', () => { if (!sheet.hidden) anchorSheet(); });
   window.dotExternalAppsUI = { open: () => !sheet.hidden };
-  dotExternalApps.state().then(render);
+  void refresh();
 })();

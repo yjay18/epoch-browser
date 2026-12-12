@@ -15374,3 +15374,9 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 
 - A broad snare can swamp the share of new energy in the voice band. Track the bins of the two strongest rising local peaks during the existing pass. A prominent low pair spaced by a plausible fundamental can accompany percussion. The ordinary energy and repeat gates still apply.
 - This extra signal affects visual accents only. The song clock and text stay independent. `node test/visualizer-sync.js` exercises a kick and snare alone, with one resonance, with a low pair and with two unrelated peaks at 44.1 and 48 kHz.
+
+## 393. Keep app-link choices current and report unsaved permissions
+
+- State reads started before a newer sheet, chip or dismissal cannot repaint it. Unchanged offers keep the current focus and Remember setting. A background chip leaves Escape to the active editor.
+- Remember an app only after a successful handoff. Report failed opens and unsaved choices in the originating browser bar. Only a committed change may grant future automatic opens. Failed removal suppresses the grant in this session and offers a retry in Settings. A later successful write also excludes pending removals.
+- `node test/w6-browse.js` holds state reads and fakes failed opening and persistence. The hidden `browse` suite checks the chip at both ends of IPC, the injected opener count and a failed then retried removal. No real app is opened.

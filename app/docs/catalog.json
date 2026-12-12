@@ -4869,6 +4869,13 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "393": {
+      "summary": "Keep app-link choices current and report unsaved permissions",
+      "areas": ["shell-ipc", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "388", "scope": "Keep passive prompt reads scoped to the current shell."}
+      ]
+    },
     "392": {
       "summary": "Recognize low vocal notes that start with percussion",
       "areas": ["voice-media", "tests"],

@@ -62,10 +62,20 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     const settingsId = tabs.openSettings(); made.push(settingsId); await loaded(settingsId); const swc = tabs.wcOf(settingsId);
     await until(() => swc.executeJavaScript('!!window.dotExternalAppSettings')); await swc.executeJavaScript("openSettingsSection('permissions');dotExternalAppSettings.load();true");
     check('W6 Browse Settings lists remembered app allows', !!await until(() => swc.executeJavaScript("document.getElementById('externalAppAllows').textContent.includes('Test app')")));
+    const disk = require('../store'), write = disk.writePrivate;
+    try {
+      disk.writePrivate = (target, data) => target === file ? false : write(target, data);
+      await swc.executeJavaScript("document.querySelector('#externalAppAllows button').click();true");
+      check('W6 Browse an unsaved revocation is visible and retryable', !!await until(() => swc.executeJavaScript(
+        "document.getElementById('externalAppAllows').textContent.includes('Blocked until restart') && document.activeElement?.textContent === 'Retry removal'")));
+    } finally { disk.writePrivate = write; }
     await swc.executeJavaScript("document.querySelector('#externalAppAllows button').click();true");
     check('W6 Browse Remove revokes the remembered allow', !!await until(() => swc.executeJavaScript("document.getElementById('externalAppAllows').children.length===0")));
     const auto = await page('/auto');
-    check('W6 Browse auto redirect shows a chip and never launches', !!await until(() => apps.state(W).mode === 'chip') && opens.length === 2 && await S("document.getElementById('externalAppSheet').hidden && !document.getElementById('externalAppChip').hidden"));
+    check('W6 Browse auto redirect offers only a chip', !!await until(() => apps.state(W).mode === 'chip'), { mode: apps.state(W).mode });
+    const visible = await until(() => S("document.getElementById('externalAppSheet').hidden && !document.getElementById('externalAppChip').hidden && !document.getElementById('externalAppChip').disabled && document.getElementById('externalAppChip').textContent.includes('Test app')"));
+    check('W6 Browse auto redirect shows a chip and never launches', !!visible && apps.state(W).mode === 'chip' && opens.length === 2,
+      { opens: opens.length, mode: apps.state(W).mode, visible: !!visible });
     const cancelled = apps.state(W); await invoke('external-apps:reply', shell, { token: cancelled.token, open: false, remember: false });
     tabs.activate(id); await click(wc, '#denied');
     check('W6 Browse denylisted protocols never reach consent or the opener', apps.state(W).closed && opens.length === 2);

@@ -8,7 +8,38 @@ function contents(url = 'https://store.test/mac') {
     commit(url = wc.url) { wc.url = url; wc.emit('did-navigate', {}, url); }, inPage(url) { wc.url = url; wc.emit('did-navigate-in-page', {}, url, true); } });
   D.track(wc); return wc;
 }
+async function promptOrdering() {
+  const ids = {}, reads = [], events = {}, keys = {};
+  const el = () => ({ append() {}, before() {}, addEventListener() {}, setAttribute() {},
+    set id(id) { ids[id] = this; }, classList: { contains: () => false } });
+  const document = { head: el(), body: el(), createElement: el, getElementById: el,
+    addEventListener(type, cb) { keys[type] = cb; } };
+  const replies = [];
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../shell/external-apps.js'), 'utf8'), {
+    URLSearchParams, location: { search: '' }, window: { addEventListener() {} }, document, syncOverlay() {},
+    dot: { on: (id, cb) => { events[id] = cb; } }, dotExternalApps: {
+      state: () => new Promise(resolve => reads.push(resolve)),
+      reply: async (token, yes) => { replies.push([token, yes]); return { ok: true }; }
+    }
+  });
+  const send = events['external-apps:update'], update = events['tabs:update'], chip = ids.externalAppChip;
+  const offer = token => ({ token, mode: 'chip', host: 'store.test', name: 'Test ' + token });
+  const release = async r => { reads.shift()({ ok: true, ...r }); await new Promise(setImmediate); };
+  send(offer('a')); await release({ closed: true });
+  assert(!chip.hidden, 'late startup state cannot hide the first chip');
+  update(); send(offer('b')); await release({ closed: true });
+  assert(!chip.hidden && chip.title.endsWith('Test b'), 'an old read cannot close a new offer');
+  update(); send({ closed: true }); await release(offer('b'));
+  assert(chip.hidden, 'an old read cannot resurrect a dismissal');
+  send(offer('c'));
+  const escape = { key: 'Escape', preventDefault() {}, stopImmediatePropagation() {} };
+  document.activeElement = el(); keys.keydown(escape);
+  assert.deepEqual(replies, [], 'a chip does not take Escape away from an editor');
+  document.activeElement = chip; keys.keydown(escape);
+  assert.deepEqual(replies, [['c', false]]);
+}
 async function run() {
+  await promptOrdering();
   const wc = contents(), initial = D.snapshot(wc);
   for (const url of ['https://store.test/mac?ref=one', 'https://store.test/shop/mac#trade-in']) { wc.inPage(url); assert(D.current(wc, initial)); }
   assert.equal(D.track(wc).token.id, 0); wc.commit(); assert.equal(D.track(wc).token.id, 1); assert(!D.current(wc, initial), 'same URL reload is a new document');
@@ -69,7 +100,17 @@ async function run() {
     assert.equal(call('list').items.length, 1); assert(fs.existsSync(path.join(dir, 'external-apps.json')));
     apps._drop(P); assert.equal(call('list').items.length, 1, 'remembered allow reloads from its injected profile');
     wc.commit(); t.gestureAt = 0; assert((await apps.request(W, t, 'dot-test-app://x')).ok); assert.equal(calls.length, 2, 'remembered opens once after a new document');
+    const disk = require('../store'), write = disk.writePrivate;
+    try {
+      disk.writePrivate = () => false;
+      assert.equal(call('remove', { origin: 'https://store.test', scheme: 'dot-test-app' }).error, 'save');
+      assert(call('list').items[0].pendingRemoval);
+      wc.commit();
+      assert.equal((await apps.request(W, t, 'dot-test-app://x')).mode, 'chip', 'failed removal blocks automatic opens');
+      await reply(false); assert.equal(calls.length, 2);
+    } finally { disk.writePrivate = write; }
     await call('remove', { origin: 'https://store.test', scheme: 'dot-test-app' }); wc.commit();
+    apps._drop(P); assert.deepEqual(call('list').items, [], 'retry removed the grant from disk');
     assert.equal((await apps.request(W, t, 'dot-test-app://x')).mode, 'chip'); assert.equal(calls.length, 2); await reply(false);
     t.gestureAt = Date.now(); await apps.request(W, t, 'dot-test-app://x'); const token = apps.state(W).token; wc.commit(); assert.equal((await reply(true, false, token)).error, 'expired'); assert.equal(calls.length, 2);
     await apps.request(W, t, 'dot-test-app://x'); const now = Date.now; Date.now = () => now() + apps.TTL + 1; try { assert(apps.state(W).closed); } finally { Date.now = now; }
@@ -78,7 +119,28 @@ async function run() {
     const privateDir = path.join(dir, 'private'); W.profile = { dir: privateDir, incognito: true }; const privateMeta = { W, profile: W.profile };
     wc.commit(); await apps.request(W, t, 'dot-test-app://x'); assert(apps.state(W).private); assert.equal((await call('reply', { token: apps.state(W).token, open: true, remember: true }, privateMeta)).error, 'bad-input'); await reply(true); assert(!fs.existsSync(privateDir)); assert.deepEqual(call('list', {}, privateMeta).items, []);
     W.profile = P; wc.commit(); apps._setDeps({ name: () => '', open: async () => assert.fail('No handler may launch') });
-    assert.equal((await apps.request(W, t, 'slack://x')).mode, 'notice'); assert.equal(apps.state(W).message, 'No app on this Mac opens slack: links'); assert.equal((await apps.request(W, t, 'slack://x')).error, 'already-offered'); await reply(false);
+    assert.equal((await apps.request(W, t, 'slack://x')).mode, 'notice'); assert.equal(apps.state(W).message, 'No app opens slack: links'); assert.equal((await apps.request(W, t, 'slack://x')).error, 'already-offered'); await reply(false);
+    const notices = [];
+    W.shellView.webContents.send = (channel, value) => { if (channel === 'ui:echo') notices.push(value.text); };
+    wc.commit(); t.gestureAt = Date.now();
+    apps._setDeps({ name: () => 'Test app', open: async () => { throw Error('fixture'); } });
+    await apps.request(W, t, 'dot-test-app://x');
+    assert.equal((await reply(true, true)).error, 'unavailable');
+    assert.match(notices.pop(), /Could not open/);
+    assert.deepEqual(call('list').items, [], 'a failed open cannot install a grant');
+    wc.commit();
+    let attempts = 0;
+    apps._setDeps({ name: () => 'Test app', open: async () => { attempts++; } });
+    await apps.request(W, t, 'dot-test-app://x');
+    try {
+      disk.writePrivate = () => { throw Error('fixture'); };
+      assert.equal((await reply(true, true)).remembered, false);
+    } finally { disk.writePrivate = write; }
+    assert.match(notices.pop(), /Opened once/);
+    assert.deepEqual(call('list').items, []);
+    wc.commit(); t.gestureAt = 0;
+    assert.equal((await apps.request(W, t, 'dot-test-app://x')).mode, 'chip');
+    assert.equal(attempts, 1); await reply(false);
     const shell = {}, fakeCalls = require('../external-apps-test').install(shell); await shell.openExternal('slack://x'); shell.showItemInFolder('/synthetic'); assert.equal(fakeCalls.length, 2);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   console.log('w6-browse self-check ok · document identity, retries, current-route refusals and owner-only app consent');
