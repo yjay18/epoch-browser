@@ -912,7 +912,7 @@ const PASSIVE = new Set(['resume:list', 'tabs:search', 'bookmarks:list', 'histor
   'extensions:bar', 'extensions:list', 'sidebar:state', 'external-apps:state', 'feedback:status', 'commands:menu',
   'trail:get', 'voice:state', 'downloads:list', 'settings:get', 'incognito:state',
   'docs:lock', 'docs:update', 'docs:get', 'docs:list', 'draw:save', 'draw:get',
-  'plugins:list', 'themes:get', 'looks:get', 'updates:status', 'profiles:list', 'sources:list', 'dashboards:list', 'usage:get', 'home:state',
+  'plugins:list', 'themes:get', 'looks:get', 'updates:status', 'profiles:list', 'sources:list', 'dashboards:list', 'dashboards:current', 'usage:get', 'home:state',
   'site:get', 'blocker:status', 'media:state', 'site-styles:state']);
 function handle(channel, fn, from = 'shell') {
   const froms = Array.isArray(from) ? from : from === 'both' ? ['shell', 'settings'] : [from];

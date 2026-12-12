@@ -156,9 +156,10 @@ function starters(){
 function snapshotMeta(value){if(!value)return null;if(!K.plain(value))K.bad('invalid freshness');return {label:K.str(value.label,80),updatedAt:Math.max(0,K.number(value.updatedAt)),staleAfter:Math.max(0,K.number(value.staleAfter)),...(value.error?{error:K.str(value.error,300)}:{}),...(value.retry===true?{retry:true}:{})};}
 function applySnapshot(w,value,filter){value=require('./dashboard-linked').keyed(w,value,filter);if(value?.data)w.data=['agenda','queue','mail','packages'].includes(w.type)?require('./dashboard-linked').bounded(value.data):K.data(w.type,value.data);if(value?.local)w.local=require('./dashboard-linked').bounded(value.local);if(value?.glyph){w.glyph=K.str(value.glyph,40);w.glyphs=require('./data/widget-glyphs.json');}if(value?.meta)w.meta=snapshotMeta(value.meta);}
 function selections(d,input){if(input===undefined)return {};if(!K.plain(input)||Object.keys(input).length>64)K.bad('invalid selections');const selected={};for(const [id,value]of Object.entries(input)){const checked=L.filter(value),leader=d.widgets.find(w=>w.id===id);if(!leader)continue;if(!L.followable(leader))K.bad('invalid leader');selected[id]=checked;}return selected;}
-function view(P,id=profiles.windowOf(P)?.dashboardId,{filters,wait=false,readOnly=false}={}){
+function view(P,id=profiles.windowOf(P)?.dashboardId,{filters,wait=false,readOnly=false,tabs=profiles.windowOf(P)?.tabs}={}){
  const r=of(P).list(),d=r.dashboards.find(d=>d.id===id||d.slug===id)||r.dashboards[0],pending=[];
- const selected=selections(d||{widgets:[]},filters);readOnly=readOnly||profiles.windowOf(P)?.tabs?.list?.().tabs.find(t=>t.id===profiles.windowOf(P)?.tabs?.activeId?.())?.internal!=='dashboard';
+ const selected=selections(d||{widgets:[]},filters);
+ readOnly=readOnly||tabs?.list?.().tabs.find(t=>t.id===tabs.activeId?.())?.internal!=='dashboard';
  for(const w of d?.widgets||[]){
   // Existing definitions are private memory data; only new parent-backed sources must stop before snapshot handlers.
   if(P.incognito&&(!['owner','live','recipe','watch','computed','focus'].includes(w.source?.kind)||['habit','capture'].includes(w.type))){w.data=K.defaults(w.type);w.local={incognito:true};w.runtime={status:'unavailable',error:'Not available in a private window'};continue;}
@@ -166,7 +167,7 @@ function view(P,id=profiles.windowOf(P)?.dashboardId,{filters,wait=false,readOnl
   w.meta=require('./dashboard-sources').meta(w);const handler=sourceRegistry.get(w.source?.kind);if(!handler)continue;
   const apply=value=>{applySnapshot(w,value,filter);if(!P.incognito&&!readOnly&&!filter&&!of(P).draftOf(d.id))require('./widget-alerts').check(P,w);},filter=w.follows?selected[w.follows]:null;
   const failed=()=>{w.meta={...(w.meta||{label:'Source',updatedAt:0,staleAfter:60000}),updatedAt:0,error:'Source unavailable',retry:true};};
-  try{const value=require('./dashboard-linked').snapshot(handler,P,w,{force:false,filter,readOnly});if(value?.then){require('./w6-memory').refresh(P,1);const done=Promise.resolve(value).finally(()=>require('./w6-memory').refresh(P,-1));if(wait)pending.push(done.then(apply).catch(failed));else done.catch(()=>{});}else apply(value);}catch{failed();}
+  try{const value=require('./dashboard-linked').snapshot(handler,P,w,{force:false,filter,readOnly,...(w.source.kind==='dot' && {tabs})});if(value?.then){require('./w6-memory').refresh(P,1);const done=Promise.resolve(value).finally(()=>require('./w6-memory').refresh(P,-1));if(wait)pending.push(done.then(apply).catch(failed));else done.catch(()=>{});}else apply(value);}catch{failed();}
  }
  const finish=()=>({...r,revision:of(P).state.revision,glyphs:require('./data/widget-glyphs.json'),viewGlyphs:require('./data/widget-view-symbols.json')});return wait?Promise.all(pending).then(finish):finish();
 }
@@ -278,7 +279,14 @@ function register(c){
   if(c.app)require('electron').powerMonitor.on('resume',()=>{for(const P of profiles.list())c.forProfile(P).sendToAll('dashboard','dashboards:update',{});});
   const all=['shell','settings','dashboard'];c.handle('dashboards:list',(_,{profile})=>of(profile).list(),all);
   c.handle('dashboards:home',(p,{profile})=>home(profile,{fixed:p.fixed===true}),['shell']);
-  c.handle('dashboards:current',async({filters},{profile,sender})=>({ok:true,id:profiles.windowOf(profile)?.tabs?.dashboardIdOf?.(sender)||profiles.windowOf(profile)?.dashboardId,...await view(profile,profiles.windowOf(profile)?.tabs?.dashboardIdOf?.(sender)||profiles.windowOf(profile)?.dashboardId,{filters,wait:true}),backgroundId:backgrounds.get(profile.id)?.id||''}),['dashboard']);
+  c.handle('dashboards:current',async({filters},{profile,sender,W=profiles.windowOf(profile)})=>{
+   // Retained pages poll every 30 seconds. Resolve the board and its Open tabs
+   // widget from the sender even after focus moves to another window.
+   const tabs=W?.tabs,id=tabs?.dashboardIdOf?.(sender)||W?.dashboardId||null;
+   const readOnly=W!==profiles.windowOf(profile)||!!sender&&tabs?.wcOf?.(tabs.activeId())!==sender;
+   const state=await view(profile,id,{filters,wait:true,readOnly,tabs});
+   return {ok:true,id,...state,backgroundId:backgrounds.get(profile.id)?.id||''};
+  },['dashboard']);
   c.handle('dashboards:open',({id},{profile})=>open(profile,K.str(id,80)),all);
   c.handle('dashboards:new',({name:n},{profile})=>{const d=of(profile).create(n);return open(profile,d.id);},['shell','dashboard']);
   c.handle('dashboards:undo',(_,{profile})=>{const r=of(profile).undo();syncBackground(profile);return {...view(profile),backgroundId:backgrounds.get(profile.id)?.id||''};},['shell','dashboard','settings']);

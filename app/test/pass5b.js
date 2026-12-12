@@ -185,6 +185,17 @@ doc.createTextNode=t=>{const n=new Element('#text');n.textContent=t;return n;};
    check(result.ok&&Object.keys(reads).length===6&&Object.values(reads).every(n=>n===1),'current dashboard sources read once per load/update/poll');
    check(result.dashboards.find(d=>d.slug==='personal').widgets.find(w=>w.source.data==='history').data.items.length===0,'hidden dashboards have no computed snapshots');
   }
+  // The trusted dashboard in the first window keeps reading its own board and Open tabs when a second is current.
+  const sender={},owner={dashboardId:s.get('personal').id,tabs:{
+   dashboardIdOf:wc=>wc===sender?s.get('work').id:null,
+   listAll:()=>({spaces:{home:{tabs:[{title:'First window',url:'https://first.test/'}]}}})
+  }};
+  profiles.bindWindow(P,{dashboardId:s.get('personal').id});
+  reads={};
+  const background=await current['dashboards:current']({}, {profile:P,W:owner,sender});
+  const ownTabs=background.dashboards.find(d=>d.id===background.id)?.widgets.find(w=>w.source.data==='tabs');
+  check(background.id===s.get('work').id&&ownTabs?.data.items[0]?.title==='First window'&&!reads.tabs,
+   '401 retained dashboard reads its own id and Open tabs without consulting the foreground tab manager');
   reads={};D.view(P,'personal');check(!reads.tabs&&!reads.downloads&&reads.history===1,'switching computes the newly selected dashboard only');
   Pi=profiles.ephemeral(P);const inc=D.of(Pi);inc.add('work',{type:'list',source:{kind:'dot',data:'tabs'},data:{items:[]}});
   reads={};const cards=D.view(Pi,'work').dashboards.find(d=>d.slug==='work').widgets;

@@ -4869,6 +4869,14 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "401": {
+      "summary": "Keep dashboard refreshes in their own window",
+      "areas": ["shell-ipc", "dashboards-widgets", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "388", "scope": "Passive dashboard state reads"},
+        {"kind": "amends", "target": "148", "scope": "Retained dashboards resolve their own board and Open tabs source"}
+      ]
+    },
     "400": {
       "summary": "Inspect Chat attachments before sending",
       "areas": ["chat-agent", "ghost-viewer", "tests", "shell-ipc"],

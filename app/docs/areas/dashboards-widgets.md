@@ -16,6 +16,8 @@ Every value needs a real source. Keep executable code in Lab/plugin sandboxes. R
 
 ## Current rules
 
+§401. Dashboard refreshes use the exact sender window for both selection and the Open tabs widget. Background reads leave profile command routing unchanged and use read-only snapshots. Test this in test/pass5b.js and phaseD.
+
 §234 amendment: AI off skips model recipes and AI re-finding; saved-locator watches, alerts and approved local JavaScript/Python computations keep refreshing. A paused AI recipe does not block these local refreshes. Watch scheduling hides only Auto re-find with AI and its model estimate.
 
 §234 adds browser-wide AI features. Shared changes reach trusted views live; model calls refuse before network/spend and AI controls hide while off. Saved content stays. Node check: `node test/aioff.js`; hidden suite `aioff`; captures `passAiOff`.

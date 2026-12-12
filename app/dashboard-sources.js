@@ -3,14 +3,14 @@
 const K=require('./widget-kit');
 const domain=url=>{try{return new URL(url).hostname;}catch{return '';}};
 const labels={history:'History',bookmarks:'Bookmarks',downloads:'Downloads',spend:'AI spend',tabs:'Open tabs','reading-list':'Reading list'};
-function dot(P,w,{filter}={}){
+function dot(P,w,{filter,tabs}={}){
  const s=w.source,space=s.space||'home';let items=[];
  if(s.data==='spend'){const t=require('./usage').profileSummary(P.id).today;return {data:{value:require('./pages/spend-words').spendTag(t),label:"Today's spend"}};}
  if(s.data==='history')items=require('./history').of(P).search('',{space,limit:100}).map(x=>({title:x.title,url:x.url,key:domain(x.url),meta:new Date(x.last).toLocaleString(),date:new Date(x.last).toISOString().slice(0,10)}));
  if(s.data==='reading-list')items=require('./reading-list').of(P).list().slice(0,60).map(x=>({title:x.title,url:x.url,date:new Date(x.at).toISOString().slice(0,10),meta:x.excerpt,tags:[x.read?'Read':'Unread'],key:domain(x.url)}));
  if(s.data==='bookmarks')items=require('./bookmarks').of(P).list(space).map(x=>({title:x.title,url:x.url,key:domain(x.url)}));
  if(s.data==='downloads')items=require('./downloads').of(P).list().slice(0,8).map(x=>({title:x.filename,meta:x.state,tags:[x.state],badge:x.filename.split('.').at(-1).slice(0,12).toUpperCase()}));
- if(s.data==='tabs')items=(require('./tabs').of(P).listAll().spaces[space]?.tabs||[]).filter(x=>/^https?:/.test(x.url)).map(x=>({title:x.title,url:x.url,key:domain(x.url)}));
+ if(s.data==='tabs')items=((tabs||require('./tabs').of(P)).listAll().spaces[space]?.tabs||[]).filter(x=>/^https?:/.test(x.url)).map(x=>({title:x.title,url:x.url,key:domain(x.url)}));
  const rows=items.filter(x=>!filter||x.key===filter.key).slice(0,w.type==='carousel'?60:s.data==='tabs'?20:8);
  return {data:K.data(w.type,w.type==='carousel'?require('./carousel-map').toCarousel('list',{items:rows}):{items:rows})};
 }
