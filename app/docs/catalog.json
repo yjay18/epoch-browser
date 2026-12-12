@@ -4869,6 +4869,15 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "391": {
+      "summary": "Match complete artist credits before accepting a lyric recording",
+      "areas": ["voice-media", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "381", "scope": "Recognize complete artist credits and keep remembered versions authoritative."},
+        {"kind": "amends", "target": "338", "scope": "Keep title matches distinct from single shared performers."},
+        {"kind": "amends", "target": "279", "scope": "Rank timing against the supported alignment range."}
+      ]
+    },
     "390": {
       "summary": "Show which AI setting Welcome keeps and retain keyboard focus",
       "areas": ["shell-ipc", "ghost-viewer", "tests"],

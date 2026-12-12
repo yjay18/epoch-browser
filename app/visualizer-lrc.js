@@ -27,18 +27,26 @@ const STOPWORDS = new Set([
   'yes', 'nope', 'okay', 'alright', 'ohhh', 'yeahh', 'uhuh',
 ]);
 
+// Preserve the boundary between two credited performers. "Jo & Lin" may
+// appear as "Jo, Lin" on another service, but is not the solo artist "Jolin".
+function credits(artist) {
+  return artist.replace(/\s+(?:feat\.?|ft\.?|featuring)\s+.*$/i, '')
+    .split(/\s*,\s+|\s+(?:&|x|×|·)\s+/).map(part => name(part).replace(/\s/g, '')).filter(Boolean);
+}
+const artistKey = artist => credits(artist).sort().join('|');
+
 function clean({ title = '', artist = '', album = '' }) {
-  const promo = /\b(?:official (?:music |lyric )?(?:video|audio|visuali[sz]er)|lyrics? video|official mv)\b/i.test(title);
+  const promo = /\b(?:official (?:music |lyrics? )?(?:video|audio|visuali[sz]er)|lyrics? video|official mv)\b/i.test(title);
   artist = artist.trim().replace(/(?:\s*VEVO| [-–—] Topic| Official)$/i, '').trim();
   // Strip presentation tags before testing the credit at either end. A title
   // with a real version label must keep that label for the recording search.
-  let track = title.replace(/\([^()]*\)|\[[^\[\]]*\]/g, tag =>
+  let track = title.replace(/\([^()]*\)|\[[^\[\]]*\]|【[^【】]*】|（[^（）]*）/g, tag =>
     !/\b(?:live|remix|acoustic|cover|karaoke|sped up|slowed|demo|instrumental)\b/i.test(tag) &&
     /\b(?:official|video|audio|lyrics?|visuali[sz]er|mv|hd|4k|remaster(?:ed)?|explicit|clean|feat|ft|featuring)\b/i.test(tag) ? '' : tag);
-  track = track.replace(/\s{2,}/g, ' ').trim().replace(/ [-–—] (?:official (?:music |lyric )?(?:video|audio|visuali[sz]er|mv)|lyrics? video)$/i, '');
-  const compact = value => name(value).replace(/\s/g, '');
-  const credit = compact(artist);
-  const by = value => !!credit && compact(value) === credit;
+  if (track.trimEnd() !== title.trimEnd()) track = track.replace(/\s[-–—]\s*$/, '');
+  track = track.replace(/\s{2,}/g, ' ').trim().replace(/ [-–—] (?:official (?:music |lyrics? )?(?:video|audio|visuali[sz]er|mv)|lyrics? video)$/i, '');
+  const credit = artistKey(artist);
+  const by = value => !!credit && artistKey(value) === credit;
   const [first, next] = track.split(/ \| |\s*｜\s*/, 2);
   const creditFirst = next && by(first) && !/^(?:official\b|lyrics?$)/i.test(next);
   if (creditFirst) {
@@ -49,7 +57,12 @@ function clean({ title = '', artist = '', album = '' }) {
     if (next && by(next)) artist = next;
   }
   const split = /^(.+?) [-–—] (.+)$/.exec(track);
-  if (split && !creditFirst) {
+  // Dots and colons also appear inside track names. Only remove a credit
+  // when the complete performer field agrees, keeping any internal subtitle.
+  const separated = /^(.+?)(?:\s+·\s+|[:：]\s+)(.+)$/.exec(track);
+  if (!creditFirst && separated && by(separated[1])) track = separated[2];
+  else if (!creditFirst && separated && by(separated[2])) track = separated[1];
+  else if (split && !creditFirst) {
     const [, left, right] = split;
     const tail = /^(.*) [-–—] (.+)$/.exec(track);
     const version = /^(?:live(?: (?:at|from|in|on) .+)?|acoustic|(?:.+ )?remix|radio edit|instrumental|remaster(?:ed)?|sped up|slowed|cover|karaoke|demo|extended)(?: version| mix)?$/i;
@@ -385,33 +398,38 @@ function prepare(record) {
 
 // The same song can have more than one recording. Look at identity before
 // timing, including for the FIRST record of a search. A prefix is not a title.
-const artistKey = artist => name(artist.replace(/\s+(?:feat\.?|ft\.?|featuring)\s+.*$/i, '')).replace(/\s/g, '');
+// Strong matches can finish a lookup. A single shared credit is only a
+// fallback after the other searches, even when its duration is exact.
+const SHARED = 1, FULL = 2;
 function identity(record, meta) {
   const cleanRecord = clean({ title: record.track, artist: record.artist });
   const title = name(meta.track), performer = artistKey(meta.artist);
-  if (!title || title !== name(cleanRecord.track)) return false;
+  if (!title || title !== name(cleanRecord.track)) return 0;
   const found = artistKey(cleanRecord.artist);
-  if (!found || (meta.artist && !performer)) return false;
-  if (!performer || performer === found) return true;
-  // Some services credit multiple performers separately; compare whole credits.
-  return [cleanRecord.artist, meta.artist].some((credit, i) =>
-    credit.split(/\s*,\s+|\s+&\s+|\s+[x×]\s+/).some(part => artistKey(part) === (i ? found : performer)));
+  if (!found || (meta.artist && !performer)) return 0;
+  if (!performer || performer === found) return FULL;
+  return found.split('|').includes(performer) || performer.split('|').includes(found) ? SHARED : 0;
 }
 
 const close = (record, duration) => duration > 0 && record.duration > 0 && Math.abs(record.duration - duration) <= 2;
 function compare(a, b, { duration, album }) {
   const distance = item => duration && item.duration ? Math.abs(item.duration - duration) : Infinity;
   const correctAlbum = item => !!album && name(item.album) === name(album);
-  return Number(b.status === 'synced') - Number(a.status === 'synced') ||
+  // §279: an hour-long cut for a three-minute song cannot be aligned.
+  const timed = item => item.status === 'synced' &&
+    (!duration || (item.duration >= duration / 3 && item.duration <= 3 * duration));
+  return Number(timed(b)) - Number(timed(a)) ||
     Number(close(b, duration)) - Number(close(a, duration)) ||
+    Number(b.status === 'synced') - Number(a.status === 'synced') ||
     Number(correctAlbum(b)) - Number(correctAlbum(a)) ||
     ((close(a, duration) || !duration) && Number(b.timedWords) - Number(a.timedWords)) ||
     distance(a) - distance(b) || Number(b.timedWords) - Number(a.timedWords);
 }
 
+const MAX_MATCHES = 20;
 function records(data) {
   const choices = [], seen = new Set();
-  for (const raw of data.slice(0, 20)) {
+  for (const raw of data.slice(0, MAX_MATCHES)) {
     const item = recordOf(raw);
     if (!item || !item.track) continue;
     const key = JSON.stringify([item.track, item.artist, item.album, item.duration, item.status, item.timedWords]);
@@ -493,7 +511,10 @@ async function lookupRaw(meta, options) {
   }]);
   plans.push(['search', params]);
   if (artist) plans.push(['search', { q: artist + ' ' + track }]);
-  let best, failed = false;
+  // A solo name can be shorthand for a whole collaboration. Save the best
+  // cut for each such credit, but still try to find the complete performance.
+  const shared = new Map();
+  let best, instrumental = 0, failed = false;
   for (const [path, params] of plans) {
     if (signal.aborted) return empty('none');
     const data = await query(path, params, options);
@@ -504,20 +525,36 @@ async function lookupRaw(meta, options) {
       if (Date.now() < retryAt || path === 'search') break;
       continue;
     }
-    // A confirmed instrumental is a complete answer. Do not spend money on
-    // song identification or transcription for this version.
-    if (path === 'get' && data.instrumental === true && close(data, duration) &&
-        identity({ track: field(data.trackName) || field(data.name), artist: field(data.artistName) }, meta)) {
-      return empty('instrumental');
+    const batch = path === 'get' ? [data] : data;
+    for (const raw of batch.slice(0, MAX_MATCHES)) {
+      if (raw?.instrumental !== true || !Number.isFinite(raw.duration) || !close(raw, duration)) continue;
+      const rank = identity({ track: field(raw.trackName) || field(raw.name), artist: field(raw.artistName) }, meta);
+      instrumental = Math.max(instrumental, rank);
     }
-    const matches = records(path === 'get' ? [data] : data).filter(item => identity(item, meta));
-    if (!artist && new Set(matches.map(item => artistKey(item.artist))).size > 1) {
+    if (path === 'get' && instrumental === FULL) return empty('instrumental');
+    const matches = [];
+    for (const item of records(batch)) {
+      const rank = identity(item, meta);
+      if (rank === FULL) {
+        matches.push(item);
+        if (!best || compare(item, best, meta) < 0) best = item;
+      } else if (rank === SHARED) {
+        const key = artistKey(item.artist), previous = shared.get(key);
+        if (!previous || compare(item, previous, meta) < 0) shared.set(key, item);
+      }
+    }
+    if (!artist && (instrumental || new Set(matches.map(item => artistKey(item.artist))).size > 1)) {
       return { ...empty('choose'), choices: matches };
     }
-    for (const match of matches) if (!best || compare(match, best, meta) < 0) best = match;
     if (best?.status === 'synced' && close(best, duration)) break;
   }
+  // An ambiguous result must not trigger paid identification or a clip.
+  if (!best && instrumental === FULL) return empty('instrumental');
+  if (!best && (shared.size > 1 || instrumental || (failed && shared.size))) {
+    return { ...empty('choose'), choices: [...shared.values()].slice(0, MAX_MATCHES) };
+  }
   if (failed && !best) return failure();
+  if (!best && shared.size === 1) best = shared.values().next().value;
   const result = best ? prepare(best) : empty('none');
   cache.set(key, { result, expires: Date.now() + (best ? 3600000 : 60000) });
   if (cache.size > 64) cache.delete(cache.keys().next().value);
@@ -855,6 +892,16 @@ if (require.main === module) {
     assert.equal(clean({ title: 'Aria - Live Forever (Official Video)', artist: 'Label' }).track, 'Live Forever');
     assert.equal(clean({ title: 'Moon - Live in Porto', artist: 'AriaVEVO' }).track, 'Moon - Live in Porto');
     assert(identity({ track: 'Moon', artist: 'Night Signals' }, clean({ title: 'Moon', artist: 'NightSignalsVEVO' })));
+    assert.equal(clean({ title: 'Aria — Moon — [Official Lyrics Video]', artist: 'Aria' }).track, 'Moon');
+    assert.equal(clean({ title: 'Moon (Official Lyrics Video) · Aria', artist: 'Aria' }).track, 'Moon');
+    assert.equal(clean({ title: 'Moon · Aria · Rain', artist: 'Aria, Rain' }).track, 'Moon');
+    assert.equal(clean({ title: 'Aria: Moon · Part II', artist: 'Aria' }).track, 'Moon · Part II');
+    assert.equal(clean({ title: '月夜【Official Music Video】', artist: 'Aria' }).track, '月夜');
+    assert.equal(clean({ title: 'Moon: Part II', artist: 'Aria' }).track, 'Moon: Part II');
+    assert.equal(clean({ title: 'Moon · Part II', artist: 'Aria' }).track, 'Moon · Part II');
+    assert.equal(identity({ track: 'Moon', artist: 'Jo & Lin' }, { ...moon, artist: 'Jolin' }), 0);
+    assert.equal(identity({ track: 'Moon', artist: 'Aria x Rain' }, { ...moon, artist: 'Aria, Rain' }), FULL);
+    assert.equal(identity({ track: 'Moon', artist: 'Rain & Aria' }, { ...moon, artist: 'Aria, Rain' }), FULL);
     const right = { ...record('Moon'), artistName: 'Aria', albumName: 'Skies', duration: 181 };
     const wrong = [{ ...right, trackName: 'Moonlight', duration: 180 }, { ...right, artistName: 'Maria', duration: 180 },
       { ...right, artistName: '', duration: 180 }, { ...right, trackName: 'Moon (Live)', duration: 180 }];
@@ -863,6 +910,32 @@ if (require.main === module) {
     assert.equal((await lookup(moon, { ...local, fetch: async () => json({ ...right, instrumental: true }),
       identify: () => { identified = true; } })).status, 'instrumental');
     assert(!identified);
+    const duet = { ...right, artistName: 'Aria & Rain', duration: 180 };
+    const other = { ...duet, artistName: 'Aria × Sky' };
+    async function catalogue(get, search, query, expected, meta = moon) {
+      let n = 0;
+      const result = await lookup(meta, { ...local, owner: {}, identify: () => { identified = true; },
+        fetch: async url => {
+          n++;
+          return url.pathname === '/api/get' ? (get ? json(get) : missing())
+            : json(url.searchParams.has('q') ? query : search);
+        } });
+      assert.equal(n, expected);
+      assert(!identified, 'neither uncertainty nor a confirmed instrumental is a paid fallback');
+      return result;
+    }
+    assert.equal((await catalogue(right, [], [], 1)).artist, 'Aria');
+    assert.equal((await catalogue(duet, [duet, right], [], 2)).artist, 'Aria');
+    assert.equal((await catalogue({ ...duet, instrumental: true }, [duet], [right], 3)).artist, 'Aria');
+    assert.equal((await catalogue(right, [duet], [], 2, { ...moon, artist: 'Aria, Rain' })).artist, 'Aria & Rain');
+    assert.equal((await catalogue(duet, [duet], [], 3)).artist, duet.artistName);
+    const optionsByArtist = await catalogue(duet, [duet], [other, { ...duet, artistName: 'Aria, Rain' }], 3);
+    assert.equal(optionsByArtist.status, 'choose');
+    assert.deepEqual(optionsByArtist.choices.map(item => item.artist), [duet.artistName, other.artistName]);
+    assert.equal((await catalogue(null, [{ ...right, instrumental: true }], [], 3)).status, 'instrumental');
+    assert.equal((await catalogue({ ...duet, instrumental: true }, [], [], 3)).status, 'choose');
+    const plain = { ...right, syncedLyrics: '', plainLyrics: 'The shorter recording' };
+    assert.equal((await catalogue(null, [{ ...right, duration: 3600 }, plain], [], 3)).status, 'plain');
     const options = { ...local, fetch: async url => url.pathname === '/api/get' ? json(wrong[0]) : json([...wrong, right]) };
     assert.equal((await lookup(moon, options)).duration, 181, 'the closer title prefix or artist substring cannot win');
     assert.equal((await lookup({ ...moon, album: 'Different' }, { ...local, fetch: async () => missing() })).status, 'none');

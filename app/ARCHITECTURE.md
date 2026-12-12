@@ -15362,3 +15362,10 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 - The first Welcome sheet names the current AI choice on Close. Its visible text, accessible name and Escape hint follow the existing shared setting without changing it. Keep the two original choices, artwork, initial focus, keyboard controls and the Settings route.
 - Disabling AI in a different window can close Ghost tabs in every window. Restore page focus only when a viewer was open and a prompt, Welcome or feedback sheet does not own the shell. Preserve existing pause, recording and visibility cleanup.
 - `node test/welcome.js` and `node test/w6-mem.js` cover the shell contract and viewer lifecycle. Hidden `welcome` exercises live changes, keyboard focus, Escape and closing with AI disabled. `passSetup` captures a wide and narrow first run.
+
+## 391. Match complete artist credits before accepting a lyric recording
+
+- Credit boundaries survive normalization. Joint performers can use commas, an ampersand, a multiplication sign or separate middle dots. Peel a credit off a colon or middle dot only when the artist field agrees. Preserve live, remix and acoustic subtitles.
+- Within the existing three requests a title with only one shared artist is a fallback. Only a fully credited response can finish the search early. Competing partial credits require an explicit choice. An instrumental with a partial credit cannot suppress a later match, and uncertainty never starts paid identification or a clip.
+- Prefer usable synchronization over plain text. A timed recording outside the existing alignment range can no longer displace a plain version of the correct length. Explicit recording IDs still bypass ranking.
+- Run `node visualizer-lrc.js` and the hidden `visualizer` suite. Compare multiple joint artists, unavailable or instrumental recordings and the L picker after closing and reopening it.

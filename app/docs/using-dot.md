@@ -455,6 +455,8 @@ opens your chosen design pinned to the playing tab.
 
 Press **L** to read along. **Find lyrics** lets you search for another
 recording by song or artist. Compare album, length and word or line timing.
+Dot looks for the full set of performers before using a partial credit. If
+several collaborations match the same title, press **L** to choose one.
 If the video channel is getting in the way, **Search title only** retries a
 miss without the artist. You choose the recording to use.
 Search sends the text to LRCLIB when you submit it. Changing the query clears

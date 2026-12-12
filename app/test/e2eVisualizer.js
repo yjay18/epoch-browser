@@ -64,6 +64,13 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     if (url.pathname.startsWith('/api/')) {
       const track = url.searchParams.get('track_name');
       lookups.push({ url, agent: req.headers['user-agent'] });
+      if (track === 'Shared vocals' || url.searchParams.get('q') === 'Fixture Artist Shared vocals') {
+        const a = { id: 7406, trackName: 'Shared vocals', artistName: 'Fixture Artist & North', duration: 15,
+          syncedLyrics: '[00:01]Northern line' };
+        const b = { ...a, id: 7407, artistName: 'Fixture Artist x South', syncedLyrics: '[00:01]Southern line' };
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify(url.pathname === '/api/get' ? a : track ? [a] : [b, a]));
+      }
       if (url.searchParams.get('q') === 'No match fixture') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         return res.end(JSON.stringify([{ id: 7405, trackName: 'No match fixture', artistName: 'Right artist',
@@ -1137,6 +1144,27 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
           title: 'Fan upload: the song with the lights', artist: 'Fixture Artist', album: '', duration: 15
         }));
       check('Song identification records usage', !!require('../usage').breakdown('feature')['song-lookup']);
+      const beforeDuets = { clips: requests.length, queries: lookups.length };
+      await title('Shared vocals');
+      await screenReady('391 Competing duets offer a choice', "document.querySelector('#sync-text').textContent === 'Choose a recording'");
+      key(lyricScreen, 'L');
+      const duets = "document.querySelectorAll('#lyric-results button').length === 2 && document.querySelector('#lyric-results').textContent.includes('North') && document.querySelector('#lyric-results').textContent.includes('South')";
+      await screenReady('391 Only one result per credit across the three requests', duets);
+      const offered = state(W).song.matches.id;
+      key(lyricScreen, 'Escape');
+      await screenReady('391 Dismiss the choice', "!document.querySelector('#lyric-sheet').open");
+      key(lyricScreen, 'L');
+      await screenReady('391 Reopen the choice without another search', duets);
+      check('391 The dismissed choice has expired', state(W).song.matches.id !== offered);
+      key(lyricScreen, 'Down');
+      key(lyricScreen, 'Down');
+      await screenReady('391 The second credit has focus', "document.activeElement === document.querySelectorAll('#lyric-results button')[1]");
+      key(lyricScreen, 'Enter');
+      await screenReady('391 Read the selected duet', "document.querySelector('#sheet-lines').textContent.includes('Southern line')");
+      check('391 No song identification or clip for a partial credit', state(W).song.result.recordId === 7407 &&
+        state(W).song.manual && lookups.length === beforeDuets.queries + 3 && modelRequests.length === 1 && requests.length === beforeDuets.clips);
+      key(lyricScreen, 'Escape');
+      await screenReady('391 Back to the design', "!document.querySelector('#lyric-sheet').open");
       await title('Long Song');
       await required('Another play changes the current song', () => state(W)?.song?.result?.duration === 30);
       await title('Fan upload: the song with the lights');

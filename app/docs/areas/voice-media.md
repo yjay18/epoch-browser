@@ -16,6 +16,8 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 ## Current rules
 
+§391. Keep separate artist credits when parsing titles. Try complete credits before a single shared performer. Surface competing partial credits in the reader, without paid fallback. Only a fully credited, near-duration instrumental may end the direct lookup.
+
 §385. Output-device changes retime the screen’s existing bounded frame queue. Clear pending data at a source or consent boundary. A change of lyric version resets lettering and hook state in each design while ordinary line transitions still animate.
 
 §382. Measure the two strongest rising vocal-band peaks independently of the kick. Never suppress a voice based on bass level alone. Keep display timing separate. A debounced media event arriving during another playback read needs one trailing read even if the first result is inactive.
