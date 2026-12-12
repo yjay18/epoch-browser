@@ -15254,3 +15254,10 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 - Only release the pending recovery and inactive Resume view when their own clear succeeds. Rebuild Recall’s listing after a partial deletion. A failed highlight removal leaves the stored marks intact and tells the bar if its visit was already removed.
 - Before closing an idle tab or removing a download row, save the resulting list. An archive that was unreadable at startup cannot authorize closing a tab. A failed download clear leaves the list and retry handles in place. Successful Clear retains live transfers and all actual files.
 - Verify refused renames, protected files, active transfers, partial success and retry with privacy.js, highlights.js, test/w6-downloads.js, test/wave2-nav.js, test/wave3-ai.js, test/wave4-local.js and the hidden downloads and phaseF suites.
+
+## 375. Recover from invalid update downloads and watch every opening window
+
+- The launch guard marks success after any one living, loaded bar lasts ten seconds. A crashed, reloading or destroyed bar loses its own timer. A closed first window cannot strand the next window. Keep the existing safe-mode count and 120-second rollback wait.
+- A missing Windows installer, mismatched digest or failed Mac staging verification discards the candidate and offers Check again. A busy agent or insufficient room for the application copy keeps a verified candidate. Check available staging and destination space when reported and remove the extracted ZIP. History is best effort. A failed state write cannot enable Early builds.
+- Opening an update from Settings or withdrawing its channel dismisses the matching restart prompt by signal. About refreshes on changes across windows, skips stale status reads and returns focus to an available action. A failed move at launch offers a retry route in Settings.
+- Exercise the guard with a fake clock and two bars. The updater, quiet-launch and updatefeed fixtures use synthetic signed packages, a loopback feed or mocks and a fake install. Check real upgrades and rollback separately before release.

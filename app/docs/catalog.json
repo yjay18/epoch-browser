@@ -4868,6 +4868,16 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "375": {
+      "summary": "Recover from invalid update downloads and watch every opening window",
+      "areas": ["storage-import-recovery", "shell-ipc", "build-install", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "207", "scope": "A surviving browser bar can mark launch success."},
+        {"kind": "amends", "target": "208", "scope": "Keep the existing rollback window and recheck downloaded files before installing."},
+        {"kind": "amends", "target": "249", "scope": "Surface failed moves and withdraw obsolete restart prompts."},
+        {"kind": "amends", "target": "301", "scope": "Retry a failed Windows installer verification without restarting."}
+      ]
+    },
     "374": {
       "summary": "Report partial clears and keep tabs open until archived",
       "areas": ["privacy-blocking", "tabs-navigation", "schedules-memory", "downloads", "shell-ipc", "tests"],

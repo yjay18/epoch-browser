@@ -251,7 +251,6 @@ function openNewWindow(P) {
 }
 
 /** opts.fill(m): a new window's tabs (newWindow); opts.body: a saved window's tabs (27.4); neither: P's session file. */
-let launchMarked = false; // §207: the first window marks the launch as started
 function createWindow(P, { fill, body, bounds } = {}) {
   const W = { profile: P, win: null, shellView: null, tabs: null, dock: null, dockOpen: false, ghostView: null, ghostsOpen: false, overlayOpen: false, barH: BAR_H,
     memory: require('./w6-memory'), viewPrefs: OFFSCREEN, barRevealed: false, railRevealed: false, prompts: new Map(), shellReady: null, saveTimer: null, live: new Set(), pending: new Map(),
@@ -297,7 +296,6 @@ function createWindow(P, { fill, body, bounds } = {}) {
   swc.on('will-navigate', e => e.preventDefault());
   swc.on('will-redirect', e => e.preventDefault());
   swc.setWindowOpenHandler(() => ({ action: 'deny' }));
-  if (!launchMarked && !SMOKE && !SHOT) { launchMarked = true; setImmediate(() => W.shellReady?.then(() => setTimeout(() => { if (alive(W)) require('./launch-guard').started(app.getVersion()); }, 10000).unref?.())); } // §207, §208
   W.shellReady = new Promise(resolve => swc.on('did-finish-load', () => {
     send(W, 'tabs:update', W.tabs.list());
     send(W, 'tab:active', { id: W.tabs.activeId() });
@@ -306,6 +304,7 @@ function createWindow(P, { fill, body, bounds } = {}) {
     for (const p of W.prompts.values()) send(W, 'prompt:ask', p.ask); // a reloaded bar shows what still waits
     resolve();
   }));
+  if (!SMOKE && !SHOT) require('./launch-guard').watch(swc, () => alive(W), app.getVersion());
   // The bar's renderer died: a dead full-window overlay would block every click, so shrink it and bring the bar back.
   swc.on('render-process-gone', (_e, d) => {
     if (d.reason === 'clean-exit' || !alive(W)) return;

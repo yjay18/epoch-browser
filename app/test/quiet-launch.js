@@ -38,7 +38,7 @@ async function updateRetries(root) {
   const mod = { exports: {} };
   const requireFake = name => name.startsWith('node:') ? require(name) : Object.hasOwn(mocks, name) ? mocks[name] : require(path.resolve(__dirname, '..', name));
   vm.runInNewContext(source, {
-    module: mod, exports: mod.exports, require: requireFake, Buffer, URL, AbortSignal,
+    module: mod, exports: mod.exports, require: requireFake, Buffer, URL, AbortSignal, AbortController,
     Date: Object.assign(function (...a) { return new Date(...a); }, { now: () => clock }),
     process: { platform: 'darwin', arch: 'arm64', execPath: '/fixture/Dot.app/Contents/MacOS/Dot', env: {}, argv: [] },
     setInterval: (run, ms) => { timers.push({ run, ms, interval: true }); return { unref() {} }; },

@@ -37,10 +37,11 @@ module.exports=async({check,until,tabs,loaded,P0,mainExports,invoke})=>{
 
     // §247 & §250: Two profiles give ONE download, ONE prompt in the most recently focused window, and second install is refused
     inApps=true;writable=true;
+    let damaged=false;
     updates._setTestOps({
       isPackaged:()=>true,platform:()=>'darwin',arch:()=>process.arch,
       isInApplicationsFolder:()=>true,isParentWritable:()=>true,
-      extract:async()=>{},verify:async()=>{},armInstall:async()=>{armed++;}
+      extract:async()=>{},verify:async()=>{if(damaged)throw Error('fixture invalid bundle');},armInstall:async()=>{armed++;}
     });
     const created=await profiles.create({name:'Update Two'});
     check('second disposable profile created',created.ok);
@@ -53,11 +54,23 @@ module.exports=async({check,until,tabs,loaded,P0,mainExports,invoke})=>{
     await until(()=>W2.tabs.wcOf(id2)&&W2.tabs.wcOf(id2).getURL().includes('/pages/settings.html')&&!W2.tabs.wcOf(id2).isLoading());
     const wc2=W2.tabs.wcOf(id2);
 
+    const io=require('node:fs'),rename=io.renameSync;
+    try {
+      io.renameSync=(src,dst)=>{
+        if(require('node:path').basename(dst)==='update-state.json')throw Error('fixture refusal');
+        return rename(src,dst);
+      };
+      await wc.executeJavaScript("document.getElementById('updateEarly').click();true");
+      check('375 a refused channel change rolls the switch back and explains the failed save',
+        !!await until(()=>wc.executeJavaScript("!document.getElementById('updateEarly').checked && !document.getElementById('updateEarly').disabled && document.getElementById('updateStatus').textContent.includes('Could not save')")) &&
+        !(await invoke('updates:status',wc2,{})).early);
+    } finally {io.renameSync=rename;}
     fixture.setEarlyManifest(fixture.sign({channel:'early',version:'99.1.0',file:`Dot-99.1.0-${process.arch}.zip`}));
     await invoke('updates:early',wc,{enabled:true});
     const early=await invoke('updates:check',wc,{});
     const earlyPrompt=[...W2.prompts.values()].find(p=>p.ask.kind==='update');
     await invoke('updates:early',wc,{enabled:false});
+    check('375 switching off early builds withdraws the obsolete restart question',earlyPrompt && !W2.prompts.has(earlyPrompt.ask.id));
     const disabled=await invoke('updates:install',wc,{});
     check('opt-out discards the early candidate and refuses direct install',early.status==='ready'&&early.channel==='early'&&!disabled.ok&&armed===0);
     if(earlyPrompt)await invoke('prompt:reply',W2.shellView.webContents,{id:earlyPrompt.ask.id,choice:'install'});
@@ -74,7 +87,21 @@ module.exports=async({check,until,tabs,loaded,P0,mainExports,invoke})=>{
 
     check('Settings About shows release notes text',await until(()=>wc.executeJavaScript("document.getElementById('updateNotes').textContent.includes('Faster tabs and signed updates')")));
 
+    damaged=true;
+    await wc.executeJavaScript("document.getElementById('updateInstall').focus();document.getElementById('updateInstall').click();true");
+    const retryReady = page => page.executeJavaScript("document.getElementById('updateInstall').hidden && document.getElementById('updateNotes').hidden && !document.getElementById('updateCheck').disabled && document.getElementById('updateCheck').textContent==='Check again'");
+    check('375 a failed install shows Check again in both About pages and leaves the keyboard on retry',
+      !!await until(async()=>await retryReady(wc) && await retryReady(wc2)) && !armed &&
+      await wc.executeJavaScript("document.activeElement.id==='updateCheck' && document.getElementById('updateStatus').textContent.includes('verify')"));
+    damaged=false;
+    await wc.executeJavaScript("document.getElementById('updateCheck').click();true");
+    check('375 Check again downloads a new verified copy and restores one restart prompt',
+      !!await until(()=>wc.executeJavaScript("!document.getElementById('updateInstall').hidden && !document.getElementById('updateInstall').disabled")) &&
+      fixture.gets.filter(u=>u.endsWith('.zip')).length===2 &&
+      [...W1.prompts.values(),...W2.prompts.values()].filter(p=>p.ask.kind==='update').length===1);
     const i1=await invoke('updates:install',wc,{});
+    check('375 installing from Settings withdraws the matching restart prompt across profiles',
+      ![...W1.prompts.values(),...W2.prompts.values()].some(p=>p.ask.kind==='update'));
     const i2=await invoke('updates:install',wc2,{});
     check('first install arms once and second install is refused with Already installing',i1.ok&&armed===1&&!i2.ok&&/Already installing/.test(i2.message||''));
 

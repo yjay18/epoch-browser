@@ -59,13 +59,20 @@ function zipEntries(buf) {
     if (buf.readUInt32LE(at) !== 0x02014b50) throw new Error('Invalid update zip');
     const len = buf.readUInt16LE(at + 28), name = buf.subarray(at + 46, at + 46 + len).toString('utf8'), mode = buf.readUInt32LE(at + 38) >>> 16;
     if (!(name.startsWith('Dot.app/') || name.startsWith('__MACOSX/Dot.app/') || name === '__MACOSX/' || name === '__MACOSX/._Dot.app') || name.includes('\\') || name.includes('\0') || name.split('/').some(s => s === '..' || s === '.')) throw new Error('Unsafe update zip');
-    unpacked += buf.readUInt32LE(at + 24); if (unpacked > 2 * 1024 * 1024 * 1024) throw new Error('Update expands too large');
+    const size = buf.readUInt32LE(at + 24);
+    unpacked += size; if (unpacked > 2 * 1024 * 1024 * 1024) throw new Error('Update expands too large');
     const local = buf.readUInt32LE(at + 42);
     if (buf.readUInt32LE(local) !== 0x04034b50 || buf.subarray(local + 30, local + 30 + buf.readUInt16LE(local + 26)).toString('utf8') !== name) throw new Error('Mismatched zip entry');
-    entries.push({ name: name.replace(/\/$/, ''), link: (mode & 0xf000) === 0xa000 }); at += 46 + len + buf.readUInt16LE(at + 30) + buf.readUInt16LE(at + 32);
+    entries.push({ name: name.replace(/\/$/, ''), link: (mode & 0xf000) === 0xa000, size }); at += 46 + len + buf.readUInt16LE(at + 30) + buf.readUInt16LE(at + 32);
   }
   for (const e of entries.filter(e => e.link)) if (entries.some(x => x.name.startsWith(e.name + '/'))) throw new Error('Unsafe linked zip entry');
   return entries;
+}
+function checkSpace(dir, bytes) {
+  if (!bytes) return;
+  let volume;
+  try { volume = fs.statfsSync(dir); } catch { return; } // some volumes do not report space
+  if (volume.bsize > 0 && volume.bavail * volume.bsize < bytes) throw Error('Free up disk space to update Dot');
 }
 async function verify(candidate, installed, version, run = execFile) {
   for (const app of [installed, candidate]) await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', app]);
@@ -172,7 +179,13 @@ function register(ctx) {
     };
   }
   let persisted = loadPersisted();
-  const savePersisted = () => writePrivate(statePath, JSON.stringify(persisted));
+  function savePersisted(changes) {
+    const next = { ...persisted, ...changes };
+    try { if (writePrivate(statePath, JSON.stringify(next)) === false) return false; }
+    catch { return false; }
+    persisted = next;
+    return true;
+  }
 
   function readHistory() {
     const raw = readJson(historyPath, 32768);
@@ -180,8 +193,12 @@ function register(ctx) {
     return raw.filter(x => x && Number.isFinite(x.at) && (x.channel === 'regular' || x.channel === 'early') && typeof x.result === 'string').slice(0, MAX_HISTORY);
   }
   function recordHistory(channel, result) {
-    const list = [{ at: Date.now(), channel: channel === 'early' ? 'early' : 'regular', result: String(result).slice(0, 80) }, ...readHistory()].slice(0, MAX_HISTORY);
-    writePrivate(historyPath, JSON.stringify(list));
+    // History is diagnostic. A full disk must not strand staging or undo a
+    // verified update just because its history entry could not be written.
+    try {
+      const list = [{ at: Date.now(), channel: channel === 'early' ? 'early' : 'regular', result: String(result).slice(0, 80) }, ...readHistory()].slice(0, MAX_HISTORY);
+      writePrivate(historyPath, JSON.stringify(list));
+    } catch {}
   }
 
   let state = { status: 'idle', version: '', notes: '', channel: '', checked: persisted.checked, candidate: '', installed: '', prompted: false };
@@ -190,6 +207,22 @@ function register(ctx) {
   let moveQuitTimer = null;
   let checkInFlight = null;
   let movePromptedThisRun = false;
+  let restartPrompt = null;
+
+  function changed() {
+    // About is app-wide. Refresh trusted Settings pages in every open
+    // window without making an inactive window the new prompt target.
+    for (const P of profiles.list()) {
+      if (!profiles.isUnlocked(P) || !profiles.windowOf(P)) continue;
+      const owner = ctx.forProfile(P);
+      owner.sendToAll?.('settings','updates:changed',{});
+    }
+  }
+
+  function dismissRestart() {
+    restartPrompt?.abort();
+    restartPrompt = null;
+  }
 
   const ops = () => {
     const injected = ctx.updateOps || (ctx.isTest ? testOpsOverride : null);
@@ -291,14 +324,11 @@ function register(ctx) {
       if (persisted.tokenCleared) return;
       const pending = profiles.list().some(P => hasKeyFile(P) && !purgedProfiles.has(P.id));
       if (sharedTokenCleared && !pending) {
-        persisted.tokenCleared = true;
-        persisted.tokenClearedProfiles = [];
-        savePersisted();
+        savePersisted({tokenCleared:true, tokenClearedProfiles:[]});
       } else {
         const nextList = [...purgedProfiles];
         if (JSON.stringify(nextList) !== JSON.stringify(persisted.tokenClearedProfiles)) {
-          persisted.tokenClearedProfiles = nextList;
-          savePersisted();
+          savePersisted({tokenClearedProfiles:nextList});
         }
       }
     }).catch(() => {});
@@ -389,8 +419,10 @@ function register(ctx) {
     if (!ask) return Promise.resolve('later');
     return ask({ kind: 'update', origin: 'Dot', text: 'Move Dot to Applications?', choices: [{ id: 'later', label: 'Not now' }, { id: 'move', label: 'Move' }], safe: 'later' }, { timeoutMs: 0 })
       .then(choice => {
-        if (choice === 'move') return moveToApplications(true, W);
-        if (rememberDismiss) { persisted.moveDismissed = true; savePersisted(); }
+        if (choice === 'move') return moveToApplications(true, W).catch(() =>
+          ask({ kind:'update', origin:'Dot', text:'Could not move Dot · try again in Settings › About',
+            choices:[{id:'ok', label:'OK'}], safe:'ok' }));
+        if (rememberDismiss) savePersisted({moveDismissed:true});
       }).catch(() => {});
   }
 
@@ -409,8 +441,7 @@ function register(ctx) {
     if (!persisted.moveDismissed || persisted.moveAskedUpdate) return;
     const P = targetProfile();
     if (!P) return;
-    persisted.moveAskedUpdate = true;
-    savePersisted();
+    if (!savePersisted({moveAskedUpdate:true})) return;
     promptMove(null, { rememberDismiss: false });
   }
 
@@ -442,11 +473,18 @@ function register(ctx) {
     return channel !== 'early' || persisted.early;
   }
 
+  function removeStaging(dir) {
+    try { fs.rmSync(dir, { recursive:true, force:true }); } catch {} // swept again at launch
+  }
+
+  function discardCandidate(status, dir = state.candidate && path.dirname(state.candidate)) {
+    dismissRestart();
+    Object.assign(state, { status, version:'', notes:'', channel:'', sha512:'', candidate:'', installed:'', unpacked:0, prompted:false });
+    if (dir) removeStaging(dir);
+  }
+
   function discardDisabledCandidate() {
-    if (channelAllowed(state.channel) || installLocked) return;
-    const candidate = state.candidate;
-    Object.assign(state, { status: 'idle', version: '', notes: '', channel: '', candidate: '', installed: '', prompted: false });
-    if (candidate) fs.rmSync(path.dirname(candidate), { recursive: true, force: true });
+    if (!channelAllowed(state.channel) && !installLocked) discardCandidate('idle');
   }
 
   async function runCheck() {
@@ -462,11 +500,12 @@ function register(ctx) {
 
     state.status = 'checking';
     state.checked = Date.now();
-    persisted.checked = state.checked;
-    savePersisted();
+    changed();
 
     const dir = path.join(ctx.root, 'update-' + crypto.randomBytes(8).toString('hex'));
+    let staging = null;
     try {
+      if (!savePersisted({checked:state.checked})) throw Error('Could not save update settings');
       const currentVersion = require('./package.json').version;
       const arch = o.arch();
       const chosen = await fetchBestManifest(cfg, currentVersion, arch);
@@ -506,22 +545,26 @@ function register(ctx) {
       const win = o.platform() === 'win32';
       const candidate = path.join(dir, win ? chosen.meta.file : 'Dot.app');
       const installed = win ? '' : o.installedPath();
+      const unpacked = win ? 0 : zipEntries(bytes).reduce((total, entry) => total + entry.size, 0);
+      checkSpace(ctx.root, bytes.length + unpacked);
       fs.mkdirSync(dir, { mode: 0o700 });
+      staging = dir;
       if (win) {
         if (bytes[0] !== 0x4d || bytes[1] !== 0x5a) throw new Error('Invalid PE header');
         writePrivate(candidate, bytes);
       } else {
-        zipEntries(bytes);
-        writePrivate(path.join(dir, 'update.zip'), bytes);
-        await o.extract(path.join(dir, 'update.zip'), dir);
+        const zip = path.join(dir,'update.zip');
+        writePrivate(zip, bytes);
+        await o.extract(zip, dir);
+        fs.unlinkSync(zip);
         await o.verify(candidate, installed, chosen.meta.version);
       }
       if (!channelAllowed(chosen.meta.channel)) {
-        fs.rmSync(dir, { recursive: true, force: true });
+        removeStaging(dir);
         state.status = 'idle';
         return statusView();
       }
-      Object.assign(state, { status: 'ready', version: chosen.meta.version, notes: chosen.meta.notes, channel: chosen.meta.channel, sha512: chosen.meta.sha512, candidate, installed, prompted: false });
+      Object.assign(state, { status: 'ready', version: chosen.meta.version, notes: chosen.meta.notes, channel: chosen.meta.channel, sha512: chosen.meta.sha512, candidate, installed, unpacked, prompted: false });
       recordHistory(chosen.meta.channel, 'ready ' + chosen.meta.version);
       for (const P of profiles.list()) {
         if (profiles.isUnlocked(P) && profiles.windowOf(P)) ctx.forProfile(P).sendInternal('updates:ready', { version: state.version, notes: state.notes });
@@ -529,18 +572,41 @@ function register(ctx) {
       offerRestart();
       return statusView();
     } catch (e) {
-      state.status = 'error';
+      discardCandidate('error', staging);
       recordHistory(persisted.early ? 'early' : 'regular', shortError(e));
-      fs.rmSync(dir, { recursive: true, force: true });
       throw e;
     }
   }
 
   function check() {
     if (checkInFlight) return checkInFlight;
-    const p = runCheck().finally(() => { if (checkInFlight === p) checkInFlight = null; });
+    const p = runCheck().finally(() => {
+      if (checkInFlight === p) { checkInFlight = null; changed(); }
+    });
     checkInFlight = p;
     return p;
+  }
+
+  async function verifyStaged(o) {
+    try {
+      if (o.platform() !== 'win32') {
+        await o.verify(state.candidate, state.installed, state.version);
+        return;
+      }
+      const hash = crypto.createHash('sha512');
+      let size = 0;
+      for await (const chunk of fs.createReadStream(state.candidate)) {
+        size += chunk.length;
+        if (size > MAX) throw Error('Update too large');
+        hash.update(chunk);
+      }
+      if (hash.digest('hex') !== state.sha512) throw Error('Update checksum does not match');
+    } catch {
+      const channel = state.channel;
+      discardCandidate('error');
+      recordHistory(channel, 'Update file missing or invalid');
+      throw Error('Could not verify the download · check for updates again');
+    }
   }
 
   async function install() {
@@ -550,15 +616,16 @@ function register(ctx) {
     if (active()) throw new Error('Finish agent work before restarting');
     installLocked = true;
     state.status = 'installing';
+    dismissRestart();
+    changed();
     const o = ops();
     let next;
     try {
+      await verifyStaged(o);
+      if (active()) throw new Error('Finish agent work before restarting');
+      if (!channelAllowed(state.channel)) throw new Error('Early builds are disabled');
       if (o.platform() === 'win32') {
         const candidate = state.candidate;
-        const bytes = await fs.promises.readFile(candidate);
-        if (crypto.createHash('sha512').update(bytes).digest('hex') !== state.sha512) throw new Error('Update checksum does not match');
-        if (active()) throw new Error('Finish agent work before restarting');
-        if (!channelAllowed(state.channel)) throw new Error('Early builds are disabled');
         const launch = () => {
           if (!channelAllowed(state.channel) || active()) return;
           o.spawn(candidate, ['--updated', '/S', '--force-run'], { detached: true, stdio: 'ignore' }).unref();
@@ -570,17 +637,17 @@ function register(ctx) {
           state.status = 'ready';
           state.prompted = false;
           discardDisabledCandidate();
+          changed();
         }, 60000).unref?.();
         o.quit();
         return { ok: true };
       }
+      const parent = path.dirname(state.installed);
+      checkSpace(parent, state.unpacked);
       if (o.armInstall) {
         await o.armInstall({ version: state.version, candidate: state.candidate, installed: state.installed });
         return { ok: true };
       }
-      await o.verify(state.candidate, state.installed, state.version);
-      if (active()) throw new Error('Finish agent work before restarting');
-      const parent = path.dirname(state.installed);
       next = path.join(parent, '.Dot-update-' + crypto.randomBytes(8).toString('hex') + '.app');
       const old = next + '.old';
       await execFile('/usr/bin/ditto', [state.candidate, next]);
@@ -590,7 +657,7 @@ function register(ctx) {
       const marker = path.join(ctx.root, require('./launch-guard').STARTED), copy = next;
       const swap = () => {
         if (!channelAllowed(state.channel)) {
-          fs.rmSync(copy, { recursive: true, force: true });
+          removeStaging(copy);
           installLocked = false;
           discardDisabledCandidate();
           return;
@@ -605,15 +672,19 @@ function register(ctx) {
         installLocked = false;
         state.status = 'ready';
         state.prompted = false;
-        fs.rmSync(copy, { recursive: true, force: true });
+        removeStaging(copy);
         discardDisabledCandidate();
+        changed();
       }, 60000).unref?.();
       return { ok: true };
     } catch (e) {
       installLocked = false;
-      state.status = 'ready';
-      if (next) fs.rmSync(next, { recursive: true, force: true });
+      // Keep a valid download after contention, a cancelled install or an
+      // unwritable Applications folder. Verification failures discarded it.
+      if (state.status === 'installing') state.status = 'ready';
+      if (next) removeStaging(next);
       discardDisabledCandidate();
+      changed();
       throw e;
     }
   }
@@ -625,9 +696,13 @@ function register(ctx) {
     state.prompted = true;
     const candidate = state.candidate;
     const text = state.notes ? `Version ${state.version} is ready · ${state.notes}` : `Version ${state.version} is ready`;
-    ctx.forProfile(P).prompt({ kind: 'update', origin: 'Dot', text, choices: [{ id: 'later', label: 'Later' }, { id: 'install', label: 'Install and restart' }], safe: 'later' }).then(choice => {
-      if (choice === 'install' && state.candidate === candidate) return install();
-    }).catch(() => ctx.forProfile(P).prompt({ kind: 'update', origin: 'Dot', text: 'Open Settings › About to finish updating', choices: [{ id: 'later', label: 'Later' }], safe: 'later' }));
+    const pending = restartPrompt = new AbortController();
+    ctx.forProfile(P).prompt({ kind: 'update', origin: 'Dot', text, choices: [{ id: 'later', label: 'Later' }, { id: 'install', label: 'Install and restart' }], safe: 'later' }, {signal:pending.signal}).then(choice => {
+      if (restartPrompt === pending) restartPrompt = null;
+      if (choice === 'install' && !pending.signal.aborted && state.candidate === candidate) return install();
+    }).catch(() => ctx.forProfile(P).prompt({ kind: 'update', origin: 'Dot',
+      text: state.status === 'error' ? 'Check for updates again in Settings › About' : 'Open Settings › About to finish updating',
+      choices: [{ id: 'later', label: 'Later' }], safe: 'later' })).catch(() => {});
   }
 
   ctx.handle('updates:status', () => statusView(), 'settings');
@@ -636,9 +711,9 @@ function register(ctx) {
   ctx.handle('updates:move', () => moveToApplications(false), 'settings');
   ctx.handle('updates:early', ({ enabled }) => {
     if (typeof enabled !== 'boolean') throw new Error('Invalid early builds setting');
-    persisted.early = enabled;
-    savePersisted();
+    if (!savePersisted({early:enabled})) throw Error('Could not save update settings');
     discardDisabledCandidate();
+    changed();
     return { ok: true, early: persisted.early };
   }, 'settings');
 
@@ -659,6 +734,7 @@ function register(ctx) {
     onLaunch: handleLaunch,
     tick,
     resetForTest() {
+      dismissRestart();
       persisted = loadPersisted();
       sharedTokenCleared = persisted.tokenCleared;
       purgedProfiles.clear();

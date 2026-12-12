@@ -16,6 +16,8 @@ Never run importers on real browser profiles in tests. Stage and verify before s
 
 ## Current rules
 
+§375. Keep verification mandatory on install. Discard missing or unverifiable candidates, free staging independently of update history and allow another check. Preserve a valid download on insufficient room for the Mac copy. A switch write must succeed before the channel changes. About tracks updates:changed across windows.
+
 §373. History retains dirty state through a failed write and retries from live data, at most four times. A synchronous save supersedes queued and in-flight data only on success. Never reapply an earlier snapshot at close. Confirm removal only after the history file commits.
 
 §370. Save open editors before archiving. Include a validated board-drafts record only with its matching board. Refuse an unmatched pending local board change during preview and staging.

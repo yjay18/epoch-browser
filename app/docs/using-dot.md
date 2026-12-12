@@ -10,6 +10,12 @@ With an available model, Continue starts a longer tour. If a checked key only of
 The tour points to Notes and drawing commands. Its shield and Restyle steps use a built in article with a premade look, without contacting a model or saving a site style. Restyle shows the plain article first, then a dark look with bigger text. The example tab closes when you leave its steps or end the tour and returns you to your original tab. Reopen the optional tour with `/tour`, Settings → About → Take the tour, or Help → Take the tour.
 Dot's filter lists, extension store checks, Safe Browsing refresh and automatic release checks wait for your first tab or site-app web page; ready-update restart offers remain available from launch. Widevine's component updater can contact Google at launch.
 
+## Checking for updates
+
+Open Settings → About → Check for updates. Early builds applies to all profiles. When a verified version is ready, choose **Install and restart** or **Later**. Finish running agent work first.
+
+If a download fails verification, **Check again** gets a new copy. If the application folder has too little space, free up space and retry **Install and restart**. On a Mac running outside Applications, choose **Move** in About before updating.
+
 ## Search, Ask and commands
 
 The leading bar icon switches Search and Ask; Search is the default, saved per profile.

@@ -8,6 +8,7 @@ function makeZip(name = 'Dot.app/Contents/Info.plist') {
   const local = Buffer.alloc(30), central = Buffer.alloc(46), end = Buffer.alloc(22);
   local.writeUInt32LE(0x04034b50); local.writeUInt16LE(n.length, 26);
   central.writeUInt32LE(0x02014b50); central.writeUInt16LE(n.length, 28);
+  central.writeUInt32LE(1024,24); // synthetic expanded size for volume checks
   end.writeUInt32LE(0x06054b50); end.writeUInt16LE(1, 10); end.writeUInt32LE(local.length + n.length, 16);
   return Buffer.concat([local, n, central, n, end]);
 }
@@ -122,7 +123,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-feed-'));
     const requireFake = id => id.startsWith('node:') ? require(id) : req(id);
     const mod = { exports: {} };
     vm.runInNewContext(src, {
-      module: mod, exports: mod.exports, require: requireFake, Buffer, URL, AbortSignal,
+      module: mod, exports: mod.exports, require: requireFake, Buffer, URL, AbortSignal, AbortController,
       Date: Object.assign(function (...a) { return new Date(...a); }, { now: () => clock }),
       process: { arch: process.arch, platform: 'darwin', execPath: path.join(dir, 'Dot.app/Contents/MacOS/Dot'), env: {}, argv: [] },
       setInterval: f => (timers.push(f), { unref() {} }),
@@ -227,6 +228,19 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-feed-'));
     h.setRegular(sign(fields));
     h.setLocation(false, false);
     assert.equal((await h.handlers['updates:check']()).status, 'ready');
+    const staged = () => fs.readdirSync(h.dir).find(name=>/^update-[a-f0-9]{16}$/.test(name));
+    const damaged = path.join(h.dir,staged(),fields.file);
+    fs.writeFileSync(damaged,'damaged');
+    await assert.rejects(h.handlers['updates:install']());
+    assert(!launched && !h.appListeners.has('will-quit'));
+    assert.equal(h.handlers['updates:status']().status,'error','a failed checksum needs a fresh download');
+    assert(!staged());
+    assert.equal((await h.handlers['updates:check']()).status,'ready');
+    const missing = path.join(h.dir,staged(),fields.file);
+    assert.notEqual(missing,damaged); fs.unlinkSync(missing);
+    await assert.rejects(h.handlers['updates:install']());
+    assert.equal(h.handlers['updates:status']().status,'error');
+    assert.equal((await h.handlers['updates:check']()).status,'ready');
     await h.handlers['updates:install']();
     h.fireMoveTimeout();
     assert(!h.appListeners.has('will-quit'));
@@ -239,6 +253,78 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-feed-'));
     assert(launched.detached);
   }
 
+  // §375. Missing or invalid staging must never leave the same copy ready.
+  {
+    const h = makeHarness('retry');
+    h.setRegular(validMeta);
+    await h.handlers['updates:check']();
+    const staged = () => fs.readdirSync(h.dir).filter(name=>/^update-[a-f0-9]{16}$/.test(name));
+    assert.equal(staged().length,1);
+    const rename = fs.renameSync;
+    try {
+      fs.renameSync = (src,dst) => {
+        if (dst === path.join(h.dir,'update-history.json')) throw Object.assign(Error('fixture history failure'),{code:'ENOSPC'});
+        return rename(src,dst);
+      };
+      h.setVerify(async () => { throw Error('fixture invalid package'); });
+      await assert.rejects(h.handlers['updates:install'](), /check for updates again/i);
+      assert.equal(h.handlers['updates:status']().status,'error');
+      assert(!h.handlers['updates:status']().notes && !staged().length && !h.quitCalls);
+      await assert.rejects(h.handlers['updates:check'](), /invalid package/);
+      assert(!staged().length,'failed history log cannot strand the update');
+      h.setVerify(async () => {});
+      assert.equal((await h.handlers['updates:check']()).status,'ready');
+      assert.equal(staged().length,1);
+      assert.equal(h.zipReplies,3,'each failed verification lets the owner fetch a fresh update');
+    } finally { fs.renameSync = rename; }
+    assert.equal((await h.handlers['updates:install']()).ok,true);
+    assert.equal(h.quitCalls,1);
+  }
+  {
+    const h = makeHarness('unwritable');
+    await new Promise(setImmediate);
+    h.setRegular(validMeta);
+    const store = require('../store'), stateFile = path.join(h.dir,'update-state.json');
+    store.leaveAlone(stateFile);
+    assert.throws(()=>h.handlers['updates:early']({enabled:true}),/save update/i);
+    assert.equal(h.handlers['updates:status']().early,false);
+    await assert.rejects(h.handlers['updates:check'](),/save update/i);
+    assert.equal(h.handlers['updates:status']().status,'error');
+    assert(!h.network.length,'status failed before downloading');
+    store.readJson(stateFile);
+    assert.equal((await h.handlers['updates:check']()).status,'ready');
+  }
+  {
+    const h = makeHarness('capacity');
+    h.setRegular(validMeta);
+    const statfs = fs.statfsSync;
+    let remaining = 512;
+    try {
+      fs.statfsSync = dir => dir === h.dir ? {bsize:1,bavail:remaining} : statfs(dir);
+      await assert.rejects(h.handlers['updates:check'](), /disk space/);
+      assert(!fs.readdirSync(h.dir).some(name=>/^update-[a-f0-9]{16}$/.test(name)));
+      remaining = 4096;
+      assert.equal((await h.handlers['updates:check']()).status,'ready');
+      const staged = fs.readdirSync(h.dir).find(name=>/^update-[a-f0-9]{16}$/.test(name));
+      assert(!fs.existsSync(path.join(h.dir,staged,'update.zip')));
+      remaining = 512;
+      await assert.rejects(h.handlers['updates:install'](), /disk space/);
+      assert.equal(h.handlers['updates:status']().status,'ready','a valid staged copy is reusable after making space');
+      assert(!h.quitCalls);
+      remaining = 4096;
+      assert.equal((await h.handlers['updates:install']()).ok,true);
+    } finally { fs.statfsSync = statfs; }
+  }
+  {
+    const h = makeHarness('move-failure');
+    h.setLocation(false,true);
+    h.setMoveOutcome(false,null,Error('platform error with local path'));
+    h.setPromptAnswer('move');
+    await h.ctrl.onLaunch({profile:h.P1});
+    assert.equal(h.prompts.length,2);
+    assert.equal(h.prompts.at(-1).text,'Could not move Dot · try again in Settings › About');
+    assert.equal(h.retakeCalls,1);
+  }
   // §247: retired GitHub token route, one app-wide state, one download & prompt across 2 profiles, install lock
   {
     const h = makeHarness('appwide');

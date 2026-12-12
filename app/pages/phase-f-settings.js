@@ -122,12 +122,15 @@
   $('backupRestore').onclick = async () => { $('backupRestore').disabled = true; await run('backup', () => api.backup.restore(preview), 'Restore ready · restarting'); $('backupRestore').disabled = false; };
   $('exportBookmarks').onclick = () => run('export', () => api.backup.export('bookmarks'), 'Bookmarks exported');
   $('exportHistory').onclick = () => run('export', () => api.backup.export('history'), 'History exported');
-  $('updateEarly').onchange = async () => { const r = await run('update', () => api.updates.early($('updateEarly').checked), 'Updates changed'); if (r.ok) updates(true); };
   function formatTime(at) {
     try { return new Date(at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); }
     catch { return ''; }
   }
+  let historyKey;
   function renderHistory(items) {
+    const key = JSON.stringify(items);
+    if (historyKey === key) return;
+    historyKey = key;
     const list = $('updateHistory');
     list.replaceChildren();
     if (!Array.isArray(items) || !items.length) { list.hidden = true; return; }
@@ -145,35 +148,61 @@
     }
     list.hidden = false;
   }
+  const early = $('updateEarly'), check = $('updateCheck'), move = $('updateMove'), install = $('updateInstall');
+  let updateBusy = false, updateRevision = 0;
   async function updates(keepStatus = false) {
-    const r = await api.updates.status();
-    if (!r.ok) return;
+    if (updateBusy) return;
+    const request = ++updateRevision;
+    const r = await api.updates.status().catch(() => null);
+    if (request !== updateRevision) return;
+    if (!r?.ok) {
+      $('updateStatus').textContent = 'Could not load update status';
+      check.disabled = false;
+      return;
+    }
     $('updateEarlyRow').hidden = r.source !== 'feed';
-    $('updateEarly').checked = !!r.early;
-    $('updateCheck').disabled = !r.source;
-    $('updateMove').hidden = r.status !== 'move-needed';
-    $('updateInstall').hidden = r.status !== 'ready';
+    early.checked = !!r.early;
+    early.disabled = r.status === 'installing';
+    check.hidden = r.status === 'ready' || r.status === 'installing';
+    check.disabled = !r.source || r.status === 'checking';
+    check.textContent = r.status === 'error' ? 'Check again' : 'Check for updates';
+    move.hidden = r.status !== 'move-needed';
+    install.hidden = r.status !== 'ready';
+    move.disabled = install.disabled = false;
     if (!keepStatus) {
       $('updateStatus').textContent = r.status === 'ready' ? 'Version ' + r.version + ' is ready · restart when you choose'
         : r.status === 'move-needed' ? 'Move Dot to Applications to update'
         : r.status === 'not-writable' ? "Dot can't update itself here"
         : r.status === 'current' ? 'Dot is up to date'
         : r.status === 'checking' ? 'Checking for updates'
-        : r.status === 'error' ? 'Could not update · Check again'
+        : r.status === 'error' ? 'Could not update'
         : r.status === 'installing' ? 'Restarting' : '';
     }
     $('updateNotes').textContent = r.notes || '';
     $('updateNotes').hidden = !r.notes;
     renderHistory(r.history);
   }
-  $('updateCheck').onclick = async () => { $('updateCheck').disabled = true; const r = await run('update', () => api.updates.check()); await updates(!r.ok); };
-  $('updateMove').onclick = async () => { $('updateMove').disabled = true; const r = await run('update', () => api.updates.move(), 'Moving to Applications'); await updates(!r.ok); if (!r.ok) $('updateMove').disabled = false; };
-  $('updateInstall').onclick = () => run('update', () => api.updates.install(), 'Restarting');
-  api.on('updates:ready', () => updates());
+  async function updateAction(button, work, progress, success) {
+    if (updateBusy) return;
+    const focused = document.activeElement === button;
+    updateBusy = true; ++updateRevision;
+    early.disabled = check.disabled = move.disabled = install.disabled = true;
+    $('updateStatus').textContent = progress;
+    const result = await run('update', work, success);
+    updateBusy = false;
+    await updates(!result.ok || !!success);
+    if (!focused || document.activeElement !== document.body) return;
+    const target = [button, install, move, check].find(b => !b.hidden && !b.disabled);
+    target?.focus({preventScroll:true});
+  }
+  early.onchange = () => updateAction(early, () => api.updates.early(early.checked), 'Saving…');
+  check.onclick = () => updateAction(check, () => api.updates.check(), 'Checking for updates');
+  move.onclick = () => updateAction(move, () => api.updates.move(), 'Moving to Applications', 'Moving to Applications');
+  install.onclick = () => updateAction(install, () => api.updates.install(), 'Verifying update', 'Restarting');
+  api.on('updates:changed', () => updates());
   const r = await api.settings.get();
   if (r.ok) {
     for (const [key, choice] of choices) choice.init(r.settings[key]);
   }
   await Promise.all([memories(), backupStatus(), updates()]);
-  setInterval(updates, 5000);
 })();

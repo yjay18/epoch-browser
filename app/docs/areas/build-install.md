@@ -16,6 +16,8 @@ Preserve fuses, VMP-before-signing, notarization and Team ID/update gates. MCP n
 
 ## Current rules
 
+§375. Use the launch guard to accept a healthy second window if the first closes. The feed and launch fixtures cover refused writes, invalid staging, rechecking and one restart offer. Native upgrade and rollback on a signed app remain separate release checks.
+
 Windows taskbar icon sizes use the full plate cropped from the macOS icon artwork.
 
 §283 adds the unsigned Windows x64 NSIS build via `npm run dist -- --win`. See the release runbook.
