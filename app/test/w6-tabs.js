@@ -50,6 +50,28 @@ assert.equal(state.decide(empty, page({ duration: 1 }), true, 0, 10000).eligible
     await new Promise(resolve => setTimeout(resolve, 20));
     assert.equal(reads, 2, 'events during one slow probe coalesce into one fresh read');
     assert.equal(state.current(wc).playing, true, 'a quiet stream still reaches the player');
+    let active = false;
+    wc.executeJavaScriptInIsolatedWorld = () => ({ playing: active, paused: false, elements: active });
+    await state.reconcile(wc);
+    active = true;
+    state.request(wc);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(state.current(wc).playing, true, 'pinning a quiet stream rechecks the player even without a start event');
+    active = false;
+    await state.reconcile(wc);
+    for (const audible of [false, true]) {
+      wc.isCurrentlyAudible = () => audible;
+      const before = received.length;
+      let blocked = true;
+      wc.executeJavaScriptInIsolatedWorld = () => blocked ? new Promise(done => { release = done; }) : page({ ended: true });
+      const result = await state.reconcile(wc, { current: () => true, wasPlaying: true });
+      assert.equal(result?.playing, audible, 'a slow return to Follow keeps only live Web Audio when the last player stopped');
+      blocked = false;
+      release(page());
+      await new Promise(resolve => setTimeout(resolve, 20));
+      assert.equal(received.length, before, 'a late restoration and its fallback cannot manufacture a media control');
+    }
+    wc.isCurrentlyAudible = () => false;
     wc.executeJavaScriptInIsolatedWorld = sample;
     current = page({ duration: 1 }); wc.emit('media-started-playing'); await state.reconcile(wc);
     assert.equal(received.at(-1).eligible, false);

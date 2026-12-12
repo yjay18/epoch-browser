@@ -75,13 +75,7 @@ function observe(wc, changed) {
     };
     const schedule = () => {
       clearTimeout(r.debounce);
-      r.debounce = setTimeout(() => {
-        // A quiet stream may produce just one start event. If the previous
-        // probe already sampled the page, joining it would lose that change
-        // and an inactive result would never schedule another poll.
-        if (r.pending) r.dirty = true;
-        else r.read();
-      }, 120);
+      r.debounce = setTimeout(() => request(wc), 120);
       r.debounce.unref?.();
     };
     const audio = e => { const audible = !!e?.audible; if (audible && !r.audible) r.audibleAt = Date.now(); r.audible = audible; schedule(); };
@@ -94,14 +88,33 @@ function observe(wc, changed) {
   r.listeners.add(changed); changed(r.state);
   return () => { r.listeners.delete(changed); if (!r.listeners.size) r.stop(); };
 }
+// A quiet stream can produce a single event or none at all. A pin or a new
+// event must get a sample taken after it, even if a stale read is in flight.
+function request(wc) {
+  const r = records.get(wc);
+  if (!r) return;
+  if (r.pending) r.dirty = true;
+  else void r.read();
+}
 async function reconcile(wc, restore) {
   const r = records.get(wc);
   if (!r || !restore) return r?.read();
   let timer, expired = false;
-  const current = () => !expired && restore.current();
+  const epoch = r.epoch;
+  const current = () => !expired && records.get(wc) === r && r.epoch === epoch && !wc.isDestroyed() && restore.current();
   try {
     return await Promise.race([
-      new Promise(resolve => { timer = setTimeout(() => { expired = true; resolve(); }, 1000); }),
+      new Promise(resolve => { timer = setTimeout(() => {
+        const valid = current();
+        expired = true;
+        if (!valid) return resolve();
+        // A slow frame must not keep an inactive source in Follow forever.
+        // Use the last observed player or native audio for this reservation
+        // only. Do not publish a guessed DOM player or accept a late result.
+        const audible = restore.wasPlaying && !!wc.isCurrentlyAudible?.();
+        request(wc);
+        resolve(audible && !r.state.playing ? decide(r.state, {}, true, 0, Date.now(), true) : r.state);
+      }, 1000); }),
       (async () => {
         if (r.pending) await r.pending;
         if (current()) return r.read({ ...restore, current });
@@ -109,4 +122,4 @@ async function reconcile(wc, restore) {
     ]);
   } finally { clearTimeout(timer); }
 }
-module.exports = { WORLD, PAUSED_MS, AUDIBLE_MS, probe, decide, observe, reconcile, current: wc => records.get(wc)?.state, epoch: wc => records.get(wc)?.epoch };
+module.exports = { WORLD, PAUSED_MS, AUDIBLE_MS, probe, decide, observe, request, reconcile, current: wc => records.get(wc)?.state, epoch: wc => records.get(wc)?.epoch };

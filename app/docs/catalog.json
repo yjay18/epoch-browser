@@ -4869,6 +4869,14 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "404": {
+      "summary": "Recheck pinned media and release a stopped source after capture",
+      "areas": ["voice-media", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "382", "scope": "A pin also requests a sample when no start event arrives"},
+        {"kind": "amends", "target": "266", "scope": "Use fresh playback evidence if the return to Follow reaches its deadline"}
+      ]
+    },
     "403": {
       "summary": "Keep guest vocalists separate in lyric matches and timing",
       "areas": ["voice-media", "tests"],

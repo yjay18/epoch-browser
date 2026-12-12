@@ -16,6 +16,8 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 ## Current rules
 
+§404. A visualizer pin rechecks its existing player after an otherwise silent start. A slow return to Follow can use current playback or native audibility for that reservation alone. See §404.
+
 §403. Keep guest names for local lyric matching, cache separation and timing. A conflicting named singer prompts a choice if there is no full match. Preserve the existing query cap and avoid identification or clips on ambiguous results.
 
 §402. Kaleidoscope lights a hit immediately and moves the glass with damped turns. Preserve the integer mirror folds, time-based feedback and the continuous lyric face. Drive the actual uniforms in test/visualizer-sync.js.

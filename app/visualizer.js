@@ -324,6 +324,7 @@ async function open(W, { mic = false, design, tabId, pip = false } = {}) {
   if ((pip || tabId != null) && (!pin || !/^https?:/.test(pin.getURL()))) return;
   close(W, false);
   const s = { W, mic, pin, design: preferences.DESIGNS.includes(design) ? design : settings(W).design, rate: 0, requestedRate: 0, tabId };
+  if (pin && !mic) playback.request(pin);
   s.savedDesign = settings(W).design;
   lyrics.bind(s);
   states.set(W, s);

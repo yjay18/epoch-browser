@@ -15445,3 +15445,9 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 - When singers conflict, continue looking before selecting a strong full match. Offer alternate recordings to the listener if there is no such match. A guest alone cannot substitute for the lead. A known lead without a second version can still be the sole fallback after the remaining queries. An ambiguous instrumental cannot trigger paid identification or a clip.
 - Include the optional feature credit in the local lookup cache and the timing and alignment hashes. Existing keys for songs without a feature tag stay unchanged. Keep the extra field out of reader state. The saved version selector still hashes the original media metadata.
 - Run node visualizer-lrc.js and hidden visualizer. The same lead, title and duration cycle through two guests and back. Verify the reader text, distinct timing keys and a cache hit on the return.
+
+## 404. Recheck pinned media and release a stopped source after capture
+
+- A quiet MediaStream can start after the last page read without either a playback or audible event. Opening a visualizer on a chosen tab asks its existing media observer for a fresh read. Repeated requests during a probe still coalesce. No new observer or background scan is needed.
+- On return to normal playback the one-second deadline uses the latest observed player or restored native audio to decide whether to retain a Follow source. The decision is scoped to the same observation, document and capture reservation. It cannot publish a synthetic player. Schedule a normal read and discard a late restoration result.
+- The offline media observer covers an eventless pin and a stalled return with both audible and stopped sources. The hidden native capture probe keeps the real eligibility, mute, navigation and teardown assertions.
