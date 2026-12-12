@@ -60,7 +60,7 @@ AI-off acceptance and captures use a disposable space, preserving existing Home/
 
 §34 makes readiness/history deterministic. §113 owns adaptive parallel groups and load-aware reruns; §116 amends lock reclamation, descendants and stalled-run cleanup. EXPECTED_PNGS in shot.js owns the scene count. Fixture files are excluded explicitly in catalog.json.
 
-`shotW22Draw.js` enables animation frames on its hidden drawing tabs and waits for pixels at the frame and all four card outlines before the Boards capture; loaded scene counts alone do not establish canvas paint readiness.
+`shotW22Draw.js` enables animation frames on hidden drawing tabs. The Library capture waits for three loaded thumbnails with layout boxes, including previews supplied through `srcset`. Before capturing Boards it checks for pixels at the frame and all four card outlines. Loaded scene counts alone cannot establish canvas paint readiness.
 
 §150 adds `node test/w16-notes-a.js`, hidden suite `notes16a` and four `shotW16NotesA.js` dark/light captures through `passW9Docs`. The Node suite executes production block/tool handlers with inert DOM/range fixtures and covers source preservation, history, literal search, offline syntax tokens, counts, legacy storage and existing IPC validation. Native and visual checks remain separate.
 

@@ -28,7 +28,14 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     await until('W22 whole canvas', async () => (await D('window.DotDraw.state()')).zoom < 2 && !(await D('window.DotDraw.state()')).crumbs.length); await sleep(700);
     const at = await D(`(() => { const s = window.DotDraw.state(), c = document.querySelector('.draw-canvas'); return [Math.round((${ask.x + ask.w / 2} - s.camera.x) * s.zoom + c.clientWidth / 2), Math.round((${ask.y + ask.h / 2} - s.camera.y) * s.zoom + c.clientHeight / 2)]; })()`);
     for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, x: at[0], y: at[1], button: 'left', clickCount: 1 });
-    await until('W22 selection bar', () => D("window.DotDraw.state().selected.length === 1 && !document.querySelector('.draw-context').hidden && document.querySelector('.draw-context').dataset.away === 'false'")); await D("document.querySelector('.draw-tool[aria-label=Library]').click();true"); await until('W22 library', () => D("document.querySelectorAll('.draw-lib-item img[src]').length >= 3")); await sleep(settle); await shoot(p + 'w22-draw-canvas-dark'); await D("document.querySelector('.draw-tool[aria-label=Library]').click();true");
+    await until('W22 selection bar', () => D("window.DotDraw.state().selected.length === 1 && !document.querySelector('.draw-context').hidden && document.querySelector('.draw-context').dataset.away === 'false'"));
+    const toggleLibrary = () => D("document.querySelector('.draw-tool[aria-label=Library]').click(); true");
+    await toggleLibrary();
+    // Library previews use srcset. Wait for loaded thumbnails, including on high-density displays.
+    await until('W22 library', () => D(`Array.from(document.querySelectorAll('.draw-library:not([hidden]) .draw-lib-item img'))
+      .filter(img => img.complete && img.naturalWidth > 0 && img.naturalHeight > 0 && img.getClientRects().length).length >= 3`));
+    await sleep(settle); await shoot(p + 'w22-draw-canvas-dark');
+    await toggleLibrary();
     key(wc, 'Escape'); await D('window.DotDocs.leave()');
     // the model's edit on the board beside the chat
     await chat.ready;
