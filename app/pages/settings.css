@@ -345,10 +345,28 @@ details > summary::before { margin-right: 2px; }
 .grid.wallet > .field, .grid.wallet > textarea.field { width: 280px; }
 .grid.wallet > .inline.exp { gap: 8px; }
 .inline.exp .field { flex: none; width: 96px; min-width: 0; }
-#extList .xicon { width: 20px; height: 20px; flex: none; border-radius: 4px; }
-#extList .xname { flex: 1; min-width: 0; }
+#extList > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; padding: 14px 0; }
+#extList .xhead { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; }
+#extList .xicon { width: 28px; height: 28px; flex: none; border-radius: 5px; }
+#extList .xname { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 #extList .xname .sub { display: block; overflow-wrap: anywhere; }
 #extList .xname .err { color: var(--warn); }
+#extList .xactions { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+#extList .xaccess { min-width: 0; }
+#extList .xaccess[open] { grid-column: 1 / -1; grid-row: 2; }
+#extList .xaccess[open] + .xactions { grid-column: 2; grid-row: 2; align-self: start; margin-top: 5px; position: relative; }
+#extList .xaccess dl { display: grid; grid-template-columns: minmax(100px, 30%) minmax(0, 1fr); gap: 12px; padding: 12px 0; font-size: 13px; }
+#extList .xaccess dt { color: var(--muted); }
+#extList .xaccess dd { margin: 0; display: grid; gap: 4px; overflow-wrap: anywhere; font-size: 12px; }
+#s-extensions summary { font: 13px var(--sans); display: flex; align-items: center; gap: 8px; min-height: 36px; width: fit-content; cursor: pointer; color: var(--soft); }
+#s-extensions summary:hover { color: var(--fg); }
+#extDeveloper { border-top: 1px solid var(--line); padding: 6px 0; }
+@media (max-width: 900px) {
+  #extList > li { grid-template-columns: minmax(0, 1fr); }
+  #extList .xaccess[open] + .xactions { grid-area: auto; margin: 0; }
+  #extList .xaccess dl { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  #extList .xaccess dd { margin-bottom: 8px; }
+}
 #filterLists li { min-height: 44px; }
 #archiveHours, #recallDays { width: auto; }
 

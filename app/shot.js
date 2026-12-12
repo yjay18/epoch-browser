@@ -849,6 +849,35 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('Settings › Extensions', () => swc.executeJavaScript(`document.querySelectorAll('#extList li').length === 1 && document.fonts.ready.then(() => true)`));
       await swc.executeJavaScript(`openSettingsSection('extensions'); true`); await sleep(800);
       await shoot(p + '87-settings-extensions');
+      if (ONLY) {
+        const looks = require('./plugins').of(profile), saved = { theme: looks.data.theme, auto: structuredClone(looks.data.auto) };
+        const size = win.getContentSize(), min = win.getMinimumSize();
+        const snap = async name => {
+          await sleep(SETTLE_MS + 130);
+          if (await swc.executeJavaScript(`document.documentElement.scrollWidth > innerWidth ||
+              [...document.querySelectorAll('#s-extensions :is(button,input,summary,dd,.label)')].some(node => {
+                const b = node.getBoundingClientRect();return b.width && (b.left < 0 || b.right > innerWidth + 1);
+              })`)) throw Error('Extension controls clipped');
+          await shoot(p + 'control-extensions-' + name);
+        };
+        try {
+          looks.configure({ theme: 'dot-dark', auto: { ...saved.auto, mode: 'off' } });
+          await fit(swc, tabs.viewOf(set).getBounds());
+          await swc.executeJavaScript("document.querySelector('#extList summary').click();true");
+          await snap('access');
+          await unfit(swc);
+          looks.configure({ theme: 'dot-light' });
+          win.setMinimumSize(360, 480); win.setContentSize(410, 780); win.emit('resize');
+          await until('Compact extension controls', () => shellView.getBounds().width === 410);
+          await fit(shellView.webContents, shellView.getBounds()); await fit(swc, tabs.viewOf(set).getBounds());
+          await snap('narrow');
+          await swc.executeJavaScript("document.querySelector('#extList summary').click(); document.querySelector('#extDeveloper summary').click(); true");
+          await snap('developer');
+        } finally {
+          for (const w of [swc, shellView.webContents]) if (!w.isDestroyed() && w.debugger.isAttached()) await unfit(w);
+          win.setContentSize(...size); win.setMinimumSize(...min); win.emit('resize'); looks.configure(saved);
+        }
+      }
     } finally {
       ext._setPicker(null);
       for (const id of [V, set]) if (id != null) { try { tabs.close(id); } catch {} }
@@ -2894,7 +2923,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('#key to close', async () => !await visible('#key'));
 
       // Design iteration: DOT_SHOT_PASSES=passW26Settings,passW6SchedPanel captures only those passes (no count check).
-      if (ONLY) { const named = { passAbout, passW8Google, passBackup, passRecovery, passAudio, passSiteRepair, passLibrary, passImportLimits, passImportFiles, passCommands, passTabSearch, passRequests, passSetup, passAgentControl, passDrawLibrary, passUploadCard, passW76DrawText, passW7YesCards, passF, passFeedback, passWave2Keys, passWave3Import, passAiOff, passMaterials, pass5b, pass5f, passW6Widget, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW8Widgets, passW28Designs, passW26Settings, passW75Menus, passW9Docs, passWave5Listen, passLaunch };
+      if (ONLY) { const named = { passExt, passW6Browse, passAbout, passW8Google, passBackup, passRecovery, passAudio, passSiteRepair, passLibrary, passImportLimits, passImportFiles, passCommands, passTabSearch, passRequests, passSetup, passAgentControl, passDrawLibrary, passUploadCard, passW76DrawText, passW7YesCards, passF, passFeedback, passWave2Keys, passWave3Import, passAiOff, passMaterials, pass5b, pass5f, passW6Widget, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW8Widgets, passW28Designs, passW26Settings, passW75Menus, passW9Docs, passWave5Listen, passLaunch };
         for (const name of ONLY) { if (!named[name]) throw new Error('Unknown pass ' + name); await withCity(profile, () => named[name](p, web)); }
         break; }
       if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await withCity(profile, () => pass45(p, web)); await pass46(p, web); await withCity(profile, () => pass5a(p, web)); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await withCity(profile, () => pass5f(p, web)); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web);

@@ -4869,6 +4869,16 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "394": {
+      "summary": "Manage installed extensions and inspect requested access in Settings",
+      "areas": ["extensions-plugins", "shell-ipc", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "31", "scope": "Expose requested access, pin and remove in Settings."},
+        {"kind": "amends", "target": "19", "scope": "Group the two local package pickers and distinguish their labels."},
+        {"kind": "amends", "target": "41", "scope": "Open the fixed store home on an explicit Settings request."},
+        {"kind": "amends", "target": "388", "scope": "Preserve the current disclosure and focused control across row refreshes."}
+      ]
+    },
     "393": {
       "summary": "Keep app-link choices current and report unsaved permissions",
       "areas": ["shell-ipc", "tests"],

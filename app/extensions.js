@@ -51,7 +51,8 @@ function create(c) {
   const P = c.profile, dir = c.dir || P.dir, file = path.join(dir, FILE), data = readJson(file, 256 * 1024);
   const items = clean(data && data.v === 1 ? data.items : []);
   // icons are drawn for the page (listOf) and never saved: a big data URL would push the file past readJson's cap
-  return { P, dir, items, save() { writePrivate(file, JSON.stringify({ v: 1, items: items.map(({ icon, ...x }) => x) })); }, find: id => items.find(x => x.id === id) || null };
+  return { P, dir, items, find: id => items.find(x => x.id === id) || null,
+    save(next = items) { return writePrivate(file, JSON.stringify({ v: 1, items: next.map(({ icon, ...x }) => x) })); } };
 }
 const of = profiles.scoped(create, { incognito: 'base' });
 
@@ -528,23 +529,34 @@ function options(P, m, id) {
   if (!it || !it.enabled || !page || !m) return GONE;
   return { ok: true, id: m.create({ url: `chrome-extension://${id}/${page.replace(/^\//, '')}` }) };
 }
+// Publish a settings change only after its small profile record commits.
+// In particular, never delete an installed package on a failed removal.
+function saveChange(reg, next) {
+  try { if (reg.save(next) !== false) return null; } catch {}
+  return { ok: false, error: 'save', message: 'Could not save extension settings' };
+}
 function setItem(P, id, { enabled, pinned } = {}) {
   const reg = of(P), it = reg.find(id);
   if (!it) return GONE;
-  if (typeof pinned === 'boolean') it.pinned = pinned;
-  if (typeof enabled === 'boolean' && enabled !== it.enabled) {
-    it.enabled = enabled;
-    if (enabled) loadEverywhere(P, it); else for (const ses of sessionsOf(P)) unloadFrom(ses, id);
+  const next = { ...it, pinned: typeof pinned === 'boolean' ? pinned : it.pinned,
+    enabled: typeof enabled === 'boolean' ? enabled : it.enabled };
+  const failed = saveChange(reg, reg.items.map(row => row === it ? next : row));
+  if (failed) return failed;
+  it.pinned = next.pinned;
+  if (next.enabled !== it.enabled) {
+    it.enabled = next.enabled;
+    if (it.enabled) loadEverywhere(P, it); else for (const ses of sessionsOf(P)) unloadFrom(ses, id);
   }
-  reg.save(); barSoon(P); listSoon(P);
+  barSoon(P); listSoon(P);
   return { ok: true };
 }
 function remove(P, id) {
   const reg = of(P), i = reg.items.findIndex(x => x.id === id);
   if (i < 0) return GONE;
+  const failed = saveChange(reg, reg.items.filter((_, n) => n !== i));
+  if (failed) return failed;
   const [it] = reg.items.splice(i, 1);
   for (const ses of sessionsOf(P)) unloadFrom(ses, id);
-  reg.save();
   if (it.kind === 'store') fs.rmSync(path.join(reg.dir, DIR, id), { recursive: true, force: true }); // Dot's own copy; an unpacked folder stays
   errors.delete(P.id + '/' + id); barSoon(P); listSoon(P);
   return { ok: true };
@@ -796,6 +808,25 @@ async function agentInstall(P, what, ask, signal = null, chatPrompt = null) {
   throw new Error(r.message || 'could not install it');
 }
 
+// A manifest describes requests, including optional ones. It does not say
+// which APIs Electron implements or grant anything. Keep the two separate.
+function requestedAccess(m) {
+  if (!m) return null;
+  const strings = items => Array.isArray(items) ? items.filter(v => typeof v === 'string' && v.trim()) : [];
+  const api = strings(m.permissions);
+  const hosts = strings(m.host_permissions).concat(m.manifest_version === 2 ? api.filter(isPattern) : []);
+  const matches = Array.isArray(m.content_scripts) ? m.content_scripts.flatMap(s => strings(s?.matches)) : [];
+  const allSites = hosts.includes('<all_urls>') || matches.includes('<all_urls>');
+  // Bound both the IPC payload and the number of DOM nodes per group.
+  const group = list => {
+    const unique = [...new Set(list)];
+    const items = unique.slice(0, 25).map(s => s.length > 200 ? s.slice(0, 199) + '…' : s);
+    return { items, more: unique.length - items.length };
+  };
+  return { allSites, hosts: group(hosts), scripts: group(matches), permissions: group(api.filter(v => !isPattern(v))),
+    optional: group([...strings(m.optional_permissions), ...strings(m.optional_host_permissions)]) };
+}
+
 /** Settings › Extensions rows. */
 function listOf(P) {
   const reg = of(P);
@@ -803,7 +834,8 @@ function listOf(P) {
     const dir = folderOf(reg, it), mf = dir && manifestOf(dir), err = errors.get(P.id + '/' + it.id);
     if (!it.icon && dir) it.icon = fileIcon(dir, mf); // memory only (never saved)
     return { id: it.id, name: it.name, version: it.version, kind: it.kind, enabled: it.enabled, pinned: it.pinned, icon: it.icon || '',
-      description: mf ? mf.description : '', options: !!optionsOf(mf), action: actionOf(mf), ...(err ? { error: err } : {}), ...(dir ? {} : { error: 'its files are missing' }) };
+      description: mf ? mf.description : '', access: requestedAccess(mf), options: !!optionsOf(mf), action: actionOf(mf),
+      ...(err ? { error: err } : {}), ...(dir ? {} : { error: 'its files are missing' }) };
   }) };
 }
 
@@ -826,6 +858,8 @@ function register(c) {
   const T = tabsMod(), id = p => (typeof p.id === 'string' && crx.ID_RE.test(p.id) ? p.id : null);
   c.handle('extensions:bar', (_p, {profile,W}) => barState(profile, W.tabs));
   c.handle('extensions:list', (_p, meta) => listOf(meta.profile), ['settings', 'shell']);
+  c.handle('extensions:browse', (p, { W }) => Object.keys(p).length ? BAD
+    : { ok: true, id: W.tabs.create({ url: STORE_ORIGIN + '/' }) }, 'settings');
   c.handle('extensions:set', (p, meta) => (id(p) ? setItem(meta.profile, p.id, { enabled: typeof p.enabled === 'boolean' ? p.enabled : undefined, pinned: typeof p.pinned === 'boolean' ? p.pinned : undefined }) : BAD), ['settings', 'shell']);
   c.handle('extensions:remove', (p, meta) => (id(p) && p.confirmed === true ? remove(meta.profile, p.id) : BAD), 'settings');
   c.handle('extensions:options', (p, meta) => (id(p) ? options(meta.profile, T.of(meta.profile), p.id) : BAD), ['settings', 'shell']);
@@ -902,6 +936,21 @@ if (require.main === module) {
   assert.equal(color([255, 106, 43, 255]), '#ff6a2b'); assert.equal(color('#abc'), '#abc');
   for (const c of ['red', 'url(x)', '#12345', [1, 2], null]) assert.equal(color(c), null, String(c));
   const mf = manifestOf(path.join(__dirname, 'test', 'fixtures', 'ext-basic'));
+  const access = requestedAccess(mf);
+  assert(access.allSites);
+  assert.deepEqual(access.hosts.items, ['<all_urls>']);
+  assert.deepEqual(access.scripts.items, ['<all_urls>']);
+  assert.deepEqual(access.permissions.items, ['storage', 'scripting', 'nativeMessaging']);
+  const older = requestedAccess({ manifest_version: 2, permissions: ['https://one.test/*', 'tabs', 'tabs'],
+    optional_permissions: ['cookies'], optional_host_permissions: ['<all_urls>'], content_scripts: [null, { matches: 1 }] });
+  assert.deepEqual(older.hosts.items, ['https://one.test/*']);
+  assert.deepEqual(older.permissions.items, ['tabs']);
+  assert.deepEqual(older.optional.items, ['cookies', '<all_urls>']);
+  assert.equal(older.allSites, false);
+  assert.deepEqual(older.scripts.items, []);
+  const many = requestedAccess({ host_permissions: [...Array.from({ length: 40 }, (_, i) => 'https://' + i + '.test/*'), '<all_urls>'] });
+  assert(many.allSites && many.hosts.items.length === 25 && many.hosts.more === 16);
+  assert.equal(requestedAccess(null), null);
   assert.ok(mf.name === 'Dot test extension' && optionsOf(mf) === 'options.html' && actionOf(mf));
   assert.equal(manifestOf(path.join(__dirname, 'nope')), null);
   assert.equal(crx.storeIdOf('https://chromewebstore.google.com/detail/x/' + A), A);
@@ -959,6 +1008,16 @@ if (require.main === module) {
     const pdir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-ext-'));
     fs.writeFileSync(path.join(pdir, FILE), JSON.stringify({ v: 1, items: [{ id: B, kind: 'store', enabled: true, name: 'Bee', version: '1.0' }, { id: 'c'.repeat(32), kind: 'unpacked', path: '/x', enabled: false, name: 'Sea' }] }));
     const P = { id: 'storep01', dir: pdir }, ses = {}, other = {};
+    const registry = of(P), save = registry.save;
+    try {
+      for (const fail of [() => false, () => { throw Error('fixture'); }]) {
+        registry.save = fail;
+        assert.equal(setItem(P, B, { enabled: false, pinned: true }).error, 'save');
+        assert.equal(remove(P, B).error, 'save');
+        assert.equal(registry.find(B).enabled, true);
+        assert.equal(registry.find(B).pinned, false);
+      }
+    } finally { registry.save = save; }
     sessions.set(ses, { P, space: 'home', ext: null, loaded: new Set(), holds: 0, waiting: new Set() });
     let n = 0;
     const DETAIL = `${STORE_ORIGIN}/detail/x/${A}`, top = url => ({ url, parent: null, sent: [], send(ch, d) { this.sent.push([ch, d]); } });

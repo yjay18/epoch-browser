@@ -166,7 +166,7 @@
   }
   const mark = (cells, attr, on) => cells.forEach((cell) => cell.toggleAttribute(attr, on));
   function action(hit) {
-    if (hit.destination) return ['Open'];
+    if (hit.destination || hit.cells[0].matches('#extList > li')) return ['Open'];
     const controls = hit.cells
       .flatMap((el) => [el, ...el.querySelectorAll('input,select,textarea')])
       .filter((el) => !el.disabled && !el.closest('[hidden],[inert]') && el.getClientRects().length);
@@ -341,6 +341,12 @@
     if (e.metaKey || (api?.platform === 'win32' && e.ctrlKey) || kind === 'Open') {
       show(hit.id);
       if (hit.destination) return;
+      if (hit.id === 'extensions') {
+        const row = hit.cells[0];
+        const detail = row.matches('details') ? row : row.querySelector('details');
+        if (detail) detail.open = true;
+        (detail?.querySelector('summary') || row.querySelector('.switch'))?.focus({ preventScroll: true });
+      }
       hit.cells[0].scrollIntoView({ block: 'nearest' });
       mark(hit.cells, 'data-flash', true);
       setTimeout(() => mark(hit.cells, 'data-flash', false), 1200);

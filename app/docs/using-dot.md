@@ -342,7 +342,14 @@ keyboard commands. Automatic switching uses local day/night (07:00–19:00), mac
 Pick a default transition, a random set, or an override for each `from > to` pair. Esc or **skip** ends one at once;
 a crashing or stuck transition is removed after ten seconds and the destination remains available.
 
-Settings › **Plugins** shows a local shared library. **Load unpacked…** chooses a directory with `dot-plugin.json`;
+Settings › **Extensions** lists your browser extensions. Open **Requested access** to review
+the sites, page scripts and browser permissions in an extension's manifest. Some features
+may be unavailable in Dot. You can pin an enabled extension to the toolbar, open its
+options when available or turn it off. **Browse Chrome Web Store** opens the store in a
+new tab. **Developer tools** contains **Load unpacked extension…** for local folders.
+
+The **Plugins** section on that page shows your shared library. In **Developer tools**,
+**Load unpacked plugin…** chooses a directory with `dot-plugin.json`.
 Dot watches it. Themes/skins are validated data/CSS and update live with undo. Background/transition code changes
 wait for a separate sandboxed **preview**, then **Apply** or **Discard**. The last ten versions are kept separately
 for each profile; any can be restored. **Remove** moves the library entry to the macOS Trash and leaves an unpacked

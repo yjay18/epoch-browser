@@ -133,7 +133,8 @@
   $('saveSchedule').onclick = () => { try { const schedule = $('lookSchedule').value.split('\n').filter(x => x.trim()).map(line => { const m = /^(\d\d:\d\d)\s+([a-z0-9-]+)$/.exec(line.trim()); if (!m) throw new Error(); return { at: m[1], theme: m[2] }; }); configure({ auto: { ...state.options.auto, schedule } }); } catch { status({ message: 'Use one time and theme per line' }, 'lookStatus'); } };
   $('transitionDefault').onchange = e => configure({ transitions: { ...state.options.transitions, default: e.target.value } });
   $('savePairs').onclick = () => { try { const pairs = {}; for (const line of $('transitionPairs').value.split('\n').filter(x => x.trim())) { const m = /^([^>=]+)>\s*([^>=]+)=\s*([a-z0-9-]*)$/.exec(line); if (!m) throw new Error(); pairs[m[1].trim() + '>' + m[2].trim()] = m[3]; } configure({ transitions: { ...state.options.transitions, pairs } }); } catch { status({ message: 'Use from > to = plugin on each line' }, 'lookStatus'); } };
-  $('pluginLive').onchange = e => run(api.plugins.configure({ liveEditing: e.target.checked })); $('pluginLoad').onclick = () => run(api.plugins.load());
+  $('pluginLive').onchange = e => run(api.plugins.configure({ liveEditing: e.target.checked }));
+  $('pluginLoad').onclick = () => run(api.plugins.load(), 'pluginLoadStatus');
   $('lookEdit').onsubmit = async e => { e.preventDefault(); const button = $('lookEdit').querySelector('button'); button.disabled = true; try { await run(api.looks.change($('lookRequest').value), 'lookStatus'); } finally { button.disabled = false; } };
   api.on('looks:update', load); api.on('plugins:update', load); api.on('sources:update', load); document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); }); load();
 })();

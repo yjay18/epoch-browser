@@ -68,6 +68,28 @@ module.exports = async h => {
       && !document.querySelector('#noExts').hidden && document.querySelector('#s-about .n').textContent === '34'`));
     check('31 no extension: no extension buttons and no menu in the bar', JSON.stringify(await bar()) === JSON.stringify({ exts: [], shown: false, menu: false, add: null }));
 
+    const search = text => I(`(() => {
+      const field = document.getElementById('settingsSearch');
+      field.focus(); field.value = ${JSON.stringify(text)};
+      field.dispatchEvent(new Event('input'));
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      return document.activeElement?.tagName;
+    })()`);
+    // A native disclosure can lay out its children while content-visibility
+    // keeps them hidden. Check what is visible and reachable by keyboard.
+    const folded = await I(`(() => {
+      const d = document.getElementById('extDeveloper'), toggles = [...d.querySelectorAll('button')];
+      d.querySelector('summary').focus();
+      for (const b of toggles) b.focus();
+      return { closed: !d.open, count: toggles.length, hidden: toggles.every(b => !b.checkVisibility()),
+        focus: document.activeElement === d.querySelector('summary') };
+    })()`);
+    check('394 The developer pickers start folded', folded.closed && folded.count === 2 && folded.hidden && folded.focus, folded);
+    await search('Load unpacked');
+    check('394 Search opens Developer tools without invoking its picker', await I(
+      "document.getElementById('extDeveloper').open && document.activeElement === document.querySelector('#extDeveloper summary') && !extList.children.length && extLoad.checkVisibility() && pluginLoad.checkVisibility()"));
+    await I("document.getElementById('extDeveloper').open = false; true");
+
     // ---- Load unpacked ----
     let r = await I(`dotInternal.extensions.loadUnpacked()`);
     const ID = r && r.id;
@@ -77,6 +99,32 @@ module.exports = async h => {
     check('31 the list: name, version, unpacked, on, not pinned, its icon, an options page', r.items.length === 1 && row.id === ID && row.version === '1.0.0' && row.kind === 'unpacked'
       && row.enabled && !row.pinned && row.icon.startsWith('data:image/png;base64,') && row.options && !row.error, row);
     check('31 its row shows in Settings', !!await until(() => I(`document.querySelector('#extList li[data-id="${ID}"] .label')?.textContent === 'Dot test extension' && document.querySelector('#noExts').hidden`)));
+    check('394 Site and script requests remain distinct, including the all-sites pattern',
+      row.access.allSites && row.access.hosts.items[0] === '<all_urls>' && row.access.scripts.items[0] === '<all_urls>' &&
+      row.access.permissions.items.includes('storage') && await I("!document.querySelector('#extList details').open"));
+    await search('Dot test extension');
+    check('394 Search opens requested access without disabling the extension', await I(
+      "document.querySelector('#extList details').open && document.querySelector('#extList .switch').checked && document.activeElement.dataset.control === 'access' && document.querySelector('#extList dd').textContent === 'All sites' && document.querySelector('#extList dd bdi').title === '<all_urls>'"));
+    // The test profile cannot atomically replace its extension record.
+    const obstructed = path.join(P0.dir, 'extensions.json.tmp');
+    fs.mkdirSync(obstructed);
+    try {
+      await I("document.querySelector('#extList [data-control=pin]').click(); true");
+      const reported = await until(() => I("document.getElementById('st-extensions').textContent === 'Could not save extension settings'"));
+      check('394 A failed pin reports the problem and leaves the toolbar untouched', !!reported &&
+        !(await I('dotInternal.extensions.list()')).items[0].pinned &&
+        await I("document.querySelector('#extList [data-control=pin]').textContent === 'Pin to toolbar'"));
+    } finally { fs.rmdirSync(obstructed); }
+    const pinInSettings = async title => {
+      await I("document.querySelector('#extList [data-control=pin]').focus();document.activeElement.click();true");
+      return !!await until(() => I("document.activeElement.dataset.control === 'pin' && document.activeElement.textContent === " +
+        JSON.stringify(title) + " && document.querySelector('#extList details').open"));
+    };
+    check('394 Pin and unpin preserve focus and the expanded requests',
+      await pinInSettings('Unpin from toolbar') && (await I('dotInternal.extensions.list()')).items[0].pinned &&
+      await pinInSettings('Pin to toolbar') && !(await I('dotInternal.extensions.list()')).items[0].pinned &&
+      await I("!document.getElementById('st-extensions').textContent"));
+    await I("document.querySelector('#extList details').open = false; true");
     const saved = JSON.parse(fs.readFileSync(path.join(P0.dir, 'extensions.json'), 'utf8'));
     check('31 the list is saved in the profile, owner-only, without icons', saved.v === 1 && saved.items[0].id === ID && saved.items[0].path === dir && !('icon' in saved.items[0])
       && (fs.statSync(path.join(P0.dir, 'extensions.json')).mode & 0o777) === 0o600, saved);
@@ -256,7 +304,7 @@ module.exports = async h => {
     const wins0 = BrowserWindow.getAllWindows().length;
     await S(`document.querySelector('#exts .ext').click(); true`);
     // Settings is not redrawn by a badge: a half-done Remove keeps its confirm state while the pop-up changes the badge
-    await I(`document.querySelector('#extList li[data-id="${ID}"] button:nth-of-type(2)').click(); true`);
+    await I(`document.querySelector('#extList li[data-id="${ID}"] [data-control=remove]').click(); true`);
     const pop = await until(() => { const p = ext._lastPopup(); return p && p.browserWindow && !p.browserWindow.isDestroyed() && !p.browserWindow.webContents.isLoading() && p; }, 6000);
     const pw = pop && pop.browserWindow;
     const hello = pw && await until(() => pw.webContents.executeJavaScript(`document.getElementById('hello')?.textContent`), 4000);
@@ -267,7 +315,7 @@ module.exports = async h => {
     check('31 the pop-up hangs under the button, its right edge at the button\'s', !!pb && Math.abs(pb.x + pb.width - (wb.x + btn.x + btn.w)) <= 2
       && Math.abs(pb.y - (wb.y + (wb.height - Wr.win.getContentBounds().height) + btn.y + btn.h + 5)) <= 2, { pb, btn, wb });
     check('31 the pop-up\'s script uses chrome.action: the badge reads ok', !!await until(async () => (await bar()).exts[0]?.badge === 'ok'), await bar());
-    check('31 … and Settings kept its half-done Remove (no redraw on a badge)', await I(`document.querySelector('#extList li[data-id="${ID}"] button:nth-of-type(2)').textContent === 'Confirm remove'`));
+    check('31 … and Settings kept its half-done Remove (no redraw on a badge)', await I(`document.querySelector('#extList li[data-id="${ID}"] [data-control=remove]').textContent === 'Confirm remove'`));
     if (pw) {
       const before = tabs.list().tabs.length;
       await pw.webContents.executeJavaScript(`window.open(${JSON.stringify(at('/x/page?t=frompopup'))}); true`, true);
@@ -321,6 +369,8 @@ module.exports = async h => {
 
     // ---- disable, enable, remove ----
     r = await I(`dotInternal.extensions.set(${JSON.stringify(ID)}, { enabled: false })`);
+    check('394 Inactive tools are absent when the extension is off', !!await until(() => I(
+      "!document.querySelector('#extList .switch').checked && !document.querySelector('#extList [data-control=pin], #extList [data-control=options]') && !!document.querySelector('#extList [data-control=remove]')")));
     const T3 = open(at('/x/page?t=off'));
     check('31 off: unloaded, no content script, no button', r.ok && !ses.extensions.getExtension(ID) && await marked(T3) === null
       && !!await until(async () => { const b = await bar(); return !b.shown && !b.menu; }), await bar());
@@ -362,6 +412,13 @@ module.exports = async h => {
     ses.protocol.handle('https', req => (new URL(req.url).hostname === 'chromewebstore.google.com'
       ? new Response(PAGE('Dot store test - Chrome Web Store'), { headers: { 'content-type': 'text/html' } }) : net.fetch(req, { bypassCustomProtocolHandlers: true })));
     storePage = true;
+    tabs.activate(SET);
+    await I("document.getElementById('extBrowse').click();true");
+    const browseId = await until(() => tabs.activeId() !== SET && W(tabs.activeId())?.getURL() === 'https://chromewebstore.google.com/' && tabs.activeId());
+    check('394 The explicit Browse button opens the store in a new tab', !!browseId && tabs.has(SET));
+    if (browseId) tabs.close(browseId);
+    check('394 Only Settings can open the fixed store destination', (await h.invoke('extensions:browse', shell, {})).error === 'forbidden' &&
+      (await h.invoke('extensions:browse', W(SET), { url: 'https://elsewhere.test' })).error === 'bad-input');
     const ST = open(STORE_URL);
     check('31 a store page shows Add to Dot in the bar', !!await until(async () => (await bar()).add === SID), await bar());
     await S(`document.querySelector('#extAdd').click(); true`);

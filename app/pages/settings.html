@@ -144,7 +144,6 @@
     <h2 id="h-plugins"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-plugins-body"><span class="n">6</span>Plugins<span class="section-status sub"></span></button></h2><div id="s-plugins-body" class="section-body">
     <div class="body">
       <label class="switch-row" data-dot-ai-only><span class="label">AI live editing</span><input id="pluginLive" type="checkbox" class="switch" role="switch" checked></label>
-      <div class="actions"><button id="pluginLoad" class="btn">Load unpacked…</button></div>
       <p id="pluginStatus" class="status" aria-live="polite"></p><div id="pluginLibrary"></div>
     </div>
   </div></section>
@@ -653,8 +652,15 @@
     <div class="body">
       <ul id="extList" class="rows" aria-label="Extensions"></ul>
       <p id="noExts" class="empty" hidden>No extensions</p>
-      <div class="actions"><button id="extLoad" class="btn" type="button">Load unpacked…</button></div>
+      <div class="actions"><button id="extBrowse" class="btn" type="button">Browse Chrome Web Store</button></div>
       <p class="status" id="st-extensions" aria-live="polite"></p>
+      <details id="extDeveloper"><summary>Developer tools</summary>
+        <div class="actions">
+          <button id="extLoad" class="btn small" type="button">Load unpacked extension…</button>
+          <button id="pluginLoad" class="btn small" type="button">Load unpacked plugin…</button>
+        </div>
+        <p id="pluginLoadStatus" class="status" aria-live="polite"></p>
+      </details>
     </div>
   </div></section>
   <section id="s-memory" aria-labelledby="h-memory">

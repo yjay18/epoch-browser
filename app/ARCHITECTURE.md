@@ -15380,3 +15380,10 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 - State reads started before a newer sheet, chip or dismissal cannot repaint it. Unchanged offers keep the current focus and Remember setting. A background chip leaves Escape to the active editor.
 - Remember an app only after a successful handoff. Report failed opens and unsaved choices in the originating browser bar. Only a committed change may grant future automatic opens. Failed removal suppresses the grant in this session and offers a retry in Settings. A later successful write also excludes pending removals.
 - `node test/w6-browse.js` holds state reads and fakes failed opening and persistence. The hidden `browse` suite checks the chip at both ends of IPC, the injected opener count and a failed then retried removal. No real app is opened.
+
+## 394. Manage installed extensions and inspect requested access in Settings
+
+- The extension rows offer enabled actions first. Requested access separates host patterns, page scripts, browser permissions and optional permissions. These are bounded summaries of the manifest on disk. They neither grant permissions nor claim execution support. Display all-sites requests even when a long list is truncated.
+- Pressing Enter on a matching extension in Settings opens its details without toggling it. A refresh preserves the selected control and expanded rows. Pin, enable and remove commit the registry change before changing the active item or deleting files. Failure leaves the previous state intact.
+- Browse Chrome Web Store is a Settings action with one fixed destination in the requesting window. It takes no supplied address and requires a separate click. The existing installation reviews, store bridge and private-window exclusions remain in place. The extension and plugin folder pickers share a developer section and retain separate load paths.
+- Check `node extensions.js`, `node incognito.js`, `node test/settings-groups.js`, `node test/plugins-settings.js`, hidden `ext,store,pass5a` and the `passExt` screenshot pass with an unpacked fixture.

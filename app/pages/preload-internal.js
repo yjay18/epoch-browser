@@ -57,6 +57,7 @@ if (page) {
     // 31: this profile's Chrome extensions; remove() only after the page's own two-step confirm
     extensions: {
       list: () => call('extensions:list', {}),
+      browse: () => call('extensions:browse', {}),
       set: (id, patch) => call('extensions:set', { id: str(id), ...(typeof plain(patch).enabled === 'boolean' ? { enabled: patch.enabled } : {}),
         ...(typeof plain(patch).pinned === 'boolean' ? { pinned: patch.pinned } : {}) }),
       options: id => call('extensions:options', { id: str(id) }),
