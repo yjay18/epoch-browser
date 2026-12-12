@@ -16,6 +16,8 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 ## Current rules
 
+§381. Remember is available only for a chosen catalogue record and an identified source with known duration. Profile storage maps source hashes to recording IDs, capped at 200. No lyric or local-file contents are saved. A failed remembered lookup does not arm a paid lookup or audio request. Use the reader to forget one choice and Settings to clear all.
+
 §378. About lists the installed Widevine version when the component reports it. Do not block launch, request playback, or infer service compatibility from the version.
 
 §359. The sidebar and Find tabs › Audio target the observed player. Keep its element and source inside the isolated world. Unstarted previews are not a fallback. Only explicit Visualize opens a pinned presentation.

@@ -29,19 +29,41 @@ const STOPWORDS = new Set([
 
 function clean({ title = '', artist = '', album = '' }) {
   const promo = /\b(?:official (?:music |lyric )?(?:video|audio|visuali[sz]er)|lyrics? video|official mv)\b/i.test(title);
-  let track = title.trim().replace(/\s+[|\uff5c]\s+.*$/, '');
-  const split = /^(.+?)\s+[-–—]\s+(.+)$/.exec(track);
-  const compact = value => value.toLowerCase().replace(/\s/g, '');
-  const version = /^(?:live(?: (?:at|from|in|on) .+)?|acoustic|remix|radio edit|instrumental|remaster(?:ed)?|sped up|slowed|cover|karaoke|demo|extended)(?: version| mix)?$/i;
-  if (split && !version.test(split[2]) && (promo || !artist.trim() || /(?:VEVO| - Topic)\s*$/i.test(artist) ||
-      compact(artist) === compact(split[1]))) {
-    [, artist, track] = split;
-  }
   artist = artist.trim().replace(/(?:\s*VEVO| [-–—] Topic| Official)$/i, '').trim();
-  track = track.replace(/\([^()]*\)|\[[^\[\]]*\]/g, tag =>
+  // Strip presentation tags before testing the credit at either end. A title
+  // with a real version label must keep that label for the recording search.
+  let track = title.replace(/\([^()]*\)|\[[^\[\]]*\]/g, tag =>
     !/\b(?:live|remix|acoustic|cover|karaoke|sped up|slowed|demo|instrumental)\b/i.test(tag) &&
     /\b(?:official|video|audio|lyrics?|visuali[sz]er|mv|hd|4k|remaster(?:ed)?|explicit|clean|feat|ft|featuring)\b/i.test(tag) ? '' : tag);
-  track = track.replace(/\s+(?:feat\.|ft\.|featuring\b).*$/i, '').replace(/\s{2,}/g, ' ').trim();
+  track = track.replace(/\s{2,}/g, ' ').trim().replace(/ [-–—] (?:official (?:music |lyric )?(?:video|audio|visuali[sz]er|mv)|lyrics? video)$/i, '');
+  const compact = value => name(value).replace(/\s/g, '');
+  const credit = compact(artist);
+  const by = value => !!credit && compact(value) === credit;
+  const [first, next] = track.split(/ \| |\s*｜\s*/, 2);
+  const creditFirst = next && by(first) && !/^(?:official\b|lyrics?$)/i.test(next);
+  if (creditFirst) {
+    artist = first;
+    track = next;
+  } else {
+    track = first;
+    if (next && by(next)) artist = next;
+  }
+  const split = /^(.+?) [-–—] (.+)$/.exec(track);
+  if (split && !creditFirst) {
+    const [, left, right] = split;
+    const tail = /^(.*) [-–—] (.+)$/.exec(track);
+    const version = /^(?:live(?: (?:at|from|in|on) .+)?|acoustic|(?:.+ )?remix|radio edit|instrumental|remaster(?:ed)?|sped up|slowed|cover|karaoke|demo|extended)(?: version| mix)?$/i;
+    if (by(left)) {
+      artist = left;
+      track = right;
+    } else if (by(tail[2])) {
+      [, track, artist] = tail;
+    } else if (!version.test(right) && (promo || !artist)) {
+      artist = left;
+      track = right;
+    }
+  }
+  track = track.replace(/\s+(?:feat\.|ft\.|featuring\b).*$/i, '').trim();
   return { track, artist, album: album.trim() };
 }
 
@@ -338,16 +360,17 @@ function usable(lines) {
 }
 function recordOf(raw) {
   if (!raw || typeof raw !== 'object' || raw.instrumental === true) return null;
+  const recordId = Number.isSafeInteger(raw.id) && raw.id > 0 ? raw.id : null;
   const track = field(raw.trackName) || field(raw.name), artist = field(raw.artistName);
   const album = field(raw.albumName);
   const duration = Number.isFinite(raw.duration) && raw.duration > 0 ? raw.duration : 0;
   let lines = raw.hasWordSync === true && sized(raw.lyricsfile) && parseLyricsfile(raw.lyricsfile);
   if (!usable(lines) && sized(raw.syncedLyrics)) lines = parseLrc(raw.syncedLyrics);
-  if (usable(lines)) return { track, artist, album, duration, lines, status: 'synced',
+  if (usable(lines)) return { track, artist, album, duration, recordId, lines, status: 'synced',
     timedWords: lines.some(line => line.words?.length) };
   if (!sized(raw.plainLyrics)) return null;
   lines = raw.plainLyrics.split(/\r?\n/).slice(0, 2000).map((text, t) => ({ text, t }));
-  return usable(lines) ? { track, artist, album, duration, lines, status: 'plain', timedWords: false } : null;
+  return usable(lines) ? { track, artist, album, duration, recordId, lines, status: 'plain', timedWords: false } : null;
 }
 
 function fromFile(text, duration) {
@@ -424,6 +447,17 @@ async function search(text, options) {
   if (data !== null && !Array.isArray(data)) return { status: failure().status, choices: [] };
   const choices = records(data || []);
   return { status: choices.length ? 'found' : 'none', choices };
+}
+
+// A remembered recording is a specific choice. Even a confirmed removal is
+// not consent to try identifying the song or to transcribe a clip.
+async function recording(id, options) {
+  if (!Number.isSafeInteger(id) || id < 1 || !options.base) return empty('missing');
+  const signal = options.signal || new AbortController().signal;
+  const raw = await query('get/' + id, {}, { ...options, signal });
+  if (signal.aborted || raw === undefined) return failure();
+  const item = recordOf(raw);
+  return item?.recordId === id && item.track ? prepare(item) : empty('missing');
 }
 
 async function lookup(meta, options) {
@@ -647,7 +681,7 @@ function alignLines(transcript, lines, clipStart, { lo, hi, settled = false }) {
   return placement(best.window, best.count);
 }
 
-module.exports = { STOPWORDS, SCRIBE_LEAD, clean, parseLrc, parseLyricsfile, analyse, lookup, search, prepare, fromFile, songHash, createClock, alignTranscript, segmentOffset, mediaTime, breakBoundary };
+module.exports = { STOPWORDS, SCRIBE_LEAD, clean, parseLrc, parseLyricsfile, analyse, lookup, search, recording, prepare, fromFile, songHash, createClock, alignTranscript, segmentOffset, mediaTime, breakBoundary };
 
 if (require.main === module) {
   const assert = require('node:assert/strict');
@@ -674,6 +708,17 @@ if (require.main === module) {
       { track: 'Night rain', artist: 'Aria', album: '' });
     assert.equal(clean({ title: 'Night rain - Live in Porto', artist: 'Aria - Topic' }).track, 'Night rain - Live in Porto');
     assert.equal(clean({ title: 'Rain (Live video)', artist: 'Aria' }).track, 'Rain (Live video)');
+    for (const [title, artist, track, performer] of [
+      ['Moon - Aria (Official Video)', 'Aria - Topic', 'Moon', 'Aria'],
+      ['Aria｜Moon｜Official Audio', 'Aria', 'Moon', 'Aria'],
+      ['Moon - Live in Porto - Aria [Lyrics]', 'AriaVEVO', 'Moon - Live in Porto', 'Aria'],
+      ['Aria - Moon - Official Music Video', 'Label', 'Moon', 'Aria'],
+      ['Moon - Lighthouse Remix', 'Aria - Topic', 'Moon - Lighthouse Remix', 'Aria'],
+      ['Nightfall - Flügel', 'Flugel', 'Nightfall', 'Flügel'],
+      ['रात - सवेरा', 'सवेरा - Topic', 'रात', 'सवेरा'],
+      ['الليل — ضوء القمر (Official Video)', 'ضوء القمر', 'الليل', 'ضوء القمر'],
+      ['Aria - Moon (feat. Mina)', 'Aria Official', 'Moon', 'Aria']
+    ]) assert.deepEqual(clean({ title, artist }), { track, artist: performer, album: '' }, title);
     assert.match(songHash('Blinding Lights', 'The Weeknd'), /^[0-9a-f]{64}$/);
     assert.equal(songHash('Blinding Lights', 'The Weeknd'), songHash('blinding lights', 'the weeknd'));
     const lines = parseLrc('[ar:Artist]\n[offset:+500]\n[01:20.00][00:12.34]Shíning lights\n[00:22]\n[00:99]bad');
@@ -839,9 +884,27 @@ if (require.main === module) {
     assert.equal(queryCount, 1);
     assert.equal(manual.choices.length, 5);
     assert.equal(prepare(manual.choices[0]).lines[0].text, 'Shining lights');
+    let path;
+    const saved = await recording(42, { ...local, fetch: async url => {
+      path = url.pathname + url.search;
+      return json({ ...right, id: 42 });
+    } });
+    assert.equal(path, '/api/get/42');
+    assert.equal(saved.recordId, 42);
+    assert.equal(saved.lines[0].text, 'Shining lights');
+    assert.equal((await recording(42, { ...local, fetch: async () => missing() })).status, 'missing');
+    assert.equal((await recording(42, { ...local, fetch: async () => json({ ...right, id: 41 }) })).status, 'missing');
+    assert.equal((await recording(42, offline)).status, 'unavailable');
+    assert.equal(identifiers, 0);
+    let invalidCalls = 0;
+    for (const id of [-1, 0, 1.5, '42', '../search', Number.MAX_SAFE_INTEGER + 1]) {
+      assert.equal((await recording(id, { ...local, fetch: () => { invalidCalls++; } })).status, 'missing');
+    }
+    assert.equal(invalidCalls, 0);
     await run('Throttled', [new Response(null, { status: 429, headers: { 'Retry-After': '10' } })], ['/api/get'], 'busy');
     await run('Blocked', [], [], 'busy');
     assert.equal((await search('Moon', offline)).status, 'busy');
+    assert.equal((await recording(42, offline)).status, 'busy');
     assert.ok(retryAt > Date.now() + 9000);
     console.log('Visualizer LRC checks ok');
   }

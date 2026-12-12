@@ -19,6 +19,8 @@ Profiles never share browsing sessions. Private windows use memory sessions and 
 
 ## Current rules
 
+§381. The visualizer’s saved recording IDs are profile-local. Do not copy them into the private settings seed. Treat them as identifying preference data, including in backups.
+
 §379. The profile list sent to Settings includes canLock. Show the locked state independently of the ability to change it. Never treat this display property as approval.
 
 §366. Failed shared or per-profile settings writes leave memory, other windows and other profiles unchanged. An unreadable browser-wide AI choice is off until recovered.

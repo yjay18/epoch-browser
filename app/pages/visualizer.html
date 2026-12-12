@@ -49,6 +49,9 @@
 <dialog id="lyric-sheet" aria-labelledby="sheet-title">
   <header>
     <div><h1 id="sheet-title" dir="auto"></h1><p id="sheet-artist" dir="auto"></p></div>
+    <button id="sheet-remember" aria-pressed="false" hidden>
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3.5Q5 2 6.5 2h7Q15 2 15 3.5v14l-5-3-5 3Z"/></svg><span>Remember</span>
+    </button>
     <button id="sheet-close" class="circle" aria-label="Close lyrics" title="Close lyrics (Esc)">
       <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>
     </button>
@@ -73,7 +76,10 @@
     </form>
     <div id="lyric-results" aria-label="Recordings"></div>
     <div id="file-actions">
-      <button id="sheet-back" hidden>Back to lyrics</button>
+      <button id="sheet-back" hidden title="Back to lyrics" aria-label="Back to lyrics">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12 4-6 6 6 6"/></svg><span>Back to lyrics</span>
+      </button>
+      <button id="sheet-title-only" hidden>Search title only</button>
       <button id="sheet-detected" hidden>Use detected</button>
       <button id="sheet-file" title="Open a local .lrc or .txt file">Open file…</button>
       <input id="lyric-file" type="file" accept=".lrc,.txt" aria-label="Open lyrics file" hidden>

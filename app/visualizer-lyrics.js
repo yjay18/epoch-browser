@@ -394,6 +394,20 @@ function provider(ctx, profile, signal) {
   return { base: providerBase(ctx, 'https://lrclib.net'), fetch, userAgent: 'Dot/' + ctx.app.getVersion(), owner: profile, signal };
 }
 
+function savedRecording(profile, song) {
+  if (!song.canSave || profile.incognito) return null;
+  return settings.of(profile).get('visualizer.lyricRecordings')?.[song.mediaKey] || null;
+}
+
+function keepChoice(profile, song, result, saved) {
+  if (!song.mediaKey || result.local || profile.incognito) return;
+  let chosen = recordings.get(profile);
+  if (!chosen) recordings.set(profile, chosen = new Map());
+  chosen.delete(song.mediaKey);
+  chosen.set(song.mediaKey, { result, saved });
+  if (chosen.size > 12) chosen.delete(chosen.keys().next().value);
+}
+
 function syncSong(s, ctx) {
   const wc = s.source, profile = s.W.profile;
   if (s.automatic || s.mic || profile.incognito || !s.rate ||
@@ -448,7 +462,8 @@ function syncSong(s, ctx) {
     if (!changed) return;
     song.key = key;
     song.meta = meta;
-    song.mediaKey = meta.track ? JSON.stringify(metadata) : '';
+    song.mediaKey = meta.track ? createHash('sha256').update(JSON.stringify(metadata)).digest('hex') : '';
+    song.canSave = !!song.mediaKey && metadata.duration > 0;
     song.hash = meta.track ? lrc.songHash(meta.track, meta.artist) : '';
     song.choice = choice;
     resetTiming(s);
@@ -461,11 +476,25 @@ function syncSong(s, ctx) {
     song.result = null;
     song.manual = false;
     song.state = meta.track ? 'pending' : 'none';
+    const saved = savedRecording(profile, song);
     const selected = song.mediaKey && recordings.get(profile)?.get(song.mediaKey);
-    if (selected) return setResult(s, ctx, selected, true);
+    if (selected && selected.saved === saved) return setResult(s, ctx, selected.result, true);
     sync(s, ctx);
     if (!meta.track) return;
     const lookup = song.lookup = new AbortController();
+    if (saved) {
+      void lrc.recording(saved, provider(ctx, profile, lookup.signal)).then(result => {
+        if (!current() || lookup.signal.aborted) return;
+        if (savedRecording(profile, song) !== saved) {
+          song.state = 'choose';
+          sync(s, ctx);
+          return;
+        }
+        if (result.recordId === saved) keepChoice(profile, song, result, saved);
+        setResult(s, ctx, result, true);
+      });
+      return;
+    }
     void lrc.lookup({ ...meta, duration }, { ...provider(ctx, profile, lookup.signal), identify: choice ? (_meta, signal) =>
         songId.identify(profile, metadata, choice, signal, ctx.isTest) : undefined }).then(result => {
       if (!current() || lookup.signal.aborted) return;
@@ -490,9 +519,15 @@ function presentChoices(song, choices) {
     ({ track, artist, album, duration, status, timedWords })) };
 }
 
-function readSong(song) {
+function recordingControls(song, profile) {
+  const id = song.offeredRecording = savedRecording(profile, song);
+  return { canSave: song.manual && song.canSave && !!song.result?.recordId,
+    saved: !!id, remembered: !!id && id === song.result?.recordId };
+}
+
+function readSong(song, profile) {
   const result = song.result;
-  return { revision: song.revision, status: song.state, manual: song.manual, local: !!result?.local,
+  return { ...recordingControls(song, profile), revision: song.revision, status: song.state, manual: song.manual, local: !!result?.local,
     detected: song.meta, track: result?.track || song.meta.track, artist: result?.artist || song.meta.artist,
     album: result?.album || '', duration: result?.duration || 0, mediaDuration: song.clock.duration,
     seekable: song.seekable, timedWords: !!result?.timedWords, lines: result?.lines.map(({ text, t }) => ({ text, t })) || [],
@@ -508,7 +543,7 @@ async function reader(s, ctx, value) {
   if (!current()) return null;
   if (value.op === 'read') {
     s.readerOpen = true;
-    return readSong(song);
+    return readSong(song, profile);
   }
   if (!s.readerOpen) return null;
   if (value.op === 'close' || value.op === 'cancel') {
@@ -544,18 +579,25 @@ async function reader(s, ctx, value) {
     resetTiming(s);
     invalidateClips(s);
     song.revision = ++songRevision;
-    if (song.mediaKey && !result.local) {
-      let chosen = recordings.get(profile);
-      if (!chosen) recordings.set(profile, chosen = new Map());
-      chosen.delete(song.mediaKey);
-      chosen.set(song.mediaKey, result);
-      if (chosen.size > 12) chosen.delete(chosen.keys().next().value);
-    }
+    keepChoice(profile, song, result, savedRecording(profile, song));
     setResult(s, ctx, result, true);
-    return readSong(song);
+    return readSong(song, profile);
   }
-  if (value.op === 'detected' && song.manual) {
-    recordings.get(profile)?.delete(song.mediaKey);
+  if (song.manual && ['remember', 'forget', 'detected'].includes(value.op)) {
+    const saved = savedRecording(profile, song), id = song.result?.recordId;
+    // Another window might have forgotten or replaced this version since
+    // this sheet opened. Never discard an unseen choice.
+    if (song.offeredRecording !== saved) return { ...recordingControls(song, profile), changed: true };
+    const remember = value.op === 'remember';
+    if (remember && (!song.canSave || !id || song.result.local)) return null;
+    if (value.op === 'forget' && (!saved || saved !== id)) return null;
+    if (remember || saved) {
+      const written = preferences.setRecording(settings.of(profile), song.mediaKey, remember ? id : null);
+      if (!written.ok) return { error: 'write' };
+    }
+    if (remember) keepChoice(profile, song, song.result, id);
+    else recordings.get(profile)?.delete(song.mediaKey);
+    if (value.op !== 'detected') return { ok: true, ...recordingControls(song, profile) };
     song.key = null;
     song.lastRead = 0;
     song.search?.abort();

@@ -449,8 +449,16 @@ opens your chosen design pinned to the playing tab.
 
 Press **L** to read along. **Find lyrics** lets you search for another
 recording by song or artist. Compare album, length and word or line timing.
-Search sends the text to LRCLIB when you submit it. A choice lasts for this
-profile's session. **Use detected** goes back to automatic matching.
+If the video channel is getting in the way, **Search title only** retries a
+miss without the artist. You choose the recording to use.
+Search sends the text to LRCLIB when you submit it. Changing the query clears
+previous results. Your choice normally lasts for this profile’s session.
+If Dot knows the source title and duration, **Remember** saves a catalogue
+ID and a hash of the source details in this profile. That ID can identify the
+recording. With Lyrics on, the same source can retrieve it by ID next time.
+Select **Saved** to forget the choice, or **Forget & use detected** to return
+to automatic matching. Settings › Looks › Visualizer lets you **Forget all**
+saved versions in the current profile. Existing backups stay unchanged.
 **Open file…** reads a local .lrc or .txt file up to 256 KB for this song.
 Dot keeps its contents local.
 

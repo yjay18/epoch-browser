@@ -3,7 +3,7 @@
 'use strict';
 const DESIGNS = Object.freeze(['constellation', 'glyph-rain', 'ink', 'kaleidoscope', 'liquid-metal', 'orbit', 'paradox', 'topography', 'tunnel', 'vinyl']);
 const PALETTES = Object.freeze(['dot', 'mono', 'ember', 'ice', 'neon']);
-const DEFAULTS = Object.freeze({ design: 'orbit', palette: 'dot', intensity: 1, bar: null, home: null, mini: null, options: Object.freeze({}), lyrics: false, lyricOffsets: Object.freeze({}), lyricAligns: Object.freeze({}), songLookup: 'cheapest' });
+const DEFAULTS = Object.freeze({ design: 'orbit', palette: 'dot', intensity: 1, bar: null, home: null, mini: null, options: Object.freeze({}), lyrics: false, lyricOffsets: Object.freeze({}), lyricAligns: Object.freeze({}), lyricRecordings: Object.freeze({}), songLookup: 'cheapest' });
 const MAX_OPTIONS = 16, MAX_TEXT = 40, MAX_OFFSETS = 200, MAX_OFFSET = 2, MAX_ALIGN = 3600;
 const roundOffset = value => Math.round(Math.min(MAX_OFFSET, Math.max(-MAX_OFFSET, value)) * 20) / 20;
 
@@ -68,6 +68,17 @@ function validate(value) {
       out.lyricAligns[k] = alignment;
     }
   }
+  // Only an explicit Remember action stores a numeric catalogue id. No lyrics,
+  // artist, track, file path or submitted search string belongs in this map.
+  if (v.lyricRecordings !== undefined) {
+    const records = obj(v.lyricRecordings);
+    if (!records) fail('Choose valid lyric recordings');
+    out.lyricRecordings = {};
+    for (const [k, id] of Object.entries(records).slice(-MAX_OFFSETS)) {
+      if (!/^[0-9a-f]{64}$/.test(k) || !Number.isSafeInteger(id) || id < 1) fail('Choose valid lyric recordings');
+      out.lyricRecordings[k] = id;
+    }
+  }
   if (v.songLookup !== undefined) {
     if (typeof v.songLookup !== 'string' || !/^(?:off|cheapest|[a-z0-9-]+:[\w.:/@-]{1,200})$/u.test(v.songLookup)) fail('Choose a song lookup model');
     out.songLookup = v.songLookup;
@@ -94,6 +105,10 @@ function validate(value) {
 
 function patch(store, value) {
   if (!obj(value)) return { ok: false, error: 'bad-input' };
+  // Settings may forget all versions. Individual choices originate only in the reader.
+  if ('lyricRecordings' in value && (!obj(value.lyricRecordings) || Object.keys(value.lyricRecordings).length)) {
+    return { ok: false, error: 'forbidden' };
+  }
   const saved = store.get('visualizer');
   if (value.options === undefined || !obj(value.options)) {
     return store.set('visualizer', { ...saved, ...value });
@@ -104,6 +119,18 @@ function patch(store, value) {
     options[design] = { ...options[design], ...fields };
   }
   return store.set('visualizer', { ...saved, ...value, options });
+}
+
+function setRecording(store, hash, id) {
+  if (!/^[0-9a-f]{64}$/.test(hash) || (id !== null && (!Number.isSafeInteger(id) || id < 1))) {
+    return { ok: false, error: 'bad-input' };
+  }
+  const saved = store.get('visualizer'), next = { ...saved.lyricRecordings };
+  delete next[hash];
+  if (id !== null) next[hash] = id;
+  const keys = Object.keys(next);
+  while (keys.length > MAX_OFFSETS) delete next[keys.shift()];
+  return store.set('visualizer', { ...saved, lyricRecordings: next });
 }
 
 /** Update one per-song lyric offset (keyed by SHA-256 hex hash) with a 200-entry LRU bound. */
@@ -138,7 +165,7 @@ function placementOn(settings, which, reduceMotion) {
   return typeof v === 'boolean' ? v : !reduceMotion;
 }
 
-module.exports = { DESIGNS, PALETTES, DEFAULTS, MAX_OFFSETS, MAX_OFFSET, roundOffset, validate, patch, setLyricOffset, setLyricAlign, placementOn };
+module.exports = { DESIGNS, PALETTES, DEFAULTS, MAX_OFFSETS, MAX_OFFSET, roundOffset, validate, patch, setRecording, setLyricOffset, setLyricAlign, placementOn };
 
 if (require.main === module) {
   const assert = require('node:assert/strict');
@@ -164,6 +191,23 @@ if (require.main === module) {
   assert.ok(!(h(1) in bounded) && !(h(5) in bounded) && (h(6) in bounded) && (h(205) in bounded));
   let mem = validate({});
   const fakeStore = { get: () => mem, set: (_k, v) => { mem = validate(v); return { ok: true }; } };
+  assert.throws(() => validate({ lyricRecordings: { 'song title': 1 } }), /recordings/);
+  for (const id of [-1, 0, '41', 4.5, 1e20, [34]]) {
+    assert.throws(() => validate({ lyricRecordings: { [h(1)]: id } }), /recordings/);
+    assert.equal(setRecording(fakeStore, h(1), id).ok, false);
+  }
+  assert.equal(patch(fakeStore, { lyricRecordings: { [h(1)]: 42 } }).ok, false);
+  assert.equal(setRecording(fakeStore, h(1), 42).ok, true);
+  assert.equal(validate(JSON.parse(JSON.stringify(mem))).lyricRecordings[h(1)], 42);
+  assert.equal(setRecording(fakeStore, h(1), null).ok, true);
+  assert.deepEqual(mem.lyricRecordings, {});
+  const many = Object.fromEntries(Array.from({ length: 205 }, (_, i) => [h(i + 1), i + 1]));
+  mem = validate({ lyricRecordings: many });
+  assert.deepEqual(Object.keys(mem.lyricRecordings), Object.keys(many).slice(5));
+  assert.equal(setRecording(fakeStore, h(206), 206).ok, true);
+  assert.ok(!(h(6) in mem.lyricRecordings));
+  assert.equal(patch(fakeStore, { lyricRecordings: {} }).ok, true);
+  assert.deepEqual(mem.lyricRecordings, {});
   for (let i = 1; i <= 200; i++) setLyricOffset(fakeStore, h(i), 0.1);
   setLyricOffset(fakeStore, h(1), -0.15); // touch h(1) as MRU
   setLyricOffset(fakeStore, h(201), 0.05); // evicts h(2), not h(1)

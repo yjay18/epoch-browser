@@ -49,7 +49,9 @@
     const clock = get('sheet-clock'), notice = get('sheet-notice'), results = get('lyric-results');
     const align = get('sheet-align'), reset = get('sheet-reset'), follow = get('sheet-follow'), lines = get('sheet-lines');
     const script = get('lyric-script'), file = get('lyric-file');
-    let live, song, revision, request = 0, pending = false, correcting = false, following = true, edited = false;
+    const remember = get('sheet-remember'), detectedButton = get('sheet-detected');
+    const titleOnly = get('sheet-title-only');
+    let live, song, revision, request = 0, pending = false, correcting = false, following = true, edited = false, searching = false;
     let activeRow, rows = [], marks = [], captionId, captionMarks, lastSecond, lastWave = 0;
     const call = (op, data) => root.dotViz.lyrics({ op, revision, ...data }).catch(() => null);
     const motion = () => document.body.classList.contains('calm') || matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -62,7 +64,8 @@
       void call('close');
       sheet.close();
       song = null;
-      pending = correcting = false;
+      pending = correcting = searching = false;
+      remember.hidden = true;
       revision = 0;
       query.value = file.value = '';
       get('sheet-title').textContent = get('sheet-artist').textContent = '';
@@ -102,6 +105,7 @@
     }
     function setTiming(on) {
       correcting = on;
+      remember.hidden = on || !song?.canSave;
       read.classList.toggle('correcting', on);
       align.textContent = on ? 'Cancel' : 'Set timing';
       align.setAttribute('aria-pressed', String(on));
@@ -113,6 +117,7 @@
     }
     function showLines() {
       ++request;
+      searching = false;
       find.hidden = true;
       read.hidden = false;
       clock.hidden = !song.mediaDuration;
@@ -176,17 +181,43 @@
     function showSearch() {
       ++request;
       pending = false;
+      remember.hidden = true;
       read.hidden = clock.hidden = true;
       find.hidden = false;
       get('sheet-back').hidden = !song.lines.length;
-      get('sheet-detected').hidden = !song.manual;
+      detectedButton.hidden = !song.manual;
       edited = false;
       query.value = [song.artist, song.track].filter(Boolean).join(' ').slice(0, 300);
-      notice.hidden = true;
+      // A video channel is not always the performer. On a miss offer a
+      // shorter query, but send it only when the listener asks.
+      titleOnly.hidden = song.status !== 'none' || !song.artist || !song.track || !!song.lines.length;
+      note(({ missing: 'Saved recording unavailable', busy: 'LRCLIB is busy. Try again shortly.',
+        unavailable: 'Can’t reach LRCLIB. Try again.' })[song.status] || '');
       results.replaceChildren();
       if (song.choices) choices(song.choices);
       query.focus();
       query.select();
+    }
+    function showRecording() {
+      remember.setAttribute('aria-pressed', String(!!song.remembered));
+      const action = song.remembered ? 'Forget this version' : song.saved ? 'Replace saved version' : 'Remember this version on this device';
+      remember.title = action;
+      remember.setAttribute('aria-label', action);
+      remember.querySelector('span').textContent = song.remembered ? 'Saved' : song.saved ? 'Replace' : 'Remember';
+      detectedButton.textContent = song.saved ? 'Forget & use detected' : 'Use detected';
+    }
+    async function changeRecording(op) {
+      if (!song || pending) return;
+      pending = true;
+      const mark = ++request;
+      const data = await call(op);
+      if (mark !== request) return;
+      pending = false;
+      if (data === true && op === 'detected') return close();
+      if (!data?.ok && !data?.changed) return note(op === 'remember' ? 'Couldn’t save this version' : 'Couldn’t forget this version');
+      Object.assign(song, data);
+      showRecording();
+      note(data.changed ? 'Saved version changed in another window' : song.remembered ? 'Version saved' : 'Version forgotten');
     }
     function load(data) {
       if (!data || !sheet.open) return close();
@@ -195,6 +226,7 @@
       revision = data.revision;
       get('sheet-title').textContent = data.track || 'Find lyrics';
       get('sheet-artist').textContent = label(data.artist, data.local ? 'Local file' : data.album);
+      showRecording();
       if (song.lines.length) showLines();
       else showSearch();
     }
@@ -206,6 +238,8 @@
       if (!edited) load(data);
       else if (data.lines.length) {
         song = data;
+        showRecording();
+        detectedButton.hidden = !song.manual;
         get('sheet-back').hidden = false;
       }
     }
@@ -241,7 +275,14 @@
     };
     get('sheet-find').onclick = showSearch;
     get('sheet-back').onclick = () => { void call('cancel'); pending = false; showLines(); };
-    get('sheet-detected').onclick = () => { void call('detected'); close(); };
+    detectedButton.onclick = () => changeRecording('detected');
+    titleOnly.onclick = () => {
+      if (titleOnly.hidden || !song?.track || pending) return;
+      query.value = song.track.slice(0, 300);
+      query.focus();
+      form.requestSubmit();
+    };
+    remember.onclick = () => changeRecording(song.remembered ? 'forget' : 'remember');
     follow.onclick = () => followSong(true);
     align.onclick = () => setTiming(!correcting);
     reset.onclick = async () => {
@@ -261,21 +302,40 @@
       } else if (['PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) followSong(false);
     };
     root.addEventListener('resize', () => { if (sheet.open) center(true); });
-    query.oninput = () => { edited = true; };
+    query.oninput = () => {
+      edited = true;
+      titleOnly.hidden = true;
+      if (pending) return;
+      // Only a submitted search may put results under this text. Cancel once,
+      // not on every keystroke. A late reply cannot restore the old rows.
+      if (searching || results.childElementCount) {
+        ++request;
+        searching = false;
+        results.replaceChildren();
+        if (song) song.choices = null;
+        void call('cancel');
+      }
+      note('');
+    };
     form.onsubmit = async event => {
       event.preventDefault();
       const text = query.value.trim();
       if (!text || pending) return;
+      titleOnly.hidden = true;
       edited = true;
+      searching = true;
       const mark = ++request;
       results.replaceChildren();
       note('Searching LRCLIB…');
       const data = await call('search', { query: text });
       if (mark !== request) return;
+      searching = false;
       if (data?.status === 'found') {
         note('');
         choices(data.choices);
       } else {
+        titleOnly.hidden = data?.status !== 'none' || !!song.lines.length || !song.artist || !song.track ||
+          text !== song.artist + ' ' + song.track;
         note(({ none: 'No matching lyrics', busy: 'LRCLIB is busy. Try again shortly.',
           invalid: 'Enter a song or artist' })[data?.status] || 'Can’t reach LRCLIB. Try again.');
       }

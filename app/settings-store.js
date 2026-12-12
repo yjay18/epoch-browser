@@ -414,6 +414,8 @@ function create(c = {}) {
     /** pass D1 (25.4): an incognito window's copy of its parent's settings, in memory; nothing is written or announced. */
     _seed(all) {
       for (const k of OWN_KEYS) { const r = validate(k, all && all[k], false, values[k]); if (r.ok) values = { ...values, [k]: r.value }; }
+      // A regular profile's selected lyric versions are not private-window preferences.
+      values.visualizer = { ...values.visualizer, lyricRecordings: {} };
     },
     flush() {}, // every set() is already on disk
     dispose() { listeners.clear(); live.delete(inst); }
@@ -470,6 +472,8 @@ function register(ctx) {
       node: process.versions.node, platform: process.platform, arch: process.arch }
   }), 'settings');
   ctx.handle('settings:set', ({ key, value }, { profile, W } = {}) => {
+    const [group, field] = split(key);
+    if (group === 'visualizer' && field === 'lyricRecordings') return { ok: false, error: 'forbidden' };
     if (key === 'visualizer') return require('./visualizer-settings').patch(of(profile), value);
     if (key === 'siteAppAction') return require('./site-apps').manage(W, value);
     if (key === 'siteApps' || (typeof key === 'string' && key.startsWith('siteApps.'))) return { ok: false, error: 'forbidden' };
@@ -682,7 +686,11 @@ if (require.main === module) {
     // pass D1 (25.4): an incognito copy starts from the parent's values and never writes
     const I = create({ profile: { id: 'incognito-abcd1234', incognito: true }, userData: path.join(require('./paths').EPHEMERAL_ROOT, 'incognito-abcd1234') });
     set('agentSites', { neverOpen: ['private.test'], alwaysAsk: ['ask.test'] });
-    set('pip', { auto: false }); I._seed(S.all());
+    set('pip', { auto: false });
+    const seed = S.all();
+    seed.visualizer = { ...seed.visualizer, lyricRecordings: { ['a'.repeat(64)]: 457 } };
+    I._seed(seed);
+    assert.deepStrictEqual(I.get('visualizer.lyricRecordings'), {}, 'private settings never inherit saved lyric versions');
     assert.deepStrictEqual(I.get('agentSites'), get('agentSites'), 'incognito inherits the parent navigation lists');
     set('agentSites', { neverOpen: [], alwaysAsk: [] });
     assert.deepStrictEqual(I.get('pip'), { auto: false }); assert.ok(I.set('pip', { auto: true }).ok);

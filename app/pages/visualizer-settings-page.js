@@ -5,7 +5,7 @@
   const pane = document.getElementById('visualizerControls');
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   let saved, renders = 0, pending = 0;
-  let controls = null, ai = null;
+  let controls = null, ai = null, versions;
   let updates = Promise.resolve();
   function write(patch) {
     pending++;
@@ -62,6 +62,39 @@
       home: field('home', 'Home background', 'toggle'),
       mini: field('mini', 'Mini window', 'toggle')
     };
+    versions = document.createElement('div');
+    versions.className = 'switch-row';
+    versions.id = 'visualizer-recordings';
+    versions.hidden = true;
+    pane.append(versions);
+  }
+  function showVersions(count) {
+    if (versions.dataset.count === String(count)) return;
+    versions.dataset.count = String(count);
+    versions.hidden = !count;
+    versions.replaceChildren();
+    if (!count) return;
+    const name = document.createElement('span');
+    name.className = 'label';
+    name.textContent = 'Saved lyric versions · ' + count;
+    const status = document.createElement('output');
+    status.setAttribute('role', 'status');
+    const clear = confirmButton('Forget all', 'Forget all saved lyric versions', async () => {
+      if (clear.disabled) return;
+      clear.disabled = true;
+      const result = await api.settings.set('visualizer', { lyricRecordings: {} }).catch(() => null);
+      if (result?.ok) {
+        saved = result.value;
+        if (document.activeElement === clear) controls.mini.focus();
+        void render();
+      } else {
+        clear.classList.remove('armed');
+        clear.textContent = 'Forget all';
+        clear.disabled = false;
+        status.textContent = 'Couldn’t forget saved versions';
+      }
+    });
+    versions.append(name, status, clear);
   }
   function ensureAi(show) {
     if (!show) {
@@ -140,6 +173,7 @@
       const next = !!result.placements[key];
       if (controls[key].checked !== next) controls[key].checked = next;
     }
+    showVersions(result.private ? 0 : Object.keys(saved.lyricRecordings || {}).length);
     ensureAi(!result.private && document.documentElement.dataset.dotAi !== 'off');
     ai?.updateLookup();
   }

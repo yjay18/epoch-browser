@@ -24,10 +24,13 @@ const visualizing = wc => !!wc && Array.from(presentations()).some(s => !s.mic &
 const subscribers = function* () { yield* presentations(); yield* automatic.values(); };
 const currentState = s => s.explicit ? picture === s : (s.automatic ? automatic : states).get(s.W) === s;
 const visible = W => !W.win.isDestroyed() && !W.vizHidden && (context.isTest || W.win.isVisible()) && !W.win.isMinimized();
-const policy = (W, mode) => ({
-  mode, quality: mode !== 'full' && powerMonitor.isOnBatteryPower() ? 'tile' : mode,
-  calm: reduced(), settings: settings(W)
-});
+function policy(W, mode) {
+  // Catalogue ids and timing maps are used only by main. The design, Home
+  // and Mini receive the look and the current frame.
+  const { lyricRecordings, lyricAligns, lyricOffsets, ...look } = settings(W);
+  return { mode, quality: mode !== 'full' && powerMonitor.isOnBatteryPower() ? 'tile' : mode,
+    calm: reduced(), settings: look };
+}
 const clampNum = (v, lo, hi) => Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : lo;
 function displayLatencyOf(W) {
   try {

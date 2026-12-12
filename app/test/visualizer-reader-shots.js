@@ -21,7 +21,8 @@ const lines = [
   'Every bridge a different sound', 'Now the river runs beside us', 'All the way back into town'
 ].map((text, i) => ({ t: 10 + i * 4, text }));
 const song = { track: 'After the rain', artist: 'Night Signals', album: 'Small hours', duration: 198,
-  mediaDuration: 198, revision: 1, status: 'synced', timedWords: true, lines, seekable: true };
+  mediaDuration: 198, revision: 1, status: 'synced', timedWords: true, lines, seekable: true,
+  manual: true, canSave: true, saved: true, remembered: true };
 const choices = ['Small hours', 'Live at the observatory', 'Radio edit', 'Echo sessions', 'Demo', 'Instrumental reprise']
   .map((album, i) => ({ track: song.track, album, artist: song.artist, duration: [198, 252, 180, 203, 187, 210][i],
     status: i === 4 ? 'plain' : 'synced', timedWords: i < 2 }));
@@ -95,6 +96,7 @@ app.whenReady().then(async () => {
       const lyrics = { enabled: true, mode: 'synced', sync: 'synced', state: 'synced', elapsed: 32.2, mediaDuration: 198,
         track: song.track, artist: song.artist, revision: 1, words: ['glowing', 'rain'], hook: ['rain'],
         line: { ...line, at: 2.2, id: '1:6', index: 5 } };
+      if (song.status === 'none') Object.assign(lyrics, { state: 'none', mode: 'none', line: null, words: [], hook: [] });
       await run('(async () => { const limit = performance.now() + 10000; while (document.title !== "ready") {' +
         'if (performance.now() > limit) throw Error("Art did not initialize"); await new Promise(requestAnimationFrame); }' +
         'configure(' + JSON.stringify({ mode: 'full', quality: 'full', lyricsAvailable: true, pipAvailable: true,
@@ -136,10 +138,21 @@ app.whenReady().then(async () => {
     await capture('reader-small');
     await run('document.querySelector("#sheet-find").click(); document.querySelector("#lyric-form").requestSubmit(); true');
     await capture('recordings-small');
+    await contents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width: 320, height: 480, deviceScaleFactor: 1, mobile: false });
+    await capture('recordings-compact');
+    await run('sheet.close(); true');
+    Object.assign(song, { status: 'none', lines: [], manual: false, remembered: false, saved: false, canSave: false,
+      artist: 'Video channel', album: '' });
+    await scene('constellation', 'neon', 390, 590);
+    await run('sheet.launch()');
+    await capture('search-title');
+    const lookup = await run('({ open: sheet.open, status: lyrics?.state, header: document.getElementById("sheet-title").textContent, ' +
+      'visible: document.getElementById("sheet-title-only").getBoundingClientRect().width > 0 })');
+    if (!lookup.open || !lookup.visible) throw Error('Title-only search missing ' + JSON.stringify(lookup));
     if (errors.length) throw Error(errors.join('\n'));
     console.log('Visualizer reader screenshots passed');
   } finally {
     if (contents.debugger.isAttached()) contents.debugger.detach();
     win.destroy();
   }
-}).then(() => app.quit(), error => { console.error(error); process.exitCode = 1; app.quit(); });
+}).then(() => app.quit(), error => { console.error(error); app.exit(1); });

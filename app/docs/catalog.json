@@ -4869,6 +4869,13 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "381": {
+      "summary": "Remember a lyric correction only when the listener asks",
+      "areas": ["voice-media", "profiles-spaces", "internal-pages-docs", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "338", "scope": "Preserve an explicit version across sessions by choice and invalidate results on query edits."}
+      ]
+    },
     "380": {
       "summary": "Keep Settings input and copy progress live during navigation",
       "areas": ["internal-pages-docs", "identity-autofill", "privacy-blocking", "tabs-navigation", "shell-ipc", "tests"],

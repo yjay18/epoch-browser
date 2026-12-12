@@ -64,15 +64,21 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     if (url.pathname.startsWith('/api/')) {
       const track = url.searchParams.get('track_name');
       lookups.push({ url, agent: req.headers['user-agent'] });
+      if (url.searchParams.get('q') === 'No match fixture') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify([{ id: 7405, trackName: 'No match fixture', artistName: 'Right artist',
+          duration: 15, syncedLyrics: '[00:01]First line' }]));
+      }
       if (url.searchParams.get('q') === 'Delayed fixture') return;
-      if (url.searchParams.get('q') === 'Night Signals') {
+      if (['Night Signals', 'Before edit'].includes(url.searchParams.get('q')) || url.pathname === '/api/get/7401') {
         const recording = { trackName: 'Rain', artistName: 'Night Signals', albumName: 'Rainfall', duration: 15 };
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        return res.end(JSON.stringify([
-          { ...recording, syncedLyrics: '[0:01]Out of town\n[0:05]<0:05>बारिश <0:05.5>का <0:06>संगीत\n[0:10]We shine again' },
-          { ...recording, albumName: 'Acoustic', duration: 35, syncedLyrics: '[00:11]Acoustic version\n[00:20]Over the water' },
-          { ...recording, albumName: 'Demo', plainLyrics: 'The first line\nA second line' }
-        ]));
+        const rows = [
+          { ...recording, id: 7401, syncedLyrics: '[0:01]Out of town\n[0:05]<0:05>बारिश <0:05.5>का <0:06>संगीत\n[0:10]We shine again' },
+          { ...recording, id: 7402, albumName: 'Acoustic', duration: 35, syncedLyrics: '[00:11]Acoustic version\n[00:20]Over the water' },
+          { ...recording, id: 7403, albumName: 'Demo', plainLyrics: 'The first line\nA second line' }
+        ];
+        return res.end(JSON.stringify(url.pathname === '/api/get/7401' ? rows[0] : rows));
       }
       if (track === 'Offline fixture') { res.writeHead(502); return res.end(); }
       if (!['Shining Lights', 'Timed Song', 'Long Song', 'Identified Song', 'Video Song', 'Concert Song', 'Break Song'].includes(track)) {
@@ -133,9 +139,15 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
   async function barLists(label, text, slashTo = null) {
     const bar = W.shellView.webContents;
     if (slashTo) {
+      const homeReady = !!await until(() => tabs.wcOf(tabs.activeId()) === slashTo && !!slashTo.getURL() &&
+        !slashTo.isLoading() && bar.executeJavaScript(`activeId === ${tabs.activeId()} && active()?.isHome === true`, true));
+      check('Home is active and ready for / ' + label, homeReady);
       slashTo.sendInputEvent({ type: 'keyDown', keyCode: '/' });
       slashTo.sendInputEvent({ type: 'char', keyCode: '/' });
-      await until(() => bar.executeJavaScript("document.activeElement?.id === 'cmd' && document.querySelector('#cmd').value === '/'", true));
+      slashTo.sendInputEvent({ type: 'keyUp', keyCode: '/' });
+      const focused = !!await until(() => bar.executeJavaScript("document.activeElement === cmd && cmd.value === '/' && cmd.selectionStart === 1 && cmd.selectionEnd === 1", true));
+      check('Slash places the caret after the command prefix ' + label, focused, focused || await bar.executeJavaScript(
+        "({ active: document.activeElement?.id, start: cmd.selectionStart, end: cmd.selectionEnd, prefix: cmd.value === '/' })", true));
     } else await bar.executeJavaScript("focusCmd(''); true", true);
     for (const ch of slashTo ? text.slice(1) : text) bar.sendInputEvent({ type: 'char', keyCode: ch });
     const rows = await until(() => bar.executeJavaScript("!document.querySelector('#menu').hidden && [...document.querySelectorAll('#menu li .c')].map(n => n.textContent)", true));
@@ -970,7 +982,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       await song.executeJavaScript('song.pause(); song.currentTime = 6.3; true');
       await title('No match fixture');
       await screenReady('A miss offers Find lyrics', "document.querySelector('#sync-text').textContent === 'No lyrics found' && !document.querySelector('#open-lyrics').hidden");
-      const beforeManual = lookups.length;
+      let beforeManual = lookups.length;
       key(lyricScreen, 'L');
       await screenReady('L focuses the editable, detected title', "document.activeElement.id === 'lyric-query' && document.activeElement.value === 'Fixture Artist No match fixture'");
       const unchanged = await screenJS('design.value');
@@ -978,6 +990,13 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       key(lyricScreen, 'R');
       key(lyricScreen, 'G');
       check('338 Editing has no design or network side effects', unchanged === await screenJS('design.value') && lookups.length === beforeManual);
+      await screenReady('A miss offers a title-only search', "!document.querySelector('#sheet-title-only').hidden");
+      await screenJS("document.querySelector('#sheet-title-only').click();true");
+      await screenReady('Only an explicit request drops the channel from the search',
+        "document.activeElement.id === 'lyric-query' && document.activeElement.value === 'No match fixture' && document.querySelector('#sheet-title-only').hidden && document.querySelector('#lyric-results').textContent.includes('Right artist')");
+      check('381 The shorter query sends only the title once and never selects a recording',
+        lookups.length === beforeManual + 1 && lookups.at(-1).url.search === '?q=No+match+fixture' && !state(W).song.manual);
+      beforeManual = lookups.length;
       await submit('https://fixture.invalid/unwanted-query');
       await screenReady('URL text stays local', "!gallery.open && document.querySelector('#sheet-notice').textContent === 'Enter a song or artist'");
       check('338 No private URL was forwarded', lookups.length === beforeManual);
@@ -1017,7 +1036,57 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       await screenReady('A recorded match offers the reader', "document.querySelector('#open-lyrics').textContent === 'Read lyrics'");
       await screenJS("document.querySelector('#open-lyrics').click(); true");
       await screenReady('The song opens again', "!document.querySelector('#sheet-read').hidden");
+      const savedVersions = () => preferences.get('visualizer.lyricRecordings');
+      const rememberVersion = () => screenJS("document.querySelector('#sheet-remember').click();true");
+      check('381 The manual choice stays temporary until Remember', !Object.keys(savedVersions()).length &&
+        await screenJS("!document.querySelector('#sheet-remember').hidden && document.querySelector('#sheet-remember').getAttribute('aria-pressed') === 'false'"));
+      await rememberVersion();
+      await screenReady('Remember lights the bookmark', "document.querySelector('#sheet-remember').getAttribute('aria-pressed') === 'true'");
+      const reloaded = require('../settings-store').create({ userData: P0.dir });
+      const versions = reloaded.get('visualizer.lyricRecordings');
+      reloaded.dispose();
+      const sourceHash = state(W).song.mediaKey;
+      check('381 Disk holds one hash and a catalogue id', /^[a-f0-9]{64}$/.test(sourceHash) && JSON.stringify(versions) === JSON.stringify({ [sourceHash]: 7401 }));
+      const other = { [sourceHash]: 999 };
+      check('381 Settings cannot invent a saved recording by patch or dotted key', !(await set({ lyricRecordings: other })).ok &&
+        !(await invoke('settings:set',settingsWC,{key:'visualizer.lyricRecordings',value:other})).ok && savedVersions()[sourceHash] === 7401);
+      await rememberVersion();
+      await screenReady('Forget keeps the current sheet readable', "document.querySelector('#sheet-remember').getAttribute('aria-pressed') === 'false' && !document.querySelector('#sheet-read').hidden");
+      check('381 Forget removes the saved choice', !Object.keys(savedVersions()).length);
+      await title('Offline fixture');
+      await screenReady('Leaving a saved song closes its sheet', "!document.querySelector('#lyric-sheet').open && document.querySelector('#sync-text').textContent === 'Can’t reach LRCLIB'");
+      // Reapply only the preference read from disk after clearing this profile's in-memory choice.
+      settings.set('visualizer.lyricRecordings', versions);
+      const beforeRestored = lookups.length;
+      await title('No match fixture');
+      await required('381 The remembered version plays again', () => state(W).song?.result?.recordId === 7401);
+      check('381 A saved choice needs one id request without source details or AI',
+        lookups.length === beforeRestored + 1 && lookups.at(-1).url.pathname === '/api/get/7401' && !lookups.at(-1).url.search &&
+        !requests.length && !modelRequests.length);
+      await screenJS("document.querySelector('#open-lyrics').click();true");
+      await screenReady('The recovered version is marked', "document.querySelector('#lyric-sheet').open && document.querySelector('#sheet-remember').getAttribute('aria-pressed')==='true'");
+      await required('381 Saved versions can be managed with AI disabled', () => ISettings("document.querySelector('#visualizer-recordings')?.hidden === false"));
+      await ISettings("document.querySelector('#visualizer-recordings button').click();true");
+      check('381 The first click only arms Forget all', savedVersions()[sourceHash] === 7401);
+      await ISettings("document.querySelector('#visualizer-recordings button').click();true");
+      await required('381 Forget all clears just those choices', () => !Object.keys(savedVersions()).length && ISettings("document.querySelector('#visualizer-recordings').hidden"));
+      await rememberVersion();
+      await screenReady('A stale sheet cannot change a different choice', "document.querySelector('#sheet-notice').textContent === 'Saved version changed in another window'");
       await screenJS("document.querySelector('#sheet-find').click(); true");
+      await submit('Before edit');
+      await screenReady('The first query has visible rows', "document.querySelectorAll('#lyric-results button').length === 3");
+      const editedId = state(W).song.matches.id;
+      const editQuery = () => screenJS("(() => { const q = document.querySelector('#lyric-query'); q.value='Edited'; q.dispatchEvent(new Event('input')); return true; })()");
+      await editQuery();
+      await required('381 Editing invalidates both the rendered rows and the held index', () =>
+        !state(W).song.matches && screenJS("!document.querySelector('#lyric-results').childElementCount"));
+      check('381 Edited results cannot be selected by id', !await screenJS(
+        "dotViz.lyrics({op:'choose', revision:" + state(W).song.revision + ",id:" + editedId + ",index:2})"));
+      await submit('Delayed fixture');
+      await required('381 A held search reaches the provider', () => lookups.at(-1)?.url.searchParams.get('q') === 'Delayed fixture');
+      const held = state(W).song.search;
+      await editQuery();
+      await required('381 Editing stops the pending lookup and clears its message', () => held.signal.aborted && screenJS("document.querySelector('#sheet-notice').hidden"));
       await submit('Night Signals');
       await screenReady('Alternative recordings are available', "document.querySelectorAll('#lyric-results button').length === 3");
       check('338 A previous result cannot replace the playing song', !await screenJS(
@@ -1027,6 +1096,9 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       const beforeFile = lookups.length;
       await screenJS("document.querySelector('#sheet-find').click(); (() => { const transfer = new DataTransfer(); transfer.items.add(new File(['[0:02]Local line\\n[0:05]夜空の音楽'], 'fixture.lrc')); const input = document.getElementById('lyric-file'); input.files = transfer.files; input.dispatchEvent(new Event('change')); })(); true");
       await screenReady('A local LRC plays without a provider', "document.querySelector('#sheet-lines [aria-current]')?.textContent === '夜空の音楽'");
+      check('381 Files cannot be remembered or turned into a remote recording by the renderer',
+        await screenJS("document.querySelector('#sheet-remember').hidden") && !await screenJS(
+          "dotViz.lyrics({op:'remember', revision:" + state(W).song.revision + ",recordId:7401})") && !Object.keys(savedVersions()).length);
       check('338 Neither file text nor the manual choice is written to settings or sent for recognition',
         lookups.length === beforeFile && !/Night Signals|夜空/.test(JSON.stringify(preferences.get('visualizer'))) &&
         requests.length === 0 && modelRequests.length === 0);

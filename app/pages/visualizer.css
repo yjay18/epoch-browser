@@ -131,6 +131,13 @@ body:has(dialog[open]) { cursor: auto; }
 #lyric-sheet button:hover, #scene-gallery header button:hover { background-color: rgb(255 255 255 / .17); }
 #lyric-sheet button.circle, #scene-gallery button.circle { width: 34px; height: 34px; flex: none; padding: 0; }
 #lyric-sheet svg, #scene-gallery svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
+#lyric-sheet #sheet-remember { flex: none; margin-left: auto; height: 34px; padding-inline: 10px 12px; }
+#sheet-remember[aria-pressed="true"] { color: var(--song-accent); }
+#sheet-remember[aria-pressed="true"] svg { fill: currentColor; }
+@media (max-width: 550px) {
+  #lyric-sheet #sheet-remember { width: 34px; padding: 0; }
+  #sheet-remember span { display: none; }
+}
 #sheet-clock { display: flex; align-items: center; gap: 10px; margin: 0 24px 8px; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 #sheet-clock progress { flex: 1; height: 3px; min-width: 0; appearance: none; }
 #sheet-clock progress::-webkit-progress-bar { background-color: rgb(255 255 255 / .16); border-radius: 2px; }
@@ -167,6 +174,7 @@ body:has(dialog[open]) { cursor: auto; }
 #lyric-sheet #sheet-reset, #lyric-sheet #sheet-detected { background: transparent; padding-inline: 5px; color: var(--muted); }
 #lyric-sheet #sheet-reset:hover, #lyric-sheet #sheet-detected:hover { color: white; }
 #lyric-sheet #sheet-file { margin-left: auto; }
+#sheet-back svg { display: none; }
 #lyric-sheet:has(#sheet-search:not([hidden])) { height: fit-content; }
 #lyric-form { display: flex; align-items: center; padding: 0 20px 20px; gap: 9px; }
 #lyric-form input {
@@ -249,6 +257,10 @@ body:has(dialog[open]) { cursor: auto; }
   #lyric-sheet { inset: 6px; max-height: calc(100% - 12px); max-width: calc(100% - 12px); }
   #lyric-sheet header, #sheet-actions, #file-actions, #lyric-form { padding-inline: 14px; }
   #lyric-sheet button { padding-inline: 9px; font-size: 12px; }
+}
+@media (max-width: 380px) {
+  #file-actions:has(#sheet-detected:not([hidden])) #sheet-back span { display: none; }
+  #file-actions:has(#sheet-detected:not([hidden])) #sheet-back svg { display: block; }
 }
 @media (max-height: 420px) {
   #lyric-sheet header { padding-block: 10px; }
