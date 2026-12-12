@@ -19,6 +19,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§354. An exact Settings section or description-only hit opens that section. A specific row can still be operated with Return. Never count unrelated rows as matches or operate them from the section name.
+
 §353. Use the sending window’s space for passive `bookmarks:list` and `history:search`. Changing one window’s collection may refresh another. Background reads must not retarget later commands.
 
 §351. The trusted Import shadow root receives File objects only from owner selection or drops. Reset per-tab state when the import tab ID changes. Ignore progress and results outside their originating job.

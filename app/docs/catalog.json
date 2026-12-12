@@ -4866,6 +4866,15 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "354": {
+      "summary": "Separate Settings destinations from actions and make spending limits explicit",
+      "areas": ["shell-ipc", "internal-pages-docs", "providers-spend", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "317", "scope": "Section-only search results open the right page without operating a control."},
+        {"kind": "amends", "target": "346", "scope": "Paid setup shows the stored limits as well as model rates."},
+        {"kind": "amends", "target": "154", "scope": "The initial and saved limits are preserved. No limit is an explicit choice."}
+      ]
+    },
     "353": {
       "summary": "Reach older visits and bookmarks without leaving the search",
       "areas": ["tabs-navigation", "shell-ipc", "profiles-spaces", "tests", "privacy-blocking"],

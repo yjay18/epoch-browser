@@ -751,7 +751,7 @@ function fillProvider(p, body) {
     // The key lives only in this field, and only until save: the page never gets it back.
     const input = el('input', 'field mono');
     input.type = 'password'; input.autocomplete = 'off'; input.spellcheck = false;
-    input.placeholder = `Paste your ${p.label} API key`; input.setAttribute('aria-label', `${p.label} API key`);
+    input.placeholder = 'Paste API key'; input.setAttribute('aria-label', `${p.label} API key`);
     const clear = button('Clear', 'btn quiet', `Remove the shared ${p.label} key, for every profile`, () => clearKey(p));
     const f = el('form', 'inline', null, input, submit('Save'), clear);
     // a key is shared by every profile unless this profile gets its own (17.9); "use the shared key" drops the override
@@ -783,7 +783,7 @@ function renderScope(id, r) {
   s.where.textContent = scope === 'profile' ? 'Profile key' : scope === 'shared' ? 'Shared key' : 'No key';
   s.ownRow.hidden = scope === 'profile';
   s.back.hidden = scope !== 'profile';
-  s.clear.hidden = scope === 'profile'; // for an override, "use the shared key" is the clear
+  s.clear.hidden = scope !== 'shared'; // for an override, "use the shared key" is the clear
 }
 /** A hand-set price or free flag: kept across refreshes until "use theirs" drops it. */
 function openOverride(p, m, li) {
@@ -895,26 +895,58 @@ async function save(key, value, name, okText) {
 
 // ---------- 8. spending caps ----------
 const CAP_FIELDS = [['capTask', 'task'], ['capMonth', 'month'], ['capBrowser', 'browser']];
+let currentCaps = null, savingCaps = false;
+function capControls() {
+  const busy = savingCaps || !currentCaps;
+  for (const [id] of CAP_FIELDS) {
+    const field = $(id), mode = $(id+'Mode');
+    mode.disabled = busy;
+    field.parentElement.hidden = mode.value === 'none' || !currentCaps;
+    field.disabled = busy || field.parentElement.hidden;
+  }
+  $('capsSave').disabled = busy;
+}
+function showCaps(caps) {
+  if (!CAP_FIELDS.every(([,k]) => num(caps?.[k]) !== null && caps[k] >= 0)) {
+    currentCaps = null;
+    say('caps', 'Could not load spending limits', 'err');
+  } else {
+    currentCaps = caps;
+    for (const [id,k] of CAP_FIELDS) {
+      $(id+'Mode').value = caps[k] === 0 ? 'none' : 'amount';
+      $(id).value = caps[k] === 0 ? '' : caps[k].toFixed(2);
+    }
+  }
+  capControls();
+  window.DotAISettings.showCaps(currentCaps);
+}
 async function loadCaps() {
   const r = await call(api.usage.caps());
   if (!r.ok) { fail('caps', r); return; }
-  const c = r.caps && typeof r.caps === 'object' ? r.caps : {};
-  for (const [id, k] of CAP_FIELDS) if (document.activeElement !== $(id)) $(id).value = num(c[k]) ?? 0;
+  showCaps(r.caps);
 }
 function wireCaps() {
+  for (const [id] of CAP_FIELDS) $(id+'Mode').addEventListener('change', () => {
+    capControls();
+    if (!$(id).disabled && !$(id).value) $(id).focus();
+  });
   $('capsForm').addEventListener('submit', async e => {
     e.preventDefault();
+    if (savingCaps || !currentCaps) return;
     const caps = {};
     for (const [id, k] of CAP_FIELDS) {
-      const v = $(id).value.trim() === '' ? 0 : Number($(id).value);
-      if (!Number.isFinite(v) || v < 0 || v > 100000) { say('caps', 'A cap is dollars, from 0 (no cap) to 100000', 'note'); $(id).focus(); return; }
-      caps[k] = Math.round(v * 100) / 100;
+      const field = $(id), unset = $(id+'Mode').value === 'none';
+      if (!unset && !field.reportValidity()) { field.focus(); return; }
+      const amount = unset ? 0 : Math.round(field.valueAsNumber * 100) / 100;
+      // These limits are shared. Leave another window's changes to untouched fields alone.
+      if (currentCaps[k] !== amount) caps[k] = amount;
     }
-    const r = await call(api.usage.caps(caps));
+    savingCaps = true; capControls();
+    const r = await call(api.usage.caps(Object.keys(caps).length ? caps : undefined));
+    savingCaps = false; capControls();
     if (!r.ok) { fail('caps', r); return; }
-    const c = r.caps || caps, t = v => (num(v) ? money(v) : 'none');
-    say('caps', `✓ per task ${t(c.task)} · per month ${t(c.month)} · whole browser ${t(c.browser)}`);
-    loadCaps();
+    showCaps(r.caps);
+    if (currentCaps) say('caps', 'Spending limits saved');
   });
 }
 

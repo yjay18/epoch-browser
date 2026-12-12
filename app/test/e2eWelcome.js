@@ -102,12 +102,25 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
       const setup = code => tabs.wcOf(sid).executeJavaScript(code);
       check('346 Settings opens on AI and shows a priced model before any change', await mode('') && !!await until(() => setup(
         "location.hash==='#ai' && !!document.getElementById('aiSetupModel')?.offsetWidth && document.getElementById('aiSetupRate').value.includes('$0.20 in / $0.80 out')")) &&
-        store.get('ai.mode') === 'free' && await setup("document.querySelector('#aiDefaults .ai-pick')?.textContent==='Choose a model'"));
+        store.get('ai.mode') === 'free' && await setup("document.querySelector('#aiDefaults .ai-pick')?.textContent==='Choose a model' && document.getElementById('aiDefaults').hidden"));
       const choosePro = "(()=>{const sel=document.getElementById('aiSetupModel');if(!sel)return false;sel.value='openai:studio-plus';sel.dispatchEvent(new Event('change'));return document.getElementById('aiSetupRate').value})()";
       check('346 changing the proposed model changes the visible rate and does not enable spending', (await setup(choosePro))?.includes?.('$2.00 in / $8.00 out') && store.get('ai.mode') === 'free');
       providers.setPrice({ provider: 'openai', model: 'studio-plus', inPrice: 3, outPrice: 9, free: false });
       await setup("document.getElementById('aiSetupUse')?.click();true");
       check('346 a stale rate cannot activate a paid default', !!await until(() => setup("document.getElementById('aiSetupRate')?.value.includes('$3.00 in / $9.00 out')")) && store.get('ai.mode') === 'free');
+      const { caps } = await invoke('usage:caps',shell,{});
+      const changed = caps.browser===19.75 ? 20.25 : 19.75;
+      try {
+        await invoke('usage:caps',shell,{caps:{browser:changed}});
+        await setup("document.getElementById('aiSetupUse')?.click();true");
+        check('354 a changed monthly limit is shown for review before activating paid mode', !!await until(() => setup(
+          "document.getElementById('aiSetupLimits')?.textContent.includes('$"+changed.toFixed(2)+"') && document.querySelector('#aiSetup .status')?.textContent.includes('Spending limits changed')")) && store.get('ai.mode') === 'free');
+      } finally {
+        await invoke('usage:caps',shell,{caps});
+      }
+      await setup("document.getElementById('aiSetupUse')?.click();true");
+      check('354 restoring the original limit also requires a fresh decision', !!await until(() => setup(
+        "!document.getElementById('aiSetupUse')?.disabled && !document.getElementById('aiSetupLimits')?.textContent.includes('$"+changed.toFixed(2)+"')")) && store.get('ai.mode') === 'free');
       await setup("document.getElementById('aiSetupUse')?.click();true");
       check('346 the explicit Settings action selects the chosen model for Chat', !!await until(() => store.get('ai.mode') === 'paid' &&
         chatStore.catalog().pick?.provider === 'openai' && chatStore.catalog().pick?.model === 'studio-plus') && !!await until(() => setup(

@@ -23,7 +23,8 @@
     spending: 'Set spending and task limits.',
     usage: 'Review model usage and costs.',
     chat: 'Choose what Dot can read in conversations.',
-    ghost: 'Background tabs where agents work for you.',
+    ghost: 'Background tabs where agents work for you. Steer, pause or take over.',
+    visualizer: 'Music, visual effects and song lyrics.',
     vault: 'Manage saved passwords and sign-ins.',
     wallet: 'Manage payment methods and addresses.',
     import: 'Bring bookmarks and passwords from another browser.',
@@ -83,6 +84,7 @@
       .querySelector('.section-toggle')
       .textContent.trim()
       .replace(/^\d+\s*/, '');
+  const originalOrder = new Map();
   let order = 1;
   for (const [page, ids] of Object.entries(pages)) {
     const title = !mapped.has(page)
@@ -117,9 +119,11 @@
       const section = sections.get(id);
       if (!section) continue;
       section.dataset.page = page;
+      originalOrder.set(section, order);
       section.style.order = order++;
       const heading = section.querySelector('.section-toggle'),
         g = span('g');
+      heading.dataset.parentTitle = title;
       g.setAttribute('aria-hidden', 'true');
       g.append(glyph(page, 12));
       heading.prepend(g);
@@ -155,14 +159,14 @@
   }
   const mark = (cells, attr, on) => cells.forEach((cell) => cell.toggleAttribute(attr, on));
   function action(hit) {
-    if (hit.cells[0].matches('section')) return ['Open'];
+    if (hit.destination) return ['Open'];
     const controls = hit.cells
       .flatMap((el) => [el, ...el.querySelectorAll('input,select,textarea')])
-      .filter((el) => !el.disabled);
+      .filter((el) => !el.disabled && !el.closest('[hidden],[inert]') && el.getClientRects().length);
     for (const [type, selector] of [
       ['Toggle', 'input[type=checkbox]'],
       ['Choose', 'select'],
-      ['Edit', 'input:not([type]),input[type=text],input[type=search],input[type=url],input[type=password],textarea']
+      ['Edit', 'input:not([type]),input[type=text],input[type=search],input[type=url],input[type=password],input[type=number],textarea']
     ]) {
       const control = controls.find((el) => el.matches(selector));
       if (control) return [type, control];
@@ -175,15 +179,16 @@
       el.removeAttribute('aria-selected');
     }
     const hit = results[index];
-    $('settingsKeys').hidden = !search.value.trim();
+    $('settingsKeys').hidden = !hit;
     $('settingsKeysAct').textContent = hit ? action(hit)[0] : '';
     $('settingsKeysOpen').textContent = hit ? 'Open ' + titles[hit.page] : '';
-    if (!hit) return;
+    if (!hit) { $('settingsKeys').removeAttribute('aria-label'); return; }
     for (const el of hit.cells) {
       el.setAttribute('data-search-selected', '');
       el.setAttribute('aria-selected', 'true');
     }
-    $('settingsKeys').setAttribute('aria-label', hit.cells[0].textContent.trim() + ' ' + action(hit)[0]);
+    const label = hit.destination ? headingText(hit.cells[0]) : hit.cells[0].textContent.trim().slice(0, 100);
+    $('settingsKeys').setAttribute('aria-label', [index + 1 + ' of ' + results.length, label, action(hit)[0]].join(', '));
     if (scroll) hit.cells[0].scrollIntoView({ block: 'nearest' });
   }
   function display() {
@@ -207,10 +212,13 @@
       for (const id of ids) {
         const g = sections.get(id);
         if (!g) continue;
+        g.removeAttribute('data-search-destination');
+        g.style.order = originalOrder.get(g);
         const off = document.documentElement.dataset.dotAi === 'off' && id === 'ai';
+        const heading = headingText(g).toLowerCase();
         const text = off
           ? 'ai features ai off minimal'
-          : content(g) + ' ' + (summaries[id] || '').toLowerCase() + ' ' + (g.dataset.keywords || '').toLowerCase();
+          : [content(g), summaries[id], g.dataset.keywords, titles[page]].join(' ').toLowerCase();
         g.hidden = !available(id) || (searching ? !matches(text) : selected !== page);
         g.toggleAttribute('data-open', !g.hidden);
         g.toggleAttribute('data-query', searching);
@@ -220,16 +228,37 @@
         const all = units(g);
         for (const cells of all) mark(cells, 'data-unit', true);
         if (!searching) continue;
-        const hits = all.filter((cells) => {
+        const exact = heading === words.join(' ');
+        const hits = exact ? [] : all.filter((cells) => {
+          const row = cells.map(content).join(' ');
+          if (matches(row)) return true;
           let caption = cells[0].closest('.island')?.previousElementSibling;
           while (caption && !caption.matches('h3')) caption = caption.previousElementSibling;
-          return matches([headingText(g), caption?.textContent, ...cells.map(content)].join(' ').toLowerCase());
+          const context = [titles[page], heading, caption?.textContent].join(' ').toLowerCase();
+          // A heading can qualify a specific row. On its own it must not operate that row.
+          return !matches(context) && matches(context + ' ' + row);
         });
         for (const cells of all) {
           mark(cells, 'data-search-match', hits.includes(cells));
           mark(cells, 'data-search-miss', !!hits.length && !hits.includes(cells));
         }
-        for (const cells of hits.length ? hits : all.length ? all : [[g]]) results.push({ page, id, cells });
+        // A status line such as “2 tabs” is less useful than an actual tab preference.
+        // Do not assemble a destination from unrelated words scattered across the page.
+        const rank = exact ? 0 : !hits.length ? 3 : hits.every(c => c[0].matches('.rows > li')) ? 2 : 1;
+        if (!hits.length && !exact && !off) {
+          const names = [heading, titles[page], summaries[id], g.dataset.keywords].join(' ').toLowerCase();
+          const named = matches(names) || [...g.querySelectorAll('h3,h4,label,.label,summary,button,[placeholder]')]
+            .some(el => !el.closest('[hidden]') && matches(heading + ' ' + content(el)));
+          if (!named) { g.hidden = true; g.removeAttribute('data-open'); g.querySelector('.section-toggle').setAttribute('aria-expanded','false'); continue; }
+        }
+        g.style.order = rank * order + originalOrder.get(g);
+        if (hits.length) {
+          for (const cells of hits) results.push({ page, id, cells, rank });
+        } else {
+          g.setAttribute('data-search-destination', titles[page]);
+          g.querySelector('.section-toggle').setAttribute('aria-expanded', 'false');
+          results.push({ page, id, cells:[g], rank, destination:true });
+        }
       }
       const link = links.get(page),
         count = results.length - start;
@@ -241,6 +270,7 @@
       else delete link.dataset.hits;
       link.querySelector('.n').textContent = searching && count ? String(count) : '';
     }
+    results.sort((a,b) => a.rank - b.rank);
     $('settingsTitle').textContent = searching
       ? results.length
         ? results.length + ' setting' + (results.length === 1 ? '' : 's')
@@ -278,7 +308,7 @@
     return true;
   }
   search.addEventListener('keydown', (e) => {
-    if (!search.value.trim()) return;
+    if (e.isComposing || !search.value.trim()) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       search.value = '';
@@ -296,8 +326,9 @@
     e.preventDefault();
     const hit = results[index],
       [kind, control] = action(hit);
-    if (e.metaKey || kind === 'Open') {
+    if (e.metaKey || (api?.platform === 'win32' && e.ctrlKey) || kind === 'Open') {
       show(hit.id);
+      if (hit.destination) return;
       hit.cells[0].scrollIntoView({ block: 'nearest' });
       mark(hit.cells, 'data-flash', true);
       setTimeout(() => mark(hit.cells, 'data-flash', false), 1200);
@@ -314,7 +345,9 @@
   search.addEventListener('input', () => {
     if (search.value) changed = true;
     display();
+    main.scrollTop = 0;
   });
+  if (api?.platform === 'win32') $('settingsKeys').querySelector(':scope > span:last-child .kc').textContent = 'Ctrl';
   $('settingsKeys').setAttribute('aria-live', 'polite');
   $('settingsSearchForm').addEventListener('submit', (e) => e.preventDefault());
   window.openSettingsSection = show;

@@ -16,6 +16,8 @@ Never log credentials or raw sensitive responses. Bind approval to provider/mode
 
 ## Current rules
 
+§354. Settings labels stored cap zero as No limit. Positive values are required in Limit to mode. Send changed fields only. Show saved limits and check them again before switching to a paid model in first-run setup.
+
 §346. A checked paid-only key in Free mode offers Settings → AI, where a priced selection is rechecked before saving mode and Chat model together. A local list in Chat is selectable after an explicit refresh without requiring a cloud key. Keep local recommendations out of automatic fallback.
 
 §345. A positive published or non-exempt manual rate overrides a provider’s free tier in Free mode. modelsFor returns freeEligible to the pickers. A request waiting for a cap choice or transport retry must recheck the selected model and profile mode before it goes out.

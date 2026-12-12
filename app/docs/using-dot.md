@@ -137,7 +137,10 @@ Site translation starts only when you choose Translate and uses the existing AI 
 
 ## AI chat and browser work
 
-Configure provider keys, model roles and spending caps in Settings.
+Configure provider keys and model roles in Settings › AI. In **Settings › Usage › Spending**, choose
+**Limit to** and a positive USD amount or choose **No limit**, then **Save limits**. Blanking the amount
+keeps your previous limit. A new install starts at $0.25 per agent task and $20 per month across all
+providers, with no separate monthly limit per provider. These limits apply across profiles.
 Free/Paid choices and model prices come from the registry’s current information.
 Estimates may differ from final provider billing; caps can pause the next call.
 API credentials stay in main-process storage, outside page/model context.
@@ -433,7 +436,7 @@ Microphone lyrics use ElevenLabs and require turning on **Lyrics** for each
 mic session. Dot pauses clips during calls on the pinned tab. Mic lyrics pause
 during silence, calls or audible Dot playback, including visualizer PiP.
 Lyrics are unavailable in private windows. Transcribed minutes and estimated
-charges appear in Settings › **Spending**.
+charges appear in Settings › Usage › **Spending**.
 
 Unset placements follow macOS Reduce motion, which also softens the
 full-screen effects.

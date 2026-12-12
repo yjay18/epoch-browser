@@ -203,10 +203,27 @@ body { background: var(--bg); }
 #lookThemes .thumb .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---------- search: results with live controls ---------- */
+#capsForm .money { flex-wrap:wrap; justify-content:flex-end; gap:8px 12px; }
+#capsForm .money label { display:flex; align-items:center; gap:5px; }
+#capsForm .money .field.num { width:104px; font-variant-numeric:tabular-nums; }
+#capsForm .money select.field { width:116px; }
 #settings#settings[data-searching] { padding-bottom: 0; }
 #settings#settings[data-searching] > section > h2 { display: block; margin: 0 0 7px 14px; font: 500 11.5px/1.4 var(--sans); letter-spacing: .01em; color: var(--muted); }
 #settings[data-searching] h2 .g { display: inline-grid; place-items: center; color: var(--muted); }
+#settings#settings[data-searching] > [data-search-destination] > .section-body { display:none; }
+#settings#settings[data-searching] > [data-search-destination] > h2 {
+  margin:0; color:var(--fg); font:500 13px/1.4 var(--sans); letter-spacing:0;
+}
+#settings#settings[data-searching] [data-search-destination] .section-toggle {
+  min-height:42px; padding:0 12px; cursor:pointer; border-radius:10px;
+}
+#settings#settings[data-searching] [data-search-destination] .section-toggle:hover { background:var(--chip); }
+#settings#settings[data-searching] [data-search-destination] .section-toggle::after {
+  content:attr(data-parent-title) '  ›'; margin-left:auto; color:var(--muted); font:12px var(--sans);
+}
+#settings#settings[data-searching] [data-search-destination] .g svg { width:14px; height:14px; }
 #settings#settings[data-searching] [data-search-miss] { display: none !important; }
+#settings#settings[data-searching] #capsForm:has([data-search-match]) > .actions { display:flex !important; grid-column:2; }
 /* where a section has row hits, only the islands holding them and their captions stay */
 #settings#settings[data-searching] > section:has([data-search-match]) .island:not(:has([data-search-match])),
 #settings#settings[data-searching] > section:has([data-search-match]) :is(h3, h4):not(:has(+ .island [data-search-match])),

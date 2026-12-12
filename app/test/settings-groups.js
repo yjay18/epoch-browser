@@ -85,6 +85,26 @@ assert.equal(nodes.get('settingsTitle').textContent,'No matching settings');
 assert.equal(nodes.get('settingsNoResults').hidden,false);
 press('Escape'); assert.equal(search.value,'');
 assert.equal(nodes.get('settingsKeys').hidden,true);
+// A section's caption or search-only description is a destination, never a request to
+// toggle its first unrelated checkbox. Composing a query does not operate a result.
+a.clicked = false;
+for (const term of ['browsing', 'gesture video preferences']) {
+  search.value=term; search.dispatchEvent(new Event('input'));
+  assert.equal(nav.children.find(n=>n.dataset.page==='general').dataset.hits,1,term);
+  assert.equal(nodes.get('settingsKeysAct').textContent,'Open');
+  press('Enter');
+  assert.equal(search.value,'');
+  assert.equal(a.clicked,false);
+}
+search.value='browsing alpha'; search.dispatchEvent(new Event('input'));
+assert.equal(nodes.get('settingsKeysAct').textContent,'Toggle');
+search.listeners.keydown({ key:'Enter', isComposing:true, preventDefault(){} });
+assert.equal(a.clicked,false);
+press('Enter');
+assert.equal(a.clicked,true);
+search.value='absent-test-row'; search.dispatchEvent(new Event('input'));
+assert.equal(nodes.get('settingsKeys').hidden,true);
+press('Escape');
 console.log('settings pages and keyboard search ok');
 
 // A later direct append joins the last island. Segment buttons and the native value

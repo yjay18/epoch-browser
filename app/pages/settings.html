@@ -280,13 +280,13 @@
 <label data-tour="ai-settings" class="switch-row" id="aiFeaturesRow"><span class="label">AI features</span><input id="aiFeatures" class="switch" role="switch" type="checkbox"></label>
     <div class="body">
       <div id="aiSetup" data-island="none" hidden></div>
-      <h3>Defaults</h3>
+      <h3 id="aiDefaultsLabel">Defaults</h3>
       <div id="aiDefaults"></div>
       <p class="status" id="st-ai" aria-live="polite"></p>
       <h3>Providers</h3>
+      <details id="aiAddProvider"><summary>Add a provider</summary><ul id="aiAddList" class="plist"></ul></details>
       <div class="inline"><button id="importKeys" class="btn small" type="button">Import keys from a file…</button></div>
       <ul id="provList" class="plist"></ul>
-      <details id="aiAddProvider"><summary>Add a provider</summary><ul id="aiAddList" class="plist"></ul></details>
       <p class="status" id="st-prov" aria-live="polite"></p>
       <label class="switch-row"><span><span class="label">Paid models</span></span><input id="aiPaid" class="switch" role="switch" type="checkbox"></label>
       <a class="sub" href="#spending">Spend caps</a>
@@ -357,18 +357,27 @@
   </form><p id="accountStatus" class="status" role="status"></p></div>
 </div></section>
 
-  <section id="s-spending" aria-labelledby="h-spending">
+  <section id="s-spending" aria-labelledby="h-spending" data-keywords="spend caps limits budgets monthly prices">
     <h2 id="h-spending"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-spending-body"><span class="n">17</span>Spending<span class="section-status sub"></span></button></h2><div id="s-spending-body" class="section-body">
     <div class="body">
       <form id="capsForm" class="grid caps">
-        <label class="k" for="capTask">Per task</label>
-        <div class="money"><span class="cur">$</span><input id="capTask" class="field num" type="number" min="0" step="0.01"></div>
-        <label class="k" for="capMonth">Monthly per provider</label>
-        <div class="money"><span class="cur">$</span><input id="capMonth" class="field num" type="number" min="0" step="0.01"></div>
-        <label class="k" for="capBrowser">Monthly, all providers</label>
-        <div class="money"><span class="cur">$</span><input id="capBrowser" class="field num" type="number" min="0" step="0.01"></div>
+        <label class="k" for="capTaskMode">Per agent task</label>
+        <div class="money">
+          <select class="field" id="capTaskMode" disabled><option value="amount">Limit to</option><option value="none">No limit</option></select>
+          <label hidden><span class="cur">$</span><input id="capTask" class="field num" aria-label="Per agent task in USD" type="number" min="0.01" max="100000" step="0.01" disabled required></label>
+        </div>
+        <label class="k" for="capMonthMode">Monthly per provider</label>
+        <div class="money">
+          <select class="field" id="capMonthMode" disabled><option value="amount">Limit to</option><option value="none">No limit</option></select>
+          <label hidden><span class="cur">$</span><input id="capMonth" class="field num" aria-label="Monthly per provider in USD" type="number" min="0.01" max="100000" step="0.01" disabled required></label>
+        </div>
+        <label class="k" for="capBrowserMode">Monthly, all providers</label>
+        <div class="money">
+          <select class="field" id="capBrowserMode" disabled><option value="amount">Limit to</option><option value="none">No limit</option></select>
+          <label hidden><span class="cur">$</span><input id="capBrowser" class="field num" aria-label="Monthly across all providers in USD" type="number" min="0.01" max="100000" step="0.01" disabled required></label>
+        </div>
         <span></span>
-        <div class="actions"><button class="btn" type="submit">Save</button></div>
+        <div class="actions"><button id="capsSave" class="btn" type="submit" disabled>Save limits</button></div>
       </form>
       <p class="status" id="st-caps" aria-live="polite"></p>
       <dl id="visualizerSpending" class="about mono" hidden><dt>Visualizer lyrics this month</dt><dd id="visualizerMinutes"></dd></dl>

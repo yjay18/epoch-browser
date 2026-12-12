@@ -76,6 +76,21 @@ window.DotAISettings = (() => {
     const r = await env.call(env.api.settings.set('ai', { ...pick(item.p, item.m), mode: env.S.settings.ai.mode }));
     if (!r.ok) env.fail('ai', r); else { env.S.settings.ai = r.value; env.renderAi(); }
   }
+  let savedCaps;
+  const capKeys = ['task', 'month', 'browser'];
+  function showCaps(caps) {
+    savedCaps = capKeys.every(k => Number.isFinite(caps?.[k]) && caps[k] >= 0) ? caps : null;
+    const text = $('aiSetupLimits');
+    if (!text) return;
+    text.hidden = !savedCaps;
+    if (!savedCaps) { text.replaceChildren(); return; }
+    const labels = { task:'Per agent task', month:'Monthly per provider', browser:'Monthly total' };
+    text.replaceChildren(...capKeys.map(k => {
+      const item = el('div');
+      item.append(el('dt', '', labels[k]),el('dd', '', savedCaps[k] === 0 ? 'No limit' : '$' + savedCaps[k].toFixed(2)));
+      return item;
+    }));
+  }
   // Only for a profile with a usable key but no cloud model it can use in Free mode.
   // Keep the existing Settings writer as the only way to activate a paid default.
   function setup() {
@@ -91,7 +106,8 @@ window.DotAISettings = (() => {
     const models = new Map(), rate = el('output', 'mono'), warning = el('output', 'status');
     rate.id = 'aiSetupRate'; rate.setAttribute('for', select.id);
     select.setAttribute('aria-describedby', rate.id);
-    const caps = el('a', 'sub', 'Spend caps'); caps.href = '#spending';
+    const caps = el('a', 'sub', 'Spending limits'); caps.href = '#spending';
+    const limits = el('dl'); limits.id = 'aiSetupLimits'; limits.setAttribute('aria-label','Saved spending limits');
     const stamp = (p, m) => JSON.stringify([p.id, p.baseUrl, p.addedAt, m.id, m.inPrice, m.outPrice, m.priceSource, m.freeEligible]);
     for (const p of candidates) for (const m of p.models) {
       const key = p.id + ':' + m.id, option = el('option', '', p.label + ' · ' + m.id);
@@ -108,7 +124,7 @@ window.DotAISettings = (() => {
     select.onchange = showRate; showRate();
     const activate = button('Use paid models', async () => {
       if (activate.disabled || !root.contains(select) || !models.has(select.value) || document.documentElement.dataset.dotAi === 'off') return;
-      const { p, m } = models.get(select.value);
+      const { p, m } = models.get(select.value), shownCaps = savedCaps;
       select.disabled = activate.disabled = true;
       try {
         // A second window can replace the key, change the rate or turn AI off while this sheet is open.
@@ -119,6 +135,15 @@ window.DotAISettings = (() => {
           await env.loadProviders();
           env.say('ai', 'The key or model changed. Check the current selection.', 'err');
           return;
+        }
+        const latest = await call(api.usage.caps());
+        if (!root.contains(select) || document.documentElement.dataset.dotAi === 'off') return;
+        if (!latest.ok || !latest.caps) {
+          warning.textContent = 'Could not check the spending limits. Try again.'; warning.hidden = false; return;
+        }
+        if (!shownCaps || capKeys.some(k => latest.caps[k] !== shownCaps[k])) {
+          showCaps(latest.caps);
+          warning.textContent = 'Spending limits changed. Review them before continuing.'; warning.hidden = false; return;
         }
         const result = await call(api.settings.set('ai', { ...pick(p, m), mode: 'paid' }));
         if (!result.ok) {
@@ -131,15 +156,19 @@ window.DotAISettings = (() => {
         $('aiDefaults').querySelector('.ai-pick')?.focus({ preventScroll: true });
       } finally { select.disabled = activate.disabled = false; }
     }, 'btn lead');
-    activate.id = 'aiSetupUse'; activate.setAttribute('aria-describedby', rate.id);
+    activate.id = 'aiSetupUse'; activate.setAttribute('aria-describedby', rate.id + ' ' + limits.id);
     const controls = el('div', 'ai-setup-controls'), actions = el('div', 'ai-setup-actions');
     controls.append(label, select, rate); actions.append(activate, caps);
-    root.append(controls, actions, warning);
+    root.append(controls, actions, limits, warning);
+    showCaps(savedCaps);
   }
   function defaults() {
     const focused = document.activeElement?.dataset.reasoning, focusGroup = document.activeElement?.parentElement?.getAttribute('aria-label');
     const { S } = env, ai = S.settings.ai, cur = env.presetIdOf(ai), selected = S.presets.find(p => p.id === cur);
     const groups = S.presets.filter(eligible).map(p => ({ label: p.label, items: choices(p).map(m => ({ text: m.id, p, m })) }));
+    // Keep the first setup focused on connecting, including a keyless server after Refresh.
+    const available = S.presets.some(p => (p.keySet && !p.rejected || p.needsKey === false && p.at) && choices(p).length);
+    $('aiDefaultsLabel').hidden = $('aiDefaults').hidden = !available && cur !== 'custom';
     const translated = S.settings.translation.model === 'claude-haiku-5-5' && selected?.kind !== 'anthropic' && !/(?:^|\/)claude-/.test(ai.model) ? ai.model : S.settings.translation.model;
     const translationGroups = groups.filter(g => g.label === selected?.label);
     const dashGroups = [{ label: 'Automatic', items: [{ text: 'Chat model', value: 'chat' }, { text: 'Cheapest model', value: 'cheap' }] }, ...groups];
@@ -216,8 +245,13 @@ window.DotAISettings = (() => {
     const actions = el('div', 'actions'), editor = disclosure(el('details', 'ai-key-editor'));
     if (p.needsKey !== false) {
       const keyButton = el('summary', 'btn quiet small', p.keySet ? 'Replace key' : 'Add key'); editor.append(keyButton);
+      keyButton.setAttribute('aria-label', keyButton.textContent + ' for ' + p.label);
       editor.addEventListener('toggle', () => {
+        if (editor.open) for (const other of document.querySelectorAll('.ai-key-editor[open]')) {
+          if (other !== editor) other.open = false;
+        }
         if (editor.open && !editor.querySelector('form')) { const body = el('div', 'pbody'); editor.append(body); env.fillProvider(p, body); env.loadKeyStates(); }
+        if (editor.open) editor.querySelector('input[type=password]')?.focus({ preventScroll:true });
         if (!editor.open) editor.querySelectorAll('input[type=password]').forEach(i => { i.value = ''; });
       }); actions.append(editor);
       if (p.keySet) actions.append(button('Remove key', async () => { await env.clearKey(p); document.querySelector(`.ai-provider[data-provider="${p.id}"] .ai-key-editor>summary`)?.focus(); }));
@@ -228,8 +262,20 @@ window.DotAISettings = (() => {
       if (!r.ok) return env.fail('prov', r);
       if (r.lookup && !r.lookup.ok) env.say('prov', 'Models updated · some prices are estimated', 'note');
       S.open.add(p.id); await env.loadProviders(); document.querySelector(`[data-refresh="${p.id}"]`)?.focus();
-    }, 'btn small'); refresh.dataset.refresh = p.id; refresh.disabled = !eligible(p); actions.append(refresh);
-    heading.append(actions); li.append(heading, el('p', 'sub ai-catalog-status', `${age(p.at)} · ${summary(p)}`), modelList(p)); return li;
+    }, 'btn small'); refresh.dataset.refresh = p.id; if (eligible(p)) actions.append(refresh);
+    heading.append(actions); li.append(heading);
+    if (eligible(p)) {
+      li.append(el('p', 'sub ai-catalog-status', `${age(p.at)} · ${summary(p)}`), modelList(p));
+    } else {
+      // An unconnected provider needs just one action. Keep any published model list accessible.
+      status.hidden = true;
+      if (p.models.length) {
+        const catalog = modelList(p);
+        catalog.querySelector('summary').textContent = summary(p);
+        li.append(catalog);
+      }
+    }
+    return li;
   }
   function providers(e) {
     env = e; const { S } = e; S.chips.clear(); S.dates.clear(); S.scopes.clear();
@@ -250,8 +296,11 @@ window.DotAISettings = (() => {
     e.api.dashboards.list().then(r => { if (r.ok) { dashboard = r.prefs.model; if (env.S.settings) defaults(); } }).catch(() => {});
     e.api.on('dashboards:update', () => e.api.dashboards.list().then(r => { if (r.ok) { dashboard = r.prefs.model; defaults(); } }));
     document.querySelectorAll('#s-ai details').forEach(disclosure);
+    $('aiAddProvider').addEventListener('toggle', () => {
+      if (!$('aiAddProvider').open) for (const editor of $('aiAddList').querySelectorAll('details.ai-key-editor[open]')) editor.open = false;
+    });
     window.addEventListener('scroll', close, { passive: true });
     document.addEventListener('click', e => { if (popup && !popup.contains(e.target) && e.target !== popup._trigger) close(); });
   }
-  return { init, providers, defaults, age, summary };
+  return { init, providers, defaults, age, summary, showCaps };
 })();

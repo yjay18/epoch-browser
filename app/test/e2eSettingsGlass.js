@@ -41,6 +41,51 @@ module.exports = async ({ mainExports, loaded, check, until }) => {
     );
     await run("settingsSearch.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',metaKey:true}))");
     check('Command Return opens Looks', await run("settingsTitle.textContent==='Looks' && !settingsSearch.value"));
+    const search = term => run("settingsSearch.focus();settingsSearch.value="+JSON.stringify(term)+";settingsSearch.dispatchEvent(new Event('input'));true");
+    const enter = () => run("settingsSearch.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));true");
+    await search('gesture video preferences');
+    check('354 a description leads to one destination with no unrelated keyboard actions', await run(
+      "settingsTitle.textContent==='1 setting' && settingsKeysAct.textContent==='Open' && document.querySelector('#s-browsing').hasAttribute('data-search-destination') && !document.getElementById('s-browsing-body').getClientRects().length"));
+    await enter();
+    check('354 Enter on that result opens the page', await run(
+      "settingsTitle.textContent==='General' && !settingsSearch.value && !!document.getElementById('s-browsing-body').getClientRects().length"));
+    await search('Ghost tabs');
+    check('354 a section name wins over partial matches and is safe to open', await run(
+      "settingsKeysAct.textContent==='Open' && document.querySelector('#s-ghost')?.hasAttribute('data-search-selected')"));
+    await enter();
+    check('354 Ghost tabs opens Automation', await run("settingsTitle.textContent==='Automation' && !settingsSearch.value"));
+    await search('Vertical tabs');
+    check('354 committing input composition does not toggle a setting', await run(
+      "(()=>{const v=lookVertical.checked;settingsSearch.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',isComposing:true}));return v===lookVertical.checked})()"));
+    await search('never-in-a-setting-391');
+    check('354 empty searches have no arrow or action footer', await run("!settingsNoResults.hidden && settingsKeys.hidden"));
+    await search('tab');
+    check('354 actual tab preferences precede space status counts', await run(
+      "!document.querySelector('#s-profiles [data-search-selected]') && !!document.querySelector('#s-browsing [data-search-selected]')"));
+    await search('');
+    const initial = await run("dotInternal.usage.caps().then(r=>r.caps)");
+    try {
+      await run("openSettingsSection('spending');true");
+      check('354 saved zero is explicitly No limit and never a zero dollar amount', !!await until(()=>run(
+        "capMonthMode.value==='none' && capMonth.disabled && !capMonth.value && !capMonth.getClientRects().length && !capsSave.disabled && !!capTask.getClientRects().length")));
+      check('354 clearing a saved amount is not a request to uncap spending', await run(
+        "capTask.value='';!capsForm.checkValidity() && !capTask.validity.valid"));
+      check('354 zero and fractional cents cannot silently clear the limit either', await run(
+        "['0','0.001'].every(v=>{capTask.value=v;return !capsForm.checkValidity()})"));
+      await run("capTask.value='1.25';capMonthMode.value='amount';capMonthMode.dispatchEvent(new Event('change'));true");
+      check('354 choosing a limit prompts for an amount', await run("!capMonth.disabled && document.activeElement===capMonth && !capsForm.checkValidity()"));
+      await run("dotInternal.usage.caps({browser:31})");
+      await run("capMonth.value='4.05';capsForm.requestSubmit();true");
+      check('354 saving edits retains a total changed by another writer', !!await until(()=>run(
+        "capBrowser.value==='31.00' && dotInternal.usage.caps().then(r=>r.caps.task===1.25 && r.caps.month===4.05 && r.caps.browser===31)")));
+      await run("capTaskMode.value='none';capTaskMode.dispatchEvent(new Event('change'));capsForm.requestSubmit();true");
+      check('354 explicit No limit clears just the chosen budget', !!await until(()=>run(
+        "capTask.disabled && !capsSave.disabled && dotInternal.usage.caps().then(r=>r.caps.task===0 && r.caps.month===4.05 && r.caps.browser===31)")));
+      await search('monthly per provider');
+      check('354 a filtered cap can still be saved', await run(
+        "settingsTitle.textContent==='1 setting' && !!capsSave.offsetWidth && !!capMonth.offsetWidth && !capTaskMode.offsetWidth && !capBrowserMode.offsetWidth"));
+      await search('');
+    } finally { await run("dotInternal.usage.caps("+JSON.stringify(initial)+")"); }
     check(
       'Settings field has painted pixels',
       await run("settingsField.getContext('2d').getImageData(0,0,64,64).data.some(v=>v>0)")

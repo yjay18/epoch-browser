@@ -18,6 +18,14 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     await I("openSettingsSection('ai');loadProviders();true");
     await until(() => I("!!document.querySelector('#provList > [data-provider=commandcode]')"));
     check('W6 Aiset defaults and provider cards render', await I("document.querySelectorAll('#aiDefaults .ai-pick').length===4 && !document.getElementById('aiAdvanced').open && document.getElementById('aiAddList').children.length>0"));
+    const keyEditor = "document.querySelectorAll('#aiAddList .ai-key-editor')";
+    await I("aiAddProvider.open=true;"+keyEditor+"[0].open=true;true");
+    check('354 adding a provider focuses its only key editor without an unavailable refresh action', !!await until(()=>I(
+      "(()=>{const a="+keyEditor+"[0];return !!a.querySelector('input[type=password]') && document.activeElement===a.querySelector('input[type=password]') && !a.closest('li').querySelector('[data-refresh]')})()")));
+    await I(keyEditor+"[0].querySelector('input[type=password]').value='example-only';"+keyEditor+"[1].open=true;true");
+    check('354 changing provider discards the previous unsaved key', !!await until(()=>I("(()=>{const [a,b]="+keyEditor+";return !a.open && !a.querySelector('input[type=password]').value && b.open && b.querySelector('input[type=password]')===document.activeElement})()")));
+    await I("aiAddProvider.open=false;true");
+    check('354 collapsing providers closes the editor', !!await until(()=>I("!document.querySelector('#aiAddList .ai-key-editor[open]')")));
     await I("document.querySelector('[data-refresh=commandcode]').click();true");
     check('W6 Aiset refresh shows counts and prices', !!await until(() => I("(()=>{const c=document.querySelector('#provList > [data-provider=commandcode]');return c?.querySelector('.ai-models')?.open && /models · [1-9]\\d* free/.test(c.querySelector('.ai-catalog-status').textContent) && [...c.querySelectorAll('.price')].some(p=>p.textContent==='$0.50 / $1.50')})()"), 30000));
     check('W6 Aiset refresh runs the existing price lookup', providers.cache().commandcode.models.find(m => m.id === 'plain-model')?.priceSource === 'pricing-page');

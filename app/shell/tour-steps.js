@@ -12,10 +12,10 @@
   ];
   const ai = [
     step('ask', 'Ask mode', 'Switch to Ask in the bar to send a question to Chat. Addresses and commands still work.', true),
-    step('chat', 'Chat', 'Open Chat for a conversation. Keys stay on this Mac. Requests go to the provider you chose.', true),
+    step('chat', 'Chat', 'Open Chat for a conversation. Dot stores keys on this device. Requests go to the provider you chose.', true),
     step('ghosts', 'Ghost tabs', 'Agents work in background tabs. You approve steps that need consent, including sensitive access and irreversible actions.', true),
     step('commands', '/do and page tools', 'Use /do for browser tasks. Screenshot and ask lets you ask about an image of the page.', true),
-    step('ai-settings', 'Settings › AI', 'Choose providers and models in Settings › AI. Settings › Spending sets spending caps.', true, 'ai', 'right')
+    step('ai-settings', 'Settings › AI', 'Choose providers and models in Settings › AI. Set spending limits in Settings › Usage › Spending.', true, 'ai', 'right')
   ];
   const end = step('commands', 'Take the tour again', 'Type /tour, use Take the tour in Settings › About, or open Help › Take the tour.');
   const restyle = step('address', 'Restyle a page', 'Try /restyle make this page dark with bigger text. This page and its new look are a built in example.', true, 'restyle', 'bottom-end');

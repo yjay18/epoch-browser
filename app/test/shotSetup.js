@@ -41,13 +41,27 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     await until('rate control', () => I("!!document.getElementById('aiSetupModel')?.offsetWidth"));
     await fitView(owner.shellView); await fitView(view);
     await snap('setup-dark');
+    const search = term => I("settingsSearch.focus();settingsSearch.value="+JSON.stringify(term)+";settingsSearch.dispatchEvent(new Event('input'));true");
+    await search('Ghost tabs'); await snap('settings-ghost');
+    await search('gesture video preferences'); await snap('settings-section');
+    await search('monthly per provider'); await snap('settings-match');
+    await I("openSettingsSection('spending');true"); await snap('settings-limits');
+    await I("openSettingsSection('ai');true");
     looks.configure({ theme: 'dot-light' }); await sleep(settle);
     await snap('setup-light');
+    await I("openSettingsSection('spending');true");
+    await resize(760, 520); await fitView(view); await snap('settings-compact');
+    await search('tab'); await snap('settings-results');
+    await I("openSettingsSection('ai');true");
     await resize(520, 740); await fitView(view); await snap('setup-narrow');
     await resize(...size); await fitView(view);
     await I("document.getElementById('aiSetupUse').click();true");
     await until('default applied to fake endpoint', () => store.get('ai.mode') === 'paid' && I("document.getElementById('aiSetup').hidden"));
     await snap('setup-ready');
+    await I("document.getElementById('aiAddProvider').open=true;document.getElementById('aiAddProvider').scrollIntoView({block:'start'});true");
+    await snap('settings-add');
+    await I("document.querySelector('#aiAddProvider .ai-key-editor').open=true;true");
+    await snap('settings-key');
   } finally {
     await S('window.dotWelcome.close(false,false).then(()=>true)').catch(() => {});
     for (const wc of fitted) if (!wc.isDestroyed()) await unfit(wc).catch(() => {});
