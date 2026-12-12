@@ -499,16 +499,19 @@ async function barState(P, m) {
   return { ok: true, items, installed };
 }
 const barTimers = new Map();
-/** extensions:update to P's current window bar, at most every 100 ms (badges, titles, icons, the list). */
+/** Ask each bar to read its own tab and space, coalescing badge and icon changes. */
 function barSoon(P) {
   if (!ctx || !P || P.incognito || barTimers.has(P.id)) return;
-  barTimers.set(P.id, setTimeout(async () => {
+  barTimers.set(P.id, setTimeout(() => {
     barTimers.delete(P.id);
-    try { ctx.forProfile(P).send('extensions:update', await barState(P, tabsMod().of(P))); } catch {}
+    ctx.extensionsChanged(P, 'bar');
   }, 100));
 }
 /** extensions:update to P's settings page: only when the list itself changed, so a badge never redraws its rows. */
-function listSoon(P) { try { if (ctx && P && !P.incognito) ctx.forProfile(P).sendInternal('extensions:update', { ok: true }); } catch {} storeNotify(P); }
+function listSoon(P) {
+  if (ctx && P && !P.incognito) ctx.extensionsChanged(P, 'settings');
+  storeNotify(P);
+}
 
 // ---- actions ----
 /** The toolbar button (or the menu's Open): the pop-up, anchored under rect (window pixels), or the extension's onClicked. */
@@ -821,7 +824,7 @@ function register(c) {
   if (c.isTest && !popup) popup = t => { lastMenu = t; };
   require('./spaces').onSession(onSession);
   const T = tabsMod(), id = p => (typeof p.id === 'string' && crx.ID_RE.test(p.id) ? p.id : null);
-  c.handle('extensions:bar', (_p, meta) => barState(meta.profile, T.of(meta.profile)));
+  c.handle('extensions:bar', (_p, {profile,W}) => barState(profile, W.tabs));
   c.handle('extensions:list', (_p, meta) => listOf(meta.profile), ['settings', 'shell']);
   c.handle('extensions:set', (p, meta) => (id(p) ? setItem(meta.profile, p.id, { enabled: typeof p.enabled === 'boolean' ? p.enabled : undefined, pinned: typeof p.pinned === 'boolean' ? p.pinned : undefined }) : BAD), ['settings', 'shell']);
   c.handle('extensions:remove', (p, meta) => (id(p) && p.confirmed === true ? remove(meta.profile, p.id) : BAD), 'settings');

@@ -19,6 +19,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§388. An automatic read must leave the active window and its command target alone. Read a window’s state through the validated sender’s `W` even when another window currently owns profile actions.
+
 §383. Preserve the caret of a command with an open menu across native deactivation only while the DOM field retains focus. A drag of the expanded splitter uses the pointer-up position before shrinking. Cancel any pending animation frame on release.
 
 §375. Each loaded bar can mark startup complete after ten seconds. Reload, crash and destruction cancel that bar’s timer. Settings refreshes update status on updates:changed. A signal dismisses a restart offer without affecting unrelated questions.

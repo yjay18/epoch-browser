@@ -4869,6 +4869,14 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "388": {
+      "summary": "Keep background bars from redirecting shortcuts and agent prompts",
+      "areas": ["shell-ipc", "extensions-plugins", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "355", "scope": "Keep automatic shell reads passive across windows."},
+        {"kind": "amends", "target": "31", "scope": "Update the correct extension badges in every window."}
+      ]
+    },
     "387": {
       "summary": "Return to a task’s recordings from Chat or a command receipt",
       "areas": ["ghost-viewer", "chat-agent", "tabs-navigation", "shell-ipc", "tests"],

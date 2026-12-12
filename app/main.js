@@ -906,6 +906,8 @@ const testNotification = () => SMOKE || SHOT ? notificationFixture : require('el
 // the sender's window current (27.3), or ⌘⇧T, zoom and the agent's cards would go to the window just left (pass FS, 28.2)
 const PASSIVE = new Set(['resume:list', 'tabs:search', 'bookmarks:list', 'history:search', 'ui:overlay', 'ui:bar-reveal', 'limiter:status', 'reading:state', 'tasks:list', 'shortcuts:get', 'reading-list:list', 'teach:state', 'routines:list', 'routines:runs', 'navigation:hover', 'navigation:hide-hover', 'google-signin:state', 'tabs:drag-move', 'tabs:drag-cancel',
   'replays:list', 'replays:frame', 'takeover:list', 'ghosts:list', 'backup:status',
+  'extensions:bar', 'extensions:list', 'sidebar:state', 'external-apps:state', 'feedback:status', 'commands:menu',
+  'trail:get', 'voice:state', 'downloads:list', 'settings:get', 'incognito:state',
   'docs:lock', 'docs:update', 'docs:get', 'docs:list', 'draw:save', 'draw:get',
   'plugins:list', 'themes:get', 'looks:get', 'updates:status', 'profiles:list', 'sources:list', 'dashboards:list', 'usage:get', 'home:state',
   'site:get', 'blocker:status', 'media:state', 'site-styles:state']);
@@ -1638,6 +1640,12 @@ app.whenReady().then(async () => {
   if (SMOKE || SHOT) require('./https-only').setPortal(null); // §188: tests never ask Apple's check page
   ctx = { layout: W => layout(W), windowsOf, saveSessions: () => { for (const P of profiles.list()) saveSession(P); }, promptInWindow: (W, req, o) => prompt(W, req, o), homeCommands, homeCommand:(P,text)=>homeCommand(P,text,true), app, windows: () => [...allW], userData, root: userData, isTest: SMOKE || SHOT, handle, notify, profiles,
     widevineVersion: () => streaming.componentVersion(components),
+    extensionsChanged: (P, target) => {
+      for (const W of windowsOf(P)) {
+        if (target === 'bar') send(W, 'extensions:update', {});
+        else sendTo(W, 'settings', 'extensions:update', {ok:true});
+      }
+    },
     ghostUpdate: (P, state) => { for (const W of windowsOf(P)) { const s = state(W); send(W, 'ghosts:update', s); sendTo(W, 'ghosts', 'ghosts:update', s); } },
     historyChanged: (P, cleared, resumeCleared = cleared) => {
       for (const W of windowsOf(P)) {

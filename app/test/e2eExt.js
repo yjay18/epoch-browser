@@ -279,6 +279,29 @@ module.exports = async h => {
       check('31 a pop-up cannot navigate itself off its extension\'s pages', !pw.isDestroyed() && pw.webContents.getURL() === `chrome-extension://${ID}/popup.html`, pw.isDestroyed() || pw.webContents.getURL());
     }
     if (pop) pop.destroy();
+    // Both bars belong to this profile, but only one tab has a different badge.
+    let second;
+    const optionsId = (await I(`dotInternal.extensions.options(${JSON.stringify(ID)})`)).id;
+    try {
+      await loaded(optionsId);
+      if (!mainExports.newWindow(P0, () => {}).ok) throw Error('missing second extension window');
+      second=mainExports.windowOf(P0); await second.shellReady;
+      if (second===Wr) throw Error('missing other bar');
+      const m=second.tabs, id=m.create({url:at('/x/page?t=second-window'),space:'home'});
+      const wc=m.wcOf(id), read=code=>second.shellView.webContents.executeJavaScript(code);
+      await until(()=>!wc.isLoading() && wc.getURL()===at('/x/page?t=second-window'));
+      await W(optionsId).executeJavaScript(`chrome.action.setBadgeText({tabId:${wc.id},text:'2'}).then(()=>true)`);
+      const badges = await until(async () =>
+        (await read("document.querySelector('#exts .xbadge')?.textContent"))==='2' && (await bar()).exts[0]?.badge==='ok');
+      const first=await shell.executeJavaScript('dot.extensions.bar()'), next=await read('dot.extensions.bar()');
+      check('388 badge changes reach every window with its own active tab without changing the shortcut target',
+        badges && first.items[0]?.badge==='ok' && next.items[0]?.badge==='2' && mainExports.windowOf(P0)===second,
+        {first:first.items[0]?.badge,second:next.items[0]?.badge,rendered:!!badges,current:mainExports.windowOf(P0)===second});
+    } finally {
+      if (second && second!==Wr && !second.win.isDestroyed()) second.win.close();
+      await until(()=>mainExports.windowOf(P0)===Wr);
+      if (tabs.has(optionsId)) tabs.close(optionsId,{quiet:true});
+    }
     await S(`document.querySelector('#extMenu').click(); true`);
     let menu = await until(() => ext._lastMenu());
     check('31 the extensions menu: each extension, then Manage extensions', !!menu && JSON.stringify(labels(menu)) === JSON.stringify(['Dot test extension', '-', 'Manage extensions'])

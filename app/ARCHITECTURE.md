@@ -15343,3 +15343,9 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 - In the linked view show only that task’s recordings. Keep live controls and drafts mounted but hidden. Back to Ghost tabs returns to live tasks. All replays restores the full index at the selected recording. A single frame keeps Inspect and has no playback controls.
 - Suppress live thumbnails for a drawer showing just one result. A separate Ghost tab has its own ready and close events. The drawer must never redirect, suspend or close that tab. The normal list resumes previews when the owner leaves the detail view.
 - `node replays.js`, `node ghost.js`, `node tabs.js`, `node test/w6-mem.js`, `pass6`, `phaseD` and `passAgentControl` cover ownership, retention, cold opens, replacement, standalone tabs, Watch, returns, focus and narrow rendering.
+
+## 388. Keep background bars from redirecting shortcuts and agent prompts
+
+- Profile selection follows window focus and owner actions. Automatic shell reads for badges, menus, external requests, feedback availability, sidebar state, downloads, trail and voice, as well as profile settings and extension lists, no longer call `setCurrent`. Keep the sender and private-window checks for those requests.
+- An extension badge can change in a background tab. Coalesce invalidations, ask each bar to read its own active tab through its trusted `W.tabs`, and discard superseded reads. Notify the profile’s Settings pages only about changes to the extension list.
+- `test/e2eD.js` reads eight kinds of state from a background shell and checks both window and tab routing. `test/e2eExt.js` uses a local extension to change a badge for just one tab in a second window.

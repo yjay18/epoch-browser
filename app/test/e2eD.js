@@ -178,6 +178,12 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
       const polls = await G(`Promise.all([api.replays(),api.replayFrame(${JSON.stringify(recording.id)},${recording.frames[0].n}),api.list(),api.tasks()]).then(a=>a.map(x=>x.ok))`);
       check('355 background Ghost replay, frame and task reads leave the active window alone',
         other!==W && mainExports.windowOf(P0)===other && polls.length===4 && polls.every(Boolean), polls);
+      const read = await W.shellView.webContents.executeJavaScript(`Promise.all([
+        dot.feedback.status(),dot.sidebar.state(),dotExternalApps.state(),dot.extensions.bar(),
+        dot.sources.commands(),dot.trail.get(),dot.downloads.list(),dot.voice.state()
+      ]).then(a=>a.map(x=>x.ok))`);
+      check('388 background bar refreshes leave shortcuts and agent prompts in the current window',
+        mainExports.windowOf(P0)===other && require('../tabs').of(P0)===other.tabs && read.every(Boolean), read);
     } finally {
       if (other && other!==W && !other.win.isDestroyed()) other.win.close();
       await until(()=>mainExports.windowOf(P0)===W);

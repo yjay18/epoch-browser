@@ -3247,7 +3247,12 @@ function renderExtAdd() {
   extAddBtn.hidden = !extOk || !m || extInstalled.includes(m[1]);
   extAddBtn.dataset.id = m ? m[1] : '';
 }
-const refreshExts = () => call(dot.extensions.bar()).then(renderExts);
+let extRequest = 0;
+const refreshExts = async () => {
+  const request = ++extRequest;
+  const state = await call(dot.extensions.bar());
+  if (request === extRequest) renderExts(state);
+};
 extMenuBtn.onclick = async () => { const r = await call(dot.extensions.menu(boxOf(extMenuBtn))); if (!r.ok) echo(errText(r)); };
 extAddBtn.onclick = async () => {
   const id = extAddBtn.dataset.id;
@@ -3259,7 +3264,7 @@ extAddBtn.onclick = async () => {
   else if (r.error !== 'cancelled') echo(errText(r));
 };
 if (!isRail && !isSplit) {
-  dot.on('extensions:update', renderExts);
+  dot.on('extensions:update', refreshExts);
   dot.on('tab:active', refreshExts);   // this window's badges for the tab now shown
   dot.on('tabs:update', renderExtAdd);
   refreshExts();

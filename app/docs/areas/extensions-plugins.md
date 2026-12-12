@@ -16,6 +16,8 @@ Validate packages and permissions before activation. Local plugin art receives n
 
 ## Current rules
 
+§388. Each bar reads its own active tab on a badge invalidation. An older response cannot overwrite a later refresh. Settings refreshes its extension list only for list changes.
+
 §383. Capture the window that started a plugin transition. An explicit request to focus that window’s bar ends the transition before focusing. Skip, Escape and window close from another window cannot end it. Finishing must preserve existing bar focus.
 
 §364. Refresh every loaded Resume, Recall, reading list and Task Manager when the profile Look changes, just as on initial load.
