@@ -263,19 +263,21 @@
     async function launch() {
       if (open.hidden || sheet.open) return;
       revision = live?.revision || 0;
-      const findOnce = starting = !revision;
+      const findOnce = !revision;
+      starting = true;
       const mark = ++request;
       sheet.showModal();
       read.hidden = find.hidden = clock.hidden = true;
       note(findOnce ? 'Reading song details' : 'Finding lyrics');
       reveal();
-      const data = await call(findOnce ? 'find' : 'read');
+      const data = await call(findOnce ? 'find' : 'open');
       if (mark !== request) {
-        if (findOnce && data?.once) void call('close', { revision: data.revision });
+        if (!sheet.open && data?.revision) void call('close', { revision: data.revision });
         return;
       }
       starting = false;
-      if (findOnce) discardQueued();
+      if (data?.revision < live?.revision) return close();
+      if (data && data.revision !== revision) discardQueued();
       load(data);
     }
     async function choose(op, data) {
@@ -465,7 +467,7 @@
       }
       return caption(value?.line, design, reading);
     }
-    return { update, close, launch, get open() { return sheet.open; } };
+    return { update, close, launch, get open() { return sheet.open; }, get revision() { return revision; } };
   }
   root.DotVizLyricSheet = { create };
 })(globalThis);

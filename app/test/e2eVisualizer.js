@@ -409,7 +409,11 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     await required('278 The following Home overlay closes', () => stopped(homeHelper));
     tabs.activate(a);
     await command('/visualize mic');
-    await required('Mic runs before navigation', ready);
+    await required('Mic runs before navigation', ready, () => {
+      const current = state(W);
+      return { mic: current?.mic, helper: !!current?.helper, screen: !!current?.screen,
+        rate: current?.rate, hasSample: !!current?.testAudio, active: tabs.activeId() === a };
+    });
     const mic = state(W).helper;
     await first.loadURL(base + '/new-document');
     await required('Navigation stops the microphone', () => stopped(mic));
@@ -941,8 +945,11 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       await onceJS('lyricsSwitch.click();true');
       await required('397 Turning off this song forgets the file', () => !state(W).song && onceJS(
         "!lyricsSwitch.checked && !DotVizLyrics.getState().line && !document.querySelector('#open-lyrics').hidden"));
+      const beforeOpen = require('../visualizer-lyrics').snapshot(state(W));
       key(onceScreen, 'L');
       await required('397 A fresh search follows the file', () => onceJS("sheet.open && document.activeElement.id === 'lyric-query'"));
+      const kept = await onceJS(`receiveLyrics({ lyrics: ${JSON.stringify(beforeOpen)} }); sheet.open`);
+      check('409 A late empty frame from before the search leaves the new reader open', kept);
       await onceJS("document.getElementById('lyric-query').value='Night Signals';document.getElementById('lyric-form').requestSubmit();true");
       await required('397 Only the submitted query finds versions', () => onceJS("document.querySelectorAll('#lyric-results button').length === 3"),
         async () => ({ searches: lookups.length - pendingLookups, state: state(W)?.song?.state, reader: state(W)?.readerOpen,
@@ -1325,14 +1332,25 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       await title('Shared vocals (feat. North)');
       await required('403 A featured singer matches a full artist credit', () =>
         state(W).song?.result?.recordId === 7406 && !state(W).song.manual);
-      const north = { hash: state(W).song.hash, align: state(W).song.alignKey };
+      const north = { hash: state(W).song.hash, align: state(W).song.alignKey, revision: state(W).song.revision };
       await title('Shared vocals (feat. South)');
       await required('403 A different guest replaces the cached recording', () =>
         state(W).song?.result?.recordId === 7407 && !state(W).song.manual);
       check('403 These two recordings have separate timing and alignment keys', !!north.hash && !!north.align &&
         state(W).song.hash !== north.hash && state(W).song.alignKey !== north.align);
-      key(lyricScreen, 'L');
+      // Simulate the last compensated audio frame just before L. Main has already
+      // changed recordings, but the display still has North in the same task.
+      await screenJS(`sheet.update({ revision: ${north.revision}, state: 'synced', track: 'Shared vocals', artist: 'Fixture Artist & North' }, null, design.value);
+        document.getElementById('open-lyrics').click(); true`);
       await screenReady('403 The reader shows the new collaboration', "document.querySelector('#sheet-lines').textContent.includes('Southern line')");
+      const stale = await screenJS(`Promise.all(['read', 'search', 'clear', 'close'].map(op =>
+        dotViz.lyrics({ op, revision: ${north.revision}, query: 'Older recording' })))`);
+      check('409 Stale actions still cannot read, search or close the current recording',
+        stale.every(result => result === null) && state(W).readerOpen && state(W).song.result.recordId === 7407);
+      key(lyricScreen, 'Escape');
+      await screenReady('409 Close after opening during a song change', "!sheet.open");
+      key(lyricScreen, 'L');
+      await screenReady('409 L reopens the current song', "sheet.open && document.querySelector('#sheet-lines').textContent.includes('Southern line')");
       key(lyricScreen, 'Escape');
       await screenReady('403 Return from the collaboration', "!document.querySelector('#lyric-sheet').open");
       await title('Shared vocals [ft. North]');

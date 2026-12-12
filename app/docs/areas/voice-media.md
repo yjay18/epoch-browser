@@ -16,6 +16,8 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 ## Current rules
 
+§409. §409 resolves the current song only on explicit reader open. Later operations must match its revision. An empty frame identifies the most recent song cleared on that subscription so it cannot dismiss a newer reader.
+
 §408. §408 gives Home one in-flight frame and a single replacement that expires after 100 ms. Mini batches adjacent frames in one paint. Check a blocked Home call as well as native delivery rates and rendered Mini output.
 
 §407. §407. The fallback analyser takes only recent audio. Preserve ordered caption samples up to the speech queue bound and stop visibly on overflow. The tap remains exclusive.

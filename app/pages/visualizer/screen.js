@@ -321,6 +321,10 @@ window.DotVizLyrics = { getState() {
   return shotState;
 } };
 function receiveLyrics(value) {
+  // A delayed packet can still arrive after opening the reader and clearing
+  // the frame queue. Only a clear for this song or a newer one can dismiss it.
+  const packet = value?.lyrics;
+  if (packet && (packet.revision ?? packet.retired) < sheet.revision) return;
   const once = !!(canFind && value?.lyrics?.once);
   lyrics = once || (allowLyrics && lyricsSwitch.checked && !value?.lyrics?.once) ? value?.lyrics : null;
   const playingOnce = once && (lyrics.state === 'synced' || lyrics.state === 'plain');

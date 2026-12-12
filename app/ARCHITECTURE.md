@@ -15477,3 +15477,9 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 - The Home iframe gets one asynchronous audio delivery at a time. A newer sample replaces any waiting sample and expires after 100 ms. Policy changes, playback teardown and frame replacement retire pending work. Paint the first Home frame immediately so the page can reveal it.
 - Mini signals paint on receipt. Coalesce arrivals in the same task and keep the latest cumulative event counters. Stop queuing paints in a hidden or full-size view.
 - Measure the interval between 61 arrivals inside each native renderer. The Mini check also requires a render. Hold a real Home delivery in the fixture, replace the waiting sample and assert that no extra frame was submitted.
+
+## 409. Open lyrics on the current recording during an output delay
+
+- A compensated frame can still show the previous performer after the player changes. Opening the reader resolves the current recording in main. Reads, choices, search, close and timing actions stay bound to the returned revision and the same player, document and lyrics policy.
+- An empty frame carries the last revision cleared for this subscriber. The renderer ignores frames older than an open reader and still closes when this song actually ends. Escape while opening retires the request. A late reply cannot close a reader the listener has reopened.
+- The hidden fixture delivers an earlier empty frame into one-song search and opens the previous guest credit after the player has switched. Verify both transitions, reject stale operations and reopen the correct recording with L.

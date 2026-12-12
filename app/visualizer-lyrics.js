@@ -326,6 +326,7 @@ function alignArmed(s) {
 }
 
 function clearSong(s) {
+  if (s.song?.revision) s.lastSongRevision = s.song.revision;
   s.alignRequest?.abort();
   s.song?.lookup?.abort();
   s.song?.search?.abort();
@@ -574,6 +575,11 @@ async function reader(s, ctx, value) {
     if (!started?.once || s.song !== started || !started.key) return null;
     value = { op: 'read', revision: started.revision };
   }
+  // The reader opens the playing song, even if the display delay still puts
+  // the previous recording on screen. Every follow-up stays revision-bound.
+  if (value?.op === 'open' && Number.isSafeInteger(value.revision) && value.revision > 0) {
+    value = { op: 'read', revision: s.song?.revision };
+  }
   const song = s.song, profile = s.W.profile;
   const current = () => !!song?.key && s.song === song && value?.revision === song.revision &&
     s.rate && canFind(s) && song.once === !settings.of(profile).get('visualizer').lyrics &&
@@ -725,7 +731,7 @@ function snapshot(s) {
   const song = s.song, result = song?.result;
   const current = song?.key && !s.panel ? { revision: song.revision, once: song.once, track: result?.track || song.meta.track,
     artist: result?.artist || song.meta.artist, state: song.state, mediaDuration: song.clock.duration,
-    elapsed: song.clock.position(hrNow()) } : {};
+    elapsed: song.clock.position(hrNow()) } : { retired: s.lastSongRevision || 0 };
   if (result && (result.status === 'synced' || result.status === 'plain')) {
     const clock = song.clock;
     const gap = Math.abs(clock.duration - result.duration);

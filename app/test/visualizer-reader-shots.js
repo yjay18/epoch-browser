@@ -29,7 +29,7 @@ const choices = ['Small hours', 'Live at the observatory', 'Radio edit', 'Echo s
     status: i === 4 ? 'plain' : 'synced', timedWords: i < 2 }));
 ipcMain.handle('viz:lyrics', (_event, value) => value.op === 'find'
   ? { track: 'After the rain', artist: 'Night Signals', revision: 3, once: true, status: 'ready', lines: [] }
-  : value.op === 'read' ? song : value.op === 'search'
+  : value.op === 'open' || value.op === 'read' ? song : value.op === 'search'
   ? { status: 'found', choices: { id: 1, items: choices } } : true);
 
 // --tiles samples Dot's own renderers into one small static image. No audio,

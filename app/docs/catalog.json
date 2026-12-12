@@ -4869,6 +4869,14 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "409": {
+      "summary": "Open lyrics on the current recording during an output delay",
+      "areas": ["voice-media", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "397", "scope": "Keep single-song search open through an old empty frame."},
+        {"kind": "amends", "target": "403", "scope": "Show the current guest even while the previous credit is on screen."}
+      ]
+    },
     "408": {
       "summary": "Keep the Home and Mini visualizers current when a renderer falls behind",
       "areas": ["voice-media", "tests"],
