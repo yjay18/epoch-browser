@@ -8,8 +8,8 @@ module.exports = async ({ p, profile, tabs, web, url, shell, S, until, overlay, 
   const ghosts = [], tasks = [], snaps = async (label, views) => { await sleep(settle + 130); await shoot(p + 'control-' + label, views); };
   const draft = 'Focus on the morning departures and leave the booking open.';
   const goal = 'Compare the first three trains from Lisbon to Porto tomorrow';
-  const capture = async (wc, label, width, height) => {
-    const { data } = await wc.debugger.sendCommand('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,clip:{x:0,y:0,width,height,scale:1}});
+  const capture = async (wc, label, width, height, y = 0) => {
+    const { data } = await wc.debugger.sendCommand('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,clip:{x:0,y,width,height,scale:1}});
     const file = require('node:path').join(dir,p+'control-'+label+'.png');
     require('node:fs').writeFileSync(file, Buffer.from(data,'base64')); files.push(file);
   };
@@ -87,6 +87,7 @@ module.exports = async ({ p, profile, tabs, web, url, shell, S, until, overlay, 
       const g = ghost.open({ owner, ownerKind: i===1 ? 'mcp' : 'agent', isolated:i===1, taskCount:0 });
       ghosts.push(g);
       await g.navigate(url + 'd1/' + ['rail','return','refunds'][i]);
+      if (i === 0) g.report('Read the timetable');
       const task = takeover.task({profile,owner,ownerKind:i===1?'mcp':'agent',label:[goal,'Check the last train back','Read the refund conditions'][i],
         tabs:()=>[g],onSteer:()=>({ok:true})});
       tasks.push(task);
@@ -153,6 +154,40 @@ module.exports = async ({ p, profile, tabs, web, url, shell, S, until, overlay, 
     await capture(gwc,'ghost-narrow',390,750);
     await gwc.executeJavaScript(approval);
     await capture(gwc,'ghost-review-narrow',390,750);
+    const replayId = await ghosts[0].replayId();
+    ghosts[0].report('Compare three direct departures');
+    await until('recorded train steps', async () => (await require('../replays').of(profile).list())
+      .some(r => r.id === replayId && r.frames.some(f => f.step === 'Compare three direct departures')));
+    for (const [mode, width, height] of [['light',390,750], ['light',1080,732], ['dark',1280,800], ['dark',720,760]]) {
+      plugins.configure({ theme: 'dot-' + mode }); await sleep(settle);
+      await fit(gwc, { width, height });
+      await gwc.executeJavaScript(stage);
+      await gwc.executeJavaScript(`showReplay(${JSON.stringify(replayId)})`);
+      await until('the selected train replay', () => gwc.executeJavaScript(`
+        players.size === 1 && !!players.get(${JSON.stringify(replayId)})?.shown &&
+        document.querySelectorAll('#replayIndex .live').length >= 3 && !!document.querySelector('.replay-steps button')`));
+      await gwc.executeJavaScript("document.activeElement?.blur();document.getElementById('replays').scrollIntoView({block:'start'});true");
+      await sleep(settle);
+      if (await gwc.executeJavaScript("document.documentElement.scrollWidth>innerWidth || [...document.querySelectorAll('button,input,select,img')].some(el=>el.getClientRects().length && el.getBoundingClientRect().right>innerWidth+1)")) throw Error('Clipped replay controls at ' + width);
+      await capture(gwc, 'replay-' + mode + '-' + width, width, height, await gwc.executeJavaScript('scrollY'));
+      if (width === 390 || width === 1280) {
+        await until('inspect current frame', () => gwc.executeJavaScript(`!players.get(${JSON.stringify(replayId)}).inspect.disabled`));
+        await gwc.executeJavaScript(`players.get(${JSON.stringify(replayId)}).inspect.click();true`);
+        await sleep(settle);
+        const fitFrame = await gwc.executeJavaScript(`({open: viewer.open, image: viewer.querySelector('img')?.naturalWidth,
+          width: viewer.clientWidth, content: viewer.scrollWidth, height: viewer.clientHeight,
+          right: document.getElementById('inspectClose').getBoundingClientRect().right})`);
+        if (!fitFrame.open || !fitFrame.image || fitFrame.content > fitFrame.width || fitFrame.right > width || fitFrame.height > height)
+          throw Error('Frame did not fit at ' + width + ' ' + JSON.stringify(fitFrame));
+        await capture(gwc, 'inspect-' + mode + '-' + width, width, height, await gwc.executeJavaScript('scrollY'));
+        if (width === 390) {
+          await gwc.executeJavaScript("document.getElementById('inspectZoom').click();true");
+          await sleep(settle);
+          await capture(gwc, 'detail-' + mode + '-' + width, width, height, await gwc.executeJavaScript('scrollY'));
+        }
+        await gwc.executeJavaScript("document.getElementById('inspectClose').click();true");
+      }
+    }
     await unfit(gwc); setGhosts(false);
   } finally {
     if (tab && tabs.has(tab)) tabs.close(tab);

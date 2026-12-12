@@ -11,6 +11,7 @@ let panelOpen = true;
 const $ = id => document.getElementById(id);
 const KIND = { agent: 'Dot agent', plugin: 'Plugin', mcp: 'Outside agent' };
 const cards = new Map(); // stable nodes, draft and pending operation per ghost id
+const replayLinks = new Map(); // ephemeral ghost id to a run in this profile
 let ghosts = [], tasks = [], peekId = null, sayTimer = null, filtering = false;
 let ghostsVersion = 0, tasksVersion = 0;
 
@@ -53,6 +54,7 @@ function wireCard(c, id) {
     const b = e.target.closest('button[data-act], button[data-mode]');
     if (!b || b.disabled) return;
     const action = b.dataset.act;
+    if (action === 'replay') return showReplay(replayLinks.get(id), id);
     if (action === 'options') return options(c, c.seg.hidden);
     if (action === 'steer') { compose(c, c.form.hidden); return; }
     if (action === 'cancel-steer') { c.input.value = ''; c.send.disabled = true; compose(c, false); (c.reviewId ? c.review : c.steer).focus(); return; }
@@ -137,6 +139,7 @@ function card(g) {
       paused: q('.paused'), hand: q('.hand'), handBtn: q('[data-act=hand]'), note: q('.hand input'), mode: 'pause' };
     Object.assign(c, { goal: q('.goal'), phase: q('.phase'), options: q('[data-act=options]'), seg: q('.seg'), show: q('[data-act=show]'),
       review: q('[data-act=review]'), steer: q('[data-act=steer]'), form: q('.steer'), input: q('.steer textarea'), send: q('.steer [type=submit]') });
+    c.replay = q('[data-act=replay]');
     wireCard(c, g.id);
     cards.set(g.id, c);
   }
@@ -147,6 +150,7 @@ function card(g) {
     compose(c, false); options(c, false);
   }
   c.taskId = t?.id;
+  c.replay.hidden = !replayLinks.has(g.id);
   c.reviewId = !held && !verification && !t?.waiting && typeof api.review === 'function' ? t?.review : null;
   const attention = !!(held || verification || t?.waiting || c.reviewId);
   c.attention = attention;
@@ -322,6 +326,7 @@ if (!api) {
   $('peekTake').addEventListener('click', () => act('take', peekId));
   $('peekStop').addEventListener('click', () => act('stop', peekId));
   $('waiting').onclick = () => { filtering = !filtering; draw(); };
+  $('closeGhosts').onclick = () => api.close();
   document.addEventListener('pointerdown', e => {
     for (const c of cards.values()) if (!c.seg.hidden && !c.seg.contains(e.target) && !c.options.contains(e.target)) options(c, false);
   });
@@ -329,6 +334,7 @@ if (!api) {
     if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented) return;
     e.preventDefault();
     if (e.repeat) return;
+    if (inspection) return closeFrame();
     if (peekId != null) return act('peek', peekId);
     for (const c of cards.values()) {
       if (!c.seg.hidden) { options(c, false); c.options.focus(); return; }
@@ -346,14 +352,85 @@ if (!api) {
 
 // Replay indexes contain no image bytes; request only the frame being viewed.
 const players = new Map();
+const replayRows = new Map();
+const stamp = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const todayStamp = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+function elapsed(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+}
+function replayTitle(run) {
+  const g = run.live && ghosts.find(g => g.id === run.ghostId);
+  return g && taskOf(g)?.label || run.owner || 'Recorded task';
+}
 function replayNode(tag, text) { const n = document.createElement(tag); if (text) n.textContent = text; return n; }
-function replayPlayer(run) {
+// Inspect the exact, already decoded image. No new sample or live page, and
+// no image copy left behind when the viewer, panel or recording goes away.
+const viewer = $('inspectFrame'), stage = $('inspectStage'), zoom = $('inspectZoom');
+let inspection = null;
+function inspectFrame(p) {
+  const f = p.run.frames[p.index];
+  if (!f || p.img.hidden || p.loading || inspection || p.shown !== p.run.id + ':' + f.n) return;
+  p.jump(p.index);
+  inspection = { player: p, frame: f.n };
+  $('inspectTitle').textContent = p.title.textContent;
+  const step = p.run.frames.findLast((x, i) => i <= p.index && x.step);
+  $('inspectStep').textContent = [elapsed(f.at - p.run.at), step && window.DotCopy.toolStatus(step.step)].filter(Boolean).join(' · ');
+  stage.append(p.img);
+  viewer.showModal();
+}
+function closeFrame() {
+  if (!inspection) return;
+  const { player } = inspection;
+  inspection = null;
+  viewer.close();
+  player.img.style.removeProperty('width');
+  player.screen.prepend(player.img);
+  stage.classList.remove('enlarged');
+  zoom.textContent = 'Zoom in';
+  $('inspectTitle').textContent = $('inspectStep').textContent = '';
+}
+function zoomFrame(event) {
+  if (!inspection) return;
+  const { img } = inspection.player;
+  const box = img.getBoundingClientRect();
+  const enlarge = stage.classList.toggle('enlarged');
+  zoom.textContent = enlarge ? 'Fit' : 'Zoom in';
+  if (!enlarge) { img.style.removeProperty('width'); return; }
+  // The dialog can change height. Calculate the point in the fitted picture,
+  // excluding any letterboxing, then pan to it in the new viewport.
+  const scale = Math.min(box.width / img.naturalWidth, box.height / img.naturalHeight);
+  const w = img.naturalWidth * scale, h = img.naturalHeight * scale;
+  img.style.width = Math.max(w * 2, Math.min(w * 3, img.naturalWidth)) + 'px';
+  if (event.target === img) {
+    const x = (event.clientX - box.left - (box.width - w) / 2) / w;
+    const y = (event.clientY - box.top - (box.height - h) / 2) / h;
+    const next = img.getBoundingClientRect();
+    stage.scrollBy(next.left + next.width * x - event.clientX, next.top + next.height * y - event.clientY);
+  } else {
+    stage.scrollTo(0, 0);
+    stage.focus({ preventScroll: true });
+  }
+}
+zoom.onclick = zoomFrame;
+$('inspectClose').onclick = closeFrame;
+viewer.addEventListener('cancel', e => { e.preventDefault(); closeFrame(); });
+viewer.addEventListener('click', e => { if (e.target === viewer) closeFrame(); });
+function replayPlayer(run, jump) {
   let p = players.get(run.id);
+  const resume = !p && replayRows.get(run.id)?.cursor;
   if (!p) {
     const root = replayNode('article'); root.className = 'replay'; root.id = 'replay-' + run.id;
-    const title = replayNode('h3'), body = replayNode('div'); body.className = 'replay-body';
+    const heading = replayNode('div'); heading.className = 'replay-info';
+    const title = replayNode('h3'), position = replayNode('span'), body = replayNode('div'); body.className = 'replay-body';
+    const inspect = replayNode('button', 'Inspect');
+    inspect.type = 'button'; inspect.className = 'btn'; inspect.disabled = true;
+    inspect.setAttribute('aria-haspopup', 'dialog'); inspect.setAttribute('aria-label', 'Inspect replay frame');
+    inspect.onclick = () => inspectFrame(p);
+    title.tabIndex = -1; heading.append(title, position, inspect);
     const left = replayNode('div'), screen = replayNode('div'); screen.className = 'replay-screen';
     const img = replayNode('img'); img.alt = 'Replay frame'; img.hidden = true;
+    img.onclick = e => inspection ? zoomFrame(e) : inspectFrame(p);
     const placeholder = replayNode('p', 'Waiting for the first replay frame…'); placeholder.className = 'replay-placeholder'; placeholder.setAttribute('role', 'status'); screen.append(img, placeholder);
     const controls = replayNode('div'); controls.className = 'replay-controls';
     const play = replayNode('button', 'Play'); play.type = 'button'; play.className = 'btn small'; play.setAttribute('aria-label', 'Play replay');
@@ -364,21 +441,40 @@ function replayPlayer(run) {
     const markers = replayNode('div'); markers.className = 'replay-markers'; markers.setAttribute('aria-label', 'Step markers');
     const steps = replayNode('ol'); steps.className = 'replay-steps'; steps.setAttribute('aria-label', 'Replay steps');
     const track = replayNode('div'); track.className = 'replay-track'; track.append(range, markers); // markers share the range's width
-    controls.append(play, track, speed, live); left.append(screen, controls); body.append(left, steps); root.append(title, body); $('replayList').append(root);
-    p = { root, title, img, placeholder, play, range, speed, live, markers, steps, run, index: 0, following: run.live, playing: false, request: 0, shown: null };
+    controls.append(play, track, speed, live); left.append(screen, controls); body.append(left, steps); root.append(heading, body); $('replayList').append(root);
+    p = { root, title, screen, inspect, img, placeholder, play, range, speed, live, markers, steps, run, index: 0, following: resume?.following ?? run.live, playing: false, request: 0, shown: null, position };
+    p.clear = () => {
+      if (inspection?.player === p) closeFrame();
+      inspect.disabled = true;
+      ++p.request; p.loading = p.shown = p.failed = null;
+      p.img.hidden = true; p.img.removeAttribute('src'); p.placeholder.hidden = false;
+    };
     p.seek = async index => {
-      if (!p.run.frames.length) { ++p.request; p.loading = null; p.img.hidden = true; p.img.removeAttribute('src'); p.shown = null; p.placeholder.textContent = 'Waiting for the first replay frame…'; p.placeholder.hidden = false; return; }
+      if (!p.run.frames.length) {
+        p.clear();
+        p.placeholder.textContent = p.run.live ? 'Waiting for the first replay frame…' : 'No frames recorded';
+        p.range.removeAttribute('aria-valuetext'); p.position.textContent = '';
+        return;
+      }
       p.index = Math.max(0, Math.min(p.run.frames.length - 1, index)); p.range.value = String(p.index);
       const f = p.run.frames[p.index];
+      if (inspection?.player === p && inspection.frame !== f.n) closeFrame();
+      const progress = elapsed(f.at - p.run.at) + ' / ' + elapsed(p.run.frames.at(-1).at - p.run.at);
+      p.position.textContent = progress;
+      p.range.setAttribute('aria-valuetext', progress + (f.step ? ' · ' + window.DotCopy.toolStatus(f.step) : ''));
+      p.live.setAttribute('aria-pressed', String(p.following));
       const current = p.run.frames.findLastIndex((x, i) => i <= p.index && x.step);
       for (const b of p.steps.querySelectorAll('button')) b.setAttribute('aria-current', String(Number(b.dataset.frame) === current));
       const key = p.run.id + ':' + f.n;
       // Repeated index polls must not restart a slow decode. But returning to
       // the visible frame must still invalidate any different one in flight.
-      if (p.loading === key) return;
+      if (p.loading === key || p.failed === key) return;
+      p.failed = null;
       const request = ++p.request;
-      if (p.shown === key) { p.loading = null; return; }
+      if (p.shown === key) { p.loading = null; inspect.disabled = false; return; }
       p.loading = key;
+      inspect.disabled = true;
+      if (p.img.hidden) p.placeholder.textContent = 'Loading frame…';
       // Decode offscreen so initial, missing or corrupt frames never paint a broken image.
       try {
         const result = await api.replayFrame(p.run.id, f.n);
@@ -388,20 +484,27 @@ function replayPlayer(run) {
         frame.src = result.image; await frame.decode();
         if (request !== p.request) return;
         p.img.src = frame.src; p.img.hidden = false; p.placeholder.hidden = true; p.shown = key;
+        inspect.disabled = false;
       } catch {
         if (request !== p.request) return;
         p.img.hidden = true; p.img.removeAttribute('src'); p.shown = null;
-        p.placeholder.textContent = 'This replay frame is unavailable'; p.placeholder.hidden = false;
+        // A locked or corrupt frame should not be requested every second.
+        // Retrying is explicit and still goes through the normal frame check.
+        p.failed = key;
+        const retry = replayNode('button', 'Retry'); retry.type = 'button'; retry.className = 'btn';
+        retry.onclick = () => { if (p.failed === key) { p.failed = null; p.jump(p.index); } };
+        p.placeholder.textContent = 'This replay frame is unavailable';
+        p.placeholder.append(retry); p.placeholder.hidden = false;
       } finally { if (request === p.request) p.loading = null; }
     };
     const playback = (playing, following = false) => {
       clearTimeout(p.timer);
-      p.playing = playing; p.following = following;
+      p.playing = playing; p.following = following; live.setAttribute('aria-pressed', String(following));
       play.textContent = playing ? 'Pause' : 'Play';
       play.setAttribute('aria-label', play.textContent + ' replay');
     };
     p.jump = (index, follow = false) => { playback(false, follow); p.seek(index); };
-    p.suspend = () => { playback(false, p.following); ++p.request; p.loading = null; };
+    p.suspend = () => { playback(false, p.following); p.clear(); };
     range.addEventListener('input', () => p.jump(Number(range.value)));
     live.addEventListener('click', () => p.jump(p.run.frames.length - 1, true));
     p.tick = () => {
@@ -418,33 +521,174 @@ function replayPlayer(run) {
     speed.addEventListener('change', () => { clearTimeout(p.timer); p.tick(); });
     players.set(run.id, p);
   }
-  const old = p.run.frames[p.index]?.n;
-  p.run = run; p.title.textContent = run.owner + (run.live ? ' · Live' : ' · Recent'); p.live.hidden = !run.live;
-  p.range.max = String(Math.max(0, run.frames.length - 1)); p.range.disabled = !run.frames.length; p.play.disabled = !run.frames.length;
-  // The index is polled every second: rebuild steps only when frames change, so a focused step keeps its focus.
+  const old = resume?.n ?? p.run.frames[p.index]?.n;
+  p.run = run; p.title.textContent = replayTitle(run); p.title.title = p.title.textContent; p.live.hidden = !run.live;
+  p.range.max = String(Math.max(0, run.frames.length - 1)); p.range.disabled = run.frames.length < 2;
+  p.play.disabled = run.frames.length < 2; p.live.disabled = !run.frames.length;
+  p.speed.disabled = p.play.disabled;
+  // Frames append, or are trimmed from the start by retention. Keep every surviving
+  // step button mounted so a live update cannot drop keyboard focus or scroll.
   const shape = run.frames.length + ':' + (run.frames[0]?.n ?? '');
-  if (p.shape !== shape) { p.shape = shape; p.steps.replaceChildren(); p.markers.replaceChildren(); }
-  if (p.steps.childElementCount === 0 && p.markers.childElementCount === 0) run.frames.forEach((f, i) => { if (!f.step) return;
-    const li = replayNode('li'), b = replayNode('button', ((f.at - run.at) / 1000).toFixed(1) + 's · ' + window.DotCopy.toolStatus(f.step)); b.type = 'button'; b.dataset.frame = String(i);
-    const jump = () => p.jump(i); b.addEventListener('click', jump); li.append(b); p.steps.append(li);
-    const marker = replayNode('button'); marker.type = 'button'; marker.title = window.DotCopy.toolStatus(f.step); marker.setAttribute('aria-label', window.DotCopy.toolStatus(f.step)); marker.style.left = (run.frames.length > 1 ? i / (run.frames.length - 1) * 100 : 0) + '%'; marker.addEventListener('click', jump); p.markers.append(marker);
-  });
-  p.seek(p.following ? run.frames.length - 1 : Math.max(0, run.frames.findIndex(f => f.n === old)));
+  if (p.shape !== shape) {
+    p.shape = shape;
+    p.cues ||= new Map();
+    const first = run.frames[0]?.n ?? Infinity;
+    for (const [n, cue] of p.cues) if (n < first) {
+      cue.li.remove(); cue.marker.remove(); p.cues.delete(n);
+    }
+    run.frames.forEach((f, index) => {
+      if (!f.step) return;
+      let cue = p.cues.get(f.n);
+      if (!cue) {
+        const name = window.DotCopy.toolStatus(f.step), li = replayNode('li');
+        const b = replayNode('button'), marker = replayNode('button');
+        b.type = marker.type = 'button';
+        b.append(replayNode('span', elapsed(f.at - run.at)), replayNode('span', name));
+        marker.tabIndex = -1; marker.title = name; marker.setAttribute('aria-label', name);
+        const jump = () => p.jump(Number(b.dataset.frame));
+        b.addEventListener('click', jump); marker.addEventListener('click', jump);
+        li.append(b); p.steps.append(li); p.markers.append(marker);
+        cue = { b, li, marker }; p.cues.set(f.n, cue);
+      }
+      cue.b.dataset.frame = String(index);
+      cue.marker.style.left = (run.frames.length > 1 ? index / (run.frames.length - 1) * 100 : 0) + '%';
+    });
+    p.steps.hidden = !p.cues.size;
+  }
+  if (jump >= 0 && run.frames[jump]) p.jump(jump);
+  else p.seek(p.following ? run.frames.length - 1 : Math.max(0, run.frames.findIndex(f => f.n === old)));
   return p;
 }
 let replayLoading = false, replayGeneration = 0, replayTimer, runsTimer;
-async function refreshReplays(force = false) {
-  if (!api?.replays || !panelOpen || replayLoading || document.hidden && force !== true) return;
-  const generation = replayGeneration;
+let replayRuns = [], selectedReplay = null, replayIntent = 0;
+const replaySearch = $('replaySearch');
+function focusReplay() {
+  const p = players.get(selectedReplay);
+  if (!p) return;
+  replayRows.get(selectedReplay)?.b.scrollIntoView({ block: 'nearest', container: 'nearest' });
+  (p.play.disabled ? p.title : p.play).focus({ preventScroll: true });
+  p.root.scrollIntoView({ block: 'nearest' });
+}
+function chooseReplay(id, focus = false) {
+  if (!panelOpen || !replayRuns.some(r => r.id === id)) return;
+  ++replayIntent;
+  selectedReplay = id;
+  paintReplays(replayRows.get(id)?.match);
+  if (focus) focusReplay();
+}
+function replayRow(run, index, query) {
+  const list = $('replayIndex');
+  let row = replayRows.get(run.id);
+  if (!row) {
+    const b = replayNode('button'), title = replayNode('strong'), meta = replayNode('span'), step = replayNode('span');
+    b.type = 'button'; b.dataset.replay = run.id; b.setAttribute('aria-controls', 'replayList');
+    b.append(title, meta, step);
+    b.addEventListener('click', () => chooseReplay(b.dataset.replay));
+    row = { b, title, meta, step }; replayRows.set(run.id, row);
+  }
+  const { b, title, meta, step } = row;
+  if (list.children[index] !== b) list.insertBefore(b, list.children[index] || null);
+  const name = replayTitle(run);
+  const time = stamp.format(run.at);
+  const length = elapsed((run.frames.at(-1)?.at ?? run.at) - run.at);
+  const today = new Date(run.at).toDateString() === new Date().toDateString();
+  const when = (run.live ? 'Live · ' : '') + (today ? todayStamp.format(run.at) : time) + (length === '0:00' ? '' : ' · ' + length);
+  const matches = text => !!text && String(text).toLocaleLowerCase().includes(query);
+  const whole = !query || [name, run.owner, when, time].some(matches);
+  // Match the visible wording as well as the stored step. Only a deliberate
+  // selection jumps to the cue, never a keystroke or an index refresh.
+  row.match = whole ? -1 : run.frames.findIndex(f => f.step && (matches(f.step) || matches(window.DotCopy.toolStatus(f.step))));
+  const label = (run.frames[row.match] || run.frames.findLast(f => f.step))?.step;
+  const detail = label ? window.DotCopy.toolStatus(label) : '';
+  if (title.textContent !== name) title.textContent = name;
+  if (meta.textContent !== when) meta.textContent = when;
+  if (step.textContent !== detail) step.textContent = detail;
+  b.title = [name, detail, time].filter(Boolean).join(' · ');
+  b.classList.toggle('live', !!run.live);
+  b.setAttribute('aria-pressed', String(run.id === selectedReplay));
+  b.hidden = !whole && row.match < 0;
+  return !b.hidden;
+}
+function paintReplays(jump) {
+  const query = replaySearch.value.trim().toLocaleLowerCase();
+  const ids = new Set(replayRuns.map(r => r.id));
+  for (const [id, row] of replayRows) if (!ids.has(id)) { row.b.remove(); replayRows.delete(id); }
+  if (!ids.size) { selectedReplay = null; replaySearch.value = ''; }
+  // Choose an initial recording once. Never substitute a different task's screenshots when this one expires.
+  if (!selectedReplay) selectedReplay = replayRuns.find(r => r.live && r.frames.length)?.id || replayRuns[0]?.id || null;
+  let visible = 0;
+  for (const [i, run] of replayRuns.entries()) if (replayRow(run, i, query)) visible++;
+  const active = replayRuns.find(r => r.id === selectedReplay && !replayRows.get(r.id).b.hidden);
+  for (const [id, p] of players) {
+    if (active?.id === id) continue;
+    p.suspend();
+    if (id !== selectedReplay || !ids.has(id)) {
+      // Keep just the cursor when changing tasks. The image and step DOM go away.
+      const row = replayRows.get(id);
+      if (row) row.cursor = { n: p.run.frames[p.index]?.n, following: p.following };
+      p.root.remove(); players.delete(id);
+    }
+  }
+  $('replays').hidden = !replayRuns.length;
+  $('replayCount').textContent = query ? visible + ' / ' + replayRuns.length : String(replayRuns.length);
+  $('replayIndex').hidden = (replayRuns.length < 2 && !!active) || !visible;
+  replaySearch.hidden = replayRuns.length < 2 && !query && document.activeElement !== replaySearch;
+  $('replayBlank').hidden = !!active;
+  const hint = !visible ? 'No matching replays' : ids.has(selectedReplay) ? 'Choose a replay' : 'This replay has expired';
+  if (!active && $('replayBlank').textContent !== hint) $('replayBlank').textContent = hint;
+  $('replayList').hidden = !active;
+  if (active) replayPlayer(active, jump);
+}
+async function refreshReplays(force = false, target = null) {
+  if (!api?.replays || !panelOpen || (replayLoading || document.hidden) && force !== true) return;
+  const generation = ++replayGeneration, intent = replayIntent;
   replayLoading = true;
   try {
-    const result = await api.replays(); if (!result?.ok || generation !== replayGeneration) return;
-    const ids = new Set(result.runs.map(r => r.id));
-    for (const [id, p] of players) if (!ids.has(id)) { clearTimeout(p.timer); ++p.request; p.root.remove(); players.delete(id); }
-    for (const run of result.runs) replayPlayer(run);
-    $('replays').hidden = !result.runs.length;window.DotPageMotion?.rows($('replayList'));
-  } finally { replayLoading = false; }
+    const result = await api.replays();
+    if (generation !== replayGeneration) return;
+    replayRuns = result?.ok ? result.runs : [];
+    replayLinks.clear();
+    for (const run of replayRuns) if (run.live && Number.isInteger(run.ghostId)) replayLinks.set(run.ghostId, run.id);
+    for (const [id, c] of cards) c.replay.hidden = !replayLinks.has(id);
+    if (replayIntent !== intent) target = null;
+    const found = target && replayRuns.some(r => r.id === target.id && (target.ghostId == null || r.ghostId === target.ghostId));
+    if (target) {
+      // The selected task may finish or expire before the view refreshes.
+      // A stale link must never reveal the previously selected task instead.
+      selectedReplay = found ? target.id : 'expired';
+      replaySearch.value = '';
+    }
+    paintReplays();
+    if (target) {
+      if (found) focusReplay();
+      else say('Replay expired or recording is off');
+    }
+  } finally { if (generation === replayGeneration) replayLoading = false; }
 }
+function showReplay(id, ghostId) {
+  return refreshReplays(true, { id, ghostId });
+}
+replaySearch.addEventListener('input', () => { ++replayIntent; paintReplays(); });
+replaySearch.addEventListener('keydown', e => {
+  if (e.isComposing) return;
+  if (e.key === 'Escape' && replaySearch.value) {
+    e.preventDefault(); ++replayIntent; replaySearch.value = ''; paintReplays();
+  } else if (e.key === 'Enter' || e.key === 'ArrowDown') {
+    e.preventDefault();
+    const b = $('replayIndex').querySelector('button:not([hidden])');
+    if (b && e.key === 'Enter') chooseReplay(b.dataset.replay, true);
+    else b?.focus();
+  }
+});
+$('replayIndex').addEventListener('keydown', e => {
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+  const all = [...$('replayIndex').querySelectorAll('button:not([hidden])')];
+  const index = all.indexOf(e.target);
+  if (index < 0) return;
+  e.preventDefault();
+  const next = e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : index + (e.key === 'ArrowDown' ? 1 : -1);
+  all[Math.max(0, Math.min(next, all.length - 1))].focus();
+});
 
 let runsVersion = 0, lastRuns;
 async function refreshRoutineRuns() {
@@ -462,7 +706,7 @@ async function refreshRoutineRuns() {
       replayNode('small', new Date(run.at).toLocaleString() + ' · $' + (Number.isFinite(run.cost) ? run.cost : 0).toFixed(4)));
     for (const id of run.replays || []) {
       const link = replayNode('a', 'Replay'); link.href = '#replay-' + id;
-      link.onclick = async e => { e.preventDefault(); await refreshReplays(); const player = players.get(id); if (player) player.root.scrollIntoView({ block: 'start' }); else say('Replay expired or recording is off'); };
+      link.onclick = async e => { e.preventDefault(); await showReplay(id); };
       row.append(link);
     }
     return row;
@@ -476,7 +720,7 @@ function syncReplayVisibility() {
   clearInterval(replayTimer); clearInterval(runsTimer);
   replayTimer = runsTimer = null;
   if (!panelOpen || document.hidden) {
-    ++replayGeneration; ++runsVersion;
+    ++replayGeneration; ++runsVersion; replayLoading = false;
     for (const player of players.values()) player.suspend();
     return;
   }
@@ -495,4 +739,4 @@ syncReplayVisibility();
 
 $('manageSchedules').onclick = () => api.schedules();
 
-api.on('schedules:replay', async ({ id }) => { while (replayLoading) await new Promise(resolve => setTimeout(resolve, 50)); await refreshReplays(true); const player = players.get(id); if (player) player.root.scrollIntoView({ block: 'start' }); else say('Replay expired or recording is off'); });
+api.on('schedules:replay', ({ id }) => showReplay(id));

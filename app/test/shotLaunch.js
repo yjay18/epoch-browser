@@ -481,7 +481,7 @@ module.exports = async ({ profile, win, shellView, tabs, layout, loaded, until, 
     }, 15000);
     await gwc.executeJavaScript('refreshReplays(true)');
     await until('live replay preview frame decoded', () => gwc.executeJavaScript(
-      '(() => { const imgs = [...document.querySelectorAll("#replayList .replay-screen img")]; return imgs.length >= 3 && imgs.every(i => !i.hidden && i.complete && i.naturalWidth > 0); })()'
+      '(() => { const imgs = [...document.querySelectorAll("#replayList .replay-screen img")]; return document.querySelectorAll("#replayIndex .live").length === 3 && imgs.length === 1 && imgs.every(i => !i.hidden && i.complete && i.naturalWidth > 0); })()'
     ), 15000);
     await gwc.executeJavaScript('window.scrollTo(0, 0); document.activeElement?.blur(); true');
     await blurAll();

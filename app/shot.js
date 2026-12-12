@@ -2764,13 +2764,13 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       setGhosts(true);const gv=ghostView();await until('replay view',()=>!gv.webContents.isLoading());
       await until('a replay frame',async()=> (await replays.of(profile).list()).some(r=>r.owner==='Orders review'&&r.frames.length));
       await fit(gv.webContents,gv.getBounds());
-      await gv.webContents.executeJavaScript('refreshReplays()');
+      await gv.webContents.executeJavaScript(`showReplay(${JSON.stringify(await g.replayId())})`);
       // wait for this run's own frame (another run's image used to pass), then let the scroll paint
       await until('the replay player',()=>gv.webContents.executeJavaScript(`(img => !!img && !img.hidden && img.complete && img.naturalWidth > 0)([...players.values()].find(p=>p.run.owner==='Orders review')?.img)`));
       await gv.webContents.executeJavaScript(`([...players.values()].find(p=>p.run.owner==='Orders review')?.root).scrollIntoView();true`);
       await sleep(SETTLE_MS); await shoot(p+'94-ghost-replay',[gv]);
       const waiting = await replays.of(profile).start('Waiting for page');
-      await gv.webContents.executeJavaScript('refreshReplays()');
+      await gv.webContents.executeJavaScript(`showReplay(${JSON.stringify(waiting)})`);
       await until('empty replay placeholder', () => gv.webContents.executeJavaScript(`!![...players.values()].find(p=>p.run.owner==='Waiting for page' && p.img.hidden && !p.placeholder.hidden)`));
       await gv.webContents.executeJavaScript(`players.get(${JSON.stringify(waiting)}).root.scrollIntoView();true`);
       await sleep(SETTLE_MS); await shoot(p+'94a-ghost-replay-waiting',[gv]); await replays.of(profile).end(waiting);

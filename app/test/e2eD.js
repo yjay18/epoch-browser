@@ -3,7 +3,7 @@
 const http = require('node:http'), fs = require('node:fs'), path = require('node:path');
 module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
   const W = mainExports.windowOf(P0), tabs = W.tabs, oldActive = tabs.activeId(), oldDock = W.dockOpen;
-  let replayThrottling;
+  let replayThrottling, originalFrame;
   const settings = require('../settings-store').of(P0), oldGhost = settings.get('ghost');
   const selection = require('../page-selection'), replays = require('../replays'), D = require('../dashboards');
   const server = http.createServer((_q, res) => { res.setHeader('content-type', 'text/html'); res.end(`<!doctype html><title>Selection fixture</title><style>body{margin:30px;font:18px system-ui}input{display:block;width:220px;height:28px;margin:10px;background:white;color:black}#metric{padding:20px;background:#cfc;width:240px}</style><p id="metric" role="status" aria-label="Orders">42 orders</p><input id="pw" type="password" value="password-private"><input id="cc" autocomplete="cc-number" value="4242424242424242"><input id="otp" autocomplete="one-time-code" value="485921"><iframe srcdoc="<input type=password value=frame-private>"></iframe><input id="q" type="search" value="plain search"><canvas id="cv" width="200" height="40" style="display:block;background:#cfc"></canvas>`); });
@@ -54,16 +54,74 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
     await until(async () => (await replays.of(P0).list()).some(r => r.owner === 'Phase D fixture' && r.frames.some(f => f.step === 'Compare totals')));
     recording = (await replays.of(P0).list()).find(r => r.owner === 'Phase D fixture');
     check('D: ghost records labelled encrypted frames in its profile', recording.live && fs.existsSync(path.join(P0.dir, 'replays', recording.id, 'run.bin')));
+    const replayStore = replays.of(P0), requested = [];
+    const archive = await replayStore.start('Older fixture');
+    const jpeg = await replayStore.frame(recording.id, recording.frames[0].n);
+    for (const step of ['Open orders', 'Read receipts', 'Finish review']) await replayStore.append(archive, jpeg.split(',')[1], step);
+    await replayStore.end(archive);
+    originalFrame = replayStore.frame;
+    let miss = true;
+    replayStore.frame = (id, n) => {
+      requested.push(id);
+      if (id === archive && n === 2 && miss) { miss = false; return null; }
+      return originalFrame(id, n);
+    };
     await S('dot.ghosts.open()'); await until(() => W.ghostView && !W.ghostView.webContents.isLoading()); const G = js => W.ghostView.webContents.executeJavaScript(js);
     // The test window is never shown, so the panel would report document.hidden and never poll replays; keep it 'visible'.
     replayThrottling = W.ghostView.webContents.getBackgroundThrottling();
     W.ghostView.webContents.setBackgroundThrottling(false);
     await until(() => G(`players.size>0`));
     check('65 replay paints a decoded image', !!await until(() => G(`[...players.values()].some(p => !p.img.hidden && p.img.complete && p.img.naturalWidth > 0)`)));
+    check('replay index requests frames for only the selected run', requested.length > 0 && requested.every(id => id === recording.id) &&
+      await G(`players.size === 1 && document.querySelectorAll('#replayIndex button').length >= 2 && document.querySelectorAll('.replay-screen').length === 1`));
+    check('the live recording link stays out of the stored index', !('ghostId' in (await replayStore.list()).find(r => r.id === recording.id)) &&
+      await G(`replayLinks.get(${g.id}) === ${JSON.stringify(recording.id)}`));
+    const search = term => G(`replaySearch.value = ${JSON.stringify(term)}; replaySearch.dispatchEvent(new Event('input')); true`);
+    await search('receipts');
+    check('search matches recorded steps and clears the previous image without opening another one',
+      !requested.includes(archive) && await G(`document.querySelectorAll('#replayIndex button:not([hidden])').length === 1 &&
+        !document.querySelector('.replay-screen img').hasAttribute('src') && !document.getElementById('replayBlank').hidden`));
+    await G(`replaySearch.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })); true`);
+    check('Return opens the matching step directly with a single player', !!await until(() => G(`
+      players.size === 1 && (p => p?.shown === p?.run.id + ':1' && p.index === 1 && !p.playing &&
+        p.steps.querySelector('[aria-current=true]')?.textContent.includes('receipts'))(players.get(${JSON.stringify(archive)}))`)) &&
+      requested.filter(id => id === archive).length === 1);
+    const savedPlayer = code => G(`(async p=>{${code}})(players.get(${JSON.stringify(archive)}))`);
+    await savedPlayer('await p.seek(2); return true');
+    const afterMiss = requested.length;
+    await G('refreshReplays(true)');
+    check('an unavailable frame shows Retry and is not polled in the background', requested.length === afterMiss &&
+      await savedPlayer("return p.img.hidden && !p.img.hasAttribute('src') && p.placeholder.querySelector('button')?.textContent === 'Retry'"));
+    await savedPlayer("p.placeholder.querySelector('button').click();return true");
+    check('Retry only reloads that frame', !!await until(() => savedPlayer("return p.shown === p.run.id+':2'")) &&
+      requested.length === afterMiss + 1 && requested.at(-1) === archive);
+    await savedPlayer('await p.seek(1);return true');
+    await search('missing fixture text');
+    check('Escape clears replay search without closing Ghost tabs', await G(`
+      replaySearch.dispatchEvent(new KeyboardEvent('keydown', { key:'Escape', bubbles:true, cancelable:true }));
+      !replaySearch.value && panelOpen && document.getElementById('replayBlank').hidden`));
     const pendingReplay = await replays.of(P0).start('Waiting fixture');
-    await G('refreshReplays()');
+    await G('refreshReplays(true)');
+    await G(`replayRows.get(${JSON.stringify(pendingReplay)}).b.click(); true`);
     check('65 an empty replay shows a waiting message without a broken image', !!await until(() => G(`(p=>!!p && p.img.hidden && !p.img.hasAttribute('src') && !p.placeholder.hidden)(players.get(${JSON.stringify(pendingReplay)}))`)));
     await replays.of(P0).end(pendingReplay);
+    await replayStore.purge();
+    await G('refreshReplays(true)');
+    check('an expired selection cannot display another recording', await G(`!players.size &&
+      document.getElementById('replayBlank').textContent.includes('expired') && !document.querySelector('.replay-screen img')`));
+    await G(`replayRows.get(${JSON.stringify(archive)}).b.click(); true`);
+    check('returning to an archive keeps just the previous scrub position',
+      !!await until(() => G(`players.get(${JSON.stringify(archive)})?.index === 1 && !!players.get(${JSON.stringify(archive)})?.shown`)));
+    await G(`showReplay(${JSON.stringify(pendingReplay)})`);
+    check('a stale direct replay link never opens a different task', await G(`!players.size &&
+      document.getElementById('replayBlank').textContent.includes('expired') && !document.querySelector('.replay-screen img')`));
+    await G(`cards.get(${g.id}).replay.click(); true`);
+    check('a live card opens its own recording and names its timeline', !!await until(() => G(`players.size === 1 &&
+      players.get(${JSON.stringify(recording.id)})?.range.hasAttribute('aria-valuetext') && !!players.get(${JSON.stringify(recording.id)}).shown`)));
+    check('live index updates preserve a focused step', await G(`(async () => {
+      const step = document.querySelector('.replay-steps button'); step.focus(); await refreshReplays(true);
+      return step.isConnected && document.activeElement === step;
+    })()`));
     check('D: player has scrubber, step markers, step list and playback speeds', await G(`!!document.querySelector('.replay-controls input[type=range]') && !!document.querySelector('.replay-markers button') && [...document.querySelector('.replay-controls select').options].map(o=>o.textContent).join(',')==='1×,2×,4×'`));
     await G(`(p=>{p.following=false;p.seek(0)})([...players.values()].find(p=>p.run.owner==='Phase D fixture'));true`);
     check('D: a live run can scrub back', await G(`[...players.values()].find(p=>p.run.owner==='Phase D fixture').following===false`));
@@ -73,6 +131,27 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
       const current = p.shown, late = p.seek(1); await p.seek(0); await late;
       return p.index === 0 && p.shown === current;
     `));
+    const beforeInspect = requested.length;
+    check('Inspect pauses on the already decoded frame and can magnify it', await player(`
+      p.play.click(); p.inspect.focus(); p.inspect.click();
+      const displayed = viewer.open && !p.playing && !p.following && viewer.querySelector('img') === p.img;
+      const fitWidth = p.img.getBoundingClientRect().width;
+      document.getElementById('inspectZoom').click();
+      const enlarged = fitWidth > 0 && p.img.getBoundingClientRect().width > fitWidth &&
+        document.activeElement === stage && stage.scrollLeft === 0 && stage.scrollTop === 0;
+      zoom.click();
+      const fit = p.img.getBoundingClientRect().width === fitWidth;
+      const box = p.img.getBoundingClientRect();
+      p.img.dispatchEvent(new MouseEvent('click', { bubbles:true,
+        clientX:box.left + box.width * .7, clientY:box.top + box.height * .5 }));
+      return displayed && enlarged && fit && stage.classList.contains('enlarged') && stage.scrollLeft > 0 && p.index === 0;
+    `));
+    W.ghostView.webContents.sendInputEvent({ type:'keyDown', keyCode:'Escape' });
+    W.ghostView.webContents.sendInputEvent({ type:'keyUp', keyCode:'Escape' });
+    check('Escape closes just the frame and leaves the cursor, focus and image in place', !!await until(() => player(`
+      return !viewer.open && !viewer.querySelector('img') && p.screen.contains(p.img) && !p.img.hidden &&
+        p.index === 0 && panelOpen && document.activeElement === p.inspect;
+    `)) && requested.length === beforeInspect);
     check('341 a step jump pauses play and updates the accessible action', await player(`
       p.play.click();p.steps.querySelector('button').click();
       return !p.playing && !p.following && p.play.getAttribute('aria-label')==='Play replay';
@@ -96,18 +175,26 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
       await until(()=>mainExports.windowOf(P0)===W);
     }
     await player("p.play.click();return true");
-    await S("dot.ghosts.open()");
+    await G("document.getElementById('closeGhosts').click();true");
     check('355 closing Ghost tabs stops polling and pauses replay, even when the retained view reports visible',
-      !!await until(()=>G("!panelOpen && !replayTimer && !runsTimer && [...players.values()].every(p=>!p.playing && !p.loading)")));
+      !!await until(()=>G("!panelOpen && !replayTimer && !runsTimer && [...players.values()].every(p=>!p.playing && !p.loading && !p.img.hasAttribute('src'))")));
     check('355 closing the panel does not end the live task', (await replays.of(P0).list()).some(r=>r.id===recording.id && r.live));
     await S("dot.ghosts.open()");
     check('355 reopening restarts one set of updates and preserves the paused player',
       !!await until(()=>G("!!(panelOpen && replayTimer && runsTimer && [...players.values()].some(p=>p.run.owner==='Phase D fixture' && !p.playing))")));
+    await until(() => player('return !!p.shown && !p.loading'));
+    await player('p.img.click(); return true');
+    check('the frame is open before the recording expires', await G('viewer.open'));
     g.close(); g = null;
     await until(async () => !(await replays.of(P0).list()).find(r => r.id === recording.id)?.live);
     check('D: ended runs remain playable', !!await replays.of(P0).frame(recording.id, recording.frames[0].n));
     settings.set('ghost', { ...oldGhost, replay: 'off' }); await replays.of(P0).purge(); check('D: Off deletes prior recordings', (await replays.of(P0).list()).length === 0);
+    await G('refreshReplays(true)');
+    check('turning replay off removes all links and decoded frames', await G(`!replayLinks.size && !players.size && !replayRows.size &&
+      !viewer.open && !viewer.querySelector('img') && !document.getElementById('inspectTitle').textContent &&
+      document.getElementById('replays').hidden && !document.querySelector('.replay-screen img')`));
   } finally {
+    if (originalFrame) replays.of(P0).frame = originalFrame;
     selection.pending.get(W)?.end(); if (pickerPromise) await pickerPromise.catch(() => {}); g?.close();
     settings.set('ghost', oldGhost); if (W.ghostsOpen) await S('dot.ghosts.open()');
     if (replayThrottling !== undefined && !W.ghostView.webContents.isDestroyed()) W.ghostView.webContents.setBackgroundThrottling(replayThrottling);

@@ -198,7 +198,9 @@ Clicking, scrolling or typing in an agent-controlled page pauses its task.
 Take over pauses the task. Select Show what I do in its options to record a masked demonstration.
 When several tasks are paused, choose which one to resume in the bar. Each keeps its own draft and Keep tab choice.
 Hand back resumes with your note and a short before/after outline. Secrets and payment fields are excluded.
-After a verification check, use Resume. In replays, choose a step to pause there or Live to follow the task again.
+After a verification check, use **Resume**.
+
+Choose **Replay** on a task preview to see its recorded steps. Search recordings by name or step, then press Enter to pause at a match. **Inspect** enlarges the recorded picture without opening the live page. Choose **Zoom in** for details or **Fit** to see it all. Escape returns to that step. Choose **Live** to follow a running task again. Closing Ghost tabs leaves your tasks running.
 Stop/Escape ends a task and withdraws outstanding permission cards.
 Security-sensitive operations keep their exact target and trusted-sender checks.
 

@@ -17,6 +17,7 @@
     <div class="actions">
       <button id="waiting" type="button" class="btn quiet" aria-pressed="false" aria-controls="list" hidden></button>
       <button id="manageSchedules" type="button" class="btn quiet">Schedules</button>
+      <button class="close-button" id="closeGhosts" type="button" aria-label="Close Ghost tabs" title="Close Ghost tabs (Esc)">×</button>
     </div>
   </div>
   <div class="bar" id="peekbar" hidden>
@@ -32,9 +33,27 @@
   <p class="empty" id="empty" hidden><svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path stroke-dasharray=".1 3.2" d="M5 26V14a11 11 0 0 1 22 0v12l-5-4-6 5-6-5-5 4Z"/><path stroke-width="3" d="M12 14h.1M20 14h.1"/></svg>No ghost tabs</p>
   <ul class="grid" id="list" aria-label="Ghost tabs"></ul>
   <section id="routineRuns" aria-label="Runs" hidden><h2>Runs</h2><div id="routineRunList"></div></section>
-  <section id="replays" aria-label="Replays" hidden><h2>Replays</h2><div id="replayList"></div></section>
+  <section id="replays" aria-label="Replays" hidden>
+    <div class="replay-heading">
+      <h2>Replays <span id="replayCount"></span></h2>
+      <input id="replaySearch" class="field" type="search" aria-label="Search replays" placeholder="Search replays" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="replay-browser">
+      <div id="replayIndex" role="group" aria-label="Recorded tasks"></div>
+      <div id="replayList"></div>
+      <p class="replay-blank" id="replayBlank" role="status" hidden></p>
+    </div>
+  </section>
   <p class="status" id="status" role="status" aria-live="polite"></p>
 </main>
+<dialog id="inspectFrame" aria-labelledby="inspectTitle" aria-describedby="inspectStep">
+  <header>
+    <div><h2 id="inspectTitle"></h2><p id="inspectStep"></p></div>
+    <button id="inspectZoom" type="button" class="btn">Zoom in</button>
+    <button id="inspectClose" type="button" class="close-button" aria-label="Close frame" title="Close frame (Esc)" autofocus>×</button>
+  </header>
+  <div id="inspectStage" tabindex="0" role="region" aria-label="Recorded page"></div>
+</dialog>
 <template id="card">
   <li class="ghost">
     <div class="thumb">
@@ -42,6 +61,7 @@
       <span class="phase"></span>
       <button class="btn small watch" data-act="peek" type="button">Watch</button>
       <button class="btn small watch" data-act="show" type="button" hidden>Go to tab</button>
+      <button class="btn small replay-link" data-act="replay" type="button" aria-controls="replays" hidden>Replay</button>
     </div>
     <div class="meta">
       <p class="who"><span class="kind"></span><span class="owner" dir="auto"></span><span class="cost mono"></span></p>

@@ -106,7 +106,7 @@ function of(P) {
   }
   return stores.get(P.id);
 }
-function start(P, wc, owner) {
+function start(P, wc, owner, ghostId) {
   if (!P || P.incognito) return { step() {}, end() {} };
   const s = of(P), id = s.start(owner); let ended = false, busy = false, queue = Promise.resolve();
   const sample = async text => {
@@ -120,16 +120,27 @@ function start(P, wc, owner) {
     } catch {} // unreadable pages never get an unmasked fallback
   };
   const timer = setInterval(() => { if (busy || ended) return; busy = true; queue = queue.then(() => sample('')).finally(() => { busy = false; }); }, 500); timer.unref();
-  const r = { id, step(text) { if (!ended) queue = queue.then(() => sample(label(text))); },
+  const r = { id, store: s, ghostId, run: null, step(text) { if (!ended) queue = queue.then(() => sample(label(text))); },
     end() { if (ended) return; ended = true; clearInterval(timer); recorders.delete(r); queue.finally(async () => { const run = await id; if (run) await s.end(run); }).catch(() => {}); } };
-  recorders.add(r); return r;
+  recorders.add(r);
+  id.then(run => { if (run) r.run = run; else r.end(); }, () => r.end());
+  return r;
 }
 function register(c) {
   if (c.isTest) testSafe = testEncryption();
   // Retention changes delete at once, also for profiles whose replay store this session never opened.
   for (const P of c.profiles.list()) sweep(P);
   require('./settings-store').onAnyChange((P, key) => { if (key === 'ghost') sweep(P); });
-  c.handle('replays:list', async (_p, { profile }) => ({ ok: true, runs: profile.incognito ? [] : await of(profile).list() }), 'ghosts');
+  c.handle('replays:list', async (_p, { profile }) => {
+    if (profile.incognito) return { ok: true, runs: [] };
+    const store = of(profile), runs = await store.list();
+    // The association lives only in this process and only on the viewer's copy.
+    // Never persist a reusable tab ID or send recording IDs to pages or agents.
+    const live = new Map();
+    for (const r of recorders) if (r.store === store && r.run && Number.isInteger(r.ghostId)) live.set(r.run, r.ghostId);
+    for (const run of runs) if (run.live && live.has(run.id)) run.ghostId = live.get(run.id);
+    return { ok: true, runs };
+  }, 'ghosts');
   c.handle('replays:frame', async ({ id, n }, { profile }) => ({ ok: true, image: profile.incognito || typeof id !== 'string' ? null : await of(profile).frame(id, n) }), 'ghosts');
   const timer = setInterval(() => { for(const P of c.profiles.list())sweep(P);for (const s of stores.values()) if(c.profiles.isUnlocked(s.profile))s.purge().catch(() => {}); }, 3600e3); timer.unref();
   c.app?.on('before-quit', () => { clearInterval(timer); for (const r of recorders) r.end(); });

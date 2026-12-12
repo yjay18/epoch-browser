@@ -4869,6 +4869,15 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "384": {
+      "summary": "Search Ghost recordings and inspect one replay at a time",
+      "areas": ["ghost-viewer", "chat-agent", "schedules-memory", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "341", "scope": "Keep a single selected player and search its step labels."},
+        {"kind": "amends", "target": "355", "scope": "Release decoded frames in addition to pausing playback."},
+        {"kind": "amends", "target": "65", "scope": "Pair a live ghost with its recording only in the trusted viewer."}
+      ]
+    },
     "383": {
       "summary": "Keep a command through window reactivation and apply the final divider position",
       "areas": ["shell-ipc", "tabs-navigation", "extensions-plugins", "tests"],

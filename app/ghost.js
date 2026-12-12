@@ -393,7 +393,7 @@ function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, p
   require('./safe-browsing').watch(P, g.wc);
   g.handle = handleOf(g);
   ghosts.set(g.id, g);
-  g.replay = embedded ? null : require('./replays').start(P, g.wc, who);
+  g.replay = embedded ? null : require('./replays').start(P, g.wc, who, g.id);
   view.setBackgroundColor(require('./motion').color(P));
   view.setVisible(false);
   view.setBounds(area(P));

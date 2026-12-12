@@ -16,6 +16,8 @@ Never expose a native page bridge to model content. Ordinary live transfers pres
 
 ## Current rules
 
+§384. The visible replay list requests pixels only for the selected run. Search metadata locally. Only an explicit selection seeks a matching step. Use profile-local live associations for card links and never substitute a different image after expiry. Inspect reuses the already masked frame and drops it on close or retention changes.
+
 §367. Approval on an interactive task replaces Steer with Review. Only the original owner may show or resolve the decision. Retain unsent text, reject stale request numbers and prevent Enter in the draft from taking any action during approval.
 
 §355. Respect panel visibility and document visibility together. Closing Ghost tabs pauses playback and cancels polling while work continues.
