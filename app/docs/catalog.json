@@ -4869,6 +4869,14 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "383": {
+      "summary": "Keep a command through window reactivation and apply the final divider position",
+      "areas": ["shell-ipc", "tabs-navigation", "extensions-plugins", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "277", "scope": "Preserve the slash after a native window activation change."},
+        {"kind": "amends", "target": "25", "scope": "Use the final pointer position before shrinking the splitter."}
+      ]
+    },
     "382": {
       "summary": "Separate vocal cues from drums and retain playback events during a slow probe",
       "areas": ["voice-media", "tabs-navigation", "tests"],

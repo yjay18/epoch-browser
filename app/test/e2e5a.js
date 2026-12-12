@@ -86,6 +86,14 @@ module.exports = async h => {
     const originalSpace=tabs.currentSpace(), target=tabs.spaces.ids().find(id=>id!==originalSpace);store.configure({transitions:{default:'fade',random:[],pairs:{}}});tabs.setSpace(target);check('real space switches run a transition and reveal their destination',tabs.currentSpace()===target&&host.transitions.has(P0.id));await S(`dot.transition.skip()`);tabs.setSpace(originalSpace);host.endTransition(P0);store.configure({transitions:{default:'fade',random:['fade','dot-dissolve'],pairs:{'a>b':'fixture-art','b>a':''}}});
     let tr=host.startTransition(P0,'a','b');await until(()=>tr.view.webContents.executeJavaScript(`!!window.pluginContext`));r=await tr.view.webContents.executeJavaScript('pluginContext');check('transition gets from, to and the scene context',r.from==='a'&&r.to==='b'&&r.profile===P0.name&&r.settings.flag);check('transition done reveals the destination',!!await until(()=>!host.transitions.has(P0.id)));
     store.set(m.id,{settings:{seconds:10}});tr=host.startTransition(P0,'a','b');tr.view.webContents.sendInputEvent({type:'keyDown',keyCode:'Escape'});check('Esc always skips a transition',!!await until(()=>!host.transitions.has(P0.id)));
+    tr = host.startTransition(P0, 'a', 'b');
+    check('a different window cannot skip the running transition', !host.endTransition(P0, 'bar', {}) && host.transitions.get(P0.id) === tr);
+    const command = await invoke('ui:focus-bar', shell, { target: 'command', text: '/vis' });
+    check('the transition ends as soon as the bar accepts a command', command.ok && !host.transitions.has(P0.id) &&
+      !!await until(() => S("!transitionActive && document.activeElement === cmd && cmd.value === '/vis' && !menu.hidden")));
+    shell.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+    shell.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
+    check('the first Escape dismisses the command menu', !!await until(() => S("menu.hidden && document.activeElement !== cmd")));
     tr=host.startTransition(P0,'a','b');await S(`document.querySelector('#skipTransition').click()`);check('trusted skip button ends a transition',!!await until(()=>!host.transitions.has(P0.id)));
     tr=host.startTransition(P0,'a','b');await until(()=>!tr.view.webContents.isLoading());tr.view.webContents.forcefullyCrashRenderer();check('crashed transition still shows the destination',!!await until(()=>!host.transitions.has(P0.id)));
     store.patch(m.id,{files:{'transition.js':'while(true) {}'}});await I(`dotInternal.plugins.preview('fixture-art')`);await until(()=>store.edit(m.id).previewed);await S(`dot.plugins.resolvePreview(true)`);

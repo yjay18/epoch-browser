@@ -19,6 +19,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§383. Preserve the caret of a command with an open menu across native deactivation only while the DOM field retains focus. A drag of the expanded splitter uses the pointer-up position before shrinking. Cancel any pending animation frame on release.
+
 §375. Each loaded bar can mark startup complete after ten seconds. Reload, crash and destruction cancel that bar’s timer. Settings refreshes update status on updates:changed. A signal dismisses a restart offer without affecting unrelated questions.
 
 §365. Opening Send feedback prepares no image. All attachments are off. `feedback:prepare` accepts `{}` for the report or `{report, capture}` to start or cancel its screenshot. A new capture requires the same tab, document and URL. Send waits for capture. The owner sees the exact address and can draw, move and resize masks, including with a keyboard. Toggling a prepared image off and on preserves the edits.

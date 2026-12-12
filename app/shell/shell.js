@@ -902,6 +902,9 @@ async function go(input) {
 function enterBar() {
   term.classList.add('bar-editing');
   term.classList.remove('url-idle'); urlView.replaceChildren();
+  // Reactivating a window with a command open is a continuation. Keep the
+  // caret (and the highlighted result) where the owner left it.
+  if (!menu.hidden && cmd.value.startsWith('/')) return;
   if (askMode && cmd.value === barText()) cmd.value = '';
   else if (!askMode && !cmd.value) cmd.value = barText();
   cmd.select();
@@ -924,6 +927,10 @@ cmd.addEventListener('mousedown', () => { freshClick = document.activeElement !=
 cmd.addEventListener('mouseup', e => { if (freshClick) { e.preventDefault(); cmd.select(); freshClick = false; } });
 cmd.addEventListener('focus', enterBar);
 cmd.addEventListener('blur', e => {
+  // A native view can lose activation just after "/" raises the shell. In
+  // that case the field still owns DOM focus. A click away, explicit blur,
+  // tab change, submission or Escape still dismisses the command as usual.
+  if (!submitted && !menu.hidden && !e.relatedTarget && document.activeElement === cmd && !document.hasFocus()) return;
   if (!term.contains(e.relatedTarget)) closeMenu();
   closeSuggest();
   if (!submitted) restoreBar(true); else paintUrl(true);   // a just-submitted address stays until the page's own URL arrives
@@ -3088,8 +3095,12 @@ if (isSplit) {
     div.style.left = dragging && wide() ? (x ?? ratio * innerWidth) + 'px' : '50%';
     div.setAttribute('aria-valuenow', String(Math.round(ratio * 100)));
   };
-  const end = () => {
+  const end = event => {
     if (!dragging) return;
+    // The release can be farther along than the last animation frame. Use
+    // its position before the native view shrinks back to the 6 px divider.
+    if (frame) { cancelAnimationFrame(frame); frame = 0; }
+    if (event?.type === 'pointerup' && x != null && wide()) call(dot.split.ratio(event.clientX / innerWidth));
     dragging = false; x = null; root.classList.remove('dragging');
     call(dot.split.drag(false)); place();
   };

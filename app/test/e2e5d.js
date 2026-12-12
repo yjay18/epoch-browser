@@ -83,6 +83,19 @@ module.exports = async h => {
     await until(async () => (await bar()).value === 'half typed');
     await S(`document.getElementById('cmd').blur(); true`);
     check('5d blur without submitting restores the URL', (await bar()).value === url);
+    // A native view can temporarily lose activation while "/" raises its menu. The DOM field still owns the edit.
+    await S("focusCmd('/'); true");
+    await shell.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: false });
+    const away = await S("({ editing: document.activeElement === cmd, blurred: !document.hasFocus(), menu: !menu.hidden, value: cmd.value })");
+    await shell.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
+    b = await bar();
+    check('5d window deactivation keeps the slash and caret for the next key',
+      away.editing && away.blurred && away.menu && away.value === '/' && b.value === '/' && b.start === 1 && b.end === 1, { away, b });
+    type('vis');
+    check('5d typing after reactivation continues the same command', !!await until(() => S("cmd.value === '/vis' && !menu.hidden")));
+    await click(at.x, await S("innerHeight - 15"));
+    check('5d a click outside the command list dismisses it and restores the address',
+      !!await until(async () => (await bar()).value === url && await S('menu.hidden && document.activeElement !== cmd')), await bar());
     // type to search: the typed words replace the URL, suggestions hang below, Enter searches and the bar lets go
     await click(at.x, at.y); type('kumquat');
     check('5d typing replaces the selected URL', (await until(async () => (await bar()).value === 'kumquat')) && true);

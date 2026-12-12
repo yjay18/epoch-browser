@@ -16,6 +16,8 @@ Validate packages and permissions before activation. Local plugin art receives n
 
 ## Current rules
 
+§383. Capture the window that started a plugin transition. An explicit request to focus that window’s bar ends the transition before focusing. Skip, Escape and window close from another window cannot end it. Finishing must preserve existing bar focus.
+
 §364. Refresh every loaded Resume, Recall, reading list and Task Manager when the profile Look changes, just as on initial load.
 
 §239 starts extension store background timers only after the session’s first owner web navigation: first check one minute later, then daily. Explicit checks and _setStore fixture hooks are unchanged.

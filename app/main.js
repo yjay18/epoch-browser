@@ -370,7 +370,9 @@ function createWindow(P, { fill, body, bounds } = {}) {
   require('./home-themes').bindWindow(P, win);
   m.setSearchTemplate(settings.of(P).searchTemplate()); // each window searches with its own profile's engine
   if (firstOfP) setCurrent(W); // a further window becomes current when it is focused or used (27.3)
-  swc.on('before-input-event', (e, i) => { if (i.type === 'keyDown' && i.key === 'Escape' && pluginHost.transitions.has(P.id)) { e.preventDefault(); pluginHost.endTransition(P); } });
+  swc.on('before-input-event', (e, i) => {
+    if (i.type === 'keyDown' && i.key === 'Escape' && pluginHost.endTransition(P, 'skip', W)) e.preventDefault();
+  });
   win.on('resize', () => layout(W));
   // 'close' fires for the red button and for Cmd+Q while the tabs are still alive
   visualizer.bind(W);
@@ -518,7 +520,7 @@ function closeWindow(W) {
   for (const resolve of [...W.pending.values()]) resolve(false);
   for (const p of [...W.prompts.values()]) p.finish(p.ask.safe);
   if (rest.length) { // 27.3: P keeps another window, so only this one goes; its stores, ghosts, tasks and lock stay
-    try { pluginHost.endTransition(P, 'closed'); pluginHost.closePreview(P); dashboards.closeBackground(P); } catch {}
+    try { pluginHost.endTransition(P, 'closed', W); pluginHost.closePreview(P); dashboards.closeBackground(P); } catch {}
     try { W.tabs.dispose(); } catch {}
     for (const v of [W.shellView, W.dock, W.ghostView, W.tabRail]) { try { if (v && !v.webContents.isDestroyed()) v.webContents.close(); } catch {} }
     return;
@@ -804,6 +806,9 @@ async function focusShell(W, target, text) {
     }
   }
   if (!W || !W.shellView || W.shellView.webContents.isDestroyed()) return;
+  // A command or search takes over the keyboard immediately. Otherwise the
+  // transition can steal the first Escape or focus the page as typing starts.
+  if (target !== 'internal-page') pluginHost.endTransition(W.profile, 'bar', W);
   endPageFs(W); // ⌘L, ⌘F, ⌘T during a page's full screen: the bar comes back first, as in Chrome
   W.barRevealed = true; layout(W);
   W.shellView.webContents.focus();
@@ -1844,7 +1849,7 @@ app.on('web-contents-created', (_e, wc) => {
       if (W.ghostView?.webContents !== wc) { e.preventDefault(); setGhosts(W, false); }
       return;
     }
-    if (P && i.type==='keyDown' && i.key==='Escape' && pluginHost.transitions.has(P.id)) { e.preventDefault(); pluginHost.endTransition(P); }
+    if (owner && i.type === 'keyDown' && i.key === 'Escape' && pluginHost.endTransition(P, 'skip', owner)) e.preventDefault();
   });
 });
 

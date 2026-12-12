@@ -411,8 +411,12 @@ module.exports = async h => {
       const store = plugins.of(P0), lay = o => { store.configure({ layout: { ...savedLayout, position: 'top', verticalTabs: false, autoHide: false, compact: false, ...o } }); Wr.win.emit('resize'); };
       lay({ verticalTabs: true }); await panesOk(R, 'vertical tabs');
       lay({ position: 'bottom' }); await panesOk(R, 'bottom bar');
-      lay({}); await S(`dot.chat.toggle()`); await until(() => Wr.dockOpen); await panesOk(R, 'chat dock');
-      await S(`dot.chat.toggle()`); await until(() => !Wr.dockOpen);
+      lay({});
+      if (!Wr.dockOpen) await S(`dot.chat.toggle()`);
+      check('the chat dock is open for the split layout check', !!await until(() => Wr.dockOpen));
+      await panesOk(R, 'chat dock');
+      if (Wr.dockOpen) await S(`dot.chat.toggle()`);
+      check('the chat dock closes before the next layout', !!await until(() => !Wr.dockOpen));
       store.configure({ layout: savedLayout }); Wr.win.emit('resize'); await sleep(200);
       r = await S(`dot.split.swap()`);
       check('swap puts each side on the other', r.ok && JSON.stringify(tabs.splitOf(L)) === JSON.stringify({ left: R, right: L, ratio: 0.5 }) && vb(R).x < vb(L).x
@@ -430,8 +434,12 @@ module.exports = async h => {
       await D(`dot.split.ratio(0.5)`); await sleep(150);
       const g0 = splitter().getBounds();
       spw.sendInputEvent({ type: 'mouseDown', x: 3, y: 40, button: 'left', clickCount: 1 });
-      await until(() => splitter().getBounds().width > 6, 3000);
-      for (const k of [0.45, 0.4, 0.35]) { spw.sendInputEvent({ type: 'mouseMove', x: Math.round(f0.width * k), y: 40, modifiers: ['leftButtonDown'] }); await sleep(120); }
+      const covered = await until(async () => splitter().getBounds().width === f0.width && await D('innerWidth') === f0.width, 3000);
+      check('the expanded splitter is ready to track a drag across both panes', !!covered,
+        { frame: f0.width, shell: await D('innerWidth'), splitter: splitter().getBounds().width, dock: Wr.dockOpen });
+      for (const k of [0.45, 0.4]) spw.sendInputEvent({ type: 'mouseMove', x: Math.round(f0.width * k), y: 40, modifiers: ['leftButtonDown'] });
+      check('the divider follows the pointer while held', !!await until(() => Math.abs(tabs.splitOf(R).ratio - 0.4) < 0.015, 3000), tabs.splitOf(R));
+      // Release past the last painted move, before another frame can draw.
       spw.sendInputEvent({ type: 'mouseUp', x: Math.round(f0.width * 0.35), y: 40, button: 'left', clickCount: 1 });
       check('a pointer drag on the divider moves it', !!await until(() => splitter().getBounds().width === 6 && Math.abs(tabs.splitOf(R).ratio - 0.35) < 0.03, 3000), { ratio: tabs.splitOf(R).ratio, g0, g: splitter().getBounds() });
       r = await invoke('split:ratio', W(L), { ratio: 0.6 });

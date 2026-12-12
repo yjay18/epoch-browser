@@ -123,9 +123,19 @@ function startTransition(P, from, to, { hold = [], sourceRects = [] } = {}) {
   const id = plugins.transition(P, from, to); if (!id) return null;
   const W = require('./profiles').windowOf(P); if (!W || W.win.isDestroyed()) return null;
   let r; try { r = make(P, id, 'transition', { prefs: W.viewPrefs, context: { from, to } }); } catch { return null; }
+  r.ownerWindow = W;
   transitions.set(P.id, r);
   let timer;
-  r.stop = reason => { if (transitions.get(P.id) !== r) return; transitions.delete(P.id); clearTimeout(timer); r.release(); try { W.win.contentView.removeChildView(r.view); } catch {} r.close(); W.shellView.webContents.send('transition:update', { active: false, reason }); W.tabs.wcOf(W.tabs.activeId())?.focus(); };
+  r.stop = reason => {
+    if (transitions.get(P.id) !== r) return;
+    transitions.delete(P.id); clearTimeout(timer); r.release();
+    try { W.win.contentView.removeChildView(r.view); } catch {}
+    r.close();
+    const bar = W.shellView.webContents;
+    if (bar.isDestroyed()) return;
+    bar.send('transition:update', { active: false, reason });
+    if (reason !== 'bar' && reason !== 'closed' && !bar.isFocused()) W.tabs.wcOf(W.tabs.activeId())?.focus();
+  };
   const live = v => !!v?.webContents && !v.webContents.isDestroyed(); // a held view can close while held (a replaced start page)
   r.held = new Set(hold.filter(v => live(v) && v !== W.tabs.viewOf(W.tabs.activeId())));
   r.release = () => { clearTimeout(r.releaseTimer); if (!r.held.size) return; const active = W.tabs.viewOf(W.tabs.activeId()); for (const v of r.held) if (v !== active && live(v)) v.setVisible(false); r.held.clear(); require('./dashboards').syncBackground(P); refresh(P); };
@@ -138,7 +148,12 @@ function startTransition(P, from, to, { hold = [], sourceRects = [] } = {}) {
   W.shellView.webContents.send('transition:update', { active: true, from, to, id });
   r.view.webContents.loadURL(r.url).catch(() => r.stop('failed')); r.view.webContents.focus(); return r;
 }
-function endTransition(P, reason = 'skip') { transitions.get(P.id)?.stop(reason); }
+function endTransition(P, reason = 'skip', origin) {
+  const r = transitions.get(P.id);
+  if (!r || (origin && r.ownerWindow !== origin)) return false;
+  r.stop(reason);
+  return true;
+}
 function preview(P, id) {
   closePreview(P); const W = require('./profiles').windowOf(P); if (!W) F.error('open this profile first');
   const s = plugins.of(P).edit(id).pending; if (!s) F.error('no preview waiting');
@@ -155,7 +170,7 @@ function layout(P) { const W = require('./profiles').windowOf(P); if (!W) return
 function closeProfile(P) { endTransition(P, 'closed'); closePreview(P); for (const r of [...views]) if (r.P.id === P.id) r.close(); }
 function register(c) {
   tick();
-  c.handle('transition:skip', (_p, { profile }) => { endTransition(profile); return { ok: true }; });
+  c.handle('transition:skip', (_p, { profile, W }) => { if (W) endTransition(profile, 'skip', W); return { ok: true }; });
   c.handle('plugins:preview', (p, { profile }) => preview(profile, p.id), 'settings');
   c.handle('plugins:close-preview', (_p, { profile }) => { closePreview(profile); return { ok: true }; }, ['settings', 'shell']);
   c.handle('plugins:preview-resolve', (p, { profile }) => { if (typeof p.apply !== 'boolean') return { ok: false, error: 'bad-input' }; const r = previews.get(profile.id); if (!r) return { ok: false, error: 'not-found' }; const out = plugins.of(profile).resolve(r.id, p.apply); closePreview(profile); return out; }, ['settings', 'shell']);

@@ -415,10 +415,15 @@ async function main() {
   // --- "/" in the home tab focuses the command box
   await S(`dot.tabs.activate(1)`); await sleep(200);
   home.sendInputEvent({ type: 'keyDown', keyCode: '/' }); home.sendInputEvent({ type: 'char', keyCode: '/' });
+  home.sendInputEvent({ type: 'keyUp', keyCode: '/' });
   const slash = await until(() => S(`document.activeElement.id==='cmd' && document.querySelector('#cmd').value==='/' && !document.querySelector('#menu').hidden && [...document.querySelectorAll('#menu li .c')].map(n=>n.textContent)`));
   check('"/" in home opens command menu', slash, slash);
-  await S(`(()=>{const c=document.querySelector('#cmd');c.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))})()`);
-  check('Esc closes menu + overlay', await until(async () => await S(`document.querySelector('#menu').hidden`) && shellH() === 81));
+  const commandState = () => S(`({ active:document.activeElement?.id, menu:!menu.hidden, overlayOn,
+    suggest:!suggest.hidden, panel:!panel.hidden, transitionActive, prompt:shownPrompt?.kind, valueLength:cmd.value.length })`);
+  const beforeEscape = await commandState();
+  esc();
+  const dismissed = await until(async () => await S(`document.querySelector('#menu').hidden`) && shellH() === 81);
+  check('Esc closes menu + overlay', dismissed, { beforeEscape, after: await commandState(), height: shellH() });
 
   // --- shell command box: exact home command and /home from a web tab
   await S(`dot.tabs.activate(2)`); await sleep(150);
