@@ -344,6 +344,10 @@ When the source has more, the preview shows the limit and the result says **Part
 ⌘D bookmarks the page. Press it again to remove the bookmark. If the page is in several folders, choose which copy to remove.
 Search by folder, page title or address in the bar or with `/bookmarks [words]`. Turn on the bookmarks bar in Settings.
 
+Use `/history [words]` for visits across this profile. Bookmarks stay in the current space.
+Both panels let you edit the search in place. Move through results with the arrows and open one with Enter.
+Use Page Up and Page Down or the buttons beside the count to see older results.
+
 ## Use Dot from Claude Code (MCP)
 
 Outside agents reach Dot through a small bridge program that talks to the running Dot over a private local socket.

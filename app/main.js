@@ -827,7 +827,7 @@ const testNotification = () => SMOKE || SHOT ? notificationFixture : require('el
  */
 // the pointer at a background window's bar edge, or its bar losing focus to another window of the profile: these never make
 // the sender's window current (27.3), or ⌘⇧T, zoom and the agent's cards would go to the window just left (pass FS, 28.2)
-const PASSIVE = new Set(['tabs:search', 'ui:bar-reveal', 'limiter:status', 'reading:state', 'tasks:list', 'shortcuts:get', 'reading-list:list', 'teach:state', 'routines:list', 'routines:runs', 'navigation:hover', 'navigation:hide-hover', 'google-signin:state', 'tabs:drag-move', 'tabs:drag-cancel']);
+const PASSIVE = new Set(['tabs:search', 'bookmarks:list', 'history:search', 'ui:overlay', 'ui:bar-reveal', 'limiter:status', 'reading:state', 'tasks:list', 'shortcuts:get', 'reading-list:list', 'teach:state', 'routines:list', 'routines:runs', 'navigation:hover', 'navigation:hide-hover', 'google-signin:state', 'tabs:drag-move', 'tabs:drag-cancel']);
 function handle(channel, fn, from = 'shell') {
   const froms = Array.isArray(from) ? from : from === 'both' ? ['shell', 'settings'] : [from];
   ipcMain.handle(channel, async (e, payload) => {
@@ -1325,9 +1325,9 @@ function registerIpc() {
     if (typeof open !== 'boolean') return BAD;
     W.barRevealed = open; layout(W); return { ok: true };
   });
-  handle('ui:overlay', ({ open, page }, meta) => {
+  handle('ui:overlay', ({ open, page }, { W }) => {
     if (typeof open !== 'boolean' || (page !== undefined && typeof page !== 'boolean')) return BAD;
-    const W = Wof(meta.profile);
+    // A close animation or a background refresh can finish after focus moved elsewhere.
     W.overlayOpen = open;
     W.pageOnly = open && page === true && W.tabs.list().tabs.some(t => t.id === W.tabs.activeId() && tabs.SHELL_PAGES.includes(t.internal));
     layout(W);
@@ -1538,6 +1538,10 @@ app.whenReady().then(async () => {
   if (SMOKE || SHOT) require('./https-only').setPortal(null); // §188: tests never ask Apple's check page
   ctx = { layout: W => layout(W), windowsOf, saveSessions: () => { for (const P of profiles.list()) saveSession(P); }, promptInWindow: (W, req, o) => prompt(W, req, o), homeCommands, homeCommand:(P,text)=>homeCommand(P,text,true), app, windows: () => [...allW], userData, root: userData, isTest: SMOKE || SHOT, handle, notify, profiles,
     ghostUpdate: (P, state) => { for (const W of windowsOf(P)) { const s = state(W); send(W, 'ghosts:update', s); sendTo(W, 'ghosts', 'ghosts:update', s); } },
+    historyChanged: (P, cleared) => { for (const W of windowsOf(P)) send(W, 'history:changed', { cleared }); },
+    bookmarksChanged: (P, data) => {
+      for (const W of windowsOf(P)) send(W, 'bookmarks:update', W.tabs?.currentSpace() === data.space ? data : {});
+    },
     ghostWindow: P => windowsOf(P).find(W => W.ghostsOpen),
     toggleGhosts: W => ({ ok: true, open: setGhosts(W, !W.ghostsOpen) }),
     layoutWindow: W => layout(W),

@@ -4866,6 +4866,14 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "353": {
+      "summary": "Reach older visits and bookmarks without leaving the search",
+      "areas": ["tabs-navigation", "shell-ipc", "profiles-spaces", "tests", "privacy-blocking"],
+      "edges": [
+        {"kind": "amends", "target": "85", "scope": "Profile-wide visits stay shared across spaces when browsing older results."},
+        {"kind": "amends", "target": "344", "scope": "A folder selection keeps its exact address and id across filtering and paging."}
+      ]
+    },
     "352": {
       "summary": "Disclose browser import limits before and after import",
       "areas": ["storage-import-recovery", "internal-pages-docs", "tests"],

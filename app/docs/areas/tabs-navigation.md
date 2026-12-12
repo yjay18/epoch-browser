@@ -19,6 +19,8 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 ## Current rules
 
+§353. History and Bookmarks keep the search in the panel. Page by 50 and clamp after deletions. History is profile-wide. Bookmarks are space-specific. Keep the existing bar suggestion limits and ranking.
+
 §349. The search bar can find open tabs across the regular profile. Preserve ordinary tabs:all and tabs:activate scope. Only results listed in the requesting bar and still owned by the matching window can be focused. Never include a tour tab or a different profile.
 
 §344. Bookmark matches include the folder. Rank imported copies before deduplicating URLs for the bar. The panel removes the selected id in this space. When several folders contain the active page, the bookmark shortcut opens that choice in its window.

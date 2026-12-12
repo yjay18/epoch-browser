@@ -331,6 +331,37 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 #listItems input.rename { flex: none; width: 160px; height: 24px; padding: 0 6px; border: 1px solid var(--accent); border-radius: 5px; background: none; color: var(--fg); font: 12.5px var(--sans); }
 .foot { padding: 8px 8px 2px; color: var(--muted); }
 .foot:empty { display: none; }
+/* The list scrolls independently so the query and page controls stay in reach. */
+#list.library:not([hidden]) {
+  display: flex; flex-direction: column; overflow: hidden; width: min(590px, 100%);
+  background: linear-gradient(180deg, color-mix(in srgb,var(--fg) 4%,var(--bg)), var(--bg));
+  box-shadow: 0 15px 40px #0004, inset 0 1px 0 color-mix(in srgb,var(--fg) 6%,transparent);
+  border-radius: 15px; padding: 10px;
+}
+#list.library .agent-head { align-items: center; padding: 0 3px 6px 6px; flex: none; }
+#list.library .agent-head .q { font: 550 14px/1.5 var(--sans); }
+#list.library .agent-head .q::before { content: none; }
+#libraryTools:not([hidden]) { flex: none; display:flex; align-items:center; gap:5px; padding:0 2px 6px; }
+#libraryQuery {
+  flex: 1; min-width: 0; height: 34px; border: 1px solid var(--line); background: color-mix(in srgb,var(--fg) 5%,transparent);
+  font: 13px var(--sans); color: var(--fg); padding: 0 10px; border-radius: 9px;
+}
+#libraryQuery:focus { border-color: color-mix(in srgb,var(--accent) 60%,transparent); box-shadow: 0 0 0 2px color-mix(in srgb,var(--accent) 13%,transparent); }
+#libraryCount { color:var(--soft); font:11px var(--mono); white-space:nowrap; padding:0 6px; font-variant-numeric:tabular-nums; }
+#libraryTools button { height:30px; width:30px; border-radius:8px; border:1px solid var(--line); color:var(--fg); background:none; cursor:pointer; font: 20px/1 var(--sans); }
+#libraryTools button:disabled { opacity:.4; cursor:default; }
+#libraryTools button:hover:not(:disabled) { background:var(--hover); }
+#list.library #listItems button.act:hover { background:color-mix(in srgb,var(--warn) 12%,transparent); color:var(--warn); }
+#list.library #listItems { overflow-y:auto; overscroll-behavior:contain; min-height:0; margin-top:1px; border-top:1px solid var(--line); }
+#list.library #listItems li { gap:8px; border-radius:9px; padding: 2px 3px; }
+#list.library #listItems li:focus-within { background:color-mix(in srgb,var(--fg) 7%,transparent); }
+#list.library #listItems button.main { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:1px 10px; border-radius:7px; }
+#list.library #listItems .t { max-width:100%; font:500 13px/1.4 var(--sans); }
+#list.library #listItems .s { grid-column:1; font:12px/1.4 var(--sans); }
+#list.library #listItems .m { grid-column:2; grid-row:1 / span 2; font:11.5px/1.5 var(--sans); max-width:150px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#list.library #listItems .act { font-size:17px; width:28px; border:0; border-radius:7px; cursor:pointer; }
+#list.library #listItems .empty { color:var(--muted); justify-content:center; min-height:70px; font:13px var(--sans); }
+#list.library button:focus-visible { outline:1.5px solid var(--accent); outline-offset:-2px; }
 
 /* ---------- start page panel: the agent panel's look, one row per setting ---------- */
 .agent.start { z-index: 3; width: fit-content; min-width: min(280px,calc(100vw - 24px)); }

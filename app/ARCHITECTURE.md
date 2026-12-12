@@ -15113,3 +15113,10 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 - The Chromium and Safari readers tell the difference between reaching a category limit and finding more records beyond it. For logins, only a presence check runs past the existing 10,000 row limit. The supported sources and the data that can be imported are unchanged.
 - Preview shows the affected category and maximum. Import checks again against the actual source copy, and only selected categories influence the outcome. The summary and the counts-only clipboard report preserve the distinction between omitted, failed and duplicate records.
 - The fixture checks exactly 10,000 bookmarks, an extra bookmark on both source readers, overflowing history and an oversized synthetic account list. passImportLimits drives a large bookmark import and captures both results in a disposable profile.
+
+## 353. Reach older visits and bookmarks without leaving the search
+
+- The History and Bookmarks panels keep a search box, counts, previous and next controls, and at most 50 interactive rows. Page Up, Page Down, arrows and Enter work with the search field. A changed filter starts on the first page. Removing the last result moves back to a page that still has results.
+- History is shared across the profile. A validated integer offset on `history:search` asks for a page with the total and corrected start. Use the existing recency and match order, with no change to the small unpaged API or address-bar top matches. Do not copy all visits over IPC. Bookmarks still use the current space, optional URL-copy filter, and numeric id for removal.
+- Library reads are passive. Resolve the space from the sending window. After a deletion notify the relevant profile bars. A confirmed history clear also drops pending suggestions, closes open History lists and clears stale data, including in the other windows. Private bookmark panels remain read-only.
+- Exercise ranked paging, malformed inputs and profile isolation in `node history.js`, check UI and window routing with `ui`, and exercise clearing with `core`. The opt-in `passLibrary` shot uses fictional material.

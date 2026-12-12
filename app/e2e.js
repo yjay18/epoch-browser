@@ -837,9 +837,12 @@ async function main() {
   check('clearing shared profile cookies', r.ok && r.cleared.cookies && !r.cleared.history && JSON.stringify(r.spaces) === JSON.stringify([WORK])
     && await W(WK).executeJavaScript('document.cookie') === '', r);
   check('343 cookie-only clear leaves recently closed tabs alone', recentTabs.closed.includes(marker));
+  await S("showHistory('').then(()=>true)");
+  check('353 a history panel is open in the bar before clearing', await S("!list.hidden && listKind==='history' && !!listItems.querySelector('button.main')"));
   r = await SW2.executeJavaScript(`dotInternal.privacy.clear({ history: true, spaces: 'all', confirmed: true })`);
   const left = await S(`dot.history.search('')`);
   check('clearing all history', r.ok && left.ok && left.items.length === 0, left.items);
+  check('353 confirmed history clear dismisses the panel and releases the visible addresses', !!await until(()=>S("list.hidden && !listItems.childElementCount && !libraryQuery.value")));
   check('343 confirmed history clear leaves nothing to reopen', recentTabs.closed.length===0 &&
     marker.lifetime.cleared && require('./nav-extras').reopen(P0)===null);
   tabs.close(set2);

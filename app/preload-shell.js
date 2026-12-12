@@ -7,7 +7,7 @@ const trustedPage = ipcRenderer.sendSync('dot:internal-page');
 const EVENTS = ['viz:bar', 'navigation:update', 'tabs:update', 'tabs:search-changed', 'tabs:routed', 'presentation:update', 'ui:echo', 'tab:active', 'agent:log', 'agent:confirm', 'ui:focus',
   'import:update', 'import:progress', 'find:result', 'prompt:ask', 'prompt:settled', 'downloads:update', 'downloads:attention',
   // pass 4 (ARCHITECTURE.md 16): ghost tabs, chat spend, key expiry/rejection, spend counters, bookmarks bar
-  'routines:update', 'ghosts:update', 'chat:update', 'key:expiring', 'key:rejected', 'usage:update', 'bookmarks:update',
+  'routines:update', 'ghosts:update', 'chat:update', 'key:expiring', 'key:rejected', 'usage:update', 'bookmarks:update', 'history:changed',
   // pass 4.5 (ARCHITECTURE.md 17.12): takeover state, the profile list, command sources, the start-page panel
   'docs:clipped', 'takeover:update', 'ghosts:view', 'profiles:update', 'sources:update', 'startpage:update', 'themes:update', 'plugins:update', 'looks:update', 'layout:update', 'transition:update', 'plugin:preview', 'dashboards:update', 'watch:picked', 'commands:execute',
   // pass D1 (ARCHITECTURE.md 25.10): split view and the incognito window's state
@@ -175,7 +175,7 @@ if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.
   },
   omni: { suggest: text => call('omni:suggest', { text }) },
   history: {
-    search: (text, limit) => call('history:search', { text, limit }),
+    search: (text, limit, offset) => call('history:search', { text, limit, offset }),
     delete: url => call('history:delete', { url })
   },
   find: {

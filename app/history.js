@@ -272,6 +272,21 @@ function create(c = {}) {
     return hits.map(({ url, title: t, last, count }) => ({ url, title: t, last, count }));
   }
 
+  // Only for the explicit History panel. Reuse the bar's comparison without making its per-key
+  // top-K insertion sort or URL completion work scale with the requested page number.
+  function page(text, offset, limit) {
+    const q = queryOf(text), hits = [], now = clock();
+    for (const e of entries.values()) {
+      if (!q.words.length) { hits.push(e); continue; }
+      const tier = tierOf(hayOf(e), q);
+      if (tier) hits.push({ url:e.url, title:e.title, last:e.last, count:e.count, tier, fr:frOf(e, now, false) });
+    }
+    hits.sort(q.words.length ? better : recent);
+    const total = hits.length, start = Math.min(offset, Math.floor(Math.max(0, total - 1) / limit) * limit);
+    const items = hits.slice(start, start + limit).map(({ url, title, last, count }) => ({ url, title, last, count }));
+    return { items, total, offset: start };
+  }
+
   /** The empty bar's quick picks: the profile's most frecent sites, each as its home page when visited, else its best page. */
   function topSites({ space, marks = [] } = {}) {
     const now = clock(), marked = new Set(marks.map(b => b && b.url)), hosts = new Map();
@@ -348,7 +363,7 @@ function create(c = {}) {
   function flush() { if (timer) save(true); store.flushSoon(); }
 
   load();
-  const inst = { profile: P, add, markTyped, importMany, title, titleOf, search, suggest, topSites, remove, clear, flush,
+  const inst = { profile: P, add, markTyped, importMany, title, titleOf, search, page, suggest, topSites, remove, clear, flush,
     mergeSpaces() { if (file) store.writePrivate(file, JSON.stringify({ v: 1, entries: [...entries.values()] })); },
     dispose() { flush(); clearTimeout(timer); live.delete(inst); }, _entries: entries };
   live.add(inst);
@@ -382,10 +397,15 @@ const spaceOf = P => { const m = tabsOf(P); return m ? m.currentSpace() : null; 
 
 /** IPC (shell): history:search, history:delete, omni:suggest. All history is for the sender's profile; open-tab suggestions stay in its current space. */
 function register(ctx) {
-  ctx.handle('history:search', ({ text: t = '', limit }, { profile } = {}) => {
+  ctx.handle('history:search', ({ text: t = '', limit, offset }, { profile, W } = {}) => {
     const q = text(t, MAX_URL);
     if (q == null || (limit !== undefined && !(Number.isInteger(limit) && limit > 0))) return BAD;
-    const space = spaceOf(profile);
+    const space = W ? W.tabs.currentSpace() : spaceOf(profile);
+    if (offset !== undefined) {
+      if (!Number.isInteger(offset) || offset < 0 || offset > MAX_ENTRIES) return BAD;
+      if (space == null) return { ok: true, items: [], total: 0, offset: 0 };
+      return { ok: true, ...of(profile).page(q, offset, Math.min(limit || 50, 200)) };
+    }
     return { ok: true, items: space == null ? [] : of(profile).search(q, { space, limit: Math.min(limit || 50, 200) }) };
   });
   ctx.handle('history:delete', ({ url }, { profile } = {}) => {
@@ -393,6 +413,7 @@ function register(ctx) {
     if (!u) return BAD;
     const space = spaceOf(profile);
     if (space != null) of(profile).remove(u, space);
+    ctx.historyChanged?.(profile, false);
     try { require('./highlights').of(profile).removeUrl(u); } catch {} // §179: a forgotten page keeps no highlights
     return { ok: true };
   });
@@ -611,7 +632,7 @@ if (require.main === module) {
     const A = { profile: PA }, B = { profile: PB };
     add({ tabId: 1, space: 'home', url: 'https://ipc.test/', title: 'IPC' });
     assert.deepStrictEqual(h['history:search']({ text: 'ipc' }, A).items.map(i => i.url), ['https://ipc.test/']);
-    for (const p of [{ text: 3 }, { limit: 0 }, { limit: 1.5 }, { limit: '5' }]) assert.deepStrictEqual(h['history:search'](p, A), BAD, JSON.stringify(p));
+    for (const p of [{ text: 3 }, { limit: 0 }, { limit: 1.5 }, { limit: '5' }, { offset:-1 }, { offset:50001 }, { offset:'1' }, { offset:0.5 }]) assert.deepStrictEqual(h['history:search'](p, A), BAD, JSON.stringify(p));
     assert.deepStrictEqual(h['omni:suggest']({ text: 'ipc' }, A).items.map(i => i.kind), ['url', 'search']); // the completion is that history row
     assert.deepStrictEqual(h['omni:suggest']({}, A), BAD);
     // two profiles: B has its own file; A's visits never show in B, B's delete never touches A
@@ -629,6 +650,22 @@ if (require.main === module) {
     assert.deepStrictEqual(h['history:delete']({ url: '' }, A), BAD);
     assert.deepStrictEqual(h['history:delete']({ url: 'https://ipc.test/' }, A), { ok: true });
     assert.deepStrictEqual(search(''), []);
+    // The full library is reachable in bounded pieces, with the same ranking as existing search.
+    const visits = Array.from({ length: 401 }, (_, n) => ({
+      url: 'https://paging.test/item/' + n, title: 'Shoreline ' + n, last: Date.now() - n * 60000, count: (n % 17) + 1
+    }));
+    H.importMany(visits, 'other');
+    const page = offset => h['history:search']({ text:'shoreline', limit:50, offset }, A);
+    assert.deepStrictEqual(page(0).items, search('shoreline'));
+    assert.deepStrictEqual(h['history:search']({ offset:0, limit:2000 }, A).items, search('', { limit:200 }));
+    assert.strictEqual(h['history:search']({ text:'shoreline', offset:0 }, B).total, 0);
+    const allPages = Array.from({ length:9 }, (_, i) => page(i * 50)).flatMap(p => p.items.map(x => x.url));
+    assert.deepStrictEqual(new Set(allPages), new Set(visits.map(v => v.url)));
+    assert.strictEqual(page(400).items.length, 1);
+    assert.deepStrictEqual(h['history:delete']({ url:page(400).items[0].url }, A), { ok:true });
+    assert.strictEqual(page(400).total, 400);
+    assert.strictEqual(page(400).offset, 350);
+    assert.strictEqual(page(400).items.length, 50);
     flushAll();
     console.log('history self-check ok');
   } finally { if (H) H.dispose(); of.drop(PB.id); fs.rmSync(dir, { recursive: true, force: true }); }

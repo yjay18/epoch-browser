@@ -19,6 +19,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§353. Use the sending window’s space for passive `bookmarks:list` and `history:search`. Changing one window’s collection may refresh another. Background reads must not retarget later commands.
+
 §351. The trusted Import shadow root receives File objects only from owner selection or drops. Reset per-tab state when the import tab ID changes. Ignore progress and results outside their originating job.
 
 §350. Menu / and the bare slash list share built-in destinations. Filter text never goes to a source. The first Enter from the filter focuses a result and actions requiring input still open a prompt. Keep source identity when switching to an external command. Close the menu if AI availability changes.

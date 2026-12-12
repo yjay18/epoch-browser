@@ -74,6 +74,44 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
       check('347 Escape in the requesting page dismisses without storing a decision', await request === 'denied' && !!gone &&
         !require('../permissions').of(P0).origins.get(new URL(BASE).origin)?.notifications);
       check('347 dismissing removes the page key listener', page.listenerCount('before-input-event') === listeners);
+      // §353. Keep the second window current while the first one searches both libraries.
+      await invoke('tabs:all',other.shellView.webContents,{});
+      const current = mainExports.windowOf(P0), scope = tabs.currentSpace();
+      const S2 = js => other.shellView.webContents.executeJavaScript(js, true);
+      const state = "[listKind,libraryCount.textContent,libraryQuery.value,document.activeElement.id,document.activeElement.className,listItems.childElementCount]";
+      const history = require('../history').of(P0), saved = require('../bookmarks').of(P0);
+      const now = Date.now(), records = Array.from({length:301}, (_, i) => ({
+        url:'https://library.test/edition/'+(i+1), title:'Seabirds '+String(i+1).padStart(3,'0'), last:now-i*60000, folder:'Coast archive'
+      }));
+      history.importMany(records.slice(0,101), scope);
+      saved.addMany(records, scope);
+      await S("run('/history seabirds').then(()=>true)");
+      check('353 history searches all 101 matches while mounting only one page', !!await until(()=>S("libraryCount.textContent==='1–50 of 101' && document.activeElement===libraryQuery && listItems.childElementCount===50 && libraryPrev.disabled && !libraryNext.disabled")), await S(state));
+      const move = key => S("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:"+JSON.stringify(key)+",bubbles:true,cancelable:true}))");
+      await move('PageDown');
+      check('353 PageDown can reach visits older than the first 50', !!await until(()=>S("libraryCount.textContent==='51–100 of 101' && listItems.querySelector('.t')?.textContent==='Seabirds 051'")));
+      await S("libraryNext.click();true");
+      check('353 last history page has its final entry, with a disabled Next', !!await until(()=>S("libraryNext.disabled && libraryCount.textContent==='101–101 of 101' && listItems.childElementCount===1")));
+      check('353 passive searches and bookmark broadcasts leave the other window current', current===other && mainExports.windowOf(P0)===other, [current===other,mainExports.windowOf(P0)===other]);
+      await S2("showHistory('seabirds').then(()=>true)");
+      await S("listItems.querySelector('.act')?.focus();document.activeElement.click();true");
+      check('353 removing the last page updates both windows and moves focus to a surviving row', !!await until(async ()=>
+        await S("libraryCount.textContent==='51–100 of 100' && document.activeElement===listItems.querySelector('button.main')") &&
+        await S2("libraryCount.textContent==='1–50 of 100'")), [await S(state),await S2(state)]);
+      await S("run('/bookmarks archive').then(()=>true)");
+      check('353 folder matches extend beyond 300 bookmarks', !!await until(()=>S("libraryCount.textContent==='1–50 of 301' && libraryQuery.value==='archive' && listItems.childElementCount===50")));
+      await S("for(let i=0;i<6;i++)libraryNext.click();true");
+      check('353 last imported bookmark can be reached in the panel', await S("libraryNext.disabled && libraryCount.textContent==='301–301 of 301' && listItems.querySelector('.t')?.textContent==='Seabirds 301'"));
+      await S("libraryQuery.focus();libraryQuery.value='coast 208';libraryQuery.dispatchEvent(new Event('input'));true");
+      check('353 editing the query resets the page and matches title plus folder', !!await until(()=>S("libraryCount.textContent==='1 result' && libraryNext.hidden && listItems.querySelector('.t')?.textContent==='Seabirds 208'")));
+      await move('ArrowDown');
+      check('353 arrows reach a filtered result without opening it', await S("document.activeElement===listItems.querySelector('button.main')"));
+      await S2("showBookmarks('coast 208').then(()=>true)");
+      await S("listItems.querySelector('.act')?.click();true");
+      check('353 removing a saved result updates the other open folder search', !!await until(()=>S2("libraryQuery.value==='coast 208' && libraryCount.textContent==='0 results'")));
+      await S("showHistory('seabirds');closeList();true");
+      await S2("closeList();true");
+      check('353 a late lookup cannot reopen a closed panel', await S("list.hidden && libraryTools.hidden && !libraryQuery.value && !libraryCount.textContent"));
     } finally {
       if (other && other !== first && !other.win.isDestroyed()) other.win.close();
       if (tabs.has(web)) tabs.close(web);

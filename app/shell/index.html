@@ -186,6 +186,12 @@
       <!-- One panel for lists: downloads, history, /model, spaces. Overlay. -->
       <section id="list" class="agent list" role="dialog" aria-labelledby="listTitle" hidden>
         <div class="agent-head"><span id="listTitle" class="q"></span><button id="listClose" class="esc close-button" aria-label="Close" title="Close (Esc)">×</button></div>
+        <div id="libraryTools" hidden>
+          <input id="libraryQuery" type="search" aria-controls="listItems" autocomplete="off" spellcheck="false" maxlength="2048">
+          <span id="libraryCount" role="status"></span>
+          <button type="button" id="libraryPrev" title="Previous page" aria-label="Previous page">‹</button>
+          <button type="button" id="libraryNext" title="Next page" aria-label="Next page">›</button>
+        </div>
         <ul id="listItems"></ul>
         <p id="listFoot" class="foot"></p>
       </section>

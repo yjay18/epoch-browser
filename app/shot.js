@@ -1653,6 +1653,51 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     await require('./test/shotSetup')({ p, profile, tabs, loaded, until, fit, unfit, shoot, sleep, settle: SETTLE_MS, owner: require('./profiles').windowOf(profile) });
   }
 
+  async function passLibrary(p, web) {
+    const prefs = require('./plugins').of(profile), saved = { theme:prefs.data.theme, auto:structuredClone(prefs.data.auto) };
+    const size = win.getContentSize(), wc = tabs.wcOf(web), space = tabs.currentSpace();
+    const snap = async name => { await sleep(SETTLE_MS + 180); await shoot(p + 'control-library-' + name); };
+    const titles = [
+      ['Lisbon Bay on foot', 'walks', 'Lisbon'],
+      ['What to look for at low tide', 'seashore', 'Field notes'],
+      ['A guide to the seabirds of Madeira', 'wildlife', 'Field notes'],
+      ['Sea swimming by train', 'slowtravel', 'Lisbon'],
+      ['Lambay Island in photographs', 'islands', 'Photography'],
+      ['Where to watch grey seals', 'wildlife', 'Field notes'],
+      ['Salt marshes and the changing shoreline', 'survey', 'Research'],
+      ['From Sintra to Colares along the cliff path', 'walks', 'Lisbon'],
+      ['Morning light at Belem', 'photo', 'Photography'],
+      ['The weekend tides', 'marine', 'Forecasts'],
+    ];
+    const entries = Array.from({length:301}, (_, i) => {
+      const [title, host, folder] = titles[i % titles.length];
+      return { title:i<10 ? title : title + ' · Part ' + (1+Math.floor(i/10)), folder, last:Date.now() - 60000 * (i+1) * (i+1),
+        url:'https://' + host + '.test/coast/' + title.toLowerCase().replace(/ /g,'-') + (i<10 ? '' : '/'+(i+1)) };
+    });
+    try {
+      tabs.activate(web);
+      prefs.configure({theme:'dot-dark', auto:{...saved.auto,mode:'off'}});
+      require('./history').of(profile).importMany(entries.slice(0,101),space);
+      require('./bookmarks').of(profile).addMany(entries,space);
+      await S("showHistory('coast').then(()=>true)");
+      await until('history results', () => S("!!listItems.querySelector('button.main') && !libraryNext.hidden"));
+      await overlay(true); await snap('history');
+      prefs.configure({theme:'dot-light'});
+      await S("showBookmarks('coast').then(()=>true)");
+      await until('bookmarked pages', () => S("libraryCount.textContent.includes('301')"));
+      await snap('saved');
+      win.setContentSize(760,480); win.emit('resize');
+      await until('smallest window', () => shellView.getBounds().width===760);
+      await fit(swc,shellView.getBounds()); await fit(wc,tabs.viewOf(web).getBounds()); await snap('compact');
+      await S("libraryQuery.value='Lisbon bay';updateLibrary(0,true);true"); await snap('search');
+      await S("libraryQuery.value='Iceberg';updateLibrary(0,true);true"); await snap('empty');
+    } finally {
+      await S('closeList();true').catch(()=>{});
+      for (const w of [wc,swc]) if (w && !w.isDestroyed() && w.debugger.isAttached()) await unfit(w);
+      win.setContentSize(...size); win.emit('resize'); prefs.configure(saved);
+    }
+  }
+
   async function passCommands(p, web) {
     const prefs = require('./plugins').of(profile), saved = { theme: prefs.data.theme, auto: structuredClone(prefs.data.auto) };
     const size = win.getContentSize(), min = win.getMinimumSize(), wc = tabs.wcOf(web);
@@ -2556,7 +2601,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('#key to close', async () => !await visible('#key'));
 
       // Design iteration: DOT_SHOT_PASSES=passW26Settings,passW6SchedPanel captures only those passes (no count check).
-      if (ONLY) { const named = { passImportLimits, passImportFiles, passCommands, passTabSearch, passRequests, passSetup, passAgentControl, passDrawLibrary, passUploadCard, passW76DrawText, passW7YesCards, passF, passFeedback, passWave2Keys, passWave3Import, passAiOff, passMaterials, pass5b, pass5f, passW6Widget, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW8Widgets, passW28Designs, passW26Settings, passW75Menus, passW9Docs, passWave5Listen, passLaunch };
+      if (ONLY) { const named = { passLibrary, passImportLimits, passImportFiles, passCommands, passTabSearch, passRequests, passSetup, passAgentControl, passDrawLibrary, passUploadCard, passW76DrawText, passW7YesCards, passF, passFeedback, passWave2Keys, passWave3Import, passAiOff, passMaterials, pass5b, pass5f, passW6Widget, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW8Widgets, passW28Designs, passW26Settings, passW75Menus, passW9Docs, passWave5Listen, passLaunch };
         for (const name of ONLY) { if (!named[name]) throw new Error('Unknown pass ' + name); await withCity(profile, () => named[name](p, web)); }
         break; }
       if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await withCity(profile, () => pass45(p, web)); await pass46(p, web); await withCity(profile, () => pass5a(p, web)); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await withCity(profile, () => pass5f(p, web)); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web);

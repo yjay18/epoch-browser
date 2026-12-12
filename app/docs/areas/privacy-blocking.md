@@ -16,6 +16,8 @@ A page cannot grant itself a permission or edit another origin. Keep threat chec
 
 ## Current rules
 
+§353. After a confirmed history clear, dismiss History and invalidate suggestions in all of that profile’s bars. Ignore results already in flight.
+
 §347. Dismissal refuses the current request without storing a decision. Route requests to the window holding the tab or web panel. Recheck ownership on reply. Only Always block and Always allow persist. Temporary grants end on leaving the origin or closing that tab and screen grants last one use.
 
 §343. Confirmed history clearing empties the sending profile's in-memory recently closed tabs before asynchronous cleanup. It also invalidates older Chat Undo tokens, even if an entry has rolled out of the list.

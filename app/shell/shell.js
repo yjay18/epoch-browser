@@ -1612,18 +1612,17 @@ function ago(ms) {
 }
 async function showHistory(text = '') {
   if (KEYISH.test(text)) return echo(ERR['key-in-text'], 4000);
-  const r = await call(dot.history.search(text, 50));
-  if (!r.ok) return echo(errText(r));
-  const rows = (Array.isArray(r.items) ? r.items : []).filter(h => typeof h?.url === 'string').map(h => ({
+  return openLibrary('history', 'History', text);
+}
+function historyRows(items) {
+  return items.filter(h => typeof h?.url === 'string').map(h => ({
     key: h.url, title: h.title || h.url, sub: h.url.replace(/^https?:\/\//, ''), meta: ago(h.last),
     open: () => { closeList(); go(h.url); },
-    actions: [{ act: 'del', label: '×', aria: 'Delete from history', fn: async () => {
+    actions: incog.on ? [] : [{ act: 'del', label: '×', aria: 'Delete from history', fn: async () => {
       const d = await call(dot.history.delete(h.url));
       if (!d.ok) return echo(errText(d));
-      renderList(listRows.filter(x => x.key !== h.url));
     } }]
   }));
-  openList('history', text ? 'History · ' + text : 'History', rows, text ? 'Nothing matches' : 'Nothing visited in this space yet');
 }
 
 // ---------- AI provider and model ----------
@@ -1762,7 +1761,7 @@ async function loadBookmarks(fromEvent = false) {
   bms = items; bmSpace = at;
   if (typeof r.bar === 'boolean') bmBar = r.bar;
   renderBookmarks();
-  if (listKind === 'bookmarks') renderList(bmRows(listFilter));
+  if (listKind === 'bookmarks') updateLibrary();
   return true;
 }
 // The bar shows an imported "Bookmarks bar" folder's own items and every bookmark made in Dot (no folder), newest first.
@@ -1784,40 +1783,38 @@ function renderBookmarks() {
 }
 bmEl.addEventListener('click', e => { const n = e.target.closest('.bm'); if (n) go(n.dataset.url); });
 bmEl.addEventListener('auxclick', e => { const n = e.button === 1 && e.target.closest('.bm'); if (n) call(dot.tabs.new(n.dataset.url)); });
-let listFilter = '', bookmarkCopies = null;
-const BM_ROWS = 300;   // the panel shows the first 300 matches; /bookmarks <text> narrows
-function bmRows(text = '') {
+let bookmarkCopies = null;
+function bmMatches(text) {
   const q = text.toLowerCase().trim().split(/\s+/).filter(Boolean);
-  const hits = bookmarkCopies ? bms.filter(b => b.url === bookmarkCopies) : q.length ? bms.filter(b => {
+  const saved = bookmarkCopies ? bms.filter(b => b.url === bookmarkCopies) : bms;
+  return q.length ? saved.filter(b => {
     const hay = [b.url, b.title, b.folder].join(' ').toLowerCase();
     return q.every(word => hay.includes(word));
-  }) : bms;
-  return hits.slice(0, BM_ROWS).map(b => ({
+  }) : saved;
+}
+function bmRows(hits) {
+  return hits.map(b => ({
     key: 'bookmark:' + b.id, title: b.title || b.url, sub: b.url.replace(/^https?:\/\//, ''), meta: b.folder || (bookmarkCopies ? 'No folder' : ''),
     open: () => { closeList(); go(b.url); },
-    actions: [{ act: 'del', label: '×', aria: 'Remove bookmark' + (b.folder ? ' from ' + b.folder : ''), fn: async () => {
+    actions: incog.on ? [] : [{ act: 'del', label: '×', aria: 'Remove bookmark' + (b.folder ? ' from ' + b.folder : ''), fn: async () => {
       if (b.space !== space || bmSpace !== space) return;
       const d = await call(dot.bookmarks.remove(b.id));
       if (b.space !== space || bmSpace !== space) return;
       if (!d.ok) return echo(errText(d));
       bms = bms.filter(x => x.id !== b.id); renderBookmarks();
-      if (listKind === 'bookmarks') renderList(bmRows(listFilter));
+      if (listKind === 'bookmarks') updateLibrary();
     } }]
   }));
 }
 async function showBookmarks(text = '', choose = null) {
   if (KEYISH.test(text)) return echo(ERR['key-in-text'], 4000);
-  if (!await loadBookmarks()) return;
+  const request = ++libraryVisit;
+  if (!await loadBookmarks() || request !== libraryVisit) return;
   bookmarkCopies = choose ? bms.find(b => b.id === choose)?.url : null;
-  listFilter = text;
-  if (choose) {
-    if (!bookmarkCopies) return;
-    openList('bookmarks', 'Bookmarks for this page', bmRows(), 'No copies left');
-    listItems.querySelector('.main')?.focus();
-    return;
-  }
-  openList('bookmarks', text ? 'Bookmarks · ' + text : 'Bookmarks', bmRows(text), text ? 'Nothing matches' : 'No bookmarks in this space yet',
-    (bms.length > BM_ROWS && !text ? `first ${BM_ROWS} of ${bms.length} · /bookmarks <text> narrows · ` : '') + shortcutText('⌘D bookmarks this page · /import brings them over'));
+  if (choose && !bookmarkCopies) return;
+  const ready = openLibrary('bookmarks', choose ? 'Bookmarks for this page' : 'Bookmarks', text);
+  if (choose) listItems.querySelector('.main')?.focus();
+  return ready;
 }
 dot.on('bookmarks:update', data => Number.isInteger(data?.choose) ? showBookmarks('', data.choose) : loadBookmarks(true));
 
@@ -1836,9 +1833,114 @@ async function showDownloads() { await window.dotDownloadsPanel?.show(); }
 
 // ---------- list panel: history, /model, spaces ----------
 // row = { key, title, sub?, meta?, current?, open?(), actions?: [{act, label, aria?, fn}] }
-let listKind = '', listRows = [], listEmpty = '';
+let listKind = '', listEmpty = '';
+// History belongs to the profile, bookmarks to this space. Both panels share the pager but not their data.
+const libraryTools = $('#libraryTools'), libraryQuery = $('#libraryQuery'), libraryCount = $('#libraryCount');
+const libraryPrev = $('#libraryPrev'), libraryNext = $('#libraryNext'), LIBRARY_PAGE = 50;
+let libraryVisit = 0, libraryRequest = 0, libraryOffset = 0, libraryTimer;
+function resetLibrary() {
+  ++libraryVisit; ++libraryRequest; clearTimeout(libraryTimer);
+  listItems.inert = false; listItems.removeAttribute('aria-busy');
+  libraryTools.hidden = true; libraryOffset = 0; libraryQuery.value = ''; libraryCount.textContent = '';
+  list.classList.remove('library');
+}
+function openLibrary(kind, title, text) {
+  openList(kind, title, [], '');
+  list.classList.add('library');
+  libraryTools.hidden = false;
+  libraryQuery.placeholder = kind === 'history' ? 'Search history' : 'Find a title, address or folder';
+  libraryQuery.setAttribute('aria-label', libraryQuery.placeholder);
+  libraryQuery.value = text;
+  libraryPrev.hidden = libraryNext.hidden = true;
+  libraryQuery.focus();
+  return updateLibrary(0, true);
+}
+function displayLibrary(rows, total, start, resetScroll) {
+  const active = document.activeElement;
+  const prior = [...listItems.children].indexOf(active.closest('li'));
+  const empty = listKind === 'history' ? 'No history in this profile yet' : bookmarkCopies ? 'No copies left' : 'No bookmarks in this space yet';
+  renderList(rows, libraryQuery.value.trim() ? 'Nothing matches' : empty);
+  libraryOffset = start;
+  listItems.inert = false; listItems.removeAttribute('aria-busy');
+  const end = start + rows.length;
+  libraryCount.textContent = total > LIBRARY_PAGE ? (start + 1) + '–' + end + ' of ' + total.toLocaleString()
+    : total + (total === 1 ? ' result' : ' results');
+  libraryPrev.disabled = !start; libraryNext.disabled = end >= total;
+  libraryPrev.hidden = libraryNext.hidden = total <= LIBRARY_PAGE;
+  if (resetScroll) listItems.scrollTop = 0;
+  if (prior >= 0 && !listItems.contains(document.activeElement)) {
+    const pos = resetScroll ? 0 : Math.min(prior, rows.length - 1);
+    (listItems.children[pos]?.querySelector('.main') || libraryQuery).focus();
+  } else if (active === libraryPrev || active === libraryNext) {
+    if (active.hidden || active.disabled) libraryQuery.focus();
+  }
+}
+async function updateLibrary(start = libraryOffset, resetScroll = false) {
+  clearTimeout(libraryTimer);
+  const request = ++libraryRequest;
+  const text = libraryQuery.value;
+  if (KEYISH.test(text)) {
+    displayLibrary([], 0, 0, true);
+    listItems.firstChild.textContent = ERR['key-in-text'];
+    return;
+  }
+  if (listKind === 'bookmarks') {
+    const hits = bmMatches(text);
+    const offset = Math.min(start, Math.floor(Math.max(0, hits.length - 1) / LIBRARY_PAGE) * LIBRARY_PAGE);
+    return displayLibrary(bmRows(hits.slice(offset, offset + LIBRARY_PAGE)), hits.length, offset, resetScroll);
+  }
+  if (listKind !== 'history') return;
+  listItems.setAttribute('aria-busy', 'true');
+  const r = await call(dot.history.search(text, LIBRARY_PAGE, start));
+  if (request !== libraryRequest || listKind !== 'history' || libraryQuery.value !== text) return;
+  if (!r.ok) {
+    displayLibrary([], 0, 0, true);
+    listItems.firstChild.textContent = errText(r);
+    return;
+  }
+  displayLibrary(historyRows(r.items), r.total, r.offset, resetScroll);
+}
+function filterLibrary(e) {
+  ++libraryRequest; clearTimeout(libraryTimer);
+  listItems.inert = true; listItems.setAttribute('aria-busy', 'true');
+  if (!e.isComposing) libraryTimer = setTimeout(() => updateLibrary(0, true), 120);
+}
+libraryQuery.oninput = filterLibrary;
+libraryQuery.oncompositionend = filterLibrary;
+libraryPrev.onclick = () => updateLibrary(Math.max(0, libraryOffset - LIBRARY_PAGE), true);
+libraryNext.onclick = () => updateLibrary(libraryOffset + LIBRARY_PAGE, true);
+list.addEventListener('keydown', e => {
+  if (libraryTools.hidden || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+  const from = document.activeElement;
+  if (e.key === 'PageDown' || e.key === 'PageUp') {
+    e.preventDefault();
+    if (!listItems.hasAttribute('aria-busy')) (e.key === 'PageDown' ? libraryNext : libraryPrev).click();
+    return;
+  }
+  if (from === libraryQuery && e.key === 'Enter') {
+    e.preventDefault();
+    if (listItems.hasAttribute('aria-busy')) updateLibrary(0, true);
+    else listItems.querySelector('.main')?.focus();
+    return;
+  }
+  if (!['ArrowDown', 'ArrowUp'].includes(e.key) || listItems.hasAttribute('aria-busy')) return;
+  const rows = [...listItems.querySelectorAll('button.main')], i = rows.indexOf(from);
+  if (!rows.length || i < 0 && from !== libraryQuery) return;
+  e.preventDefault();
+  const next = e.key === 'ArrowDown' ? rows[i + 1] : i < 0 ? rows.at(-1) : rows[i - 1];
+  (next || libraryQuery).focus();
+});
+dot.on('history:changed', d => {
+  if (d.cleared) closeSuggest();
+  if (listKind === 'history') {
+    if (d.cleared) { closeList(); listItems.replaceChildren(); }
+    else updateLibrary();
+  }
+});
+
+
 function renderList(rows, empty = listEmpty) {
-  listRows = rows; listEmpty = empty;
+  listEmpty = empty;
   const f = document.activeElement, li = list.contains(f) && f.closest('li');   // keep focus across live updates
   const again = li ? [li.dataset.key, f.dataset.act || 'main'] : null;
   listItems.replaceChildren(...rows.map(r => {
@@ -1852,7 +1954,10 @@ function renderList(rows, empty = listEmpty) {
     n.append(main);
     for (const a of r.actions || []) {
       const b = el('button', 'act', a.label); b.dataset.act = a.act; b.onclick = a.fn;
-      if (a.aria) b.setAttribute('aria-label', a.aria);
+      if (a.aria) {
+        b.setAttribute('aria-label', a.aria);
+        if (listKind === 'history' || listKind === 'bookmarks') b.title = a.aria;
+      }
       n.append(b);
     }
     if (r.menu?.length) n.append(rowMenu(r));
@@ -1879,6 +1984,7 @@ function rowMenu(r) {
 function openList(kind, title, rows, empty, foot = '') {
   if (!panel.hidden && !agentBusy && !pending) closePanel();   // a running agent keeps its panel; the list sits beside it
   closeStartPanel(); closeProfileMenu(); closeTabSearch();
+  resetLibrary();
   listKind = kind; listTitle.textContent = title; listFoot.textContent = '';
   renderList(rows, empty);
   list.hidden = false;
@@ -1886,9 +1992,10 @@ function openList(kind, title, rows, empty, foot = '') {
   syncOverlay();
 }
 function closeList() {
-  if (list.hidden) return;
+  if (list.hidden) { ++libraryVisit; return; }
+  resetLibrary();
   bookmarkCopies = null;
-  listKind = ''; listRows = []; list.hidden = true; clearAfterExit(listItems, list);
+  listKind = ''; list.hidden = true; clearAfterExit(listItems, list);
   spaceBtn.setAttribute('aria-expanded', 'false'); spendBtn.setAttribute('aria-expanded', 'false');
   syncOverlay();
 }
@@ -2702,7 +2809,10 @@ function onTabs() {
   if (findMode && activeId !== findTab) leaveFind();   // a tab switch ends the search
   renderStrip(); renderNav(); renderChat();
 
-  if (bmSpace !== null && bmSpace !== space) loadBookmarks();   // bookmarks are per space
+  if (bmSpace !== null && bmSpace !== space) {
+    if (listKind === 'bookmarks') closeList();
+    loadBookmarks();   // bookmarks are per space
+  }
   if (tabs.some(t => t.isHome)) loadHomeCmds();
   if (!menu.hidden) renderMenu();
 }

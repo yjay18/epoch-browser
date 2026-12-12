@@ -52,10 +52,11 @@ function create(c = {}) {
   function save() { if (file) writePrivate(file, JSON.stringify({ v: 1, items })); }
   /** bookmarks:update {space, count, url?, bookmarked?} to the bar; the bar re-reads bookmarks:list. */
   function changed(space, extra = {}) {
-    const pc = pctx(P);
-    if (pc) pc.send('bookmarks:update', { space, count: list(space).length, ...extra });
-    const Pi = require('./incognito').childOf(P), pi = Pi && pctx(Pi); // pass D1: its incognito window shows the same bookmarks
-    if (pi) pi.send('bookmarks:update', { space, count: list(space).length, ...extra });
+    const data = { space, count: list(space).length, ...extra };
+    const notify = profile => ctxRef?.bookmarksChanged ? ctxRef.bookmarksChanged(profile, data) : pctx(profile)?.send('bookmarks:update', data);
+    notify(P);
+    const Pi = require('./incognito').childOf(P); // pass D1: its incognito window shows the same bookmarks
+    if (Pi) notify(Pi);
   }
 
   /** Bookmarks for a space (or all). */
@@ -154,7 +155,10 @@ function register(ctx) {
   const settings = require('./settings-store');
   const bar = P => { try { return !!(settings.of(P).get('bookmarks') || {}).bar; } catch { return false; } }; // the optional bar (a setting)
   settings.onAnyChange((P, key) => { if (key === 'bookmarks' && space(P) != null) of(P).changed(space(P)); }); // the bar re-reads bookmarks:list
-  ctx.handle('bookmarks:list', (_p, { profile } = {}) => ({ ok: true, items: space(profile) == null ? [] : of(profile).list(space(profile)), bar: bar(profile) }));
+  ctx.handle('bookmarks:list', (_p, { profile, W } = {}) => {
+    const at = W ? W.tabs.currentSpace() : space(profile);
+    return { ok: true, items: at == null ? [] : of(profile).list(at), bar: bar(profile) };
+  });
   ctx.handle('bookmarks:add', ({ url, title, folder }, { profile } = {}) => {
     if (profile?.incognito) return { ok: false, error: 'incognito' };
     if (typeof url !== 'string' || (title != null && typeof title !== 'string') || (folder != null && typeof folder !== 'string')) return BAD;

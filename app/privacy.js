@@ -21,6 +21,7 @@ function register(ctx) {
     if (r.downloads) require('./downloads').of(profile).clear();
     if (r.history) {
       require('./history').of(profile).clear({}); // all: also entries of spaces that no longer exist
+      ctx.historyChanged?.(profile, true);
       // 155: the other places that keep visited addresses or page text go with it
       const nav = require('./nav-extras');
       if (nav.of.has(profile.id)) nav.of(profile).clearClosed();
