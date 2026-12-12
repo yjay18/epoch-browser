@@ -2012,6 +2012,41 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     await require('./test/shotW6Sched')({ p, profile, tabs, loaded, until, fit, unfit, shoot, sleep, settle: SETTLE_MS });
   }
 
+  async function passImportFiles(p) {
+    const fx = require('./importers/fixture').fixture(), importer = require('./importers');
+    const plugins = require('./plugins').of(profile), saved = { theme: plugins.data.theme, auto: structuredClone(plugins.data.auto) };
+    const Q = code => S("(()=>{const q=s=>dotWave3Import.query(s);" + code + "})()");
+    const size = win.getContentSize();
+    const snap = async name => { await sleep(SETTLE_MS + 180); await shoot(p + 'control-import-' + name); };
+    let ip;
+    try {
+      plugins.configure({theme:'dot-dark', auto:{...saved.auto,mode:'off'}});
+      importer._setOverrides({ appSupport: fx.appSupport, safariDir: fx.safariDir, secretProvider: () => fx.secret });
+      ip = tabs.openImport(); await loaded(ip);
+      await until('import picker', () => Q("return !!q('#browsers .row button')"));
+      await Q("q('#chooseImport').focus();q('#drop').scrollIntoView({block:'center'});return true");
+      await snap('picker');
+      await require('./test/wave3-ui').selectFixtureFiles(swc,fx);
+      await until('file preview', () => Q("return !!q('#files button') && q('#fileIssues').textContent.includes('20 MB')"));
+      await Q("q('#drop').scrollIntoView({block:'center'});return true");
+      await snap('preview');
+      await Q("q('#files button').click();return true");
+      await until('import done', () => Q("return !q('#s-summary').hidden"));
+      await snap('done');
+      plugins.configure({theme:'dot-light'});
+      win.setContentSize(760,540); win.emit('resize');
+      await until('small import', () => shellView.getBounds().width===760);
+      await fit(swc,shellView.getBounds());
+      await Q("q('#s-summary').scrollIntoView({block:'start'});return true");
+      await snap('compact');
+    } finally {
+      if (swc.debugger.isAttached()) await unfit(swc);
+      win.setContentSize(...size); win.emit('resize');
+      if (ip && tabs.has(ip)) tabs.close(ip);
+      plugins.configure(saved); importer._setOverrides({}); fx.cleanup();
+    }
+  }
+
   async function passWave3Import(p) {
     const fx = require('./importers/fixture').fixture(), importer = require('./importers'); let ip;
     const J = code => S(`(()=>{const q=s=>dotWave3Import.query(s);${code}})()`);
@@ -2501,7 +2536,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('#key to close', async () => !await visible('#key'));
 
       // Design iteration: DOT_SHOT_PASSES=passW26Settings,passW6SchedPanel captures only those passes (no count check).
-      if (ONLY) { const named = { passCommands, passTabSearch, passRequests, passSetup, passAgentControl, passDrawLibrary, passUploadCard, passW76DrawText, passW7YesCards, passF, passFeedback, passWave2Keys, passWave3Import, passAiOff, passMaterials, pass5b, pass5f, passW6Widget, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW8Widgets, passW28Designs, passW26Settings, passW75Menus, passW9Docs, passWave5Listen, passLaunch };
+      if (ONLY) { const named = { passImportFiles, passCommands, passTabSearch, passRequests, passSetup, passAgentControl, passDrawLibrary, passUploadCard, passW76DrawText, passW7YesCards, passF, passFeedback, passWave2Keys, passWave3Import, passAiOff, passMaterials, pass5b, pass5f, passW6Widget, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW8Widgets, passW28Designs, passW26Settings, passW75Menus, passW9Docs, passWave5Listen, passLaunch };
         for (const name of ONLY) { if (!named[name]) throw new Error('Unknown pass ' + name); await withCity(profile, () => named[name](p, web)); }
         break; }
       if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await withCity(profile, () => pass45(p, web)); await pass46(p, web); await withCity(profile, () => pass5a(p, web)); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await withCity(profile, () => pass5f(p, web)); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web);

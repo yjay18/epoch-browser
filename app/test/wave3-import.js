@@ -142,6 +142,13 @@ const digest = folder => {
     assert.equal((await call('import:trash-csv', { fileId: mixed.files[0].id })).ok, false);
     const cleanCsv = path.join(root, 'clean.csv'); fs.writeFileSync(cleanCsv, 'url,username,password\nhttps://shop.test/,ann,clean-password');
     const csv = await call('import:files', { paths: [cleanCsv, fx.htmlPath, '/tmp/unsupported.txt'] }); assert.equal(csv.skipped, 1);
+    const oversizeExport = path.join(root, 'too-large.html');
+    fs.writeFileSync(oversizeExport, ''); fs.truncateSync(oversizeExport, 20 * 1024 * 1024 + 1);
+    const mixedFiles = await call('import:files', { paths: [fx.htmlPath, oversizeExport, path.join(root, 'gone.htm'), path.join(root, 'other.dat')] });
+    assert.equal(mixedFiles.files.length, 1);
+    assert.equal(mixedFiles.skipped, 3);
+    assert.deepEqual(mixedFiles.issues, [{ name:'too-large.html',reason:'too-large' }, { name:'gone.htm',reason:'read' }, { name:'other.dat',reason:'format' }]);
+    assert.ok(!JSON.stringify(mixedFiles.issues).includes(root), 'no source path or raw read error in file issues');
     assert.equal((await call('import:apply', { fileId: csv.files[0].id, want: { logins: true } }, B)).error, 'not-found', 'drops belong only to their sender');
     const csvResult = await call('import:apply', { fileId: csv.files[0].id, want: { logins: true }, target: B.id });
     assert.equal(csvResult.updated.logins, 1); assert.equal(csvResult.trashFileId, csv.files[0].id); assert.deepEqual(trashed, []);

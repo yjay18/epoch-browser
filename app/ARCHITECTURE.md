@@ -15100,3 +15100,10 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 - The menu sorts commands by task and searches names, descriptions and a small set of local terms. Filtering never runs anything. Enter moves from the filter to the first result for review. The address bar keeps its original slash completion and only reorders the bare slash list.
 - The filter stays above the scroll region. Loading a provider or feedback status respects a changed menu visit and the current focus. Availability follows the window, profile and AI switch. Recent command names live in the window and omit arguments.
 - The command group and shortcut tests use the shared list. R4 and AI-off hidden runs cover grid movement, IME, results, starting a task, tab search and a browser without AI. passCommands captures the dark, light and compact layouts.
+
+## 351. Choose import files and report partial results in their own tab
+
+- The trusted shell uses a native multiple-file input and a drop target. Both pass Chromium File objects through the existing preload. No new path channel or file read is exposed to the backing page. Each file still needs an explicit Import.
+- Main returns a basename and a fixed reason for a rejected item, with an overflow count beyond 20 choices. An unreadable or oversized export no longer becomes a generic format hint. A previously staged preview is invalidated on a failed reread. The digest check for moving a verified CSV is unchanged.
+- The active job owns progress and completion. A new Import tab discards the old report, warnings and disposal action. The summary describes the affected items, displays only selected or nonempty categories, names failures and keeps Done visible. Browser and file completion share this view.
+- The UI and native tests check partial reports, stale events, a real file input with mixed synthetic exports, preview before import and reopening after Done. passImportFiles captures the main and compact reports.

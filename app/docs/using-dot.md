@@ -334,7 +334,10 @@ search engines or extensions where the source supports them. Cookies/cards are s
 session-only cookies have their own option. Previews never show passwords or full card numbers.
 Dot reads disposable source copies and leaves the original browser unchanged. Encrypted Chromium data
 can require owner approval to read that browser’s Safe Storage key. Safari may require macOS file access.
-CSV password and HTML bookmark exports can also be dropped onto the bar. Test fixtures never use real sources.
+On Windows the browser preview offers Chrome and Edge bookmarks and history. For passwords use a CSV export.
+In **From a file**, choose or drop password CSV and bookmark HTML exports, up to 20 files at a time
+and 20 MB per file. Review the counts and select **Import** on each file you want.
+Read the summary for failures, copy a counts-only report if needed, then select **Done** to close the tab.
 
 ⌘D bookmarks the page. Press it again to remove the bookmark. If the page is in several folders, choose which copy to remove.
 Search by folder, page title or address in the bar or with `/bookmarks [words]`. Turn on the bookmarks bar in Settings.

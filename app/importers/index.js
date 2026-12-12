@@ -45,7 +45,7 @@ function readText(p) {
   if (typeof p !== 'string' || p.length > 4096 || !path.isAbsolute(p) || p.includes('\0')) throw err('bad-input', 'not a file');
   const st = fs.statSync(p, { throwIfNoEntry: false });
   if (!st || !st.isFile()) throw err('not-found', 'that file is gone');
-  if (st.size > MAX_FILE) throw err('bad-input', 'that file is too big to import (20 MB at most)');
+  if (st.size > MAX_FILE) throw Object.assign(err('bad-input', 'that file is too big to import (20 MB at most)'), { tooLarge: true });
   return fs.readFileSync(p, 'utf8');
 }
 /** Parse a dropped file into importer records (passwords stay in main). */
@@ -201,19 +201,25 @@ async function apply({ browserId, sourceProfile, profile, target: to, fileId, wa
 }
 function addFiles(paths, P) {
   const pending = pendingOf(P);
-  const out = []; let skipped = 0;
-  for (const p of (Array.isArray(paths) ? paths : []).slice(0, 20)) {
+  const out = [], issues = [], input = Array.isArray(paths) ? paths : [];
+  const overLimit = Math.max(0, input.length - 20);
+  for (const p of input.slice(0, 20)) {
     const type = typeof p === 'string' ? typeOf(p) : null;
-    if (!type) { skipped++; continue; }
+    const name = typeof p === 'string' ? path.basename(p).slice(0, 200) : '';
+    if (!type) { issues.push({ name, reason:'format' }); continue; }
     let entry = [...pending.values()].find(e => e.path === p);
     try {
-      if (!entry) entry = { id: ++fileSeq, name: path.basename(p).slice(0, 200), type, path: p };
+      if (!entry) entry = { id: ++fileSeq, name, type, path: p };
       Object.assign(entry, filePreview(entry)); entry.imported = false; delete entry.importedDigest;
       pending.set(entry.id, entry);
       out.push(publicFile(entry));
-    } catch { skipped++; }
+    } catch (e) {
+      // Only a basename and a fixed reason leave main. Never forward a path or a parser's error.
+      if (entry && !entry.imported) pending.delete(entry.id);
+      issues.push({ name, reason: e.tooLarge ? 'too-large' : 'read' });
+    }
   }
-  return { files: out, skipped };
+  return { files: out, skipped: issues.length + overLimit, issues, overLimit };
 }
 function sendUpdate(P) {
   const pc = ctxRef && P && typeof ctxRef.forProfile === 'function' ? ctxRef.forProfile(P) : ctxRef;

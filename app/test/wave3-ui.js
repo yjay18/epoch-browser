@@ -31,7 +31,12 @@ module.exports = async ({ verify } = {}) => {
   const b = { id: 'brave', name: 'Brave', profiles: ['Default'], profileNames: { Default: 'Personal display name' } };
   const api = { detect: async () => ({ ok: true, browsers: [b], profiles: [{ id: 'target', name: 'Dot profile', current: true }], files: [] }),
     preview: async arg => { requests.push(arg); return { ok: true, source: { name: 'Brave', profile: arg.sourceProfile }, counts: count, samples: { cards: arg.includeCardLast4 ? [{ last4: '4242', expMonth: 12, expYear: 2030 }] : [], extensions: [{ id: 'a'.repeat(32), name: '<script>inert</script>', enabled: false }, { id: 'c'.repeat(32), name: 'On fixture', enabled: true }], searchEngines: [{ keyword: 'docs', template: 'https://docs.test/%s' }], bookmarks: [{ title: 'Docs', url: 'https://docs.test/private/path', folder: 'Bookmarks bar' }], history: [{ title: 'News', url: 'https://news.test/' }, { title: 'News', url: 'https://news.test/page' }, { title: 'Other', url: 'https://other.test/' }] } }; },
-    apply: async p => { applied.push(p); return report; }, copyReport: async r => { copied.push(r); return { ok: true }; }, trashCsv: async id => { trashed.push(id); return { ok: true }; }, safariAccess: async () => ({ ok: true }) };
+    apply: async p => {
+      applied.push(p);
+      events['import:progress']({ category:'cookies', done:500, total:11000 });
+      assert.ok($('stBrowser').textContent.includes('500 / 11,000'));
+      return report;
+    }, copyReport: async r => { copied.push(r); return { ok: true }; }, trashCsv: async id => { trashed.push(id); return { ok: true }; }, safariAccess: async () => ({ ok: true }) };
   const window = {}, context = vm.createContext({ window, URL, document: { createElement: tag => new Element(tag) } });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../pages/import-samples.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../pages/import.js'), 'utf8'), context);
@@ -52,13 +57,36 @@ module.exports = async ({ verify } = {}) => {
   await $('pGo').click(); assert.equal(applied[0].want.cookies, true); assert.equal(applied[0].want.cards, true); assert.equal(applied[0].target, 'target'); assert.equal(applied[0].extensionIds[0], 'a'.repeat(32));
   assert.equal($('s-summary').hidden, false); assert.ok($('backupPath').textContent.includes('import-backups')); assert.ok($('reportRows').textContent.includes('Updated'));
   assert.ok(!$('reportRows').textContent.includes('One-time codes'), 'summary hides one-time codes when none were present');
+  report.failed.history = 2;
+  await $('browsers').querySelector('button').click(); await $('pGo').click();
+  assert.match($('importResult').textContent, /history entries failed/i, 'a partial report identifies the category');
+  assert.doesNotMatch($('importResult').textContent, /import complete/i);
+  delete report.failed.history;
   report.imported.totp = 2; report.skipped.totp = 1;
   await $('browsers').querySelector('button').click(); await $('pGo').click();
   assert.ok($('reportRows').textContent.includes('One-time codes'), 'summary shows one-time codes when present');
   delete report.imported.totp; delete report.skipped.totp;
   await $('copyReport').click(); assert.equal(copied.length, 1); await $('trashCsv').click(); assert.deepEqual(trashed, [7]);
+  const picked = [{ name: 'empty.html' }], submitted = [];
+  api.files = async files => { submitted.push(files); return { ok:true, files:[], issues:[{ name:'empty.html', reason:'too-large' }] }; };
+  $('importFiles').files = picked; $('importFiles').value = 'synthetic';
+  await $('importFiles').events.change();
+  assert.equal(submitted[0][0], picked[0], 'the chooser passes the same File object to the existing preload');
+  assert.equal($('importFiles').value, '', 'the same file can be retried');
+  assert.match($('fileIssues').textContent, /empty\.html.*20 MB/i);
+  await $('drop').events.drop({stopPropagation(){},preventDefault(){},dataTransfer:{files:picked}});
+  assert.equal(submitted[1][0], picked[0], 'drop and chooser share the import preview');
+  assert.equal(applied.length, 3, 'neither selecting nor dropping imports a file');
   await $('importDone').click(); assert.equal(finished, true);
-  events['import:progress']({ category: 'cookies', done: 500, total: 11000 }); assert.ok($('stBrowser').textContent.includes('500 / 11,000'));
+  events['import:progress']({ category: 'cookies', done: 500, total: 11000 });
+  assert.equal($('stBrowser').textContent, '', 'late progress cannot overwrite a result');
+  let finish;
+  api.apply = () => new Promise(resolve => { finish = resolve; });
+  await $('browsers').querySelector('button').click();
+  const outstanding = $('pGo').click();
+  view.reset();
+  finish(report); await outstanding;
+  assert.ok($('s-summary').hidden && !$('fileIssues').textContent && !$('pGo').disabled, 'a new tab does not inherit results or old warnings');
   // The shell controller must not detect browser metadata before the owner opens Import.
   const controllerEvents = {}, body = new Element('body'), head = new Element('head'); let current = { internal: '' }, mounts = 0, refreshes = 0;
   Element.prototype.attachShadow = function () { const n = new Element('shadow'); this.shadow = n; return n; };
@@ -75,4 +103,21 @@ module.exports = async ({ verify } = {}) => {
   controllerEvents['tabs:update'](); assert.equal(refreshes, 1);
   current = { internal: 'tasks' }; controllerEvents['tab:active'](); assert.equal(body.children[0].hidden, true);
   current = { internal: 'import' }; controllerEvents['tab:active'](); assert.equal(mounts, 1); assert.equal(refreshes, 2);
+};
+
+// Supply real Chromium File objects to the hidden shell without opening the OS picker.
+// Both files live under the synthetic browser fixture and are removed with it.
+module.exports.selectFixtureFiles = async (shell, fx) => {
+  const large = path.join(fx.root, 'large-export.html');
+  fs.writeFileSync(large, ''); fs.truncateSync(large, 20 * 1024 * 1024 + 1);
+  const debug = shell.debugger, attached = debug.isAttached();
+  if (!attached) debug.attach();
+  try {
+    const { result } = await debug.sendCommand('Runtime.evaluate', {expression:"dotWave3Import.query('#importFiles')",objectGroup:'import-fixture'});
+    assert.ok(result?.objectId);
+    await debug.sendCommand('DOM.setFileInputFiles', {objectId:result.objectId,files:[fx.htmlPath, large]});
+  } finally {
+    await debug.sendCommand('Runtime.releaseObjectGroup', {objectGroup:'import-fixture'}).catch(()=>{});
+    if (!attached && debug.isAttached()) debug.detach();
+  }
 };

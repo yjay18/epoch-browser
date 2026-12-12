@@ -4866,6 +4866,14 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "351": {
+      "summary": "Choose import files and report partial results in their own tab",
+      "areas": ["storage-import-recovery", "shell-ipc", "internal-pages-docs", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "335", "scope": "File import presentation and accurate reports"},
+        {"kind": "amends", "target": "283", "scope": "Windows file selection and completion"}
+      ]
+    },
     "350": {
       "summary": "Find a browser feature from Menu or the address bar",
       "areas": ["shell-ipc", "tests"],

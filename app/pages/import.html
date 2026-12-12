@@ -48,15 +48,32 @@
   <section aria-labelledby="h-files">
     <h2 id="h-files"><span class="n">03</span>From a file</h2>
     <div class="body">
-      <p class="sub">Passwords (.csv) or bookmarks (.html)</p>
-      <p class="sub">Safari passwords: open the Passwords app, choose File → Export all passwords, then drop the CSV here.</p>
-      <div id="drop" class="drop" tabindex="-1"><span class="mono">Drop a file</span></div>
+      <div id="drop" class="drop">
+        <div><button id="chooseImport" class="btn" type="button" aria-describedby="fileTypes">Choose files…</button><span>or drop them here</span></div>
+        <p id="fileTypes" class="sub">Passwords (.csv) or bookmarks (.html) · 20 MB per file</p>
+        <input id="importFiles" type="file" accept=".csv,.htm,.html" multiple hidden>
+      </div>
+      <details id="safariExport">
+        <summary>Export passwords from Safari</summary>
+        <p class="sub">In the Passwords app, choose File → Export all passwords.</p>
+      </details>
+      <p class="status bad" id="fileIssues" aria-live="polite"></p>
       <div id="files" class="rows"></div>
       <p class="status" id="stFiles" aria-live="polite"></p>
     </div>
   </section>
   <section id="s-summary" hidden aria-labelledby="h-summary"><h2 id="h-summary"><span class="n">04</span>Import summary</h2>
-    <div class="body"><p id="backupPath" class="sub"></p><div id="reportRows"></div><button id="importDone" class="btn" type="button">Done</button><button id="copyReport" class="btn" type="button">Copy report</button><button id="trashCsv" class="btn quiet" type="button" hidden>Move CSV to Trash</button><p id="reportStatus" class="status" aria-live="polite"></p></div>
+    <div class="body">
+      <p id="importResult" tabindex="-1" aria-live="polite"></p>
+      <div id="reportRows"></div>
+      <p id="backupPath" class="sub"></p>
+      <div class="actions">
+        <button id="copyReport" class="btn" type="button">Copy report</button>
+        <button id="trashCsv" class="btn quiet" type="button" hidden>Move CSV to Trash</button>
+        <button id="importDone" class="btn" type="button">Done</button>
+      </div>
+      <p id="reportStatus" class="status" aria-live="polite"></p>
+    </div>
   </section>
 </main>
 <script src="motion.js"></script><script src="ui-copy.js"></script>

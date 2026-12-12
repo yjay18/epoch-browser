@@ -8,7 +8,7 @@ const sentence=window.DotCopy?.sentence||(text=>text);
 const $ = id => root.querySelector("#" + id);
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
 const CATS = ['logins', 'cookies', 'bookmarks', 'history', 'addresses', 'cards', 'searchEngines', 'extensions'];
-const NOUN = { logins: ['password', 'passwords'], bookmarks: ['bookmark', 'bookmarks'], history: ['history entry', 'history entries'], cookies: ['cookie', 'cookies'], addresses: ['address', 'addresses'], cards: ['payment card', 'payment cards'], searchEngines: ['search engine', 'search engines'], extensions: ['extension', 'extensions'] };
+const NOUN = { logins: ['password', 'passwords'], bookmarks: ['bookmark', 'bookmarks'], history: ['history entry', 'history entries'], cookies: ['cookie', 'cookies'], addresses: ['address', 'addresses'], cards: ['payment card', 'payment cards'], searchEngines: ['search engine', 'search engines'], extensions: ['extension', 'extensions'], totp: ['one-time code', 'one-time codes'] };
 const count = (n, cat) => `${n.toLocaleString('en')} ${NOUN[cat][n === 1 ? 0 : 1]}`;
 const status = (id, text, bad) => { const s = $(id); s.textContent = sentence(text || ''); s.classList.toggle('bad', !!bad); };
 const fail = r => (r && r.message) || (r?.error === 'incognito' ? 'Import is unavailable in private windows' : r?.error === 'busy' ? 'An import is already running' : 'That did not work');
@@ -16,9 +16,9 @@ const fail = r => (r && r.message) || (r?.error === 'incognito' ? 'Import is una
 // A stray drop anywhere must never navigate the page.
 for (const ev of ['dragover', 'drop']) root.addEventListener(ev, e => e.preventDefault());
 
-function sample(cat, s) {
+function sample(cat, s, source) {
   const row = window.DotImportSamples.describe(cat, s), text = el('span', 'sample-text');
-  text.append(el('span', 'sample-title', row.title), el('span', 'sample-detail', row.detail));
+  text.append(el('span', 'sample-title', row.title), el('span', 'sample-detail', cat === 'extensions' && source ? source : row.detail));
   const body = el('span', 'sample-body'); body.append(text);
   if (row.badge) { const badge = el('span', 'sample-badge', row.badge); badge.dataset.on = String(s.enabled === true); badge.setAttribute('aria-label', row.badge + ' in source browser'); body.append(badge); }
   return body;
@@ -50,7 +50,7 @@ function renderCats(box, p, cats, onChange) {
       const ul = el('ul', 'samples');
       for (const s of list) {
         const li = el('li');
-        if (cat === 'extensions') { const label = el('label'), pick = el('input'); pick.type = 'checkbox'; pick.dataset.extension = s.id; extensionBoxes.push(pick); pick.addEventListener('change', () => { cb.checked = extensionBoxes.some(n => n.checked); onChange?.(); }); label.append(pick, sample(cat, s)); li.append(label); }
+        if (cat === 'extensions') { const label = el('label'), pick = el('input'); pick.type = 'checkbox'; pick.dataset.extension = s.id; extensionBoxes.push(pick); pick.addEventListener('change', () => { cb.checked = extensionBoxes.some(n => n.checked); onChange?.(); }); label.append(pick, sample(cat, s, p.source?.name)); li.append(label); }
         else li.append(sample(cat, s));
         ul.append(li);
       }
@@ -64,27 +64,51 @@ function renderCats(box, p, cats, onChange) {
 }
 
 let report = null;
-function summary(r) {
+function clearSummary() {
+  report = null;
+  $('s-summary').hidden = true; $('trashCsv').hidden = true;
+  $('backupPath').textContent = ''; $('reportRows').replaceChildren(); status('reportStatus', '');
+}
+function summary(r, want, fileName) {
+  clearSummary();
   report = r; $('s-summary').hidden = false;
   $('backupPath').textContent = 'Local backup: ' + r.backup;
   const table = el('table', 'report-table'), head = el('tr');
   for (const title of ['Category', 'Imported', 'Updated', 'Skipped', 'Failed']) head.append(el('th', '', title));
   table.append(head);
-  const hasTotp = ['imported', 'updated', 'skipped', 'failed'].some(key => (r[key]?.totp || 0) > 0);
-  for (const cat of hasTotp ? [...CATS, 'totp'] : CATS) {
-    const label = cat === 'totp' ? 'One-time codes' : NOUN[cat][1][0].toUpperCase() + NOUN[cat][1].slice(1);
-    const row = el('tr'); row.append(el('td', '', label));
-    for (const key of ['imported', 'updated', 'skipped', 'failed']) row.append(el('td', '', String(r[key]?.[cat] || 0)));
+  const failed = [], keys = ['imported', 'updated', 'skipped', 'failed'];
+  for (const cat of [...CATS, 'totp']) {
+    if (!want[cat] && !r.errors?.[cat] && !keys.some(key => r[key]?.[cat])) continue;
+    const label = NOUN[cat][1][0].toUpperCase() + NOUN[cat][1].slice(1);
+    const row = el('tr'), title = el('th', '', label); title.scope = 'row'; row.append(title);
+    if (r.failed?.[cat] || r.errors?.[cat]) failed.push(r.failed?.[cat] ? count(r.failed[cat], cat) : NOUN[cat][1]);
+    for (const key of keys) row.append(el('td', key === 'failed' && r.failed?.[cat] ? 'bad' : '', String(r[key]?.[cat] || 0)));
     table.append(row);
     if (r.errors?.[cat]) { const e = el('tr'), cell = el('td', 'sub', r.errors[cat]); cell.colSpan = 5; e.append(cell); table.append(e); }
   }
   $('reportRows').replaceChildren(table); $('trashCsv').hidden = !r.trashFileId;
+  const message = failed.length ? failed.join(', ') + ' failed' : 'Import complete';
+  $('importResult').textContent = fileName ? fileName + ' · ' + message : sentence(message);
+  $('importResult').classList.toggle('bad', failed.length > 0);
   $('s-summary').scrollIntoView({ block: 'start' });
-  return 'Import complete';
+  $('importResult').focus({ preventScroll: true });
 }
 $('importDone').onclick = closeImport;
-$('copyReport').onclick = async () => { if (report) { const r = await api.copyReport(report); status('reportStatus', r.ok ? 'Report copied' : fail(r), !r.ok); } };
-$('trashCsv').onclick = async () => { if (!report?.trashFileId) return; const r = await api.trashCsv(report.trashFileId); status('reportStatus', r.ok ? 'CSV moved to Trash' : fail(r), !r.ok); if (r.ok) $('trashCsv').hidden = true; };
+$('copyReport').onclick = async () => {
+  const saved = report; if (!saved) return;
+  const r = await api.copyReport(saved);
+  if (saved === report) status('reportStatus', r.ok ? 'Report copied' : fail(r), !r.ok);
+};
+$('trashCsv').onclick = async () => {
+  const saved = report; if (!saved?.trashFileId || $('trashCsv').disabled) return;
+  $('trashCsv').disabled = true;
+  const r = await api.trashCsv(saved.trashFileId);
+  $('trashCsv').disabled = false;
+  if (saved !== report) return;
+  const bin = $('trashCsv').textContent.includes('Recycle Bin') ? 'Recycle Bin' : 'Trash';
+  status('reportStatus', r.ok ? 'CSV moved to ' + bin : fail(r), !r.ok);
+  if (r.ok) $('trashCsv').hidden = true;
+};
 $('safariAccess').onclick = () => api.safariAccess();
 
 // ---- 01 import into: a Dot profile (default this window's); main asks Touch ID first for a locked one ----
@@ -109,8 +133,7 @@ function setProfiles(d) {
 }
 function intoNote() {
   const t = targetOf();
-  $('intoNote').textContent = !t ? '' : t.locked ? 'Touch ID required'
-    : t.current ? 'This window\'s profile' : `Into ${t.name}`;
+  $('intoNote').textContent = t?.locked ? 'Touch ID required' : '';
   if ($('preview').hidden === false && current) $('pProfile').textContent = (current.label + spaceLine(current.space)).replace(/^ · /, '');
 }
 $('intoProfile').addEventListener('change', () => { target = $('intoProfile').value || null; intoNote(); });
@@ -146,6 +169,7 @@ function renderBrowsers(list) {
 
 async function preview(b, profile) {
   const request = ++previewRequest;
+  clearSummary(); current = null; $('preview').hidden = true;
   status('stBrowser', 'Reading a copy…');
   const r = await api.preview({ browserId: b.id, sourceProfile: profile });
   if (request !== previewRequest) return;
@@ -180,15 +204,33 @@ $('pGo').addEventListener('click', async () => {
   if (!current || !wantOf) return;
   const want = wantOf();
   if (!CATS.some(c => want[c])) return status('stBrowser', 'Tick something to import', true);
-  const btn = $('pGo');
-  btn.disabled = true;
-  status('stBrowser', want.logins ? 'Importing… macOS may ask about the passwords' : 'Importing…');
-  const r = await api.apply({ browserId: current.browserId, sourceProfile: current.profile, want, extensionIds: [...root.querySelectorAll('[data-extension]:checked')].map(n => n.dataset.extension), ...into() }); // profile: the other browser's
-  btn.disabled = false;
-  if (!r || !r.ok) return status('stBrowser', fail(r), true);
-  $('preview').hidden = true; current = null;
-  status('stBrowser', summary(r), Object.values(r.failed || {}).some(n => n > 0));
+  return submit({ browserId: current.browserId, sourceProfile: current.profile, want,
+    extensionIds: [...root.querySelectorAll('[data-extension]:checked')].map(n => n.dataset.extension), ...into() });
 });
+
+let applying = null;
+function setApplying(job) {
+  applying = job;
+  for (const id of ['intoProfile','browsers','preview','drop','files']) $(id).inert = !!job;
+  $('pGo').disabled = !!job;
+}
+async function submit(data, name) {
+  if (applying) return;
+  const job = { status: data.fileId ? 'stFiles' : 'stBrowser' };
+  clearSummary();
+  setApplying(job);
+  status(job.status, !data.fileId && data.want.logins ? 'Importing… macOS may ask about the passwords' : 'Importing…');
+  let result;
+  try { result = await api.apply(data); } catch { result = null; }
+  // An old tab's completion must not present a report or disposal action in a new tab.
+  if (applying !== job) return;
+  setApplying(null);
+  if (!result?.ok) return status(job.status, fail(result), true);
+  if (!data.fileId) { $('preview').hidden = true; current = null; }
+  status(job.status, '');
+  summary(result, data.want, name);
+  if (data.fileId) await refreshFiles();
+}
 
 // ---- 03 from a file ----
 function renderFiles(list) {
@@ -204,12 +246,7 @@ function renderFiles(list) {
     go.disabled = !f.counts || !f.counts[cat];
     go.addEventListener('click', async () => {
       if (!want()[cat]) return status('stFiles', 'Tick something to import', true);
-      go.disabled = true;
-      status('stFiles', 'Importing…');
-      const r = await api.apply({ fileId: f.id, want: want(), ...into() });
-      if (!r || !r.ok) { go.disabled = false; return status('stFiles', fail(r), true); }
-      status('stFiles', `${f.name}: ${summary(r)}`);
-      refreshFiles();
+      return submit({ fileId: f.id, want: want(), ...into() }, f.name);
     });
     card.append(head, cats);
     box.append(card);
@@ -221,29 +258,59 @@ async function refreshFiles() {
   if (r && r.ok) renderFiles(r.files);
 }
 
-const drop = $('drop');
+const drop = $('drop'), importFiles = $('importFiles');
+let fileRequest = 0;
+const fileIssues = { 'too-large': 'File exceeds 20 MB', read: 'Couldn’t read this file', format: 'Choose a password CSV or a bookmarks HTML file' };
+async function previewFiles(list) {
+  if (applying || !list.length || !api || typeof api.files !== 'function') return;
+  clearSummary();
+  const request = ++fileRequest;
+  $('fileIssues').textContent = '';
+  status('stFiles', 'Reading files…');
+  const r = await api.files(list);
+  if (request !== fileRequest) return;
+  if (!r?.ok) return status('stFiles', fail(r), true);
+  const issues = (r.issues || []).map(x => x.name + ' · ' + (fileIssues[x.reason] || fileIssues.read));
+  if (r.overLimit) issues.push('Choose up to 20 files at once');
+  if (!issues.length && !r.files.length) issues.push(fileIssues.format);
+  status('stFiles', '');
+  $('fileIssues').textContent = issues.join('\n');
+  await refreshFiles();
+}
+$('chooseImport').onclick = () => importFiles.click();
+importFiles.addEventListener('change', () => {
+  const list = [...importFiles.files];
+  importFiles.value = '';
+  return previewFiles(list);
+});
 drop.addEventListener('dragenter', () => drop.classList.add('over'));
 drop.addEventListener('dragleave', () => drop.classList.remove('over'));
-drop.addEventListener('drop', async e => {
-  e.stopPropagation();
+drop.addEventListener('drop', e => {
+  e.preventDefault(); e.stopPropagation();
   drop.classList.remove('over');
-  const list = [...((e.dataTransfer && e.dataTransfer.files) || [])];
-  if (!list.length || !api || typeof api.files !== 'function') return;
-  const r = await api.files(list); // the preload turns File objects into paths; this page never names a path
-  if (!r || !r.ok) return status('stFiles', fail(r), true);
-  status('stFiles', r.files.length ? '' : 'Only a passwords .csv or a bookmarks .html export can be imported', !r.files.length);
-  refreshFiles();
+  return previewFiles([...(e.dataTransfer?.files || [])]);
 });
 
 // ---- start ----
 if (!api) { $('absent').hidden = false; return; }
 on('import:update', d => renderFiles(d?.files));
 on('profiles:update', setProfiles);
-on('import:progress', d => status('stBrowser', d.backup ? 'Local backup: ' + d.backup : 'Importing ' + (NOUN[d.category]?.[1] || d.category) + (d.total ? ` · ${d.done.toLocaleString()} / ${d.total.toLocaleString()}` : '…')));
+on('import:progress', d => applying && status(applying.status, d.backup ? 'Local backup: ' + d.backup : 'Importing ' + (NOUN[d.category]?.[1] || d.category) + (d.total ? ` · ${d.done.toLocaleString()} / ${d.total.toLocaleString()}` : '…')));
+let refreshRequest = 0;
 async function refresh() {
+  const request = ++refreshRequest;
   const r = await api.detect();
+  if (request !== refreshRequest) return;
   if (!r?.ok) return status('stBrowser', fail(r), true);
   setProfiles(r); renderBrowsers(r.browsers || []); renderFiles(r.files);
 }
-return { refresh };
+function reset() {
+  ++previewRequest; ++fileRequest; ++refreshRequest;
+  current = null; wantOf = null; target = null;
+  setApplying(null); clearSummary();
+  $('preview').hidden = true; $('pCats').replaceChildren(); $('safariAccess').hidden = true;
+  $('fileIssues').textContent = ''; $('safariExport').open = false;
+  status('stBrowser', ''); status('stFiles', '');
+}
+return { refresh, reset };
 };

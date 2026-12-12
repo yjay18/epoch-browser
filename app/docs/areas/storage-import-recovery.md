@@ -16,6 +16,8 @@ Never run importers on real browser profiles in tests. Stage and verify before s
 
 ## Current rules
 
+§351. Choose files and drops share the existing export preview. Show bounded file errors and category failures without forwarding OS exception text. Validate in the hidden ui suite and with node test/wave3-import.js using synthetic files only.
+
 §342. `session.js` saves at most 16 MiB for all windows, including the final local-file proof. The session reader accepts older output up to 32 MiB. An oversized set of destinations alone must leave the previous good file in place. Keep the shared JSON limits unchanged.
 
 Done closes the active Import tab from the completed report.
