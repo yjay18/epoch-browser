@@ -34,7 +34,22 @@ class Contents extends EventEmitter {
   constructor(prefs) { super(); this.id = ++seq; this.prefs = prefs; this.ops = []; this.mainFrame = { send: (channel, n, op) => { assert.equal(channel, 'dot:media'); this.ops.push(op); queueMicrotask(() => { channels['dot:media-done']({ sender: this, senderFrame: {} }, n, true); channels['dot:media-done']({ sender: this, senderFrame: this.mainFrame }, n, op === 'state' ? { metadata: this.hasSession, playing: false, paused: false } : this.hasSession); }); } }; this.url = ''; this.title = 'Media fixture'; this.keys = []; this.paused = false; this.hasSession = false; this.navigationHistory = { canGoBack: () => false }; }
   isDestroyed() { return !!this.dead; } getURL() { return this.url; } getTitle() { return this.title; } setWindowOpenHandler(fn) { this.popup = fn; } send(channel, value) { this.last = { channel, value }; }
   async loadFile(file) { this.url = require('node:url').pathToFileURL(file).href; this.mainFrame.url = this.url; this.emit('did-finish-load'); } async loadURL(url) { this.url = url; this.mainFrame.url = url; } close() { this.dead = true; this.emit('destroyed'); } reload() { this.reloaded = true; }
-  async executeJavaScriptInIsolatedWorld(world, scripts) { assert.equal(world, media.WORLD); this.script = scripts[0].code; assert.ok(!/querySelector.*input|password|fetch\(/.test(this.script)); if (this.script.includes('media.forEach')) { this.paused = !this.paused; return true; } return { playing: !this.paused, paused: this.paused }; }
+  isCurrentlyAudible() { return this.tracks?.some(t => !t.paused) || false; }
+  async executeJavaScriptInIsolatedWorld(world, scripts) {
+    assert.equal(world, media.WORLD); this.script = scripts[0].code;
+    assert.ok(!/querySelector.*input|password|fetch\(/.test(this.script));
+    if (!this.playerWorld) {
+      // Run the real probe and transport in one page world. A second,
+      // idle track ahead of it in DOM order must never be started.
+      const track = (name, paused) => ({ tagName:'AUDIO', readyState:4, duration:90, volume:1,
+        paused, currentTime:paused ? 0 : 12, currentSrc:'https://media.test/' + name,
+        getBoundingClientRect:()=>({}), pause(){ this.paused = true; }, async play(){ this.paused = false; } });
+      this.tracks = [track('intro', true), track('song', false)];
+      this.playerWorld = vm.createContext({ navigator:{}, getComputedStyle:()=>({}),
+        document:{querySelectorAll: selector => { assert.equal(selector, 'audio,video'); return this.tracks; }} });
+    }
+    return vm.runInContext(this.script, this.playerWorld);
+  }
   sendInputEvent(key) { this.keys.push(key); } }
 class View { constructor({ webPreferences }) { this.webContents = new Contents(webPreferences); } setBounds(b) { this.bounds = b; } }
 class Window extends EventEmitter { constructor(opts) { super(); assert.equal(opts.show, false); this.contentView = { addChildView() {} }; } getContentSize() { return [1000, 760]; } isDestroyed() { return !!this.dead; } isFocused() { return false; } close() { this.dead = true; this.emit('closed'); } focus() { throw Error('Tests must never focus'); } setTitle(t) { this.title = t; } }
@@ -107,7 +122,10 @@ const oldWatch = require('../safe-browsing').watch, oldBlock = require('../block
     assert.equal((await media.action(W, { tabId: 1, op: 'next' })).ok, true, 'the page main frame runs its own handler'); assert.deepEqual(wc.keys, [], 'no global/native media keys or focus changes');
     assert.equal(wc.ops.filter(op => op.startsWith('run:')).at(-1), 'run:nexttrack'); assert.ok(wc.ops.every(op => /^(state|(has|run):(nexttrack|previoustrack|play|pause))$/.test(op)), 'only action names reach the page');
     player = await media.state(W); assert.equal(player.next, true); assert.equal(player.previous, true);
-    await media.action(W, { tabId: 1, op: 'toggle' }); assert.equal((await media.state(W)).paused, true);
+    assert.ok((await media.action(W, { tabId: 1, op: 'toggle' })).ok); assert.equal((await media.state(W)).paused, true);
+    assert.deepEqual(wc.tracks.map(t => t.paused), [true, true]);
+    assert.ok((await media.action(W, { tabId: 1, op: 'toggle' })).ok); assert.equal((await media.state(W)).paused, false);
+    assert.deepEqual(wc.tracks.map(t => t.paused), [true, false]);
     await media.action(W, { tabId: 1, op: 'go' }); assert.equal(active, 1);
     other.url = 'https://mail.test/'; other.emit('media-started-playing'); await require('../media-state').reconcile(other); assert.equal((await media.state(W)).panelId, 'mail'); W.panelId = 'mail'; W.panelShowing = true; assert.equal(await media.state(W), null);
     media.dispose(W); wc.close(); other.close();

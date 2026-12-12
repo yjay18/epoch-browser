@@ -132,6 +132,10 @@ async function main() {
   let privAi = false; const uiSes = { id: 'priv-ui' };
   const sandbox = { W, require, path, __dirname: path.join(__dirname, '..'), WebContentsView: View, OFFSCREEN: {}, alive: () => true, incognito: { aiOn: () => privAi, uiSession: () => uiSes }, settings: { aiOn: () => true }, profiles, looks: look, tabs, ghost: { panelClosed() {}, paint() {} }, motion, layout() {}, endPageFs() {}, ownerFill: { close() {} }, send() {}, raiseShell() {}, setImmediate, process };
   sandbox.require = name => name.startsWith('./') ? require('../' + name.slice(2)) : require(name);
+  sandbox.sendTo = (w, to, ch, state) => {
+    assert.equal(to, 'ghosts'); assert.equal(ch, 'ghosts:view'); assert.equal(w.ghostsOpen, state.open);
+    w.ghostView?.webContents.send(ch, state);
+  };
   vm.runInNewContext(mainSource.slice(begin, end) + ';this.setGhosts=setGhosts;this.setDock=setDock;', sandbox);
   const Wi = { profile: { id: 'incognito-dock', incognito: true }, win, tabs: W.tabs, dock: null, dockOpen: false };
   assert.equal(sandbox.setDock(Wi, true), false, 'private window with AI off refuses chat dock');

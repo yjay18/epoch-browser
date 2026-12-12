@@ -857,14 +857,15 @@ if (require.main === module) {
   const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'), { EventEmitter } = require('node:events');
   const main = fs.readFileSync(path.join(__dirname, 'main.js'), 'utf8'), hosted = [], tagged = [], hidden = [];
   class View {
-    constructor(options) { this.options = options; this.webContents = new EventEmitter(); Object.assign(this.webContents, { focus() {}, isDestroyed: () => false, async loadURL(url) { this.url = url; }, setWindowOpenHandler(fn) { this.open = fn; } }); hosted.push(this); }
+    constructor(options) { this.options = options; this.webContents = new EventEmitter(); Object.assign(this.webContents, { events: [], send(name, data) { this.events.push([name, data.open]); }, focus() {}, isDestroyed: () => false, async loadURL(url) { this.url = url; }, setWindowOpenHandler(fn) { this.open = fn; } }); hosted.push(this); }
     setVisible(on) { this.visible = on; } setBackgroundColor() {}
   }
   let aiFeatures = true;
   const host = vm.runInNewContext(main.slice(main.indexOf('function setGhosts('), main.indexOf('/** The chat side panel')) + '; setGhosts', {
     WebContentsView: View, OFFSCREEN: {}, path, __dirname, motion: require('./motion'), alive: W => !!W, incognito: { aiOn: P => P.ai, uiSession: P => P.session }, settings: { aiOn: () => aiFeatures },
     profiles: { tag: (wc, P) => tagged.push([wc, P]) }, looks: { attach() {} }, tabs: { GHOSTS_URL: 'file:///ghost.html' },
-    ghost: { panelClosed: m => hidden.push(m), paint() {} }, layout: W => W.ghostView?.setVisible(W.ghostsOpen), endPageFs() {}, ownerFill: { close() {} }, send() {}, setImmediate
+    ghost: { panelClosed: m => hidden.push(m), paint() {} }, layout: W => W.ghostView?.setVisible(W.ghostsOpen), endPageFs() {}, ownerFill: { close() {} }, send() {}, setImmediate,
+    sendTo(W, to, ch, state) { assert.equal(to, 'ghosts'); W.ghostView?.webContents.send(ch, state); }
   });
   const windowOf = profile => ({ profile, win: { contentView: { addChildView() {} } }, ghostsOpen: false,
     tabs: { dockView(name, wc) { this.hosted = [name, wc]; }, activeId: () => 17, wcOf: () => ({ focus() { profile.focused = true; } }) } });
@@ -875,7 +876,11 @@ if (require.main === module) {
   assert.equal(wa.tabs.hosted[0], 'ghosts'); assert.equal(firstView.webContents.url, 'file:///ghost.html'); assert.equal(firstView.webContents.open().action, 'deny');
   let prevented = false; firstView.webContents.emit('will-navigate', { preventDefault() { prevented = true; } }); assert.ok(prevented);
   host(wa, false); assert.equal(firstView.visible, false); assert.ok(A.focused); assert.ok(hidden.includes(wa.tabs)); assert.equal(wb.ghostsOpen, true);
+  firstView.webContents.emit('did-finish-load'); // A late finish must not restart polling in a closed panel.
+  assert.deepEqual(firstView.webContents.events, [['ghosts:view', true], ['ghosts:view', false], ['ghosts:view', false]]);
+  assert.deepEqual(wb.ghostView.webContents.events, [['ghosts:view', true]]);
   host(wa, true); assert.equal(wa.ghostView, firstView); assert.equal(hosted.length, 2);
+  assert.deepEqual(firstView.webContents.events.at(-1), ['ghosts:view', true]);
   assert.equal(host(wi, true), false); assert.equal(hosted.length, 2); pi.ai = true; host(wi, true);
   assert.equal(wi.ghostView.options.webPreferences.session, pi.session); pi.ai = false; host(wi, true); assert.equal(wi.ghostsOpen, false);
   const appWC = new EventEmitter(); appWC.setWindowOpenHandler = fn => { appWC.open = fn; }; appWC.setAudioMuted = () => {};
