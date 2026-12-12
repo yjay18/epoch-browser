@@ -15039,3 +15039,10 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 - Main associates the panel's Pause with the task id for that /do turn. Select a single running or paused task in the bar. Hand back, Show tab, Keep tab, the optional note and Stop use the selected paused task. Store drafts for each paused task only until it resumes or ends. Reject untargeted hand-backs carrying a note or tab choice when more than one task could receive them. Existing explicit profile-wide pause commands remain available.
 - A replay request belongs to one frame. A second seek invalidates a late image even when it returns to the last displayed frame. A marker, step, slider or Live cancels playback and updates the accessible Play label. Index polling does not restart the same image request.
 - Verify with the takeover and ghost self-tests and hidden pass6, phaseD, asks and pass45 suites. The passAgentControl fixture includes live status, steering, waiting, verification, targeted hand-back and narrow views.
+
+## 342. A session must fit its reader
+
+- Count UTF-8 bytes over the entire saved session, including other windows, JSON escaping and any local-file proof. New snapshots fit 16 MiB. Read legacy session files up to 32 MiB to recover oversized output from older writers. Other stores keep their existing limits. Never silently import .bad files.
+- At the 500-tab space limit reserve the selected page and its split partner before pins and regular tabs. Keep the chosen tabs in strip order, rebuilding pair and group indices. Never make an implicit Home into a saved regular tab. If the space list is missing, look for valid ids in the secondary windows too.
+- Preserve destinations, grants and layout. If necessary remove optional icons, trim the most distant history first and rebase each current index. Sign the final data. If essential state alone cannot fit, fail before replacing the old file. A bar notice tells the owner about save failures or the tab limit once per condition.
+- Verify with `node session.js`, `node spaces.js`, `node test/w9-file-round2.js`, `home18`, `tabsfix` and `tabpass`. The two-launch fixture uses only local pages.

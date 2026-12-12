@@ -19,6 +19,8 @@ const FILE = 'session.json';
 const MAX_TABS = 500; // per space (the tab pass: 50 was too few once tabs pile up in pins and groups)
 const MAX_URL = 2048;
 const MAX_WINDOWS = 7; // a profile's other windows (27.4); the first one is the file's own current and spaces
+const SESSION_BYTES = 16 * 1024 * 1024; // new snapshots must fit the normal store reader
+const RECOVERY_BYTES = 2 * SESSION_BYTES; // bounded headroom for older writers that did not budget history
 
 const { writePrivate, readJson } = require('./store'); // re-exported below for keys.js (pass 2 import path)
 
@@ -91,12 +93,33 @@ function cleanSplits(list, index) {
   }
   return out;
 }
+// At the space limit, reserve the selected destination and its partner
+// before filling remaining places with pins and then regular tabs, in order.
+function savedTabs({ tabs = [], activeId }, overflow) {
+  const rows = tabs.filter(t => !t.homeItem && !t.temporary && t.url !== HOME_LABEL && !isHomeUrl(t.url) && restorable(t.url));
+  if (rows.length <= MAX_TABS) return rows;
+  if (typeof overflow === 'function') overflow();
+  const byId = new Map(rows.map(t => [t.id, t])), keep = new Set();
+  function add(t) {
+    if (!t || keep.has(t) || keep.size === MAX_TABS) return;
+    const other = t.split && byId.get(t.split.with);
+    const partner = other?.split?.with === t.id ? other : null;
+    if (partner && !keep.has(partner) && keep.size === MAX_TABS - 1) return;
+    keep.add(t);
+    if (partner) keep.add(partner);
+  }
+  add(byId.get(activeId));
+  for (const t of rows) if (t.pinned) add(t);
+  for (const t of rows) add(t);
+  return rows.filter(t => keep.has(t));
+}
+
 /**
  * A space's tabs.listAll() entry -> what goes in the file: its tabs in strip order, plus its pairs (from TabState.split)
  * and its groups (27.4: TabState.group -> an index into the space's groups, those with a kept member) when any.
  */
-function keepSpace(list = {}) {
-  const kept = (list.tabs || []).filter(t => !t.homeItem && !t.temporary && t.url !== HOME_LABEL && !isHomeUrl(t.url) && restorable(t.url)).slice(0, MAX_TABS);
+function keepSpace(list = {}, overflow) {
+  const kept = savedTabs(list, overflow);
   const at = new Map(kept.map((t, i) => [t.id, i]));
   const known = new Map((Array.isArray(list.groups) ? list.groups : []).map(g => [g.id, g])), gi = new Map();
   for (const t of kept) if (!t.pinned && known.has(t.group) && !gi.has(t.group) && gi.size < tabGroups.MAX_GROUPS) gi.set(t.group, gi.size);
@@ -109,7 +132,7 @@ function keepSpace(list = {}) {
 
 /** tabs.list()-shaped {tabs, activeId} -> what goes in the file. */
 const keep = ({ tabs = [], activeId = null } = {}) =>
-  tabs.filter(t => !t.homeItem && !t.temporary && t.url !== HOME_LABEL && !isHomeUrl(t.url) && restorable(t.url)).slice(0, MAX_TABS).map(t => ({ url: t.url, ...fileRoots(t), active: t.id === activeId }));
+  savedTabs({ tabs, activeId }).map(t => ({ url: t.url, ...fileRoots(t), active: t.id === activeId }));
 
 // The session JSON is editable; only a MAC from the profile's separate private key authenticates grants.
 const KEY_FILE = 'local-file-session.key';
@@ -126,17 +149,94 @@ function localTabs(data) {
   return [data, ...(Array.isArray(data?.windows) ? data.windows : [])].flatMap(w =>
     [w?.tabs, ...Object.values(w?.spaces || {}).map(s => s?.tabs)].filter(Array.isArray).flat()).filter(t => t && typeof t === 'object');
 }
-function writeSession(dir, data) {
-  if (localTabs(data).some(t => Array.isArray(t.fileRoots))) {
-    const key = provenanceKey(dir, true);
-    if (key) data.fileProof = crypto.createHmac('sha256', key).update(JSON.stringify(data)).digest('hex');
+function tooLarge() {
+  throw Object.assign(new Error('Session too large to save'), { code: 'SESSION_TOO_LARGE' });
+}
+
+// Only touch fresh rows from keepSpace. A large profile can have hundreds
+// of independent histories. Spend the byte budget once across all windows.
+function encodeSession(data, tabs, budget) {
+  let required = 0, optional = 0;
+  for (const t of tabs) {
+    required += t.url.length;
+    for (const root of t.fileRoots || []) required += root.length;
+    if (required > budget) tooLarge();
+    optional += (t.favicon?.length || 0) + (t.title?.length || 0);
+    for (const entry of t.history?.entries || []) optional += entry.url.length + entry.title.length;
   }
-  writePrivate(path.join(dir, FILE), JSON.stringify(data));
+  // String lengths are only a lower bound. Check actual UTF-8 bytes, including
+  // JSON escaping. Avoid constructing an enormous string when it cannot fit.
+  if (required + optional <= budget) {
+    const json = JSON.stringify(data);
+    if (Buffer.byteLength(json) <= budget) return json;
+  }
+  const extras = tabs.map(t => {
+    const { history, favicon } = t;
+    delete t.history; delete t.favicon;
+    return { t, history, favicon };
+  });
+  let room = budget - Buffer.byteLength(JSON.stringify(data));
+  if (room < 0) {
+    for (const t of tabs) delete t.title;
+    room = budget - Buffer.byteLength(JSON.stringify(data));
+    if (room < 0) tooLarge(); // keep the last good snapshot, including its grants, intact
+  }
+  // Preserve the current entry first, then extend the continuous range
+  // one neighbour at a time in each direction. Prefer active tabs in ties.
+  extras.sort((a,b) => Number(b.t.active) - Number(a.t.active) || Number(!!b.t.pinned) - Number(!!a.t.pinned));
+  let pending = extras.filter(x => x.history);
+  for (let distance = 0; pending.length; distance++) {
+    const more = [];
+    for (const x of pending) {
+      const { t, history: { entries, index } } = x;
+      const before = t.history?.entries.length || 0;
+      if (!distance) {
+        const history = { entries: [entries[index]], index: 0 };
+        const cost = Buffer.byteLength(',"history":' + JSON.stringify(history));
+        if (cost > room) continue;
+        room -= cost; t.history = history;
+      } else {
+        const h = t.history;
+        for (const left of [true, false]) {
+          const entry = entries[index + (left ? -distance : distance)];
+          if (!entry || (left ? h.index : h.entries.length - 1 - h.index) !== distance - 1) continue;
+          const cost = 1 + Buffer.byteLength(JSON.stringify(entry)) + (left ? String(h.index + 1).length - String(h.index).length : 0);
+          if (cost > room) continue;
+          room -= cost;
+          if (left) { h.entries.unshift(entry); h.index++; } else h.entries.push(entry);
+        }
+      }
+      if (t.history.entries.length > before && t.history.entries.length < entries.length && room > 0) more.push(x);
+    }
+    pending = more;
+  }
+  for (const { t, favicon } of extras) if (favicon) {
+    const cost = Buffer.byteLength(',"favicon":' + JSON.stringify(favicon));
+    if (cost <= room) { t.favicon = favicon; room -= cost; }
+  }
+  const json = JSON.stringify(data);
+  if (Buffer.byteLength(json) > budget) tooLarge();
+  return json;
+}
+
+function writeSession(dir, data) {
+  const tabs = localTabs(data), prove = tabs.some(t => Array.isArray(t.fileRoots));
+  const reserved = prove ? Buffer.byteLength(',"fileProof":"' + '0'.repeat(64) + '"') : 0;
+  let json = encodeSession(data, tabs, SESSION_BYTES - reserved);
+  if (prove) {
+    const key = provenanceKey(dir, true);
+    if (key) {
+      data.fileProof = crypto.createHmac('sha256', key).update(json).digest('hex');
+      json = JSON.stringify(data);
+    }
+  }
+  if (Buffer.byteLength(json) > SESSION_BYTES) tooLarge();
+  writePrivate(path.join(dir, FILE), json);
 }
 const readFile = dir => {
   try {
     // §175: the shared reader: a damaged file is set aside, one that could not be read is left alone and never saved over
-    const data = readJson(path.join(dir, FILE));
+    const data = readJson(path.join(dir, FILE), RECOVERY_BYTES);
     if (!data || typeof data !== 'object') return null;
     const proof = data?.fileProof;
     if (data && typeof data === 'object') delete data.fileProof;
@@ -215,19 +315,34 @@ function loadAll(dir, ids) {
  */
 function saveAll(dir, { current, spaces = {}, windows = [] }, ids) {
   const names = known(ids);
+  let limited = false;
   const one = (cur, sp) => {
     const out = {};
     for (const name of names) {
-      const kept = sp && typeof sp === 'object' && Object.hasOwn(sp, name) ? keepSpace(sp[name]) : { tabs: [] };
+      const kept = sp && typeof sp === 'object' && Object.hasOwn(sp, name) ? keepSpace(sp[name], () => { limited = true; }) : { tabs: [] };
       if (kept.tabs.length || sp?.[name]?.homePresent || sp?.[name]?.tabs?.some(t => t.homeItem || t.url === HOME_LABEL || isHomeUrl(t.url))) out[name] = kept;
     }
     return { current: names.includes(cur) ? cur : first(names), spaces: out };
   };
   const rest = (Array.isArray(windows) ? windows : []).map(w => one(w && w.current, w && w.spaces)).filter(w => Object.keys(w.spaces).length).slice(0, MAX_WINDOWS);
   writeSession(dir, { v: 2, ...one(current, spaces), ...(rest.length ? { windows: rest } : {}) });
+  return { limited };
 }
 
-module.exports = { load, save, loadAll, saveAll, writePrivate, keepSpace, cleanSpace };
+// If the space directory is missing, recover ids from every saved window.
+// Read-only here. Leave any damage handling to loadAll.
+function savedSpaceIds(dir) {
+  const file = path.join(dir, FILE);
+  try {
+    if (require('./store').isEphemeral(file) || fs.statSync(file).size > RECOVERY_BYTES) return [];
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (data?.v !== 2) return [];
+    const other = Array.isArray(data.windows) ? data.windows.slice(0, MAX_WINDOWS) : [];
+    return [data, ...other].filter(w => isWindow(w) && !Array.isArray(w.spaces)).flatMap(w => Object.keys(w.spaces));
+  } catch { return []; }
+}
+
+module.exports = { load, save, loadAll, saveAll, writePrivate, keepSpace, cleanSpace, savedSpaceIds };
 
 // `node session.js`: disposable files only; Home is implicit in both session versions.
 if (require.main === module) {
@@ -328,6 +443,68 @@ if (require.main === module) {
     const f = rd(); put({ ...f, windows: [null, 3, 'x', [], { spaces: 'x' }, { spaces: {} }, { current: 'nope', spaces: { home: { tabs: [row(web)] }, evil: { tabs: [row(web)] } } }, ...Array(9).fill(f.windows[0])] });
     assert.deepEqual(loadAll(dir).windows.map(w => [w.current, Object.keys(w.spaces)]), [['home', ['home']]]);
     put({ ...f, windows: 'x' }); assert(!loadAll(dir).windows);
+    // Both session formats keep the selected tab at the cap. A pinned
+    // destination and both halves of a late split must keep their identities.
+    const crowded = Array.from({ length: 502 }, (_,i) => ({ id:i+1, url:web+(i+1) }));
+    crowded[499].pinned = true;
+    crowded[500].split = { side:'left', with:502, ratio:.34 };
+    crowded[501].split = { side:'right', with:501, ratio:.34 };
+    const busy = { tabs:crowded, activeId:502 };
+    save(dir,busy); assert.equal(load(dir).find(t=>t.active).url, web+'502');
+    assert.equal(saveAll(dir,{spaces:{home:busy}}).limited,true);
+    const packed = loadAll(dir), top = packed.spaces.home;
+    assert.equal(top.length,500);
+    assert.equal(top[0].url,web+'500'); assert.equal(top.at(-1).active,true);
+    assert.deepEqual(packed.splits.home,[{a:498,b:499,ratio:.34}]);
+    assert.equal(top[498].url,web+'501'); assert.equal(top[499].url,web+'502');
+
+    // 100 long histories across two windows used to exceed the 16 MiB
+    // default and get quarantined at startup. UTF-8 bytes and JSON escapes
+    // both matter. The local-file proof must cover the compacted result.
+    const entries = Array.from({length:100}, (_,i) => ({
+      url:web+i+'?q='+'x'.repeat(1510), title:'夜"'.repeat(75), pageState:'excluded'
+    }));
+    const icon = 'data:image/png;base64,'+'a'.repeat(15000);
+    const heavy = Array.from({length:100}, (_,i) => {
+      const index = i === 0 ? 0 : i === 99 ? 99 : 49;
+      return {id:i+1,url:entries[index].url,history:{entries,index},favicon:icon};
+    });
+    const wide = {current:'home',spaces:{home:{tabs:heavy.slice(0,50),activeId:13}},
+      windows:[{current:'work',spaces:{work:{tabs:[...heavy.slice(50),{id:101,url:web,fileRoots:[dir]}],activeId:100}}}]};
+    assert.equal(saveAll(dir,wide).limited,false);
+    const bytes = fs.statSync(file).size;
+    assert(bytes <= SESSION_BYTES && bytes > SESSION_BYTES - 8192);
+    const restored = loadAll(dir), both = [...restored.spaces.home, ...restored.windows[0].spaces.work];
+    assert.equal(both.length,101);
+    assert(both[12].active && both[99].active);
+    assert.deepEqual(both[100].fileRoots,[dir]);
+    for (const [i,t] of both.slice(0,100).entries()) {
+      const h=t.history, start=heavy[i].history.index-h.index;
+      // The first and last pages have neighbours in only one direction.
+      assert(h.entries.length >= (i === 0 || i === 99 ? 40 : 80) && h.entries.length < 100);
+      assert.equal(h.entries[h.index].url,t.url);
+      assert(h.entries.every((e,j)=>e.url===entries[j+start].url && e.title===entries[j+start].title && !e.pageState));
+      assert(!t.favicon);
+    }
+    assert.equal(heavy[0].favicon,icon); assert.equal(entries.length,100);
+    const edited = rd(); edited.spaces.home.tabs[0].url = web+'changed'; put(edited);
+    assert.equal(loadAll(dir).windows[0].spaces.work.at(-1).fileRoots,undefined);
+
+    // A previous build could already have written the oversized snapshot.
+    const oldData = {v:2,current:'home',spaces:{home:keepSpace({activeId:99,tabs:heavy})}};
+    put(oldData);
+    assert(fs.statSync(file).size > SESSION_BYTES && fs.statSync(file).size < RECOVERY_BYTES);
+    const oldRows = loadAll(dir).spaces.home;
+    assert.equal(oldRows.length,100); assert(oldRows[98].active);
+    assert(!fs.existsSync(file+'.bad'));
+    // Oversized essentials must never replace a good session or detach a grant.
+    saveAll(dir,{spaces:{home:{tabs:[{id:1,url:web,fileRoots:[dir]}],activeId:1}}});
+    const good = fs.readFileSync(file);
+    const roots = Array.from({length:500},(_,i)=>path.join(dir,String(i)+'a'.repeat(1800)));
+    const tooBig = Array.from({length:20},(_,i)=>({id:i,url:web+i,fileRoots:roots}));
+    assert.throws(()=>saveAll(dir,{spaces:{home:{tabs:tooBig}}}),{code:'SESSION_TOO_LARGE'});
+    assert.deepEqual(fs.readFileSync(file),good);
+    assert.deepEqual(loadAll(dir).spaces.home[0].fileRoots,[dir]);
     console.log('session self-check ok');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }

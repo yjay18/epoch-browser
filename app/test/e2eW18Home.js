@@ -25,6 +25,29 @@ module.exports = async ({ S, check, until, mainExports, invoke, BASE, child }) =
     const second = await launch();
     check('W18 save and relaunch retain the same regular tabs and one implicit Home', second.code === 0 && second.launch?.home.tabs.length === 2 && second.launch.home.tabs[0].homeItem && second.visited?.work.tabs.length === 2 && second.visited.work.tabs.filter(t => t.homeItem).length === 1, second);
 
+    // A real launch and save of a profile from the old, unbudgeted writer.
+    // Home stays selected, so the other 60 pages never need to load.
+    {
+      const file = path.join(dir,'session.json');
+      const heavy = Array.from({length:60},(_,tab)=>{
+        const entries=Array.from({length:100},(_,i)=>({
+          url:BASE+'/?tab='+tab+'&step='+i+'&body='+'x'.repeat(1930),title:'旅'.repeat(300)
+        }));
+        return {url:entries[49].url,history:{entries,index:49},active:false};
+      });
+      fs.writeFileSync(file, JSON.stringify({v:2,current:'home',spaces:{home:{tabs:heavy}}}));
+      const before = fs.statSync(file).size, recovered = await launch(), after = fs.statSync(file).size;
+      const result = JSON.parse(fs.readFileSync(file,'utf8')).spaces?.home?.tabs;
+      const count = recovered.launch?.home?.tabs.length;
+      check('342 oversized legacy session opens, keeps Home active and saves within budget', before>16*1024*1024 &&
+        recovered.code===0 && count===61 && recovered.launch.home.tabs[0].id===recovered.launch.home.activeId &&
+        after<=16*1024*1024 && result?.length===60 && result.every(t=>t.history?.entries[t.history.index]?.url===t.url) &&
+        !fs.existsSync(file+'.bad'), {before,after,count,rows:result?.length});
+      const next = await launch();
+      check('342 compacted histories reopen on the next launch', next.code===0 && next.launch?.home?.tabs.length===61 &&
+        next.launch.home.tabs.at(-1)?.url===heavy.at(-1).url,{count:next.launch?.home?.tabs.length});
+    }
+
     const made = await S("dot.profiles.create({name:'Persistent Home fixture'})"); P = profiles.get(made.id);
     const W = await until(() => mainExports.windowOf(P)); await W.shellReady;
     const m = W.tabs, shell = W.shellView.webContents, C = code => shell.executeJavaScript(code, true);

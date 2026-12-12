@@ -507,6 +507,7 @@ function resumeSnapshot(P) {
   }
   return { spaces, names: Object.fromEntries(require('./spaces').of(P).list().map(s => [s.id, s.name])) };
 }
+const sessionNotice = new WeakMap();
 /** Every window of P in one file (27.4): the first window's spaces, then windows: the others. closing: a window that goes
  *  while P keeps another one, left out (its tabs close with it). */
 function saveSession(P, closing = null) {
@@ -514,8 +515,21 @@ function saveSession(P, closing = null) {
   if (!list.length || P.incognito || list.some(W => W.recoveryPending)) return;
   const [head, ...rest] = list;
   try { require('./resume').of(P).capture(resumeSnapshot(P)); } catch (e) { process.stderr.write('session history not saved\n'); }
-  try { tabSession.saveAll(P.dir, { ...head.tabs.sessionSnapshot(), windows: rest.map(x => x.tabs.sessionSnapshot()) }, head.tabs.spaces.ids()); }
-  catch (e) { process.stderr.write(`session not saved: ${e.code || e.message}\n`); }
+  let text;
+  try {
+    const result = tabSession.saveAll(P.dir, { ...head.tabs.sessionSnapshot(), windows: rest.map(x => x.tabs.sessionSnapshot()) }, head.tabs.spaces.ids());
+    if (result.limited) text = 'Only 500 tabs per space can reopen · bookmark any extras before quitting';
+  } catch (e) {
+    process.stderr.write(`session not saved: ${e.code || 'error'}\n`);
+    text = e.code === 'SESSION_TOO_LARGE'
+      ? 'Session too large to save · bookmark and close some tabs to retry'
+      : 'Could not save open tabs · check disk space and permissions';
+  }
+  if (!text) sessionNotice.delete(P);
+  else if (!quitting && text !== sessionNotice.get(P)) {
+    sessionNotice.set(P, text);
+    for (const w of list) send(w, 'ui:echo', { text });
+  }
 }
 function saveSoon(W) {
   if (W.saveTimer || !alive(W) || W.profile.incognito) return; // pass D1: an incognito window saves nothing
@@ -1444,7 +1458,7 @@ function runShot(W) {
 
 // A store file that could not be read was moved aside (<file>.bad) and started fresh: say so once, never silently.
 const DATA_NAMES = { 'archived-tabs.json': 'archived tabs', 'usage.json': 'spend counters', 'usage-caps.json': 'spending caps and plans', 'models.json': 'model lists and hand-set prices',
-  'key-meta.json': 'key expiry dates', 'settings.json': 'settings', 'bookmarks.json': 'bookmarks', 'history.json': 'history',
+  'key-meta.json': 'key expiry dates', 'settings.json': 'settings', 'bookmarks.json': 'bookmarks', 'history.json': 'history', 'session.json': 'open tabs',
   'permissions.json': 'site permissions', 'mcp-agents.json': 'outside-agent approvals',
   'profiles.json': 'profile list', 'profile.json': 'profile details', 'spaces.json': 'spaces', 'start-page.json': 'start-page settings' }; // pass 4.5
 function reportDamaged(W) {

@@ -4865,6 +4865,14 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "342": {
+      "summary": "Bound the whole profile session before writing and keep the selected tab at the cap",
+      "areas": ["tabs-navigation", "profiles-spaces", "storage-import-recovery", "shell-ipc", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "27", "scope": "Keep the selected page and split partner at the per-space tab limit"},
+        {"kind": "amends", "target": "175", "scope": "Budget session bytes across all windows and recover oversized legacy output"}
+      ]
+    },
     "341": {
       "summary": "Targeting one live task from Ghost tabs, the task panel and the bar",
       "areas": ["chat-agent", "shell-ipc", "ghost-viewer", "tests"],

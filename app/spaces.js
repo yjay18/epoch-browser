@@ -55,10 +55,10 @@ function load(P) {
   // lost or damaged: the default list plus every space session.json still keeps tabs for (named by its id), so a
   // damaged spaces.json never drops a space and its tabs at the next save
   const ids = [...(P.id === profiles.DEFAULT_ID ? LEGACY : ['home'])];
-  let sess = null;
-  try { sess = JSON.parse(require('node:fs').readFileSync(path.join(P.dir, 'session.json'), 'utf8')); } catch {} // read only: session.js owns it
-  if (sess && sess.v === 2 && sess.spaces && typeof sess.spaces === 'object' && !Array.isArray(sess.spaces))
-    for (const id of Object.keys(sess.spaces)) if (ID_RE.test(id) && !ids.includes(id) && ids.length < MAX_SPACES) ids.push(id);
+  for (const id of require('./session').savedSpaceIds(P.dir)) {
+    if (ids.length >= MAX_SPACES) break;
+    if (ID_RE.test(id) && !ids.includes(id)) ids.push(id);
+  }
   return ids.map(id => ({ id, name: id }));
 }
 
@@ -319,9 +319,11 @@ if (require.main === module) {
     fs.writeFileSync(path.join(A.dir, FILE), '{"v":1,"spaces":[]}'); of.drop(A.id);
     assert.deepEqual(of(A).ids(), ['home'], 'an empty list falls back to one space');
     // a damaged spaces.json never drops a space that session.json still keeps tabs for (its tabs would go at the next save)
-    fs.writeFileSync(path.join(A.dir, 'session.json'), JSON.stringify({ v: 2, current: 'sres1234', spaces: { home: { tabs: [] }, sres1234: { tabs: [{ url: 'https://r.example/' }] }, 'Bad Id': {}, __proto__x: {} } }));
+    fs.writeFileSync(path.join(A.dir, 'session.json'), JSON.stringify({ v: 2, current: 'sres1234',
+      spaces: { home: { tabs: [] }, sres1234: { tabs: [{ url: 'https://r.example/' }] }, 'Bad Id': {}, __proto__x: {} },
+      windows: [null, { spaces: { sres1234: {}, second: { tabs: [{ url: 'https://second.example/' }] }, 'No spaces': {} } }] }));
     fs.writeFileSync(path.join(A.dir, FILE), '{damaged'); of.drop(A.id);
-    assert.deepEqual(of(A).ids(), ['home', 'sres1234']);
+    assert.deepEqual(of(A).ids(), ['home', 'sres1234', 'second']);
     fs.rmSync(path.join(A.dir, 'session.json')); fs.writeFileSync(path.join(A.dir, FILE), '{"v":1,"spaces":[]}'); of.drop(A.id);
     // forget: the partition folders a delete queues
     assert.deepEqual(forget(A).partitions, ['Partitions/p-abcd1234-home']);

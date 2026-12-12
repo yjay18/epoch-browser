@@ -16,6 +16,8 @@ Never run importers on real browser profiles in tests. Stage and verify before s
 
 ## Current rules
 
+§342. `session.js` saves at most 16 MiB for all windows, including the final local-file proof. The session reader accepts older output up to 32 MiB. An oversized set of destinations alone must leave the previous good file in place. Keep the shared JSON limits unchanged.
+
 Done closes the active Import tab from the completed report.
 
 §283 limits direct Windows browser imports to Chrome and Edge bookmarks and history. §301 enables About update controls on packaged Windows. Windows x64 verifies the signed installer hash and MZ header, then launches NSIS at quit.

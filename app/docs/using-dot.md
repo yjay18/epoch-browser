@@ -66,6 +66,8 @@ Collapsed groups expand when a matching tab is selected from tab search.
 Group, split, busy-task and owner-typing protections also constrain bulk closes.
 
 Saved sessions restore URLs/titles, tab order, groups, pins and splits.
+Dot saves up to 500 tabs per space in each window. If you have more, it prioritizes the selected tab, its split partner and pins. Bookmark extras before quitting.
+Large sessions may keep fewer Back and Forward entries.
 Only active restored tabs load immediately; background pages load on demand.
 Split view places two tabs of the same space side by side; the bar controls the focused pane.
 The divider can be dragged or adjusted from the keyboard.
