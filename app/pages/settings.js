@@ -32,7 +32,7 @@ const PERM_NAMES = { camera: 'camera', microphone: 'microphone', geolocation: 'l
 const ERRORS = { forbidden: 'Not allowed here', internal: 'Something went wrong', 'not-found': 'That is gone',
   'no-keychain': windows ? 'Windows could not protect your saved keys' : 'The macOS Keychain is not available', busy: 'A folder picker is already open', 'bad-input': 'That did not work',
   cancelled: 'cancelled', 'not-approved': 'Not approved', expired: 'That key has expired', quota: 'Over the provider\'s limit', paused: 'Paused at a cap',
-  locked: 'Touch ID was not confirmed · nothing changed', 'no-touch-id': 'This Mac cannot ask for Touch ID', 'no-window': 'That profile has no window open' };
+  locked: 'Locked · nothing changed', 'no-touch-id': windows ? 'Unavailable on Windows' : 'This Mac cannot ask for Touch ID', 'no-window': 'That profile has no window open' };
 
 /** <tag class>text</tag>, children appended. Text always goes in as textContent. */
 function el(tag, cls, text, ...kids) {
@@ -727,7 +727,7 @@ async function renderKey() {
   const st = $('keyState');
   st.textContent = !r.ok ? 'Unavailable' : r.locked ? 'Locked' : r.set ? 'Set' : local ? 'Not needed' : 'Not set';
   st.className = 'state ' + (r.ok && (r.set || local) ? 'on' : 'off');
-  $('keyFor').textContent = `For ${labelOf(a)}` + (r.ok && r.locked ? ' · Keychain locked'
+  $('keyFor').textContent = `For ${labelOf(a)}` + (r.ok && r.locked ? ' · Saved keys unavailable'
     : r.ok && !r.set && !local ? '' : r.ok && r.set ? (r.scope === 'profile' ? ' · Profile key' : ' · Shared key') : '');
 }
 
@@ -1104,7 +1104,7 @@ async function loadOpStatus(fetchVaults = false) {
   const r = await call(api.onepassword.status(fetchVaults));
   if (!r?.ok || !S.settings.vault.onepassword || S.settings.vault.onepasswordAccount !== account) return;
   opState.installed = !!r.installed;
-  opState.canConfirm = r.canConfirm;
+  opState.canConfirm = !windows && r.canConfirm === true;
   if (fetchVaults) opState.accounts = r.accounts;
   opState.transferredCount = r.transferredCount || 0;
   if (fetchVaults && Array.isArray(r.vaults)) opState.vaults = r.vaults;
@@ -1120,10 +1120,10 @@ async function loadVault() {
   const r = await call(api.vault.list());
   if (!r.ok) { $('logins').replaceChildren(); $('noLogins').hidden = true; fail('vault', r); return; }
   const logins = (Array.isArray(r.logins) ? r.logins : []).filter(l => l && (typeof l.id === 'string' || typeof l.id === 'number'));
-  $('logins').replaceChildren(...logins.map(loginRow));
+  $('logins').replaceChildren(...logins.map(l => loginRow(l, !windows && r.canConfirm === true)));
   $('agentGrants').replaceChildren(...(r.grants || []).map(grantRow));
   $('noLogins').hidden = logins.length > 0 || !!r.locked;
-  if (r.locked) say('vault', 'Keychain locked', 'note');
+  if (r.locked) say('vault', 'Saved logins unavailable', 'note');
   else if (r.reset) say('vault', 'The vault file was damaged and was set aside as vault.bin.bad · new logins save normally', 'note');
 }
 function grantRow(g) {
@@ -1151,13 +1151,13 @@ function totpControls(l) {
   return [edit, show, row, code].filter(Boolean); // the setup line and the code sit on their own line, like a revealed password
 }
 let editingLogin = null;
-function loginRow(l) { // the stored host as-is: a punycode lookalike stays visible
+function loginRow(l, canConfirm) { // the stored host as-is: a punycode lookalike stays visible
   const site = String(l.site || hostOf(l.origin) || ''), user = String(l.username || '');
   const secret = el('code', 'secret mono');
   secret.hidden = true;
   const show = button('Show', 'btn quiet small', `Show the password for ${user} on ${site}`, () => reveal(l, secret, show));
   return el('li', 'login', null, el('span', 'site mono', site), el('span', 'user', user || '(no user name)'),
-    typeof l.at === 'number' ? el('span', 'sub', day(l.at)) : null, secret, windows ? null : show, ...(windows ? [] : totpControls(l)),
+    typeof l.at === 'number' ? el('span', 'sub', day(l.at)) : null, secret, canConfirm ? show : null, ...(canConfirm ? totpControls(l) : []),
     button('Edit', 'btn quiet small', `Edit the login for ${user} on ${site}`, () => editLogin(l)),
     confirmButton('delete', `Delete the login for ${user} on ${site}`, () => deleteLogin(l, site)));
 }
@@ -1231,7 +1231,7 @@ async function loadWallet() {
     confirmButton('delete', 'Delete this address', () => deleteWallet(a.id, 'address')))));
   $('noCards').hidden = cards.length > 0 || !!r.locked;
   $('noAddresses').hidden = addrs.length > 0 || !!r.locked;
-  if (r.locked) say('wallet', 'Keychain locked', 'note');
+  if (r.locked) say('wallet', windows ? 'Saved addresses unavailable' : 'Saved cards and addresses unavailable', 'note');
 }
 function editCard(c) {
   W.card = c || null;
@@ -1535,7 +1535,7 @@ function wireSidebarSettings() {
 function routeLabel(rule) {
   const profile = rule.profile ? S.profiles.find(p => p.id === rule.profile) : S.me;
   const space = !rule.profile || rule.profile === S.me?.id ? S.spaces.find(s => s.id === rule.space) : null;
-  return [profile ? profile.name + (profile.locked ? ' · Touch ID' : '') : rule.profile || 'This profile', rule.space ? space?.label || rule.space : 'Current space', rule.target === 'peek' ? 'Peek' : 'Tab'].join(' · ');
+  return [profile ? profile.name + (profile.locked ? ' · Locked' : '') : rule.profile || 'This profile', rule.space ? space?.label || rule.space : 'Current space', rule.target === 'peek' ? 'Peek' : 'Tab'].join(' · ');
 }
 function renderLinks() {
   if (!S.settings) return;

@@ -233,7 +233,7 @@ async function loadList() {
   const r = await call(api.list($('search').value));
   if (!r.ok) return;
   S.chats = r.chats;
-  $('kept').textContent = r.store === 'locked' ? 'Chats not saved · Keychain locked'
+  $('kept').textContent = r.store === 'locked' ? 'Chats not saved · protected storage unavailable'
     : r.store === 'reset' ? 'Older chats could not be read' : r.retention === 'never' ? 'Chats not saved' : '';
   $('kept').classList.toggle('err', r.store === 'locked');
   renderList();

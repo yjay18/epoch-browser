@@ -478,7 +478,7 @@ async function offerSave({ tabId, origin, username = '', password, profile = pro
       if (username && presaved.username !== username) { known = await vault.save({ id: presaved.id, origin, username, password }) || { ...presaved, username }; changed = true; }
       else known = presaved;
     } catch (e) {
-      if (e && e.code === 'locked' && pc.notify) pc.notify({ title: 'Dot · login vault', body: 'Not saved: the macOS Keychain did not unlock the vault · try again' });
+      if (e && e.code === 'locked' && pc.notify) pc.notify({ title: 'Dot · login vault', body: 'Login not saved · vault unavailable' });
       return 'failed';
     }
     if (!(await op.available(profile))) return changed ? 'updated' : 'same';
@@ -525,7 +525,7 @@ async function offerSave({ tabId, origin, username = '', password, profile = pro
     if (spare) await vault.remove(spare.id);
     return known ? 'updated' : 'saved';
   } catch (e) { // no Keychain, vault full: nothing saved, nothing logged
-    if (e && e.code === 'locked' && pc.notify) pc.notify({ title: 'Dot · login vault', body: 'Not saved: the macOS Keychain did not unlock the vault · try again' });
+    if (e && e.code === 'locked' && pc.notify) pc.notify({ title: 'Dot · login vault', body: 'Login not saved · vault unavailable' });
     return 'failed';
   }
   finally { offering.delete(tabId); }

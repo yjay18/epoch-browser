@@ -139,7 +139,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     check('W8 Google private windows never offer or run import', !(await invoke('google-signin:state', IW.shellView.webContents, {})).rejected && (await invoke('google-signin:import', IW.shellView.webContents, { tabId: privateId })).error === 'incognito');
     tabs.activate(id); await load(wc, rejected);
     await until(() => S("!document.getElementById('googleSignInBar').hidden"));
-    check('W8 Google rejected URL shows one short import action', await S("document.querySelectorAll('#googleSignInBar button').length===1 && document.querySelector('#googleSignInBar button').textContent==='Import Google sign-in from Chrome'"));
+    check('W8 Google rejected URL shows one short import action', await S("document.querySelectorAll('#googleSignInBar button').length===1 && document.querySelector('#googleSignInBar button').textContent==='Review Google sign-in from Chrome…'"));
     // Read as a call to action, not address text: a filled sans button with >= 4.5:1 label contrast in dark and light
     const looks = async () => S(`(() => { const b = document.querySelector('#googleSignInBar button'), cs = getComputedStyle(b);
       const rgb = c => { const m = c.match(/color\\(srgb ([\\d.]+) ([\\d.]+) ([\\d.]+)/); return m ? m.slice(1, 4).map(Number) : c.match(/[\\d.]+/g).slice(0, 3).map(v => v / 255); };
@@ -167,7 +167,33 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     // Escape already hid the bar, so wait for the bar's own refresh to see the other tab (it clears the status) before switching back
     await S("document.querySelector('#googleSignInBar [role=status]').textContent='seen';true");
     tabs.activate(normal); await until(() => S("document.getElementById('googleSignInBar').hidden && document.querySelector('#googleSignInBar [role=status]').textContent===''")); tabs.activate(id); await until(() => S("!document.getElementById('googleSignInBar').hidden"));
-    await S("document.querySelector('#googleSignInBar button').focus();true"); key('Right'); key('Return');
+    const askImport = async () => {
+      await until(() => S("!document.getElementById('googleSignInBar').hidden && !document.querySelector('#googleSignInBar button').disabled"));
+      await S("document.querySelector('#googleSignInBar button').focus();true"); key('Right'); key('Return');
+      return until(() => [...owner.prompts.values()].find(c => c.ask.kind === 'signin-import')?.ask);
+    };
+    const untouched = async () => !(await wc.session.cookies.get({ name:'w8-google' })).length && wc.getURL() === rejected;
+    const review = await askImport();
+    check('376 the review names both profiles, affected services and shared scope with Cancel focused',
+      review?.safe === 'cancel' && review.origin.includes('Chrome') && review.origin.includes('Default') &&
+      review.text.includes(P0.name) && review.text.includes('Google, Gmail and YouTube') && review.text.includes('all spaces') &&
+      !!await until(() => S("document.activeElement?.dataset.choice==='cancel' && document.getElementById('prompt').classList.contains('consent-sheet')")));
+    key('Escape');
+    check('376 Escape leaves the account untouched and restores the review button without a warning',
+      !!await until(() => S("document.activeElement===document.querySelector('#googleSignInBar button') && !document.activeElement.disabled && document.querySelector('#googleSignInBar [role=status]').hidden")) &&
+      !owner.prompts.has(review.id) && await untouched());
+    const stale = await askImport();
+    tabs.activate(normal);
+    check('376 a tab change cancels review and prevents accepting an obsolete decision',
+      !!await until(() => !owner.prompts.has(stale.id)) && !(await invoke('prompt:reply', shell, { id:stale.id, choice:'import' })).ok && await untouched());
+    await until(() => S("document.getElementById('googleSignInBar').hidden && !document.querySelector('#googleSignInBar button').disabled"));
+    tabs.activate(id);
+    const interrupted = await askImport();
+    wc.reload();
+    check('376 reloading the same address invalidates review',
+      !!await until(() => !owner.prompts.has(interrupted.id) && !wc.isLoading()) && await untouched());
+    const decision = await askImport();
+    await invoke('prompt:reply', shell, { id:decision.id, choice:'import' });
     await until(() => wc.getURL() === next && !wc.isLoading(), 15000);
     const cookies = await wc.session.cookies.get({});
     check('W8 Google action imports only Google cookies then loads continue', cookies.filter(c => c.name === 'w8-google').length === 3 && cookies.filter(c => c.name === 'w8-google').every(G.googleCookie) && !cookies.some(c => c.value === fx.cookieValue && !G.googleCookie(c)) && wc.getURL() === next);

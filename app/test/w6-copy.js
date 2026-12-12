@@ -33,6 +33,13 @@ for (const [file, texts] of Object.entries(removed)) {
   assert.ok(!/About[^\n]*est\./.test(source), `${file} duplicates estimate wording`);
 }
 const source = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+for (const id of ['opTransfer','opExportCsv','opClearTransferred']) {
+  const button = source('pages/settings.html').split('id="'+id+'"')[1].split('>')[0];
+  assert.match(button,/\bhidden\b/,'owner confirmation actions start hidden');
+}
+for (const file of ['pages/chat.js','pages/settings.js','shell/shell.js','autofill.js','owner-fill.js','wallet.js']) {
+  assert.doesNotMatch(source(file),/Keychain locked|key saved to Keychain|Not saved: the macOS Keychain/);
+}
 assert.ok(source('pages/chat-schedules.js').includes("'From page content'"));
 assert.ok(source('pages/art.js').includes('Make 2 · $'));
 assert.ok(source('pages/ai-settings.js').includes('ai-catalog-status'));

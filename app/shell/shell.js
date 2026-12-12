@@ -49,7 +49,7 @@ const KEYISH = /\b(?:sk-[A-Za-z0-9_-]{20,}|(?:gsk|fw|hf)_[A-Za-z0-9]{20,}|(?:xai
 
 // ---------- feedback ----------
 const ERR = {
-  'no-keychain': 'The macOS Keychain is not available',
+  'no-keychain': windows ? 'Windows could not protect your saved data' : 'The macOS Keychain is not available',
   'key-in-text': 'That looks like an API key · use /key',
   stopped: 'stopped',
   'blocked-url': 'Blocked · only http, https and project files',
@@ -67,7 +67,7 @@ const ERR = {
   paused: 'Paused · a spend cap was reached',
   'not-approved': 'Not approved',
   expired: 'That API key has expired · /key replaces it',
-  locked: 'That profile is locked · Touch ID was not confirmed'
+  locked: windows ? 'That profile is locked' : 'That profile is locked · Touch ID was not confirmed'
 };
 const SP_HINT = 'Start-page command · turn on Show in bar in Settings › Start page';   // = start-page.HINT, if main sends no hint
 // no-key and no-model: main's message names the provider or the fix, so it wins over ours.
@@ -2238,6 +2238,7 @@ function renderPrompt() {
     term.classList.add('prompting'); promptEl.hidden = false;
     const composingNote = document.activeElement === agentFollowInput && (agentBusy || agentFollowInput.value);
     if (p.kind === 'action' && !composingNote) promptChoices.querySelector('button')?.focus();
+    if (p.kind === 'signin-import' && !composingNote) promptChoices.querySelector('[data-choice="cancel"]')?.focus({ preventScroll:true });
     if (p.fields) promptChoices.querySelector('input')?.focus();
   }
   promptMore.textContent = prompts.length > 1 ? '+' + (prompts.length - 1) : '';
@@ -2300,7 +2301,7 @@ keyEl.addEventListener('keydown', async e => {
   if (!value.trim()) return;
   const r = await call(dot.keys?.set(value));
   // Our own wording only: the shell never shows anything main says back about a key.
-  echo(r.ok ? (r.scope === 'profile' ? '✓ key saved to Keychain · this profile only' : '✓ key saved to Keychain · shared by every profile')
+  echo(r.ok ? (r.scope === 'profile' ? '✓ Key saved · this profile only' : '✓ Key saved · shared by every profile')
     : r.error === 'bad-input' ? 'That does not look like an API key' : errText(r), r.ok ? 3000 : 4000);
 });
 keyEl.addEventListener('blur', leaveKeyMode);

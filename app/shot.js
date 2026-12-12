@@ -2124,7 +2124,22 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
   }
 
   async function passW8Google(p) {
-    await require('./test/shotW8Google')({ p, profile, tabs, S, loaded, until, shoot, sleep, settle: SETTLE_MS });
+    const compact = async inspect => {
+      const prefs = require('./plugins').of(profile), saved = { theme:prefs.data.theme, auto:structuredClone(prefs.data.auto) };
+      const size = win.getContentSize();
+      try {
+        prefs.configure({theme:'dot-light', auto:{...saved.auto,mode:'off'}});
+        win.setContentSize(760,480); win.emit('resize');
+        await until('small sign-in window', () => shellView.getBounds().width===760);
+        // The review belongs to the shell. Leave the protected page alone.
+        await fit(swc,shellView.getBounds());
+        await inspect();
+      } finally {
+        if (!swc.isDestroyed() && swc.debugger.isAttached()) await unfit(swc);
+        win.setContentSize(...size); win.emit('resize'); prefs.configure(saved);
+      }
+    };
+    await require('./test/shotW8Google')({ p, profile, tabs, S, loaded, until, shoot, sleep, settle: SETTLE_MS, compact:ONLY && compact });
   }
 
   async function passW7Restyle(p) {
@@ -2814,7 +2829,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('#key to close', async () => !await visible('#key'));
 
       // Design iteration: DOT_SHOT_PASSES=passW26Settings,passW6SchedPanel captures only those passes (no count check).
-      if (ONLY) { const named = { passBackup, passRecovery, passAudio, passSiteRepair, passLibrary, passImportLimits, passImportFiles, passCommands, passTabSearch, passRequests, passSetup, passAgentControl, passDrawLibrary, passUploadCard, passW76DrawText, passW7YesCards, passF, passFeedback, passWave2Keys, passWave3Import, passAiOff, passMaterials, pass5b, pass5f, passW6Widget, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW8Widgets, passW28Designs, passW26Settings, passW75Menus, passW9Docs, passWave5Listen, passLaunch };
+      if (ONLY) { const named = { passW8Google, passBackup, passRecovery, passAudio, passSiteRepair, passLibrary, passImportLimits, passImportFiles, passCommands, passTabSearch, passRequests, passSetup, passAgentControl, passDrawLibrary, passUploadCard, passW76DrawText, passW7YesCards, passF, passFeedback, passWave2Keys, passWave3Import, passAiOff, passMaterials, pass5b, pass5f, passW6Widget, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW8Widgets, passW28Designs, passW26Settings, passW75Menus, passW9Docs, passWave5Listen, passLaunch };
         for (const name of ONLY) { if (!named[name]) throw new Error('Unknown pass ' + name); await withCity(profile, () => named[name](p, web)); }
         break; }
       if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await withCity(profile, () => pass45(p, web)); await pass46(p, web); await withCity(profile, () => pass5a(p, web)); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await withCity(profile, () => pass5f(p, web)); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web);

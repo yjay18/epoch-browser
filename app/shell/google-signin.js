@@ -9,10 +9,19 @@
     const c = document.createElementNS(dots.namespaceURI, 'circle'); c.setAttribute('cx', x); c.setAttribute('cy', y); c.setAttribute('r', '.8'); dots.append(c);
   }
   const button = document.createElement('button'); button.type = 'button'; button.className = 'gsi-import';
-  button.textContent = 'Import Google sign-in from Chrome';
+  button.textContent = 'Review Google sign-in from Chrome…';
+  button.setAttribute('aria-haspopup','dialog');
   const status = document.createElement('span'); status.setAttribute('role', 'status'); status.hidden = true;
   bar.append(dots, button, status); document.getElementById('term').append(bar);
-  let tabId = null, dismissed = null, seq = 0, importing = false;
+  let tabId = null, dismissed = null, seq = 0, importing = false, reviewId = null;
+  dot.on('prompt:ask', p => {
+    if (importing && p.kind === 'signin-import') reviewId = p.id;
+  });
+  dot.on('prompt:settled', p => {
+    if (p.id !== reviewId) return;
+    reviewId = null;
+    if (p.choice === 'import') { status.hidden = false; status.textContent = 'Importing…'; }
+  });
   async function refresh() {
     const n = ++seq, r = await dot.googleSignIn.state(); if (n !== seq || !r.ok) return;
     if (r.tabId !== tabId) { dismissed = null; status.hidden = true; status.textContent = ''; }
@@ -21,11 +30,20 @@
   button.addEventListener('click', async () => {
     if (importing) return;
     importing = true; button.disabled = true; const id = tabId;
-    status.hidden = false; status.textContent = 'Importing…';
+    let cancelled = false;
+    status.hidden = true; status.textContent = '';
     try {
       const r = await dot.googleSignIn.import(id);
-      if (id === tabId) { status.textContent = r.ok ? '' : r.message || 'Google sign-in could not be imported'; status.hidden = r.ok; }
-    } finally { importing = false; button.disabled = false; await refresh(); }
+      if (id === tabId) {
+        cancelled = r.error === 'cancelled';
+        status.hidden = r.ok || cancelled;
+        status.textContent = status.hidden ? '' : r.message || 'Google sign-in could not be imported';
+      }
+    } finally {
+      importing = false; reviewId = null; button.disabled = false; await refresh();
+      if (cancelled && tabId === id && !bar.hidden && !bar.closest('.prompting') && document.activeElement === document.body)
+        button.focus({ preventScroll:true });
+    }
   });
   bar.addEventListener('keydown', e => {
     // stopPropagation: the shell's window Escape handler would otherwise blur the address field again

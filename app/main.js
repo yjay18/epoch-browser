@@ -322,6 +322,7 @@ function createWindow(P, { fill, body, bounds } = {}) {
     win, barHeight: W.barH, viewPrefs: OFFSCREEN, profile: P, spaces: spaces.of(P),
     onChange: s => { visualizer.muteChanged(W); visualizer.sync(W, s); W.readAloudLayout?.(); send(W, 'tabs:update', s); refreshTabSearch(W); require('./home-themes').soundChanged(W); require('./phone').update(W); require('./media-player').refresh(W); saveSoon(W); if (!P.incognito && W.tabs) require('./resume').of(P).schedule(() => resumeSnapshot(P)); setImmediate(() => { if (alive(W)) dashboards.syncBackground(P); }); require('./recall').seen(W); require('./captions').layout(W); },
     onActive: id => {
+      require('./google-signin').activeChanged(W, id);
       visualizer.depart(W);
       W.chatViewerLayout?.();
       navigation.changed(W);

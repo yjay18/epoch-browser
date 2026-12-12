@@ -93,7 +93,8 @@ module.exports = async h => {
   const prompts = W => [...W.prompts.values()].map(p => p.ask);
   const touch = [];
   let allow = false;
-  vault._setTouchId(async reason => { touch.push(reason); return allow; });
+  const fakeConfirm = async reason => { touch.push(reason); return allow; };
+  vault._setTouchId(fakeConfirm);
   try {
     // ---------------- settings: add, list (last 4 only), edit, replace the number; channels refuse other senders ----------------
     const sid = tabs.openSettings();
@@ -504,6 +505,23 @@ else process.exit(1);
       tabs.activate(sid); await sleep(150);
       await I(`openSettingsSection('vault'); true`);
       check('settings 1Password controls appear when enabled', !!await until(() => I(`!document.getElementById('opControls').hidden`)));
+      const beforeRead = touch.length;
+      const controls = () => I(`(async () => {
+        await Promise.all([loadVault(), loadOpStatus()]);
+        return { export: !document.getElementById('opExportCsv').hidden, transfer: !document.getElementById('opTransfer').hidden,
+          labels:[...document.querySelectorAll('#logins button')].map(b => b.textContent) };
+      })()`);
+      vault._setTouchId(null);
+      try {
+        const off = await controls();
+        check('376 no device confirmation hides reveal, codes, transfer and export but keeps login editing',
+          !off.export && !off.transfer && off.labels.includes('Edit') && !off.labels.some(label => label.startsWith('Show')));
+      } finally { vault._setTouchId(fakeConfirm); }
+      if (process.platform === 'darwin') {
+        const on = await controls();
+        check('376 available confirmation restores those controls without starting authentication',
+          on.export && on.transfer && on.labels.includes('Show') && on.labels.includes('Show code') && touch.length === beforeRead);
+      }
       const accountState = JSON.parse(fs.readFileSync(opStateFile, 'utf8'));
       accountState.delayCopy = true;
       accountState.accounts = [{ account_uuid: 'account1' }, { account_uuid: 'account2' }];

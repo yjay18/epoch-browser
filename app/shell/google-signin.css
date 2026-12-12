@@ -1,5 +1,5 @@
 #googleSignInBar { display: flex; align-items: center; flex: none; gap: 6px; max-width: 60%; padding: 0 2px 0 6px; color: var(--accent); z-index: 2; transition: opacity var(--t-base) var(--ease-std), display var(--t-quick) allow-discrete; }
-#googleSignInBar[hidden] { display: none; opacity: 0; }
+#googleSignInBar[hidden], .term.prompting #googleSignInBar { display: none; opacity: 0; }
 #googleSignInBar svg { width: 14px; height: 14px; flex: none; fill: currentColor; }
 /* A filled call to action, not address-bar text: bg-coloured label on the accent, pulled toward fg for >= 4.5:1 in both looks. */
 #googleSignInBar .gsi-import { min-width: 0; flex: 0 1 auto; height: 26px; padding: 0 12px; border: 0; border-radius: 6px; cursor: pointer;

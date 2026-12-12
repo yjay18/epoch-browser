@@ -93,14 +93,14 @@ function create(c = {}) {
   // Before any change: a store the Keychain would not unlock is read again; still locked -> nothing is written over it.
   async function unlocked() {
     if (state === 'locked') await read();
-    if (state === 'locked') throw fail('locked', 'the macOS Keychain did not unlock saved cards and addresses · nothing was saved');
+    if (state === 'locked') throw fail('locked', 'Autofill unavailable · nothing was saved');
   }
   async function write(next) {
     if (dir) {
       const file = path.join(dir, FILE);
       if (!next.addresses.length && !next.cards.length) fs.rmSync(file, { force: true });
       else {
-        if (!await safe().isAsyncEncryptionAvailable()) throw fail('no-keychain', 'the macOS Keychain is not available');
+        if (!await safe().isAsyncEncryptionAvailable()) throw fail('no-keychain', 'Protected storage unavailable');
         writePrivate(file, await safe().encryptStringAsync(JSON.stringify({ v: 1, ...next })));
       }
     }
@@ -215,7 +215,7 @@ async function offerSave({ tabId, form, profile } = {}) {
       const choice = await pc.prompt({ kind: 'autofill', origin: site, text, choices: [{ id: 'save', label: 'Save' }, { id: 'not-now', label: 'Not now' }], safe: 'not-now' });
       if (choice !== 'save') return 'dismissed';
       try { await save(); return 'saved'; } catch (e) {
-        if (e && e.code === 'locked' && pc.notify) pc.notify({ title: 'Dot · autofill', body: 'Not saved: the macOS Keychain did not unlock · try again' });
+        if (e && e.code === 'locked' && pc.notify) pc.notify({ title: 'Dot · autofill', body: 'Not saved · autofill unavailable' });
         return 'failed';
       }
     };

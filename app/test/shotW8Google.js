@@ -1,6 +1,6 @@
 // One failed-sign-in scene. Loopback only; never opens Chrome or invokes an importer.
 'use strict';
-module.exports = async ({ p, profile, tabs, S, loaded, until, shoot, sleep, settle }) => {
+module.exports = async ({ p, profile, tabs, S, loaded, until, shoot, sleep, settle, compact }) => {
   const http = require('node:http'), G = require('../google-signin'), settings = require('../settings-store').of(profile);
   const previous = tabs.activeId(), saved = settings.get('googleSignIn'); let id;
   const server = http.createServer((_req, res) => {
@@ -16,6 +16,16 @@ module.exports = async ({ p, profile, tabs, S, loaded, until, shoot, sleep, sett
     await loaded(id);
     await until('W8 Google rejected sign-in bar', () => S("!document.getElementById('googleSignInBar').hidden"));
     await sleep(settle); await shoot(p + 'w8-google-rejected');
+    await S("document.querySelector('#googleSignInBar button').click();true");
+    await until('Review sign-in scope', () => S("document.getElementById('prompt').dataset.kind==='signin-import' && document.getElementById('prompt').classList.contains('consent-sheet')"));
+    await sleep(Math.max(settle, 550)); await shoot(p + 'w8-google-review');
+    if (compact) await compact(async () => {
+      await sleep(settle); await shoot(p + 'w8-google-review-small');
+      await S("document.querySelector('#prompt button[data-choice=cancel]').click();true");
+      await until('Review closed', () => S("!document.querySelector('#googleSignInBar button').disabled"));
+      await sleep(settle); await shoot(p + 'w8-google-rejected-small');
+    });
+    else await S("document.querySelector('#prompt button[data-choice=cancel]').click();true");
   } finally {
     if (id && tabs.has(id)) tabs.close(id); if (tabs.has(previous)) tabs.activate(previous);
     settings.set('googleSignIn', saved); G._setTestHosts([]); await new Promise(resolve => server.close(resolve));

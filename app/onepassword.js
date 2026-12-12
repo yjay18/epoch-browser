@@ -608,7 +608,7 @@ async function status(P, { fetchVaults = false } = {}) {
     if (vr.ok) vaults = vr.vaults;
     else { locked = vr.error === 'locked'; message = vr.message || ''; }
   }
-  return { ok: true, installed: inst, canConfirm: process.platform !== 'win32', accounts, enabled: en, vaultId, unlocked: warm, vaults, locked, message, transferredCount };
+  return { ok: true, installed: inst, canConfirm: require('./vault').canConfirm(), accounts, enabled: en, vaultId, unlocked: warm, vaults, locked, message, transferredCount };
 }
 
 /** Copy Dot logins (+ TOTP) into 1Password (Touch-ID gated, dedups exact site+username, preserves Dot entries by default). */

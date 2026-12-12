@@ -16,6 +16,8 @@ Passwords, card numbers and OTP secrets never reach AI. Fill only exact approved
 
 ## Current rules
 
+§376. A rejected Google sign-in opens a review before import. Cancel it when the original page or tab changes. Vault and 1Password availability may hide controls but never substitutes for checking approval for the individual operation.
+
 §283 hides Touch ID reveal and disables direct Chromium password and cookie import on Windows.
 
 §228 exposes `owner-fill.lookContents(P)` from the existing popup registry so theme/material changes reach live autofill chrome. It returns only webContents for that profile; fill contents and authority are unchanged. See [look propagation](extensions-plugins.md).

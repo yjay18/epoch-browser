@@ -170,6 +170,35 @@ if (typeof process !== 'undefined' && ['renderer', 'service-worker'].includes(pr
   const COOKIE_HOSTS = Object.freeze(['google.com', 'youtube.com', 'gmail.com']);
   let testHosts = [], testMode = false, chromeUA = '';
   const sessions = new WeakMap();
+  const reviews = new WeakMap();
+  function activeChanged(W, id) {
+    const review = reviews.get(W);
+    if (review && review.id !== id) review.cancel();
+  }
+  // The rejection is specific to one tab, but these sign-ins are shared
+  // by every space in the profile. Review the full scope before any read.
+  async function reviewImport(ctx, W, name, id, wc) {
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    const navigating = (event, _url, _inPlace, isMain) => {
+      if (event?.isMainFrame ?? isMain) cancel();
+    };
+    reviews.set(W, { id, cancel });
+    wc.once('destroyed', cancel);
+    wc.on('did-start-navigation', navigating);
+    try {
+      const choice = await ctx.promptInWindow(W, {
+        kind:'signin-import', origin:'Chrome · Default profile',
+        text:'Import Google, Gmail and YouTube sign-ins?\nApplies to all spaces in the Dot profile “' + name + '”.',
+        choices:[{id:'cancel',label:'Cancel'},{id:'import',label:'Import'}], safe:'cancel'
+      }, {signal:controller.signal});
+      return choice === 'import' && !controller.signal.aborted;
+    } finally {
+      reviews.delete(W);
+      wc.removeListener('destroyed', cancel);
+      wc.removeListener('did-start-navigation', navigating);
+    }
+  }
   const workerDocuments = new WeakMap(); // authoritative main-frame response, before preloads run
   function response(d) {
     if (!d.webContents || d.resourceType !== 'mainFrame') return;
@@ -269,10 +298,11 @@ if (typeof process !== 'undefined' && ['renderer', 'service-worker'].includes(pr
     });
     ctx.handle('google-signin:state', (_p, { W }) => {
       const id = W.tabs.activeId(), wc = W.tabs.wcOf(id);
-      return { ok: true, tabId: id, rejected: !W.profile.incognito && !!wc && isRejected(wc.getURL()) };
+      return { ok: true, tabId: id, rejected: process.platform !== 'win32' && !W.profile.incognito && !!wc && isRejected(wc.getURL()) };
     }, 'shell');
     const busy = new WeakSet();
     ctx.handle('google-signin:import', async (p, { W, profile: P }) => {
+      if (process.platform === 'win32') return { ok:false, error:'unavailable' };
       if (P.incognito) return { ok: false, error: 'incognito' };
       if (!Number.isSafeInteger(p.tabId) || p.tabId !== W.tabs.activeId()) return { ok: false, error: 'bad-input' };
       const wc = W.tabs.wcOf(p.tabId), url = wc?.getURL();
@@ -281,12 +311,17 @@ if (typeof process !== 'undefined' && ['renderer', 'service-worker'].includes(pr
       if (busy.has(P)) return { ok: false, error: 'busy' };
       busy.add(P);
       try {
-        const r = await require('./importers').importGoogle(P, W.tabs.currentSpace());
+        const name = P.name, space = W.tabs.currentSpace();
+        if (!await reviewImport(ctx, W, name, p.tabId, wc) || wc.isDestroyed() || W.win.isDestroyed() ||
+            W.profile !== P || name !== P.name || W.tabs.activeId() !== p.tabId ||
+            W.tabs.wcOf(p.tabId) !== wc || W.tabs.currentSpace() !== space || wc.getURL() !== url)
+          return { ok:false, error:'cancelled' };
+        const r = await require('./importers').importGoogle(P, space);
         if (r.ok && !wc.isDestroyed() && wc.getURL() === url && W.tabs.activeId() === p.tabId) await wc.loadURL(next);
         return r;
       } catch { return { ok: false, error: 'import-failed', message: 'Google sign-in could not be imported' }; }
       finally { busy.delete(P); }
     }, 'shell');
   }
-  module.exports = { ACCOUNTS, COOKIE_HOSTS, accounts, googleCookie, chromeUserAgent, identity, headers, rejected, isRejected, enabled, installIdentity, guardDebugger, hook, register, response, _setTestHosts };
+  module.exports = { ACCOUNTS, COOKIE_HOSTS, accounts, googleCookie, chromeUserAgent, identity, headers, rejected, isRejected, enabled, installIdentity, guardDebugger, hook, register, response, activeChanged, _setTestHosts };
 }

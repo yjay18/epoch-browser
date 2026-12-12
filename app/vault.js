@@ -122,7 +122,7 @@ function create(c = {}) {
   // Before any write: a vault the Keychain would not unlock is read again; still locked -> nothing is written over it.
   async function unlocked() {
     if (state === 'locked') await read(true);
-    if (state === 'locked') throw fail('locked', 'the macOS Keychain did not unlock the login vault · nothing was saved · try again');
+    if (state === 'locked') throw fail('locked', 'Login vault unavailable · nothing was saved');
   }
 
   // Writes the whole vault; an empty vault removes the file. No folder: memory only.
@@ -130,7 +130,7 @@ function create(c = {}) {
     if (!dir) return;
     const file = path.join(dir, FILE);
     if (!next.length && !Object.keys(decisions).length) { fs.rmSync(file, { force: true }); return; }
-    if (!await safe().isAsyncEncryptionAvailable()) throw fail('no-keychain', 'the macOS Keychain is not available');
+    if (!await safe().isAsyncEncryptionAvailable()) throw fail('no-keychain', 'Protected storage unavailable');
     writePrivate(file, await safe().encryptStringAsync(JSON.stringify({ v: 1, logins: next, grants: decisions })));
   }
 
@@ -341,6 +341,15 @@ const status = () => legacy().status();         // deprecated (pass 4.5)
 /** deprecated (pass 4.5): plain-Node callers read <d>/vault.bin as the loose vault. */
 async function load(d) { const P = profiles.fallback(); if (P) return legacy().reload(); loose = create({ userData: d || null }); await loose.ready; }
 
+/** Availability alone never substitutes for the separate owner confirmation. */
+function canConfirm() {
+  if (process.platform !== 'darwin') return false;
+  if (touchId) return true;
+  if (isTest || !process.versions.electron) return false;
+  try { return require('electron').systemPreferences.canPromptTouchID() === true; }
+  catch { return false; }
+}
+
 /** Touch ID before a reveal (and before each card fill, owner-fill.js). Tests never show the real sheet: they deny unless e2e injects a fake via _setTouchId. */
 async function confirmOwner(reason) {
   if (touchId) return !!(await touchId(reason));
@@ -365,7 +374,7 @@ function register(ctx) {
   ctx.handle('vault:list', async (_p, { profile } = {}) => {
     const v = of(profile);
     await v.ready;
-    return { ok: true, logins: v.listFor().map(l => ({ ...l, hasTotp: !!v._find(l.id)?.totp })), grants: profile?.incognito ? [] : v.agentGrants(), ...(v.status() !== 'ok' ? { [v.status()]: true } : {}) };
+    return { ok: true, canConfirm: canConfirm(), logins: v.listFor().map(l => ({ ...l, hasTotp: !!v._find(l.id)?.totp })), grants: profile?.incognito ? [] : v.agentGrants(), ...(v.status() !== 'ok' ? { [v.status()]: true } : {}) };
   }, 'settings');
   ctx.handle('vault:grant', async ({ site, revoke, away }, { profile } = {}) => {
     if (profile?.incognito || typeof site !== 'string') return BAD;
@@ -424,7 +433,7 @@ function totpUri({ site, username, totp } = {}) {
   return `otpauth://totp/${encodeURIComponent(label)}?${q.toString()}`;
 }
 
-module.exports = { of, create, siteKeyOf, publicView, isCard, totpUri, generatePassword, confirmOwner, register, _setTouchId,
+module.exports = { of, create, siteKeyOf, publicView, isCard, totpUri, generatePassword, canConfirm, confirmOwner, register, _setTouchId,
   load, status, listFor, save, saveMany, remove, secret }; // the last seven (and `ready`): deprecated (pass 4.5)
 // deprecated (pass 4.5): the fallback profile's `ready`; assignable, so old tests that stub it keep working
 Object.defineProperty(module.exports, 'ready', { configurable: true, enumerable: true,
@@ -507,6 +516,7 @@ if (require.main === module) {
       assert.equal(listFor('example.com').length, 2); assert.equal(listFor('https://other.test').length, 0);
       assert.ok(listFor().every(l => !('password' in l)));
       const list = await handlers['vault:list']({});
+      assert.equal(list.canConfirm,false,'test mode never probes a real authenticator');
       assert.ok(list.ok && list.logins.length === 2 && !JSON.stringify(list).includes('new pw') && !JSON.stringify(list).includes('b0b'));
       assert.equal(await secret(r.login.id), 'new pw');
       // cards and junk are refused; batches skip bad rows in one write
@@ -523,6 +533,8 @@ if (require.main === module) {
       assert.deepEqual(denied, { ok: false, error: 'not-approved', message: 'Touch ID did not confirm' });
       let reason = '';
       _setTouchId(async why => { reason = why; return true; });
+      assert.equal((await handlers['vault:list']({})).canConfirm,process.platform==='darwin');
+      assert.equal(reason,'','listing logins and capabilities never prompts');
       assert.deepEqual(await handlers['vault:reveal']({ id: r.login.id }), { ok: true, password: 'new pw' });
       assert.equal(reason, 'reveal the saved password for example.com');
       _setTouchId(async () => false);

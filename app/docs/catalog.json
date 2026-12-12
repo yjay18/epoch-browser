@@ -4868,6 +4868,15 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "376": {
+      "summary": "Review sign-in scope and show only usable confirmation controls",
+      "areas": ["identity-autofill", "shell-ipc", "internal-pages-docs", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "112", "scope": "Review the actual destination and shared scope before allowing an import."},
+        {"kind": "amends", "target": "334", "scope": "Derive the availability of export and reveal controls from device capability."},
+        {"kind": "amends", "target": "283", "scope": "Keep Windows storage copy and hidden controls accurate."}
+      ]
+    },
     "375": {
       "summary": "Recover from invalid update downloads and watch every opening window",
       "areas": ["storage-import-recovery", "shell-ipc", "build-install", "tests"],

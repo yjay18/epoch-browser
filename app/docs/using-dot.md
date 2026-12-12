@@ -348,12 +348,17 @@ makes dots from space names without reading page pictures.
 
 ## Login vault
 
-When you sign in on a page, Dot offers to save the login (never on a payment form). Logins are encrypted with the
-macOS safe storage. Settings → Passwords lists them, deletes them, and shows a password only after Touch ID. AIs never see
-a password: they get a `login(site)` tool, Dot fills your saved username and password into the page itself, and the
-AI only hears "signed in as <username>" or why it failed. Owner address/card autofill is a separate feature; full card numbers never reach AI. If the
+When you sign in on a page, Dot offers to save the login except on payment forms. Dot uses your operating system’s
+protected storage. In Settings → Passwords you can list or delete logins. On a Mac with Touch ID available, you can
+also reveal a password, transfer logins to 1Password or export a CSV. Each of these actions requires confirmation.
+The `login(site)` tool lets Dot fill a saved login without sending the password to the AI. It reports the username
+or why it failed. Card and address autofill is separate. Full card numbers stay out of AI requests. If the
 1Password command-line tool `op` is installed and you turn it on in settings, Dot can ask 1Password for a login instead
 (you approve it in 1Password); the same rule holds.
+
+After a rejected Google sign-in on Mac, **Review Google sign-in from Chrome…** shows the source and destination.
+Choosing **Import** brings Google, Gmail and YouTube sign-ins from Chrome’s Default profile to every space in the
+named Dot profile. **Cancel** or Escape leaves them alone. Switching tabs or reloading the page cancels a pending review.
 
 ## Import and bookmarks
 

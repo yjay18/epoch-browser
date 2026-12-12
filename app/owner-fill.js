@@ -492,7 +492,7 @@ async function buildLoginItems(P, url, usernameOnly = false) {
       if (related.length) items.push({ kind: 'divider', title: `Other logins for ${related[0].domain}` });
       for (const m of related) items.push({ kind: 'op-login', opId: m.id, accountId: m.accountId, vaultId: m.vaultId, username: m.username, title: m.username || m.title, sub: m.savedHost });
     } else if (!usernameOnly && await op.installed()) {
-      items.push({ id: 'op-unlock', kind: 'op-unlock', title: 'Fill from 1Password', sub: 'Unlock with Touch ID or 1Password' });
+      items.push({ id: 'op-unlock', kind: 'op-unlock', title: 'Fill from 1Password', sub: 'Unlock 1Password' });
     }
   }
   return usernameOnly ? items.filter(i => i.username || i.kind === 'divider') : items;
@@ -626,7 +626,7 @@ async function pick(win, i) {
     try { await presaveGenerated(o, r.username || '', item.password); }
     catch (e) {
       const pc = ctx && ctx.forProfile ? ctx.forProfile(o.P) : null;
-      if (e && e.code === 'locked' && pc && pc.notify) pc.notify({ title: 'Dot · login vault', body: 'Not saved: the macOS Keychain did not unlock the vault · try again' });
+      if (e && e.code === 'locked' && pc && pc.notify) pc.notify({ title: 'Dot · login vault', body: 'Login not saved · vault unavailable' });
     }
     return { ok: true, filled: r.filled };
   }
