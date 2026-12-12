@@ -449,7 +449,10 @@ const idOk = v => typeof v === 'string' && ID_RE.test(v);
 /** IPC (17.11). Every result is about profiles' metadata only; never a folder. */
 function register(c) {
   ctx = c;
-  c.handle('profiles:list', (_p, { profile }) => ({ ok: true, current: profile.id, profiles: list().map(P => view(P, profile)) }), ['shell', 'settings', 'import']);
+  c.handle('profiles:list', (_p, { profile, from }) => ({
+    ok: true, current: profile.id, profiles: list().map(P => view(P, profile)),
+    ...(from === 'settings' ? { canLock: canTouch() } : {})
+  }), ['shell', 'settings', 'import']);
   c.handle('profiles:open', ({ id }) => (idOk(id) ? open(id) : BAD_ID), ['shell', 'settings']);
   c.handle('profiles:create', async ({ name, color, open: openIt }) => {
     const r = await create({ ...(name !== undefined ? { name } : {}), ...(color !== undefined ? { color } : {}) });

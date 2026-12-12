@@ -18,7 +18,8 @@ const FP = `<!doctype html><title>Canvas fixture</title><canvas id="c" width="22
 
 module.exports = Object.assign(async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExports, invoke }) => {
   const settings = require('../settings-store'), store = settings.of(P0), vault = require('../vault'), health = require('../password-health');
-  const saved = Object.fromEntries(['fingerprint', 'cookieBanners', 'httpsOnly'].map(k => [k, store.get(k)])), ids = [], logins = [];
+  const locks = require('../profiles');
+  const saved = Object.fromEntries(['fingerprint', 'cookieBanners', 'httpsOnly', 'passwordHealth'].map(k => [k, store.get(k)])), ids = [], logins = [];
   const { app } = require('electron'), configure = app.configureHostResolver, resolver = [];
   const leaked = 'leaked-in-a-breach-7', sha = pw => crypto.createHash('sha1').update(pw).digest('hex').toUpperCase(), ranges = [];
   const server = http.createServer((req, res) => {
@@ -142,7 +143,20 @@ module.exports = Object.assign(async ({ S, check, until, sleep, tabs, W, loaded,
     for (const l of [{ origin: at('mail.test'), username: 'me@mail.test', password: leaked }, { origin: at('shop.test'), username: 'shopper', password: leaked }, { origin: at('old.test'), username: 'old', password: 'password' }, { origin: at('bank.test'), username: 'safe', password: 'vK9#mQ2$wL7!x' }])
       logins.push(await v.save(l));
     health._setBase(`http://127.0.0.1:${port}`);
+    const showChecks = async () => {
+      W(st.id).reload();
+      await loaded(st.id);
+      await until(() => js("!!document.querySelector('#profiles li') && !!document.getElementById('pwCheck').onclick"));
+      await js("openSettingsSection('vault'); true");
+    };
+    check('379 no device hides profile locking, password check and weekly opt-in',
+      !!await until(() => js("!!document.querySelector('#profiles li') && !document.querySelector('#profiles .lockrow') && pwCheck.hidden && pwWeeklyRow.hidden")));
+    let lockPrompts = 0;
+    locks._setTouchId(async () => { lockPrompts++; return false; });
     vault._setTouchId(async () => false);
+    await showChecks();
+    check('379 a device makes both controls available without asking to lock',
+      !!await until(() => js("!!document.querySelector('#profiles .lockrow') && !pwCheck.hidden && !pwWeeklyRow.hidden")) && !lockPrompts);
     await js(`openSettingsSection('vault'); document.getElementById('pwCheck').click(); true`);
     check('G declining Touch ID runs no check', !!await until(() => js(`document.getElementById('st-pw').textContent === 'Touch ID did not confirm'`)) && ranges.length === 0);
     vault._setTouchId(async () => true);
@@ -161,6 +175,22 @@ module.exports = Object.assign(async ({ S, check, until, sleep, tabs, W, loaded,
     await js(`[...document.querySelectorAll('#pwIssues li')].find(l => l.textContent.includes('old.test')).querySelectorAll('button')[1].click(); true`);
     check('G Dismiss hides that entry', !!await until(() => js(`${mine}.length === 2 && !${mine}.some(l => l.textContent.includes('old.test'))`)));
     const shell = mainExports.windowOf(P0).shellView.webContents;
+    let answerWeekly, prompts = 0;
+    vault._setTouchId(() => new Promise(resolve => { prompts++; answerWeekly = resolve; }));
+    await js('pwWeekly.click();pwWeekly.click();true');
+    try {
+      check('379 a second click during confirmation cannot queue another change',
+        !!await until(() => !!answerWeekly) && prompts === 1 && await js('pwWeekly.checked && pwWeekly.disabled') && !store.get('passwordHealth').weekly);
+    } finally { answerWeekly?.(true); }
+    check('379 weekly checks can be enabled with confirmation',
+      !!await until(() => store.get('passwordHealth').weekly && js('pwWeekly.checked && !pwWeekly.disabled')));
+    locks._setTouchId(null); vault._setTouchId(null);
+    await showChecks();
+    check('379 a missing device preserves previous results and the opt-out',
+      !!await until(() => js("!document.querySelector('#profiles .lockrow') && pwCheck.hidden && pwWeekly.checked && !pwWeeklyRow.hidden && !!pwWhen.textContent")));
+    await js("pwWeekly.click(); true");
+    check('379 switching off a weekly check needs no new device grant',
+      !!await until(() => !store.get('passwordHealth').weekly && js("!pwWeekly.checked && pwWeeklyRow.hidden")));
     check('G password checks are settings-only', (await invoke('passwords:check', shell)).error === 'forbidden' && (await invoke('passwords:health', W(fa))).error === 'forbidden');
     vault._setTouchId(null);
   } catch (e) { check('Wave 3 guard checks ran to the end', false, e.stack); }
@@ -170,6 +200,6 @@ module.exports = Object.assign(async ({ S, check, until, sleep, tabs, W, loaded,
     for (const [k, value] of Object.entries(saved)) store.set(k, value);
     const v = vault.of(P0); for (const l of logins) await v.remove(l.id).catch(() => {});
     for (const id of ids) if (id != null && tabs.has(id)) tabs.close(id);
-    vault._setTouchId(null); server.close();
+    locks._setTouchId(null); vault._setTouchId(null); server.close();
   }
 }, { CMP });

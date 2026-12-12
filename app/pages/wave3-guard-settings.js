@@ -58,6 +58,14 @@
   const day = at => new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
   function renderHealth(r) {
     if (!r.ok) return;
+    const canCheck = api.platform !== 'win32' && r.canConfirm === true;
+    const history = api.platform !== 'win32' && !!r.at;
+    byId('pwHeading').hidden = !canCheck && !history && !r.weekly;
+    byId('pwActions').hidden = !canCheck && !history;
+    byId('pwCheck').hidden = !canCheck;
+    // Turning off a previous grant must remain available, even if a new
+    // grant would be impossible on this device.
+    byId('pwWeeklyRow').hidden = !canCheck && !r.weekly;
     byId('pwWhen').textContent = r.at ? 'Checked ' + day(r.at) + (r.offline ? ' · breaches not checked' : '') : '';
     byId('pwIssues').replaceChildren(...r.items.map(i => {
       const li = node('li', 'login'), flags = [i.breached && 'In a data breach', i.reused && 'Reused', i.weak && 'Weak'].filter(Boolean).join(' · ');
@@ -75,9 +83,23 @@
     b.disabled = false; b.textContent = 'Check passwords';
     status('st-pw', r, r.ok ? `${r.checked} checked` : ''); renderHealth(r);
   };
-  byId('pwWeekly').onchange = async e => { const r = await api.passwords.weekly(e.target.checked); status('st-pw', r, 'Saved'); if (r.ok) renderHealth(r); else e.target.checked = !e.target.checked; };
+  byId('pwWeekly').onchange = async e => {
+    const control = e.target, enabled = control.checked;
+    control.disabled = true;
+    try {
+      const r = await api.passwords.weekly(enabled);
+      status('st-pw', r, enabled ? 'Weekly checks on' : 'Weekly checks off');
+      if (r.ok) renderHealth(r);
+      else control.checked = !enabled;
+    } finally { control.disabled = false; }
+  };
 
-  api.on('settings:changed', ({ key, value }) => { if (S && ['fingerprint', 'cookieBanners', 'httpsOnly', 'dns'].includes(key)) { S[key] = value; render(); } });
+  const refreshHealth = () => api.passwords.health().then(renderHealth);
+  api.on('settings:changed', ({ key, value }) => {
+    if (key === 'passwordHealth') return refreshHealth();
+    if (S && ['fingerprint', 'cookieBanners', 'httpsOnly', 'dns'].includes(key)) { S[key] = value; render(); }
+  });
   api.settings.get().then(r => { if (!r.ok) return; S = r.settings; render(); });
-  api.passwords.health().then(renderHealth);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshHealth(); });
+  refreshHealth();
 })();

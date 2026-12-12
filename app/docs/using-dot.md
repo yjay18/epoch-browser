@@ -57,7 +57,7 @@ names in this window. It leaves out arguments and searches.
 The profile menu switches identities and opens profile management in Settings.
 Profiles keep separate cookies, history, bookmarks, chats, settings and saved logins.
 AI keys and the local plugin library can be shared; a profile can use its own provider key.
-Touch ID locking is an optional privacy lock, not an additional encryption layer.
+Lock appears on Macs where Touch ID is available. It protects access to a profile without changing how its files are encrypted.
 Only the last-used profile opens at launch.
 
 A space is a named tab set. All spaces inside one profile share its sign-ins,
@@ -353,6 +353,7 @@ makes dots from space names without reading page pictures.
 When you sign in on a page, Dot offers to save the login except on payment forms. Dot uses your operating system’s
 protected storage. In Settings → Passwords you can list or delete logins. On a Mac with Touch ID available, you can
 also reveal a password, transfer logins to 1Password or export a CSV. Each of these actions requires confirmation.
+If Touch ID becomes unavailable, you can still review previous password checks and turn off **Re-check weekly**.
 The `login(site)` tool lets Dot fill a saved login without sending the password to the AI. It reports the username
 or why it failed. Card and address autofill is separate. Full card numbers stay out of AI requests. If the
 1Password command-line tool `op` is installed and you turn it on in settings, Dot can ask 1Password for a login instead

@@ -77,7 +77,7 @@ async function view(P) {
     .map(({ l, x }) => ({ id: l.id, site: l.site, username: l.username, weak: x.w, reused: x.r, breached: x.b }));
   const incomplete = state.offline || logins.some(l => state.results[l.id]?.t !== l.at || state.results[l.id]?.b == null);
   return { ok: true, at: state.at || null, offline: incomplete, checked: logins.filter(l => state.results[l.id]?.t === l.at).length, items,
-    weekly: require('./settings-store').of(P).get('passwordHealth').weekly };
+    canConfirm: require('./vault').canConfirm(), weekly: require('./settings-store').of(P).get('passwordHealth').weekly };
 }
 
 const running = new Map(); // profile id -> the check in progress

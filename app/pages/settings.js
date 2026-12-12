@@ -96,6 +96,9 @@ async function loadProfiles() {
 /** profiles:list and profiles:update share one shape: {current, profiles: ProfileView[]} (current: true marks this window's). */
 function setProfiles(d) {
   if (!d || !Array.isArray(d.profiles)) return;
+  // Broadcasts contain only profile state. A fresh Settings read supplies
+  // device availability without asking to confirm anything.
+  if (typeof d.canLock === 'boolean') S.canLock = !windows && d.canLock;
   S.profiles = d.profiles.filter(p => p && typeof p.id === 'string' && typeof p.name === 'string');
   if (Array.isArray(d.palette) && d.palette.some(c => HEX.test(c))) S.palette = d.palette.filter(c => HEX.test(c));
   S.me = S.profiles.find(p => p.current) || S.profiles.find(p => p.id === d.current) || S.me;
@@ -131,7 +134,7 @@ function profileRow(p) {
       S.editing = p.id; renderProfiles();
       const f = $('profiles').querySelector('.edit input[type=text]'); if (f) { f.focus(); f.select(); }
     }),
-    windows ? null : el('label', 'lockrow', null, el('span', 'sub', 'Lock'), lock), del].filter(Boolean)); // append() would print a null
+    S.canLock ? el('label', 'lockrow', null, el('span', 'sub', 'Lock'), lock) : null, del].filter(Boolean)); // append() would print a null
   return li;
 }
 function editProfile(p) {

@@ -16,6 +16,8 @@ Passwords, card numbers and OTP secrets never reach AI. Fill only exact approved
 
 ## Current rules
 
+§379. An unavailable authenticator hides new password checks and new weekly grants. Keep the existing report on Mac and let the owner turn off an existing schedule.
+
 §376. A rejected Google sign-in opens a review before import. Cancel it when the original page or tab changes. Vault and 1Password availability may hide controls but never substitutes for checking approval for the individual operation.
 
 §283 hides Touch ID reveal and disables direct Chromium password and cookie import on Windows.

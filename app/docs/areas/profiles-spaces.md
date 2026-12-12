@@ -19,6 +19,8 @@ Profiles never share browsing sessions. Private windows use memory sessions and 
 
 ## Current rules
 
+§379. The profile list sent to Settings includes canLock. Show the locked state independently of the ability to change it. Never treat this display property as approval.
+
 §366. Failed shared or per-profile settings writes leave memory, other windows and other profiles unchanged. An unreadable browser-wide AI choice is off until recovered.
 
 §361. Unknown newer registry, profile metadata and spaces formats cannot be rebuilt from defaults. Recovery checks all ordinary profile folders before opening one, including the last-used and other profiles.

@@ -4869,6 +4869,15 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "379": {
+      "summary": "Keep profile locks and weekly password checks usable across device changes",
+      "areas": ["identity-autofill", "profiles-spaces", "privacy-blocking", "internal-pages-docs", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "376", "scope": "Apply the same capability rule to locks and password checks."},
+        {"kind": "amends", "target": "69", "scope": "Preserve report history and the ability to disable the weekly schedule."},
+        {"kind": "amends", "target": "17", "scope": "Keep the lock state visible even if the device cannot change it."}
+      ]
+    },
     "378": {
       "summary": "Identify builds and show usable update options in About",
       "areas": ["build-install", "internal-pages-docs", "privacy-blocking", "shell-ipc", "voice-media", "tests"],

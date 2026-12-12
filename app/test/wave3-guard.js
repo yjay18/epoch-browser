@@ -338,7 +338,7 @@ fs.mkdirSync(A.dir); fs.mkdirSync(B.dir);
         const unknown = await health.check(P, { fetch: down });
         assert.equal(health.load(P).results['1111111111111111'].b, null, 'a changed password has an explicit unknown result');
         const nodes = new Map(), byId = id => { if (!nodes.has(id)) nodes.set(id, { replaceChildren() {} }); return nodes.get(id); };
-        const ui = vm.createContext({ window: { dotInternal: { on() {}, settings: { get: async () => ({ ok: false }) }, passwords: { health: async () => unknown } } }, document: { getElementById: byId } });
+        const ui = vm.createContext({ window: { dotInternal: { on() {}, settings: { get: async () => ({ ok: false }) }, passwords: { health: async () => unknown } } }, document: { getElementById: byId, addEventListener() {} } });
         vm.runInContext(fs.readFileSync(path.join(__dirname, '../pages/wave3-guard-settings.js'), 'utf8'), ui);
         await new Promise(resolve => setImmediate(resolve));
         assert.equal(byId('pwNone').hidden, true, 'incomplete checks never display No problems found');
