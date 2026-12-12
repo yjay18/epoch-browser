@@ -24,7 +24,7 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 §408. §408 gives Home one in-flight frame and a single replacement that expires after 100 ms. Mini batches adjacent frames in one paint. Check a blocked Home call as well as native delivery rates and rendered Mini output.
 
-§407. §407. The fallback analyser takes only recent audio. Preserve ordered caption samples up to the speech queue bound and stop visibly on overflow. The tap remains exclusive.
+§407. The fallback analyser takes only recent audio. Preserve ordered caption samples up to the speech queue bound and stop visibly on overflow. The tap remains exclusive.
 
 §404. A visualizer pin rechecks its existing player after an otherwise silent start. A slow return to Follow can use current playback or native audibility for that reservation alone. See §404.
 

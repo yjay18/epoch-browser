@@ -4869,6 +4869,13 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "416": {
+      "summary": "Keep permission retries out of private windows",
+      "areas": ["profiles-spaces", "privacy-blocking", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "406", "scope": "Disk retries are for saved profiles only."}
+      ]
+    },
     "415": {
       "summary": "Return to a running task or decision from the toolbar",
       "areas": ["chat-agent", "ghost-viewer", "shell-ipc", "tests"],

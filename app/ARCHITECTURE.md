@@ -15521,3 +15521,8 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 - A composer or approval callback belongs to one task. Only the shell for the same profile can request takeover:focus. Accept just the task and the expected request generation, with zero reserved for the composer. Validate both windows and the original source again. A gesture that started before the decision changed cannot redirect to its replacement. No text, answer or authority to act crosses this route.
 - The original Chat tab, dock or bar receives focus. For a different conversation, check the exact reply and task before switching. Keep named drafts with their conversations, refuse to discard a fresh draft, attachment, active recording or pending approval, and respect the document save check. Review still focuses No without submitting. Passive calls cannot make a rejected sender current.
 - Run takeover.js --selftest, the pass6 and asks browser journeys and passAgentControl. Exercise simultaneous tasks, stale clicks, fresh and saved drafts, a second window, the collapsed bar, approval focus and a narrow window with Watch and Stop visible.
+
+## 416. Keep permission retries out of private windows
+
+- The private store keeps site decisions in memory. It never has a failed disk write to retry. Keep normal session choices and revocation available. Refuse permissions:retry in the private channel policy, and refuse a direct retry from Site settings in the same profile.
+- The channel inventory caught the missing classification. Run node incognito.js and node permissions.js to check both routes, saved profiles, failed writes and the private file tree.

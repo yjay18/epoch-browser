@@ -359,6 +359,7 @@ function unsaved() {
   return { ok:false, error:'save', pending:true, message:'Changes apply until Dot quits. Retry saving.' };
 }
 function retry(P, origin) {
+  if (P?.incognito) return { ok:false, error:'incognito' }; // the private session has no permission file
   const local = st(P);
   if (!local.pending.has(origin)) return { ok:false, error:'expired' };
   return local.save() ? { ok:true } : unsaved();

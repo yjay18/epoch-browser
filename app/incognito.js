@@ -15,7 +15,7 @@ const AI_CHANNELS = Object.freeze(['agent:', 'chat:', 'sketch:', 'selection:', '
  */
 const OFF_CHANNELS = Object.freeze(['welcome:choose', 'viz:lyrics', 'visualizer:lyrics-status', 'visualizer:lyrics-key', 'storage:sizes', 'tabs:focus-result', 'tabs:collect', 'tabs:unroute', 'tile:', 'reading-list:listen', 'dashboards:layout', 'dashboards:gallery', 'dashboards:refresh', 'dashboards:defaults', 'dashboards:default', 'archived:', 'navigation:hover', 'reading-list:', 'routines:', 'teach:', 'bookmarks:add', 'bookmarks:remove', 'bookmarks:toggle', 'memory:', 'resume:', 'backup:', 'updates:', 'lab:', 'widget-types:', 'keys:set', 'keys:clear', 'keys:import', 'import:', 'profiles:create',
   'profiles:update', 'profiles:delete', 'spaces:create', 'spaces:rename', 'spaces:delete', 'vault:', 'onepassword:', 'signin:', 'mcp:', 'skills:approve',
-  'capture:', 'commands:owner-run', 'privacy:clear', 'history:delete', 'startpage:set', 'sources:set', 'plugins:load', 'plugins:reload', 'plugins:remove',
+  'capture:', 'commands:owner-run', 'permissions:retry', 'privacy:clear', 'history:delete', 'startpage:set', 'sources:set', 'plugins:load', 'plugins:reload', 'plugins:remove',
   'plugins:set', 'plugins:configure', 'plugins:patch', 'plugins:resolve', 'plugins:restore', 'plugins:undo',
   'plugins:restore-look', 'plugins:preview', 'plugins:preview-resolve', 'plugins:close-preview', 'plugins:review-skill',
   'plugins:command', 'ai:set-price', 'ai:key-expiry', 'settings:pick-downloads-dir', 'usage:caps', 'usage:plans', 'looks:change',
@@ -232,6 +232,10 @@ if (require.main === module) {
     assert.equal(settings.of(Pi).set('downloads', { dir: tmp }).error, 'incognito', 'the shared downloads folder is not changed from here');
     spaces.of(Pi).create('reading');
     permissions.of(Pi).remember('https://a.example', ['camera'], 'allow');
+    assert.equal(permissions.of(Pi).pending.size, 0, 'private decisions stay in memory');
+    assert.equal(refuse('permissions:retry', Pi).error, 'incognito', 'no saved decision to retry in a private window');
+    assert.equal(permissions.retry(Pi, 'https://a.example').error, 'incognito', 'the site sheet follows the same rule as Settings');
+    assert.equal(refuse('permissions:retry', B), null);
     navExtras.of(Pi).remember('a.example', 1.25); navExtras.of(Pi).saveZoom();
     assert.equal(sources.barMode(Pi, 'ask').mode, 'search', 'the bar mode is read and written nowhere');
     await chats.of(Pi).ready;
