@@ -338,6 +338,8 @@ On Windows the browser preview offers Chrome and Edge bookmarks and history. For
 In **From a file**, choose or drop password CSV and bookmark HTML exports, up to 20 files at a time
 and 20 MB per file. Review the counts and select **Import** on each file you want.
 Read the summary for failures, copy a counts-only report if needed, then select **Done** to close the tab.
+Browser imports stop at 10,000 bookmarks, 10,000 passwords and 50,000 history entries.
+When the source has more, the preview shows the limit and the result says **Partial import**.
 
 ⌘D bookmarks the page. Press it again to remove the bookmark. If the page is in several folders, choose which copy to remove.
 Search by folder, page title or address in the bar or with `/bookmarks [words]`. Turn on the bookmarks bar in Settings.

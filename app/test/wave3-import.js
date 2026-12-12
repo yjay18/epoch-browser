@@ -214,10 +214,36 @@ const digest = folder => {
       const r = await chromium.read({ browserId: 'brave', profilePath: big.profile, want: { history: true, logins: true, cookies: true }, secretProvider: () => big.secret }); clearInterval(timer);
       assert.equal(r.history.length, 50000); assert.equal(r.logins.length, 3002); assert.equal(r.cookies.length, 11004); assert.ok(turns > 10, 'large reads yield to main event loop');
       importer._setOverrides({ ...config, appSupport: big.appSupport, secretProvider: () => big.secret });
+      assert.deepEqual(r.limited, { history: 50000 });
+      const saved = path.join(big.profile, 'Bookmarks');
+      const children = Array.from({length: 10000}, (_,i)=>({type:'url',name:'Fixture',url:'https://large.test/'+i}));
+      const writeBookmarks = () => fs.writeFileSync(saved, JSON.stringify({roots:{bookmark_bar:{children}}}));
+      writeBookmarks();
+      const exact = await chromium.read({ browserId:'brave', profilePath:big.profile, want:{bookmarks:true} });
+      assert.equal(exact.bookmarks.length, 10000); assert.equal(exact.limited, undefined);
+      children.push({type:'url',name:'Overflow',url:'https://large.test/extra'}); writeBookmarks();
+      const capped = await call('import:preview',{browserId:'brave'});
+      assert.deepEqual(capped.limited, {bookmarks:10000,history:50000});
+      assert.equal(capped.counts.bookmarks,10000);
       const written = await call('import:apply', { browserId: 'brave', want: { logins: true, history: true, cookies: true } });
+      assert.deepEqual(written.limited, {history:50000}, 'only selected categories appear in the report');
+      assert.match(importer.countsReport(written), /History: .*partial \(limit 50000\)/);
+      assert.ok(!importer.countsReport({ ...written, limited:{history:'fake-path'} }).includes('fake-path'));
       assert.ok(written.imported.logins >= 3000); assert.equal(written.imported.cookies, 11004);
       assert.ok(events.some(e => e.data.category === 'cookies' && e.data.done > 10000));
       assert.ok(events.some(e => e.data.category === 'history' && e.data.done === 50000));
+      const other = new DatabaseSync(path.join(big.profile, 'Login Data'));
+      try {
+        const n = Number(other.prepare('SELECT count(*) AS n FROM logins WHERE blacklisted_by_user=0').get().n);
+        const insert = other.prepare("INSERT INTO logins VALUES ('https://capacity.test/', '', X'', 0)");
+        other.exec('BEGIN'); for (let i=n; i<=10000; i++) insert.run(); other.exec('COMMIT');
+      } finally { other.close(); }
+      const previewOnly = await chromium.read({browserId:'brave',profilePath:big.profile,preview:true,want:{logins:true}});
+      assert.equal(previewOnly.limited.logins,10000); assert.ok(previewOnly.logins.length <= 10000);
+      const sfFile = path.join(big.safariDir, 'Bookmarks.plist');
+      fs.writeFileSync(sfFile,require('plist').build({Children:children.map(r=>({URLString:r.url}))}));
+      const sfLimit = await safari.preview({safariDir:big.safariDir});
+      assert.equal(sfLimit.counts.bookmarks,10000); assert.deepEqual(sfLimit.limited,{bookmarks:10000});
     } finally { big.cleanup(); }
 
     const securityTimeout = setTimeout(() => { throw new Error('Importer security self-check timed out'); }, 30000);

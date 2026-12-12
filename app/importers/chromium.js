@@ -17,7 +17,15 @@ const WIN_PROFILES = { chrome: 'Google/Chrome/User Data/Default', edge: 'Microso
 const browserProfiles = process.platform === 'win32' ? WIN_PROFILES : MAC_PROFILES;
 const CATEGORIES = ['logins', 'cookies', 'bookmarks', 'history', 'addresses', 'cards', 'searchEngines', 'extensions'];
 const FILES = { logins: 'Login Data', bookmarks: 'Bookmarks', history: 'History', cookies: 'Cookies', addresses: 'Web Data', cards: 'Web Data', searchEngines: 'Web Data', extensions: 'Preferences' };
-const MAX = { logins: 10000, bookmarks: 10000, history: 50000 };
+const MAX = Object.freeze({ logins: 10000, bookmarks: 10000, history: 50000 });
+// Keep the existing import bounds. A single extra match distinguishes a full batch from a partial import.
+function limitRows(rows, cat, report) {
+  if (rows.length > MAX[cat]) {
+    (report.limited ||= {})[cat] = MAX[cat];
+    rows.length = MAX[cat];
+  }
+  return rows;
+}
 const tick = () => new Promise(resolve => setImmediate(resolve)).then(() => copies.check());
 const isWeb = u => { try { const v = new URL(u); return ['http:', 'https:'].includes(v.protocol) && !v.username && !v.password; } catch { return false; } };
 const originOf = u => { try { return new URL(u).origin; } catch { return null; } };
@@ -103,7 +111,7 @@ function readBookmarks(tmp) {
   const f = path.join(tmp, 'Bookmarks'); if (!fs.existsSync(f)) return [];
   const out = [];
   function walk(n, folder) {
-    if (!n || out.length >= MAX.bookmarks) return;
+    if (!n || out.length > MAX.bookmarks) return;
     if (n.type === 'url') { if (isWeb(n.url)) out.push({ url: n.url, title: String(n.name || '').slice(0, 300), folder }); return; }
     const next = [folder, String(n.name || '').slice(0, 100)].filter(Boolean).join('/');
     for (const child of n.children || []) walk(child, next);
@@ -111,12 +119,19 @@ function readBookmarks(tmp) {
   for (const n of Object.values(JSON.parse(fs.readFileSync(f, 'utf8')).roots || {})) walk(n, '');
   return out;
 }
-async function readHistory(tmp) {
-  return (await query(path.join(tmp, 'History'), `SELECT url,title,visit_count,MAX(last_visit_time/1000-11644473600000,0) AS last FROM urls WHERE hidden=0 AND (url LIKE 'https://%' OR url LIKE 'http://%') ORDER BY last_visit_time DESC LIMIT 50000`))
-    .filter(r => isWeb(r.url)).map(r => ({ url: r.url, title: r.title || '', count: Number(r.visit_count) || 1, last: Number(r.last) }));
+async function readHistory(tmp, report) {
+  const rows = await query(path.join(tmp, 'History'), `SELECT url,title,visit_count,MAX(last_visit_time/1000-11644473600000,0) AS last FROM urls WHERE hidden=0 AND (url LIKE 'https://%' OR url LIKE 'http://%') ORDER BY last_visit_time DESC LIMIT ${MAX.history + 1}`);
+  return limitRows(rows, 'history', report).filter(r => isWeb(r.url)).map(r => ({ url: r.url, title: r.title || '', count: Number(r.visit_count) || 1, last: Number(r.last) }));
 }
-const loginRows = async tmp => (await query(path.join(tmp, 'Login Data'), 'SELECT origin_url,username_value,password_value FROM logins WHERE blacklisted_by_user=0 LIMIT 10000'))
-  .filter(r => isWeb(r.origin_url)).map(r => ({ origin: originOf(r.origin_url), username: r.username_value || '', enc: Buffer.from(r.password_value || []) }));
+async function loginRows(tmp, report) {
+  const file = path.join(tmp, 'Login Data');
+  const rows = await query(file, 'SELECT origin_url,username_value,password_value FROM logins WHERE blacklisted_by_user=0 LIMIT ' + MAX.logins);
+  // Only test for another row. Never load a credential beyond the existing limit.
+  if (rows.length === MAX.logins && (await query(file, 'SELECT 1 FROM logins WHERE blacklisted_by_user=0 LIMIT 1 OFFSET ' + MAX.logins)).length) {
+    (report.limited ||= {}).logins = MAX.logins;
+  }
+  return rows.filter(r => isWeb(r.origin_url)).map(r => ({ origin: originOf(r.origin_url), username: r.username_value || '', enc: Buffer.from(r.password_value || []) }));
+}
 const keyFrom = secret => crypto.pbkdf2Sync(String(secret), 'saltysalt', 1003, 16, 'sha1');
 function decryptBytes(enc, key) {
   const b = Buffer.from(enc || []);
@@ -247,12 +262,12 @@ async function read(a = {}) {
     let key;
     try {
       if (w.logins) {
-        const rows = await loginRows(tmp);
+        const rows = await loginRows(tmp, out);
         if (!a.preview && rows.length) key = await storageKey(a.browserId, a.secretProvider);
         for (let i = 0; i < rows.length; i++) { const r = rows[i], password = a.preview ? '' : decryptPassword(r.enc, key); if (a.preview || password) out.logins.push({ origin: r.origin, username: r.username, password }); else out.failed++; if (i % 250 === 0) await tick(); }
       }
-      if (w.bookmarks) out.bookmarks = readBookmarks(tmp);
-      if (w.history) out.history = await readHistory(tmp);
+      if (w.bookmarks) out.bookmarks = limitRows(readBookmarks(tmp), 'bookmarks', out);
+      if (w.history) out.history = await readHistory(tmp, out);
       if (w.addresses) out.addresses = await readAddresses(tmp);
       if (w.searchEngines) { const r = await readKeywords(tmp); out.searchEngines = r.rows; out.skipped += r.skipped; }
       if (w.extensions) out.extensions = readExtensions(tmp, manifests);
@@ -274,15 +289,16 @@ async function read(a = {}) {
 }
 async function preview(a = {}) {
   if (!sourceOf(a) || !fs.existsSync(sourceOf(a))) throw Object.assign(new Error('that browser profile was not found'), { code: 'not-found' });
-  const counts = {}, samples = {}, errors = {};
+  const counts = {}, samples = {}, errors = {}, limited = {};
   for (const cat of process.platform === 'win32' ? ['bookmarks', 'history'] : CATEGORIES) {
     try {
       const r = await read({ ...a, preview: true, want: { [cat]: true, sessionCookies: true } }); counts[cat] = r[cat].length;
+      if (r.limited?.[cat]) limited[cat] = r.limited[cat];
       const rows = cat === 'history' ? require('../pages/import-samples').distinct(r[cat]) : r[cat];
       samples[cat] = ['searchEngines', 'extensions'].includes(cat) ? rows : cat === 'cards' || cat === 'cookies' || cat === 'addresses' ? [] : rows.slice(0, 5).map(({ password, ...row }) => row);
     } catch { counts[cat] = 0; errors[cat] = 'This category could not be read'; }
   }
-  return { counts, samples, errors };
+  return { counts, samples, errors, limited };
 }
 function keychainSecret(service, account) {
   const exec = args => new Promise(resolve => require('node:child_process').execFile('/usr/bin/security', args, { timeout: 120000, signal: copies.signal() }, (error, stdout) => resolve({ error, stdout })));
@@ -296,7 +312,7 @@ function keychainSecret(service, account) {
     return String(result.stdout).trim() || null;
   })();
 }
-module.exports = { MAC_PROFILES, NAMES, SAFE_STORAGE_ACCOUNT, PROFILE_RE, CATEGORIES, profileDir, detect, preview, read, keychainSecret, withCopies, query, isWeb, tick, cookieDetails, _crypto: { keyFrom, decryptPassword } };
+module.exports = { MAX, limitRows, MAC_PROFILES, NAMES, SAFE_STORAGE_ACCOUNT, PROFILE_RE, CATEGORIES, profileDir, detect, preview, read, keychainSecret, withCopies, query, isWeb, tick, cookieDetails, _crypto: { keyFrom, decryptPassword } };
 
 // node importers/chromium.js : builds a FIXTURE profile in a temp dir (fake key, fake Login Data/Bookmarks/History).
 // No real profile is ever opened and the real `security` CLI is never run here.

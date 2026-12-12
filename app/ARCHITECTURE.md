@@ -15107,3 +15107,9 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 - Main returns a basename and a fixed reason for a rejected item, with an overflow count beyond 20 choices. An unreadable or oversized export no longer becomes a generic format hint. A previously staged preview is invalidated on a failed reread. The digest check for moving a verified CSV is unchanged.
 - The active job owns progress and completion. A new Import tab discards the old report, warnings and disposal action. The summary describes the affected items, displays only selected or nonempty categories, names failures and keeps Done visible. Browser and file completion share this view.
 - The UI and native tests check partial reports, stale events, a real file input with mixed synthetic exports, preview before import and reopening after Done. passImportFiles captures the main and compact reports.
+
+## 352. Disclose browser import limits before and after import
+
+- The Chromium and Safari readers tell the difference between reaching a category limit and finding more records beyond it. For logins, only a presence check runs past the existing 10,000 row limit. The supported sources and the data that can be imported are unchanged.
+- Preview shows the affected category and maximum. Import checks again against the actual source copy, and only selected categories influence the outcome. The summary and the counts-only clipboard report preserve the distinction between omitted, failed and duplicate records.
+- The fixture checks exactly 10,000 bookmarks, an extra bookmark on both source readers, overflowing history and an oversized synthetic account list. passImportLimits drives a large bookmark import and captures both results in a disposable profile.

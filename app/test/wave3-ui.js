@@ -62,6 +62,10 @@ module.exports = async ({ verify } = {}) => {
   assert.match($('importResult').textContent, /history entries failed/i, 'a partial report identifies the category');
   assert.doesNotMatch($('importResult').textContent, /import complete/i);
   delete report.failed.history;
+  report.limited = { history:50000 };
+  await $('browsers').querySelector('button').click(); await $('pGo').click();
+  assert.match($('importResult').textContent, /Partial import .*50,000 history entries/);
+  delete report.limited;
   report.imported.totp = 2; report.skipped.totp = 1;
   await $('browsers').querySelector('button').click(); await $('pGo').click();
   assert.ok($('reportRows').textContent.includes('One-time codes'), 'summary shows one-time codes when present');
@@ -76,7 +80,7 @@ module.exports = async ({ verify } = {}) => {
   assert.match($('fileIssues').textContent, /empty\.html.*20 MB/i);
   await $('drop').events.drop({stopPropagation(){},preventDefault(){},dataTransfer:{files:picked}});
   assert.equal(submitted[1][0], picked[0], 'drop and chooser share the import preview');
-  assert.equal(applied.length, 3, 'neither selecting nor dropping imports a file');
+  assert.equal(applied.length, 4, 'neither selecting nor dropping imports a file');
   await $('importDone').click(); assert.equal(finished, true);
   events['import:progress']({ category: 'cookies', done: 500, total: 11000 });
   assert.equal($('stBrowser').textContent, '', 'late progress cannot overwrite a result');

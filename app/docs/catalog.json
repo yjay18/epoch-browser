@@ -4866,6 +4866,13 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "352": {
+      "summary": "Disclose browser import limits before and after import",
+      "areas": ["storage-import-recovery", "internal-pages-docs", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "351", "scope": "Partial results when source limits apply"}
+      ]
+    },
     "351": {
       "summary": "Choose import files and report partial results in their own tab",
       "areas": ["storage-import-recovery", "shell-ipc", "internal-pages-docs", "tests"],

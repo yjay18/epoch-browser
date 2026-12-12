@@ -170,6 +170,7 @@ async function apply({ browserId, sourceProfile, profile, target: to, fileId, wa
         try {
           data = entry ? parseFile(entry) : await (browserId === 'safari' ? safari : chromium).read({ ...src, googleOnly, want: { [cat]: true, sessionCookies: want?.sessionCookies === true }, secretProvider: secretProvider() });
           copies.check();
+          if (data.limited?.[cat]) (out.limited ||= {})[cat] = data.limited[cat];
           const rows = googleOnly && cat === 'cookies' ? (data[cat] || []).filter(require('../google-signin').googleCookie) : data[cat] || []; attempted = rows.length;
           const r = await writeCategory(cat, rows, space, T, { extensionIds }, sender);
           for (const key of ['imported', 'updated', 'skipped', 'failed']) out[key][cat] = r[key];
@@ -234,7 +235,11 @@ function countsReport(p) {
   const hasTotp = ['imported', 'updated', 'skipped', 'failed'].some(key => Number.isSafeInteger(p?.[key]?.totp) && p[key].totp > 0);
   const cats = hasTotp ? [...CATEGORIES, 'totp'] : CATEGORIES;
   const labels = { logins: 'Passwords', cookies: 'Cookies', bookmarks: 'Bookmarks', history: 'History', addresses: 'Addresses', cards: 'Cards', searchEngines: 'Search engines', extensions: 'Extensions', totp: 'One-time codes' };
-  return cats.map(cat => labels[cat] + ': ' + ['imported', 'updated', 'skipped', 'failed'].map(key => key + ' ' + (Number.isSafeInteger(p[key]?.[cat]) && p[key][cat] >= 0 ? p[key][cat] : 0)).join(', ')).join('\n');
+  return cats.map(cat => {
+    const counts = ['imported', 'updated', 'skipped', 'failed'].map(key => key + ' ' + (Number.isSafeInteger(p[key]?.[cat]) && p[key][cat] >= 0 ? p[key][cat] : 0)).join(', ');
+    const limit = chromium.MAX[cat];
+    return labels[cat] + ': ' + counts + (limit && p.limited?.[cat] === limit ? ', partial (limit ' + limit + ')' : '');
+  }).join('\n');
 }
 function register(ctx) {
   ctxRef = ctx;

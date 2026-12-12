@@ -2012,6 +2012,26 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     await require('./test/shotW6Sched')({ p, profile, tabs, loaded, until, fit, unfit, shoot, sleep, settle: SETTLE_MS });
   }
 
+  async function passImportLimits(p) {
+    const fx = require('./importers/fixture').fixture(), importer = require('./importers');
+    const Q = code => S("(()=>{const q=s=>dotWave3Import.query(s);" + code + "})()");
+    let ip;
+    try {
+      const children = Array.from({length:10001}, (_,i) => ({type:'url',name:'Collection '+(i+1),url:'https://collection.test/'+i}));
+      require('node:fs').writeFileSync(require('node:path').join(fx.profile,'Bookmarks'), JSON.stringify({ roots:{ bookmark_bar:{name:'Library',children} } }));
+      importer._setOverrides({ appSupport: fx.appSupport, secretProvider: () => fx.secret });
+      ip = tabs.openImport(); await loaded(ip);
+      await until('source to preview', () => Q("return !!q('#browsers .row button')"));
+      await Q("q('#browsers .row button').click();return true");
+      await until('limit warning', () => Q("return !q('#preview').hidden && q('#pCats').textContent.includes('limit of 10,000 bookmarks')"));
+      await Q("q('[data-category=bookmarks]').scrollIntoView({block:'center'});return true");
+      await sleep(SETTLE_MS + 180); await shoot(p + 'control-import-limit');
+      await Q("for(const cb of q('#pCats').querySelectorAll('input'))cb.checked=false;q('[data-category=bookmarks] input').checked=true;q('#pGo').click();return true");
+      await until('partial report', () => Q("return !q('#s-summary').hidden && q('#importResult').textContent.includes('Partial import')"), 30000);
+      await sleep(SETTLE_MS + 180); await shoot(p + 'control-import-partial');
+    } finally { if (ip && tabs.has(ip)) tabs.close(ip); importer._setOverrides({}); fx.cleanup(); }
+  }
+
   async function passImportFiles(p) {
     const fx = require('./importers/fixture').fixture(), importer = require('./importers');
     const plugins = require('./plugins').of(profile), saved = { theme: plugins.data.theme, auto: structuredClone(plugins.data.auto) };
@@ -2536,7 +2556,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('#key to close', async () => !await visible('#key'));
 
       // Design iteration: DOT_SHOT_PASSES=passW26Settings,passW6SchedPanel captures only those passes (no count check).
-      if (ONLY) { const named = { passImportFiles, passCommands, passTabSearch, passRequests, passSetup, passAgentControl, passDrawLibrary, passUploadCard, passW76DrawText, passW7YesCards, passF, passFeedback, passWave2Keys, passWave3Import, passAiOff, passMaterials, pass5b, pass5f, passW6Widget, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW8Widgets, passW28Designs, passW26Settings, passW75Menus, passW9Docs, passWave5Listen, passLaunch };
+      if (ONLY) { const named = { passImportLimits, passImportFiles, passCommands, passTabSearch, passRequests, passSetup, passAgentControl, passDrawLibrary, passUploadCard, passW76DrawText, passW7YesCards, passF, passFeedback, passWave2Keys, passWave3Import, passAiOff, passMaterials, pass5b, pass5f, passW6Widget, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW8Widgets, passW28Designs, passW26Settings, passW75Menus, passW9Docs, passWave5Listen, passLaunch };
         for (const name of ONLY) { if (!named[name]) throw new Error('Unknown pass ' + name); await withCity(profile, () => named[name](p, web)); }
         break; }
       if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await withCity(profile, () => pass45(p, web)); await pass46(p, web); await withCity(profile, () => pass5a(p, web)); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await withCity(profile, () => pass5f(p, web)); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web);
@@ -2546,7 +2566,11 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     }
     if (!ONLY && files.length !== EXPECTED_PNGS) throw new Error(`Expected ${EXPECTED_PNGS} PNGs, captured ${files.length}`);
     return { scale, files };
-  } finally { server.close(); }
+  } finally {
+    // The test process removes its profile on exit, before later store listeners can write.
+    server.close();
+    require('./history').flushAll();
+  }
 }
 
 module.exports = { run, EXPECTED_PNGS };

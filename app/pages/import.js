@@ -44,6 +44,7 @@ function renderCats(box, p, cats, onChange) {
       opt.append(session, el('span', 'sub', 'Include session-only cookies')); wrap.append(opt);
     }
     if (p.errors?.[cat]) wrap.append(el('p', 'sub', p.errors[cat]));
+    if (p.limited?.[cat]) wrap.append(el('p', 'sub bad', 'More in the source · limit of ' + count(p.limited[cat], cat)));
     const rows = (p.samples && p.samples[cat]) || [], list = cat === 'history' ? window.DotImportSamples.distinct(rows) : rows, extensionBoxes = [];
     if (cat === 'extensions') cb.addEventListener('change', () => { for (const pick of extensionBoxes) pick.checked = cb.checked; });
     if (list.length) {
@@ -76,20 +77,24 @@ function summary(r, want, fileName) {
   const table = el('table', 'report-table'), head = el('tr');
   for (const title of ['Category', 'Imported', 'Updated', 'Skipped', 'Failed']) head.append(el('th', '', title));
   table.append(head);
-  const failed = [], keys = ['imported', 'updated', 'skipped', 'failed'];
+  const failed = [], limited = [], keys = ['imported', 'updated', 'skipped', 'failed'];
   for (const cat of [...CATS, 'totp']) {
     if (!want[cat] && !r.errors?.[cat] && !keys.some(key => r[key]?.[cat])) continue;
     const label = NOUN[cat][1][0].toUpperCase() + NOUN[cat][1].slice(1);
     const row = el('tr'), title = el('th', '', label); title.scope = 'row'; row.append(title);
     if (r.failed?.[cat] || r.errors?.[cat]) failed.push(r.failed?.[cat] ? count(r.failed[cat], cat) : NOUN[cat][1]);
-    for (const key of keys) row.append(el('td', key === 'failed' && r.failed?.[cat] ? 'bad' : '', String(r[key]?.[cat] || 0)));
+    if (r.limited?.[cat]) limited.push(count(r.limited[cat], cat));
+    for (const key of keys) row.append(el('td', key === 'failed' && r.failed?.[cat] ? 'bad' : '', (r[key]?.[cat] || 0).toLocaleString('en')));
     table.append(row);
     if (r.errors?.[cat]) { const e = el('tr'), cell = el('td', 'sub', r.errors[cat]); cell.colSpan = 5; e.append(cell); table.append(e); }
   }
   $('reportRows').replaceChildren(table); $('trashCsv').hidden = !r.trashFileId;
-  const message = failed.length ? failed.join(', ') + ' failed' : 'Import complete';
+  const messages = [];
+  if (limited.length) messages.push('Partial import · limit of ' + limited.join(', '));
+  if (failed.length) messages.push(failed.join(', ') + ' failed');
+  const message = messages.join(' · ') || 'Import complete';
   $('importResult').textContent = fileName ? fileName + ' · ' + message : sentence(message);
-  $('importResult').classList.toggle('bad', failed.length > 0);
+  $('importResult').classList.toggle('bad', messages.length > 0);
   $('s-summary').scrollIntoView({ block: 'start' });
   $('importResult').focus({ preventScroll: true });
 }

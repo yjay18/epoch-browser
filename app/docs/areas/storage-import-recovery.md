@@ -16,6 +16,8 @@ Never run importers on real browser profiles in tests. Stage and verify before s
 
 ## Current rules
 
+§352. Browser import bounds are 10,000 bookmarks, 10,000 logins and 50,000 history rows. Expose a partial result only if a source record remains beyond the bound. Keep clipboard reports counts-only and ignore untrusted limits. File exports use their own parser limits.
+
 §351. Choose files and drops share the existing export preview. Show bounded file errors and category failures without forwarding OS exception text. Validate in the hidden ui suite and with node test/wave3-import.js using synthetic files only.
 
 §342. `session.js` saves at most 16 MiB for all windows, including the final local-file proof. The session reader accepts older output up to 32 MiB. An oversized set of destinations alone must leave the previous good file in place. Keep the shared JSON limits unchanged.
