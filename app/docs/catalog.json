@@ -4869,6 +4869,13 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "392": {
+      "summary": "Recognize low vocal notes that start with percussion",
+      "areas": ["voice-media", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "382", "scope": "Recognize low rising peaks even if the same frame has a broadband transient."}
+      ]
+    },
     "391": {
       "summary": "Match complete artist credits before accepting a lyric recording",
       "areas": ["voice-media", "tests"],

@@ -15369,3 +15369,8 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 - Within the existing three requests a title with only one shared artist is a fallback. Only a fully credited response can finish the search early. Competing partial credits require an explicit choice. An instrumental with a partial credit cannot suppress a later match, and uncertainty never starts paid identification or a clip.
 - Prefer usable synchronization over plain text. A timed recording outside the existing alignment range can no longer displace a plain version of the correct length. Explicit recording IDs still bypass ranking.
 - Run `node visualizer-lrc.js` and the hidden `visualizer` suite. Compare multiple joint artists, unavailable or instrumental recordings and the L picker after closing and reopening it.
+
+## 392. Recognize low vocal notes that start with percussion
+
+- A broad snare can swamp the share of new energy in the voice band. Track the bins of the two strongest rising local peaks during the existing pass. A prominent low pair spaced by a plausible fundamental can accompany percussion. The ordinary energy and repeat gates still apply.
+- This extra signal affects visual accents only. The song clock and text stay independent. `node test/visualizer-sync.js` exercises a kick and snare alone, with one resonance, with a low pair and with two unrelated peaks at 44.1 and 48 kHz.

@@ -521,7 +521,7 @@
     }
 
     // Vocal onset detection: 250-3500 Hz tonal positive log-spectral flux, suppressing drums.
-    let vFlux = 0, vSum = 0, vPeak = 0, rising = 0, peakRise = 0, secondRise = 0;
+    let vFlux = 0, vSum = 0, vPeak = 0, rising = 0, peakRise = 0, secondRise = 0, firstBin = 0, secondBin = 0;
     if (hasPrevSpec) {
       for (let i = vocalI0; i < vocalI1; i++) {
         const cur = logMag[i];
@@ -533,8 +533,12 @@
           rising += d;
           if (cur >= logMag[i - 1] && cur >= logMag[i + 1]) {
             const peak = Math.min(d, Math.max(0, cur - nb) * 2);
-            if (peak > peakRise) { secondRise = peakRise; peakRise = peak; }
-            else if (peak > secondRise) secondRise = peak;
+            if (peak > peakRise) {
+              secondRise = peakRise; secondBin = firstBin;
+              peakRise = peak; firstBin = i;
+            } else if (peak > secondRise) {
+              secondRise = peak; secondBin = i;
+            }
           }
           const tonal = cur > nb ? 1 + Math.min(2.0, (cur - nb) * 2.5) : 0.35;
           vFlux += d * tonal;
@@ -552,10 +556,15 @@
     const vSig = (vFlux / Math.sqrt(vCount)) * (0.35 + 0.65 * newTone);
     const vSt = histStats(vHist, histFill);
     const vThr = Math.max(0.055, vSt.mean * 1.65 + vSt.med * 0.70 + 0.030);
-    const clearVoice = vTonality > 0.8 && concentration > 0.15 && secondRise > 0.2 * peakRise;
+    // A simultaneous snare can swamp the share of total flux. Two strong
+    // low peaks spaced by a vocal fundamental remain useful even then.
+    const spacing = Math.abs(firstBin - secondBin);
+    const lowPair = vTonality > 0.8 && secondRise > 0.2 && spacing >= hzBin(90) &&
+      spacing <= hzBin(480) && Math.min(firstBin, secondBin) <= 4 * spacing && Math.max(firstBin, secondBin) <= hzBin(1350);
+    const clearVoice = lowPair || (vTonality > 0.8 && concentration > 0.15 && secondRise > 0.2 * peakRise);
     const drumKick = (A.kick.hit || t - lastKickT < 0.045) && !clearVoice && !(vTonality > 0.48 && vSig > Math.max(0.14, kSpec * 0.60));
     const drumSnare = (A.snare.hit || t - lastSnareT < 0.055) && !clearVoice && !(vTonality > 0.65 && vSig > Math.max(0.22, sSnap * 1.35));
-    const drumHat = (A.hat.hit || t - lastHatT < 0.035) && vSig < hSpec * 0.9;
+    const drumHat = (A.hat.hit || t - lastHatT < 0.035) && !lowPair && vSig < hSpec * 0.9;
     const voiceBand = (bandE[2] + bandE[3] + bandE[4]) > onsetPeak * 0.06;
     if (
       activeAudio &&

@@ -156,6 +156,35 @@ for (const rate of [44100, 48000]) for (const kick of [0.005, 0.05, 0.15]) for (
   if (kick >= 0.05) assert.equal(frame.kick.hit, true, 'kick, Hz ' + rate + ', kick ' + kick);
 }
 
+// With the same high, broadband snare, only a new pair of low harmonics
+// should drive a vocal accent. A single prominent drum resonance is not a pair.
+for (const rate of [44100, 48000]) for (const peaks of [0, 1, 2, 3]) {
+  let beat = false;
+  audio.attach({ sampleRate: rate }, {
+    getFloatFrequencyData(out) {
+      out.fill(-Infinity);
+      const put = (i, x) => { out[i] = 20 * Math.log10(x); };
+      put(3, 0.012);
+      if (!beat) return;
+      for (let i = 9; i < 450; i++) put(i, 0.001);
+      put(3, 0.043); put(4, 0.03); put(5, 0.016);
+      if (peaks) put(15, 0.012);
+      if (peaks >= 2) put(peaks === 2 ? 20 : 80, 0.009);
+    },
+    getFloatTimeDomainData(out) {
+      for (let i = 0; i < out.length; i++) {
+        const t = 2 * Math.PI * i / 2048;
+        out[i] = 0.025 * Math.sin(3 * t) + (beat ? 0.12 * Math.sin(4 * t) + 0.02 * Math.sin(315 * t) : 0);
+      }
+    }
+  });
+  for (let i = 0; i < 24; i++) audio.update(i / 60, 1 / 60);
+  beat = true;
+  const frame = audio.update(24 / 60, 1 / 60);
+  assert(frame.kick.hit && frame.snare.hit);
+  assert.equal(frame.vocal.hit, peaks === 2, 'new harmonics over snare, Hz ' + rate + ', case ' + peaks);
+}
+
 audio.attach({ sampleRate }, {
   getFloatFrequencyData(out) {
     out.fill(-Infinity);

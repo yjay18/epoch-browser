@@ -16,6 +16,8 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 ## Current rules
 
+§392. Only a strong, suitably spaced low pair may override the hi-hat veto for a new vocal accent. Do not shift lyric timestamps or add another spectral pass.
+
 §391. Keep separate artist credits when parsing titles. Try complete credits before a single shared performer. Surface competing partial credits in the reader, without paid fallback. Only a fully credited, near-duration instrumental may end the direct lookup.
 
 §385. Output-device changes retime the screen’s existing bounded frame queue. Clear pending data at a source or consent boundary. A change of lyric version resets lettering and hook state in each design while ordinary line transitions still animate.
