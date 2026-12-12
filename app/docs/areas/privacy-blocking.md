@@ -16,6 +16,8 @@ A page cannot grant itself a permission or edit another origin. Keep threat chec
 
 ## Current rules
 
+§343. Confirmed history clearing empties the sending profile's in-memory recently closed tabs before asynchronous cleanup. It also invalidates older Chat Undo tokens, even if an entry has rolled out of the list.
+
 §266 checks the complete frame tree, probes reachable frames in isolated worlds and withholds a clip if any frame cannot be verified. Mic lyrics require fresh session consent and pause for audible diverted playback, including private windows and PiP.
 
 §260 blocks lyric uploads in private windows, while AI is off, and during calls detected from device permission requests or isolated-world MediaStream playback. Mic lyrics consult all Dot tabs and pause for audible tabs. Device permission markers last until cross-document navigation.

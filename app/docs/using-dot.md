@@ -90,6 +90,7 @@ Site permissions are decided through trusted browser controls, not page-created 
 The shield exposes blocking and site policy for the live page.
 Hide annoyances filters newsletter pop-ups, social widgets, chat bubbles and prompts by default. Change it for a site in the shield or for the profile in Settings → Privacy → Blocking. Reload open pages after a Settings change. Turning off ad blocking also turns off annoyance hiding. Site broken? resets the site switches and turns off blocking for that site.
 Clear browsing data applies to the profile’s shared browsing session.
+Clearing history removes recently closed tabs, including those a pending chat edit could reopen with Undo. Open tabs stay open.
 
 Ad/tracker filters and scriptlets are bundled with update support.
 Compatibility exceptions can preserve site verification while ordinary protection stays active.

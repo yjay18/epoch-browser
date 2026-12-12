@@ -821,14 +821,19 @@ async function main() {
   for (const t of tabs.listAll().spaces[PERSONAL].tabs) tabs.close(t.id);
 
   // --- clear browsing data (14.5): settings page only, confirmed
+  const recentTabs = require('./nav-extras').of(P0);
+  const marker = require('./nav-extras').onClosed({url: BASE + '/?cleared-tab', space:'home', at:1}, P0);
   r = await SW2.executeJavaScript(`dotInternal.privacy.clear({ cookies: true, spaces: [${JSON.stringify(WORK)}] })`);
   check('privacy:clear without confirmed is bad-input', r.error === 'bad-input', r);
   r = await SW2.executeJavaScript(`dotInternal.privacy.clear({ cookies: true, spaces: [${JSON.stringify(WORK)}], confirmed: true })`);
   check('clearing shared profile cookies', r.ok && r.cleared.cookies && !r.cleared.history && JSON.stringify(r.spaces) === JSON.stringify([WORK])
     && await W(WK).executeJavaScript('document.cookie') === '', r);
+  check('343 cookie-only clear leaves recently closed tabs alone', recentTabs.closed.includes(marker));
   r = await SW2.executeJavaScript(`dotInternal.privacy.clear({ history: true, spaces: 'all', confirmed: true })`);
   const left = await S(`dot.history.search('')`);
   check('clearing all history', r.ok && left.ok && left.items.length === 0, left.items);
+  check('343 confirmed history clear leaves nothing to reopen', recentTabs.closed.length===0 &&
+    marker.lifetime.cleared && require('./nav-extras').reopen(P0)===null);
   tabs.close(set2);
 
   // --- AI (14.8): /tldr needs a page; /model; an openai-compatible fake on 127.0.0.1 runs one /do tool call

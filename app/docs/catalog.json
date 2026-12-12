@@ -4865,6 +4865,13 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "343": {
+      "summary": "Clear the profile's recently closed tabs and invalidate pending reopen tokens",
+      "areas": ["privacy-blocking", "tabs-navigation", "chat-agent", "shell-ipc", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "155", "scope": "A confirmed history clear covers recently closed tabs and pending reopen actions"}
+      ]
+    },
     "342": {
       "summary": "Bound the whole profile session before writing and keep the selected tab at the cap",
       "areas": ["tabs-navigation", "profiles-spaces", "storage-import-recovery", "shell-ipc", "tests"],

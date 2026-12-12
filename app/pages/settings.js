@@ -1386,7 +1386,7 @@ function wireSections() {
 }
 
 // ---------- 15. clear browsing data ----------
-const CLEAR_WORDS = [['cHistory', 'history'], ['cCookies', 'cookies and site data'], ['cCache', 'cached files'], ['cDownloads', 'download list']];
+const CLEAR_WORDS = [['cHistory', 'history, recently closed tabs and time per site'], ['cCookies', 'cookies and site data'], ['cCache', 'cached files'], ['cDownloads', 'download list']];
 function clearChoice() {
   return { history: $('cHistory').checked, cookies: $('cCookies').checked, cache: $('cCache').checked, downloads: $('cDownloads').checked,
     spaces: 'all', words: CLEAR_WORDS.filter(([id]) => $(id).checked).map(([, w]) => w), where: 'this profile' };

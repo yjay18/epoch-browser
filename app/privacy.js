@@ -22,6 +22,8 @@ function register(ctx) {
     if (r.history) {
       require('./history').of(profile).clear({}); // all: also entries of spaces that no longer exist
       // 155: the other places that keep visited addresses or page text go with it
+      const nav = require('./nav-extras');
+      if (nav.of.has(profile.id)) nav.of(profile).clearClosed();
       require('./resume').of(profile).clear(); require('./archived-tabs').of(profile).clear(); await require('./recall').of(profile).clear();
       require('./highlights').of(profile).clear(); // §179
     }
@@ -79,12 +81,24 @@ if (require.main === module) {
   require('./backup').clearImports = P => calls.push(P.id + ' imports');
   register({ handle: (ch, fn, from) => { assert.strictEqual(from, 'settings'); h[ch] = fn; } });
   (async () => {
+    const nav = require('./nav-extras');
+    const close = (P, i) => nav.onClosed({ url:'https://closed.invalid/'+i, space:'home', at:i }, P);
+    const old = close(A,0), other = close(B,1);
+    for (let i=1;i<=30;i++) close(A,i); // the old token is no longer in the stack
+    assert(!nav.of(A).closed.includes(old));
+    assert.equal((await h['privacy:clear']({history:true,spaces:'all'},{profile:A})).error,'bad-input');
+    assert(!old.lifetime.cleared && nav.of(A).closed.length);
     assert.deepStrictEqual(await h['privacy:clear']({ history: true, cookies: true, spaces: ['work'], confirmed: true }, { profile: A }),
       { ok: true, cleared: { history: true, cookies: true, cache: false }, spaces: ['work'] });
     assert.deepStrictEqual(calls.splice(0), ['a history:{}', 'a resume', 'a archived-tabs', 'a recall', 'a imports', 'a/work:storage', 'a/work:auth', 'hints:forget']);
+    assert.equal(nav.of(A).closed.length,0);
+    assert(old.lifetime.cleared && !other.lifetime.cleared);
+    const fresh = close(A,31); assert(!fresh.lifetime.cleared);
     await h['privacy:clear']({ history: true, cache: true, spaces: 'all', confirmed: true }, { profile: A });
+    assert(fresh.lifetime.cleared && !other.lifetime.cleared);
     assert.deepStrictEqual(calls.splice(0), ['a history:{}', 'a resume', 'a archived-tabs', 'a recall', 'a imports', 'a/home:cache', 'a/work:cache', 'a/personal:cache', 'a/studio:cache']);
     await h['privacy:clear']({ cookies: true, spaces: 'all', confirmed: true }, { profile: B });
+    assert.deepEqual(nav.of(B).closed,[other]);
     assert.deepStrictEqual(calls.splice(0), ['b imports', 'b/home:storage', 'b/home:auth', 'hints:forget'], 'only B\'s own spaces');
     assert.strictEqual((await h['privacy:clear']({ cookies: true, spaces: 'all' }, { profile: A })).error, 'bad-input');
     assert.deepStrictEqual(calls, []);

@@ -36,6 +36,14 @@ function create(c) {
   const zoomFile = c.userData ? path.join(c.userData, 'zoom.json') : null;
   const hosts = new Map(); // host -> zoom factor (never 1); Map order = oldest change first
   const closed = [];       // {url, space} of closed tabs, newest last
+  let lifetime = { cleared: false };
+  function clearClosed() {
+    // A pending Chat Undo can outlive an entry evicted from this stack.
+    // Invalidate all pre-clear tokens without retaining those old batches.
+    lifetime.cleared = true;
+    lifetime = { cleared: false };
+    closed.length = 0;
+  }
   let findWc = null;       // the WebContents the current search runs in
   const data = zoomFile ? store.readJson(zoomFile) : null;
   const h = data && data.v === 1 && data.hosts && typeof data.hosts === 'object' && !Array.isArray(data.hosts) ? data.hosts : {};
@@ -55,7 +63,8 @@ function create(c) {
     while (hosts.size > MAX_HOSTS) hosts.delete(hosts.keys().next().value);
     return true;
   }
-  return { hosts, closed, remember, saveZoom, get findWc() { return findWc; }, set findWc(w) { findWc = w; }, dispose() {} };
+  return { hosts, closed, clearClosed, get lifetime() { return lifetime; }, remember, saveZoom,
+    get findWc() { return findWc; }, set findWc(w) { findWc = w; }, dispose: clearClosed };
 }
 const of = require('./profiles').scoped(create);
 
@@ -198,7 +207,7 @@ const MAX_BATCH = 500;
 function onClosedBatch(list, P) {
   const batch = Array.isArray(list) ? list.filter(t => t && typeof t.url === 'string' && t.url && Number.isInteger(t.at)).slice(0, MAX_BATCH) : [];
   if (!batch.length || !P) return null;
-  const closed = of(P).closed, entry = { batch, restored: new Map() };
+  const { closed, lifetime } = of(P), entry = { batch, restored: new Map(), lifetime };
   closed.push(entry);
   if (closed.length > MAX_CLOSED) closed.shift();
   return entry;

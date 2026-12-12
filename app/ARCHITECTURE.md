@@ -15046,3 +15046,8 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 - At the 500-tab space limit reserve the selected page and its split partner before pins and regular tabs. Keep the chosen tabs in strip order, rebuilding pair and group indices. Never make an implicit Home into a saved regular tab. If the space list is missing, look for valid ids in the secondary windows too.
 - Preserve destinations, grants and layout. If necessary remove optional icons, trim the most distant history first and rebase each current index. Sign the final data. If essential state alone cannot fit, fail before replacing the old file. A bar notice tells the owner about save failures or the tab limit once per condition.
 - Verify with `node session.js`, `node spaces.js`, `node test/w9-file-round2.js`, `home18`, `tabsfix` and `tabpass`. The two-launch fixture uses only local pages.
+
+## 343. Clearing history also clears recently closed tabs
+
+- The confirmed History choice in Clear browsing data names recently closed tabs. Empty the profile's shared stack synchronously and invalidate the tokens outstanding chat closures hold, including any batch already evicted from the stack. A pending tab edit cannot reopen that history or partially undo the rest of the edit. Subsequent closes have new tokens.
+- No extra store is loaded to clear an empty stack. A different profile, its private windows, existing open tabs, and cookie-only or cache-only clearing are unaffected. Verify with `node privacy.js`, `node tab-actions.js` and the hidden core suite.

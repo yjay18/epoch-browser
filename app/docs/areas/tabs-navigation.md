@@ -19,6 +19,8 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 ## Current rules
 
+§343. Clearing history invalidates every pending recently closed batch for this profile. A chat edit with an invalidated batch declines Undo before changing the layout.
+
 §342. The session writer gives the selected tab and its split partner priority at 500 tabs. Shrink histories around the current entry and rebase its index when the whole snapshot would exceed 16 MiB. Compute file grants only over the final session. `node session.js` covers the limits and `home18` covers startup and a second launch.
 
 §266 uses the visualizer pin or followed source when restoring from mini or floating via the PiP quick control.

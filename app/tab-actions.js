@@ -455,6 +455,7 @@ function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm
     if (!live()) return { ok: false, message: 'This window has closed.' };
     if (!before) return { ok: true };
     if (conflicted) return { ok: false, message: 'Tabs changed during this edit. Kept your changes.' };
+    if (closed.some(c => c.entry?.lifetime?.cleared)) return { ok: false, message: 'History was cleared. Closed tabs cannot be reopened.' };
     if (closed.some(c => c.entry?.restored.size)) return { ok: false, message: 'Closed tabs were already reopened. Kept your changes.' };
     if (layoutKey(m) !== after) return { ok: false, message: 'Tabs changed since this edit. Kept your changes.' };
     if ([...opened].some(id => m.isOwnerTyping?.(id) || busyTabs(P).includes(id) || info(m, id)?.s.pinned)) return { ok: false, message: 'A new tab is in use. Kept your changes.' };
@@ -1103,6 +1104,11 @@ if (require.main === module) {
     const transientTab = await transient.call('open_tab', { url: 'https://transient.example/' });
     await transient.call('close_tabs', { ids: [transientTab.id] });
     assert.equal(transient.undo().ok, true); assert.deepEqual(M.listAll(), transientBefore, 'Undo never reopens a tab created and closed in the same turn');
+    const lost = M.create({url:'https://cleared.invalid/'}), undoAfterClear = chatTurn(P,M,{tainted:()=>false});
+    assert.equal((await undoAfterClear.call('close_tabs',{ids:[lost]})).closed,1);
+    nav.of(P).clearClosed();
+    assert.match(undoAfterClear.undo().message, /History was cleared/);
+    assert(!M.tabs.some(t=>t.url==='https://cleared.invalid/'));
     const conflict = chatTurn(P, M, { tainted: () => false });
     await conflict.call('ungroup_tabs', { ids: [4] }); M.create({ url: 'https://owner.example/' });
     assert.equal(conflict.undo().ok, false, 'Undo preserves later owner edits');
