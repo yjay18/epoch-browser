@@ -2,6 +2,7 @@
 'use strict';
 const http = require('node:http');
 module.exports = async ({ S, check, until, loaded, P0, mainExports, invoke }) => {
+  let replayThrottling;
   const W = mainExports.windowOf(P0), T = W.tabs, settings = require('../settings-store').of(P0), routines = require('../routines'), teach = require('../teach'), agent = require('../agent');
   const old = { teaching: settings.get('teaching'), background: settings.get('backgroundAgent'), ai: settings.get('ai') }, active = T.activeId();
   const server = http.createServer((req, res) => { res.setHeader('content-type', 'text/html'); if (req.url === '/checkout') return res.end('<!doctype html><title>Checkout</title><input autocomplete=cc-number>'); res.end('<!doctype html><title>Orders fixture</title><button aria-label="Show orders">Show orders</button><label>Query<input id="query" type="text"></label><input id="password" type="password" value="private-password"><table><tr><td>2 orders</td></tr></table>'); });
@@ -50,11 +51,13 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports, invoke }) =>
     check('E: shell cannot edit stored routines', (await invoke('routines:save', W.shellView.webContents, { value })).error === 'forbidden');
     T.activate(id); check('E: routine starts through the bar entry point', (await S(`dot.routines.run(${JSON.stringify(saved.id)})`)).ok);
     await S('dot.ghosts.open()'); await until(() => W.ghostView && !W.ghostView.webContents.isLoading());
-    W.ghostView.webContents.setBackgroundThrottling(false); // the hidden test window would leave the panel document.hidden, so it never polls runs
+    replayThrottling = W.ghostView.webContents.getBackgroundThrottling();
+    W.ghostView.webContents.setBackgroundThrottling(false); // allow the hidden panel to poll while exercising this fixture
     check('E: ghost view shows run status, summary, cost and replay affordance', await until(() => W.ghostView.webContents.executeJavaScript(`document.querySelector('#routineRunList').textContent.includes('Phase E fixture') && document.querySelector('#routineRunList').textContent.includes('Reviewed orders') && document.querySelector('#routineRunList').textContent.includes('$')`)));
     if (W.ghostsOpen) await S('dot.ghosts.open()');
     const Pi = require('../profiles').ephemeral(P0); check('E: incognito refuses recording and every routine channel', ['teach:toggle', 'teach:state', 'routines:run', 'routines:list'].every(ch => require('../incognito').refuse(ch, Pi)?.error === 'incognito')); require('../profiles').dropEphemeral(Pi);
   } finally {
+    if (replayThrottling !== undefined && !W.ghostView.webContents.isDestroyed()) W.ghostView.webContents.setBackgroundThrottling(replayThrottling);
     teach.discard(P0); agent.setProvider(null); agent.setGhost(savedGhosts); if (saved) routines.of(P0).remove(saved.id);
     if (W.ghostsOpen) await S('dot.ghosts.open()');
     settings.set('teaching', old.teaching); settings.set('backgroundAgent', old.background); settings.set('ai', old.ai);

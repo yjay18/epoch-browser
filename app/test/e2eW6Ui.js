@@ -77,6 +77,9 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
       // §353. Keep the second window current while the first one searches both libraries.
       await invoke('tabs:all',other.shellView.webContents,{});
       const current = mainExports.windowOf(P0), scope = tabs.currentSpace();
+      const refreshed = await S("Promise.all([dot.plugins.list(), dot.themes.get(), dot.looks.get(), dot.profiles.list(), dot.sources.list(), dot.dashboards.list(), dot.usage.get(), dot.ai.mode(), dot.home.state()]).then(a=>a.map(x=>x.ok || x.error))");
+      check('355 refreshing settings, appearance and home leaves the other window current',
+        refreshed.every(result=>result===true || result==='no-home') && mainExports.windowOf(P0)===other, refreshed);
       const S2 = js => other.shellView.webContents.executeJavaScript(js, true);
       const state = "[listKind,libraryCount.textContent,libraryQuery.value,document.activeElement.id,document.activeElement.className,listItems.childElementCount]";
       const history = require('../history').of(P0), saved = require('../bookmarks').of(P0);

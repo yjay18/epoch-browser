@@ -7,6 +7,7 @@
 const sentence=window.DotCopy?.sentence||(text=>text);
 
 const api = window.dotGhost;
+let panelOpen = true;
 const $ = id => document.getElementById(id);
 const KIND = { agent: 'Dot agent', plugin: 'Plugin', mcp: 'Outside agent' };
 const cards = new Map(); // stable nodes, draft and pending operation per ghost id
@@ -237,6 +238,7 @@ function setTasks(list) {
 }
 
 const refresh = () => {
+  if (!panelOpen) return;
   const gv = ++ghostsVersion, tv = ++tasksVersion;
   api.list().then(r => { if (gv === ghostsVersion && r?.ok) render(r); });
   // takeover:list for the ghost panel is an integrator addition (dotGhost.tasks); without it the events and ghosts:list's paused flag carry the state
@@ -379,6 +381,7 @@ function replayPlayer(run) {
       play.setAttribute('aria-label', play.textContent + ' replay');
     };
     p.jump = (index, follow = false) => { playback(false, follow); p.seek(index); };
+    p.suspend = () => { playback(false, p.following); ++p.request; p.loading = null; };
     range.addEventListener('input', () => p.jump(Number(range.value)));
     live.addEventListener('click', () => p.jump(p.run.frames.length - 1, true));
     p.tick = () => {
@@ -409,23 +412,23 @@ function replayPlayer(run) {
   p.seek(p.following ? run.frames.length - 1 : Math.max(0, run.frames.findIndex(f => f.n === old)));
   return p;
 }
-let replayLoading = false;
+let replayLoading = false, replayGeneration = 0, replayTimer, runsTimer;
 async function refreshReplays(force = false) {
-  if (!api?.replays || replayLoading || document.hidden && force !== true) return;
+  if (!api?.replays || !panelOpen || replayLoading || document.hidden && force !== true) return;
+  const generation = replayGeneration;
   replayLoading = true;
   try {
-    const result = await api.replays(); if (!result?.ok) return;
+    const result = await api.replays(); if (!result?.ok || generation !== replayGeneration) return;
     const ids = new Set(result.runs.map(r => r.id));
     for (const [id, p] of players) if (!ids.has(id)) { clearTimeout(p.timer); ++p.request; p.root.remove(); players.delete(id); }
     for (const run of result.runs) replayPlayer(run);
     $('replays').hidden = !result.runs.length;window.DotPageMotion?.rows($('replayList'));
   } finally { replayLoading = false; }
 }
-if (api?.replays) { refreshReplays(); setInterval(refreshReplays, 1000); document.addEventListener('visibilitychange', refreshReplays); }
 
 let runsVersion = 0, lastRuns;
 async function refreshRoutineRuns() {
-  if (!api?.runs || document.hidden) return;
+  if (!api?.runs || !panelOpen || document.hidden) return;
   const version = ++runsVersion;
   const r = await api.runs(); if (!r.ok || version !== runsVersion) return;
   // Avoid replacing a focussed replay link every two seconds.
@@ -447,10 +450,28 @@ async function refreshRoutineRuns() {
   $('routineRuns').hidden = !r.runs.length;
   if (r.runs.length) window.DotPageMotion?.rows($('routineRunList'));
 }
-if (api?.runs) {
-  refreshRoutineRuns(); api.on('routines:update', refreshRoutineRuns); setInterval(refreshRoutineRuns, 2000);
-  document.addEventListener('visibilitychange', refreshRoutineRuns);
+// A retained WebContentsView may still report visible after its drawer closes. Respect
+// both signals and keep the scrub position, without playing or decoding while away.
+function syncReplayVisibility() {
+  clearInterval(replayTimer); clearInterval(runsTimer);
+  replayTimer = runsTimer = null;
+  if (!panelOpen || document.hidden) {
+    ++replayGeneration; ++runsVersion;
+    for (const player of players.values()) player.suspend();
+    return;
+  }
+  if (api?.replays) { refreshReplays(); replayTimer = setInterval(refreshReplays, 1000); }
+  if (api?.runs) { refreshRoutineRuns(); runsTimer = setInterval(refreshRoutineRuns, 2000); }
 }
+if (api?.runs) api.on('routines:update', refreshRoutineRuns);
+api?.on('ghosts:view', ({ open }) => {
+  if (panelOpen === open) return;
+  panelOpen = open;
+  if (open) refresh();
+  syncReplayVisibility();
+});
+document.addEventListener('visibilitychange', syncReplayVisibility);
+syncReplayVisibility();
 
 $('manageSchedules').onclick = () => api.schedules();
 

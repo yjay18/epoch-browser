@@ -3,6 +3,7 @@
 const http = require('node:http'), fs = require('node:fs'), path = require('node:path');
 module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
   const W = mainExports.windowOf(P0), tabs = W.tabs, oldActive = tabs.activeId(), oldDock = W.dockOpen;
+  let replayThrottling;
   const settings = require('../settings-store').of(P0), oldGhost = settings.get('ghost');
   const selection = require('../page-selection'), replays = require('../replays'), D = require('../dashboards');
   const server = http.createServer((_q, res) => { res.setHeader('content-type', 'text/html'); res.end(`<!doctype html><title>Selection fixture</title><style>body{margin:30px;font:18px system-ui}input{display:block;width:220px;height:28px;margin:10px;background:white;color:black}#metric{padding:20px;background:#cfc;width:240px}</style><p id="metric" role="status" aria-label="Orders">42 orders</p><input id="pw" type="password" value="password-private"><input id="cc" autocomplete="cc-number" value="4242424242424242"><input id="otp" autocomplete="one-time-code" value="485921"><iframe srcdoc="<input type=password value=frame-private>"></iframe><input id="q" type="search" value="plain search"><canvas id="cv" width="200" height="40" style="display:block;background:#cfc"></canvas>`); });
@@ -55,6 +56,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
     check('D: ghost records labelled encrypted frames in its profile', recording.live && fs.existsSync(path.join(P0.dir, 'replays', recording.id, 'run.bin')));
     await S('dot.ghosts.open()'); await until(() => W.ghostView && !W.ghostView.webContents.isLoading()); const G = js => W.ghostView.webContents.executeJavaScript(js);
     // The test window is never shown, so the panel would report document.hidden and never poll replays; keep it 'visible'.
+    replayThrottling = W.ghostView.webContents.getBackgroundThrottling();
     W.ghostView.webContents.setBackgroundThrottling(false);
     await until(() => G(`players.size>0`));
     check('65 replay paints a decoded image', !!await until(() => G(`[...players.values()].some(p => !p.img.hidden && p.img.complete && p.img.naturalWidth > 0)`)));
@@ -81,6 +83,26 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
     `));
     await G(`(p=>p.live.click())([...players.values()].find(p=>p.run.owner==='Phase D fixture'));true`);
     check('D: Live resumes following', await G(`[...players.values()].find(p=>p.run.owner==='Phase D fixture').following===true`));
+    // Keep this panel open while the other window becomes the current target.
+    let other;
+    try {
+      if (!mainExports.newWindow(P0, () => {}).ok) throw Error('missing replay test window');
+      other = mainExports.windowOf(P0); await other.shellReady;
+      const polls = await G(`Promise.all([api.replays(),api.replayFrame(${JSON.stringify(recording.id)},${recording.frames[0].n}),api.list(),api.tasks()]).then(a=>a.map(x=>x.ok))`);
+      check('355 background Ghost replay, frame and task reads leave the active window alone',
+        other!==W && mainExports.windowOf(P0)===other && polls.length===4 && polls.every(Boolean), polls);
+    } finally {
+      if (other && other!==W && !other.win.isDestroyed()) other.win.close();
+      await until(()=>mainExports.windowOf(P0)===W);
+    }
+    await player("p.play.click();return true");
+    await S("dot.ghosts.open()");
+    check('355 closing Ghost tabs stops polling and pauses replay, even when the retained view reports visible',
+      !!await until(()=>G("!panelOpen && !replayTimer && !runsTimer && [...players.values()].every(p=>!p.playing && !p.loading)")));
+    check('355 closing the panel does not end the live task', (await replays.of(P0).list()).some(r=>r.id===recording.id && r.live));
+    await S("dot.ghosts.open()");
+    check('355 reopening restarts one set of updates and preserves the paused player',
+      !!await until(()=>G("!!(panelOpen && replayTimer && runsTimer && [...players.values()].some(p=>p.run.owner==='Phase D fixture' && !p.playing))")));
     g.close(); g = null;
     await until(async () => !(await replays.of(P0).list()).find(r => r.id === recording.id)?.live);
     check('D: ended runs remain playable', !!await replays.of(P0).frame(recording.id, recording.frames[0].n));
@@ -88,6 +110,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
   } finally {
     selection.pending.get(W)?.end(); if (pickerPromise) await pickerPromise.catch(() => {}); g?.close();
     settings.set('ghost', oldGhost); if (W.ghostsOpen) await S('dot.ghosts.open()');
+    if (replayThrottling !== undefined && !W.ghostView.webContents.isDestroyed()) W.ghostView.webContents.setBackgroundThrottling(replayThrottling);
     if (!oldDock && W.dockOpen) await S('dot.chat.toggle()'); tabs.close(tab); if (tabs.wcOf(oldActive)) tabs.activate(oldActive); server.close();
   }
 };

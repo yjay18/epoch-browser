@@ -15127,3 +15127,9 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 - Settings › Usage › Spending now distinguishes Limit to and No limit. Keep the existing numbers and defaults in storage. Only an explicit No limit writes zero. Require a positive cent amount in the other mode. Commit just changed amounts, so one window does not overwrite unrelated changes in another. Saving limits is still available in filtered results.
 - Show saved limits with the model rates in paid setup. Re-read them when Use paid models is pressed. A changed limit requires a fresh decision, like a changed rate. These are local estimates and pauses, not a provider billing guarantee. The tour points at Usage › Spending.
 - Check `node test/settings-groups.js`, `node usage.js`, `node test/welcome.js`, the `settingsglass` and `welcome` groups with synthetic settings and provider responses, and `passSetup` for desktop and small-window screenshots.
+
+## 355. Keep background reads passive and pause playback when Ghost tabs closes
+
+- Opening or focusing a window can choose the command target. Background reads of appearance, installed plugins, provider mode, usage, active profile information, Home, updates and task or replay data must leave that target intact. Resolve Home through the sender’s own window. Retain all frame, profile and private-mode gates.
+- Send ghosts:view to the retained panel on open, close and load. A closed panel can still report visible. Stop replay and routine timers and invalidate pending frames whenever the panel closes or the document hides. Retain playback position without advancing or pausing the agent. Restart one set of updates on return.
+- The phaseD, phaseE and ui hidden suites cover two-window task and configuration reads, playback suspension, resumed polling and an independent running task. Restore the hidden-window throttling setting after the replay fixtures.

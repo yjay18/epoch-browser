@@ -19,6 +19,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§355. Use the sending W for window-specific passive reads. Avoid changing the current window for a periodic refresh or a profile notification.
+
 §354. An exact Settings section or description-only hit opens that section. A specific row can still be operated with Return. Never count unrelated rows as matches or operate them from the section name.
 
 §353. Use the sending window’s space for passive `bookmarks:list` and `history:search`. Changing one window’s collection may refresh another. Background reads must not retarget later commands.

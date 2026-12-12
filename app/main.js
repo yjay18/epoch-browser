@@ -623,6 +623,7 @@ function setGhosts(W, open) {
     const wc = view.webContents;
     profiles.tag(wc, W.profile); looks.attach(wc, W.profile, 'ghosts');
     W.tabs.dockView('ghosts', wc);
+    wc.on('did-finish-load', () => { if (!wc.isDestroyed()) wc.send('ghosts:view', { open: W.ghostsOpen }); });
     wc.on('will-navigate', e => e.preventDefault()); wc.on('will-redirect', e => e.preventDefault());
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
     wc.on('render-process-gone', (_e, d) => { if (d.reason !== 'clean-exit') { setGhosts(W, false); setImmediate(() => { if (!wc.isDestroyed()) wc.reload(); }); } });
@@ -639,6 +640,7 @@ function setGhosts(W, open) {
   if (open) W.ghostView.webContents.focus();
   else W.tabs.wcOf(W.tabs.activeId())?.focus();
   send(W, 'ghosts:view', { open });
+  sendTo(W, 'ghosts', 'ghosts:view', { open });
   return open;
 }
 
@@ -827,7 +829,9 @@ const testNotification = () => SMOKE || SHOT ? notificationFixture : require('el
  */
 // the pointer at a background window's bar edge, or its bar losing focus to another window of the profile: these never make
 // the sender's window current (27.3), or ⌘⇧T, zoom and the agent's cards would go to the window just left (pass FS, 28.2)
-const PASSIVE = new Set(['tabs:search', 'bookmarks:list', 'history:search', 'ui:overlay', 'ui:bar-reveal', 'limiter:status', 'reading:state', 'tasks:list', 'shortcuts:get', 'reading-list:list', 'teach:state', 'routines:list', 'routines:runs', 'navigation:hover', 'navigation:hide-hover', 'google-signin:state', 'tabs:drag-move', 'tabs:drag-cancel']);
+const PASSIVE = new Set(['tabs:search', 'bookmarks:list', 'history:search', 'ui:overlay', 'ui:bar-reveal', 'limiter:status', 'reading:state', 'tasks:list', 'shortcuts:get', 'reading-list:list', 'teach:state', 'routines:list', 'routines:runs', 'navigation:hover', 'navigation:hide-hover', 'google-signin:state', 'tabs:drag-move', 'tabs:drag-cancel',
+  'replays:list', 'replays:frame', 'takeover:list', 'ghosts:list',
+  'plugins:list', 'themes:get', 'looks:get', 'updates:status', 'profiles:list', 'sources:list', 'dashboards:list', 'usage:get', 'home:state']);
 function handle(channel, fn, from = 'shell') {
   const froms = Array.isArray(from) ? from : from === 'both' ? ['shell', 'settings'] : [from];
   ipcMain.handle(channel, async (e, payload) => {
@@ -848,7 +852,7 @@ function handle(channel, fn, from = 'shell') {
     }
     if (!via) return FORBIDDEN;
     if (!settings.aiOn() && (/^(schedules:(?:open|run-now|chat|replay)|agent:|chat:|ghost|voice:|dictation:|media:(?:transcribe|speak|realtime|stream|stt-start|arm-mic|generate-image|edit-image|see|text)|listen:(?:.*(?:start|begin)|confirm-notes|arm-mic)|captions:.*(?:start|begin)|meeting-notes:.*(?:start|begin)|write-ai:|image:(?:open-art|screenshot|ask|describe|generate|edit)|teach:|routines:(?:run|test)|lab:(?:open|widget|run|exec)|skills:|memory:|providers:|ai:|pricing:|reading:translate|looks:change|sketch:start|takeover:(?:hand-back|show|watch)|watch:refind|widget:(?:generate|refind)|dashboards?:(?:generate|chat))/.test(channel) || channel === 'image:card-action' && ['ask', 'ocr', 'chat'].includes(payload?.action))) return settings.AI_OFF;
-    if (windows.get(P.id) !== W && !PASSIVE.has(channel)) setCurrent(W);
+    if (windows.get(P.id) !== W && !PASSIVE.has(channel) && !(channel === 'ai:mode' && payload?.mode === undefined)) setCurrent(W);
     if (P.incognito && !sidebar.privateAllowed(W, channel)) { const no = incognito.refuse(channel, P); if (no) return no; } // pass D1 (25.4): AI off, nothing persisted
     const p = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
     if (KEY_GUARDED.has(channel) && Object.values(p).some(v => typeof v === 'string' && KEYISH.test(v))) return KEY_IN_TEXT;
@@ -1193,7 +1197,7 @@ function registerIpc() {
   // The start page's commands (17.8.2): a hidden one (not a dashboard, Show in bar off) is refused, nothing driven.
   handle('home:command', ({text}, {profile}) => homeCommand(profile,text));
   handle('home:state', async (_p, meta) => {
-    const m = M(meta), tabId = m.homeTab({startPage:true});
+    const m = meta.W.tabs, tabId = m.homeTab({startPage:true});
     if (tabId == null) return { ok: false, error: 'no-home' };
     return { ok: true, tabId, state: await m.homeState(tabId) };
   });

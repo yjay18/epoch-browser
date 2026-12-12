@@ -4866,6 +4866,14 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "355": {
+      "summary": "Keep background reads passive and pause playback when Ghost tabs closes",
+      "areas": ["ghost-viewer", "profiles-spaces", "shell-ipc", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "341", "scope": "Suspend playback while the panel is closed and retain the selected frame."},
+        {"kind": "amends", "target": "353", "scope": "Exclude background refreshes from active-window routing."}
+      ]
+    },
     "354": {
       "summary": "Separate Settings destinations from actions and make spending limits explicit",
       "areas": ["shell-ipc", "internal-pages-docs", "providers-spend", "tests"],

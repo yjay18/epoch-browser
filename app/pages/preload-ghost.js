@@ -5,7 +5,7 @@ const trustedPage = ipcRenderer.sendSync('dot:internal-page');
 
 if (trustedPage === 'pages/ghost.html') {
   // ghost list changes, per-ghost live thumbnails, and (pass 4.5) which tasks are paused
-  const EVENTS = ['routines:update', 'ghosts:update', 'ghosts:thumb', 'takeover:update', 'schedules:replay'];
+  const EVENTS = ['routines:update', 'ghosts:view', 'ghosts:update', 'ghosts:thumb', 'takeover:update', 'schedules:replay'];
   const call = (channel, payload) => ipcRenderer.invoke(channel, payload);
   contextBridge.exposeInMainWorld('dotGhost', {
     schedules: () => call('schedules:open', { view: 'settings' }),
