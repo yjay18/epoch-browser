@@ -163,7 +163,8 @@ API credentials stay in main-process storage, outside page/model context.
 
 Chat can live beside browsing or in a full chat tab; Expand keeps the conversation and draft.
 Switching between conversations keeps up to 20 unfinished text drafts in the open chat view. Closing the view clears these drafts.
-During a reply, **Steer** sends a text correction at the next step. **Review** jumps to a waiting request.
+During a reply, **Steer** sends a correction. The current action can finish. Dot skips the rest of that batch and reads your correction before starting another action.
+**Review** jumps to a waiting request.
 **Decline & steer** says no to waiting requests for that reply and sends your correction. **Stop** ends the reply.
 In the address bar, use **Steer** for a running `/do` task. For `/ask` or `/tldr`, **Queue** adds a follow-up that you can edit or remove while the answer is being written.
 Press Shift+Enter for another line.

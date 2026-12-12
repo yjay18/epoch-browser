@@ -13,8 +13,10 @@ module.exports = async h => {
   const release = () => { const r = hold; hold = null; if (r) r(); };
   const sse = x => 'data: ' + JSON.stringify(x) + '\n\ndata: [DONE]\n\n';
   const tool = (name, input) => ({ name, input });
+  let obsoleteVisits = 0;
   const server = http.createServer((req, res) => {
     if (req.method === 'GET') {
+      if (req.url === '/outdated') obsoleteVisits++;
       res.setHeader('content-type', 'text/html');
       res.end('<!doctype html><title>Fixture form</title><form><button>Send</button></form><script>window.sent=0;document.onsubmit=e=>{e.preventDefault();window.sent++}</script>');
       return;
@@ -27,7 +29,9 @@ module.exports = async h => {
       if (next.hold) await new Promise(r => { hold = r; });
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       res.end(sse(next.name
-        ? { choices: [{ delta: { tool_calls: [{ index: 0, id: 'f' + wire.length, function: { name: next.name, arguments: JSON.stringify(next.input) } }] }, finish_reason: 'tool_calls' }], usage: { prompt_tokens: 20, completion_tokens: 10 } }
+        ? { choices: [{ delta: { tool_calls: [next, ...(next.more || [])].map((t, index) => ({
+          index, id: 'f' + wire.length + '_' + index, function: { name: t.name, arguments: JSON.stringify(t.input) }
+        })) }, finish_reason: 'tool_calls' }], usage: { prompt_tokens: 20, completion_tokens: 10 } }
         : { choices: [{ delta: { content: next.text }, finish_reason: 'stop' }], usage: { prompt_tokens: 20, completion_tokens: 10 } }));
     });
   });
@@ -105,7 +109,8 @@ module.exports = async h => {
     // ---- 2. the model's own loop on the front screen: live steps, Take over, the owner's hand pauses it ----
     tabs.activate(web); await sleep(100);
     script.push(tool('use_skill', { name: 'browsing' }), tool('skill_call', { skill: 'browsing', action: 'read_page', input: {} }),
-      { ...tool('skill_call', { skill: 'browsing', action: 'read_page', input: {} }), hold: true }, { text: 'It is a short page.' });
+      { ...tool('skill_call', { skill: 'browsing', action: 'read_page', input: {} }), hold: true,
+        more: [tool('skill_call', { skill: 'browsing', action: 'read_page', input: {} })] }, { text: 'It is a short page.' });
     n0 = wire.length;
     await say('what does this page say about the next page?');
     await until(() => hold, 10000);
@@ -143,6 +148,8 @@ module.exports = async h => {
     const resumed = JSON.stringify(wire.at(-1));
     check('6 Hand back from the chat: the agent gets the before/after summary and goes on', wire.length === before + 1 && resumed.includes('[hand-back]')
       && resumed.includes(takeover.NOT_RUN.slice(0, 20)) && (await lastReply()).text.includes('It is a short page.'), { calls: wire.length - before });
+    const skipped = wire.at(-1).messages.filter(m => m.role === 'tool' && m.content.includes(takeover.NOT_RUN));
+    check('371 taking over holds every action from the old reply', skipped.length === 2 && skipped[0].tool_call_id !== skipped[1].tool_call_id);
     // a mouse move or a ⌘ shortcut is never the owner taking over
     check('6 a mouse move or a ⌘ key is not a takeover', !takeover.onOwnerInput(web, { type: 'mouseMove' }, P0) && !takeover.onOwnerInput(web, { type: 'keyDown', modifiers: ['meta'] }, P0));
 
@@ -204,10 +211,25 @@ module.exports = async h => {
     check('341 matching chat receives the direction on its next model step', JSON.stringify(wire.at(-1).messages).includes('Owner, while you were working: Only the direct trains'));
     check('341 a closed ghost can no longer steer', (await h.invoke('ghosts:steer', GP, steering)).error==='not-found');
 
-    // A real, pending consent in the dock. The owner was typing a note
-    // about the task in Ghost tabs when the provider requested an action.
     const formTab = tabs.create({ url: 'http://127.0.0.1:' + server.address().port + '/approval' });
     opened.push(formTab); await loaded(formTab);
+    // A tool-only reply arrives after the owner has already changed direction.
+    script.push(tool('use_skill', { name: 'browsing' }), tool('skill_call', { skill: 'browsing', action: 'read_page', input: {} }),
+      { ...tool('skill_call', { skill: 'browsing', action: 'navigate', input: { url: 'http://127.0.0.1:' + server.address().port + '/outdated' } }), hold: true },
+      { text: 'Staying on the first page.' });
+    await say('Read the sample page in the background', { background:true });
+    if (!await until(() => hold && ghost.list().length, 10000)) throw Error('Missing first page');
+    await S('dot.ghosts.open()');
+    const waitingModel = takeover.list(P0).find(t => t.ghosts.length);
+    const steeredWhileLoading = await h.invoke('ghosts:steer', GP, { taskId:waitingModel.id, ghostId:waitingModel.ghosts[0], text:'Stay on this page' });
+    await S('dot.ghosts.open()');
+    release(); await idle(); await until(() => !ghost.list().length);
+    const newRequest = JSON.stringify(wire.at(-1).messages);
+    check('371 a Ghost tab correction invalidates tool-only replies in flight', steeredWhileLoading.ok && !obsoleteVisits &&
+      newRequest.includes('Owner, while you were working: Stay on this page') && !newRequest.includes('/outdated'), { obsoleteVisits });
+
+    // A real, pending consent in the dock. The owner was typing a note
+    // about the task in Ghost tabs when the provider requested an action.
     script.push(tool('use_skill', { name: 'browsing' }), tool('skill_call', { skill: 'browsing', action: 'read_page', input: {} }),
       { ...tool('skill_call', { skill: 'browsing', action: 'click', input: { text: 'Send' } }), hold: true },
       { text: 'Left the form alone.', hold: true });

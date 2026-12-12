@@ -18,6 +18,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
       <form aria-label="the sign-up form"><label>Email <input type="email" name="email"></label><label>Phone <input type="tel" name="phone"></label><button>Submit</button></form>
       <form role="search"><input type="search" aria-label="Search"><button>Search now</button></form>
       <form role="search" id="named"><label>Find <input type="search" name="q"></label><button>Find</button></form>
+      <button type="button" onclick="window.details++">Details</button><script>window.details = 0;</script>
       <script>window.submits = 0; document.addEventListener('submit', e => { e.preventDefault(); window.submits++; });</script>`);
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
@@ -141,10 +142,14 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
       check('340 /' + kind + ' removed prompt never sent, and no stale queue', !requests.some(s => s.includes('Do not send me')) &&
         await S('agentQueue.hidden && agentSubmit.textContent==="Send" && !document.getElementById("agentEarlier").hidden'));
     }
-    let sawNote = false, calls = 0;
+    let sawNote = false, calls = 0, heldSecond = false;
     agent.setProvider({ name: 'confirm-steer-fixture', available: () => true, complete: async req => {
-      if (!calls++) return { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'submit', name: 'click', input: { text: 'Submit' } }] };
+      if (!calls++) return { stop_reason: 'tool_use', content: [
+        { type: 'tool_use', id: 'submit', name: 'click', input: { text: 'Submit' } },
+        { type: 'tool_use', id: 'old-details', name: 'click', input: { text: 'Details' } }
+      ] };
       sawNote = JSON.stringify(req.messages.at(-1)).includes('Owner, while you were working: Leave the form alone');
+      heldSecond = req.messages.at(-1).content.some(b => b.tool_use_id === 'old-details' && /not run.*correction/i.test(b.content));
       return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Done' }] };
     } });
     await S("agent('do','Inspect the fixture form');agentFollowInput.value='Leave the form alone';agentFollowInput.focus();true");
@@ -155,10 +160,11 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
     check('An incoming approval leaves the steering field focused', await S("document.activeElement===agentFollowInput && agentFollowInput.value==='Leave the form alone'"));
     for (const type of ['keyDown', 'char', 'keyUp']) Wr.shellView.webContents.sendInputEvent({ type, keyCode: 'Return' });
     check('322 /do note declines the pending card', !!await until(async () => sawNote && !Wr.pending.size && await S('!agentBusy')) && await W(id).executeJavaScript('window.submits') === 0);
+    check('371 declining and steering skips the rest of the original /do batch', heldSecond && await W(id).executeJavaScript('window.details===0'));
     // Review must return to the exact decision without taking it.
     const savedGhost = agent.setGhost(null);
     try {
-      calls = 0;
+      calls = 0; heldSecond = false;
       await S("agent('do','Inspect the fixture form in the background');true");
       if (!await until(() => Wr.pending.size === 1, 12000)) throw Error('Background approval did not appear');
       const request = [...Wr.pending.keys()][0];
@@ -195,6 +201,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
       await S("agentFollowInput.value='Leave the form alone';agentFollow.requestSubmit();true");
       check('367 declining from the original panel settles only that task', !!await until(() => !Wr.pending.size && S('!agentBusy')) &&
         await W(id).executeJavaScript('window.submits') === 0);
+      check('371 a correction after Review also skips later background actions', heldSecond);
     } finally { agent.setGhost(savedGhost); }
     let questions = 0;
     browser = agent.browserTools({ profile: P0, goal: 'use this tab', confirm: async () => { questions++; return true; }, onStop() {} });

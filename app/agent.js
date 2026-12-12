@@ -1172,7 +1172,7 @@ const { compact, sizeOf } = require('./context-compact');
 /** Is a visible tab still in P's window? (unknown = yes: plain-Node checks have no tab manager) */
 const tabAlive = (P, id) => { try { const m = require('./tabs').of(P); return !m || !!m.pageFor(id); } catch { return true; } };
 const HELD = 'held'; // the owner paused while a confirm card waited: that call is held, never "declined"
-const notRun = call => ({ type: 'tool_result', tool_use_id: call.id, content: takeover.NOT_RUN });
+const notRun = (call, content) => ({ type: 'tool_result', tool_use_id: call.id, content });
 /** The hand-back as the last blocks of a user message: its text, then its pictures (17.6.7). */
 const imageBlock = im => ({ type: 'image', source: { type: 'base64', media_type: im.mime, data: im.data } });
 function addHandBack(blocks, hb) { blocks.push({ type: 'text', text: hb.text }, ...(hb.images || []).map(imageBlock)); }
@@ -1367,11 +1367,17 @@ function runLoop({ goal, notes = [], prior = [], page, log = () => {}, confirm, 
         const results = [], tail = []; // tail: blocks after every tool_result (a hand-back, request_takeover's pictures)
         for (let i = 0; i < calls.length; i++) {
           if (routine && steps >= budget.steps) return { ok: false, error: 'step-limit', message: 'Stopped at the routine step cap', steps, spend: spendOf(task) };
-          let call = calls[i];
-          if(!['use_skill','skill_call', ...(!routine ? require('./docs-tools').TOOLS.map(t => t.name) : [])].includes(call.name)){const name=call.name,skill=name==='login'?'logins':name==='change_look'?'looks':'browsing';await skillSession.call('use_skill',{name:skill});call={...call,name:'skill_call',input:{skill,action:name,input:call.input||{}}};}
           if (sig.aborted) throw stopped();
+          let call = calls[i];
           let hb = await cp(); // the owner took over before this step: it and every later call of this reply are held
-          if (!hb) {
+          if (!hb && !notes.length && !tools.some(t => t.name === call.name)) {
+            // Legacy tool aliases also go through the same step boundary.
+            const name = call.name, skill = name === 'login' ? 'logins' : name === 'change_look' ? 'looks' : 'browsing';
+            await skillSession.call('use_skill', { name: skill });
+            call = { ...call, name: 'skill_call', input: { skill, action: name, input: call.input || {} } };
+            if (tk.wantsPause()) hb = await cp();
+          }
+          if (!hb && !notes.length) {
             try {
               const out = await guard(() => tk.busy(!routine && require('./docs-tools').TOOLS.some(t => t.name === call.name) ? docTools(call.name, call.input || {}) : skillSession.call(call.name,call.input||{})));
               steps++;
@@ -1391,7 +1397,10 @@ function runLoop({ goal, notes = [], prior = [], page, log = () => {}, confirm, 
               }
             }
           }
-          for (const c of calls.slice(i)) results.push(notRun(c)); // in reply order, after the results already made
+          // §371. A correction can arrive during an action (including a waiting
+          // approval). Pair every remaining id without starting another action.
+          const reason = hb || !notes.length ? takeover.NOT_RUN : takeover.CORRECTED;
+          for (const c of calls.slice(i)) results.push(notRun(c, reason));
           if (hb) addHandBack(tail, hb); // the hand-back is the last block of this user message: no extra turn, so turns keep alternating
           break;
         }
@@ -3071,6 +3080,26 @@ if (require.main === module && process.argv.includes('--selftest')) {
       assert.equal((await pending).ok, true);
       assert.equal(seenReqs[0][1].content, 'Earlier summary');
       assert.equal(lastUser(1).at(-1).text, 'Owner, while you were working: Compare circles');
+    }
+
+    // §371. A correction arrives during a read. Only that read completes, even without Pause.
+    {
+      const notes = [];
+      let finish;
+      gm.hold = { op: 'read', p: new Promise(r => { finish = r; }) };
+      seenReqs.length = 0; gops.length = 0;
+      setProvider(scriptedP([{ stop_reason: 'tool_use', content: [
+        use('s1', 'read_page', {}), use('s2', 'click', { text: 'Details' }), use('s3', 'type', { text: 'socks', into: 'Search' })
+      ] }]));
+      const pending = run({ goal: 'three steps', page, log, confirm, notes, background: true });
+      await until(() => gops.some(o => o.op === 'read'), 'first tool before steering');
+      notes.push('Leave this form alone');
+      finish(); gm.hold = null;
+      assert.equal((await pending).ok, true);
+      assert.deepEqual(gops.map(o => o.op), ['nav', 'read'], '371 only opening the original page and reading it precede the correction');
+      assert.deepEqual(lastUser(1).map(b => b.tool_use_id || b.type), ['s1', 's2', 's3', 'text']);
+      assert.ok(lastUser(1).slice(1, 3).every(b => /not run.*correction/i.test(b.content) && !b.is_error));
+      assert.equal(lastUser(1).at(-1).text, 'Owner, while you were working: Leave this form alone');
     }
 
     // 30. a pause while a reply is in flight: it arrives, its tool calls never run, the provider hears nothing until hand back

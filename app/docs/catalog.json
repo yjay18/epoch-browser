@@ -4868,6 +4868,15 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "371": {
+      "summary": "Corrections and takeovers interrupt queued actions",
+      "areas": ["chat-agent", "ghost-viewer", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "173", "scope": "Correction delivery between calls as well as between model requests"},
+        {"kind": "amends", "target": "340", "scope": "A declined action cannot be followed by the rest of a redirected plan"},
+        {"kind": "amends", "target": "341", "scope": "Steering applies to a tool-only reply that is already in flight"}
+      ]
+    },
     "370": {
       "summary": "Save open Notes and preserve board reviews in backups",
       "areas": ["storage-import-recovery", "internal-pages-docs", "shell-ipc", "tests"],

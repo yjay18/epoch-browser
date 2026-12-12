@@ -1308,8 +1308,12 @@ function create(c = {}) {
         account(res, rawText, error);
         lastTurnText = turnText;
         const calls = steered ? [] : (res.tools || []).slice(0, 4);
-        if (!error && !paused && !ctrl.signal.aborted && !reply.cut && (steered || !calls.length && steering.get(chat.id)?.length && res.stop === 'end_turn')) {
-          if (turnText) wire.push({ role: 'assistant', content: [{ type: 'text', text: turnText }] });
+        // §371. Tool-only replies never hit onText. If a correction arrived
+        // during the request, drop all unstarted calls and replan immediately.
+        const redirected = steering.get(chat.id)?.length && (res.stop === 'end_turn' ||
+          calls.length && res.stop !== 'refusal' && res.stop !== 'max_tokens');
+        if (!error && !paused && !ctrl.signal.aborted && !reply.cut && (steered || redirected)) {
+          if (turnText) wire.push({ role: 'assistant', content: [{ type: 'text', text: turnText }], ...(res.reasoning ? { reasoning: res.reasoning } : {}) });
           continue;
         }
         if (
@@ -1339,6 +1343,7 @@ function create(c = {}) {
           ...(res.reasoning ? { reasoning: res.reasoning } : {})
         });
         const results = [];
+        let held = false, appearance = -1;
         for (const call of blocks.filter(b => b.type === 'tool_use')) {
           if (ctrl.signal.aborted) { error = fail('stopped', 'stopped'); break; }
           toolCallId = call.id;
@@ -1348,7 +1353,11 @@ function create(c = {}) {
             await abortable((async () => {
             const hb = await tk?.checkpoint();
             if (hb) {
+              held = true;
               content = require('./takeover').NOT_RUN + '\n' + (browser ? browser.settle(hb).text : hb.text);
+            } else if (held || steering.get(chat.id)?.length) {
+              // Keep tool ids paired on the wire. No step, card or side effect.
+              content = held ? require('./takeover').NOT_RUN : require('./takeover').CORRECTED;
             } else {
               step = steps.begin(call.name, call.input);
               // Compatibility with saved pre-5c provider turns; only built-in aliases, never arbitrary APIs.
@@ -1384,6 +1393,7 @@ function create(c = {}) {
                 pageCalls.add(call.id);
                 content = await pages.view(call.input);
               } else if (call.name === 'change_look' || call.name === 'create_widget') {
+                appearance = results.length;
                 const skill = call.name === 'change_look' ? 'looks' : 'dashboards';
                 await skills.call('use_skill', { name: skill });
                 if (call.name === 'create_widget') {
@@ -1449,11 +1459,11 @@ function create(c = {}) {
         if (error) break;
         wire.push({ role: 'user', content: results });
         wire.splice(0, wire.length, ...compact.shrinkRounds(wire));
-        if (calls.some(t => t.name === 'change_look' || t.name === 'create_widget')) {
-          const t = calls[0],
-            bad = results[0]?.is_error;
+        if (appearance >= 0) {
+          const t = calls[appearance],
+            bad = results[appearance].is_error;
           const status = bad
-            ? (t.name === 'create_widget' ? 'Widget unchanged: ' : 'Look unchanged: ') + results[0].content
+            ? (t.name === 'create_widget' ? 'Widget unchanged: ' : 'Look unchanged: ') + results[appearance].content
             : t.name === 'create_widget'
               ? 'Widget added as a draft · Accept or Discard it on the dashboard.'
               : 'Look updated live · undo in Settings › Plugins.';
@@ -2009,7 +2019,8 @@ if (require.main === module) {
         const next = pageScript.shift(), anth = req.url.endsWith('/messages');
         next.hook?.();
         if (anth) {
-          if (next.name) w('data: ' + JSON.stringify({ type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'page_call', name: next.name, input: next.input } }) + '\n\n');
+          if (next.name) for (const [index, t] of [next, ...(next.more || [])].entries())
+            w('data: ' + JSON.stringify({ type: 'content_block_start', index, content_block: { type: 'tool_use', id: index ? 'page_call_' + index : 'page_call', name: t.name, input: t.input } }) + '\n\n');
           else for (const text of next.chunks || [next.text]) w('data: ' + JSON.stringify({ type: 'content_block_delta', delta: { type: 'text_delta', text } }) + '\n\n');
           w('data: ' + JSON.stringify({ type: 'message_delta', delta: { stop_reason: next.name ? 'tool_use' : 'end_turn' } }) + '\n\n');
         } else {
@@ -2518,7 +2529,9 @@ if (require.main === module) {
         assert.ok(!(await C.getChat(result.chatId)).chat.messages.at(-1).consentCards?.length, 'Notes edits do not create a card');
         const nextAt = reqs.length;
         // Neither renderer claims nor a grant from this conversation's previous turn authorize a web-tab send.
-        pageScript.push({ name: 'doc_update', input: { id: other.id, append: ' must ask' } });
+        pageScript.push({ name: 'doc_update', input: { id: other.id, append: ' must ask' },
+          more: [{ name: 'doc_create', input: { title: 'Cancelled extra', markdown: 'This action should never start' } },
+            { name: 'change_look', input: { request: 'Leave the look alone' } }] });
         const elsewhere = C.send({ ...options, chatId: result.chatId, notesGrant: 'notes-workspace', overNotes: true }, noteTabs, W, dock);
         activeId = 10;
         let waiting;
@@ -2533,6 +2546,12 @@ if (require.main === module) {
         await elsewhere;
         assert.equal(waiting.answer, 'No');
         assert.ok(JSON.stringify(reqs.at(-1).body.messages.at(-1)).includes('Owner, while you were working: Leave the note alone'));
+        const afterSteer = reqs.at(-1).body.messages.at(-1).content;
+        assert.deepEqual(afterSteer.map(b => b.tool_use_id || b.type), ['page_call', 'page_call_1', 'page_call_2', 'text']);
+        assert.ok(!store.list().some(d => d.title === 'Cancelled extra'), '371 steering during approval prevents a second write from the same reply');
+        assert.match(afterSteer[1].content, /not run.*correction/i);
+        assert.match(afterSteer[2].content, /not run.*correction/i);
+        assert.equal((await C.getChat(result.chatId)).chat.messages.at(-1).text, 'Changed plan', '371 no status claim about a skipped edit');
         assert.equal(store.get(other.id).markdown, 'Other before updated');
         const next = reqs.slice(nextAt).find(r => r.body.tools)?.body;
         assert.ok(!JSON.stringify(next.system).includes(require('./docs-tools').NOTES_INSTRUCTIONS), 'moving into Notes after Send grants nothing');

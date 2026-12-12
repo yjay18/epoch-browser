@@ -5,6 +5,7 @@
 'use strict';
 
 const NOT_RUN = 'not run: the owner took over before this step — see hand-back';
+const CORRECTED = 'not run: the owner sent a correction before this action. Reconsider the plan using their latest instruction.';
 const MODES = Object.freeze(['pause', 'see']);
 const WHYS = ['owner', 'request', 'cap', 'steps']; // steps: Dot's agent reached its step cap (pass 4.6)
 const SEE_WORLD = 1004; // 1001 agent, 1002 favicons, 1003 autofill capture
@@ -996,7 +997,7 @@ function register(c) {
   try { require('./downloads').onUpdate(onDownload); } catch {}
 }
 
-module.exports = { NOT_RUN, needsText, MODES, SEE_WORLD, LIMITS, task, list, pause, handBack, show, keepAndEnd, stop, endProfile, onNavigated, onOwnerInput, pauseTab, watch, ghostInfo,
+module.exports = { NOT_RUN, CORRECTED, needsText, MODES, SEE_WORLD, LIMITS, task, list, pause, handBack, show, keepAndEnd, stop, endProfile, onNavigated, onOwnerInput, pauseTab, watch, ghostInfo,
   snapshot, render, diff, captureClassifierSource, secretText, seeSource, buildHandBack, cleanUrl, register, _setEnv };
 
 // node takeover.js : the state machine on fakes, hand-back and diff bounds and escaping, the URL cleaner, the masking
