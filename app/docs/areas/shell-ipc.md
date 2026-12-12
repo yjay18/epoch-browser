@@ -19,6 +19,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§360. A failed restore rollback or startup storage error stops launch before normal window and quit-time writes. Hidden tests get a fixed reason code. Only an interactive launch uses native error UI.
+
 §359. Only the issuing main bar can use a live tabs:audio-result key. Recheck owner, tab and committed document before playback. Treat media:state and site-styles:state as passive reads of the sending window.
 
 §355. Use the sending W for window-specific passive reads. Avoid changing the current window for a periodic refresh or a profile notification.

@@ -6,6 +6,20 @@ module.exports = async ({ S, check, until, mainExports, invoke, BASE, child }) =
   const original = profiles.lastUsed(), root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w18-home-'));
   let P;
   try {
+    // Startup errors must reach the hidden launcher before migration creates
+    // a registry, any profile opens, or shutdown overwrites recoverable files.
+    const refusedLaunch = async (target, error) => {
+      const r = await child(['.','--smoke'],{DOT_TEST_USER_DATA:target},60000);
+      let out;
+      try { out = JSON.parse(r.out.trim().split('\n').pop()); } catch {}
+      return r.code === 1 && out?.ok === false && out.error === error;
+    };
+    const interrupted = path.join(root,'interrupted'), old = path.join(interrupted,'.restore','old','Profiles','default','history.json');
+    fs.mkdirSync(path.dirname(old),{recursive:true});
+    fs.writeFileSync(old,'{"v":1,"entries":[]}');
+    check('360 Incomplete rollback stops real startup before migration and keeps the recovery folder',
+      await refusedLaunch(interrupted,'restore-pending') && fs.readFileSync(old,'utf8')==='{"v":1,"entries":[]}' &&
+      !fs.existsSync(path.join(interrupted,'profiles.json')) && !fs.existsSync(path.join(interrupted,'Profiles')));
     // These child launches use the actual startup restore and save paths, including legacy duplicate entries.
     const dir = path.join(root, 'Profiles', 'default'); fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'spaces.json'), JSON.stringify({ v: 1, spaces: [{ id: 'home', name: 'Home' }, { id: 'work', name: 'Work' }] }));
@@ -83,10 +97,14 @@ module.exports = async ({ S, check, until, mainExports, invoke, BASE, child }) =
     check('W18 the space name goes to the fixed Home and marks itself current', !!await until(async () => m.activeId() === home && view().length === count + 1 && await C("document.getElementById('spaceHome').getAttribute('aria-current')==='page'")));
     m.activate(fresh);
     check('W18 the space name is not current on another tab', !!await until(() => C("document.getElementById('spaceHome').getAttribute('aria-current')==='false'")));
-    m.close(fresh); await until(() => m.activeId() === home);
+    m.close(fresh);
+    // The manager changes synchronously. Wait for the bar's current-tab event as
+    // well, so simulated typing cannot land in the just-closed tab's address.
+    check('W18 the address bar is back on fixed Home after closing the new tab', !!await until(async () =>
+      m.activeId()===home && await C(`activeId===${home} && document.getElementById('spaceHome').getAttribute('aria-current')==='page'`)));
     const url = BASE + '/?w18=typed';
     await C(`{const c=document.getElementById('cmd');c.focus();c.value=${JSON.stringify(url)};c.dispatchEvent(new Event('input',{bubbles:true}));}true`); press(shell, 'Return');
-    check('W18 typing a URL on Home opens one active website and leaves Home intact', !!await until(() => m.activeId() !== home && view().length === count + 1 && m.wcOf(m.activeId())?.getURL() === url && view().find(t => t.id === home)?.isHome));
+    check('W18 typing a URL on Home opens one active website and leaves Home intact', !!await until(() => m.activeId() !== home && view().length === count + 1 && m.wcOf(m.activeId())?.getURL() === url && view().find(t => t.id === home)?.isHome), view());
     const web = m.activeId(); await loaded(web); m.close(web);
     check('W18 closing the last regular tab reveals the original Home', m.activeId() === home && view().length === count && m.homeTab() === home);
     const a = m.create({ url: BASE + '/?w18=a' }), b = m.create({ url: BASE + '/?w18=b' }); await loaded(a); await loaded(b);

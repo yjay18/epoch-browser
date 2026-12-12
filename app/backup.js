@@ -85,45 +85,110 @@ async function writeArchive(root, folder, password, safe, secrets, prefix = 'Dot
   const archive = await encrypt(await collect(root, safe, secrets), password);
   const file = path.join(folder, prefix + Date.now() + '-' + crypto.randomBytes(3).toString('hex') + '.dotbackup'); writePrivate(file, archive); return file;
 }
-// Restoration is applied before stores open on the next launch; an interrupted transaction rolls back first.
-function applyPending(root) {
-  const dir = path.join(root, '.restore'), manifest = path.join(dir, 'manifest.json');
-  try { fs.rmSync(dir + '.done', { recursive: true, force: true }); } catch {}
-  if (!fs.existsSync(manifest)) { if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true }); return; }
-  const tx = JSON.parse(fs.readFileSync(manifest, 'utf8'));
-  if (!Array.isArray(tx.names) || tx.names.some(n => !allowed(n))) throw new Error('Invalid restore transaction');
-  if (tx.applying) {
-    for (let i = tx.names.length - 1; i >= 0; i--) {
-      const name = tx.names[i], dest = safePath(root, name), old = path.join(dir, 'old', name);
-      if (fs.existsSync(old)) writePrivate(dest, fs.readFileSync(old)); // retain old until every rollback write has finished
-      else if (!fs.existsSync(path.join(dir, 'new', name))) fs.rmSync(dest, { force: true });
-    }
-    fs.rmSync(dir, { recursive: true }); return { rolledBack: true };
-  }
-  writePrivate(manifest, JSON.stringify({ ...tx, applying: true }));
+// Restoration runs before migration or any profile opens. The archive is
+// authenticated on import. These digests check the actual staged bytes (after
+// local re-encryption) and distinguish an addition from an untouched original.
+const restoreFailure = () => Object.assign(new Error('Could not verify the restore transaction'), {code:'RESTORE_BLOCKED'});
+const stat = file => fs.lstatSync(file, {throwIfNoEntry:false});
+function digest(file) {
+  const info = stat(file);
+  if (!info) return null;
+  if (!info.isFile()) throw restoreFailure();
+  const fd = fs.openSync(file, 'r'), hash = crypto.createHash('sha256');
   try {
-    for (const name of tx.names) {
-      const dest = safePath(root, name), old = path.join(dir, 'old', name); fs.mkdirSync(path.dirname(dest), { recursive: true, mode: 0o700 });
-      if (fs.existsSync(dest)) { fs.mkdirSync(path.dirname(old), { recursive: true, mode: 0o700 }); fs.renameSync(dest, old); }
-      fs.renameSync(path.join(dir, 'new', name), dest);
+    const buffer = Buffer.allocUnsafe(Math.min(128 * 1024, info.size || 1));
+    let n;
+    while ((n = fs.readSync(fd, buffer, 0, buffer.length, null)) > 0) hash.update(buffer.subarray(0,n));
+    return hash.digest('hex');
+  } finally { fs.closeSync(fd); }
+}
+function retire(dir) {
+  // A crash during recursive deletion must never leave a live rollback entry.
+  fs.renameSync(dir, dir + '.done');
+  try { fs.rmSync(dir + '.done', {recursive:true}); } catch {}
+}
+function applyPending(root) {
+  const dir = path.join(root,'.restore'), manifest = path.join(dir,'manifest.json');
+  const originals = path.join(dir,'old'), staged = path.join(dir,'new');
+  try { fs.rmSync(dir + '.done', {recursive:true,force:true}); } catch {}
+  const pending = stat(dir);
+  if (!pending) return;
+  if (!pending.isDirectory() || stat(dir + '.done')) throw restoreFailure();
+  const record = stat(manifest);
+  if (!record) {
+    if (stat(originals)) throw restoreFailure();
+    retire(dir); // interrupted staging, before any file could have moved
+    return {rolledBack:true};
+  }
+  if (!record.isFile() || record.size > 32*1024*1024) throw restoreFailure();
+  const tx = JSON.parse(fs.readFileSync(manifest,'utf8'));
+  const names = tx?.names, hash = v => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
+  const legacy = tx?.v === undefined;
+  if ((!legacy && tx.v!==1) || !Array.isArray(names) || names.length > 20000 ||
+      names.some(n => typeof n!=='string' || !allowed(n)) || new Set(names).size!==names.length ||
+      (tx.applying !== undefined && typeof tx.applying!=='boolean') ||
+      (!legacy && (!Array.isArray(tx.incoming) || tx.incoming.length!==names.length || !tx.incoming.every(hash))) ||
+      (!legacy && tx.applying && (!Array.isArray(tx.previous) || tx.previous.length!==names.length || !tx.previous.every(v=>v===null || hash(v))))) throw restoreFailure();
+  const part = (base,name) => stat(base) ? safePath(base,name) : path.join(base,name);
+  const rows = names.map(name => ({dest:safePath(root,name), old:part(originals,name), next:part(staged,name)}));
+
+  function rollback() {
+    for (let i=rows.length-1;i>=0;i--) {
+      const {old,dest,next} = rows[i], saved = digest(old), live = digest(dest);
+      if (saved!==null) {
+        if (tx.previous && (saved!==tx.previous[i] || (live!==null && live!==saved && live!==tx.incoming[i]))) throw restoreFailure();
+        if (live!==saved) writePrivate(dest,fs.readFileSync(old));
+        if (digest(dest)!==saved) throw restoreFailure();
+      } else if (tx.previous && live===tx.previous[i]) {
+        continue; // never visited, or already put back on an earlier retry
+      } else if (tx.previous?.[i]===null && live===tx.incoming[i] && !stat(next)) {
+        // Only undo a proven addition. Missing staging alone is never permission
+        // to delete an existing file. Keep the bytes until rollback is complete.
+        fs.renameSync(dest,next);
+      } else if (tx.previous || (!stat(next) && live!==null)) {
+        throw restoreFailure(); // ambiguous legacy state or missing recovery copy
+      }
     }
-    // Rename the transaction out of the recovery path before removing old files.
-    fs.renameSync(dir, dir + '.done');
-  } catch (e) { return applyPending(root); }
-  try { fs.rmSync(dir + '.done', { recursive: true }); } catch {}
-  return { restored: true };
+    retire(dir);
+    return {rolledBack:true};
+  }
+  if (tx.applying) return rollback();
+  if (stat(originals)) throw restoreFailure();
+  const incoming = rows.map(r => digest(r.next));
+  if (incoming.some((v,i)=>!v || (!legacy && v!==tx.incoming[i]))) {
+    retire(dir); // the staged backup is incomplete, no live file was touched
+    return {rolledBack:true};
+  }
+  const previous = rows.map(r => digest(r.dest));
+  Object.assign(tx,{v:1,applying:true,incoming,previous});
+  const journal = JSON.stringify(tx);
+  if (Buffer.byteLength(journal) > 32*1024*1024) throw restoreFailure();
+  writePrivate(manifest,journal);
+  if (fs.readFileSync(manifest,'utf8')!==journal) throw restoreFailure();
+  try {
+    for (const {dest,old,next} of rows) {
+      fs.mkdirSync(path.dirname(dest),{recursive:true,mode:0o700});
+      if (stat(dest)) { fs.mkdirSync(path.dirname(old),{recursive:true,mode:0o700}); fs.renameSync(dest,old); }
+      fs.renameSync(next,dest);
+    }
+    retire(dir);
+    return {restored:true};
+  } catch { return rollback(); }
 }
 async function stage(root, data, safe) {
   validate(data); const dir = path.join(root, '.restore');
   if (fs.existsSync(dir)) throw new Error('A restore is already waiting');
   fs.mkdirSync(dir, { mode: 0o700 });
+  const incoming = [];
   try {
     for (const f of data.files) {
       const current = safePath(root, f.name); if (fs.existsSync(current) && !fs.lstatSync(current).isFile()) throw new Error('Archive destination is not a file');
       const dest = path.join(dir, 'new', f.name); fs.mkdirSync(path.dirname(dest), { recursive: true, mode: 0o700 });
-      const bytes = Buffer.from(f.data, 'base64'); writePrivate(dest, f.sealed ? await safe.encryptStringAsync(bytes.toString()) : bytes);
+      const bytes = Buffer.from(f.data, 'base64'), local = f.sealed ? await safe.encryptStringAsync(bytes.toString()) : bytes;
+      writePrivate(dest,local);
+      incoming.push(crypto.createHash('sha256').update(local).digest('hex'));
     }
-    writePrivate(path.join(dir, 'manifest.json'), JSON.stringify({ names: data.files.map(f => f.name) }));
+    writePrivate(path.join(dir, 'manifest.json'), JSON.stringify({ v:1, names:data.files.map(f => f.name), incoming }));
   } catch (e) { fs.rmSync(dir, { recursive: true, force: true }); throw e; }
 }
 const html = items => '<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">\n<TITLE>Bookmarks</TITLE>\n<DL><p>\n' + items.map(b => `<DT><A HREF="${esc(b.url)}">${esc(b.title || b.url)}</A>`).join('\n') + '\n</DL><p>\n';

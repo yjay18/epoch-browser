@@ -66,6 +66,76 @@ async function resume() {
     console.log('resume self-check ok');
   } finally { require('../settings-store').of.drop(P.id); fs.rmSync(root, { recursive: true, force: true }); }
 }
+// Fail between the actual file operations and then restart the same transaction.
+// File names, data, encryption and the injected disk errors are synthetic.
+async function interruptedRestore(B) {
+  const R = require('../recovery'), base=temp(), tx=path.join(base,'.restore');
+  const names = ['settings','bookmarks','history'].map(name=>'Profiles/default/'+name+'.json');
+  const dest = names.map(name=>path.join(base,name));
+  const next = names.map(name=>path.join(tx,'new',name));
+  const old = names.map(name=>path.join(tx,'old',name));
+  const original = JSON.stringify({v:1,before:true});
+  const data = {v:1,files:names.map(name=>({name,sealed:false,data:Buffer.from('{"v":1,"after":true}').toString('base64')}))};
+  const read = file=>fs.readFileSync(file,'utf8');
+  function intact() {
+    assert.equal(read(dest[0]),original);
+    assert.ok(!fs.existsSync(dest[1]),'an addition is absent after rollback');
+    assert.equal(read(dest[2]),original);
+    assert.ok(!fs.existsSync(tx));
+  }
+  const rename = fs.renameSync;
+  const fail = () => { throw Object.assign(Error('simulated full drive'),{code:'ENOSPC'}); };
+  try {
+    fs.mkdirSync(path.dirname(dest[0]),{recursive:true});
+    fs.writeFileSync(dest[0],original); fs.writeFileSync(dest[2],original);
+    await B.stage(base,data,{});
+    fs.unlinkSync(next[1]); fs.unlinkSync(next[2]); // previous rollback erased dest[2]
+    assert.ok(B.applyPending(base).rolledBack); intact();
+    await B.stage(base,data,{});
+    fs.writeFileSync(next[1],'{"v":1,"other":true}');
+    assert.ok(B.applyPending(base).rolledBack,'changed staging bytes cancel before a live move'); intact();
+    for (const boundary of [dest[0],next[0],next[1],dest[2],next[2],tx]) {
+      await B.stage(base,data,{});
+      let hit=false;
+      fs.renameSync=(from,to)=>{
+        if (!hit && from===boundary) { hit=true; fail(); }
+        rename(from,to);
+      };
+      try { assert.ok(B.applyPending(base).rolledBack); }
+      finally { fs.renameSync=rename; }
+      assert.ok(hit); intact();
+    }
+    await B.stage(base,data,{});
+    fs.renameSync = (from,to)=>{
+      if (from===next[2] || from===dest[0]+'.tmp') fail();
+      rename(from,to);
+    };
+    try {
+      assert.throws(()=>R.prepare(base,null),e=>R.startupMessage(e).error==='restore-pending' && /disk space/.test(R.startupMessage(e).body));
+    } finally { fs.renameSync=rename; }
+    assert.ok(JSON.parse(read(path.join(tx,'manifest.json'))).applying);
+    assert.equal(read(old[0]),original);
+    assert.equal(read(old[2]),original,'all recovery copies survive a partial rollback');
+    assert.ok(!fs.existsSync(dest[1]));
+    const edited = '{"other":"unrelated edit"}';
+    fs.writeFileSync(dest[0],edited);
+    assert.throws(()=>R.prepare(base,null),{code:'RESTORE_BLOCKED'});
+    assert.equal(read(dest[0]),edited,'later changes are never silently overwritten on retry');
+    fs.writeFileSync(dest[0],Buffer.from(data.files[0].data,'base64'));
+    assert.ok(R.prepare(base,null).rolledBack); intact();
+    await B.stage(base,data,{});
+    fs.writeFileSync(path.join(tx,'manifest.json'),JSON.stringify({names,applying:true}));
+    fs.unlinkSync(next[2]);
+    assert.throws(()=>R.prepare(base,null),{code:'RESTORE_BLOCKED'});
+    assert.equal(read(dest[2]),original,'legacy ambiguity cannot authorize a removal');
+    fs.mkdirSync(path.dirname(old[0]),{recursive:true});
+    fs.writeFileSync(old[0],original);
+    fs.unlinkSync(path.join(tx,'manifest.json'));
+    assert.throws(()=>R.prepare(base,null),{code:'RESTORE_BLOCKED'});
+    assert.equal(read(old[0]),original,'lost journal preserves originals');
+    console.log('360 interrupted restore ok · incomplete and changed staging, six boundaries, failed rollback, retry and legacy rescue');
+  } finally { fs.rmSync(base,{recursive:true,force:true}); }
+}
 async function backup() {
   const B = require('../backup'), root = temp(), target = temp(), source = safe('MacA'), dest = safe('MacB');
   try {
@@ -118,6 +188,7 @@ async function backup() {
     assert.ok(B.html([{ url: 'https://a.test/?x="<&', title: '<Test>' }]).includes('&lt;Test&gt;'));
     assert.ok(B.csv([{ title: '=1+2,"x"\nline' }]).includes("'=1+2,"));
     assert.ok(B.csv([{ title: '\t=SUM(A1)' }]).includes("'\t=SUM"));
+    await interruptedRestore(B);
     console.log('backup self-check ok');
   } finally { fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(target, { recursive: true, force: true }); }
 }

@@ -1519,10 +1519,7 @@ app.whenReady().then(async () => {
   if (SMOKE || SHOT) widevine.then(e => process.stderr.write(`components: ${JSON.stringify(components ? components.status() : {})}${e ? ` (${e.message})` : ''}\n`));
   const userData = app.getPath('userData');
   const freshInstall = require('./minimal-start').isFreshInstall(userData);
-  if (!SMOKE && !SHOT) require('./launch-guard').start(userData, app.getVersion()); // §207: before any window
-  let restoreResult; // a damaged restore journal must not stop Dot from starting; .restore stays for a later try
-  try { restoreResult = require('./backup').applyPending(userData); } catch { process.stderr.write('restore could not be applied\n'); }
-  if (restoreResult?.rolledBack) process.stderr.write('restore could not finish; previous data kept\n');
+  const restoreResult = require('./recovery').prepare(userData, SMOKE || SHOT ? null : app.getVersion());
   // pass 4.5 (17.5): the one-time, verified move of pass-3/4 data into the first profile, before any store reads a file.
   // A failed migration changed nothing: open no window and say so (tests get the one JSON line).
   const mig = await migrate.run(userData, { safe: require('electron').safeStorage, isTest: SMOKE || SHOT });
@@ -1684,10 +1681,20 @@ app.whenReady().then(async () => {
   if (pendingFiles.length && first) openFiles(first, pendingFiles.splice(0));
   reportDamaged(first);
   reportMigration(first, mig);
+  if (restoreResult?.rolledBack) first.shellReady.then(() => prompt(first, {
+    kind:'data', origin:'Dot', text:'The restore didn’t finish. Your previous data is still in place.',
+    choices:[{id:'dismiss',label:'Dismiss'}], safe:'dismiss'
+  })).catch(()=>{});
   require('./updates').onLaunch(first);
   if (IMPORT_ARG !== null) importFromFlag(first, IMPORT_ARG).catch(() => {});
   if (SMOKE) runSmoke(first);
   else if (SHOT) runShot(first);
+}).catch(error => {
+  const issue = require('./recovery').startupMessage(error);
+  if (SMOKE || SHOT) return report({ok:false,error:issue.error});
+  process.stderr.write('Dot startup: ' + issue.error + '\n');
+  require('electron').dialog.showErrorBox(issue.title,issue.body + '\n\n' + app.getPath('userData'));
+  app.exit(1); // never run normal quit-time writers against a partial launch
 });
 
 // A site asking for a client (identity) certificate never gets one: Electron's default would send the first match.

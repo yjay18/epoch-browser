@@ -40,6 +40,16 @@ if (require.main === module) {
     started('1.0.0'); assert.ok(fs.existsSync(path.join(dir, STARTED)), 'the update mark');
     assert.deepEqual(start(dir, '1.0.0'), { safe: false, failed: 0 }, 'a launch that worked clears it');
     quitting(); assert.deepEqual(start(dir, '1.0.0'), { safe: false, failed: 0 }, 'a quit during startup is not a failure');
+    const R = require('./recovery'), open = fs.openSync, previous = fs.readFileSync(path.join(dir,FILE),'utf8');
+    try {
+      fs.openSync = (f,...args) => {
+        if (f===path.join(dir,FILE)+'.tmp') throw Object.assign(Error('simulated full volume'),{code:'ENOSPC'});
+        return open(f,...args);
+      };
+      assert.throws(()=>R.prepare(dir,'1.1.0'),e=>R.startupMessage(e).error==='disk-full');
+      assert.equal(fs.readFileSync(path.join(dir,FILE),'utf8'),previous);
+      assert.equal(R.startupMessage({code:'EROFS'}).error,'data-unwritable');
+    } finally { fs.openSync = open; }
     console.log('launch-guard self-check ok');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }

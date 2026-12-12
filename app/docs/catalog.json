@@ -4866,6 +4866,14 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "360": {
+      "summary": "Verify restore inputs first and finish rollback before profiles open",
+      "areas": ["storage-import-recovery", "shell-ipc", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "52", "scope": "Verify staged and previous bytes and preserve recovery material until rollback succeeds."},
+        {"kind": "amends", "target": "207", "scope": "Fail startup with actionable local guidance when the first write cannot complete."}
+      ]
+    },
     "359": {
       "summary": "Choose a playing tab and control it from Find tabs",
       "areas": ["tabs-navigation", "shell-ipc", "voice-media", "tests"],

@@ -16,6 +16,8 @@ Never run importers on real browser profiles in tests. Stage and verify before s
 
 ## Current rules
 
+§360. Use recovery.prepare before migration. Verify the whole pending restore before live changes. Do not remove unproven additions or continue into profile writes after an uncertain rollback. Check backup.js, recovery.js, launch-guard.js and the hidden home18 child.
+
 §352. Browser import bounds are 10,000 bookmarks, 10,000 logins and 50,000 history rows. Expose a partial result only if a source record remains beyond the bound. Keep clipboard reports counts-only and ignore untrusted limits. File exports use their own parser limits.
 
 §351. Choose files and drops share the existing export preview. Show bounded file errors and category failures without forwarding OS exception text. Validate in the hidden ui suite and with node test/wave3-import.js using synthetic files only.

@@ -3,6 +3,26 @@
 const fs = require('node:fs'), path = require('node:path');
 const { readJson, writePrivate } = require('./store');
 const opened = new Set();
+// Prepare before any migration or profile opens. An interrupted restore must
+// either finish rolling back or stop the launch with its journal still available.
+function prepare(root, version) {
+  if (version != null) require('./launch-guard').start(root,version);
+  try { return require('./backup').applyPending(root); }
+  catch (cause) { throw Object.assign(new Error('Restore needs attention',{cause}), {code:'RESTORE_BLOCKED'}); }
+}
+function startupMessage(error) {
+  const full = ['ENOSPC','EDQUOT'].includes(error?.cause?.code || error?.code);
+  if (error?.code==='RESTORE_BLOCKED') return {
+    error:'restore-pending', title:'Dot couldn’t finish restoring your data',
+    body:(full ? 'Free some disk space, then reopen Dot.' : 'Make sure Dot can write to its data folder, then reopen it.') +
+      ' Keep the .restore folder and your safety backup until the restore is resolved.'
+  };
+  if (full) return { error:'disk-full', title:'Dot needs more disk space', body:'Free some space on the drive that holds this folder, then reopen Dot.' };
+  if (['EACCES','EPERM','EROFS','ENOTDIR'].includes(error?.code)) return {
+    error:'data-unwritable', title:'Dot can’t access its data folder', body:'Check that this folder is available and writable, then reopen Dot.'
+  };
+  return { error:'startup-failed', title:'Dot couldn’t start', body:'Try opening Dot again. Keep a copy of this folder if the problem continues.' };
+}
 function begin(P) {
   if (P.incognito || opened.has(P.dir)) return false;
   opened.add(P.dir); const file = path.join(P.dir, 'running.json'), previous = readJson(file);
@@ -14,5 +34,5 @@ function log(P, reason, exitCode) {
   const file = path.join(P.dir, 'crashes.json'), rows = readJson(file, 128 * 1024)?.items || [];
   writePrivate(file, JSON.stringify({ v: 1, items: [...rows.slice(-99), { at: Date.now(), reason: String(reason).replace(/[^a-z-]/g, '').slice(0, 40), exitCode: Number.isInteger(exitCode) ? exitCode : 0 }] }));
 }
-module.exports = { begin, clean, log };
+module.exports = { begin, clean, log, prepare, startupMessage };
 if (require.main === module) require('./test/phase-f').recovery().catch(e => { console.error(e); process.exitCode = 1; });
