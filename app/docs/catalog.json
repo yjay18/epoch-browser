@@ -4866,6 +4866,15 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "359": {
+      "summary": "Choose a playing tab and control it from Find tabs",
+      "areas": ["tabs-navigation", "shell-ipc", "voice-media", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "349", "scope": "Audio results include the playing element and direct controls for the selected tab."},
+        {"kind": "amends", "target": "355", "scope": "Background media and site-style reads leave the current window alone."},
+        {"kind": "amends", "target": "134", "scope": "Add a player list within Find tabs. The sidebar retains its compact player."}
+      ]
+    },
     "358": {
       "summary": "Stop model pictures when the drawing editor starts closing",
       "areas": ["internal-pages-docs", "chat-agent", "tests"],

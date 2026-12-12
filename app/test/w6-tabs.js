@@ -35,6 +35,7 @@ assert.equal(state.decide(empty, page({ duration: 1 }), true, 0, 10000).eligible
   } } });
   try {
     media.register({ handle() {} });
+    wc.isCurrentlyAudible = () => false;
     const received = [], stop = state.observe(wc, s => received.push(s));
     current = page({ duration: 1 }); wc.emit('media-started-playing'); await state.reconcile(wc);
     assert.equal(received.at(-1).eligible, false);
@@ -52,6 +53,21 @@ assert.equal(state.decide(empty, page({ duration: 1 }), true, 0, 10000).eligible
     element.paused = false; await state.reconcile(wc); assert.equal(received.at(-1).playing, true);
     element.paused = true; await state.reconcile(wc); assert.equal(received.at(-1).paused, true, 'an observed player paused at zero remains resumable');
     await state.reconcile(wc); assert.equal(received.at(-1).paused, true, 'repeated reads retain the paused player');
+    let clicks = 0;
+    element.play = async () => { clicks++; element.paused = false; };
+    element.pause = () => { element.paused = true; };
+    const idle = { ...element, play: async () => { throw Error('unplayed intro started'); } };
+    isolatedPage.document.querySelectorAll = () => [idle, element];
+    assert.ok((await media.setPlayback(wc, 'play', () => true)).ok && !element.paused && idle.paused);
+    assert.ok((await media.setPlayback(wc, 'pause', () => true)).ok && element.paused);
+    assert.ok(!(await media.setPlayback(wc, 'play', () => false)).ok, 'stale owner rejects before entering the document');
+    element.currentSrc = 'different';
+    assert.ok(!(await media.setPlayback(wc, 'play', () => true)).ok, 'source changed between showing the button and resuming it');
+    element.currentSrc = 'fixture';
+    const epoch = state.epoch(wc);
+    isolatedPage.__dotPlayer.epoch = epoch + 1;
+    assert.ok(!(await media.setPlayback(wc, 'play', () => true)).ok && clicks===1, 'a command reaching a new document is inert');
+    isolatedPage.document.querySelectorAll = () => [element];
     element.paused = false; await state.reconcile(wc); assert.equal(received.at(-1).playing, true);
     element.ended = true; await state.reconcile(wc); assert.equal(received.at(-1).eligible, false);
     element.ended = false; element.paused = true; wc.emit('did-start-navigation', {}, 'next', false, true);

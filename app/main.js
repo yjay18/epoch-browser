@@ -185,9 +185,9 @@ const MAX_WINDOWS = 8;     // windows of one profile
 const Wof = P => (P && windows.get(P.id)) || null;
 /** P's open windows, in open order. */
 const windowsOf = P => (P ? [...allW].filter(W => W.profile.id === P.id) : []);
-function refreshTabSearch(source) {
+function refreshTabSearch(source, includeSource = false) {
   // Send an invalidation, never tab data. Only a bar with search open reads the results.
-  for (const W of allW) if (W !== source && W.tabSearchResults && W.profile === source.profile) send(W, 'tabs:search-changed', {});
+  for (const W of allW) if ((includeSource || W !== source) && W.tabSearchResults && W.profile === source.profile) send(W, 'tabs:search-changed', {});
 }
 const bumpOrder = W => { if (!W || !allW.has(W)) return; const i = winOrder.indexOf(W); if (i >= 0) winOrder.splice(i, 1); winOrder.push(W); };
 /** W is its profile's current window: profiles.windowOf, tabs.of, Wof and every pctx call name it (27.3). */
@@ -833,7 +833,7 @@ const testNotification = () => SMOKE || SHOT ? notificationFixture : require('el
 const PASSIVE = new Set(['tabs:search', 'bookmarks:list', 'history:search', 'ui:overlay', 'ui:bar-reveal', 'limiter:status', 'reading:state', 'tasks:list', 'shortcuts:get', 'reading-list:list', 'teach:state', 'routines:list', 'routines:runs', 'navigation:hover', 'navigation:hide-hover', 'google-signin:state', 'tabs:drag-move', 'tabs:drag-cancel',
   'replays:list', 'replays:frame', 'takeover:list', 'ghosts:list',
   'plugins:list', 'themes:get', 'looks:get', 'updates:status', 'profiles:list', 'sources:list', 'dashboards:list', 'usage:get', 'home:state',
-  'site:get', 'blocker:status']);
+  'site:get', 'blocker:status', 'media:state', 'site-styles:state']);
 function handle(channel, fn, from = 'shell') {
   const froms = Array.isArray(from) ? from : from === 'both' ? ['shell', 'settings'] : [from];
   ipcMain.handle(channel, async (e, payload) => {
@@ -1545,6 +1545,7 @@ app.whenReady().then(async () => {
   ctx = { layout: W => layout(W), windowsOf, saveSessions: () => { for (const P of profiles.list()) saveSession(P); }, promptInWindow: (W, req, o) => prompt(W, req, o), homeCommands, homeCommand:(P,text)=>homeCommand(P,text,true), app, windows: () => [...allW], userData, root: userData, isTest: SMOKE || SHOT, handle, notify, profiles,
     ghostUpdate: (P, state) => { for (const W of windowsOf(P)) { const s = state(W); send(W, 'ghosts:update', s); sendTo(W, 'ghosts', 'ghosts:update', s); } },
     historyChanged: (P, cleared) => { for (const W of windowsOf(P)) send(W, 'history:changed', { cleared }); },
+    audioChanged: W => refreshTabSearch(W, true),
     bookmarksChanged: (P, data) => {
       for (const W of windowsOf(P)) send(W, 'bookmarks:update', W.tabs?.currentSpace() === data.space ? data : {});
     },

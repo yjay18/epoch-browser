@@ -2,17 +2,30 @@
 'use strict';
 const WORLD = 1014, PAUSED_MS = 10 * 60 * 1000, AUDIBLE_MS = 3000, POLL_MS = 2000;
 const records = new WeakMap();
-function probe(sessionMetadata = false, previouslyPlayed = false) {
+let nextEpoch = 0;
+function probe(sessionMetadata = false, previouslyPlayed = false, epoch) {
   let playing = false, paused = false;
+  const saved = globalThis.__dotPlayer;
+  const previous = saved?.epoch === epoch ? saved?.ref?.deref() : null;
+  let primary, recent;
   const metadata = sessionMetadata || !!navigator.mediaSession?.metadata, media = document.querySelectorAll('audio,video');
   for (const m of media) {
     if (m.ended || m.readyState < 1 || (!m.currentSrc && !m.srcObject)) continue;
     const r = m.getBoundingClientRect(), s = getComputedStyle(m);
     const video = m.tagName === 'VIDEO' && r.width > 0 && r.height > 0 && s.display !== 'none' && s.visibility !== 'hidden' && s.opacity !== '0';
     if (!(m.duration >= 15 || m.duration === Infinity || m.srcObject || metadata || video)) continue;
-    if (!m.paused) playing = true;
-    else if (m.currentTime > 0 || previouslyPlayed) paused = true;
+    if (!m.paused) {
+      playing = true;
+      if (!primary || ((primary.muted || !primary.volume) && !m.muted && m.volume > 0)) primary = m;
+    } else if (m.currentTime > 0 || (previouslyPlayed && m === previous && saved.url === m.currentSrc)) {
+      paused = true;
+      if (!recent || m === previous) recent = m;
+    }
   }
+  // Keep the element and its address inside this isolated world. A queued
+  // action can run after navigation, so only this document may accept its epoch.
+  const player = primary || recent;
+  globalThis.__dotPlayer = { epoch, ref:player && new WeakRef(player), url:player?.currentSrc };
   return { playing, paused, elements: media.length > 0 };
 }
 function decide(previous, page, audible, audibleAt, now, wasPlaying = false) {
@@ -24,7 +37,7 @@ function decide(previous, page, audible, audibleAt, now, wasPlaying = false) {
 function observe(wc, changed) {
   let r = records.get(wc);
   if (!r) {
-    r = { state: { playing: false, paused: false, eligible: false, lastPlay: null }, listeners: new Set(), audible: !!wc.isCurrentlyAudible?.(), audibleAt: Date.now(), epoch: 0 };
+    r = { state: { playing: false, paused: false, eligible: false, lastPlay: null }, listeners: new Set(), audible: !!wc.isCurrentlyAudible?.(), audibleAt: Date.now(), epoch: ++nextEpoch };
     records.set(wc, r);
     const publish = state => { const old = r.state; r.state = state; if (old.playing !== state.playing || old.paused !== state.paused || old.eligible !== state.eligible) for (const cb of r.listeners) cb(state); };
     r.read = async (restore) => {
@@ -35,7 +48,8 @@ function observe(wc, changed) {
         let page = { playing: false, paused: false };
         try {
           const session = await require('./media-player').session(wc, 'state');
-          const dom = await wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: '(' + probe + ')(' + (session?.metadata === true) + ', ' + (r.state.lastPlay != null) + ')' }]);
+          if (epoch !== r.epoch || records.get(wc) !== r) return r.state;
+          const dom = await wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: '(' + probe + ')(' + (session?.metadata === true) + ', ' + (r.state.lastPlay != null) + ', ' + epoch + ')' }]);
           if (dom && typeof dom.playing === 'boolean' && typeof dom.paused === 'boolean') page = dom;
           if (session?.metadata && !page.elements) page = { ...page, playing: page.playing || session.playing, paused: page.paused || session.paused };
         } catch {}
@@ -53,7 +67,7 @@ function observe(wc, changed) {
     };
     const schedule = () => { clearTimeout(r.debounce); r.debounce = setTimeout(r.read, 120); r.debounce.unref?.(); };
     const audio = e => { const audible = !!e?.audible; if (audible && !r.audible) r.audibleAt = Date.now(); r.audible = audible; schedule(); };
-    const reset = (e, _url, inPlace, mainFrame) => { if ((e?.isMainFrame ?? mainFrame) === false || (e?.isSameDocument ?? inPlace)) return; r.epoch++; r.audible = false; clearTimeout(r.poll); publish({ playing: false, paused: false, eligible: false, lastPlay: null }); schedule(); };
+    const reset = (e, _url, inPlace, mainFrame) => { if ((e?.isMainFrame ?? mainFrame) === false || (e?.isSameDocument ?? inPlace)) return; r.epoch = ++nextEpoch; r.audible = false; clearTimeout(r.poll); publish({ playing: false, paused: false, eligible: false, lastPlay: null }); schedule(); };
     r.events = [['media-started-playing', schedule], ['media-paused', schedule], ['audio-state-changed', audio], ['did-start-navigation', reset], ['did-finish-load', schedule]];
     for (const [event, fn] of r.events) wc.on(event, fn);
     r.stop = () => { records.delete(wc); r.epoch++; clearTimeout(r.debounce); clearTimeout(r.poll); for (const [event, fn] of r.events) wc.removeListener(event, fn); wc.removeListener('destroyed', r.stop); r.listeners.clear(); };
@@ -77,4 +91,4 @@ async function reconcile(wc, restore) {
     ]);
   } finally { clearTimeout(timer); }
 }
-module.exports = { WORLD, PAUSED_MS, AUDIBLE_MS, probe, decide, observe, reconcile, current: wc => records.get(wc)?.state };
+module.exports = { WORLD, PAUSED_MS, AUDIBLE_MS, probe, decide, observe, reconcile, current: wc => records.get(wc)?.state, epoch: wc => records.get(wc)?.epoch };

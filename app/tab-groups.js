@@ -138,21 +138,64 @@ function register(ctx) {
   }
   ctx.handle('tabs:all', withTabs(m => ({ ok: true, tabs: rowsOf(m) })));
   const isBar = ({ W, profile, sender }) => !!sender && W?.profile === profile && sender === W.shellView?.webContents;
+  let audioKey = 0;
+  function withAudio(owner, row, bindings, previous) {
+    if (!/^https?:/.test(row.url)) return row;
+    const wc = owner.tabs.wcOf?.(row.id);
+    if (!wc || wc.isDestroyed()) return row;
+    const player = require('./media-player'), playback = player.tabPlayback(owner,row.id);
+    if (!row.audible && !row.muted && !playback) return row;
+    const page = require('./page-document'), before = page.snapshot(wc);
+    if (before.url !== row.url || page.navigating(wc)) return row;
+    const old = previous?.get(row.id), key = old?.wc === wc && old.before.url === before.url &&
+      page.same(old.before,before) ? old.key : ++audioKey;
+    bindings.set(row.id, { key, wc, before, windowId:owner.win.id });
+    row.audio = { key, playback, visualizing:require('./visualizer').visualizing(wc) };
+    return row;
+  }
   ctx.handle('tabs:search', ({ open }, meta) => {
     if (!isBar(meta)) return { ok: false, error: 'forbidden' };
     const { W, profile } = meta;
-    if (open === false) { W.tabSearchResults = null; return { ok: true }; }
+    if (open === false) { W.tabSearchResults = W.tabAudioResults = null; return { ok: true }; }
     if (open !== true) return BAD;
-    const rows = rowsOf(W.tabs), targets = new Map();
+    const audio = new Map(), targets = new Map();
+    const rows = rowsOf(W.tabs).map(row=>withAudio(W,row,audio,W.tabAudioResults));
     if (!profile.incognito) ctx.windowsOf(profile).forEach((other, index) => {
       if (other === W || other.profile !== profile || !other.tabs || other.win.isDestroyed()) return;
       for (const row of rowsOf(other.tabs, index + 1)) {
-        rows.push(row);
+        rows.push(withAudio(other,row,audio,W.tabAudioResults));
         targets.set(row.id, other.win.id);
       }
     });
     W.tabSearchResults = targets;
+    W.tabAudioResults = audio;
     return { ok: true, tabs: rows };
+  });
+  // Unlike the compact sidebar player these actions never fall through to the
+  // latest sound. Bind to the displayed tab, its exact document and the owner.
+  ctx.handle('tabs:audio-result', async ({ id, key, op }, meta) => {
+    if (!isBar(meta)) return {ok:false,error:'forbidden'};
+    if (!Number.isSafeInteger(id) || id<1 || !Number.isSafeInteger(key) ||
+        !['mute','unmute','play','pause','visualize'].includes(op)) return BAD;
+    const {W,profile} = meta, bound = W.tabAudioResults?.get(id);
+    if (!bound || bound.key !== key) return NO_TAB;
+    const target = ctx.windowsOf(profile).find(w=>w.profile===profile && w.win.id===bound.windowId &&
+      (!profile.incognito || w===W) && !w.win.isDestroyed());
+    const {wc,before} = bound, page = require('./page-document');
+    const current = () => target?.profile===profile && !target.win.isDestroyed() &&
+      target.tabs?.wcOf(id)===wc && page.current(wc,before) && wc.getURL()===before.url && !page.navigating(wc);
+    if (!current()) return NO_TAB;
+    if (op==='mute' || op==='unmute') return target.tabs.setMuted(id,op==='mute') ? {ok:true} : NO_TAB;
+    const media = require('./media-player'), playback = media.tabPlayback(target,id);
+    if (!playback || (op==='play' ? playback!=='paused' : playback!=='playing')) {
+      return {ok:false,error:'refused',message:'Playback changed. Choose the tab again.'};
+    }
+    if (op!=='visualize') return media.setPlayback(wc,op,current);
+    const viz = require('./visualizer');
+    if (target!==W) ctx.focusWindow(target);
+    if (!current()) return NO_TAB;
+    await viz.open(target,{tabId:id});
+    return current() && viz.visualizing(wc) ? {ok:true} : NO_TAB;
   });
   ctx.handle('tabs:focus-result', ({ id }, meta) => {
     if (!isBar(meta) || meta.profile.incognito) return { ok: false, error: 'forbidden' };
@@ -220,7 +263,7 @@ if (require.main === module) {
   tabsOf = Q => (Q === P ? M : null);
   const windows = [], focused = [];
   register({ handle: (ch, fn) => { h[ch] = fn; }, windowsOf: () => windows, focusWindow: W => focused.push(W) });
-  assert.deepEqual(Object.keys(h).sort(), ['groups:update', 'tabs:all', 'tabs:focus-result', 'tabs:move', 'tabs:move-group', 'tabs:move-many', 'tabs:search']);
+  assert.deepEqual(Object.keys(h).sort(), ['groups:update', 'tabs:all', 'tabs:audio-result', 'tabs:focus-result', 'tabs:move', 'tabs:move-group', 'tabs:move-many', 'tabs:search']);
   const call = (ch, p = {}, Q = P) => h[ch](p, { profile: Q });
   assert.equal(call('tabs:move', { id: 1, index: 0 }, { id: 'other' }).error, 'no-tab', 'no window for that profile');
   for (const p of [{}, { id: '1', index: 0 }, { id: 1, index: -1 }, { id: 1, index: 1.5 }, { id: 1, index: 0, group: '7' }, { id: 1, index: 0, group: 8 }])

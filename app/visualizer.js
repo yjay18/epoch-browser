@@ -20,6 +20,7 @@ const enabled = (W, mode) => placementOn(settings(W), mode, reduced());
 let picture;
 const presentations = function* () { yield* states.values(); if (picture) yield picture; };
 const pictureFor = wc => !!picture?.panel && picture.pin === wc;
+const visualizing = wc => !!wc && Array.from(presentations()).some(s => !s.mic && s.screen && (s.pin || s.source) === wc);
 const subscribers = function* () { yield* presentations(); yield* automatic.values(); };
 const currentState = s => s.explicit ? picture === s : (s.automatic ? automatic : states).get(s.W) === s;
 const visible = W => !W.win.isDestroyed() && !W.vizHidden && (context.isTest || W.win.isVisible()) && !W.win.isMinimized();
@@ -175,6 +176,7 @@ function disposePresentation(s, focus = false) {
   }
   clearTimeout(s.fadeTimer);
   sync(W);
+  context?.audioChanged?.(W);
   if (focus && !s.panel && !W.win.isDestroyed()) W.tabs.wcOf(W.tabs.activeId())?.focus();
   return true;
 }
@@ -200,6 +202,7 @@ function refresh(s) {
   if (source === s.source) return;
   release(s);
   s.source = source;
+  if (!s.automatic) context?.audioChanged?.(s.W);
   if (s.rate && source) start(s);
   configure(s);
 }
@@ -916,4 +919,4 @@ function testFixture(enabled, permissionProbe, reduceMotion, lyricsBaseURL) {
 function mediaPolicyChanged() {
   for (const s of presentations()) lyrics.sync(s, context);
 }
-module.exports = { pictureFor, mediaPolicyChanged, allowsHomeFrame, bind, sync, depart, input, testFixture, register, watch, close, raise, toggle, open, muteChanged, isListener, allowCapture };
+module.exports = { pictureFor, visualizing, mediaPolicyChanged, allowsHomeFrame, bind, sync, depart, input, testFixture, register, watch, close, raise, toggle, open, muteChanged, isListener, allowCapture };

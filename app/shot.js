@@ -1692,6 +1692,57 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     }
   }
 
+  async function passAudio(p) {
+    const prefs = require('./plugins').of(profile), saved = { theme:prefs.data.theme, auto:structuredClone(prefs.data.auto) };
+    const main = require('./main'), site = await require('./test/w6-media-fixture').create(), media = require('./media-state');
+    const before = tabs.activeId(), ids = [], size = win.getContentSize(), min = win.getMinimumSize();
+    const snap = async name => { await sleep(SETTLE_MS + 180); await shoot(p + 'control-search-' + name); };
+    let second, first;
+    async function prepare(wc, title, paused) {
+      await until('audio loaded', () => !wc.isLoading() && wc.getTitle()==='Long media fixture');
+      await wc.executeJavaScript('document.title='+JSON.stringify(title)+';media.muted=true;media.volume=0;media.loop=true;media.play().then(()=>true)', true);
+      await until('audio playing', () => wc.executeJavaScript('media.currentTime>0'));
+      if (paused) await wc.executeJavaScript('media.pause();true');
+      await until('audio state',async () => (await media.reconcile(wc))?.[paused?'paused':'playing']);
+    }
+    try {
+      prefs.configure({theme:'dot-dark',auto:{...saved.auto,mode:'off'}});
+      for (const [title,paused] of [['Small Hours — Window Seat',false],['Night tides · The shipping forecast',true]]) {
+        const id = tabs.create({url:site.url+'/long'}); ids.push(id);
+        await prepare(tabs.wcOf(id),title,paused);
+      }
+      const target = url + 'tp/keepers', id = tabs.create({url:target}); ids.push(id); await loaded(id,target);
+      first = tabs.wcOf(id);
+      const windows = new Set(main.windowsOf(profile));
+      if (!main.newWindow(profile, m => m.create({url:site.url+'/radio'})).ok) throw Error('Could not open the second player');
+      second = main.windowsOf(profile).find(w=>!windows.has(w));
+      await second.shellReady;
+      const other = second.tabs, radio = other.activeId();
+      await prepare(other.wcOf(radio),'Radio Station — The long way home with Maeve Kelly',false);
+      other.setMuted(radio,true);
+      await S("openTabSearch('');true"); await overlay(true);
+      await until('tab from the other window', () => S('!!tabResults.querySelector(".win") && !tsAudioBtn.hidden'));
+      await S("tsAudioBtn.click();true");
+      await until('playback buttons', () => S("tabResults.querySelectorAll('[data-slot=playback]').length===3"));
+      await snap('players');
+      prefs.configure({theme:'dot-light'});
+      win.setMinimumSize(360,480); win.setContentSize(388,576); win.emit('resize');
+      await until('compact players', () => shellView.getBounds().width===388);
+      await fit(swc,shellView.getBounds()); await fit(first,tabs.viewOf(id).getBounds());
+      await S("tabResults.querySelector('[data-slot=playback]').focus();true");
+      await snap('narrow');
+    } finally {
+      await S('closeTabSearch();true').catch(()=>{});
+      for (const w of [first,swc]) if (w && !w.isDestroyed() && w.debugger.isAttached()) await unfit(w);
+      if (second && !second.win.isDestroyed()) second.win.close();
+      win.setContentSize(...size); win.setMinimumSize(...min); win.emit('resize');
+      if (tabs.has(before)) tabs.activate(before);
+      for (const id of ids) if (tabs.has(id)) tabs.close(id);
+      prefs.configure(saved);
+      await site.close();
+    }
+  }
+
   async function passLibrary(p, web) {
     const prefs = require('./plugins').of(profile), saved = { theme:prefs.data.theme, auto:structuredClone(prefs.data.auto) };
     const size = win.getContentSize(), wc = tabs.wcOf(web), space = tabs.currentSpace();
@@ -2640,7 +2691,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('#key to close', async () => !await visible('#key'));
 
       // Design iteration: DOT_SHOT_PASSES=passW26Settings,passW6SchedPanel captures only those passes (no count check).
-      if (ONLY) { const named = { passSiteRepair, passLibrary, passImportLimits, passImportFiles, passCommands, passTabSearch, passRequests, passSetup, passAgentControl, passDrawLibrary, passUploadCard, passW76DrawText, passW7YesCards, passF, passFeedback, passWave2Keys, passWave3Import, passAiOff, passMaterials, pass5b, pass5f, passW6Widget, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW8Widgets, passW28Designs, passW26Settings, passW75Menus, passW9Docs, passWave5Listen, passLaunch };
+      if (ONLY) { const named = { passAudio, passSiteRepair, passLibrary, passImportLimits, passImportFiles, passCommands, passTabSearch, passRequests, passSetup, passAgentControl, passDrawLibrary, passUploadCard, passW76DrawText, passW7YesCards, passF, passFeedback, passWave2Keys, passWave3Import, passAiOff, passMaterials, pass5b, pass5f, passW6Widget, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW8Widgets, passW28Designs, passW26Settings, passW75Menus, passW9Docs, passWave5Listen, passLaunch };
         for (const name of ONLY) { if (!named[name]) throw new Error('Unknown pass ' + name); await withCity(profile, () => named[name](p, web)); }
         break; }
       if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await withCity(profile, () => pass45(p, web)); await pass46(p, web); await withCity(profile, () => pass5a(p, web)); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await withCity(profile, () => pass5f(p, web)); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web);

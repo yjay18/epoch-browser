@@ -1103,7 +1103,10 @@ function tabFilter(button) {
   for (const b of [tsOpenBtn, tsAudioBtn, tsArchiveBtn]) b.setAttribute('aria-pressed', String(b === button));
   tabQuery.placeholder = tsArchived ? 'Search archived tabs' : tsAudio ? 'Search audio tabs' : 'Search tabs';
   tabQuery.setAttribute('aria-label', tabQuery.placeholder);
-  tabResults.setAttribute('aria-label', tsArchived ? 'Archived tabs' : tsAudio ? 'Playing or muted tabs' : 'Open tabs');
+  tabQuery.setAttribute('aria-haspopup', tsAudio ? 'grid' : 'listbox');
+  tabResults.setAttribute('role', tsAudio ? 'grid' : 'listbox');
+  tabResults.setAttribute('aria-label', tsArchived ? 'Archived tabs' : tsAudio ? 'Playing, paused or muted tabs' : 'Open tabs');
+  $('#tabAudioNote').hidden = true;
   if (reload) { tsRows = null; if (tsArchived) call(dot.tabs.search(false)); }
   tsSelId = 0; tabResults.scrollTop = 0; tabQuery.focus(); renderTabSearch();
   if (reload) loadTabSearch();
@@ -1114,8 +1117,55 @@ const noScheme = u => u.replace(/^[a-z][a-z0-9+.-]*:(?:\/\/)?/i, '');
 // every word, lower case, in the title, the address without its scheme, or the group's name
 const tsHits = () => {
   const words = norm(tabQuery.value).split(' ').filter(Boolean);
-  return (tsRows || []).filter(r => (!tsAudio || r.audible || r.muted) && words.every(w => r.hay.includes(w)));
+  return (tsRows || []).filter(r => (!tsAudio || r.audio || r.audible || r.muted) && words.every(w => r.hay.includes(w)));
 };
+const busyAudio = new Set();
+async function tabAudioAction(row, op, button) {
+  const {id, audio:{key}} = row;
+  if (busyAudio.has(key) || !tsAudio || tabSearch.hidden) return;
+  busyAudio.add(key);
+  button.setAttribute('aria-disabled','true');
+  const note = $('#tabAudioNote');
+  note.hidden = true;
+  const result = await call(dot.tabs.audioResult(id,key,op));
+  busyAudio.delete(key);
+  button.removeAttribute('aria-disabled');
+  if (!tsAudio || tabSearch.hidden || !tsRows?.some(r=>r.id===id && r.audio?.key===key)) return;
+  if (!result.ok) { note.textContent = refusal(result); note.hidden = false; }
+  if (result.ok && op==='visualize') closeTabSearch();
+  else loadTabSearch();
+}
+function audioRow(li, r, ico, copy) {
+  li.classList.add('tab-audio');
+  li.setAttribute('role','row');
+  const cell = el('div','audio-track'), go = el('button','audio-go'), audio = r.audio;
+  cell.setAttribute('role','gridcell'); go.type='button'; go.dataset.slot='open';
+  const host = r.where.split(/[/?#]/)[0].split('@').pop();
+  const location = [r.windowLabel,r.spaceLabel,host].filter(Boolean).join(' · ');
+  const state = audio?.playback === 'paused' ? 'Paused' : audio?.playback === 'playing' || r.audible ? 'Playing' : '';
+  const flags = [audio?.visualizing && 'Visualizing',state,r.muted && 'Muted'].filter(Boolean).join(' · ');
+  const meta = el('span','u', [flags,location].filter(Boolean).join(' · '));
+  meta.title = meta.textContent;
+  go.title = 'Go to tab · ' + r.title;
+  go.setAttribute('aria-label', [go.title,meta.textContent].filter(Boolean).join(' · '));
+  copy.append(meta); go.append(ico,copy); cell.append(go); li.append(cell);
+  if (!audio) return li;
+  const control = (slot,op,icon,label) => {
+    const wrap = el('span','audio-cell'), b = el('button','audio-control');
+    wrap.setAttribute('role','gridcell'); b.type='button'; b.dataset.slot=slot;
+    b.title=label; b.setAttribute('aria-label',label + ' · ' + r.title);
+    b.append(glyph(icon));
+    if (slot==='visualize') b.append(el('span','',label));
+    b.onclick = e => { e.stopPropagation(); tabAudioAction(r,op,b); };
+    wrap.append(b); li.append(wrap);
+  };
+  // Keep the playback and mute buttons in place when Visualize disappears on pause.
+  if (audio.playback==='playing') control('visualize','visualize','g-wave','Visualize');
+  if (audio.playback==='playing') control('playback','pause','g-pause','Pause');
+  else if (audio.playback==='paused') control('playback','play','g-play','Play');
+  control('sound',r.muted?'unmute':'mute',r.muted?'g-muted':'g-sound',r.muted?'Unmute':'Mute');
+  return li;
+}
 function tsRow(r, on) {
   const li = el('li'); li.id = 'ts' + r.id; li.dataset.id = r.id;
   li.setAttribute('role', 'option'); li.setAttribute('aria-selected', String(on));
@@ -1126,6 +1176,7 @@ function tsRow(r, on) {
   const copy = el('span', 'tab-match'), title = el('span', 't', r.title);
   title.dir = 'auto'; title.title = r.title;
   copy.append(title);
+  if (tsAudio) return audioRow(li,r,ico,copy);
   if (r.where && r.title.toLowerCase() !== r.where.toLowerCase()) copy.append(el('span', 'u', r.where));
   li.append(ico, copy);
   if (r.group) { const g = paintGroup(el('span', 'g'), r.group.color); g.append(el('i'), r.group.name); li.append(g); }
@@ -1144,6 +1195,11 @@ function tsRow(r, on) {
   }
   return li;
 }
+function selectTabRow(li, on) {
+  if (!li) return;
+  li.setAttribute('aria-selected', String(on));
+  if (tsAudio) for (const b of li.querySelectorAll('button')) b.tabIndex = on ? 0 : -1;
+}
 function renderTabSearch() {
   if (tabSearch.hidden) return;
   const hits = tsHits();
@@ -1154,7 +1210,23 @@ function renderTabSearch() {
   tsSelId = hits[i]?.id || 0;
   const empty = tabQuery.value.trim() ? 'No matching tabs' : tsArchived ? 'No archived tabs' : tsAudio ? 'No audio tabs' : 'No matching tabs';
   tsCount.textContent = tsRows ? String(hits.length) : '';
-  tabResults.replaceChildren(...hits.map((r, k) => tsRow(r, k === i)), ...(!hits.length && tsRows ? [el('li', 'empty', tsNote || empty)] : []));
+  const focus = tsAudio && tabResults.contains(document.activeElement) ? document.activeElement : null;
+  const row = focus?.closest('li')?.id, slot = focus?.dataset.slot;
+  const items = hits.map((r, k) => {
+    const li = tsRow(r, k === i);
+    if (tsAudio) selectTabRow(li, k === i);
+    return li;
+  });
+  if (!hits.length && tsRows) {
+    const none = el('li', 'empty', tsNote || empty);
+    if (tsAudio) { none.setAttribute('role','row'); none.replaceChildren(el('span','',none.textContent)); none.firstChild.setAttribute('role','gridcell'); }
+    items.push(none);
+  }
+  tabResults.replaceChildren(...items);
+  if (slot) {
+    const item = document.getElementById(row);
+    (item?.querySelector('[data-slot="'+slot+'"]') || item?.querySelector('.audio-go') || tabQuery).focus({preventScroll:true});
+  }
   if (tsSelId) {
     tabQuery.setAttribute('aria-activedescendant', 'ts' + tsSelId);
     if (chooseActive) document.getElementById('ts' + tsSelId)?.scrollIntoView({ block: 'nearest' });
@@ -1172,10 +1244,10 @@ async function loadTabSearch() {
     const current = typeof t.current === 'boolean' ? t.current : t.space === space;
     const windowLabel = !tsArchived && t.otherWindow ? 'Window ' + t.otherWindow : '';
     return { id: t.id, title, windowLabel, where: url.replace(/^([^/?#]+)\/$/, '$1'), group, active: t.active === true, pinned: t.pinned === true,
-      audible: t.audible === true, muted: t.muted === true, favicon: favOk(t.favicon) ? t.favicon : '',
+      audible: t.audible === true, muted: t.muted === true, audio: t.audio, favicon: favOk(t.favicon) ? t.favicon : '',
       spaceLabel: current ? '' : String(t.spaceLabel || t.space || '').slice(0, 64), hay: [title, url, group?.name || '', windowLabel].join('\n').toLowerCase() };
   });
-  if (!tsArchived) tsAudioBtn.hidden = !tsAudio && !tsRows.some(r => r.muted || r.audible);
+  if (!tsArchived) tsAudioBtn.hidden = !tsAudio && !tsRows.some(r => r.audio || r.muted || r.audible);
   renderTabSearch();
 }
 function tabSearchChanged() {
@@ -1218,24 +1290,45 @@ async function pickTab(id) {   // main switches space and opens a collapsed grou
   const r = await call(pending);
   if (!r.ok) echo(errText(r));
 }
-tabQuery.addEventListener('input', () => { tsSelId = 0; tabResults.scrollTop = 0; renderTabSearch(); });
+tabQuery.addEventListener('input', () => { $('#tabAudioNote').hidden = true; tsSelId = 0; tabResults.scrollTop = 0; renderTabSearch(); });
 tabQuery.addEventListener('keydown', e => {
   if (e.isComposing) return;
   const hits = tsHits(), i = Math.max(0, hits.findIndex(r => r.id === tsSelId));
   if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && hits.length) {
     e.preventDefault();
-    document.getElementById('ts' + tsSelId)?.setAttribute('aria-selected', 'false');
+    selectTabRow(document.getElementById('ts' + tsSelId), false);
     tsSelId = hits[(i + (e.key === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length].id;
     const selected = document.getElementById('ts' + tsSelId);
-    selected?.setAttribute('aria-selected', 'true');
+    selectTabRow(selected, true);
     tabQuery.setAttribute('aria-activedescendant', 'ts' + tsSelId);
     selected?.scrollIntoView({ block: 'nearest' });
   } else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (hits[i]) pickTab(hits[i].id); }
 });
-// Leaving the field for another part of the bar closes the list; the window losing focus keeps it.
-tabQuery.addEventListener('blur', () => setTimeout(() => { if (document.hasFocus() && !tabSearch.contains(document.activeElement)) closeTabSearch(); }, 0));
+// Tabbing out of the field, filters or player closes the list. Losing window focus keeps it.
+tabSearch.addEventListener('focusout', () => setTimeout(() => { if (document.hasFocus() && !tabSearch.contains(document.activeElement)) closeTabSearch(); }, 0));
 tabResults.addEventListener('mousedown', e => e.preventDefault());   // keep focus in the field
 tabResults.addEventListener('click', e => { const li = e.target.closest('li[data-id]'); if (li) pickTab(tsArchived ? li.dataset.id : +li.dataset.id); });
+tabResults.addEventListener('focusin', e => {
+  const li = e.target.closest('.tab-audio');
+  if (!li) return;
+  selectTabRow(document.getElementById('ts' + tsSelId), false);
+  tsSelId = Number(li.dataset.id);
+  selectTabRow(li, true);
+  tabQuery.setAttribute('aria-activedescendant',li.id);
+});
+tabResults.addEventListener('keydown', e => {
+  if (!tsAudio || e.isComposing || !['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)) return;
+  const li = e.target.closest('.tab-audio');
+  if (!li) return;
+  e.preventDefault();
+  if (e.key==='ArrowLeft' || e.key==='ArrowRight') {
+    const buttons = Array.from(li.querySelectorAll('button')), index = buttons.indexOf(e.target);
+    buttons[index + (e.key==='ArrowLeft' ? -1 : 1)]?.focus();
+    return;
+  }
+  const next = e.key==='ArrowUp' ? li.previousElementSibling : li.nextElementSibling;
+  (next?.querySelector('[data-slot="'+e.target.dataset.slot+'"]') || next?.querySelector('button') || tabQuery).focus();
+});
 tabSearchBtn.addEventListener('mousedown', e => e.preventDefault());   // a second click closes the list (the field keeps focus)
 tabSearchBtn.onclick = () => (isRail ? call(dot.ui.focus('tabs')) : tabSearch.hidden ? openTabSearch('') : closeTabSearch());
 addEventListener('resize', () => { if (!tabSearch.hidden) placeTabSearch(); });

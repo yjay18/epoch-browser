@@ -19,6 +19,8 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 ## Current rules
 
+§359. Find tabs › Audio lists playing, recently paused and muted tabs. Activate the title to go there. Playback controls leave the current tab in place. Visualize pins a playing web tab in its own window.
+
 §357. Only a watched page can pause ad filtering for a single reload. Report blockingPaused separately from the saved site policy. Never restore this flag from a session.
 
 §353. History and Bookmarks keep the search in the panel. Page by 50 and clamp after deletions. History is profile-wide. Bookmarks are space-specific. Keep the existing bar suggestion limits and ranking.

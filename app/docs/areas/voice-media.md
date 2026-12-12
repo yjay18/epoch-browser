@@ -16,6 +16,8 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 ## Current rules
 
+§359. The sidebar and Find tabs › Audio target the observed player. Keep its element and source inside the isolated world. Unstarted previews are not a fallback. Only explicit Visualize opens a pinned presentation.
+
 §339. Use `ctx.response` for smooth accents across modes and Paradox acts. Keep the existing 128-bin spectrum as the only input for its twelve bands. Integrate velocity over frame time. Do not multiply a changing speed by absolute song time. Keep one readable lyric line even when a design depicts its words in the scene.
 
 §338. In the full presentation **G** opens the local scene gallery. **L** opens the reader for a tab with Lyrics on. Check title and whole artist credits before using a recording's length. Offer ambiguous versions and manual search, keep hand-picked lyrics in this profile's memory and keep a local file in this presentation only. Only a pinned, seekable player can jump to a lyric. A local file or explicit version choice never starts a new identification or transcription. Preserve Arabic, Indic and CJK text and shape complex lines once. The existing per-design lettering yields to the reader.

@@ -590,6 +590,28 @@ body.overlay.pane-drop::before { display: none; }
   #tabResults .tab-place { max-width:30%; }
 }
 #tabResults .mk svg { width: 10px; height: 10px; fill: currentColor; }
+#tabAudioNote { margin:6px 9px; color:var(--soft); font:12px/1.4 var(--sans); }
+#tabAudioNote:not([hidden]) + #tabResults { max-height:min(432px,calc(100vh - var(--bar-h) - 181px)); }
+#tabResults .tab-audio { gap:4px; min-height:54px; padding:5px 8px; }
+#tabResults .audio-track { flex:1; min-width:0; }
+#tabResults .audio-go, #tabResults .audio-control { display:flex; align-items:center; border:0; border-radius:7px; color:var(--fg); background:transparent; }
+#tabResults .audio-go { width:100%; min-width:0; padding:4px 3px; gap:10px; text-align:left; }
+#tabResults .audio-go .tab-match { grid-template-columns:minmax(0,1fr); }
+#tabResults .audio-go .u { font:12px/1.3 var(--sans); color:var(--soft); }
+#tabResults .audio-control { justify-content:center; padding:0; height:32px; width:32px; }
+#tabResults .audio-control svg { width:15px; height:15px; fill:currentColor; }
+#tabResults .audio-control[data-slot=visualize] { width:auto; padding-inline:10px; margin-right:4px; gap:7px; font:500 12px var(--sans); background:color-mix(in srgb,var(--accent) 12%,transparent); }
+#tabResults .audio-control[data-slot=visualize] svg { color:var(--accent); }
+#tabResults .audio-control:hover { background:color-mix(in srgb,var(--fg) 10%,transparent); }
+#tabResults .audio-control[data-slot=visualize]:hover { background:color-mix(in srgb,var(--accent) 22%,transparent); }
+#tabResults .audio-control[aria-disabled=true] { opacity:.55; }
+#tabResults .tab-audio button:focus-visible { outline:1.5px solid var(--accent); outline-offset:0; }
+@media (max-width:470px) {
+  #tabResults .audio-control[data-slot=visualize] { width:32px; padding:0; margin:0; }
+  #tabResults .audio-control[data-slot=visualize] span { display:none; }
+  #tabResults .tab-audio { padding-inline:5px; gap:2px; }
+  #tabResults .audio-go { gap:7px; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   #tabs.sorting > :is(.tab, .glabel) { transition: none; }

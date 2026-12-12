@@ -19,6 +19,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§359. Only the issuing main bar can use a live tabs:audio-result key. Recheck owner, tab and committed document before playback. Treat media:state and site-styles:state as passive reads of the sending window.
+
 §355. Use the sending W for window-specific passive reads. Avoid changing the current window for a periodic refresh or a profile notification.
 
 §354. An exact Settings section or description-only hit opens that section. A specific row can still be operated with Return. Never count unrelated rows as matches or operate them from the section name.

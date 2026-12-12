@@ -314,6 +314,17 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       ready() && state(W)?.pin === second && state(W)?.source === second && tabs.activeId() === a);
     viz.close(W);
     const shell = W.shellView.webContents;
+    await shell.executeJavaScript('openTabSearch();true');
+    await required('359 Audio is available from Find tabs', () => shell.executeJavaScript('!tsAudioBtn.hidden'));
+    await shell.executeJavaScript('tsAudioBtn.click();true');
+    const direct = `document.querySelector('#ts${b} [data-slot=visualize]')`;
+    await required('359 Each playing tab has its own visualizer target', () => shell.executeJavaScript(
+      `!!${direct} && !!document.querySelector('#ts${a} [data-slot=visualize]')`));
+    await shell.executeJavaScript(direct+'.click();true');
+    await required('359 Find tabs pins a background player and dismisses search without activating its tab', () =>
+      ready() && state(W)?.pin === second && state(W)?.source === second && tabs.activeId() === a &&
+      shell.executeJavaScript('tabSearch.hidden'));
+    viz.close(W);
     const action = { tabId: b, op: 'visualize' };
     check('Forged requests from a web page are refused',
       (await invoke('tabs:menu', first, { id: a, audio: true })).error === 'forbidden' &&

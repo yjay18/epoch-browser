@@ -29,6 +29,40 @@ module.exports = async ({ S: rootS, check, until, mainExports, invoke }) => {
     await until(() => lw.executeJavaScript('media.currentTime > 0')); await lw.executeJavaScript('media.pause();true'); await mediaState.reconcile(lw);
     check('W6 paused long media remains available', (await media.state(owner))?.paused === true && tabs.resourceTabs().find(t => t.id === long).mediaPlaying);
     check('W6 media channels refuse a page and a subframe', (await invoke('media:state', lw)).error === 'forbidden' && (await require('electron').ipcMain._invokeHandlers.get('media:action')({ sender: owner.shellView.webContents, senderFrame: {} }, { tabId: long, op: 'go' })).ok === false);
+    await lw.executeJavaScript("window.intro = new Audio(media.src); document.body.prepend(intro); media.loop=true; true");
+    const other = await make('/other'), ow = tabs.wcOf(other);
+    ow.setAudioMuted(true);
+    await ow.executeJavaScript("document.title='Second player';media.loop=true;media.play().then(()=>true)", true);
+    tabs.activate(front);
+    await until(async () => { await mediaState.reconcile(ow); return media.tabPlayback(owner,other)==='playing'; });
+    await S("openTabSearch();true");
+    await until(() => S("!tsAudioBtn.hidden"));
+    await S("tsAudioBtn.click();true");
+    const uiPlayer = id => "document.querySelector('#ts" + id + " [data-slot=playback]')";
+    const lp = uiPlayer(long), op = uiPlayer(other);
+    check('359 Audio shows paused and playing pages independently of the sidebar candidate',
+      !!await until(() => S(lp + "?.title==='Play' && " + op + "?.title==='Pause' && tabResults.getAttribute('role')==='grid'")) &&
+      media.candidate(owner)?.source.tabId===other);
+    await S(lp + ".focus(); " + lp + ".click();true");
+    check('359 Play resumes the right element, keeps keyboard focus and leaves the other tab and current page alone',
+      !!await until(() => S(lp + "?.title==='Pause' && document.activeElement===" + lp)) &&
+      await lw.executeJavaScript('!media.paused && intro.paused') && await ow.executeJavaScript('!media.paused') && tabs.activeId()===front);
+    await S("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));true");
+    check('359 Arrow down follows playback controls without activating a result', await S("document.activeElement===" + op) && tabs.activeId()===front);
+    await S(op + ".click();true");
+    check('359 Pause targets only the requested player and does not jump to the tab',
+      !!await until(() => S(op + "?.title==='Play' && document.activeElement===" + op)) &&
+      await lw.executeJavaScript('!media.paused && intro.paused') && await ow.executeJavaScript('media.paused') && tabs.activeId()===front);
+    const oldAudio = await S("tsRows.find(r=>r.id===" + other + ").audio.key");
+    const replay = () => S("dot.tabs.audioResult(" + other + "," + oldAudio + ",'play')");
+    ow.reload();
+    check('359 Old Play is invalid during and after a same-address reload', !(await replay()).ok &&
+      !!await until(() => ow.executeJavaScript('media.paused && media.currentTime===0').catch(()=>false)) && !(await replay()).ok);
+    await S("closeTabSearch();true"); tabs.close(other);
+    check('359 Sidebar toggle pauses then resumes the same element ahead of an unused preview',
+      (await media.action(owner,{tabId:long,op:'toggle'})).ok && await lw.executeJavaScript('media.paused') &&
+      (await media.action(owner,{tabId:long,op:'toggle'})).ok && await lw.executeJavaScript('!media.paused && intro.paused'));
+    await lw.executeJavaScript('media.pause();media.loop=false;intro.remove();true');
     await lw.executeJavaScript('media.currentTime=media.duration;true'); await mediaState.reconcile(lw);
     const g = tabs.group([beep, long], { name: 'AI', color: '#ff6a2b' }); tabs.pin(front, true); await drawn(long);
     for (const theme of ['dark', 'light']) {

@@ -71,7 +71,8 @@ Drag tabs or group labels to reorder; Escape cancels the drag.
 Right-click a tab to pin, duplicate, mute, group, move to another window or close a batch.
 Pins stay out of Close other tabs and Close tabs to the right.
 Cmd+Shift+T reopens the last closed batch with its groups and order.
-Tab search starts at the active tab. It shows the window and space for tabs elsewhere. Select a match to bring the existing tab forward and expand its group. Audio filters the list to playing or muted tabs. Open and Archived keep the same search words. Private windows search their own open tabs only.
+Tab search starts at the active tab. It shows the window and space for tabs elsewhere. Select a match to bring the existing tab forward and expand its group. Open, Audio and Archived keep the same search words. Private windows search their own open tabs only.
+Choose **Audio** to find playing, recently paused or muted tabs. Pause, play or mute a player without switching pages. Tab to a player’s controls, then use left and right to move between actions or up and down to reach a different player.
 Group, split, busy-task and owner-typing protections also constrain bulk closes.
 
 Saved sessions restore URLs/titles, tab order, groups, pins and splits.
@@ -383,8 +384,8 @@ Settings › AI › AI features hides and disables model features across profile
 ## Music visualizer
 
 Choose **View › Visualizer** or press **⌥⌘V** to follow the latest playing tab.
-Right-click a web tab’s speaker icon and choose **Visualize**, or use **Visualize**
-in the sidebar media player. Both open full screen pinned to that tab. Click
+Choose **Visualize** in **Find tabs › Audio**, the sidebar player or a web tab’s
+speaker menu. The visualizer opens full screen pinned to that tab in its own window. Click
 the speaker icon to toggle mute.
 Run `/visualize` on a web tab to pin it, or `/visualize mic` to listen to the room.
 Add a design name, as in `/visualize tunnel` or `/visualize mic vinyl`. Use the

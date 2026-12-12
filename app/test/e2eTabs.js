@@ -337,10 +337,32 @@ module.exports = async h => {
       await T(`document.getElementById('audioTabs').click();true`);
       check('349 Audio filters the same query to the matching muted tab', await T(`tabQuery.value==='charlie' && document.activeElement===tabQuery &&
         tabResults.children.length===1 && tabResults.firstElementChild.dataset.id==='${C2.id}' && tabResults.scrollWidth<=tabResults.clientWidth`));
+      const soundBtn = `document.querySelector('#ts${C2.id} [data-slot=sound]')`;
+      const audioKey = await T(`tsRows.find(r=>r.id===${C2.id}).audio?.key`);
+      const unmute = {id:C2.id,key:audioKey,op:'unmute'};
+      check('359 A result can only be controlled from the bar that displayed it', Number.isSafeInteger(audioKey) &&
+        !(await invoke('tabs:audio-result', W2.tabs.wcOf(C2.id), unmute)).ok &&
+        !(await invoke('tabs:audio-result', B2bar, unmute)).ok &&
+        !(await invoke('tabs:audio-result', bar, {...unmute,key:audioKey+1})).ok && W2.tabs.wcOf(C2.id).isAudioMuted());
+      await T('dot.tabs.all()');
+      await X2('dot.siteStyles.state({tabId:activeId,url:active().url})');
+      check('359 Background site-style reads after media updates leave the controlling bar current', mainExports.windowOf(PT)===WT);
+      await T(soundBtn + '.click();true');
+      const idleRemoved = await until(async () =>
+        !W2.tabs.wcOf(C2.id).isAudioMuted() && await T(`tabQuery.value==='charlie' && !tabSearch.hidden && tabResults.querySelector('.empty')?.textContent==='No matching tabs'`));
+      check('359 Unmute across windows keeps the search and current page, drops an idle result',
+        !!idleRemoved && m.activeId()===activeBefore && mainExports.windowOf(PT)===WT,
+        { muted:W2.tabs.wcOf(C2.id).isAudioMuted(), idleRemoved, current:mainExports.windowOf(PT)===WT, same:m.activeId()===activeBefore,
+          state:await T(`[tabQuery.value,tabSearch.hidden,tabResults.textContent,document.getElementById('tabAudioNote').textContent]`) });
+      await X2(`dot.tabs.act('mute')`);
+      await until(() => T(soundBtn + "?.title==='Unmute'"));
+      check('359 An old button cannot unmute a reappearing result', !(await invoke('tabs:audio-result', bar, unmute)).ok && W2.tabs.wcOf(C2.id).isAudioMuted());
+      const freshKey = await T(`tsRows.find(r=>r.id===${C2.id}).audio?.key`);
       key(bar,'Return');
       check('349 Enter focuses the existing window without moving the tab or losing page state', !!await until(async () =>
         !WT.tabSearchResults && mainExports.windowOf(PT)===W2 && await T('tabSearch.hidden')) && W2.tabs.activeId()===C2.id &&
         m.activeId()===activeBefore && (await W2.tabs.wcOf(C2.id).executeJavaScript('window.n'))===42);
+      check('359 Closing search also revokes the last playback result', !(await invoke('tabs:audio-result', bar, {...unmute,key:freshKey})).ok && W2.tabs.wcOf(C2.id).isAudioMuted());
       check('349 closing search drops the result binding', !(await T(`dot.tabs.focusResult(${C2.id})`)).ok);
       await X2(`dot.tabs.act('unmute')`);
       r = await X2(`dot.tabs.act('move-window')`);

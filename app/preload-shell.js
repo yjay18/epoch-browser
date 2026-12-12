@@ -106,6 +106,7 @@ if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.
     all: () => call('tabs:all', {}),
     search: open => call('tabs:search', { open }),
     focusResult: id => call('tabs:focus-result', { id }),
+    audioResult: (id, key, op) => call('tabs:audio-result', { id, key, op }),
     act: (op, { id, text } = {}) => call('tabs:act', { op, ...int('id', id), ...opt('text', text) })
   },
   windows: {
