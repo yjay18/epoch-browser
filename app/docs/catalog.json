@@ -4869,6 +4869,14 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "382": {
+      "summary": "Separate vocal cues from drums and retain playback events during a slow probe",
+      "areas": ["voice-media", "tabs-navigation", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "273", "scope": "Use new spectral peaks to recognize coincident attacks without a bass-level veto."},
+        {"kind": "amends", "target": "359", "scope": "Recheck a quiet start even when a previous playback read is in flight."}
+      ]
+    },
     "381": {
       "summary": "Remember a lyric correction only when the listener asks",
       "areas": ["voice-media", "profiles-spaces", "internal-pages-docs", "tests"],

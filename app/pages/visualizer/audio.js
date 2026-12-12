@@ -521,7 +521,7 @@
     }
 
     // Vocal onset detection: 250-3500 Hz tonal positive log-spectral flux, suppressing drums.
-    let vFlux = 0, vSum = 0, vPeak = 0;
+    let vFlux = 0, vSum = 0, vPeak = 0, rising = 0, peakRise = 0, secondRise = 0;
     if (hasPrevSpec) {
       for (let i = vocalI0; i < vocalI1; i++) {
         const cur = logMag[i];
@@ -530,6 +530,12 @@
         const d = cur - prevLogMag[i];
         if (d > 0) {
           const nb = 0.5 * (logMag[i - 2] + logMag[i + 2]);
+          rising += d;
+          if (cur >= logMag[i - 1] && cur >= logMag[i + 1]) {
+            const peak = Math.min(d, Math.max(0, cur - nb) * 2);
+            if (peak > peakRise) { secondRise = peakRise; peakRise = peak; }
+            else if (peak > secondRise) secondRise = peak;
+          }
           const tonal = cur > nb ? 1 + Math.min(2.0, (cur - nb) * 2.5) : 0.35;
           vFlux += d * tonal;
         }
@@ -538,11 +544,17 @@
     const vCount = Math.max(1, vocalI1 - vocalI0);
     const vMean = vSum / vCount;
     const vTonality = vMean > 1e-4 ? clamp((vPeak / vMean - 1.3) / 2.2, 0.15, 1.0) : 0;
-    const vSig = (vFlux / Math.sqrt(vCount)) * (0.35 + 0.65 * vTonality);
+    // A fading vowel can leave strong harmonics in an otherwise falling
+    // spectrum. Score how much of the *new* energy has a local peak. Bass
+    // and a simultaneous voice are allowed to rise together (§273).
+    const concentration = rising > 0 ? (peakRise + secondRise) / rising : 0;
+    const newTone = Math.min(vTonality, 4 * concentration);
+    const vSig = (vFlux / Math.sqrt(vCount)) * (0.35 + 0.65 * newTone);
     const vSt = histStats(vHist, histFill);
     const vThr = Math.max(0.055, vSt.mean * 1.65 + vSt.med * 0.70 + 0.030);
-    const drumKick = (A.kick.hit || t - lastKickT < 0.045) && !(vTonality > 0.48 && vSig > Math.max(0.14, kSpec * 0.60));
-    const drumSnare = (A.snare.hit || t - lastSnareT < 0.055) && !(vTonality > 0.65 && vSig > Math.max(0.22, sSnap * 1.35));
+    const clearVoice = vTonality > 0.8 && concentration > 0.15 && secondRise > 0.2 * peakRise;
+    const drumKick = (A.kick.hit || t - lastKickT < 0.045) && !clearVoice && !(vTonality > 0.48 && vSig > Math.max(0.14, kSpec * 0.60));
+    const drumSnare = (A.snare.hit || t - lastSnareT < 0.055) && !clearVoice && !(vTonality > 0.65 && vSig > Math.max(0.22, sSnap * 1.35));
     const drumHat = (A.hat.hit || t - lastHatT < 0.035) && vSig < hSpec * 0.9;
     const voiceBand = (bandE[2] + bandE[3] + bandE[4]) > onsetPeak * 0.06;
     if (
@@ -552,7 +564,7 @@
       !drumSnare &&
       !drumHat &&
       vSig > vThr &&
-      vSig >= prevVSig * 0.85 &&
+      (vSig >= prevVSig * 0.85 || clearVoice) &&
       t - lastVocalT > 0.095
     ) {
       A.vocal.hit = true;

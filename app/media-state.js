@@ -62,10 +62,28 @@ function observe(wc, changed) {
         if (r.state.eligible || r.audible) r.poll = setTimeout(r.read, POLL_MS);
         r.poll?.unref?.();
         return r.state;
-      })().finally(() => { r.pending = null; if (epoch !== r.epoch && records.get(wc) === r) { clearTimeout(r.poll); r.poll = setTimeout(r.read, 0); r.poll.unref?.(); } });
+      })().finally(() => {
+        r.pending = null;
+        if ((epoch !== r.epoch || r.dirty) && records.get(wc) === r) {
+          r.dirty = false;
+          clearTimeout(r.poll);
+          r.poll = setTimeout(r.read, 0);
+          r.poll.unref?.();
+        }
+      });
       return r.pending;
     };
-    const schedule = () => { clearTimeout(r.debounce); r.debounce = setTimeout(r.read, 120); r.debounce.unref?.(); };
+    const schedule = () => {
+      clearTimeout(r.debounce);
+      r.debounce = setTimeout(() => {
+        // A quiet stream may produce just one start event. If the previous
+        // probe already sampled the page, joining it would lose that change
+        // and an inactive result would never schedule another poll.
+        if (r.pending) r.dirty = true;
+        else r.read();
+      }, 120);
+      r.debounce.unref?.();
+    };
     const audio = e => { const audible = !!e?.audible; if (audible && !r.audible) r.audibleAt = Date.now(); r.audible = audible; schedule(); };
     const reset = (e, _url, inPlace, mainFrame) => { if ((e?.isMainFrame ?? mainFrame) === false || (e?.isSameDocument ?? inPlace)) return; r.epoch = ++nextEpoch; r.audible = false; clearTimeout(r.poll); publish({ playing: false, paused: false, eligible: false, lastPlay: null }); schedule(); };
     r.events = [['media-started-playing', schedule], ['media-paused', schedule], ['audio-state-changed', audio], ['did-start-navigation', reset], ['did-finish-load', schedule]];

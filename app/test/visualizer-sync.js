@@ -77,6 +77,37 @@ for (const bpm of [95, 120, 126, 132]) {
 }
 console.log('Silence produced zero onsets at every tempo and gain.');
 
+// A kick can arrive either under a fading vowel or together with a new one.
+// Its broadband tail should not give the fading vowel a second onset.
+for (const rate of [44100, 48000]) for (const kick of [0.005, 0.05, 0.15]) for (const fresh of [false, true]) {
+  let beat = false;
+  audio.attach({ sampleRate: rate }, {
+    getFloatFrequencyData(out) {
+      out.fill(-Infinity);
+      const bin = (i, amplitude) => { out[i] = 20 * Math.log10(amplitude); };
+      if (beat) {
+        bin(3, kick); bin(4, kick * 0.8); bin(5, kick * 0.5);
+        for (let i = 8; i < 100; i++) bin(i, 0.001 * Math.exp(-(i - 8) / 20));
+      }
+      if (!fresh || beat) {
+        const vowel = !fresh && beat ? 0.021 : 0.022;
+        for (let h = 1; h <= 4; h++) bin(h * 15, vowel / h);
+      }
+    },
+    getFloatTimeDomainData(out) {
+      for (let i = 0; i < out.length; i++) {
+        const t = 2 * Math.PI * i / 2048;
+        out[i] = (!fresh || beat ? 0.05 * Math.sin(15 * t) : 0) + (beat ? kick * Math.sin(4 * t) : 0);
+      }
+    }
+  });
+  for (let i = 0; i < 20; i++) audio.update(i / 60, 1 / 60);
+  beat = true;
+  const frame = audio.update(20 / 60, 1 / 60);
+  assert.equal(frame.vocal.hit, fresh, 'vocal, Hz ' + rate + ', kick ' + kick + ', new vowel ' + fresh);
+  if (kick >= 0.05) assert.equal(frame.kick.hit, true, 'kick, Hz ' + rate + ', kick ' + kick);
+}
+
 audio.attach({ sampleRate }, {
   getFloatFrequencyData(out) {
     out.fill(-Infinity);
