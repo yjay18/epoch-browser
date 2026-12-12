@@ -16,6 +16,8 @@ Preserve fuses, VMP-before-signing, notarization and Team ID/update gates. MCP n
 
 ## Current rules
 
+§377. Windows releases use build/verify-windows.js to compare the x64 app inside the final NSIS installer with win-unpacked before either early or regular signing, even on --no-build. Use the fake test/release.js runners to exercise the refusal paths.
+
 §375. Use the launch guard to accept a healthy second window if the first closes. The feed and launch fixtures cover refused writes, invalid staging, rechecking and one restart offer. Native upgrade and rollback on a signed app remain separate release checks.
 
 Windows taskbar icon sizes use the full plate cropped from the macOS icon artwork.
@@ -65,6 +67,7 @@ Windows taskbar icon sizes use the full plate cropped from the macOS icon artwor
 - [build/installer.nsh](../../build/installer.nsh) — No leading header comment &#40;nsh&#41;.
 - [build/make-icon.js](../../build/make-icon.js) — Makes the app icon: &#96;electron build/make-icon.js&#96; -&#62; build/icon.iconset/&#42;.png -&#62; build/icon.icns &#40;macOS iconutil&#41;. A hidden offscreen page draws…
 - [build/release.local.example.json](../../build/release.local.example.json) — No leading header comment &#40;json&#41;.
+- [build/verify-windows.js](../../build/verify-windows.js) — Release-only. Inspect the NSIS archive as data, without launching or installing it.
 - [mcp-server.js](../../mcp-server.js) — Local MCP endpoint inside Dot: a Unix-domain socket that the stdio bridge &#40;bin/dot-mcp.js&#41; connects to. Dot speaks MCP here &#40;initialize, ping,…
 - [package.json](../../package.json) — Pinned dependencies, Node gates, development scripts and Mac packaging configuration.
 - [release-config.js](../../release-config.js) — Build-time public update feed, signing key and feedback configuration &#40;ARCHITECTURE.md §244, §245, §248&#41;.

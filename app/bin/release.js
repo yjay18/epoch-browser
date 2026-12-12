@@ -391,48 +391,53 @@ async function runRelease(opts = {}) {
     run('/usr/bin/ditto', ['-c', '-k', '--keepParent', bundle, assetPath], { cwd: appDir });
   }
 
-  // Step 4: write and sign manifest (§251).
+  // Step 4: check the exact installer we'll sign. The setup wrapper itself is
+  // a 32-bit process, so check the x64 app inside it, including --no-build.
   const assetBytes = fsImpl.readFileSync(assetPath);
-  if (win && (assetBytes[0] !== 0x4d || assetBytes[1] !== 0x5a)) throw new Error('Invalid installer PE header');
-  const dmgBuf = win ? null : fsImpl.readFileSync(dmg);
-  const sha512 = crypto.createHash('sha512').update(assetBytes).digest('hex');
-  const meta = { platform, arch, channel, version, file: assetFile, sha512, vmp: true, notes };
-  meta.sig = updates.signManifest(meta, privKey);
-  updates.verifyManifestSignature(meta, cfg.updateKey);
-  if (early && !win) {
-    meta.dmgSha256 = crypto.createHash('sha256').update(dmgBuf).digest('hex');
-    meta.dmgSig = crypto.sign(null, dmgProofPayload(meta), privKey).toString('base64');
-  }
-  const manifestPath = path.join(appDir, 'dist', manifestName);
-  fsImpl.writeFileSync(manifestPath, JSON.stringify(meta, null, 2) + '\n');
+  if (win) return require('../build/verify-windows').withVerifiedInstaller(bundle, assetFile, assetBytes, signedRelease, opts.archiveTools);
+  return signedRelease(assetPath);
 
-  // Step 5: upload zip, upload DMG, update/seal/push site vault, then upload manifest last.
-  const prefix = feedPrefix(cfg.updateFeed);
-  await checkLiveAssets();
-  let assetUploaded = false;
-  let manifestUploaded = false;
-  try {
-    blobPut(run, env, assetPath, prefix + assetFile, 60, replace);
-    assetUploaded = true;
-    if (!win) blobPut(run, env, dmg, prefix + dmgFile, 60, replace);
-    if (!win) log(`Download size: ${formatMB(assetBytes.length)} zip, ${formatMB(dmgBuf.length)} DMG. ${BLOB_FREE_NOTE}`);
-    if (!early && !win) {
-      await updateSiteVault({ env, fsImpl, run, ask, log, cfg, arch, version, dmgFile, dmgBuf });
+  async function signedRelease(verifiedPath) {
+    const dmgBuf = win ? null : fsImpl.readFileSync(dmg);
+    const sha512 = crypto.createHash('sha512').update(assetBytes).digest('hex');
+    const meta = { platform, arch, channel, version, file: assetFile, sha512, vmp: true, notes };
+    meta.sig = updates.signManifest(meta, privKey);
+    updates.verifyManifestSignature(meta, cfg.updateKey);
+    if (early && !win) {
+      meta.dmgSha256 = crypto.createHash('sha256').update(dmgBuf).digest('hex');
+      meta.dmgSig = crypto.sign(null, dmgProofPayload(meta), privKey).toString('base64');
     }
-    blobPut(run, env, manifestPath, prefix + manifestName, 60);
-    manifestUploaded = true;
-  } catch (err) {
-    if (!manifestUploaded) {
-      const resume = buildResumeCommand({ win, early, arch, notes, replace: replace || assetUploaded });
-      log(`Manifest was not uploaded. Resume with: ${resume}`);
-    }
-    throw err;
-  }
+    const manifestPath = path.join(appDir, 'dist', manifestName);
+    fsImpl.writeFileSync(manifestPath, JSON.stringify(meta, null, 2) + '\n');
 
-  // Step 6: poll live manifest until sha512 matches (up to 3 minutes).
-  await pollLiveManifest(liveUrl, sha512, { ...opts, fetch: fetchImpl });
-  log(`Release ${version} (${channel}, ${arch}) is live.`);
-  return meta;
+    // Step 5: upload zip, upload DMG, update/seal/push site vault, then upload manifest last.
+    const prefix = feedPrefix(cfg.updateFeed);
+    await checkLiveAssets();
+    let assetUploaded = false;
+    let manifestUploaded = false;
+    try {
+      blobPut(run, env, verifiedPath, prefix + assetFile, 60, replace);
+      assetUploaded = true;
+      if (!win) blobPut(run, env, dmg, prefix + dmgFile, 60, replace);
+      if (!win) log(`Download size: ${formatMB(assetBytes.length)} zip, ${formatMB(dmgBuf.length)} DMG. ${BLOB_FREE_NOTE}`);
+      if (!early && !win) {
+        await updateSiteVault({ env, fsImpl, run, ask, log, cfg, arch, version, dmgFile, dmgBuf });
+      }
+      blobPut(run, env, manifestPath, prefix + manifestName, 60);
+      manifestUploaded = true;
+    } catch (err) {
+      if (!manifestUploaded) {
+        const resume = buildResumeCommand({ win, early, arch, notes, replace: replace || assetUploaded });
+        log(`Manifest was not uploaded. Resume with: ${resume}`);
+      }
+      throw err;
+    }
+
+    // Step 6: poll live manifest until sha512 matches (up to 3 minutes).
+    await pollLiveManifest(liveUrl, sha512, { ...opts, fetch: fetchImpl });
+    log(`Release ${version} (${channel}, ${arch}) is live.`);
+    return meta;
+  }
 }
 
 module.exports = { runRelease, keygen, promote, parseReleaseArgs, pollLiveManifest, buildResumeCommand, BLOB_FREE_NOTE };

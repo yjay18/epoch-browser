@@ -88,4 +88,10 @@ approved test PC, choose **More info** and **Run anyway** for this build.
 
 ## Windows x64 feed releases
 
+The release command reads the setup executable with electron-builder’s 7-Zip tool. It checks the architecture
+of `win-unpacked/Dot.exe` and compares the embedded app’s relative paths, file count, byte count and SHA-256
+checksum with `dist/win-unpacked`. This also runs for `--no-build`. Keep the installer and unpacked directory
+together. If the check fails, rebuild both from the same checkout. The release uses a private snapshot of the
+verified installer for the upload. This check does not supply a Windows publisher signature or test installation.
+
 Ship a Windows fix from clean main on the Mac with `npm run release -- --win`. Set DOT_RELEASE_LOCAL, DOT_UPDATE_SIGNING_KEY and BLOB_READ_WRITE_TOKEN. Increment the package version for each fix. Add `--early` for the early channel, `--notes "…"` for release notes, or `--no-build` to reuse verified dist artifacts. Use `--replace` to resume an interrupted upload of an unreferenced asset. The tool uploads the setup executable first and the signed Windows manifest last. Install the initial feed-enabled build by hand. The promote command supports macOS only.

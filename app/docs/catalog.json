@@ -774,6 +774,7 @@
         "build/after-sign.js",
         "build/installer.nsh",
         "build/dist.js",
+        "build/verify-windows.js",
         "build/electron-dist.js",
         "build/entitlements.mac.plist",
         "build/make-icon.js",
@@ -4866,6 +4867,14 @@
       "edges": [
         {"kind": "amends", "target": "285", "scope": "A sung word lights a star path or an orbital stream instead of drawing a second full line"},
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
+      ]
+    },
+    "377": {
+      "summary": "Verify the Windows installer payload before signing a feed",
+      "areas": ["build-install", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "283", "scope": "Validate the final NSIS payload as well as win-unpacked."},
+        {"kind": "amends", "target": "267", "scope": "Bind the Windows digest and upload to the same snapshot."}
       ]
     },
     "376": {

@@ -202,9 +202,62 @@ async function runFixtures(root) {
     fs.copyFileSync(path.join(e.appDir, 'package.json'), path.join(source, 'package.json'));
     await require('@electron/asar').createPackage(source, path.join(resources, 'app.asar'));
     const file = 'Dot-0.2.0-x64-setup.exe';
-    fs.writeFileSync(path.join(e.appDir, 'dist', file), 'MZ fixture');
-    const meta = await R.runRelease({ argv: early ? ['--win', '--early', '--no-build'] : ['--win'],
-      env: e.env, appDir: e.appDir, fetch: e.fetchImpl, run: e.run, log() {}, sleep: async () => {} });
+    const uploaded = 'MZ fixture';
+    const dest = path.join(e.appDir, 'dist', file);
+    fs.writeFileSync(dest, uploaded);
+    const exe = Buffer.alloc(144);
+    exe.write('MZ'); exe.writeUInt32LE(128, 60); exe.write('PE', 128);
+    const dot = path.join(bundle, 'Dot.exe');
+    fs.writeFileSync(dot, exe);
+    const member = 'Path = $PLUGINSDIR/app-64.7z\nSize = 4\nMethod = Copy\n\n';
+    const summary = hex => 'Files: 5\nSize: 412\nSHA256 for data and names:    ' + hex.repeat(64) + '-00000002\n';
+    let staged;
+    const runWin = (fault = '') => R.runRelease({
+      argv: early ? ['--win', '--early', '--no-build'] : ['--win'],
+      env:e.env, appDir:e.appDir, fetch:e.fetchImpl, log() {}, sleep:async () => {},
+      archiveTools: { sevenZip:'/fake/7za', exec(cmd, args, opts) {
+        assert.equal(cmd, '/fake/7za');
+        if (args[0] === 'l') {
+          staged = args.find(arg => arg.endsWith(file));
+          assert.notEqual(staged, dest); assert.equal(fs.readFileSync(staged, 'utf8'), uploaded);
+          if (fault === 'unreadable') throw new Error('7-Zip failed');
+          if (fault === 'wrong arch') return member.replace('64', '32');
+          if (fault === 'ambiguous') return member + member;
+          return member;
+        }
+        if (args[0] === 'x') {
+          assert.ok(args.includes('-so') && args.includes('$PLUGINSDIR/app-64.7z'));
+          fs.writeSync(opts.stdio[1], fault === 'truncated' ? 'xx' : 'xxxx');
+          return;
+        }
+        if (args[0] === 'h') {
+          assert.equal(opts.cwd, bundle);
+          if (!fault) fs.writeFileSync(dest, 'MZ different later build');
+          return summary('a');
+        }
+        assert.equal(args[0], 't');
+        return fault === 'malformed' ? 'Everything is Ok' : summary(fault === 'stale' ? 'b' : 'a');
+      } },
+      run(cmd, args, opts) {
+        if (cmd === '/fake/vercel' && args[2].endsWith('.exe')) {
+          assert.equal(args[2], staged);
+          assert.equal(fs.readFileSync(args[2], 'utf8'), uploaded);
+        }
+        return e.run(cmd, args, opts);
+      }
+    });
+    await assert.rejects(runWin(), /not Windows x64/);
+    exe.writeUInt16LE(0x8664, 132); fs.writeFileSync(dot, exe);
+    for (const [fail, reason] of [['ambiguous', /one NSIS/], ['wrong arch', /one NSIS/], ['unreadable', /7-Zip/],
+      ['truncated', /Incomplete/], ['malformed', /checksum/], ['stale', /does not match/]]) {
+      await assert.rejects(runWin(fail), reason);
+      assert.ok(staged && !fs.existsSync(staged));
+      assert.ok(!e.ran.some(r => r.cmd === '/fake/vercel'));
+      assert.ok(!fs.readdirSync(path.dirname(dest)).some(n => n.startsWith('dot-update-')));
+    }
+    const meta = await runWin();
+    assert.equal(fs.existsSync(staged), false);
+    assert.equal(meta.sha512, crypto.createHash('sha512').update(uploaded).digest('hex'));
     assert.equal(meta.platform, 'win32');
     assert.equal(meta.file, file);
     const puts = e.ran.filter(r => r.cmd === '/fake/vercel').map(r => path.basename(r.args[2]));
