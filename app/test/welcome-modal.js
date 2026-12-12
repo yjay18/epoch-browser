@@ -53,8 +53,22 @@ async function renderer() {
   vm.runInContext(between(ui,'  function suspend()','  async function providers()')+'\nsuspend()',context);
   assert(!context.resume.hidden);on=false;context.resume.onclick();assert(context.resume.hidden&&overlay.hidden&&resumed===0,'AI off cannot restore suspended setup');
   let observer;
-  vm.runInNewContext(between(ui,'  new MutationObserver(',"  addEventListener('resize'"),{...context,MutationObserver:class{constructor(fn){observer=fn;}observe(){}},document:{documentElement:{}}});
+  const dismiss = {setAttribute(k,v){this[k]=v;},getAttribute(k){return this[k];},replaceChildren(label){this.label=label.textContent;}};
+  card.querySelector = selector => { assert.equal(selector,'.close-button'); return dismiss; };
+  context.el = (_tag,_cls,textContent)=>({textContent});
+  context.MutationObserver = class { constructor(fn){observer=fn;} observe(){} };
+  context.document.documentElement = {};
+  vm.runInContext(between(ui,'  function showCloseChoice()', '  function show()') +
+    between(ui,'  new MutationObserver(',"  addEventListener('resize'"),context);
   context.resume.hidden=false;observer();assert(context.resume.hidden,'AI off hides the resume control');
+  context.mode='welcome';
+  for (const enabled of [true,false]) {
+    on=enabled; observer();
+    assert.equal(dismiss.label,on?'Keep AI on':'Keep AI off');
+    assert.equal(dismiss['aria-label'],on?'Close and keep AI on':'Close and keep AI off');
+    assert.equal(dismiss['aria-keyshortcuts'],'Escape');
+    assert.equal(focuses,0,'a setting change must not redirect keyboard input');
+  }
   context.mode='tour';context.inert=[];
   vm.runInContext(between(ui,'  async function close(','  function offer()'),context);
   await context.close(false);assert(suggestion&&focuses===1,'restoring address focus can retain the global overlay');
