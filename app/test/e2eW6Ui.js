@@ -1,6 +1,6 @@
 // Hidden shell checks. Prompts use the real guarded reply channel; imports read only synthetic profiles.
 'use strict';
-module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke }) => {
+module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke, BASE }) => {
   const fx = require('../importers/fixture').fixture({ extensionStates: true, repeatedHistory: true }), importer = require('../importers');
   const shell = mainExports.windowOf(P0).shellView.webContents, before = tabs.activeId();
   const key = name => { for (const type of name === 'Return' ? ['keyDown', 'char', 'keyUp'] : ['keyDown', 'keyUp']) shell.sendInputEvent({ type, keyCode: name }); };
@@ -41,6 +41,44 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     check('W6 UI short cards stay in the bar', await S(`document.querySelector('#term').contains(document.querySelector('#prompt'))`));
     check('Short permission cards keep the origin and question together', await S("promptText.textContent==='Site Allow?'"));
     key('Escape'); await pending; pending = null;
+
+    const { permissionPrompt } = require('../permissions');
+    await ask(permissionPrompt('https://rail.example', ['display-capture'], ['Entire screen', 'Tickets · June']));
+    check('347 a screen picker starts with nothing selected and Share disabled', await S(`promptChoices.querySelector('select').value==='' && promptChoices.querySelector('.lead').disabled && !promptChoices.querySelector('[data-choice=always]')`));
+    await S(`promptChoices.querySelector('.lead').click(); document.querySelector('#consentTrigger').focus();true`); key('Return');
+    check('347 Enter on Review request focuses Not now without sharing', !!await until(() => S(`document.activeElement.dataset.choice==='dismiss'`)) && !finished);
+    await S(`(() => {const s=promptChoices.querySelector('select');s.value='src:1';s.dispatchEvent(new Event('change'));promptChoices.querySelector('.lead').click();return true})()`);
+    check('347 only the chosen source is returned to the requester', await pending === 'src:1'); pending = null;
+    await ask(permissionPrompt('https://' + ('northbound.'.repeat(16)) + 'example', ['camera','microphone']));
+    await S(`document.querySelector('#consentTrigger').click();true`); key('Down');
+    check('347 arrows follow the grid without saving a block', !!await until(() => S(`document.activeElement.dataset.choice==='deny' && promptEl.scrollWidth<=promptEl.clientWidth`)) && !finished);
+    key('Escape'); check('347 Escape on a persistent choice still dismisses the request', await pending === 'dismiss'); pending = null;
+
+    // Initiate a request while another same-profile window is current. No devices or system prompts.
+    const first = mainExports.windowOf(P0), web = tabs.create({ url: BASE + '/fixture?request-owner' });
+    let other;
+    try {
+      await loaded(web); const page = tabs.wcOf(web);
+      if (!mainExports.newWindow(P0, () => {}).ok) throw Error('missing second test window');
+      other = mainExports.windowOf(P0); await other.shellReady;
+      const listeners = page.listenerCount('before-input-event');
+      const request = page.executeJavaScript('Notification.requestPermission()', true);
+      const visibleRequest = await until(() => [first,other].find(w => [...w.prompts.values()].some(p => p.ask.kind === 'permission')));
+      check('347 site requests stay with the requesting window when another is current', visibleRequest === first && !other.prompts.size);
+      const id = [...first.prompts.values()].find(p => p.ask.kind === 'permission')?.ask.id;
+      check('347 the other bar cannot reply even with the request id', !!id &&
+        (await invoke('prompt:reply', other.shellView.webContents, { id, choice:'dismiss' })).error === 'unknown-id' && first.prompts.has(id));
+      for (const type of ['keyDown','keyUp']) page.sendInputEvent({ type, keyCode: 'Escape' });
+      const gone = await until(() => !first.prompts.size && !other.prompts.size, 1600);
+      if (!gone) for (const w of [first,other]) for (const p of w.prompts.values()) p.finish(p.ask.safe);
+      check('347 Escape in the requesting page dismisses without storing a decision', await request === 'denied' && !!gone &&
+        !require('../permissions').of(P0).origins.get(new URL(BASE).origin)?.notifications);
+      check('347 dismissing removes the page key listener', page.listenerCount('before-input-event') === listeners);
+    } finally {
+      if (other && other !== first && !other.win.isDestroyed()) other.win.close();
+      if (tabs.has(web)) tabs.close(web);
+      await until(() => mainExports.windowOf(P0) === first);
+    }
 
     importer._setOverrides({ appSupport: fx.appSupport, secretProvider: () => fx.secret });
     ip = tabs.openImport(); await loaded(ip);

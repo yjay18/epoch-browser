@@ -43,6 +43,17 @@
 #prompt.consent-sheet .btn.quiet { color:var(--fg); border-color:var(--line-strong); }
 #prompt.consent-sheet #promptMore { grid-column:1; grid-row:2; }
 #prompt.consent-sheet #promptMore:not(:empty)::after { content:' more'; }
+#prompt.consent-sheet[data-kind="permission"]:has([data-choice="dismiss"]) #promptChoices {
+  grid-column:1/-1; display:grid; grid-template-columns:repeat(2,minmax(0,1fr));
+}
+#prompt.consent-sheet[data-kind="permission"]:has([data-choice="dismiss"]) #promptMore:not(:empty) {
+  grid-column:1/-1; grid-row:3; justify-self:start;
+}
+#prompt.consent-sheet[data-kind="permission"] #promptChoices select,
+#prompt.consent-sheet[data-kind="permission"] #promptChoices:not(:has([data-choice="always"])) .lead { grid-column:1/-1; }
+#prompt.consent-sheet[data-kind="permission"] #promptChoices .btn { min-height:36px; }
+#prompt.consent-sheet[data-kind="permission"] #promptChoices select { width:100%; overflow:hidden; text-overflow:ellipsis; }
+#prompt.consent-sheet[data-kind="permission"] #promptChoices button:disabled { opacity:.45; cursor:default; }
 #promptMore:not(:empty) { border-radius: 20px; padding: 2px 6px; background:var(--hover); color: var(--soft); }
 #consentTrigger { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 #prompt.consent-sheet :focus:not(:focus-visible) { outline: none; }

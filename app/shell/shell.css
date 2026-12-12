@@ -221,6 +221,9 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 .btn.lead:hover { background:color-mix(in srgb,var(--accent) 88%,white); }
 .btn.quiet { border-color: transparent; color: var(--muted); }
 .btn.quiet:hover { color: var(--fg); }
+.pcard[data-kind="permission"]:not(.consent-sheet) .btn[data-choice="dismiss"] {
+  color:var(--fg); border-color:var(--line-strong); margin-right:6px;
+}
 .more { flex: none; color: var(--muted); font: 11.5px var(--mono); }
 .more:empty { display: none; }
 

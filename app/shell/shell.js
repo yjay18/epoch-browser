@@ -1926,12 +1926,22 @@ function renderPrompt() {
       return b;
     }));
     // §187: a screen request lists the screens and windows, §217 a certificate request the certificates: one select and its button
-    const pick = p.kind === 'permission' ? ['src:', 'Share'] : p.kind === 'client-cert' ? ['cert:', 'Use'] : null, sources = pick ? p.choices.filter(c => c.id.startsWith(pick[0])) : [];
+    const pick = p.kind === 'permission' ? ['src:', 'Share once'] : p.kind === 'client-cert' ? ['cert:', 'Use'] : null, sources = pick ? p.choices.filter(c => c.id.startsWith(pick[0])) : [];
     if (sources.length) {
-      const select = el('select'); select.setAttribute('aria-label', pick[1]);
+      const select = el('select'), screen = p.kind === 'permission';
+      select.setAttribute('aria-label', screen ? 'Screen or window' : pick[1]);
+      if (screen) {
+        const first = el('option', null, 'Choose a screen or window'); first.value = ''; first.disabled = first.selected = true;
+        select.append(first);
+      }
       for (const c of sources) { const o = el('option', null, c.label); o.value = c.id; select.append(o); }
-      const share = el('button', 'btn lead', pick[1]); share.type = 'button'; share.dataset.choice = sources[0].id;
-      select.onchange = () => { share.dataset.choice = select.value; };
+      const share = el('button', 'btn lead', pick[1]); share.type = 'button';
+      select.onchange = () => {
+        share.disabled = !select.value;
+        share.dataset.choice = select.value;
+        select.title = select.selectedOptions[0]?.textContent || '';
+      };
+      select.onchange();
       for (const b of [...promptChoices.children]) if (b.dataset.choice.startsWith(pick[0])) b.remove();
       promptChoices.prepend(select, share);
     }
@@ -1976,7 +1986,7 @@ async function replyPrompt(p, choice) {
 }
 promptChoices.addEventListener('click', e => {
   const b = e.target.closest('button[data-choice]');
-  if (b && shownPrompt && performance.now() - promptAt >= PROMPT_ARM_MS) replyPrompt(shownPrompt, b.dataset.choice);
+  if (b && !b.disabled && shownPrompt && performance.now() - promptAt >= PROMPT_ARM_MS) replyPrompt(shownPrompt, b.dataset.choice);
 });
 dot.on('prompt:ask', p => {
   if (typeof p?.id !== 'string' || !Array.isArray(p.choices) || prompts.some(x => x.id === p.id)) return;

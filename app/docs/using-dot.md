@@ -90,7 +90,7 @@ Downloads stage privately while the save decision is pending.
 The Downloads button opens the panel; the full Downloads page has list management.
 It highlights unseen activity until you open the panel, stays recent for 30 seconds, then rests muted.
 Progress and the active count remain visible during downloads; an empty closed panel has no button.
-Site permissions are decided through trusted browser controls, not page-created dialogs.
+Site requests appear in the browser bar of the window that owns the page. Not now and Escape refuse the current request without saving a block. Allow in this tab lasts while that tab stays on the same origin. Always allow and Always block save a preference. Screen sharing is for one use. If multiple screens or windows are available, choose one before pressing Share once.
 The shield exposes blocking and site policy for the live page.
 Hide annoyances filters newsletter pop-ups, social widgets, chat bubbles and prompts by default. Change it for a site in the shield or for the profile in Settings → Privacy → Blocking. Reload open pages after a Settings change. Turning off ad blocking also turns off annoyance hiding. Site broken? resets the site switches and turns off blocking for that site.
 Clear browsing data applies to the profile’s shared browsing session.

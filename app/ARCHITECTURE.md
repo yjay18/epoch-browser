@@ -15072,3 +15072,10 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 - Settings offers a model, its rate and the spend controls for that case. Before saving the chosen model and mode together, refresh the local catalog and compare provider, key metadata, price and mode. A mismatch requires a fresh selection. The defaults show only currently available choices.
 - Chat gives the same next action when there is no eligible cloud key. A refreshed local catalog can still be opened without choosing a model automatically. A bundled recommendation alone does not count as a connected server.
 - The Welcome, AI settings and R4 checks cover blank editors, rejection, later, price changes, recataloging, a paid selection and manual local selection. The opt-in passSetup captures the actual handoff at desktop and narrow widths using a disposable loopback catalog.
+
+## 347. Dismiss a site request without changing its permissions
+
+- The bar and window teardown previously used the persistent Deny choice for dismissal. The safe choice is now Not now. Always block alone writes a denial and Always allow still excludes screen sharing. Name an ordinary transient grant Allow in this tab, matching its origin and tab lifetime.
+- Site prompts belong to the same-profile window holding the requesting tab or panel. Look up that owner again before applying an answer. While a request is actually shown, handle plain Escape on its page as a dismissal, detaching the listener on completion. Preserve existing sender and queue checks.
+- The screen picker starts with no selection and Share once disabled. Consent sheets wrap long origins, separate temporary from persistent choices and provide directional keyboard navigation. Leave certificate selection and browser-created approval rules unchanged.
+- The permission self-check covers repeated and combined requests. Hidden core, UI and phase 9 tests exercise dismissal, persistence, the source picker, keyboard navigation and a second current window. The optional passRequests capture uses simulated names and never asks for a real device.

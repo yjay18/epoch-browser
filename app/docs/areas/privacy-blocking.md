@@ -16,6 +16,8 @@ A page cannot grant itself a permission or edit another origin. Keep threat chec
 
 ## Current rules
 
+§347. Dismissal refuses the current request without storing a decision. Route requests to the window holding the tab or web panel. Recheck ownership on reply. Only Always block and Always allow persist. Temporary grants end on leaving the origin or closing that tab and screen grants last one use.
+
 §343. Confirmed history clearing empties the sending profile's in-memory recently closed tabs before asynchronous cleanup. It also invalidates older Chat Undo tokens, even if an entry has rolled out of the list.
 
 §266 checks the complete frame tree, probes reachable frames in isolated worlds and withholds a clip if any frame cannot be verified. Mic lyrics require fresh session consent and pause for audible diverted playback, including private windows and PiP.
@@ -71,7 +73,7 @@ A page cannot grant itself a permission or edit another origin. Keep threat chec
 - [cloudflare.js](../../cloudflare.js) — Verification documents need the engine&#39;s own APIs, not site privacy/identity shims.
 - [https-only.js](../../https-only.js) — HTTPS-only mode &#40;ARCHITECTURE.md 69&#41;. blocker.js&#39;s sole onBeforeRequest asks here first: an http:// main-frame load becomes https:// &#40;local names…
 - [pages/wave3-guard-settings.js](../../pages/wave3-guard-settings.js) — 69: Settings › Privacy &#40;fingerprinting, cookie banners, HTTPS-only, secure DNS, site exceptions&#41; and Settings › Passwords › Check passwords.…
-- [permissions.js](../../permissions.js) — Per-site permission prompts &#40;allow once / always / deny&#41;, remembered per origin. Everything not listed is denied.
+- [permissions.js](../../permissions.js) — Per-site permission prompts. Only explicit Always choices are remembered per origin.
 - [preload-page.js](../../preload-page.js) — The one preload web pages get &#40;ARCHITECTURE.md 30&#41;, registered on every web session by streaming.js; web tabs and ghosts set…
 - [privacy-guard.js](../../privacy-guard.js) — Fingerprint protection and cookie-banner rejection &#40;ARCHITECTURE.md 69&#41;. The page preload &#40;preload-page.js&#41; asks once per frame, synchronously,…
 - [privacy.js](../../privacy.js) — Clear browsing data: history, cookies and site storage, cache; of the sender&#39;s whole profile &#40;17.9&#41;. Settings page only, confirmed there.

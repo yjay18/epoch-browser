@@ -7,6 +7,7 @@
     return [sites && sites[0].toUpperCase() + sites.slice(1), cookies && 'Read ' + cookies].filter(Boolean);
   }
   const needsSheet = (p, width, available) => p?.kind === 'mcp-upload' || p?.kind === 'extension' && p.choices.some(c => c.id === 'add') ||
+    p?.kind === 'permission' && p.choices?.some(c => c.id.startsWith('src:')) ||
     p?.text?.includes('\n') || width > available;
   if (typeof module === 'object') { module.exports = { permissions, needsSheet }; return; }
   if (new URLSearchParams(location.search).get('surface') || isRail || isSplit) return;
@@ -20,7 +21,8 @@
     if (!sheet) return;
     meta?.remove(); meta = null;
     promptEl.classList.remove('consent-sheet', 'consent-install');
-    for (const a of ['role', 'aria-labelledby', 'aria-describedby']) promptEl.removeAttribute(a);
+    for (const a of ['aria-labelledby', 'aria-describedby']) promptEl.removeAttribute(a);
+    promptEl.setAttribute('role', 'group');
     parent.insertBefore(promptEl, next); trigger.remove(); sheet = false;
   }
   function place() {
@@ -70,7 +72,9 @@
     if (i < 0) return;
     e.preventDefault();
     const back = e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'Tab' && e.shiftKey;
-    buttons[(i + (back ? -1 : 1) + buttons.length) % buttons.length]?.focus();
+    const grid = current?.kind === 'permission' && current.safe === 'dismiss' && buttons.length === 4 && !promptChoices.querySelector('select');
+    const stride = grid && (e.key === 'ArrowDown' || e.key === 'ArrowUp') ? 2 : 1;
+    buttons[(i + (back ? -stride : stride) + buttons.length) % buttons.length]?.focus();
   });
   window.dotConsent = { sync, open: () => sheet && !promptEl.hidden };
   addEventListener('resize', () => sync(current));

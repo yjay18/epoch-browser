@@ -36,7 +36,7 @@ async function loadSite() {
   for (const [name, value] of Object.entries(r.permissions).filter(([name]) => r.usedPermissions.includes(name))) {
     const label = el('label', 'site-row', siteLabels[name]), select = el('select');
     select.setAttribute('aria-label', siteLabels[name]); select.dataset.permission = name;
-    for (const [v, text] of [['ask', 'Ask'], ['allow', 'Allow'], ['deny', 'Deny'], ...(value === 'once' ? [['once', 'Allow once']] : [])]) {
+    for (const [v, text] of [['ask', 'Ask'], ['allow', 'Always allow'], ['deny', 'Always block'], ...(value === 'once' ? [['once', 'Allow in this tab']] : [])]) {
       if (name === 'display-capture' && v === 'allow') continue;
       const option = el('option', '', text); option.value = v; option.disabled = v === 'once'; select.append(option);
     }

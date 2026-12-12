@@ -1,4 +1,4 @@
-// Per-site permission prompts (allow once / always / deny), remembered per origin. Everything not listed is denied.
+// Per-site permission prompts. Only explicit Always choices are remembered per origin.
 // OWNER: SAFETY builder. Contract: ARCHITECTURE.md 14.5. File: <userData>/permissions.json.
 const path = require('node:path');
 const store = require('./store');
@@ -11,7 +11,7 @@ const SIMPLE = { geolocation: 'geolocation', 'geolocation-approximate': 'geoloca
 // Electron's check handler can only answer yes or no, and a "no" reads as "blocked" to sites, which then never ask.
 // These are asked by the request handler before any access, so before a decision their check says yes.
 const ASK_FIRST = new Set(['camera', 'microphone', 'geolocation']);
-const ONCE_ONLY = 'display-capture'; // screen sharing is asked every time: never "always", never remembered
+const ONCE_ONLY = 'display-capture'; // Never remember a grant to share the screen.
 const TEXT = { camera: 'your camera', microphone: 'your microphone', geolocation: 'your location', notifications: 'notifications',
   'clipboard-read': 'your clipboard', midi: 'your MIDI devices', 'display-capture': 'your screen' };
 const MAX_ORIGINS = 1000;
@@ -104,11 +104,18 @@ const hasOnce = (wc, origin, names) => {
   return !!g && names.every(n => g.has(n));
 };
 
-/**
- * The decision for one request: stored answers first, then this tab's "allow once", else a card in the bar.
- * Resolves to true (allow) or false. Only an explicit "always" or "deny" is remembered; a timeout, a closed tab or a
- * navigation denies this once. Screen sharing offers only "allow once" and "deny", and is asked every time.
- */
+// The safe answer doubles as the result for Escape, dismissal and teardown. It must
+// never grant access or replace a stored preference for this site.
+function permissionPrompt(origin, names, sources) {
+  const screen = names.includes(ONCE_ONLY);
+  const choices = screen && sources?.length > 1
+    ? sources.map((n, i) => ({ id: 'src:' + i, label: String(n || 'Window').slice(0, 80) }))
+    : [{ id: 'once', label: screen ? 'Share once' : 'Allow in this tab' }];
+  choices.push({ id: 'dismiss', label: 'Not now' });
+  if (!screen) choices.push({ id: 'always', label: 'Always allow' });
+  choices.push({ id: 'deny', label: 'Always block' });
+  return { kind: 'permission', origin: new URL(origin).host, text: textFor(names), choices, safe: 'dismiss' };
+}
 // Per-document request metadata only: checks alone do not mean a site used a permission.
 const used = new WeakMap();
 const usedFor = (wc, origin) => { const entry = used.get(wc); return entry?.origin === origin ? [...entry.names] : []; };
@@ -131,15 +138,24 @@ async function request(ctx, st, { origin, names, wc, sources }) {
     const main = e && e.isMainFrame !== undefined ? e.isMainFrame : isMainFrame, same = e && e.isSameDocument !== undefined ? e.isSameDocument : inPlace;
     if (main && !same) abort();
   };
+  // The card does not steal focus from the requesting page. Bind Escape to
+  // that page only while this card is first in its window's queue.
+  const escape = (event, input) => {
+    if (input.type !== 'keyDown' || input.key !== 'Escape' || input.isComposing || input.isAutoRepeat ||
+        input.meta || input.control || input.alt || input.shift) return;
+    event.preventDefault();
+    abort();
+  };
   let timer = null; // runs once the card is on screen (cards queue in the bar)
   wc.once('destroyed', abort);
   wc.on('did-start-navigation', nav);
   try {
-    const choice = await ctx.prompt({
-      kind: 'permission', origin: new URL(origin).host, text: textFor(names),
-      choices: [...(screen && sources?.length > 1 ? sources.map((n, i) => ({ id: 'src:' + i, label: String(n || 'Window').slice(0, 80) })) : [{ id: 'once', label: 'allow once' }]),
-        ...(screen ? [] : [{ id: 'always', label: 'always allow' }]), { id: 'deny', label: 'deny' }], safe: 'deny'
-    }, { signal: ctrl.signal, timeoutMs: ASK_MS + 5000, onShow: () => { timer = setTimeout(abort, ASK_MS); } }); // ours fires first: a timeout is never stored
+    const choice = await ctx.prompt(permissionPrompt(origin, names, sources), {
+      signal: ctrl.signal, timeoutMs: ASK_MS + 5000, onShow: () => {
+        timer = setTimeout(abort, ASK_MS);
+        if (!wc.isDestroyed()) wc.on('before-input-event', escape);
+      }
+    });
     if (ctrl.signal.aborted) return false;
     if (choice === 'always' && !screen) st.remember(origin, names, 'allow');
     if (choice === 'deny') st.remember(origin, names, 'deny');
@@ -148,7 +164,10 @@ async function request(ctx, st, { origin, names, wc, sources }) {
     return choice === 'once' || (choice === 'always' && !screen);
   } finally {
     clearTimeout(timer);
-    if (!wc.isDestroyed()) { wc.removeListener('destroyed', abort); wc.removeListener('did-start-navigation', nav); }
+    if (!wc.isDestroyed()) {
+      wc.removeListener('destroyed', abort); wc.removeListener('did-start-navigation', nav);
+      wc.removeListener('before-input-event', escape);
+    }
   }
 }
 
@@ -195,7 +214,17 @@ function topOrigin(wc) { try { return wc && !wc.isDestroyed() ? new URL(wc.getUR
  * (settings): permissions:list, permissions:revoke on the sender's profile. */
 function register(ctx) {
   looseDir = ctx.userData || null;
-  const pc = P => (P && typeof ctx.forProfile === 'function' ? ctx.forProfile(P) : ctx);
+  const pc = (P, wc) => {
+    if (!P || !ctx.windowsOf || !ctx.promptInWindow) return P && ctx.forProfile ? ctx.forProfile(P) : ctx;
+    const owner = () => ctx.windowsOf(P).find(w => w.tabs?.idOf(wc) != null ||
+      [...w.panels?.values() || []].some(v => v.webContents === wc));
+    const window = owner();
+    return { async prompt(card, options) {
+      if (!window) return card.safe;
+      const answer = await ctx.promptInWindow(window, card, options);
+      return !wc.isDestroyed() && owner() === window ? answer : card.safe;
+    } };
+  };
   // A display-capture request that the request handler just allowed is not asked again by the display-media handler.
   const displayOk = new Map(); // webContents id -> { origin, until }
 
@@ -216,7 +245,7 @@ function register(ctx) {
       try { origin = askableOrigin(details.securityOrigin || details.requestingUrl || wc.getURL()); } catch {}
       if (!names.length || !origin) return callback(false);
       if (details.isMainFrame === false && origin !== topOrigin(wc)) return callback(false); // cross-origin iframe
-      request(pc(P), mine(), { origin, names, wc }).then(ok => {
+      request(pc(P, wc), mine(), { origin, names, wc }).then(ok => {
         if (ok && names.includes('display-capture') && wc && !wc.isDestroyed()) displayOk.set(wc.id, { origin, until: Date.now() + 10000 });
         callback(ok);
       }, () => callback(false));
@@ -253,7 +282,7 @@ function register(ctx) {
       if (!allowed && decide(mine().origins.get(origin), ['display-capture']) === 'deny') return deny(); // before listing: no screen-recording ask for a refused site
       require('electron').desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } }).then(async sources => {
         if (!sources.length) return deny();
-        const picked = allowed && sources.length === 1 ? 0 : await request(pc(P), mine(), { origin, names: ['display-capture'], wc, sources: sources.map(s => s.name) });
+        const picked = allowed && sources.length === 1 ? 0 : await request(pc(P, wc), mine(), { origin, names: ['display-capture'], wc, sources: sources.map(s => s.name) });
         const i = picked === true ? 0 : picked;
         if (!Number.isInteger(i) || !sources[i]) return deny();
         try { callback({ video: sources[i] }); require('./presentation').sharing(wc); } catch {} // §199: presenting until this tab leaves the page
@@ -295,7 +324,7 @@ function setForSite(P, wc, origin, permission, value) {
   return { ok: true };
 }
 
-module.exports = { media, usedFor, NAMES, ONCE_ONLY, hasOnce, setForSite, of, create, decide, namesFor, askableOrigin, textFor, register };
+module.exports = { media, usedFor, NAMES, ONCE_ONLY, hasOnce, setForSite, of, create, decide, namesFor, askableOrigin, textFor, permissionPrompt, register };
 
 // `node permissions.js`: assert-based self-check in a temp dir (no Electron).
 if (require.main === module) {
@@ -357,9 +386,15 @@ if (require.main === module) {
       // deny is remembered and then answered without asking
       assert.strictEqual(await ask('media', { mediaTypes: ['video', 'audio'], securityOrigin: 'https://meet.example/', isMainFrame: true }), false);
       assert.deepStrictEqual(asked.map(a => [a.kind, a.origin, a.text, a.safe, a.choices.map(c => c.id).join()]),
-        [['permission', 'meet.example', 'wants to use your camera and microphone', 'deny', 'once,always,deny']]);
+        [['permission', 'meet.example', 'wants to use your camera and microphone', 'dismiss', 'once,dismiss,always,deny']]);
       assert.strictEqual(await ask('media', { mediaTypes: ['video'], securityOrigin: 'https://meet.example/', isMainFrame: true }), false);
       assert.strictEqual(asked.length, 1);
+      answer = asked[0].safe;
+      for (let i = 0; i < 2; i++) {
+        assert.strictEqual(await ask('media', { mediaTypes: ['video', 'audio'], securityOrigin: 'https://ok.example/', isMainFrame: true }), false);
+        assert.deepEqual(h['permissions:list']({}).origins['https://ok.example'], { camera: 'allow' }, 'dismiss preserves earlier decisions for a combined request');
+      }
+      assert.strictEqual(asked.length, 3, 'a dismissed request can ask again');
       assert.deepEqual(usedFor(wc, 'https://maps.example'), [], 'checks alone do not count as use');
       // before any decision: notifications read "no"; camera, microphone and location read "yes" (still asked on request)
       assert.strictEqual(check(wc, 'notifications', 'https://news2.example', { isMainFrame: true }), false);
@@ -382,10 +417,10 @@ if (require.main === module) {
       assert.strictEqual(check(wc, 'notifications', 'https://maps.example', { isMainFrame: true }), true, 'same origin keeps it');
       wc.emit('did-navigate', {}, 'https://elsewhere.example/');
       assert.strictEqual(check(wc, 'notifications', 'https://maps.example', { isMainFrame: true }), false, 'leaving the origin ends it');
-      // screen sharing: only "allow once" or "deny", asked every time, never remembered (an old stored allow was dropped)
+      // Screen grants are always one use, even when the site already has another grant.
       const sh = () => ask('display-capture', { requestingUrl: 'https://ok.example/', isMainFrame: true });
       assert.strictEqual(await sh(), true);
-      assert.strictEqual(asked.at(-1).choices.map(c => c.id).join(), 'once,deny');
+      assert.strictEqual(asked.at(-1).choices.map(c => c.id).join(), 'once,dismiss,deny');
       assert.strictEqual(await sh(), true); assert.strictEqual(asked.length, n1 + 2, 'asked again');
       answer = 'always';
       assert.strictEqual(await sh(), false, 'always is not on offer for the screen');
@@ -442,7 +477,8 @@ if (require.main === module) {
         const wc = { isDestroyed: () => false, once() {}, on() {}, removeListener() {} }, st = { origins: new Map(), remember: () => assert.fail('a pick is never stored') };
         let seen = null; const pick = choice => ({ prompt: async req => { seen = req; return choice; } });
         assert.strictEqual(await request(pick('src:1'), st, { origin: 'https://ok.example', names: ['display-capture'], wc, sources: ['Entire screen', 'Notes — List'] }), 1);
-        assert.deepStrictEqual(seen.choices.map(c => c.id), ['src:0', 'src:1', 'deny']);
+        assert.deepStrictEqual(seen.choices.map(c => c.id), ['src:0', 'src:1', 'dismiss', 'deny']);
+        assert.strictEqual(await request(pick(seen.safe), st, { origin: 'https://ok.example', names: ['display-capture'], wc, sources: ['Screen', 'Notes'] }), false);
         assert.strictEqual(await request(pick('once'), st, { origin: 'https://ok.example', names: ['display-capture'], wc, sources: ['Entire screen'] }), true, 'one source: allow once as before');
       }
       console.log('permissions self-check ok');

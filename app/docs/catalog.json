@@ -4866,6 +4866,15 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "347": {
+      "summary": "Dismiss a site request without changing its permissions",
+      "areas": ["privacy-blocking", "shell-ipc", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "14", "scope": "Site permission lifetime and safe answer"},
+        {"kind": "amends", "target": "187", "scope": "Explicit display source selection"},
+        {"kind": "amends", "target": "340", "scope": "Compact decisions and narrow permission sheets"}
+      ]
+    },
     "346": {
       "summary": "Complete setup with an available model",
       "areas": ["providers-spend", "shell-ipc", "internal-pages-docs", "chat-agent", "tests"],

@@ -761,7 +761,15 @@ async function main() {
   let p1 = askPerm();
   c = await until(card);
   check('a permission request shows the card', !!c && c.text === `127.0.0.1:${PORT} Wants to show notifications`
-    && JSON.stringify(c.choices) === JSON.stringify(['once:Allow once:btn lead', 'always:Always allow:btn', 'deny:Deny:btn quiet']), c);
+    && JSON.stringify(c.choices) === JSON.stringify(['once:Allow in this tab:btn lead', 'dismiss:Not now:btn quiet', 'always:Always allow:btn', 'deny:Always block:btn']), c);
+  esc();
+  check('347 Escape refuses only this request and writes no preference', await p1 === 'denied' && !readJson('permissions.json')?.origins?.[ORIGIN]);
+  p1 = askPerm();
+  check('347 a dismissed request can ask again', !!await until(card));
+  await answerCard('dismiss');
+  check('347 Not now also refuses without writing a preference', await p1 === 'denied' && !readJson('permissions.json')?.origins?.[ORIGIN]);
+  p1 = askPerm();
+  check('347 Always block remains a separate explicit choice', !!await until(card));
   await answerCard('deny');
   check('deny reaches the page', await p1 === 'denied');
   check('deny is stored for the origin', JSON.stringify((readJson('permissions.json') || {}).origins) === JSON.stringify({ [ORIGIN]: { notifications: 'deny' } }), readJson('permissions.json'));
