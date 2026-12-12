@@ -1,5 +1,37 @@
 // Analyse on the silent sink. Only captured tab audio gets a playback element.
 'use strict';
+// A busy listener can receive several IPC batches at once. Preserve the part
+// already playing and at most two future packets on this silent analyser.
+function analysisInput(context, analyser, output) {
+  const queued = [];
+  function schedule(buffer) {
+    const node = context.createBufferSource();
+    node.buffer = buffer;
+    node.connect(analyser);
+    node.connect(output);
+    const start = queued.at(-1)?.end ?? context.currentTime;
+    node.start(start);
+    queued.push({ node, start, end:start + buffer.duration });
+  }
+  return ({ bytes, rate }) => {
+    if (context.state === 'closed') return;
+    const now = context.currentTime;
+    while (queued.length && queued[0].end <= now) queued.shift();
+    if (queued.at(-2)?.start >= now) {
+      // The next two packets haven't begun. Replace the older one, then
+      // close the gap so that a late burst can't push every future beat back.
+      const last = queued.pop(), stale = queued.pop();
+      const keep = last.node.buffer;
+      for (const {node} of [stale, last]) { node.stop(); node.disconnect(); }
+      schedule(keep);
+    }
+    const pcm = new Int16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 2);
+    const buffer = context.createBuffer(1, pcm.length, rate);
+    const channel = buffer.getChannelData(0);
+    for (let i=0; i<pcm.length; i++) channel[i] = pcm[i] / 32768;
+    schedule(buffer);
+  };
+}
 dotViz.onConfig(async ({ mic, muted, fixture, fallback, full = true }) => {
   const context = new AudioContext({ sinkId: { type: 'none' } });
   let stream, playback, timer, active, lastClip = 0, disposed = false;
@@ -139,22 +171,7 @@ dotViz.onConfig(async ({ mic, muted, fixture, fallback, full = true }) => {
       await playback.play();
     }
     const output = fallback ? context.createMediaStreamDestination() : null;
-    if (fallback) {
-      let next = 0;
-      dotViz.onPCM(({ bytes, rate }) => {
-        const pcm = new Int16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 2);
-        const buffer = context.createBuffer(1, pcm.length, rate);
-        const channel = buffer.getChannelData(0);
-        for (let i = 0; i < pcm.length; i++) channel[i] = pcm[i] / 32768;
-        const input = context.createBufferSource();
-        input.buffer = buffer;
-        input.connect(analyser);
-        input.connect(output);
-        next = Math.max(context.currentTime, next);
-        input.start(next);
-        next += buffer.duration;
-      });
-    }
+    if (fallback) dotViz.onPCM(analysisInput(context, analyser, output));
     await context.resume();
     DotVizAudio.attach(context, analyser);
     dotViz.status('live');

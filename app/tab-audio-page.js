@@ -5,11 +5,12 @@ function tabAudioPage(op, arg = {}) {
   if (op === 'fallback') { globalThis[key]?.fallback(); return true; }
   if (op === 'stop') { globalThis[key]?.close(); delete globalThis[key]; return true; }
   if (op === 'finish') return globalThis[key]?.finish() || [];
-  if (op === 'poll') { const s = globalThis[key]; return s ? { chunks: s.chunks.splice(0), pcm: s.pcm.splice(0), level: s.level, reason: s.reason, error: s.error } : null; }
+  if (op === 'poll') return globalThis[key]?.poll() ?? null;
   if (op !== 'start' || globalThis[key]) return false;
   const context = new AudioContext({ sampleRate: arg.sampleRate }), destination = context.createMediaStreamDestination(), analyser = context.createAnalyser();
   destination.channelCount = 1; destination.channelCountMode = 'explicit'; analyser.fftSize = 512;
   const s = globalThis[key] = { chunks: [], pcm: [], level: 0, reason: 'No playing media elements were found', error: '', closed: false };
+  s.poll = () => ({ chunks:s.chunks.splice(0), pcm:s.pcm.splice(0), level:s.level, reason:s.reason, error:s.error });
   let processor, silent;
   const pending = new Set();
   const sources = new Map(), tracks = new Set(), observers = new Map(), recorders = new Set(), timers = new Set();
@@ -67,11 +68,15 @@ function tabAudioPage(op, arg = {}) {
   addEventListener('pagehide', s.close, { once: true }); addEventListener('beforeunload', s.close, { once: true });
   s.fallback = () => { if (!arg.streaming || s.closed) return; arg.streaming = false; s.pcm = []; processor?.disconnect(); silent?.disconnect(); record(); };
   if (arg.streaming) {
-    processor = context.createScriptProcessor(2048, 1, 1); silent = context.createGain(); silent.gain.value = 0;
+    // The effects tap is a silent analyser. Keep the two newest 64 ms packets.
+    // Speech needs contiguous samples. Its bounded queue holds 6.144 s at 16 kHz.
+    const analysis = arg.analysis === true;
+    processor = context.createScriptProcessor(analysis ? 1024 : 2048, 1, 1); silent = context.createGain(); silent.gain.value = 0;
     const mixed = context.createMediaStreamSource(destination.stream); mixed.connect(processor); processor.connect(silent); silent.connect(context.destination);
     processor.onaudioprocess = e => {
       if (s.closed || !arg.streaming) return;
-      if (s.pcm.length >= 16) { s.error = 'Audio processing fell behind'; s.close(); return; }
+      if (analysis && s.pcm.length >= 2) s.pcm.shift();
+      if (s.pcm.length >= 48) { s.error = 'Audio processing fell behind'; s.close(); return; }
       const samples = e.inputBuffer.getChannelData(0), bytes = new Uint8Array(samples.length * 2), view = new DataView(bytes.buffer);
       for (let i = 0; i < samples.length; i++) view.setInt16(i * 2, Math.round(Math.max(-1, Math.min(1, samples[i])) * 32767), true);
       let binary = ''; for (const byte of bytes) binary += String.fromCharCode(byte); s.pcm.push(btoa(binary));
@@ -79,4 +84,5 @@ function tabAudioPage(op, arg = {}) {
   }
   scan(); context.resume().then(() => { if (!arg.streaming) record(); }).catch(() => { s.error = 'Audio capture is unavailable'; s.close(); }); return true;
 }
-module.exports = { PCM_RATE: 16000, tabAudioPage };
+// Poll without sending the entire recorder source through the debugger on every read.
+module.exports = { PCM_RATE: 16000, tabAudioPage, POLL: 'globalThis.__dotTabAudio?.poll() ?? null' };

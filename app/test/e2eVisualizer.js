@@ -151,9 +151,9 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
   const savedAI = store.get('ai');
   let modelSlot;
   let privateWindow, secondWindow, restoreTheme;
-  const required = async (label, predicate) => {
+  const required = async (label, predicate, failureDetails) => {
     const pass = await until(predicate);
-    check(label, !!pass);
+    check(label, !!pass, !pass && typeof failureDetails === 'function' ? failureDetails() : undefined);
     if (!pass) throw Error(label);
   };
   const ready = () => !!state(W)?.lastFrame;

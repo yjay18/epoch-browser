@@ -12,6 +12,41 @@ vm.runInNewContext(fs.readFileSync(require.resolve('../pages/visualizer/audio.js
 const audio = window.DotVizAudio;
 const sampleRate = 48000;
 
+// Deliver a burst of fallback packets to a stalled listener. Only two
+// unstarted buffers may survive, and already-playing audio stays intact.
+{
+  const sandbox = {dotViz:{ onConfig() {} }};
+  vm.runInNewContext(fs.readFileSync(require.resolve('../pages/visualizer/listener.js'),'utf8'),sandbox);
+  const live = new Set(), context = {
+    currentTime:0,
+    createBuffer(channels, n, rate) {
+      const data = new Float32Array(n);
+      return {duration:n/rate, getChannelData:()=>data};
+    },
+    createBufferSource() {
+      return { connect() {}, disconnect() {}, stop() { live.delete(this); },
+        start(at) { this.at=at; live.add(this); } };
+    }
+  };
+  const feed = sandbox.analysisInput(context, {}, {});
+  const push = sample => feed({bytes:new Int16Array(1024).fill(sample),rate:16000});
+  const retained = () => [...live].map(item=>item.buffer.getChannelData(0)[0]*32768);
+  for (let i=1;i<=16;i++) push(i);
+  assert.deepEqual(retained(),[15,16]);
+  context.currentTime=.018;
+  for (let i=17;i<=48;i++) push(i);
+  assert.deepEqual(retained(),[15,47,48]);
+  assert.deepEqual([...live].map(s=>s.at),[0,.064,.128]);
+  live.clear();
+  context.currentTime=2;
+  push(50);
+  assert.deepEqual(retained(),[50]);
+  assert.equal([...live][0].at,2,'a fresh packet has no leftover wait');
+  context.state='closed';
+  push(51);
+  assert.deepEqual(retained(),[50]);
+}
+
 // Change devices in the middle of a line, and advance a stalled renderer
 // without relying on real wall-clock scheduling.
 {

@@ -308,7 +308,7 @@ async function start(s, fallback = false) {
     }
     if (fallback) {
       const tap = s.tap = require('./tab-audio').create({
-        wc: s.source, streaming: true, onChunk() {},
+        wc: s.source, streaming: true, analysis: true, onChunk() {},
         onPCM: (bytes, rate) => { if (current()) wc.send('viz:pcm', { bytes: Uint8Array.from(bytes), rate }); },
         onStop: () => { if (current()) s.tap = null; }
       });

@@ -15465,3 +15465,9 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 - Blocks and revocations apply immediately. A failed write keeps their session state and a bounded set of unsaved origins until a successful profile save. Editing or removing a decision clears matching in-tab grants. Private and memory-only profiles keep their original lifetimes.
 - The settings-only `permissions:list` includes pending origins, including an origin with no remaining choices. `permissions:retry` accepts only a currently pending origin in that profile. Site settings receives its own pending flag and can also retry. No failed permission grant is included in a subsequent unrelated save.
 - The permission self-check uses refused and throwing file writes. Hidden phaseA exercises both retry controls and reopens the file to check the saved choices. The optional passSiteRepair includes compact retry states.
+
+## 407. Resume live effects promptly after a delayed audio read
+
+- When normal tab capture is unavailable, the silent visualizer analyser reads 64 ms PCM packets. Keep the two newest packets at the tap and at most two unstarted buffers in the listener. Preserve a buffer that is already playing. These samples feed analysis and never replace the tab’s physical audio output.
+- Owner-started captions keep contiguous 128 ms packets through a short stall, up to 48 packets or 192 KiB of decoded PCM at 16 kHz. A longer backlog stops with an explicit error. The two clients still have exclusive ownership. A poll uses the already installed isolated-world reader.
+- The offline recorder and listener checks verify ordering, bounded memory, exclusive capture and late packets. The hidden native probe records counts and the stop reason on a failed handoff without retaining any sample content.

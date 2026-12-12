@@ -30,6 +30,36 @@ async function recorderChecks() {
   const advance = async to => { while (true) { const due = [...timers.entries()].filter(([, t]) => t.at <= to).sort((a, b) => a[1].at - b[1].at)[0]; if (!due) break; now = due[1].at; timers.delete(due[0]); due[1].fn(); await Promise.resolve(); await Promise.resolve(); } now = to; };
   await advance(8000); assert.deepEqual(starts, [0, 3500, 7000]); assert.deepEqual(stops, [4000, 7500]); await new Promise(resolve => setImmediate(resolve));
   const polled = run('poll'); assert.equal(polled.chunks.length, 2); assert.equal(polled.chunks[0].ms, 4000); const final = await run('finish'); assert.equal(final.length, 1, 'flush waits for asynchronous final data'); run('stop'); assert.equal(timers.size, 0);
+  let processor, size;
+  const node = { connect() {}, disconnect() {} };
+  Context.prototype.createScriptProcessor = n => { size=n; return processor={...node}; };
+  Context.prototype.createGain = () => ({...node, gain:{}});
+  Context.prototype.createMediaStreamSource = () => node;
+  const send = count => {
+    for (let i=1; i<=count; i++) {
+      const packet = new Float32Array(size).fill(i/32767);
+      processor.onaudioprocess({ inputBuffer:{getChannelData:()=>packet} });
+    }
+  };
+  const drain = () => vm.runInNewContext(require('../tab-audio-page').POLL, sandbox);
+  const values = audio => Array.from(audio.pcm, b=>Buffer.from(b,'base64').readInt16LE(0));
+  assert.ok(run('start',{streaming:true,sampleRate:16000}));
+  assert.equal(size,2048);
+  assert.equal(run('start',{streaming:true,analysis:true,sampleRate:16000}),false,'effects cannot displace captions');
+  send(48);
+  assert.deepEqual(values(drain()),Array.from({length:48},(_,i)=>i+1),'a short stall preserves every speech packet in order');
+  assert.equal(drain().pcm.length,0);
+  send(49);
+  assert.ok(drain().error,'sustained caption overload still stops explicitly');
+  run('stop');
+  assert.ok(run('start',{streaming:true,analysis:true,sampleRate:16000}));
+  assert.equal(size,1024);
+  send(160);
+  assert.deepEqual(values(drain()),[159,160],'a delayed analyser resumes with the newest 128 ms');
+  send(1);
+  assert.deepEqual(values(drain()),[1]);
+  run('stop');
+  assert.equal(drain(),null);
 }
 async function modelChecks() {
   const fake = await require('./media-fake').create(), real = require('../providers'); let selected = 'openai', calls = [], gates = [], rows = [], cap = false;

@@ -1,6 +1,6 @@
 // Chosen-tab audio lifetime and isolated-world polling. No preload, page messages, disk or model calls.
 'use strict';
-const { tabAudioPage, PCM_RATE } = require('./tab-audio-page');
+const { tabAudioPage, PCM_RATE, POLL } = require('./tab-audio-page');
 const WORLD = 1020, CAPTIONS_MS = 4000, OVERLAP_MS = 500, NOTES_MS = 10000, SILENCE_MS = 10000;
 function sameSite(a, b) { try { const x = new URL(a), y = new URL(b); return /^https?:$/.test(y.protocol) && x.protocol === y.protocol && require('./agent').siteOf(a) === require('./agent').siteOf(b); } catch { return false; } }
 function watchDocument(wc, stop) {
@@ -10,12 +10,12 @@ function watchDocument(wc, stop) {
   wc.on('did-start-navigation', navigation); wc.on('destroyed', gone); wc.on('render-process-gone', gone);
   return () => { wc.removeListener('did-start-navigation', navigation); wc.removeListener('destroyed', gone); wc.removeListener('render-process-gone', gone); };
 }
-function create({ wc, isTest = false, fakeSource, chunkMs = CAPTIONS_MS, overlapMs = OVERLAP_MS, onChunk, streaming = false, onPCM = () => {}, onStop = () => {}, onWarning = () => {}, clock = Date.now }) {
+function create({ wc, isTest = false, fakeSource, chunkMs = CAPTIONS_MS, overlapMs = OVERLAP_MS, onChunk, streaming = false, analysis = false, onPCM = () => {}, onStop = () => {}, onWarning = () => {}, clock = Date.now }) {
   let closed = false, timer, polling = false, silentAt = clock(), started = false, warned = false, fake;
   let contextId;
   const url = wc.getURL(), listeners = [];
   const call = async (op, a) => {
-    const expression = `(${tabAudioPage})(${JSON.stringify(op)},${JSON.stringify(a || {})})`;
+    const expression = op === 'poll' ? POLL : `(${tabAudioPage})(${JSON.stringify(op)},${JSON.stringify(a || {})})`;
     const result = await wc.debugger.sendCommand('Runtime.evaluate', { expression, contextId, returnByValue: true, awaitPromise: true, userGesture: op === 'start' });
     if (result.exceptionDetails) throw Error('Audio capture unavailable'); return result.result.value;
   };
@@ -38,14 +38,14 @@ function create({ wc, isTest = false, fakeSource, chunkMs = CAPTIONS_MS, overlap
     const world = await wc.debugger.sendCommand('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: 'dot-tab-audio', grantUniveralAccess: true });
     contextId = world.executionContextId;
     if (closed) return false;
-    started = await call('start', { chunkMs, overlapMs, streaming, sampleRate: PCM_RATE }) === true;
+    started = await call('start', { chunkMs, overlapMs, streaming, analysis, sampleRate: PCM_RATE }) === true;
     if (!started) return false;
     if (closed) { await call('stop').catch(() => {}); return false; }
     timer = setInterval(async () => { if (polling || closed) return; polling = true;
       try { const data = await call('poll'); if (closed) return; if (!data || data.error) return stop(data?.error || 'Audio capture stopped', true);
         sample(data.level, data.reason); for (const pcm of data.pcm || []) { if (typeof pcm !== 'string' || pcm.length > 64000 || !/^[a-zA-Z0-9+/]*={0,2}$/.test(pcm)) return stop('Invalid audio'); const bytes = Buffer.from(pcm, 'base64'); if (!bytes.length || bytes.length > 32000 || bytes.length % 2) return stop('Invalid audio'); onPCM(bytes, PCM_RATE); } for (const item of data.chunks || []) { if (typeof item.data !== 'string' || item.data.length > 35 * 1024 * 1024 || !/^[a-zA-Z0-9+/]*={0,2}$/.test(item.data)) return stop('Invalid audio chunk'); chunk({ audio: Buffer.from(item.data, 'base64'), mime: item.mime, ms: item.ms }); }
       } catch { stop('Audio capture stopped', true); } finally { polling = false; }
-    }, 250); timer.unref?.();
+    }, streaming && analysis ? 64 : 250); timer.unref?.();
     return true;
   }
   async function finish() {

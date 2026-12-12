@@ -4869,6 +4869,14 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "407": {
+      "summary": "Resume live effects promptly after a delayed audio read",
+      "areas": ["voice-media", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "385", "scope": "Bound stale audio before analysis in addition to the visual presentation queue"},
+        {"kind": "amends", "target": "266", "scope": "Keep the fallback analyser separate from the owner’s caption stream"}
+      ]
+    },
     "406": {
       "summary": "Show the scope of unsaved permission changes",
       "areas": ["privacy-blocking", "shell-ipc", "internal-pages-docs", "tests"],

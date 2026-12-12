@@ -82,18 +82,23 @@ module.exports = async ({ W, wc, native, check, required }) => {
       intercepting = false;
     });
     const audio = require('../tab-audio');
-    let captionPackets = 0;
-    const captionTap = audio.create({ wc, streaming: true, onChunk() {}, onPCM: () => captionPackets++ });
+    let captionPackets = 0, captionStop = '';
+    const captionTap = audio.create({ wc, streaming: true, onChunk() {}, onPCM: () => captionPackets++,
+      onStop: reason => { captionStop = reason; } });
     try {
       check('Captions acquire their isolated tab tap', await captionTap.start());
       await viz.open(W, { tabId: native });
       await required('Busy fallback stays idle', () => state(W)?.fallback && state(W)?.lastFrame &&
-        state(W).testAudio.waveform.every(value => value === 0));
+        state(W).testAudio.waveform.every(value => value === 0), () => ({
+          captionPackets, captionStop, intercepting, fallback:!!state(W)?.fallback, frames:!!state(W)?.lastFrame
+        }));
       const before = captionPackets;
-      await required('Captions keep receiving PCM after the visualizer tries the same tap', () => captionPackets > before);
+      await required('Captions keep receiving PCM after the visualizer tries the same tap', () => captionPackets > before,
+        () => ({ before, captionPackets, captionStop }));
       viz.close(W);
       const after = captionPackets;
-      await required('Closing the busy visualizer leaves captions capturing', () => captionPackets > after);
+      await required('Closing the busy visualizer leaves captions capturing', () => captionPackets > after,
+        () => ({ after, captionPackets, captionStop }));
     } finally { captionTap.stop(); }
     // Raise the analysis level while keeping the fixture's physical output muted.
     wc.setAudioMuted(true);
