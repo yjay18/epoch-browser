@@ -4868,6 +4868,14 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "372": {
+      "summary": "Undelivered corrections return to the right draft",
+      "areas": ["chat-agent", "providers-spend", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "371", "scope": "A skipped batch followed by a blocked model request returns the correction"},
+        {"kind": "amends", "target": "340", "scope": "A departed streaming reply can accept a returned draft even if the composer was clear"}
+      ]
+    },
     "371": {
       "summary": "Corrections and takeovers interrupt queued actions",
       "areas": ["chat-agent", "ghost-viewer", "tests"],

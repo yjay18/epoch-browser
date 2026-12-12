@@ -26,8 +26,15 @@ module.exports = async ({ p, profile, tabs, web, url, shell, S, until, overlay, 
     else reply.steers.push({ text: 'Include the fare for two.', order: 1 });
     await run('S.chatId="cccccccccccccccc"; S.messages=[{id:"u1",role:"user",text:' + JSON.stringify(goal) +
       ',at:Date.now()},' + JSON.stringify(reply) + ']; S.live={chatId:S.chatId,messageId:"r1"}; $("title").textContent="Lisbon to Porto";' +
+      'S.chats=[{id:S.chatId,title:$("title").textContent,at:Date.now(),usd:0,streaming:true}]; renderList();' +
       'setBusy(true); renderLog(); $("input").value=' + JSON.stringify(form === 'approval' ? draft : '') + '; autosize(); $("input").focus(); true');
     await snaps(mode + '-' + form, form === 'approval' ? [dockView()] : []);
+    if (form === 'approval') {
+      const sample = 'Compare these fares for two. Leave the reservation open.\n' +
+        Array.from({length:400}, (_, i) => 'Service ' + (i + 1) + ' · Porto · Standard · €' + (21 + i % 8) + ' · Direct').join('\n');
+      await run('$("input").value=' + JSON.stringify(sample.slice(0, 16042)) + '; autosize(); $("input").scrollTop=0; true');
+      await snaps(mode + '-limit', [dockView()]);
+    }
     await run('newChat().then(() => true)');
   };
   const original = web;

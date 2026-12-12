@@ -730,7 +730,7 @@ async function holdOn(tk, why, signal, ask) {
     return ac.signal.aborted && tk.wantsPause() && !(signal && signal.aborted) ? 'takeover' : choice;
   } finally { tk.waiting(null); }
 }
-async function callModel(sel, req, task) {
+async function prepareCall(sel, req, task) {
   require('./settings-store').requireAI();
   const q = capQuery(sel, req, task);
   if (task.budget) {
@@ -755,12 +755,26 @@ async function callModel(sel, req, task) {
     const hb = await task.guard(() => task.tk.checkpoint());
     if (hb && task.onHandBack) task.onHandBack(hb);
   }
+}
+async function callModel(sel, req, task, notes = []) {
+  // §372. Hold the original notes until dispatch. More can arrive while a
+  // spending card or takeover waits, so price the updated request again.
+  let included = 0;
+  do {
+    for (const text of notes.slice(included)) lastUserBlocks(req.messages).push({ type: 'text', text: 'Owner, while you were working: ' + text });
+    included = notes.length;
+    await prepareCall(sel, req, task);
+  } while (notes.length !== included);
   let res;
   // session: one id per conversation (this task, this lookup): OpenCode routes requests by it
   const checkPrice = () => { if (!sel.local) reg.checkPrice(sel.preset, sel.model, task.startedFree, reg.mode(task.profile)); };
   // Keep the request data cloneable. Only the transport needs the live price guard on each attempt.
-  const call = () => sel.p.complete({ model: sel.model, ...req, reasoning: require('./reasoning').level(task.profile, task.reasoningJob || 'agent'),
-    signal: task.signal, profile: task.profile, session: task.session || task.taskId }, { checkPrice });
+  const call = () => {
+    const pending = sel.p.complete({ model: sel.model, ...req, reasoning: require('./reasoning').level(task.profile, task.reasoningJob || 'agent'),
+      signal: task.signal, profile: task.profile, session: task.session || task.taskId }, { checkPrice });
+    notes.splice(0, included);
+    return pending;
+  };
   // busy: a pause asked while the reply is on its way lets it arrive, then freezes before its tool calls run
   try { res = await task.guard(() => (task.tk ? task.tk.busy(call()) : call())); }
   catch (e) { throw explain(sel, e, task.profile); }
@@ -1344,8 +1358,7 @@ function runLoop({ goal, notes = [], prior = [], page, log = () => {}, confirm, 
           if (hit) usage.raise({ ...hit, taskId: task.taskId }, q.usd || 0);
           say({ kind: 'info', text: `step cap raised to ${limit}${hit ? ' · spending cap raised' : ''} · going on` });
         } else if (!routine && cfg.checkIn > 0 && turn > 0 && turn % cfg.checkIn === 0) checkCard = checkIn({ P, tk, goal, n: turn, task, prev: checkCard });
-        for (const text of notes.splice(0)) lastUserBlocks(messages).push({ type: 'text', text: 'Owner, while you were working: ' + text });
-        const res = await callModel(sel, req, task);
+        const res = await callModel(sel, req, task, notes);
         if (notes.length) continue;
         if (res.stop_reason === 'refusal') return { ok: false, error: 'refused', message: `${sel.p.who || 'the model'} declined this request` };
         if (res.stop_reason === 'max_tokens') return { ok: false, error: 'api', message: 'the response was cut off' };
@@ -3184,6 +3197,19 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.ok(RUN_SYSTEM.includes('use_skill') && RUN_SYSTEM.includes('Never solve a CAPTCHA') && RUN_SYSTEM.includes('Preserve owner changes'));
 
     // 34. the cap card's take over pauses (why cap); hand back raises the cap like continue and the task goes on
+    {
+      const notes = [], sent = [], charged = pricey();
+      capCards.length = 0; capAnswer = 'stop';
+      setProvider({ ...charged, complete: async req => {
+        sent.push(JSON.stringify(req.messages));
+        notes.push('Correction ' + sent.length);
+        return charged.complete(req);
+      } });
+      const capped = await run({ goal: 'expensive', page, log, confirm, notes });
+      assert.equal(capped.error, 'paused');
+      assert.ok(sent.length && !sent.at(-1).includes('Correction ' + sent.length));
+      assert.deepEqual(notes, ['Correction ' + sent.length], '372 only a correction actually dispatched can leave the /do draft queue');
+    }
     setProvider(pricey()); capCards.length = 0; capAnswer = 'takeover';
     const runC = run({ goal: 'expensive', page, log, confirm , background: true });
     const tc = await taskIn('paused');
@@ -3215,8 +3241,10 @@ if (require.main === module && process.argv.includes('--selftest')) {
     const pp = pricey(), states = [], sentMsgs = [];
     setProvider({ ...pp, complete: req => { states.push((takeover.list(P0)[0] || {}).state); sentMsgs.push(JSON.stringify(req.messages)); return pp.complete(req); } });
     let answerCap; capCards.length = 0; capAnswer = new Promise(r => { answerCap = r; });
-    const runCP = run({ goal: 'expensive', page, log, confirm , background: true });
+    const capNotes = [];
+    const runCP = run({ goal: 'expensive', page, log, confirm, background: true, notes: capNotes });
     await until(() => capCards.length === 1, 'cap card');
+    capNotes.push('Use the revised order');
     takeover.pause(P0, {}); await taskIn('paused');
     const callsAtPause = states.length, spentAtPause = usage.totals({ by: 'all' }).usd;
     answerCap('continue'); capAnswer = 'continue';
@@ -3227,6 +3255,8 @@ if (require.main === module && process.argv.includes('--selftest')) {
     let doneCP; while (!(doneCP = await Promise.race([runCP, sleep(5).then(() => null)]))) { const t = takeover.list(P0).find(x => x.state === 'paused'); if (t) await takeover.handBack(P0, {}); }
     assert.equal(doneCP.ok, true); assert.ok(!states.includes('paused'), 'never called while paused');
     assert.match(sentMsgs[callsAtPause], /go on after the cap/, 'the hand-back went out with the held call');
+    assert.equal(sentMsgs[callsAtPause].split('Use the revised order').length, 2, '372 note entered during the cap reaches the first approved step exactly once');
+    assert.deepEqual(capNotes, []);
 
     // 37. a front-screen run whose tab the owner closed while paused goes on in a new blank visible tab (never a ghost),
     // and the hand-back says so

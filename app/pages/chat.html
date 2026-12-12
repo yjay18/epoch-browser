@@ -48,7 +48,7 @@
       <p id="dashboardContext" class="mono" hidden></p><ul id="attach" class="attach" aria-label="Attached tabs" hidden></ul>
       <div id="selectionChip" class="selection-chip" hidden></div>
       <div class="composer-box">
-        <textarea id="input" rows="1" placeholder="Message" aria-label="Message" spellcheck="true"></textarea>
+        <textarea id="input" rows="1" placeholder="Message" aria-label="Message" aria-describedby="messageLimit" spellcheck="true"></textarea>
         <div class="row">
         <button id="addAttachment" class="btn small quiet" type="button" aria-label="Add attachment" aria-haspopup="dialog" aria-expanded="false" aria-controls="attachmentMenu" title="Add attachment"><svg width="14" height="14" aria-hidden="true"><defs><symbol id="i-add" viewBox="0 0 14 14"><g class="glyph-dots"><g fill="currentColor"><circle cx="7" cy="3" r=".8"/><circle cx="7" cy="5" r=".8"/><circle cx="7" cy="7" r=".8"/><circle cx="7" cy="9" r=".8"/><circle cx="7" cy="11" r=".8"/><circle cx="3" cy="7" r=".8"/><circle cx="5" cy="7" r=".8"/><circle cx="9" cy="7" r=".8"/><circle cx="11" cy="7" r=".8"/></g></g><path class="glyph-stroke" d="M7 1v12 M1 7h12"/></symbol></defs><use href="#i-add"/></svg></button>
           <div id="attachmentMenu" class="attachment-menu" role="dialog" aria-label="Attachments and tools" hidden>
@@ -77,6 +77,7 @@
         </div>
       </div>
       <div class="voice-footer"><button id="voiceState" class="voice-state mono" type="button" hidden><span class="dots" aria-hidden="true"></span>Voice mode · tap to stop</button></div>
+      <p id="messageLimit" class="status err mono" aria-live="polite" hidden></p>
       <p id="status" class="status mono" aria-live="polite"></p>
     </form>
   </main>

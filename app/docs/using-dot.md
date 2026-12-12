@@ -166,6 +166,8 @@ Switching between conversations keeps up to 20 unfinished text drafts in the ope
 During a reply, **Steer** sends a correction. The current action can finish. Dot skips the rest of that batch and reads your correction before starting another action.
 **Review** jumps to a waiting request.
 **Decline & steer** says no to waiting requests for that reply and sends your correction. **Stop** ends the reply.
+If you stop before the next step or a spending limit blocks the request, an unsent correction returns to that conversation’s draft in the open view.
+Chat keeps the full draft when several notes come back together. Shorten it or split it into messages of up to 16,000 characters before sending.
 In the address bar, use **Steer** for a running `/do` task. For `/ask` or `/tldr`, **Queue** adds a follow-up that you can edit or remove while the answer is being written.
 Press Shift+Enter for another line.
 The full chat tab’s viewer holds research pages, with address, Back/Forward and Open as tab.

@@ -233,7 +233,7 @@ module.exports = async h => {
     script.push(tool('use_skill', { name: 'browsing' }), tool('skill_call', { skill: 'browsing', action: 'read_page', input: {} }),
       { ...tool('skill_call', { skill: 'browsing', action: 'click', input: { text: 'Send' } }), hold: true },
       { text: 'Left the form alone.', hold: true });
-    await say('Check the sample form in the background', { background:true });
+    await say('Check the sample form in the background.\n' + 'Long form description. '.repeat(60), { background:true });
     if (!await until(() => hold && ghost.list().length, 10000)) throw Error('No background form');
     await S('dot.ghosts.open()');
     if (!await until(() => G("!!document.querySelector('#list [data-act=steer]:not([hidden])')"))) throw Error('No Steer action');
@@ -241,6 +241,13 @@ module.exports = async h => {
     release();
     const openCard = "document.querySelector('.chat-consent[data-answer=\"\"]')";
     if (!await until(() => D("!!" + openCard), 10000)) throw Error('No dock decision for Send');
+    const approvalBounds = await D("(()=>{const log=$('log'),input=$('input'),card=" + openCard + ";" +
+      "log.scrollTop=log.scrollHeight;input.value='Details. '.repeat(1800);autosize();" +
+      "const visible = card.querySelector('.consent-no').getBoundingClientRect().bottom<=log.getBoundingClientRect().bottom+1;" +
+      "const disabled=$('send').disabled && !$('stop').hidden && !$('reviewRequest').hidden;" +
+      "log.scrollTop=0;input.value='Shorter';autosize();const stayed=log.scrollTop===0 && log.scrollHeight>log.clientHeight;" +
+      "input.value='';autosize();log.scrollTop=log.scrollHeight;return {visible,disabled,stayed}})()");
+    check('372 growing the docked composer preserves a visible approval or the earlier reading position', Object.values(approvalBounds).every(Boolean), approvalBounds);
     const waitingTask = takeover.list(P0).find(t => t.ghosts.length);
     const review = { taskId: waitingTask.id, ghostId: waitingTask.ghosts[0], review: waitingTask.review };
     const action = "document.querySelector('#list [data-act=review]:not([hidden])')";
@@ -273,6 +280,32 @@ module.exports = async h => {
     }
     await S('dot.ghosts.open()');
     release(); await idle(); await until(() => !ghost.list().length);
+
+    // The correction is still waiting for its first model step. Switch chats
+    // with an otherwise empty composer, then stop the task from outside it.
+    script.push({ text: 'Old plan', hold: true });
+    await say('Start the sample task');
+    if (!await until(() => hold && D('!!S.live'))) throw Error('Missing reply for the draft test');
+    const original = await D('S.chatId');
+    await D("$('input').value='Keep my direction';send()");
+    if (!await until(() => D("document.querySelector('.steer-state')?.textContent==='Next step'"))) throw Error('Correction never queued');
+    await D("newChat();$('input').value='Different topic';autosize();true");
+    const stopped = await h.invoke('chat:stop', dwc(), { chatId:original });
+    release();
+    const returned = await until(() => D('drafts.has(' + JSON.stringify(original) + ')'), 2200);
+    check('372 stopping another chat leaves the current draft alone', stopped.stopped && await D("!S.chatId && $('input').value==='Different topic'"));
+    await D('openChat(' + JSON.stringify(original) + ')');
+    check('372 unread correction returns to an empty composer after switching chats', !!returned &&
+      await D("!S.busy && $('input').value==='Keep my direction' && !document.querySelector('.steer-state')"));
+    const callsBefore = wire.length;
+    await D("returnText(S.chatId, 'x'.repeat(16000));newChat();true");
+    await D('openChat(' + JSON.stringify(original) + ')');
+    await D('send()');
+    check('372 an oversized combined draft survives switching intact and cannot be sent by mistake', wire.length === callsBefore &&
+      await D("$('input').value==='x'.repeat(16000)+'\\nKeep my direction' && $('send').disabled && !$('messageLimit').hidden && $('messageLimit').textContent.includes('Shorten by')"));
+    check('372 shortening the draft restores Send and clears the warning', await D(
+      "$('input').value='x'.repeat(16001);autosize();const oneOver=$('messageLimit').textContent==='Shorten by 1 character to send';" +
+      "$('input').value='Keep my direction';autosize();oneOver && $('messageLimit').hidden && !$('send').disabled"));
 
     // ---- 4. the agent asks first: ghosts only after the owner's Yes; then "Keep these tabs" ----
     tabs.activate(web); await sleep(100);

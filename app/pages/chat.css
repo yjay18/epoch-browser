@@ -290,6 +290,7 @@ body:not(.dock) #composer.steering.empty-input:has(#addAttachment[hidden]) #inpu
   padding-inline: 12px; border-radius: 20px; width: auto; font: 550 12px var(--sans); white-space: nowrap;
 }
 #composer.steering #send svg { width: 12px; height: 12px; }
+#composer #send:disabled { opacity: .46; cursor: default; }
 #composer.steering #reviewRequest { min-width: 0; max-width: 100%; color: var(--soft); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 #composer.steering #reviewRequest::before { content: ''; width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--accent); }
 #composer.steering #reviewRequest:hover { color: var(--fg); }

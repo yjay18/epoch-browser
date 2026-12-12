@@ -282,15 +282,24 @@ function renameRow(li, c) {
 // Text and explicitly picked mentions belong to one conversation in this view.
 // Never turn the previous chat's draft into instructions for a running reply.
 const drafts = new Map();
+const MAX_MESSAGE = 16000; // chat-store MAX_TEXT, per message or correction
+const departedReplies = new Map(); // replies running when this view switched conversations
 function keepDraft(id, text, tokens) {
   if (!id) return;
   drafts.delete(id);
   if (!text) return;
-  drafts.set(id, { text: text.slice(0, 16000), tokens });
+  // Several returned notes can be longer than a single send. Keep the
+  // text intact so the owner can split it without losing the ending.
+  drafts.set(id, { text, tokens });
   if (drafts.size > 20) drafts.delete(drafts.keys().next().value);
 }
 function switchComposer(id) {
   if (id && id === S.chatId) return;
+  if (S.chatId && S.live?.messageId) {
+    departedReplies.delete(S.chatId);
+    departedReplies.set(S.chatId, S.live.messageId);
+    if (departedReplies.size > 20) departedReplies.delete(departedReplies.keys().next().value);
+  }
   keepDraft(S.chatId, [...(startingChat?.notes || []), $('input').value].filter(Boolean).join('\n'), mention?.take());
   S.nonce = '';
   startingChat = null;
@@ -593,6 +602,7 @@ async function steerReply(chatId, messageId, text) {
 }
 async function send() {
   const text = $('input').value.trim();
+  if (text.length > MAX_MESSAGE) { renderAction(); $('input').focus(); return; }
   if (text && S.busy && startingChat?.nonce === S.nonce) {
     if (!startingChat.stopped) {
       startingChat.notes.push(text);
@@ -716,10 +726,29 @@ function listen() {
     if (d.kind === 'summarized' && d.chatId === S.chatId) { const m = S.messages.find(x => x.id === d.messageId), node = replyNode(d.messageId); if (m) { m.summarized = true; if (node) fillReply(node, m); } return; }
     if (d.kind === 'wait' && d.chatId === S.chatId) { const m = S.messages.find(x => x.id === d.messageId), node = replyNode(d.messageId); if (m && m.streaming) { m.waiting = d.text || ''; if (node) fillReply(node, m); } return; }
     if(d.kind==='lab'&&d.chatId===S.chatId){$('lab').checked=d.lab===true;document.body.classList.toggle('lab-on',$('lab').checked);}
-    if (d.kind === 'consent' && d.chatId === S.chatId) { const m = S.messages.find(m => m.id === d.messageId), node = replyNode(d.messageId); if (m) { m.consentCards = d.consentCards; renderAction(); if (node) { fillReply(node, m); Array.from(node.querySelectorAll('.chat-consent')).at(-1)?.scrollIntoView({ block: 'nearest' }); } } return; }
+    if (d.kind === 'consent' && d.chatId === S.chatId) {
+      const m = S.messages.find(m => m.id === d.messageId), node = replyNode(d.messageId);
+      if (m) {
+        const stick = near();
+        m.consentCards = d.consentCards;
+        renderAction();
+        if (node) {
+          fillReply(node, m);
+          if (stick) Array.from(node.querySelectorAll('.chat-consent')).at(-1)?.scrollIntoView({ block: 'nearest' });
+        }
+      }
+      return;
+    }
     if (d.kind === 'tool-steps' && d.chatId === S.chatId) { const m = S.messages.find(m => m.id === d.messageId), node = replyNode(d.messageId); if (m) { m.toolSteps = d.toolSteps; m.stepSymbols = d.stepSymbols; if (node) fillReply(node, m); } return; }
     if(d.kind==='widget-test'&&d.chatId===S.chatId){const m=S.messages.find(m=>m.id===d.messageId),node=replyNode(d.messageId);if(m){m.widgetSteps=d.widgetSteps;if(node)fillReply(node,m);}return;}
-    if (d.kind === 'draft' && (d.chatId === S.chatId || drafts.has(d.chatId))) { returnText(d.chatId, d.text); return; }
+    if (d.kind === 'draft') {
+      if (d.chatId === S.chatId || drafts.has(d.chatId) || d.messageId && departedReplies.get(d.chatId) === d.messageId) {
+        departedReplies.delete(d.chatId);
+        returnText(d.chatId, d.text);
+        renderList();
+      }
+      return;
+    }
     if (d.kind === 'steer' && d.chatId === S.chatId) { const m = S.messages.find(m => m.id === d.messageId), node = replyNode(d.messageId); if (m) { m.steers = d.steers; if (node) fillReply(node, m); } return; }
     if (d.kind === 'restyle' && d.chatId === S.chatId) { const m = S.messages.find(m => m.id === d.messageId), node = replyNode(d.messageId); if (m) { m.restyle = d.restyle; if (node) fillReply(node, m); } return; }
     if (d.kind === 'docs' && d.chatId === S.chatId) { const m = S.messages.find(m => m.id === d.messageId), node = replyNode(d.messageId); if (m) { m.docs = d.docs; for (const doc of d.docs) docIds.add(doc.id); if (node) fillReply(node, m); } return; }
@@ -743,6 +772,7 @@ function listen() {
     if (d.kind === 'list' && d.deleted) {
       if (d.deleted === S.chatId) await newChat();
       drafts.delete(d.deleted);
+      departedReplies.delete(d.deleted);
     }
     loadList();
   });
@@ -764,10 +794,13 @@ function listen() {
 
 // ---------- wiring ----------
 function autosize() {
-  renderAction(); const t=$('input'),box=$('composer'),before=box.getBoundingClientRect();
+  const stick = near(), t = $('input'), box = $('composer'), before = box.getBoundingClientRect();
+  renderAction();
   box.classList.toggle('empty-input', !t.value.length);
   t.style.height='auto';t.style.height=Math.min(t.scrollHeight,Math.min(220,innerHeight*.3))+'px';
-  const after=box.getBoundingClientRect();if(before.top!==after.top)window.DotPageMotion?.animate(box,[{translate:'0px '+(before.top-after.top)+'px'},{translate:'0px 0px'}],'--t-base','--ease-std');
+  const after = box.getBoundingClientRect();
+  if (stick && before.height !== after.height) $('log').scrollTop = $('log').scrollHeight;
+  if (before.top !== after.top) window.DotPageMotion?.animate(box,[{translate:'0px '+(before.top-after.top)+'px'},{translate:'0px 0px'}],'--t-base','--ease-std');
 }
 function openSide() { chatList.setOpen(true); }
 function closeSide() { chatList.closeDrawer(); }
@@ -822,7 +855,12 @@ readMedia(); document.addEventListener('visibilitychange', () => { if (!document
 let dictationAvailable = false, dictationHelp = '', dictationTimer, utterance, dictationCapture, dictationStarting = false, dictationGeneration = 0;
 function renderAction() {
   if ($('mic')) $('mic').hidden = !(dictationAvailable || mediaStt);
-  const text = !!$('input').value.trim();
+  const length = $('input').value.trim().length, text = !!length;
+  const over = length - MAX_MESSAGE;
+  const warning = over > 0 ? 'Shorten by ' + over.toLocaleString() + (over === 1 ? ' character' : ' characters') + ' to send' : '';
+  if ($('messageLimit').textContent !== warning) $('messageLimit').textContent = warning;
+  $('messageLimit').hidden = !warning;
+  $('input').setAttribute('aria-invalid', String(!!warning));
   const ready = !!S.provider && !!S.model;
   $('send').hidden = !text;
   const waiting = S.busy && activeReply()?.consentCards?.some(c => !c.answer);
@@ -836,8 +874,8 @@ function renderAction() {
   if ($('sendLabel').textContent !== label) $('sendLabel').textContent = label;
   $('send').setAttribute('aria-label', label);
   const quick = !ready && !S.busy && QUICK.test($('input').value);
-  $('send').disabled = !ready && !S.busy && !quick;
-  $('send').title = $('send').disabled ? modelNeeded() : label + ' (Enter)';
+  $('send').disabled = !!warning || !ready && !S.busy && !quick;
+  $('send').title = warning || ($('send').disabled ? modelNeeded() : label + ' (Enter)');
   $('voice').hidden = S.busy || text || !(dictationAvailable || mediaStt) || !ready && !window.dotVoiceChat?.canStartWithoutModel?.();
   if ($('voiceEngineButton')) $('voiceEngineButton').hidden = S.busy || !!text || !(dictationAvailable || mediaStt); // the engine choice shows whenever voice can start
 }
