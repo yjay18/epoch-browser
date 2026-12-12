@@ -66,6 +66,24 @@ function animation(reduced = false, unsafe = false) {
     assert.equal(commands.shortcut('/settings', 'darwin'), '');
     assert.equal(commands.groups([{ c: '/custom', d: 'One', source: 'plugin:x' }], 'custom')[0].name, 'Plugins');
     assert.equal(commands.groups(require('../command-list'), 'translate')[0].rows[0].c, '/translate');
+    const builtIns = require('../command-list'), menu = commands.groups(builtIns);
+    assert.ok(!menu.some(g => g.name === 'Other'), 'every built-in has a home in the catalog');
+    const search = q => commands.groups(builtIns, q).flatMap(g => g.rows.map(r => r.c));
+    for (const [q, target] of [['agent task','/do'],['music','/visualize'],['lyrics','/visualize'],['reopen tab','/reopen'],['private window','/incognito'],['/tabs','/tabs'],['liquid metal','/visualize liquid-metal']]) {
+      assert.equal(search(q)[0], target, 'find ' + q);
+    }
+    assert.ok(search('steer').includes('/ghosts'));
+    assert.equal(search('empty-fixture-871').length, 0);
+    const other = { c: '/tabs', d: 'External', source: 'plugin:x' }, available = [other, ...builtIns];
+    assert.equal(commands.quick([other]).length, 0);
+    assert.ok(commands.quick(available).every(b => b.row !== other), 'no other source can replace a destination');
+    assert.equal(commands.first(available)[0].c, '/tabs');
+    assert.deepEqual(new Set(commands.first(available)), new Set(available));
+    assert.ok(commands.quick(builtIns.filter(row => !row.ai)).every(b => !b.row.ai));
+    const shown = (q, active) => commands.catalog(builtIns, q, [], active).flatMap(g => g.rows.map(r => r.c));
+    assert.deepEqual(shown('', false).filter(c => c.startsWith('/visualize')), ['/visualize','/visualize mic','/visualize pip']);
+    assert.equal(shown('glyph rain',false).length, 3);
+    assert.ok(!shown('agent',false).includes('/pause') && shown('agent',true).includes('/pause'));
     const source = require('../command-sources'), handlers = {}, calls = [];
     source.add({ id: 'r4-source', label: 'Fixture', showInBar: () => false, setShowInBar() {}, commands: async () => [
       { c: '/fixture', d: 'Local fixture' }, { c: '/fixture argument', d: 'Argument', arg: 'value' }, { c: '/space delete', d: 'Shadow' }

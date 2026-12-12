@@ -15,9 +15,14 @@ Dot's filter lists, extension store checks, Safe Browsing refresh and automatic 
 The leading bar icon switches Search and Ask; Search is the default, saved per profile.
 In Search, plain words search the web and addresses open directly.
 In Ask, plain words open a streamed reply in the chat; addresses and slash commands still work.
-Cmd+L selects the address in either mode. Type slash to open the command menu;
-Up/Down move, Enter runs and Escape closes. Start-page-only commands are hidden until enabled.
-Use the menu for the live command inventory rather than assuming a fixed list.
+Cmd+L selects the address in either mode. Type slash in the address bar for common actions,
+then type a command. Up and Down move, Enter runs and Escape closes.
+
+Open **Menu /** (the **/** button in a narrow window) to browse commands or find a tool by
+what it does. Try `lyrics`, `reopen tab` or `agent task`. In the filter, Enter focuses
+the first matching action. Press it again to choose that action. **Run a task** puts
+`/do` in the address bar and waits for your instructions. The menu shows recent command
+names in this window. It leaves out arguments and searches.
 
 | Command | Purpose |
 | --- | --- |

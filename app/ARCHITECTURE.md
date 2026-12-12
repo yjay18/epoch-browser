@@ -15093,3 +15093,10 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 - Keep tabs:all, tabs:activate, agent inventory and mentions scoped as before. The separate passive tabs:search read checks the exact bar and profile. Other-window changes invalidate only open searches. While open, remember the tab id to window id bindings in main. Only a listed tab still held by its original window can be focused via tabs:focus-result. Closing clears the bindings. Exclude tour tabs and other windows’ fixed Home placeholders.
 - Private search stays inside the private window. Private profiles cannot focus results in other windows or read the archive. Searches send no filter text to a service.
 - Tab group checks verify stale selection, foreign windows and synthetic senders. The native tab pass exercises a live page with unsaved state, a mute in the other window, group expansion, profile isolation, private tabs, filters and keyboard selection. The opt-in passTabSearch renders two fixture windows without playing audio.
+
+## 350. Find a browser feature from Menu or the address bar
+
+- The existing slash button gets a label where there is room. Its keyboard-accessible destinations always refer to the built-in command. They use the existing handlers, including the regular confirmation and consent paths. Tasks still require the owner to supply a prompt.
+- The menu sorts commands by task and searches names, descriptions and a small set of local terms. Filtering never runs anything. Enter moves from the filter to the first result for review. The address bar keeps its original slash completion and only reorders the bare slash list.
+- The filter stays above the scroll region. Loading a provider or feedback status respects a changed menu visit and the current focus. Availability follows the window, profile and AI switch. Recent command names live in the window and omit arguments.
+- The command group and shortcut tests use the shared list. R4 and AI-off hidden runs cover grid movement, IME, results, starting a task, tab search and a browser without AI. passCommands captures the dark, light and compact layouts.

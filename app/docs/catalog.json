@@ -4866,6 +4866,14 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "350": {
+      "summary": "Find a browser feature from Menu or the address bar",
+      "areas": ["shell-ipc", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "318", "scope": "Grouped command menu and typed slash ordering"},
+        {"kind": "amends", "target": "59", "scope": "Keyboard access and discovery"}
+      ]
+    },
     "349": {
       "summary": "Find a tab across windows without moving it",
       "areas": ["tabs-navigation", "shell-ipc", "profiles-spaces", "tests"],

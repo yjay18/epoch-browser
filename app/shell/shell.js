@@ -1356,6 +1356,14 @@ function setSources(list) {
 }
 // The start page is the first source: its dashboards stay Dot's (= start-page.CORE_COMMANDS), the rest are 'start-page'.
 const CORE_HOME = ['/work', '/personal', '/studio', '/home'];
+// Presentation only. Main still applies the current profile's policy to every invocation.
+const noPrivateCommand = new Set(['/import','/extensions','/resume','/recall','/key','/key clear','/lab','/files','/reading list','/reading save','/listen','/bookmark','/sidebar','/send to phone','/collect','/tile','/capture','/teach','/run','/schedules','/space delete','/space rename','/space new','/look','/art','/describe images']);
+function commandVisible(row) {
+  if (row.feedback && !feedbackAvailable) return false;
+  if (incog.on && (noPrivateCommand.has(row.c) || row.source && row.source !== 'dot')) return false;
+  const ai = document.documentElement.dataset.dotAi !== 'off' && (!incog.on || incog.ai);
+  return ai || !(row.ai || row.category === 'AI' || DotCommands.some(c => c.ai && (row.c === c.c || row.c.startsWith(c.c + ' '))));
+}
 function setHomeCmds(state) {
   if (!Array.isArray(state?.commands)) return;
   homeCmds = state.commands.filter(x => typeof x?.c === 'string').map(x => {
@@ -1375,15 +1383,16 @@ function loadHomeCmds() {
 // Home commands are listed only on the home tab, where its own /home (leave a dashboard) replaces ours.
 function commands() {
   const home = active()?.isHome ? homeCmds.filter(x => shownCmd(x) && !x.unlisted && !CORE_HOME.includes(x.c)) : [];
-  return [...(windows ? [] : [{ c: '/send to phone', d: 'Send to phone', run: commandHandlers['/send to phone'] }]), ...(document.documentElement.dataset.dotAi === 'off' ? [] : routineCmds), ...dashboardCmds, ...home, ...pluginCmds.filter(shownCmd), ...BROWSER.filter(b => (!b.feedback || feedbackAvailable) && (document.documentElement.dataset.dotAi !== 'off' || !b.ai) && !home.some(h => h.c === b.c))];
+  return [...(windows ? [] : [{ c: '/send to phone', d: 'Send to phone', run: commandHandlers['/send to phone'] }]), ...routineCmds, ...dashboardCmds, ...home, ...pluginCmds.filter(shownCmd), ...BROWSER.filter(b => !home.some(h => h.c === b.c))].filter(commandVisible);
 }
 
-new MutationObserver(() => { if (document.documentElement.dataset.dotAi === 'off') { setAskMode(false, false); closeMenu(); closeSuggest(); } else loadMode(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-dot-ai'] });
+new MutationObserver(() => { closeCommands(); if (document.documentElement.dataset.dotAi === 'off') { setAskMode(false, false); closeMenu(); closeSuggest(); } else loadMode(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-dot-ai'] });
 let matches = [], sel = 0;
 function renderMenu() {
   const q = norm(cmd.value);
   if (q.startsWith('/') && active()?.isHome) loadHomeCmds();
   matches = q.startsWith('/') && document.activeElement === cmd ? (isModeCmd(q) ? [MODE_HINT] : commands().filter(x => x.c.startsWith(q))) : [];
+  if (q === '/') matches = window.DotCommandMenu.first(matches);
   const hidden = !matches.length && q.startsWith('/') && document.activeElement === cmd ? hiddenFor(q) : null;
   sel = Math.min(sel, Math.max(0, matches.length - 1));
   if (matches.length || hidden) paintRows(menu, [...matches.map((x, i) => {
@@ -2606,6 +2615,7 @@ function setProfiles(d) {
 let incog = { on: false, ai: false, parent: null };
 function setIncognito(d) {
   if (typeof d?.incognito !== 'boolean') return;
+  if (d.incognito !== incog.on || (d.ai === true) !== incog.ai) closeCommands();
   const p = d.parent;
   incog = { on: d.incognito, ai: d.ai === true,
     parent: typeof p?.id === 'string' && typeof p.name === 'string' ? { id: p.id, name: p.name.slice(0, 64), color: p.color } : null };
@@ -3008,58 +3018,113 @@ function rememberCommand(row) {
   const key = { c: row.c, source: row.source || 'dot' };
   commandRecent = [key, ...commandRecent.filter(x => x.c !== key.c || x.source !== key.source)].slice(0, 6);
 }
-let commandRows = [], commandOpen = new Set(['Recent']), commandRecent = [];
+let commandRows = [], commandOpen = new Set(['Recent']), commandRecent = [], commandVisit = 0;
+const commandPop = $('#commandPopover'), commandFilter = $('#commandFilter'), commandPlaces = $('#commandPlaces');
 function closeCommands(focus = false) {
-  const pop = $('#commandPopover'); if (pop.hidden) return;
-  pop.hidden = true; $('#commandButton').setAttribute('aria-expanded', 'false'); syncOverlay();
+  if (commandPop.hidden) return;
+  ++commandVisit;
+  commandPop.hidden = true; $('#commandButton').setAttribute('aria-expanded', 'false'); syncOverlay();
   if (focus) $('#commandButton').focus();
 }
+function chooseCommand(row, quick = false) {
+  if (commandPop.hidden || !commandRows.includes(row) || !commandVisible(row)) return;
+  rememberCommand(row);
+  closeCommands(); closeMenu();
+  if (row.source && row.source !== 'dot') {
+    if (row.arg) { menuCommand = row; return focusCmd(row.c + ' '); }
+    return call(dot.sources.run(row.source, row.c)).then(r => { if (!r.ok) echo(errText(r)); });
+  }
+  const action = BROWSER.find(c => c.c === row.c);
+  if (row.arg || !action) return focusCmd(row.c + (row.arg ? ' ' : ''));
+  // A fixed destination is always the built-in command, even when another source uses that name.
+  if (quick) return action.run('');
+  run(row.c);
+}
 function renderCommands() {
-  const q = $('#commandFilter').value;
-  $('#commandGroups').replaceChildren(...window.DotCommandMenu.groups(commandRows, q, commandRecent).map(group => {
+  const q = commandFilter.value.trim(), rows = commandRows.filter(commandVisible);
+  const groups = window.DotCommandMenu.catalog(rows, q, commandRecent, tasks.some(t => t.state === 'running' && !t.idle));
+  commandPlaces.hidden = !!q;
+  if (!q) commandPlaces.replaceChildren(...window.DotCommandMenu.quick(rows).map(({ row, label, icon }) => {
+    const b = el('button', 'command-place'); b.type = 'button'; b.title = row.c;
+    b.append(glyph('g-' + icon), el('span', null, label));
+    b.onclick = () => chooseCommand(row, true);
+    return b;
+  }));
+  $('#commandNone').hidden = !!groups.length;
+  $('#commandGroups').replaceChildren(...groups.map(group => {
     const details = el('details'), summary = el('summary', null, group.name);
     details.open = !!q || commandOpen.has(group.name); details.append(summary);
     details.ontoggle = () => { if (!q && details.isConnected) { if (details.open) commandOpen.add(group.name); else commandOpen.delete(group.name); } };
     for (const row of group.rows) {
       const b = el('button', 'command-entry'); b.type = 'button';
+      b.title = row.c + ' · ' + row.d;
       b.append(el('span', 'mono', row.c), el('span', 'd', row.d));
       const shortcut = window.DotShortcuts ? window.DotShortcuts.label(row.c, window.dotWave2?.shortcuts() || {}, dot.platform) : window.DotCommandMenu.shortcut(row.c, dot.platform);
       if (shortcut) b.append(el('kbd', null, shortcut));
-      b.onclick = () => {
-        rememberCommand(row);
-        closeCommands(); closeMenu();
-        if (row.source && row.source !== 'dot') {
-          if (row.arg) { menuCommand = row; return focusCmd(row.c + ' '); }
-          return call(dot.sources.run(row.source, row.c)).then(r => { if (!r.ok) echo(errText(r)); });
-        }
-        if (row.arg || !BROWSER.some(c => c.c === row.c)) return focusCmd(row.c + (row.arg ? ' ' : ''));
-        run(row.c);
-      };
+      b.onclick = () => chooseCommand(row);
       details.append(b);
     }
     return details;
   }));
+  $('#commandScroll').scrollTop = 0;
 }
 $('#commandButton').onclick = async () => {
-  const feedback = await call(dot.feedback.status()); feedbackAvailable = feedback.ok && feedback.configured;
-  if (!$('#commandPopover').hidden) return closeCommands(true);
+  if (!commandPop.hidden) return closeCommands(true);
+  const visit = ++commandVisit;
   menuCommand = null; closeMenu(); closeSuggest(); closeList(); closeStartPanel(); closeProfileMenu();
   commandOpen = new Set(['Recent']);
-  $('#commandFilter').value = ''; $('#commandPopover').hidden = false;
+  commandFilter.value = ''; commandPop.hidden = false;
+  commandRows = BROWSER.filter(commandVisible);
   renderCommands();
-  $('#commandButton').setAttribute('aria-expanded', 'true'); syncOverlay(); $('#commandFilter').focus();
-  const r = await call(dot.sources.commands());
-  if (!$('#commandPopover').hidden && r.ok) {
-    const all = [...dashboardCmds, ...routineCmds.map(row => ({ ...row, source: 'dot', category: 'AI' })), ...DotCommands.available(document.documentElement.dataset.dotAi !== 'off', feedbackAvailable).map(row => ({ ...row, source: 'dot' })), ...r.commands];
-    commandRows = all.filter((row, i) => all.findIndex(x => x.c === row.c && x.source === row.source) === i); renderCommands();
+  $('#commandButton').setAttribute('aria-expanded', 'true'); syncOverlay(); commandFilter.focus();
+  const [feedback, r] = await Promise.all([call(dot.feedback.status()), call(dot.sources.commands())]);
+  if (commandPop.hidden || visit !== commandVisit) return;
+  feedbackAvailable = feedback.ok && feedback.configured;
+  const all = [...dashboardCmds, ...routineCmds.map(row => ({ ...row, source: 'dot', category: 'AI' })),
+    ...DotCommands.available(document.documentElement.dataset.dotAi !== 'off', feedbackAvailable).map(row => ({ ...row, source: 'dot' })),
+    ...(r.ok ? r.commands : [])];
+  const held = document.activeElement;
+  const hadPlace = commandPlaces.contains(held), parent = held.closest('details')?.querySelector('summary')?.textContent;
+  const scroll = $('#commandScroll').scrollTop;
+  commandRows = all.filter((row, i) => commandVisible(row) && all.findIndex(x => x.c === row.c && x.source === row.source) === i);
+  renderCommands();
+  if (hadPlace || parent) {
+    const root = hadPlace ? commandPlaces : [...$('#commandGroups').children].find(d => d.firstChild.textContent === parent);
+    const again = [...root?.querySelectorAll('summary,button') || []].find(b => b.title === held.title);
+    (again || commandFilter).focus({preventScroll:true});
   }
+  $('#commandScroll').scrollTop = scroll;
 };
-$('#commandFilter').oninput = renderCommands;
-$('#commandPopover').addEventListener('keydown', e => {
-  const items = [...$('#commandPopover').querySelectorAll('summary,details[open] > button')];
-  const i = items.indexOf(document.activeElement);
-  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus(); }
-  if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && document.activeElement.tagName === 'SUMMARY') { e.preventDefault(); document.activeElement.parentElement.open = e.key === 'ArrowRight'; }
+commandFilter.oninput = renderCommands;
+commandPop.addEventListener('keydown', e => {
+  if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
+  const here = document.activeElement;
+  if (e.key === 'Enter' && here === commandFilter) {
+    e.preventDefault();
+    // Move onto the full action before executing. A loose match can be an extension or a destructive command.
+    if (!e.repeat) commandPop.querySelector('#commandPlaces:not([hidden]) > button, details[open] > button')?.focus();
+    return;
+  }
+  if (here !== commandFilter && e.key.length === 1 && e.key !== ' ') {
+    e.preventDefault(); commandFilter.focus(); commandFilter.value += e.key; renderCommands(); return;
+  }
+  const places = commandPlaces.hidden ? [] : [...commandPlaces.children];
+  const items = [...commandPop.querySelectorAll('summary,details[open] > button')];
+  const keys = [commandFilter, ...places, ...items], i = keys.indexOf(here);
+  if (i < 0) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    const down = e.key === 'ArrowDown', col = places.indexOf(here);
+    let next;
+    if (col >= 0) next = down ? places[col + 3] || items[0] : places[col - 3] || commandFilter;
+    else if (!down && here === items[0] && places.length) next = places[places.length - 3];
+    else next = keys[(i + (down ? 1 : keys.length - 1)) % keys.length];
+    next?.focus();
+  }
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    if (here.tagName === 'SUMMARY') { e.preventDefault(); here.parentElement.open = e.key === 'ArrowRight'; }
+    else if (places.includes(here)) { e.preventDefault(); keys[i + (e.key === 'ArrowRight' ? 1 : -1)]?.focus(); }
+  }
 });
 
 // Both tab layouts share the shell. Main owns the delay and the cached pixels.

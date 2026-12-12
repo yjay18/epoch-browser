@@ -892,6 +892,12 @@ body.dimmed::before { opacity: 1; }
   .tkstrip { gap: 4px; } #takeoverText { max-width: 34%; } #handNote { min-width: 60px; }
   .agent-head { flex-wrap: wrap; } .agent-head .q { flex-basis: 40%; }
 }
+@media (max-width: 500px) {
+  :root:not(.rail) .row1 { gap: 1px; padding-right: 5px; }
+  :root:not(.rail) .row1 :is(.grow, #exts, #ghosts:not(.lit), #chat[aria-pressed=false]) { display: none; }
+  :root:not(.rail, .incognito) .row1 #profile { width: 28px; justify-content: center; }
+  :root:not(.rail, .incognito) .row1 #profile .pn { display: none; }
+}
 @media (max-width: 800px) {
   .space-home { max-width: 72px; } .nav { margin-right: 0; }
   .term > .working { max-width: 72px; }

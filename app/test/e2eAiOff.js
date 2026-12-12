@@ -25,6 +25,9 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     await until(() => S("document.documentElement.dataset.dotAi === 'off'"));
     for (const id of ['chat', 'barMode', 'voicePill', 'agent', 'aiCard']) check('AI off hides ' + id, !await visible(id));
     check('AI off commands contain no model paths', await S("!commands().some(c => c.ai || ['/ask','/do','/tldr','/talk'].includes(c.c))"));
+    await S("$('#commandButton').click();true");
+    check('350: AI off hides task destinations and keeps music and ordinary tabs', !!await until(() => S("!commandPop.hidden && !commandPlaces.hidden && ['/tabs','/visualize','/bookmarks'].every(c=>[...commandPlaces.children].some(b=>b.title===c)) && ![...commandPlaces.children].some(b=>['/chat','/do','/ghosts'].includes(b.title))")));
+    await S("closeCommands();true");
     const before = fake.requests.length;
     for (const channel of ['agent:ask', 'chat:bar', 'media:transcribe']) check('AI off refuses ' + channel, (await invoke(channel, shell, { text: 'fixture' })).error === 'ai-off');
     check('AI off made zero provider requests', fake.requests.length === before && providerCalls === 0);
