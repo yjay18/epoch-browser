@@ -59,11 +59,12 @@ async function chatMenus() {
   let mentionsClosed = 0, historyClosed = 0;
   Object.assign(context, { $, voice: host, api: { get: async id => ({ ok: true, chat: { id, title: 'Next', messages: [] } }), closeConsent() {} },
     viewer: { bind: async () => true, hasDocs: () => false }, S: { chatId: 'aaaaaaaaaaaaaaaa' }, selection: null,
-    mention: { close: () => mentionsClosed++, reset() {} }, chatList: { closeMenu: () => historyClosed++ },
+    mention: { close: () => mentionsClosed++, take: () => [], reset() {} }, chatList: { closeMenu: () => historyClosed++ },
     closeMenu() { $('modelMenu').hidden = true; }, status() {}, call: p => p, renderSelection() {}, dashboardContext() {}, setBg() {}, setBusy() {},
     renderLog() {}, renderList() {}, closeSide() {}, autosize() {}, ctxTimer: null, loadModels() {} });
   vm.runInContext(source.slice(source.indexOf('function closeChatMenus()'), source.indexOf('// Owner-picked content')), context);
-  vm.runInContext(source.slice(source.indexOf('async function openChat('), source.indexOf('// ---------- the model button')), context);
+  Object.assign(context, { startingChat:null, previewContext() {} });
+  vm.runInContext(source.slice(source.indexOf('const drafts = new Map()'), source.indexOf('// ---------- the model button')), context);
   for (const action of ["openChat('bbbbbbbbbbbbbbbb')", 'newChat()']) {
     open(); $('modelMenu').hidden = $('attachmentMenu').hidden = false;
     await vm.runInContext(action, context); closed();

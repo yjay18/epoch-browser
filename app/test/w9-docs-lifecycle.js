@@ -46,7 +46,8 @@ module.exports = async () => {
     $: id => { if (!fields.has(id)) fields.set(id, new Node('div')); return fields.get(id); },
     call: x => x, voice: { stop() {} }, selection: null, renderSelection() {}, dashboardContext() {}, setBg() {}, setBusy() {},
     renderLog() {}, renderList() {}, closeSide() {}, closeChatMenus() {}, status() {}, autosize() {}, ctxTimer: null, loadModels() {}, mention: null });
-  vm.runInContext(source.slice(source.indexOf('async function openChat('), source.indexOf('// ----------', source.indexOf('function newChat('))), context);
+  Object.assign(context, { startingChat:null, previewContext() {} });
+  vm.runInContext(source.slice(source.indexOf('const drafts = new Map()'), source.indexOf('// ----------', source.indexOf('function newChat('))), context);
   await vm.runInContext('newChat()', context);
   a.equal(S.chatId, chatId, 'failed New chat keeps the conversation'); a.equal(bound, chatId); a.equal(hostRoot.hidden, false, 'failed switch keeps recovery controls visible'); a.equal((editor.contentEditable === 'false'), false);
   await vm.runInContext("openChat('bbbbbbbbbbbbbbbb')", context);
@@ -117,7 +118,7 @@ module.exports = async () => {
     S.live = { chatId, messageId: 'old-reply' }; S.busy = true; S.continueFrom = chatId; S.dashboardId = 'previous-dashboard';
     context.selection = { id: 'old-image' };
     let attached = true;
-    context.mention = { reset: () => { attached = false; }, payload: () => attached ? { docs: ['old-doc'] } : {} };
+    context.mention = { take: () => attached ? ['old-doc'] : [], reset: () => { attached = false; }, payload: () => attached ? { docs: ['old-doc'] } : {} };
     context.$('bg').checked = true;
     fields.get('input').value = 'Old draft';
     const fresh = vm.runInContext('newChat()', context);
@@ -132,8 +133,11 @@ module.exports = async () => {
     a.equal(sent.at(-1).options.dashboardId, undefined); a.equal(sent.at(-1).options.selectionId, undefined); a.equal(sent.at(-1).options.docs, undefined);
     a.equal(sent.at(-1).options.background, true); a.equal(sent.at(-1).options.lab, true);
     a.equal(S.busy, true); a.equal(fields.get('stop').hidden, false, 'the new send keeps Stop available');
+    a.equal(fields.get('input').value, '', 'the field is ready for steering during the send');
+    a.equal(context.startingChat.text, 'Fresh request');
+    fields.get('input').value = 'New steer draft';
     finishBind?.(true); a.equal(await fresh, true);
-    a.equal(fields.get('input').value, 'Fresh request', 'a late bind cannot erase a newer draft'); a.equal(S.busy, true);
+    a.equal(fields.get('input').value, 'New steer draft', 'a late bind cannot erase a newer draft'); a.equal(S.busy, true);
     a.equal(fields.get('bg').checked, true); a.equal(fields.get('lab').checked, true);
   }
   // Expand still waits for a real bind acknowledgement even when no Docs need saving.
