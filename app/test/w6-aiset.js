@@ -71,6 +71,60 @@ const ai = require('../ai-settings'), providers = require('../providers'), setti
     settings.of(A).set('translation', { model: 'claude-sonnet-5-5' });
     await C.requestText({ system: 'Rewrite', text: 'A sentence', signal: new AbortController().signal, feature: 'rewrite' });
     assert.equal(usedModel, 'claude-sonnet-5-5', 'writing help keeps an explicit translation choice');
+    // A provider with a free tier can still publish positive prices for individual models.
+    const baseUrl = 'http://127.0.0.1:10/v1';
+    providers._setBase('groq', { baseUrl });
+    const configure = model => assert.ok(settings.of(A).set('ai', { provider: 'groq', baseUrl, model, mode: 'free' }).ok);
+    configure('studio-plus');
+    globalThis.fetch = async url => {
+      assert.equal(new URL(url).hostname, '127.0.0.1'); requests++;
+      return new Response(JSON.stringify({ data: [
+        { id: 'studio-plus', free: true, pricing: { prompt: '0.000002', completion: '0.000008' } },
+        { id: 'studio-free', pricing: { prompt: 0, completion: 0 } },
+        { id: 'studio-basic' }, { id: 'studio-retry' }
+      ] }));
+    };
+    const refresh2 = await providers.refresh('groq', { profile: A, lookup: false });
+    assert.ok(refresh2.ok);
+    const all = handlers['ai:providers'].fn({ all: true }, { profile: A, from: 'settings' }).presets.find(p => p.id === 'groq');
+    assert.deepEqual(all.models.filter(m => !m.freeEligible).map(m => m.id), ['studio-plus']);
+    const catalog = () => C.catalog().providers.find(p => p.id === 'groq');
+    assert.deepEqual(catalog().models.map(m => m.id), ['studio-basic', 'studio-free', 'studio-retry']);
+    assert.notEqual(C.catalog().pick?.model, 'studio-plus');
+    assert.equal(providers.isFree('groq', 'studio-plus'), false);
+    assert.equal(providers.costOf({ provider: 'groq', model: 'studio-plus', mode: 'free', inTokens: 1e6, outTokens: 1e6 }), 10);
+    const beforeSend = requests;
+    const blocked = await C.send({ text: 'Write one sentence', provider: 'groq', model: 'studio-plus' });
+    assert.equal(blocked.ok, false); assert.match(blocked.message, /free mode/i);
+    assert.equal(requests, beforeSend, 'a stale picker cannot send a priced model');
+    settings.of(A).set('ai.mode', 'paid');
+    assert.equal(catalog().free, false);
+    assert.equal(catalog().models.find(m => m.id === 'studio-plus').free, false);
+    assert.throws(() => providers.checkPrice('groq', 'studio-basic', true, providers.mode(A)), /pricing changed/);
+    assert.doesNotThrow(() => providers.checkPrice('groq', 'studio-free', true, providers.mode(A)));
+    // A lookup may finish while the owner is considering a cap prompt.
+    configure('studio-basic'); settings.of(A).set('translation', { model: 'studio-basic' });
+    let records = 0;
+    chat._setDeps({ usage: { capGate: async () => {
+      providers.applyLookup('groq', { 'studio-basic': { in: 1, out: 0, free: true } }, 'https://pricing.invalid', Date.now());
+      return 'ok';
+    }, record() { records++; } } });
+    await assert.rejects(C.requestText({ system: 'Rewrite', text: 'Example', signal: new AbortController().signal }), /pricing changed/);
+    assert.equal(records, 0); assert.equal(requests, beforeSend, 'a preflight refusal records and sends nothing');
+    assert.equal(catalog().models.some(r => r.id === 'studio-basic'), false);
+    configure('studio-retry');
+    let posts = 0;
+    globalThis.fetch = async (url, options) => {
+      assert.equal(new URL(url).hostname, '127.0.0.1'); posts++;
+      assert.equal(JSON.parse(options.body).model, 'studio-retry');
+      providers.setPrice({ provider: 'groq', model: 'studio-retry', inPrice: 1, outPrice: 2, free: false });
+      return new Response('{}', { status: 429, headers: { 'retry-after': '0' } });
+    };
+    const result = await agent.oneShot({ system: 'One sentence', prompt: 'Fixture', profile: A, current: true, single: true });
+    assert.equal(result.error, 'no-model', JSON.stringify(result)); assert.equal(posts, 1, 'price rechecked before agent transport retry');
+    assert.equal(providers.isFree('groq', 'studio-retry'), false);
+    providers.setPrice({ provider: 'groq', model: 'studio-retry', free: true });
+    assert.equal(providers.isFree('groq', 'studio-retry'), true, 'explicit owner exemption remains effective');
     C.dispose(); chat._setDeps(null);
     console.log('W6 AI settings self-check ok · profile stars, reset, validation, picker order, summary and secret-free payloads');
   } finally { globalThis.fetch = realFetch; providers._setBase('anthropic', null); agent.setKeySource(null); fs.rmSync(tmp, { recursive: true, force: true }); }

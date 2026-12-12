@@ -15058,3 +15058,10 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 - When a shortcut would delete an arbitrary copy, send a chooser to just that window. The owner picks a folder. A single copy keeps the direct toggle. Continue ignoring URL fragments as before.
 - Task Manager says Close tab when it uses ordinary tab close. Fixed Home has no close action. Keep shared processes, other profiles and background sleep eligibility unchanged.
 - Verify with the bookmarks, history and w6-mem self-checks and hidden pass4 and mem suites.
+
+## 345. Use the same model prices in Free mode, in the picker and at send time
+
+- A positive provider, pricing page or non-exempt manual rate rules a model out of Free mode even when its provider has a free tier. Prices chosen explicitly as free remain free. Preserve how a free-tier key covers estimated rows. Keep model-level cost reporting and caps in Paid mode.
+- Chat, the agent fallback and Settings roles use the same eligibility decision. Settings can still inspect the entire catalog, including the prices of unavailable models. Chat marks a provider free only when every visible model is free.
+- Check the current profile mode and model again before sending each Chat or agent request, including retries. An intervening price change can stop the pending request without redirecting it. Use the actual sending profile for provider key status. A refused translation request records no usage.
+- Check the synthetic free-tier model in test/w6-aiset.js and the hidden aiset and reasoning suites. Test cap waits and agent retries without external calls.

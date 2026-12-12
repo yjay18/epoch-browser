@@ -13,13 +13,13 @@ window.DotAISettings = (() => {
   const button = (text, fn, cls = 'btn quiet small') => { const b = el('button', cls, text); b.type = 'button'; b.onclick = fn; return b; };
   let env, dashboard = 'chat', popup;
   const eligible = p => p.keySet || p.needsKey === false;
-  const free = (p, m) => m.free || (env.S.settings.ai.mode === 'free' && p.free);
-  const choices = p => p.models.filter(m => env.S.settings.ai.mode === 'paid' || p.free || m.free);
+  const free = m => m.free || (env.S.settings.ai.mode === 'free' && m.freeEligible);
+  const choices = p => p.models.filter(m => env.S.settings.ai.mode === 'paid' || m.freeEligible);
   const price = n => n == null ? '?' : '$' + n.toFixed(n > 0 && n < 0.01 ? 4 : 2);
   const pick = (p, m) => ({ provider: p.kind === 'anthropic' ? 'anthropic' : 'openai-compatible', baseUrl: p.kind === 'anthropic' ? '' : p.baseUrl, model: m.id });
   const age = at => !at ? 'Not refreshed' : Date.now() - at < 60000 ? 'Updated just now' : Date.now() - at < 3600000
     ? `Updated ${Math.floor((Date.now() - at) / 60000)} min ago` : `Updated ${new Date(at).toLocaleDateString()}`;
-  const summary = p => `${p.models.length} model${p.models.length === 1 ? '' : 's'} · ${p.models.filter(m => m.free).length} free`;
+  const summary = p => `${p.models.length} model${p.models.length === 1 ? '' : 's'} · ${p.models.filter(free).length} free`;
   function close() { if (popup) { const menu = popup; popup = null; menu._trigger.setAttribute('aria-expanded', 'false'); menu.inert = true; menu.hidePopover(); setTimeout(() => menu.remove(), window.DotPageMotion?.time('--t-quick') || 0); } }
   function disclosure(node) {
     node.addEventListener('keydown', e => {
@@ -128,8 +128,8 @@ window.DotAISettings = (() => {
         }, 'btn quiet small ai-star');
         star.dataset.model = m.id; star.setAttribute('aria-label', `Recommend ${m.id}`); star.setAttribute('aria-pressed', String(p.rec.has(m.id)));
         const icon = el('span'); icon.innerHTML = window.dotPanelPresets.symbol('ai-recommended'); star.append(icon);
-        const cost = el('span', 'price mono', free(p, m) ? 'Free' : `${price(m.inPrice)} / ${price(m.outPrice)}${m.est ? ' est.' : ''}`);
-        if (free(p, m)) cost.className = 'badge free';
+        const cost = el('span', 'price mono', free(m) ? 'Free' : `${price(m.inPrice)} / ${price(m.outPrice)}${m.est ? ' est.' : ''}`);
+        if (free(m)) cost.className = 'badge free';
         row.append(star, el('span', 'mid mono', m.id), cost);
         const advanced = disclosure(el('details', 'ai-price-edit')); advanced.append(el('summary', 'sub', 'Edit price'));
         advanced.addEventListener('toggle', () => { if (advanced.open && !advanced.querySelector('form')) env.openOverride(p, m, advanced); });

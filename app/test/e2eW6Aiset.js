@@ -44,7 +44,31 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     web = tabs.create({ url: fake.base + '/fixture' }); await loaded(web);
     for (const sender of [shell, tabs.wcOf(web)]) check('W6 Aiset recommendation write refuses ' + (sender === shell ? 'shell' : 'web'), (await invoke('ai:recommended', sender, { provider: 'commandcode', reset: true })).error === 'forbidden');
     check('W6 Aiset no secret in renderer catalog', !JSON.stringify(await I('dotInternal.ai.providers()')).includes('oc-aiset-synthetic-'));
+    // Same provider, two models. The priced one must be absent in every Free picker, including Agent.
+    providers._setBase('groq', { baseUrl: fake.base + '/groq/v1' });
+    providers.setPrice({ provider: 'groq', model: 'studio-plus', inPrice: 2, outPrice: 8, free: false });
+    providers.setPrice({ provider: 'groq', model: 'studio-free', inPrice: 0, outPrice: 0, free: true });
+    tabs.activate(tab);
+    await I("setMode('free').then(()=>true)");
+    await until(() => I("S.loadedMode==='free' && !document.getElementById('aiPaid').checked"));
+    check('345 the provider catalog labels the priced row even in Free mode', await I(
+      "document.querySelector('[data-model=studio-plus]')?.closest('li').querySelector('.price')?.textContent==='$2.00 / $8.00'"));
+    const roleChoices = i => I('(()=>{const b=document.querySelectorAll("#aiDefaults .ai-pick")['+i+'];b.click();' +
+      'const menu=document.querySelector(".ai-pick-menu:popover-open"), choices=[...menu.querySelectorAll(".ai-option")].map(e=>e.textContent);' +
+      'menu.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}));return choices})()');
+    for (const [i, role] of [[0, 'Chat'], [1, 'Agent'], [3, 'Dashboard']]) {
+      const choices = await roleChoices(i);
+      check('345 ' + role + ' defaults in Free mode exclude paid models', choices.includes('studio-free') && !choices.includes('studio-plus'));
+    }
+    const modelTags = () => D("(async()=>{await loadModels(true);showProvider('groq');return [...document.querySelectorAll('#modelPane [data-k=m]')].map(e=>[e.dataset.id,e.querySelector('.tag')?.textContent])})()");
+    check('345 Chat offers only the free row', JSON.stringify(await modelTags()) === '[["studio-free","free"]]');
+    await I("setMode('paid').then(()=>true)");
+    await until(() => I("S.loadedMode==='paid' && document.getElementById('aiPaid').checked"));
+    const tags = await modelTags();
+    check('345 switching back to Paid makes the model and its price available', tags.some(([id, tag]) => id === 'studio-plus' &&
+      tag?.includes('$2') && tag.includes('$8')) && (await roleChoices(1)).includes('studio-plus'), tags);
   } finally {
+    providers._setBase('groq', null);
     settings.set('ai', savedAI); settings.set('translation', savedTranslation);
     if (saved) require('../store').writePrivate(file, saved); else fs.rmSync(file, { force: true });
     if (slot) await keys.clear(slot); providers._setBase('commandcode', null);

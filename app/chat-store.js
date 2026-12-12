@@ -342,6 +342,7 @@ async function stream({ sel, key, system, messages, signal, onText, onWait = () 
       // An attempt that gets no headers for ATTEMPT_MS sits on a dead connection (a VPN or Wi-Fi change keeps the pooled
       // socket open but silent, and Chromium never errors it): the one retry then goes out on a fresh connection, so
       // it is not left only the end of the window.
+      sel.checkPrice?.();
       const attempt = new AbortController(), cut = setTimeout(() => attempt.abort(), ATTEMPT_MS);
       try { require('./settings-store').requireAI(); out.sent = true; res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.any([signal, idle.signal, attempt.signal]) }); }
       catch (e) {
@@ -596,10 +597,10 @@ function create(c = {}) {
     for (const p of P().PRESETS) {
       const e = P().endpoints(p.id);
       if (!e) continue;
-      const models = P().modelsFor(p.id, m, prof).map(r => ({ id: r.id, free: m === 'free' || !!r.free, inPrice: r.inPrice, outPrice: r.outPrice,
+      const models = P().modelsFor(p.id, m, prof).map(r => ({ id: r.id, free: (m === 'free' && r.freeEligible) || !!r.free, inPrice: r.inPrice, outPrice: r.outPrice,
         priceSource: r.priceSource, recommended: !!r.pinned, reasoning: require('./reasoning').supports(r.id, r) }));
       if (m === 'free' && !models.length) continue; // a paid-only provider with no free models
-      out.push({ id: p.id, label: p.label, free: !!p.free, local: e.loopback, keySet: !p.needsKey || e.loopback || !!keyFor(e.slot),
+      out.push({ id: p.id, label: p.label, free: models.length > 0 && models.every(r => r.free), local: e.loopback, keySet: !p.needsKey || e.loopback || !!keyFor(e.slot),
         models, refreshedAt: (cache[p.id] || {}).at || null });
     }
     const c = custom();
@@ -622,13 +623,14 @@ function create(c = {}) {
     if (!p.keySet) return { err: { ok: false, error: 'no-key', message: `no API key for ${p.label} · add one in settings` } };
     if (typeof model !== 'string' || !MODEL_RE.test(model)) return { err: { ok: false, error: 'no-model', message: 'pick a model' } };
     const e = endpointOf(p.id), inFree = cat.mode === 'free';
-    if (inFree && !p.models.some(x => x.id === model) && !(p.id === 'custom' ? e.loopback : P().isFree(p.id, model))) {
+    if (inFree && !(p.id === 'custom' ? e.loopback : P().isFree(p.id, model))) {
       return { err: bad('free mode: pick a free model, or switch to paid') };
     }
     const price = P().priceOf(p.id, model);
     const local = p.id === 'custom' ? e.loopback : !P().preset(p.id).needsKey; // on this machine (Ollama, a loopback server): $0
     const free = inFree || local || !!price.free;
-    return { sel: { id: p.id, label: p.label, reasoning: settingsOf().get('reasoning')?.chat || 'auto', model, e, local, free, freeTier: inFree, est: !free && price.priceSource === 'est',
+    return { sel: { id: p.id, label: p.label, profile: prof, reasoning: settingsOf().get('reasoning')?.chat || 'auto', model, e, local, free, freeTier: inFree, est: !free && price.priceSource === 'est',
+      checkPrice: () => { if (!local) P().checkPrice(p.id, model, inFree, mode()); },
       route: p.id === 'custom' ? 'openai-compatible' : P().routeFor(model, p.id) } };
   }
   /** USD for tokens at this model's own prices (providers.costOf: $0 in Free mode, for free models and on this machine). */
@@ -1599,18 +1601,18 @@ function create(c = {}) {
     if (expectedProvider && expectedProvider !== textIdentity(sel)) throw Error('Translation provider changed');
     const word = feature === 'translate' ? 'Translation' : 'Answer';
     const usage = deps().usage, input = estTokens(system + text);
-    let output = '', result, called = false;
+    let output = '', result;
+    const attempt = {};
     const gate = async () => require('./settings-store').aiOn() && !signal.aborted && (sel.local || ['ok', 'continue'].includes(await usage.capGate({ kind: 'chat', provider: sel.id,
       origin: sel.label, usd: costFor(sel, input, estTokens(output)), signal, profile: prof })));
     if (!await gate() || signal.aborted) throw new Error(word + ' stopped');
     try {
-      called = true;
-      result = await stream({ sel, key: keyFor(sel.e.slot), system, messages: [{ role: 'user', content: text }], signal,
+      result = await stream({ sel, key: keyFor(sel.e.slot), system, messages: [{ role: 'user', content: text }], signal, usage: attempt,
         tools: [], onText: async d => { output += d; if (output.length > 64000 || !await gate()) throw new Error(word + ' stopped'); } });
       if (result.tools.length || result.stop === 'max_tokens' || signal.aborted) throw new Error('Incomplete ' + word.toLowerCase());
       return output;
     } finally {
-      if (called && require('./settings-store').aiOn()) {
+      if (attempt.sent && require('./settings-store').aiOn()) {
         const ti = result?.inTokens ?? input, to = result?.outTokens ?? estTokens(output), worth = worthOf(sel, ti, to, result?.reported);
         usage.record({ provider: sel.id, model: sel.model, feature, profile: prof?.id, transient: !!prof?.incognito, inTokens: ti, outTokens: to, ...worth,
           ...(!result || result.inTokens == null || result.outTokens == null ? { est: true } : {}) });

@@ -87,10 +87,11 @@ function networkCode(e, key) {
 
 let NET_RETRY_MS = 1000;
 /** POST JSON: 150 s per attempt, one retry on 429/5xx or no answer, and never follow a redirect (a key must not move to another host). */
-async function post(url, headers, body, { signal, who, key }) {
+async function post(url, headers, body, { signal, who, key, checkPrice }) {
   const json = JSON.stringify(body);
   for (let attempt = 0; ; attempt++) {
     require('./settings-store').requireAI();
+    checkPrice?.();
     const timeout = AbortSignal.timeout(API_TIMEOUT_MS);
     let res;
     try {
@@ -145,7 +146,7 @@ function anthropicAt({ url, slot, direct = true, ep = null }) {
   return {
     name: 'anthropic', who: 'Claude',
     available: P => Boolean(getKey(slot(), P)),
-    async complete({ model, system, messages, tools, maxTokens, effort, reasoning = 'auto', signal, profile, session, cacheTtl, cachePrefix }) {
+    async complete({ model, system, messages, tools, maxTokens, effort, reasoning = 'auto', signal, profile, session, cacheTtl, cachePrefix, checkPrice }) {
       require('./settings-store').requireAI();
       const key = getKey(slot(), profile); // read per call; never logged, stored or sent anywhere else
       if (!key) throw fail('no-key', direct ? NO_KEY_MESSAGE : `no API key for ${hostOf(url())} · type /key to add one`);
@@ -162,7 +163,7 @@ function anthropicAt({ url, slot, direct = true, ep = null }) {
       }
       const data = await require('./reasoning').post(cache.anthropic(body, { cacheTtl, cachePrefix }),
         { provider: ep?.preset || 'anthropic', model, route: 'anthropic', url: url(), level: reasoning },
-        body => post(url(), headers, body, { signal, who: 'Claude', key }));
+        body => post(url(), headers, body, { signal, who: 'Claude', key, checkPrice }));
       return { content: Array.isArray(data.content) ? data.content : [], stop_reason: data.stop_reason, usage: usageOf(data.usage) };
     }
   };
@@ -235,7 +236,7 @@ function openaiAt(epOf) {
   return {
     name: 'openai-compatible', who: 'the model',
     available(P) { const ep = epOf(P); return !!ep && (ep.loopback || !!getKey(ep.slot, P)); },
-    async complete({ model, system, messages, tools, maxTokens, reasoning = 'auto', signal, profile, session }) {
+    async complete({ model, system, messages, tools, maxTokens, reasoning = 'auto', signal, profile, session, checkPrice }) {
       require('./settings-store').requireAI();
       const ep = epOf(profile);
       if (!ep) throw fail('no-model', NO_BASE_MESSAGE);
@@ -250,7 +251,7 @@ function openaiAt(epOf) {
       if (Number.isInteger(maxTokens) && maxTokens > 0 && maxTokens < 8192) body.max_completion_tokens = maxTokens;
       if (tools && tools.length) { body.tools = cache.toolsOf(tools).map(toFunction); body.tool_choice = 'auto'; }
       const send = () => require('./reasoning').post(body, { provider: ep.preset, model, route: 'openai-compatible', url: ep.url, level: reasoning },
-        body => post(ep.url, headers, body, { signal, who: 'the model', key }));
+        body => post(ep.url, headers, body, { signal, who: 'the model', key, checkPrice }));
       let data;
       try { data = await send(); }
       catch (e) {
@@ -755,7 +756,9 @@ async function callModel(sel, req, task) {
   }
   let res;
   // session: one id per conversation (this task, this lookup): OpenCode routes requests by it
-  const call = () => sel.p.complete({ model: sel.model, ...req, reasoning: require('./reasoning').level(task.profile, task.reasoningJob || 'agent'), signal: task.signal, profile: task.profile, session: task.session || task.taskId });
+  const checkPrice = () => { if (!sel.local) reg.checkPrice(sel.preset, sel.model, task.startedFree, reg.mode(task.profile)); };
+  const call = () => sel.p.complete({ model: sel.model, ...req, reasoning: require('./reasoning').level(task.profile, task.reasoningJob || 'agent'),
+    signal: task.signal, profile: task.profile, session: task.session || task.taskId, checkPrice });
   // busy: a pause asked while the reply is on its way lets it arrive, then freezes before its tool calls run
   try { res = await task.guard(() => (task.tk ? task.tk.busy(call()) : call())); }
   catch (e) { throw explain(sel, e, task.profile); }
@@ -779,7 +782,7 @@ async function callModel(sel, req, task) {
   if (task.budget && task.spent > task.budget.spend) throw fail('budget', 'Stopped at the routine spending cap');
   return res;
 }
-const newTask = (guard, signal, log, profile) => ({ taskId: `task-${Date.now().toString(36)}-${++taskSeq}`, guard, signal, log, profile, lastUsd: 0, spent: 0 });
+const newTask = (guard, signal, log, profile) => ({ taskId: `task-${Date.now().toString(36)}-${++taskSeq}`, guard, signal, log, profile, startedFree: reg.mode(profile) === 'free', lastUsd: 0, spent: 0 });
 /** A task's spend as the counters show it: {usd, planUsd, calls, freeCalls, estCalls} (usage.spendTag words it). */
 const spendOf = t => ({ usd: Math.round((t.spent || 0) * 1e9) / 1e9, planUsd: Math.round((t.planUsd || 0) * 1e9) / 1e9, calls: t.calls || 0, freeCalls: t.freeCalls || 0, estCalls: t.estCalls || 0 });
 

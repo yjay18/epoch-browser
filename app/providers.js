@@ -160,8 +160,9 @@ function _setBase(id, urls) {
 const { contextWindow } = require('./context-compact');
 const priceSources = new Set(['provider', 'pricing-page', 'est', 'manual']);
 const num = v => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1000 ? v : null);
-// A measured price (the provider's own data or its pricing page) above zero: such a model bills, whatever a free flag says.
-const billed = r => (r.priceSource === 'provider' || r.priceSource === 'pricing-page') && (r.inPrice > 0 || r.outPrice > 0);
+// A measured price above zero wins over a free flag. A manual price may also have an explicit owner exemption.
+const billed = r => (r.priceSource === 'provider' || r.priceSource === 'pricing-page' ||
+  (r.priceSource === 'manual' && !r.free)) && (r.inPrice > 0 || r.outPrice > 0);
 function cleanRow(r) {
   if (!r || typeof r !== 'object' || typeof r.id !== 'string' || !MODEL_RE.test(r.id)) return null;
   const row = { id: r.id, free: r.free === true, inPrice: num(r.inPrice), outPrice: num(r.outPrice), priceSource: priceSources.has(r.priceSource) ? r.priceSource : 'est' };
@@ -304,8 +305,9 @@ async function probeBaseUrl({ id, key, signal, inline = false, profile } = {}) {
 }
 
 // ---- prices ----
-/** Free under this preset? Free-tier presets: every model (the owner's free key). Others: models flagged free. */
-const freeEligible = (p, r) => !!p && (p.free || !!(r && r.free));
+/** A free-tier key covers unpriced models, but never overrides a known charge. */
+const freeModel = r => !billed(r) && (r.free || (r.priceSource !== 'manual' && isFreeId(r.id)));
+const freeEligible = (p, r) => !!(p && r && !billed(r) && (p.free || freeModel(r)));
 /** The owner's view of a preset's models: recommended pinned first, then by id; Free mode shows only free ones. */
 function modelsFor(id, m = mode(), P) {
   const p = preset(id);
@@ -314,8 +316,12 @@ function modelsFor(id, m = mode(), P) {
   const e = store()[id];
   let rows = e ? e.models.map(r => ({ ...r })) : (RECOMMENDED[id] || []).map(mid => ({ ...priceOf(id, mid) }));
   // free: only "free" is ever shown, never a price (pass 4.6); est: a paid model's price is Dot's estimate
-  rows = rows.map(r => ({ ...r, ...(r.free ? { inPrice: 0, outPrice: 0 } : {}), est: r.priceSource === 'est' && !r.free, pinned: rec.includes(r.id) }));
-  if (m === 'free') rows = rows.filter(r => freeEligible(p, r));
+  rows = rows.map(r => {
+    const free = freeModel(r);
+    return { ...r, free, ...(free ? { inPrice: 0, outPrice: 0 } : {}), freeEligible: freeEligible(p, r),
+      est: r.priceSource === 'est' && !free, pinned: rec.includes(r.id) };
+  });
+  if (m === 'free') rows = rows.filter(r => r.freeEligible);
   const rank = r => (r.pinned ? rec.indexOf(r.id) : rec.length);
   return rows.sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id));
 }
@@ -323,10 +329,11 @@ function modelsFor(id, m = mode(), P) {
 function priceOf(id, model) {
   const row = ((store()[id] || {}).models || []).find(r => r.id === model);
   // a model flagged free (by the provider, by its id, or by the owner) is $0, unless a measured price says it bills
-  if (row && !billed(row) && (row.free || (isFreeId(model) && row.priceSource !== 'manual'))) return { ...row, free: true, inPrice: 0, outPrice: 0 };
-  if (row && row.inPrice != null && row.outPrice != null) return { ...row };
+  if (row && freeModel(row)) return { ...row, free: true, inPrice: 0, outPrice: 0 };
+  if (row && row.inPrice != null && row.outPrice != null) return { ...row, free: false };
   if (!row && isFreeId(model)) return { id: String(model), free: true, inPrice: 0, outPrice: 0, priceSource: 'est' };
   const [i, x] = est(String(model));
+  if (row && billed(row)) return { ...row, free: false, inPrice: row.inPrice ?? i, outPrice: row.outPrice ?? x };
   return { id: String(model), free: false, inPrice: i, outPrice: x, priceSource: 'est' };
 }
 /**
@@ -426,6 +433,15 @@ function cheapPick(P) {
 
 /** Is this preset + model allowed in Free mode? (custom endpoints: only on this machine) */
 function isFree(id, model) { const p = preset(id); return freeEligible(p, priceOf(id, model)); }
+
+// A paused step, cap decision or transport retry can outlive a price refresh or mode change.
+// Never switch the recipient or turn a free selection into a priced request in place.
+function checkPrice(id, model, startedFree, currentMode) {
+  const nowFree = currentMode !== 'paid';
+  if (nowFree ? !isFree(id, model) : startedFree && !priceOf(id, model).free) {
+    throw fail('no-model', 'Model pricing changed. Pick a model in Settings › AI to continue.');
+  }
+}
 
 /** The owner's hand-set price / free flag (priceSource 'manual', never overwritten by a refresh); clear -> back to est. */
 function setPrice({ provider, model, inPrice, outPrice, free, clear } = {}) {
@@ -617,7 +633,7 @@ function publicPresets(m = mode(), P, all = false) {
     return {
       id: p.id, label: p.label, kind: p.kind, free: p.free, presetNeedsKey: p.needsKey, needsKey: p.needsKey && !e.loopback, baseUrl: effectiveBase(p.id),
       keysUrl: p.keysUrl || p.docsUrl || p.pricingUrl || '', pricingUrl: e.pricing || '', docsUrl: p.docsUrl || '', keySet: !!keyFor(e.slot, P), ...keys.info(e.slot, P),
-      offered: m === 'paid' || models.some(r => freeEligible(p, r)), recommended: require('./ai-settings').recommended(p.id, P), at: c.at || 0, source: c.source || '', models
+      offered: m === 'paid' || models.some(r => r.freeEligible), recommended: require('./ai-settings').recommended(p.id, P), at: c.at || 0, source: c.source || '', models
     };
   });
 }
@@ -686,7 +702,7 @@ function acceptsImages({ model } = {}) {
 }
 
 module.exports = { referencePrice, acceptsImages, PRESETS, FREE_IDS, PAID_IDS, FREE_ORDER, RECOMMENDED, preset, routeFor, resolve, endpoints, effectiveBase, slotOf,
-  cache, fetchModels, probeBaseUrl, refresh, modelsFor, priceOf, costOf, isFree, isFreeId, setPrice, applyLookup, mode, setMode, freePick,
+  cache, fetchModels, probeBaseUrl, refresh, modelsFor, priceOf, costOf, isFree, isFreeId, checkPrice, setPrice, applyLookup, mode, setMode, freePick,
   reportedCost, worth, isOpenCode, sessionUuid, sessionHeaders, cheapPick,
   currentPresetId, scanExpiry, isKeyRejection, keyRejected, keyAccepted, register, _setBase };
 

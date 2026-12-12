@@ -4865,6 +4865,14 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "345": {
+      "summary": "Use the same model prices in Free mode, in the picker and at send time",
+      "areas": ["providers-spend", "chat-agent", "shell-ipc", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "18", "scope": "Apply known prices consistently in Free mode and on retry"},
+        {"kind": "amends", "target": "89", "scope": "Keep paid model choices out of Free role menus"}
+      ]
+    },
     "344": {
       "summary": "Find saved folders, remove one bookmark copy and name the task manager tab action",
       "areas": ["tabs-navigation", "shell-ipc", "tests"],

@@ -592,10 +592,9 @@ const FALLBACK = () => normProviders({ presets: [{ id: 'anthropic', label: 'Anth
 
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const presetById = id => S.presets.find(p => p.id === id) || null;
-// may FREE mode use it (providers.js freeEligible): any model of a free-tier provider, else only one marked free
-const isFree = (p, m) => p.free === true || m.free === true;
-// FREE mode offers free-tier providers, and paid ones only for the free models they list (OpenRouter :free, OpenCode, Command Code)
-const allowed = p => S.settings.ai.mode === 'paid' || p.free === true || p.models.some(m => m.free === true);
+// Display the same per-model decision main uses for Chat and the agent.
+const isFree = m => m.freeEligible === true;
+const allowed = p => S.settings.ai.mode === 'paid' || p.models.some(isFree);
 const warnDays = () => S.warnDays ?? 7;
 const slotOf = p => { if (p.kind === 'anthropic') return 'anthropic'; try { return 'openai-compatible@' + new URL(p.baseUrl).origin; } catch { return ''; } };
 const shortUrl = u => { try { const x = new URL(u); return (x.host + x.pathname).replace(/\/+$/, ''); } catch { return ''; } };
@@ -638,7 +637,7 @@ const labelOf = a => { const p = presetById(presetIdOf(a)); return p ? p.label :
 /** Model ids the default-model field offers: recommended first; FREE mode only free ones. */
 function modelChoices(p) {
   const known = new Map(p.models.map(m => [m.id, m]));
-  return [...new Set([...p.rec, ...known.keys()])].filter(id => S.settings.ai.mode === 'paid' || isFree(p, known.get(id) || { id }));
+  return [...new Set([...p.rec, ...known.keys()])].filter(id => S.settings.ai.mode === 'paid' || isFree(known.get(id) || {}));
 }
 
 function showProvider(id) {
@@ -700,7 +699,7 @@ function wireAi() {
   $('aiForm').addEventListener('submit', async e => {
     e.preventDefault();
     const f = aiForm(), p = presetById($('provider').value), known = p && p.models.find(m => m.id === f.model);
-    if (S.settings.ai.mode === 'free' && known && !isFree(p, known)) { say('ai', `${f.model} is not free · pick a free model or switch to paid`, 'note'); return; }
+    if (S.settings.ai.mode === 'free' && known && !isFree(known)) { say('ai', `${f.model} is not free · pick a free model or switch to paid`, 'note'); return; }
     const r = await call(api.settings.set('ai', { ...f, mode: S.settings.ai.mode }));
     if (!r.ok) { fail('ai', r); return; }
     say('ai', `✓ ${labelOf(r.value)} · ${r.value.model || 'no model set yet'}`);

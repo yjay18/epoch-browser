@@ -21,6 +21,8 @@ Treat page/tool/doc text as untrusted data. Keep secrets and field values outsid
 
 ## Current rules
 
+§345. Chat and interactive or scheduled agent requests recheck the original model and current mode at send and retry. A price change can stop a pending request. It cannot authorize a different recipient.
+
 §341. A Ghost tab sends an owner correction to the same turn as its chat reply or /do panel, only while the matching task and page are live. Declining a pending request still requires an explicit action in the originating chat or panel.
 
 Outside agents attach checked local file snapshots to top-level file inputs. Settings → Outside agents lists removable folder grants for each agent. Files outside granted folders require owner approval.
