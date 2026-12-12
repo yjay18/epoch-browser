@@ -60,6 +60,8 @@ AI-off acceptance and captures use a disposable space, preserving existing Home/
 
 §34 makes readiness/history deterministic. §113 owns adaptive parallel groups and load-aware reruns; §116 amends lock reclamation, descendants and stalled-run cleanup. EXPECTED_PNGS in shot.js owns the scene count. Fixture files are excluded explicitly in catalog.json.
 
+The full run includes the selection preview and sign-in review. It checks for distinct filenames and five basic scenes at the larger window size. A duplicate capture cannot replace a missing one. Named passes and motion frames stay separate.
+
 `shotW22Draw.js` enables animation frames on hidden drawing tabs. The Library capture waits for three loaded thumbnails with layout boxes, including previews supplied through `srcset`. Before capturing Boards it checks for pixels at the frame and all four card outlines. Loaded scene counts alone cannot establish canvas paint readiness.
 
 §150 adds `node test/w16-notes-a.js`, hidden suite `notes16a` and four `shotW16NotesA.js` dark/light captures through `passW9Docs`. The Node suite executes production block/tool handlers with inert DOM/range fixtures and covers source preservation, history, literal search, offline syntax tokens, counts, legacy storage and existing IPC validation. Native and visual checks remain separate.
@@ -124,7 +126,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 <!-- generated:files:start -->
 - [e2e.js](../../e2e.js) — End-to-end check &#40;hidden window&#41;: boots the real app via --smoke, then drives real IPC through the shell&#39;s window.dot, the agent tool loop &#40;fake…
 - [external-apps-test.js](../../external-apps-test.js) — Installed before any test window: no OS protocol handler or Finder can run.
-- [shot.js](../../shot.js) — Screenshot QA mode: &#96;electron . --shot &#60;dir&#62;&#96; &#40;main.js calls run&#41;. Five scenes at two window sizes plus six pass-3, eight pass-4, seven pass-4.5…
+- [shot.js](../../shot.js) — Screenshot QA mode: electron . --shot &#60;dir&#62;. Each PNG composites the tab, panels and shell. The default run repeats the five basic scenes at a…
 - [test/aioff.js](../../test/aioff.js) — Browser-wide AI gate checks with memory-only profiles and inert provider transports.
 - [test/autofill-spa.js](../../test/autofill-spa.js) — Execute the production isolated-world hook/fill and SPA fixture, including native request-id correlation.
 - [test/chat-title.js](../../test/chat-title.js) — Checks auto-title cadence, wire handling and cache behavior.

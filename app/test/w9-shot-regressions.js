@@ -122,6 +122,14 @@ async function homeFixtures() {
   assert.deepEqual(states.get(P.id), saved); assert.equal(plugins.data.background, 'hk-street'); assert.equal(themes.backgroundId, original);
   await assert.rejects(withCity(P, async () => { plugins.configure({ background: 'fixture-art' }); throw Error('scene failed'); }), /scene failed/);
   assert.deepEqual(states.get(P.id), saved); assert.equal(plugins.data.background, 'hk-street'); assert.equal(themes.backgroundId, original);
-  assert.equal(require('../shot').EXPECTED_PNGS, 533); // includes the local selection preview
 }
-(async () => { omnibox(); await chatMenus(); await homeFixtures(); console.log('w9 shot regressions ok · omnibox, Chat menus and scoped Home fixtures'); })().catch(e => { console.error(e); process.exitCode = 1; });
+function inventory() {
+  const { checkInventory } = require('../shot');
+  const files = Array.from({ length: 535 }, (_, i) => (i < 530 ? '1280x800-' : '1440x900-') + i + '.png');
+  checkInventory(files);
+  assert.throws(() => checkInventory(files.slice(1)), /captured 534/);
+  assert.throws(() => checkInventory([...files, '1280x800-extra.png']), /captured 536/);
+  assert.throws(() => checkInventory([...files.slice(1), files[1]]), /534 distinct names/);
+  assert.throws(() => checkInventory([...files.slice(1), '1440x900-extra.png']), /1280x800, captured 529/);
+}
+(async () => { inventory(); omnibox(); await chatMenus(); await homeFixtures(); console.log('w9 shot regressions ok · inventory, omnibox, Chat menus and scoped Home fixtures'); })().catch(e => { console.error(e); process.exitCode = 1; });
