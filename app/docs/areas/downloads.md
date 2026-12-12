@@ -16,6 +16,8 @@ Stage files privately until save approval. Preserve requesting profile and sourc
 
 ## Current rules
 
+§348. Ongoing progress sends one safe record per update. Keep uploaded or local paths out of renderer messages. Fetch full lists on structural or state changes, merge newer progress arriving during icon lookup, and preserve the active row and keyboard target across ticks. An unknown total shows bytes, with no percentage. The reveal action reads Show in folder.
+
 Progress updates keep unchanged rows attached in the popover and downloads page.
 
 §14 establishes download staging and permission flow. §82 introduces the Downloads button/panel. §85 preserves profile/session hook binding. §117’s bulk-close failure behavior must not discard download protections.

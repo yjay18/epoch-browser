@@ -10,7 +10,7 @@
   }
   function ago(at, now = Date.now()) {
     const min = Math.max(0, Math.floor((now - at) / 60000));
-    return min < 1 ? 'Just now' : min < 60 ? min + ' min ago' : min < 1440 ? Math.floor(min / 60) + ' hr ago' : Math.floor(min / 1440) + ' days ago';
+    return min < 1 ? 'Just now' : min < 60 ? min + ' min ago' : min < 1440 ? Math.floor(min / 60) + ' hr ago' : min < 2880 ? '1 day ago' : Math.floor(min / 1440) + ' days ago';
   }
   function middle(name, max = 36) {
     if (name.length <= max) return name;

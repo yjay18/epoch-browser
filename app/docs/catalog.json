@@ -4866,6 +4866,14 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "348": {
+      "summary": "Update download progress without replacing active controls",
+      "areas": ["downloads", "shell-ipc", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "82", "scope": "Popover progress and list controls"},
+        {"kind": "amends", "target": "131", "scope": "Progress without redundant history reads"}
+      ]
+    },
     "347": {
       "summary": "Dismiss a site request without changing its permissions",
       "areas": ["privacy-blocking", "shell-ipc", "tests"],

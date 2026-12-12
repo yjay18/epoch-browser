@@ -35,7 +35,9 @@ async function attentionChecks() {
   const history = recent.create({ dir: shared.dir });
   history.items.push({ d: { id: 1, filename: 'old.txt', host: 'files.test', total: 10, received: 10, state: 'completed', at: 1 }, file: path.join(out, 'old.txt') }); history.save();
   const otherHistory = recent.create({ dir: other.dir }); otherHistory.items.push(history.items[0]); otherHistory.save();
-  const instances = new Map(profiles.map(profile => [profile, downloads.create({ ...context(profile), windows: () => windows })]));
+  const pages = [];
+  const instances = new Map(profiles.map(profile => [profile, downloads.create({ ...context(profile), windows: () => windows,
+    sendToAll: (name, channel, data) => pages.push({ profile, name, channel, data }) })]));
   const handlers = {};
   let releaseIcon, iconStarted;
   const iconPending = new Promise(resolve => { releaseIcon = resolve; }), iconLookup = new Promise(resolve => { iconStarted = resolve; });
@@ -94,6 +96,10 @@ async function attentionChecks() {
     const progressAttention = latest(B);
     const messages = () => sharedWindows.reduce((n, W) => n + W.events.filter(([ch]) => ch === 'downloads:attention').length, 0);
     a.equal(messages(), 8, 'one progress tick publishes once to each window');
+    a(sharedWindows.every(W => W.events.every(([ch]) => ch !== 'downloads:changed')), 'progress requests no full list refresh from any shell');
+    a.equal(pages.at(-1).data.progress.received, 50, 'downloads page gets one incremental update');
+    a.equal(pages.at(-1).profile, shared);
+    a(!JSON.stringify(pages.at(-1).data).includes('token=secret'), 'the progress path never publishes the source URL');
     const refreshed = await Promise.all(sharedWindows.map(W => invoke('list', W)));
     for (const result of refreshed) a.deepEqual(result.attention, progressAttention, 'unchanged lists preserve the revision and attention');
     a.equal(messages(), 8, 'eight list refreshes add no redundant attention broadcasts');
@@ -154,6 +160,7 @@ async function attentionChecks() {
   a.equal(F.size(2300000), '2.3 MB'); a.equal(F.size(0), '0 B'); a.equal(F.ago(0, 300000), '5 min ago'); a.equal(F.ago(400000, 300000), 'Just now');
   a.equal(F.middle('short.pdf'), 'short.pdf'); a(F.middle('very-long-name-'.repeat(8) + '.tar.gz').endsWith('.gz')); a.equal(F.middle('x'.repeat(80) + '.pdf').length, 36);
   a.equal(F.remaining({ received: 100, total: 1100, speed: 100 }), '10 sec left'); a.equal(F.status({ missing: true }), 'Moved or deleted');
+  a.equal(F.ago(0, 86400000), '1 day ago');
   const now = new Date(2026, 10, 2, 12).getTime(); a.equal(F.group(now, now), 'Today'); a.equal(F.group(now - 86400000, now), 'Yesterday'); a.equal(F.group(now - 3 * 86400000, now), 'Earlier');
   const Pi = { id: 'private', incognito: true, parent: P, dir: privateDir }, privateDownloads = downloads.create(context(Pi));
   const p = item('private.txt'); await privateDownloads.onDownload(p, wc); p.finish(); a.equal(privateDownloads.list().length, 1); privateDownloads.dispose(); a(!fs.existsSync(privateDir));

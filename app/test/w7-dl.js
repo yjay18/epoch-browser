@@ -29,6 +29,7 @@ async function selftest() {
     replaceWith(node) { this.parent.insertBefore(node, this); this.remove(); }
     replaceChildren(...nodes) { this._text = ''; this.children = []; this.append(...nodes); }
     setAttribute(k, v) { this.attrs[k] = v; }
+    removeAttribute(k) { delete this.attrs[k]; }
     addEventListener(type, fn) { (this.listeners ||= {})[type] = fn; }
     contains(n) { return this === n || this.children.some(c => c.contains(n)); }
     matches(s) { return s[0] === '.' ? this.className.split(' ').includes(s.slice(1)) : this.tag === s; }
@@ -75,6 +76,13 @@ async function selftest() {
   sharedAttention.acknowledge(items.length > 0); assert.equal(state(), 'recent', 'acknowledgement in another window reaches this renderer');
   apiEvents['downloads:attention'](olderAttention); assert.equal(state(), 'recent', 'late list/event snapshots cannot undo acknowledgement');
   await window.dotDownloadsPanel.show(); assert.equal(state(), 'recent', 'opening the panel acknowledges a live transfer');
+  const ring = button.querySelector('.downloads-ring'), progress = rows.querySelector('progress'), active = rows.children[0];
+  update({ ...live, received: 20, total: 0 });
+  assert.equal(ring.attrs['aria-valuenow'], undefined, 'unknown size does not announce a percentage');
+  assert.ok(button.attrs['aria-label'].includes('20 B') && !button.attrs['aria-label'].includes('100%'));
+  update({ ...live, received: 31 });
+  assert.equal(active, rows.children[0]); assert.equal(progress, rows.querySelector('progress'));
+  assert.equal(ring.attrs['aria-valuenow'], 31); assert.equal(progress.value, 31);
   window.dotDownloadsPanel.hide(); advance(29999); assert.equal(state(), 'recent');
   advance(1); assert.equal(state(), 'rest', 'the 30-second timeout is a single scheduled repaint');
   update({ ...live, received: 50 }); assert.equal(state(), 'recent', 'progress on a seen transfer only renews recent');
@@ -121,6 +129,16 @@ async function selftest() {
   row.focus(); items.length = 0; await window.dotDownloadsPanel.refresh(); assert.equal(document.activeElement, foot.children[0], 'removing the last row retains panel focus');
   let resolve; pending = new Promise(r => { resolve = r; }); const opening = window.dotDownloadsPanel.show(); button.onclick(); resolve({ ok: true, items: [], symbols: {} }); await opening; pending = null;
   assert.equal(panel.hidden, true); assert.equal(document.activeElement, button, 'a late refresh cannot reopen or steal focus');
+  const tracker = window.DotDownloadsRows.listTracker();
+  let delayed;
+  const read = tracker.read(() => new Promise(resolve => { delayed = resolve; }));
+  tracker.update({ id: 7, received: 90 });
+  delayed({ ok: true, items: [{ id: 7, received: 10 }, { id: 8, received: 3 }] });
+  assert.deepEqual((await read).items.map(x => x.received), [90, 3], 'pending icon lookup cannot roll progress back');
+  const obsolete = tracker.read(() => new Promise(resolve => { delayed = resolve; }));
+  const replacement = tracker.read(async () => ({ ok: true, items: [] }));
+  delayed({ ok: true, items: [{ id: 9 }] });
+  assert.equal(await obsolete, null); assert.equal((await replacement).items.length, 0);
   const css = fs.readFileSync(path.join(__dirname, '../shell/downloads-panel.css'), 'utf8'), rowCss = fs.readFileSync(path.join(__dirname, '../pages/downloads-rows.css'), 'utf8');
   assert.match(css, /--surface-raised:rgb\(from var\(--panel,var\(--bg\)\) r g b \/ 1\)/);
   assert.match(rowCss, /\.download-meta \{[^}]*white-space:nowrap/); assert.match(rowCss, /\.download-meta-parts > \.download-host \{[^}]*min-width:0;[^}]*text-overflow:ellipsis/);

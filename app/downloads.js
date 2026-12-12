@@ -105,14 +105,19 @@ function create(c) {
     for (const W of c.windows()) if (W.profile === P && !W.shellView?.webContents.isDestroyed()) W.shellView?.webContents.send(ch, data);
   };
   const attention = require('./downloads-attention').create(state => send('downloads:attention', state));
-  const changed = () => { attention.prune(items.map(x => x.d)); send('downloads:changed', {}); (c.sendToAll || c.sendTo)?.('downloads', 'downloads:changed', {}); };
+  const notifyPage = data => (c.sendToAll || c.sendTo)?.('downloads', 'downloads:changed', data);
+  const changed = () => { attention.prune(items.map(x => x.d)); send('downloads:changed', {}); notifyPage({}); };
   const view = x => ({ ...x.d, canRetry: recent.retryable(x), canResume: !x.ended && !!x.item?.canResume?.() });
   const emit = d => {
-    const x = find(d.id);
-    if (savedStates.get(d.id) !== d.state) { savedStates.set(d.id, d.state); history.save(); }
+    const x = find(d.id), sameState = savedStates.get(d.id) === d.state;
+    if (!sameState) { savedStates.set(d.id, d.state); history.save(); }
     attention.update(d);
-    send('downloads:update', x ? view(x) : { ...d });
-    changed();
+    const update = x ? view(x) : { ...d };
+    send('downloads:update', update);
+    // The shell already has this update. Do not fetch the complete history and
+    // its file icons in every window for each quarter-second of progress.
+    if (sameState && x && live(x)) notifyPage({ progress: update });
+    else changed();
     for (const fn of updateHooks) { try { fn(P, { ...d }); } catch {} } // pass 4.5: takeover lists downloads made during a pause
   };
   const find = id => (Number.isInteger(id) && id > 0 ? items.find(x => x.d.id === id) : undefined);

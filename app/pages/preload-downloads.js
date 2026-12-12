@@ -4,7 +4,7 @@ const trustedPage = ipcRenderer.sendSync('dot:internal-page');
 if (trustedPage === 'pages/downloads.html') {
   const call = (name, p = {}) => ipcRenderer.invoke('downloads:' + name, p);
   const api = { list: () => call('list'), clear: () => call('clear'), folder: () => call('folder'), showAll: () => call('show-all'),
-    onChanged: fn => { const cb = () => fn(); ipcRenderer.on('downloads:changed', cb); return () => ipcRenderer.removeListener('downloads:changed', cb); } };
+    onChanged: fn => { const cb = (_event, data) => fn(data?.progress); ipcRenderer.on('downloads:changed', cb); return () => ipcRenderer.removeListener('downloads:changed', cb); } };
   for (const name of ['cancel', 'open', 'reveal', 'pause', 'resume', 'retry', 'remove', 'drag']) api[name] = id => call(name, { id });
   contextBridge.exposeInMainWorld('dotDownloads', api);
 }

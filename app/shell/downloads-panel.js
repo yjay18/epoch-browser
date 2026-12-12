@@ -14,12 +14,13 @@
   const head = make('header', 'dot-card-header'), title = make('strong', '', 'Downloads');
   head.append(title); const rows = make('ol', 'downloads-rows'), empty = make('p', 'download-empty', 'No downloads yet'), status = make('p', 'download-message'); status.setAttribute('role', 'status');
   const foot = make('footer'); panel.append(head, rows, empty, status, foot); document.body.append(panel);
-  let items = [], turn = 0, fixture = false, animationTimer, entering = false;
+  const tracker = DotDownloadsRows.listTracker();
+  let items = [], fixture = false, animationTimer, entering = false;
   let attention = { unseen: [], recentUntil: 0, revision: -1 }, fixtureState, recentTimer;
   const report = text => { status.textContent = text; };
   function setAttention(next) {
     if (!next || next.revision < attention.revision) return;
-    attention = next; paint();
+    attention = next; paintButton();
     if (!panel.hidden && attention.unseen.length) acknowledge();
   }
   async function acknowledge() {
@@ -37,13 +38,21 @@
     paintButton(now);
     const live = items.filter(DotDownloadsFormat.running), total = live.reduce((n, d) => n + Math.max(d.total, d.received), 0), received = live.reduce((n, d) => n + d.received, 0);
     button.hidden = !items.length && panel.hidden; button.classList.toggle('downloading', !!live.length); count.hidden = live.length < 2; count.textContent = live.length;
+    const unknown = live.some(d => !(d.total > 0));
     const pct = total ? Math.min(100, Math.floor(received / total * 100)) : 0;
-    ring.style.setProperty('--download-progress', pct + '%'); ring.hidden = !live.length; ring.setAttribute('role', 'progressbar'); ring.setAttribute('aria-label', 'Total download progress'); ring.setAttribute('aria-valuemin', '0'); ring.setAttribute('aria-valuemax', '100'); ring.setAttribute('aria-valuenow', pct);
-    const label = 'Downloads' + (live.length ? ' · ' + live.length + ' active · ' + pct + '%' : ' · ' + items.length + ' recent'); button.title = label + '  ' + (window.DotShortcuts?.label('/downloads', window.dotWave2?.shortcuts() || {}, dot.platform) || '⌘⇧J'); button.setAttribute('aria-label', label);
+    ring.style.setProperty('--download-progress', (unknown ? 26 : pct) + '%'); ring.hidden = !live.length;
+    ring.classList.toggle('unknown', unknown && live.some(d => d.state === 'progressing'));
+    ring.setAttribute('role', 'progressbar'); ring.setAttribute('aria-label', 'Total download progress');
+    ring.setAttribute('aria-valuemin', '0'); ring.setAttribute('aria-valuemax', '100');
+    if (unknown) ring.removeAttribute('aria-valuenow'); else ring.setAttribute('aria-valuenow', pct);
+    const amount = unknown ? DotDownloadsFormat.size(received) : pct + '%';
+    const label = 'Downloads' + (live.length ? ' · ' + live.length + ' active · ' + amount : ' · ' + items.length + ' recent');
+    button.title = label + '  ' + (window.DotShortcuts?.label('/downloads', window.dotWave2?.shortcuts() || {}, dot.platform) || '⌘⇧J');
+    button.setAttribute('aria-label', label);
     if (!panel.hidden) { DotDownloadsRows.render(rows, items.slice(0, 30), dot.downloads, report); empty.hidden = !!items.length; if (entering && items.length) { entering = false; [...rows.children].slice(0, 8).forEach((row, i) => { row.classList.add('download-enter'); row.style.setProperty('--download-delay', i); }); } }
   }
   async function refresh() {
-    if (fixture) return; const ticket = ++turn, r = await call(dot.downloads.list()); if (ticket !== turn || !r.ok) return;
+    if (fixture) return; const r = await tracker.read(() => call(dot.downloads.list())); if (!r) return;
     dotPanelPresets.addMasks(r.symbols); mark.innerHTML = dotPanelPresets.symbol('downloads', 'currentColor'); items = r.items; setAttention(r.attention); paint();
   }
   function anchor() {
@@ -71,6 +80,8 @@
   dot.on('downloads:attention', state => { if (!fixture) setAttention(state); });
   dot.on('shortcuts:update', () => paint());
   dot.on('downloads:update', d => {
+    if (fixture) return;
+    tracker.update(d);
     const old = items.find(x => x.id === d.id);
     if (d.state === 'completed' && old?.state !== 'completed') {
       echo('✓ saved “' + String(d.filename || 'download') + '”', 3200); button.classList.remove('download-finished'); void button.offsetWidth; button.classList.add('download-finished'); clearTimeout(animationTimer); animationTimer = setTimeout(() => button.classList.remove('download-finished'), motionDuration('--t-slow')); }
@@ -78,7 +89,7 @@
     items = [d, ...items.filter(x => x.id !== d.id)].sort((a, b) => b.id - a.id); paint();
   });
   window.dotDownloadsPanel = { show, hide, refresh, fixture: async (data, now = Date.now()) => {
-    const r = await dot.downloads.list(); if (!r.isTest) return; fixture = !!data; turn++;
+    const r = await dot.downloads.list(); if (!r.isTest) return; fixture = !!data; tracker.cancel();
     if (data) {
       if (!fixtureState) {
         attention = { unseen: [], recentUntil: 0, revision: -1 };

@@ -15079,3 +15079,10 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 - Site prompts belong to the same-profile window holding the requesting tab or panel. Look up that owner again before applying an answer. While a request is actually shown, handle plain Escape on its page as a dismissal, detaching the listener on completion. Preserve existing sender and queue checks.
 - The screen picker starts with no selection and Share once disabled. Consent sheets wrap long origins, separate temporary from persistent choices and provide directional keyboard navigation. Leave certificate selection and browser-created approval rules unchanged.
 - The permission self-check covers repeated and combined requests. Hidden core, UI and phase 9 tests exercise dismissal, persistence, the source picker, keyboard navigation and a second current window. The optional passRequests capture uses simulated names and never asks for a real device.
+
+## 348. Update download progress without replacing active controls
+
+- The panel received a usable progress event and then requested the whole list again. Every window and full page fetched up to 200 rows with file icons every quarter second per transfer. Send only the existing safe record for ongoing progress. Keep full list refreshes for insertions, state changes, removals and missing files. Keep attention and acknowledgements separate.
+- Merge newer progress received while a list waits for icons. Reuse the row, Pause or Cancel controls and progress element for byte changes and the existing file row when relative time rolls over. Keep focus on the same file when Pause becomes Resume. The shared reveal label reads Show in folder.
+- When any live transfer has unknown length, show aggregate bytes and remove the percentage until totals are known. Motion preferences apply to the indeterminate indicator.
+- Downloads tests cover eight windows, list races, privacy, missing totals, button identity, keyboard focus and the shared accessible action on the full page and popover.

@@ -32,13 +32,15 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, S, invoke, mainExpo
       const live = { id: 2, filename: 'active.txt', state: 'progressing', received: 1, total: 10 };
       const render = items => DotDownloadsRows.render(list, items, {}, () => {});
       render([live, done]);
-      const saved = list.lastElementChild;
+      const saved = list.lastElementChild, current = list.firstElementChild, progress = list.querySelector('progress');
+      const pause = current.querySelector('[data-action=pause]');
       const observer = new MutationObserver(() => {});
       observer.observe(list, { childList: true });
-      render([{ ...live, received: 5 }, done]);
+      render([{ ...live, received: 5 }, { ...done, at: done.at - 60000 }]);
       const removed = observer.takeRecords().flatMap(record => [...record.removedNodes]);
       observer.disconnect();
-      return list.lastElementChild === saved && !removed.includes(saved) && list.querySelector('progress').value === 50;
+      return list.lastElementChild === saved && !removed.length && saved.textContent.includes('1 min ago') && list.firstElementChild === current &&
+        progress === list.querySelector('progress') && progress.value === 50 && pause === current.querySelector('[data-action=pause]');
     })()`));
     web = tabs.create({ url: base + '/' }); await loaded(web);
     for (const ch of ['list', 'acknowledge', 'open', 'reveal', 'pause', 'resume', 'retry', 'remove', 'clear', 'folder', 'show-all', 'drag']) check('W6 Downloads refuses web sender ' + ch, (await invoke('downloads:' + ch, W(web), { id: 1 })).error === 'forbidden');
@@ -70,19 +72,23 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, S, invoke, mainExpo
     check('W6 Downloads shortcut opens its panel', !!await until(() => S("!document.getElementById('downloadsPanel').hidden")));
     check('W6 Downloads panel lists the active file', !!await until(() => S(`!!document.querySelector('#downloadsPanel [data-id="${id}"] progress')`)));
     await invoke('downloads:pause', shell, { id }); check('W6 Downloads pauses', inst.list().find(d => d.id === id).state === 'paused');
+    await S(`document.querySelector('#downloadsPanel [data-id="${id}"] [data-action=resume]')?.focus();true`);
     await invoke('downloads:resume', shell, { id });
+    check('348 resume puts keyboard focus on Pause for the same file', !!await until(() => S(`document.activeElement?.dataset.action==='pause' && document.activeElement.closest('.download-row').dataset.id==='${id}'`), 2000));
     await until(() => inst.list().find(d => d.id === id)?.state === 'completed', 15000); files.push(inst.done(id).file);
     await until(() => S(`!!document.querySelector('#downloadsPanel [data-id="${id}"] [data-action=reveal]')`));
     await S(`document.querySelector('#downloadsPanel [data-id="${id}"]').focus();document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));true`);
     check('W6 Downloads Open reaches injected fake', !!await until(() => calls.some(c => c[0] === 'open' && c[1] === files[0])));
     await S(`document.querySelector('#downloadsPanel [data-id="${id}"] [data-action=reveal]').click();true`);
-    check('W6 Downloads Show in Finder reaches injected fake', !!await until(() => calls.some(c => c[0] === 'reveal' && c[1] === files[0])));
+    check('348 Show in folder uses the platform file manager', !!await until(() => calls.some(c => c[0] === 'reveal' && c[1] === files[0])) &&
+      await S(`document.querySelector('#downloadsPanel [data-id="${id}"] [data-action=reveal]').title==='Show in folder'`));
     await invoke('downloads:drag', shell, { id }); check('W6 Downloads drag reaches injected fake', calls.at(-1)[0] === 'drag');
     await S("document.querySelector('#downloadsPanel [data-action=showAll]').click();true");
     all = tabs.activeId(); await loaded(all); const page = W(all), run = js => page.executeJavaScript(js);
     check('W6 Downloads refuses internal subframes', !tabs.isInternalSender({ sender: page, senderFrame: { url: page.getURL() } }, 'downloads'));
     check('W6 Downloads Show all opens dot://downloads', tabs.list().tabs.some(t => t.id === all && t.internal === 'downloads'));
     await until(() => run('!!document.querySelector(".download-row")'));
+    check('348 downloads page has the same accessible file action', await run(`document.querySelector('[data-id="${id}"] [data-action=reveal]')?.getAttribute('aria-label')==='Show in folder'`));
     await run("document.getElementById('downloadSearch').value='no-such-file';document.getElementById('downloadSearch').dispatchEvent(new Event('input'));true");
     check('W6 Downloads page filters by name', await run("!document.getElementById('downloadsEmpty').hidden && !document.querySelector('.download-group:not([hidden])')"));
     await run("document.getElementById('downloadSearch').value='127.0.0.1';document.getElementById('downloadSearch').dispatchEvent(new Event('input'));true");

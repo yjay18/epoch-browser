@@ -1,7 +1,8 @@
 'use strict';
 (() => {
   const api = window.dotDownloads, groups = document.getElementById('downloadGroups'), query = document.getElementById('downloadSearch'), status = document.getElementById('downloadsStatus');
-  let items = [], generation = 0;
+  const tracker = DotDownloadsRows.listTracker();
+  let items = [];
   const report = text => { status.textContent = text; };
   const lists = new Map();
   for (const name of ['Today', 'Yesterday', 'Earlier']) {
@@ -18,11 +19,17 @@
     document.getElementById('downloadsEmpty').textContent = text ? 'No matching downloads' : 'No downloads yet';
   }
   async function refresh() {
-    const turn = ++generation, r = await api.list(); if (turn !== generation || !r.ok) return;
+    const r = await tracker.read(() => api.list()); if (!r) return;
     dotPanelPresets.addMasks(r.symbols); document.getElementById('downloadsGlyph').innerHTML = dotPanelPresets.symbol('downloads'); items = r.items; paint();
   }
   query.oninput = paint; query.onkeydown = e => { if (e.key === 'Escape') { query.value = ''; paint(); query.blur(); } if (e.key === 'ArrowDown') { e.preventDefault(); groups.querySelector('.download-group:not([hidden]) .download-row')?.focus(); } };
   for (const [id, action] of [['downloadsFolder', 'folder'], ['downloadsClear', 'clear']]) document.getElementById(id).onclick = async () => { const r = await api[action](); if (!r.ok) report(r.message || 'Action unavailable'); };
   document.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); query.focus(); } });
-  api.onChanged(refresh); window.addEventListener('focus', refresh); refresh();
+  api.onChanged(progress => {
+    if (!progress) return refresh();
+    tracker.update(progress);
+    const i = items.findIndex(d => d.id === progress.id);
+    if (i !== -1) { items[i] = progress; paint(); }
+  });
+  window.addEventListener('focus', refresh); refresh();
 })();
