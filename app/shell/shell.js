@@ -2629,7 +2629,23 @@ function taskChoice(select, list, selected) {
   return task;
 }
 pausedTask.onchange = () => renderTakeover(pausedTask.value);
-runningTask.onchange = () => { runningTask.title = runningTask.selectedOptions[0]?.textContent || ''; };
+const focusTask = $('#focusTask');
+const taskLink = task => task?.returnTo === 'bar' || task?.returnTo === 'chat';
+const actionFor = task => task.review ? 'Review' : 'Steer';
+const placeFor = task => task.returnTo === 'chat' ? 'Chat' : 'the address bar';
+function updateTaskLink(task) {
+  const available = !runningTask.hidden && taskLink(task);
+  if (!available && document.activeElement === focusTask) (runningTask.hidden ? pauseBtn : runningTask).focus();
+  focusTask.hidden = !available;
+  if (available) {
+    focusTask.textContent = actionFor(task) + ' in ' + placeFor(task);
+    focusTask.dataset.target = task.id + ':' + (task.review || 0);
+  } else delete focusTask.dataset.target;
+}
+runningTask.onchange = () => {
+  runningTask.title = runningTask.selectedOptions[0]?.textContent || '';
+  updateTaskLink(tasks.find(t => t.id === runningTask.value));
+};
 function setTasks(list) {
   if (!Array.isArray(list)) return;
   tasks = list.filter(t => typeof t?.id === 'string' && typeof t.state === 'string' && t.state !== 'ended');
@@ -2647,18 +2663,45 @@ function renderTakeover(chosen = handTaskId) {
   if (takeOverBtn.hidden || takeOverBtn.disabled) closeTakeOverMenu();
   if (!takeOverMenu.hidden && !running.some(t => t.id === runningTask.value)) closeTakeOverMenu();
   const lead = running.find(t => t.id === panelTaskId) || running.find(t => t.ownerKind === 'agent') || running[0];
-  taskChoice(runningTask, running, takeOverMenu.hidden ? lead?.id : runningTask.value);
+  const choices = running.filter(taskLink), attention = choices.filter(t => t.review);
+  const preferred = attention[0] || (taskLink(lead) ? lead : choices[0]) || lead;
+  updateTaskLink(taskChoice(runningTask, running, takeOverMenu.hidden ? preferred?.id : runningTask.value));
   const background = running.filter(t => t.ghosts?.length && !t.surfaced);
   const bg = background.find(t => t.ghosts.includes(ghostPeek)) || background.find(t => t === lead) || background[0];
   watchTaskId = bg?.id;
   watchBtn.hidden = on || !bg;
   const watching = !!bg && ghostPeek != null && bg.ghosts.includes(ghostPeek);
-  watchBtn.textContent = watching ? 'Stop watching' : 'Watch';
+  const watchText = watching ? 'Stop watching' : 'Watch';
+  watchBtn.querySelector('span').textContent = watchText;
+  watchBtn.setAttribute('aria-label', watchText);
+  watchBtn.title = watching ? 'Stop watching and return to your tab' : "Show the agent's background tab here, live · it keeps working";
   watchBtn.setAttribute('aria-pressed', String(watching));
   workingEl.hidden = on || !lead;
   term.classList.toggle('agent-at-work', !workingEl.hidden);
   workingEl.querySelector('.wt').textContent = lead ? (typeof lead.step === 'string' && lead.step ? lead.step : 'Working') : '';
   workingEl.title = lead ? `${String(lead.owner || 'The agent').slice(0, 60)} · ${String(lead.label || '').slice(0, 120)}` : '';
+  const choose = running.length > 1 && choices.length > 0;
+  const action = workingEl.querySelector('.task-action');
+  action.hidden = workingEl.disabled = !choices.length;
+  action.textContent = choose ? (attention.length ? attention.length + ' waiting' : running.length + ' tasks') :
+    taskLink(lead) ? actionFor(lead) : '';
+  if (choose) {
+    workingEl.setAttribute('aria-haspopup', 'menu');
+    workingEl.setAttribute('aria-controls', takeOverMenu.id);
+    workingEl.setAttribute('aria-expanded', String(!takeOverMenu.hidden));
+  } else {
+    if (!takeOverMenu.hidden && taskOpener === workingEl) closeTakeOverMenu();
+    for (const attr of ['aria-haspopup', 'aria-controls', 'aria-expanded']) workingEl.removeAttribute(attr);
+  }
+  if (choices.length) {
+    workingEl.dataset.target = choose ? 'choose' : lead.id + ':' + (lead.review || 0);
+    const description = choose ? 'Choose a running task' : action.textContent + ' in ' + placeFor(lead);
+    workingEl.title = [description, workingEl.title].filter(Boolean).join(' · ');
+    workingEl.setAttribute('aria-label', workingEl.title);
+  } else {
+    delete workingEl.dataset.target;
+    workingEl.removeAttribute('aria-label');
+  }
   agentPauseBtn.hidden = !running.some(t => t.id === panelTaskId);
   // Dot's own run paused: its panel (and any confirm card) gets out of the owner's way, and comes back at hand back.
   const dp = paused.some(t => t.id === panelTaskId);
@@ -2707,7 +2750,34 @@ async function pauseTasks(mode, taskId) {
   if (!r.ok) return echo(r.error === 'not-found' ? 'Nothing is running' : errText(r));
   setTasks(r.tasks);
 }
-function openTakeOverMenu() {
+// A step can change under the pointer. A press on an old task or approval
+// must never open the replacement on release.
+for (const button of [workingEl, focusTask]) {
+  let pressed = null;
+  button.onpointerdown = () => { pressed = button.dataset.target; };
+  button.onpointercancel = () => { pressed = null; };
+  button.onkeydown = e => { if (!e.repeat && (e.key === 'Enter' || e.key === ' ')) pressed = button.dataset.target; };
+  button.onclick = async e => {
+    const target = button.dataset.target;
+    const valid = target && (pressed === target || (!e.detail && pressed === null));
+    pressed = null;
+    if (!valid) return;
+    if (target === 'choose') {
+      if (!takeOverMenu.hidden) closeTakeOverMenu();
+      else openTakeOverMenu(workingEl);
+      return;
+    }
+    const [taskId, review] = target.split(':');
+    closeTakeOverMenu();
+    const r = await call(dot.takeover.focus(taskId, Number(review)));
+    if (!r.ok) echo(r.error === 'not-found' ? 'Task changed. Try again.' : errText(r));
+  };
+}
+let taskOpener;
+function openTakeOverMenu(opener = takeOverBtn) {
+  taskOpener = opener;
+  takeOverMenu.setAttribute('aria-label', opener === workingEl ? 'Running tasks' : 'Take over');
+  if (workingEl.hasAttribute('aria-controls')) workingEl.setAttribute('aria-expanded', 'true');
   closeSuggest(); closeProfileMenu(); closeStartPanel(); closeShield(); closeTabSearch();
   takeOverMenu.hidden = false; takeOverBtn.setAttribute('aria-expanded', 'true'); syncOverlay();
   (runningTask.hidden ? pauseBtn : runningTask).focus();
@@ -2716,12 +2786,14 @@ function closeTakeOverMenu() {
   if (takeOverMenu.hidden) return;
   const had = takeOverMenu.contains(document.activeElement);
   takeOverMenu.hidden = true; takeOverBtn.setAttribute('aria-expanded', 'false'); syncOverlay();
-  if (had && !takeOverBtn.hidden) takeOverBtn.focus();
+  if (workingEl.hasAttribute('aria-controls')) workingEl.setAttribute('aria-expanded', 'false');
+  if (had && !takeOverBtn.hidden) (taskOpener === workingEl && !workingEl.disabled ? workingEl : takeOverBtn).focus();
+  taskOpener = null;
 }
 takeOverBtn.onclick = () => (takeOverMenu.hidden ? openTakeOverMenu() : closeTakeOverMenu());
 takeOverMenu.addEventListener('keydown', e => {
   if (e.target === runningTask) return;
-  const items = [pauseBtn, seeBtn], i = items.indexOf(document.activeElement);
+  const items = [focusTask, pauseBtn, seeBtn].filter(b => !b.hidden), i = items.indexOf(document.activeElement);
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus(); }
 });
 function takeSelected(mode) {
@@ -3018,6 +3090,14 @@ dot.on('ui:focus', d => {
   else if (d?.target === 'tabs') openTabSearch(typeof d.text === 'string' ? d.text : '');   // the rail's search button (27.6)
 });
 dot.on('agent:log', e => {
+  if (e?.kind === 'focus') {
+    if (agentBusy && !pending && !dotPaused && !agentFollow.hidden && !stopBtn.disabled &&
+        e.turn === agentTurn && e.taskId === panelTaskId && panel.dataset.kind === 'do') {
+      showPanel();
+      agentFollowInput.focus();
+    }
+    return;
+  }
   if (e?.kind === 'task' && agentBusy && e.turn === agentTurn && typeof e.taskId === 'string') {
     panelTaskId = e.taskId;
     renderTakeover();
@@ -3100,7 +3180,7 @@ document.addEventListener('mousedown', e => {
   if (!e.target.closest('#aiPopover')) window.dotAi?.close();
   if (!e.target.closest('#panelEditor')) window.dotPhaseA?.closePanelEditor();
   if (!e.target.closest('#quickSettings')) window.dotPhaseA?.closeQuick();
-  if (!e.target.closest('.tkwrap')) closeTakeOverMenu();
+  if (!e.target.closest('.tkwrap, #working')) closeTakeOverMenu();
   if (!e.target.closest('#tabSearch, #tabSearchBtn')) closeTabSearch();
 });
 

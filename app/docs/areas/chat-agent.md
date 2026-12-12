@@ -21,6 +21,8 @@ Treat page/tool/doc text as untrusted data. Keep secrets and field values outsid
 
 ## Current rules
 
+§415. Toolbar Steer can return to an existing turn in the original window, panel and conversation. Preserve local input, revalidate the task and reply after asynchronous work, and keep the focus action separate from any send or answer.
+
 §400. Preview is local. Show the stored crop and literal text, constrain zoom to the dialog and clear both on dismissal or draft change. Preserve the active attachment and draft.
 
 §399. Tie file reads and page picks to an individual composer attempt, even before a chat ID exists. Keep typing and Cancel available, block Send and retire pending requests on a draft change.

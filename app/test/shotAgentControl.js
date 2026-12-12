@@ -70,7 +70,7 @@ module.exports = async ({ p, profile, tabs, web, url, shell, S, until, overlay, 
       await sleep(settle);
       await S('panel.dataset.kind="do"; agentQ.textContent=' + JSON.stringify(goal) +
         '; agentLog.replaceChildren(); agentOut.replaceChildren(); agentFollow.hidden=false; setBusy(true); showPanel(); true');
-      const sample = {id:'t4000',ownerKind:'agent',owner:'Dot agent',label:goal,state:'running',step:'Checking fares'};
+      const sample = {id:'t4000',ownerKind:'agent',owner:'Dot agent',label:goal,state:'running',step:'Checking fares',returnTo:'bar'};
       await S('panelTaskId="t4000";setTasks(['+JSON.stringify(sample)+']);true');
       await overlay(true);
       for (const text of ['Reading rail.example', 'Comparing departures', 'Checking fares']) shell.send('agent:log', {kind:'tool', text});
@@ -78,6 +78,7 @@ module.exports = async ({ p, profile, tabs, web, url, shell, S, until, overlay, 
       await snaps(mode + '-steer');
       shell.send('agent:confirm', {id:'control-1', action:'click',target:'Reserve',reason:'This will hold the selected seats on rail.example.'});
       await until('action', () => S('!!pending && !confirmEl.hidden'));
+      await S('setTasks(['+JSON.stringify({...sample,review:1,reviewIn:'bar'})+']);true');
       await snaps(mode + '-confirm');
       shell.send('agent:confirm', {id:'control-1',settled:true});
       await until('settled', () => S('!pending'));
@@ -119,6 +120,7 @@ module.exports = async ({ p, profile, tabs, web, url, shell, S, until, overlay, 
       if (i === 0) g.report('Read the timetable');
       const task = takeover.task({profile,owner,ownerKind:i===1?'mcp':'agent',label:[goal,'Check the last train back','Read the refund conditions'][i],
         tabs:()=>[g],onSteer:()=>({ok:true})});
+      if (i !== 1) task.linkComposer(i === 0 ? 'chat' : 'bar', () => false);
       tasks.push(task);
       const message = ['Comparing direct trains', 'Reading return times', 'Checking fares'][i];
       task.step(message); g.report(message); g.setCost(.0042*(i+1));
@@ -126,9 +128,27 @@ module.exports = async ({ p, profile, tabs, web, url, shell, S, until, overlay, 
     // Stage both kinds of pause without handing a site or any input to an agent.
     const active=takeover.list(profile), states=active.map(t=>t.id===tasks[1].id?{...t,state:'paused',why:'verification',reason:'Complete verification'}:
       t.id===tasks[2].id?{...t,state:'paused',mode:'pause'}:t);
-    await S('setTasks('+JSON.stringify(active)+');takeOverBtn.click();true');
+    await S('setTasks('+JSON.stringify(active)+');workingEl.click();true');
     await overlay(true);
     await snaps('choose-task');
+    await S('closeTakeOverMenu();true');
+    await fit(shell,{width:410,height:520});
+    try {
+      await S('setTasks('+JSON.stringify([active[0]])+');true');
+      await sleep(settle);
+      await capture(shell,'return-compact',410,80);
+      await S('setBusy(true);setTasks('+JSON.stringify(active.map((t,i) => i === 2 ? {...t,review:2,reviewIn:'bar'} : t))+');workingEl.click();true');
+      await sleep(settle);
+      await capture(shell,'choose-compact',410,300);
+      const bounds = await S(`[cmd, workingEl, watchBtn, takeOverBtn, stopBtn, takeOverMenu, runningTask, focusTask].map(el=>{
+        const r=el.getBoundingClientRect();return [el.id,Math.round(r.left),Math.round(r.right),Math.round(r.width)];
+      })`);
+      if (bounds[0][3]<60 || bounds.some(([,left,right,width])=>left<0 || right>410 || !width))
+        throw Error('Clipped task controls '+JSON.stringify(bounds));
+    } finally {
+      await S('setBusy(false);true');
+      await shell.debugger.sendCommand('Emulation.clearDeviceMetricsOverride');
+    }
     await S('closeTakeOverMenu();setTasks('+JSON.stringify(states)+');handNote.value="Check the change fee too.";handNote.focus();true');
     await overlay(false);
     await snaps('hand-back');

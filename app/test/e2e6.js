@@ -124,6 +124,19 @@ module.exports = async h => {
     check('6 chat shows live steps above the answer', /^Read .* · 127\.0\.0\.1$/.test(step), step || await D(`({ live: S.live, tasks: S.tasks, last: S.messages.at(-1), html: [...document.querySelectorAll('.msg.ai')].at(-1)?.outerHTML.slice(0, 400) })`));
     check('6 the bar shows the same step, quietly', await until(async () => (await S(`document.querySelector('#working .wt').textContent`)) === 'Reading 127.0.0.1' && visible('#working')));
     check('6 front screen: no ghost tab, the visible tab is the one read', ghost.list().length === 0 && active().id === web && JSON.stringify(wire.at(-1)).includes(BASE + '/next'));
+    const focusReply = await D("activeReply().id");
+    await D("$('input').value='Leave the first draft here';newChat().then(()=>{ $('input').value='New draft'; return true; })");
+    await S("dot.chat.toggle()");
+    await until(() => !Wr.dockOpen);
+    await S("workingEl.click();true");
+    check('415 Steer preserves a new unsent draft before changing conversations', !!await until(() => Wr.dockOpen && D(
+      "!S.chatId && $('input').value==='New draft' && $('status').textContent.includes('current draft')")));
+    await D("$('input').value='';true");
+    await S("workingEl.click();true");
+    check('415 Steer returns to the exact active chat and restores its own draft',
+      !!await until(() => D("document.activeElement===$('input') && S.busy && activeReply()?.id===" + JSON.stringify(focusReply) +
+        " && $('input').value==='Leave the first draft here'")) && !!hold && active().id===web);
+    await D("$('input').value='';autosize();true");
     check('6 one Take over in the bar (no separate Pause / See)', await visible('#takeOver') && !await visible('#pause') && !await visible('#see')
       && await S(`document.querySelector('#takeOver').textContent`) === 'Take over');
     await S(`document.querySelector('#takeOver').click(); true`);

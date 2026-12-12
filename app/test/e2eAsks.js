@@ -95,17 +95,36 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
       if (requests.length === 1) await new Promise(resolve => { releaseStep = resolve; });
       return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Fixture summary' }] };
     } });
-    const other = takeover.task({profile:P0,owner:'Dot chat',label:'Earlier background task'});
+    let returned = 0;
+    const other = takeover.task({profile:P0,owner:'Dot chat',label:'Earlier background task',
+      onSteer:()=>{ throw Error('A focus request cannot send a note'); }});
+    other.linkComposer('chat', () => { returned++; return true; });
     try {
       await S("agent('do','Compare fixture shapes');true");
       await until(() => !!releaseStep);
       const current = takeover.list(P0).find(t => t.label==='Compare fixture shapes');
       check('341 Pause in a /do panel belongs to its task even when Chat started first',
         !!current && !!await until(() => S('!agentPauseBtn.hidden && panelTaskId === '+JSON.stringify(current.id))));
+      await S('workingEl.click();true');
+      check('415 two running tasks offer a specific destination', !!await until(() => S(
+        "!takeOverMenu.hidden && !runningTask.hidden && document.activeElement===runningTask && " +
+        "workingEl.getAttribute('aria-controls')===takeOverMenu.id && workingEl.getAttribute('aria-expanded')==='true'")));
+      check('415 a choice that changes during a press cannot open the next task', await S(
+        'focusTask.dispatchEvent(new PointerEvent("pointerdown"));runningTask.value=' + JSON.stringify(other.id) +
+        ';runningTask.dispatchEvent(new Event("change"));focusTask.dispatchEvent(new MouseEvent("click",{detail:1}));' +
+        '!takeOverMenu.hidden && focusTask.textContent==="Steer in Chat"') && returned===0);
+      await S('focusTask.click();true');
+      check('415 choosing another task returns only to that composer', !!await until(() => returned===1) &&
+        await S("takeOverMenu.hidden && workingEl.getAttribute('aria-expanded')==='false'") &&
+        requests.length===1 && takeover.list(P0).every(t=>t.state==='running'));
       takeover.pause(P0, {taskId:other.id});
       await until(() => S('handTaskId === '+JSON.stringify(other.id)));
       check('341 pausing another Dot task leaves the panel and draft open', await S('!panel.hidden && !agentPauseBtn.hidden'));
     } finally { other.end(); }
+    await until(() => S("!workingEl.disabled && !workingEl.hidden && workingEl.querySelector('.task-action').textContent==='Steer'"));
+    await S("agentFollowInput.value='Keep this draft';closePanel();workingEl.click();true");
+    check('415 Steer reopens the original /do field without sending', !!await until(() => S(
+      "!panel.hidden && document.activeElement===agentFollowInput && agentFollowInput.value==='Keep this draft'")) && requests.length===1);
     check('322 /do field visible during work', await S("!agentFollow.hidden && agentBusy"));
     check('340 /do says Steer and keeps the full task in view', await S(
       'agentSubmit.textContent==="Steer" && agentQ.textContent.includes("Compare fixture shapes") && agentFollowInput.tagName==="TEXTAREA"'));
@@ -185,6 +204,13 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
         try {
           if (!mainExports.newWindow(P0, () => {}).ok) throw Error('No second window for Review');
           other = mainExports.windowOf(P0); await other.shellReady;
+          const bar = code => other.shellView.webContents.executeJavaScript(code);
+          if (!await until(() => bar("!workingEl.disabled && workingEl.querySelector('.task-action').textContent==='Review'"))) throw Error('No toolbar review');
+          await S("agentFollowInput.focus();true");
+          await bar("workingEl.click();true");
+          check('415 toolbar Review returns to No in the owning window without answering',
+            !!await until(() => mainExports.windowOf(P0) === Wr && S("document.activeElement===document.getElementById('deny')")) &&
+            Wr.pending.has(request) && !other.pending.size && calls === 1);
           await other.shellView.webContents.executeJavaScript('dot.ghosts.open()');
           const second = other.ghostView.webContents;
           if (!await until(() => !second.isLoading() && second.executeJavaScript('!!' + review))) throw Error('Approval missing from second window');

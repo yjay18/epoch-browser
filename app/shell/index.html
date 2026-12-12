@@ -128,12 +128,13 @@
       <!-- pass 6: while an AI task of this profile works: its live step, Watch for a background (ghost) task, and one Take over
            whose menu says what each way of taking over does (pass 4.5's pause and see). The menu is an overlay. -->
       <button id="teachRecord" class="tk" aria-label="Record a routine" title="Teach Dot · Record steps to make a reusable task  /teach" aria-pressed="false" hidden><svg aria-hidden="true"><use href="#g-record"/></svg><span>Record</span></button>
-      <span id="working" class="working" hidden><i aria-hidden="true"></i><span class="wt"></span></span>
-      <button id="watch" class="tk" aria-pressed="false" title="Show the agent's background tab here, live · it keeps working" hidden>Watch</button>
+      <button id="working" type="button" class="working" hidden disabled><i aria-hidden="true"></i><span class="wt"></span><span class="task-action" hidden></span></button>
+      <button id="watch" class="tk" aria-pressed="false" aria-label="Watch" title="Show the agent's background tab here, live · it keeps working" hidden><svg aria-hidden="true" viewBox="0 0 16 16"><path class="glyph-stroke" d="M1 8Q8-2 15 8Q8 18 1 8ZM10 8a2 2 0 1 1-4 0 2 2 0 1 1 4 0"/><g class="glyph-dots"><path d="M1 8h.1M3 6h.1M5 4h.1M8 4h.1M11 4h.1M13 6h.1M15 8h.1M13 10h.1M11 12h.1M8 12h.1M5 12h.1M3 10h.1" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="8" cy="8" r="2" fill="currentColor"/></g></svg><span>Watch</span></button>
       <div class="tkwrap">
         <button id="takeOver" class="tk" aria-haspopup="menu" aria-expanded="false" aria-controls="takeOverMenu" title="Take the wheel from the agent" hidden>Take over</button>
         <div id="takeOverMenu" class="tkmenu" role="menu" aria-label="Take over" hidden data-dot-ai-only>
-          <select id="runningTask" class="task-choice" aria-label="Task to take over" hidden></select>
+          <select id="runningTask" class="task-choice" aria-label="Running task" hidden></select>
+          <button id="focusTask" role="menuitem" type="button" hidden></button>
           <button id="pause" role="menuitem" type="button" data-dot-ai-only><span class="n">Pause the agent</span><span class="s">You drive until you hand back</span></button>
           <button id="see" role="menuitem" type="button" data-dot-ai-only><span class="n">Show the agent what I do</span><span class="s">Your clicks and typing, never passwords</span></button>
         </div>

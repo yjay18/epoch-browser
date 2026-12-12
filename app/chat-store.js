@@ -901,9 +901,9 @@ function create(c = {}) {
         if (card === reviewing) return;
         releaseReview?.();
         reviewing = card;
-        releaseReview = card && turnSource && ctx?.reviewChatRequest ? tk?.offerReview('chat', () => {
+        releaseReview = card && turnSource && ctx?.focusChatTurn ? tk?.offerReview('chat', () => {
           if (card.answer || streams.get(chat.id) !== ctrl || !reply.consentCards.includes(card)) return false;
-          return ctx.reviewChatRequest(turnWindow, turnSource, { chatId: chat.id, messageId: reply.id, cardId: card.id });
+          return ctx.focusChatTurn(turnWindow, turnSource, { chatId: chat.id, messageId: reply.id, cardId: card.id });
         }) : null;
       } });
     consents.set(chat.id, consent);
@@ -931,6 +931,10 @@ function create(c = {}) {
           })
         : null;
       if (tk) reply.taskId = tk.id; // while it streams: the chat page finds this reply's live step and paused state
+      if (turnSource && ctx?.focusChatTurn) tk?.linkComposer('chat', () => {
+        if (streams.get(chat.id) !== ctrl || ctrl.signal.aborted || reply.consentCards?.some(c => !c.answer)) return false;
+        return ctx.focusChatTurn(turnWindow, turnSource, { chatId: chat.id, messageId: reply.id, taskId: tk.id });
+      });
       skills = skillSessions.get(chat.id);
       if (!skills) {
         skills = require('./skills').session(prof);

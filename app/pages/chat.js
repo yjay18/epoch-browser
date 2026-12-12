@@ -336,13 +336,29 @@ function returnText(id, text) {
   autosize(); previewContext();
 }
 let opening = 0;
-async function openChat(id, inserted = false) {
+// Returning to another running reply may switch conversations. Text drafts in
+// named chats have their own storage. Do not lose a local selection, a fresh
+// draft or a pending decision on the way back.
+function canReturnTo(turn) {
+  const task = S.tasks.find(t => t.id === turn.taskId && t.returnTo === 'chat' && !t.review);
+  if (!task) return false;
+  const warning = activeReply()?.consentCards?.some(c => !c.answer) ? 'Review the current request first' :
+    selection || attachmentJob ? 'Finish the current attachment first' :
+    startingChat || (!S.chatId && $('input').value) ? 'Finish the current draft first' :
+    voice.active() || dictationCapture || dictationStarting ? 'Finish speaking first' : '';
+  if (warning) status(warning, true);
+  return !warning;
+}
+async function openChat(id, inserted = false, turn = null) {
   const request = ++opening;
   const r = await call(api.get(id));
   if (request !== opening) return false;
   if (!r.ok) { status(errText(r), true); return loadList(); }
+  if (turn && (!r.chat.messages.some(m => m.id === turn.messageId && m.taskId === turn.taskId && m.streaming) || !canReturnTo(turn))) return false;
+  // bind also checks that any open document can be saved before switching.
   if (viewer && !await viewer.bind(r.chat.id)) return;
   if (request !== opening) return false;
+  if (turn && !canReturnTo(turn)) { await viewer?.bind(S.chatId); return false; }
   closeChatMenus(); status('');
   if (S.chatId && S.chatId !== id) api.closeConsent(S.chatId);
   voice.stop(); switchComposer(r.chat.id);
@@ -702,6 +718,14 @@ function listen() {
     if (!d) return;
     if (d.kind === 'selection-ready') {
       if (attachmentJob?.kind === 'picker' && attachmentJob.request === d.request) $('attachmentProgress').textContent = 'Select on page';
+      return;
+    }
+    if (d.kind === 'focus-turn') {
+      if (d.chatId !== S.chatId && !await openChat(d.chatId, false, d)) return;
+      const reply = activeReply();
+      if (S.busy && d.chatId === S.chatId && d.messageId === reply?.id && d.taskId === reply.taskId && !reply.consentCards?.some(c => !c.answer)) {
+        closeChatMenus(); closeSide(); $('input').focus();
+      }
       return;
     }
     if (d.kind === 'review') {

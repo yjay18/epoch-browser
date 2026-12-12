@@ -911,7 +911,7 @@ const testNotification = () => SMOKE || SHOT ? notificationFixture : require('el
 // the pointer at a background window's bar edge, or its bar losing focus to another window of the profile: these never make
 // the sender's window current (27.3), or ⌘⇧T, zoom and the agent's cards would go to the window just left (pass FS, 28.2)
 const PASSIVE = new Set(['resume:list', 'tabs:search', 'bookmarks:list', 'history:search', 'ui:overlay', 'ui:bar-reveal', 'limiter:status', 'reading:state', 'tasks:list', 'shortcuts:get', 'reading-list:list', 'teach:state', 'routines:list', 'routines:runs', 'navigation:hover', 'navigation:hide-hover', 'google-signin:state', 'tabs:drag-move', 'tabs:drag-cancel',
-  'replays:list', 'replays:frame', 'takeover:list', 'ghosts:list', 'backup:status', 'chat:cancel-selection', 'chat:attach-image',
+  'replays:list', 'replays:frame', 'takeover:list', 'takeover:focus', 'ghosts:list', 'backup:status', 'chat:cancel-selection', 'chat:attach-image',
   'extensions:bar', 'extensions:list', 'sidebar:state', 'external-apps:state', 'feedback:status', 'commands:menu',
   'trail:get', 'voice:state', 'downloads:list', 'settings:get', 'incognito:state', 'ai:providers', 'ai:models',
   'docs:lock', 'docs:update', 'docs:get', 'docs:list', 'draw:save', 'draw:get',
@@ -936,7 +936,7 @@ function handle(channel, fn, from = 'shell') {
       if (via) { W = X; break; }
     }
     if (!via) return FORBIDDEN;
-    if (!settings.aiOn() && (/^(schedules:(?:open|run-now|chat|replay)|agent:|chat:|ghost|voice:|dictation:|media:(?:transcribe|speak|realtime|stream|stt-start|arm-mic|generate-image|edit-image|see|text)|listen:(?:.*(?:start|begin)|confirm-notes|arm-mic)|captions:.*(?:start|begin)|meeting-notes:.*(?:start|begin)|write-ai:|image:(?:open-art|screenshot|ask|describe|generate|edit)|teach:|routines:(?:run|test)|lab:(?:open|widget|run|exec)|skills:|memory:|providers:|ai:|pricing:|reading:translate|looks:change|sketch:start|takeover:(?:hand-back|show|watch)|watch:refind|widget:(?:generate|refind)|dashboards?:(?:generate|chat))/.test(channel) || channel === 'image:card-action' && ['ask', 'ocr', 'chat'].includes(payload?.action))) return settings.AI_OFF;
+    if (!settings.aiOn() && (/^(schedules:(?:open|run-now|chat|replay)|agent:|chat:|ghost|voice:|dictation:|media:(?:transcribe|speak|realtime|stream|stt-start|arm-mic|generate-image|edit-image|see|text)|listen:(?:.*(?:start|begin)|confirm-notes|arm-mic)|captions:.*(?:start|begin)|meeting-notes:.*(?:start|begin)|write-ai:|image:(?:open-art|screenshot|ask|describe|generate|edit)|teach:|routines:(?:run|test)|lab:(?:open|widget|run|exec)|skills:|memory:|providers:|ai:|pricing:|reading:translate|looks:change|sketch:start|takeover:(?:hand-back|show|watch|focus)|watch:refind|widget:(?:generate|refind)|dashboards?:(?:generate|chat))/.test(channel) || channel === 'image:card-action' && ['ask', 'ocr', 'chat'].includes(payload?.action))) return settings.AI_OFF;
     const localAttachment = channel === 'chat:selection-action' && ['remove', 'preview'].includes(payload?.action);
     if (windows.get(P.id) !== W && !PASSIVE.has(channel) && !localAttachment && !(channel === 'ai:mode' && payload?.mode === undefined)) setCurrent(W);
     if (P.incognito && !sidebar.privateAllowed(W, channel)) { const no = incognito.refuse(channel, P); if (no) return no; } // pass D1 (25.4): AI off, nothing persisted
@@ -1090,6 +1090,15 @@ async function agentCall(W, P, fn, args, turn) {
   };
   const log = e => { note(e); send(W, 'agent:log', { runId, at: Date.now(), kind: e.kind, text: String(e.text ?? '') }); };
   const runTab = receipt && args.prior?.length && m.has(W.panelTab) ? W.panelTab : agent.frontId(m); // the run stays bound to the tab active at the start (a split's page beside a Dot page), even if the user switches
+  const focusRun = () => {
+    if (!alive(W) || W.feedbackModal || W.welcomeModal || W.prompts.size || W.panelRun !== panelRun ||
+        W.shellView.webContents.isDestroyed() || W.shellView.webContents.isCrashed()) return false;
+    if (W.ghostsOpen) setGhosts(W, false);
+    endPageFs(W);
+    focusWindow(W);
+    W.shellView.webContents.focus();
+    return true;
+  };
   const confirm = req => new Promise(resolve => {
     const id = `${runId}:${++n}`;
     let decision, releaseReview;
@@ -1102,10 +1111,7 @@ async function agentCall(W, P, fn, args, turn) {
     };
     W.pending.set(id, ok => decision?.answer(ok));
     releaseReview = panelRun.task?.offerReview('bar', () => {
-      if (!alive(W) || W.feedbackModal || W.welcomeModal || W.panelRun !== panelRun || !W.pending.has(id) || W.shellView.webContents.isDestroyed()) return false;
-      if (W.ghostsOpen) setGhosts(W, false);
-      focusWindow(W);
-      W.shellView.webContents.focus();
+      if (!W.pending.has(id) || !focusRun()) return false;
       send(W, 'agent:confirm', { id, focus: true });
       return true;
     });
@@ -1153,6 +1159,11 @@ async function agentCall(W, P, fn, args, turn) {
       onTask: receipt && turn ? task => {
         panelRun.task = task;
         send(W, 'agent:log', { kind: 'task', runId, turn, taskId: task.id });
+        task.linkComposer('bar', () => {
+          if (ctrl.signal.aborted || W.pending.size || !focusRun()) return false;
+          send(W, 'agent:log', { kind: 'focus', runId, turn, taskId: task.id });
+          return true;
+        });
       } : undefined,
       onSteer: receipt && turn ? text => {
         if (W.panelRun !== panelRun) return { ok: false, error: 'not-running' };
@@ -1677,8 +1688,8 @@ app.whenReady().then(async () => {
     chatWith: async (W, text, extra) => { if (!setDock(W, true) || !W.dock) return settings.AI_OFF; const wc = W.dock.webContents; if (wc.isLoading()) await new Promise(resolve => wc.once('did-finish-load', resolve)); return chatStore.of(W.profile).barSend(text, W.tabs, extra); }, // §201
     sketchToChat: async (W, text, selectionId) => { if (!setDock(W, true) || !W.dock) return settings.AI_OFF; const wc = W.dock.webContents; if (wc.isLoading()) await new Promise(resolve => wc.once('did-finish-load', resolve)); return chatStore.of(W.profile).barSend(text, W.tabs, { selectionId }); },
     openDock: W => ctx.openVoiceChat(W), // §121: the full chat tab goes back to the side panel
-    reviewChatRequest(W, wc, request) {
-      if (!alive(W) || W.feedbackModal || W.welcomeModal || !wc || wc.isDestroyed() || wc.isCrashed()) return false;
+    focusChatTurn(W, wc, request) {
+      if (!alive(W) || W.feedbackModal || W.welcomeModal || W.prompts.size || !wc || wc.isDestroyed() || wc.isCrashed()) return false;
       const dock = W.dock?.webContents === wc, tab = W.tabs.idOf(wc);
       if (!dock && (tab == null || !W.tabs.internalContents('chat').includes(wc))) return false;
       if (W.ghostsOpen) setGhosts(W, false);
@@ -1688,9 +1699,10 @@ app.whenReady().then(async () => {
         W.tabs.activate(tab);
         if (W.tabs.activeId() !== tab) return false;
       }
+      endPageFs(W);
       focusWindow(W);
       wc.focus();
-      wc.send('chat:update', { kind: 'review', ...request });
+      wc.send('chat:update', { kind: request.cardId ? 'review' : 'focus-turn', ...request });
       return true;
     },
     runVoiceAgent: (W, goal, voiceTainted) => agentCall(W, W.profile, agent.run, { goal, voiceTainted }),

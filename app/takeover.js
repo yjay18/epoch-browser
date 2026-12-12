@@ -56,7 +56,7 @@ function task({ profile, owner = '', ownerKind = 'agent', label = '', tabs = () 
     tabsFn: typeof tabs === 'function' ? tabs : () => [], imagesFn: typeof images === 'function' ? images : () => false,
     onStop: typeof onStop === 'function' ? onStop : null,
     onSteer: ownerKind === 'agent' && typeof onSteer === 'function' ? onSteer : null,
-    review: null, requestSeq: 0,
+    composer: null, review: null, requestSeq: 0,
     state: 'running', mode: null, why: null, reason: '', step: '', auto: false, since: 0, inflight: 0, waiters: [], wants: [], focus: null, front: true,
     prep: null, before: null, beforeShot: null, tabsAt: new Map(), surfaced: new Map(), own: new Set(), see: null,
     downloads: new Map(), stopped: false, card: null, resuming: null, lastBusy: env.now(), idleTimer: null };
@@ -77,6 +77,13 @@ function task({ profile, owner = '', ownerKind = 'agent', label = '', tabs = () 
     handoff: (page, kind, probe) => handoff(T, page, kind, probe),
     /** 'steps' | 'cap' while the task waits on its step-cap or spend-cap card (the panel says so); null when it goes on */
     waiting: why => { T.waiting = why === 'steps' || why === 'cap' ? why : null; emit(T.profile); },
+    // The toolbar can return to the surface that started this interactive turn.
+    // The callback and any authority to send text or answer stay with the owner.
+    linkComposer(place, focus) {
+      if (!T.onSteer || T.composer || !['chat', 'bar'].includes(place) || typeof focus !== 'function' || T.state === 'ended') return;
+      T.composer = { place, focus };
+      emit(T.profile);
+    },
     // Ghost tabs receives a request number, never the consent card or its answer function.
     // Finishing an older question must not remove a newer route on the same task.
     offerReview: (place, focus) => {
@@ -338,7 +345,7 @@ function end(T) {
   release(T);
   clearTimeout(T.idleTimer);
   T.state = 'ended';
-  T.review = null;
+  T.composer = T.review = null;
   tasks.delete(T.id);
   const err = stoppedErr();
   for (const w of T.waiters.splice(0)) w.reject(err);
@@ -431,7 +438,8 @@ function steerGhost(P, { taskId, ghostId, text }) {
 }
 function viewOf(T) {
   const pages = usedPages(T, true);
-  const liveGhost = interactive(T) && pages.some(p => p.isGhost && !p.gone);
+  const active = interactive(T), liveGhost = active && pages.some(p => p.isGhost && !p.gone);
+  const target = active && T.composer;
   return { id: T.id, owner: T.owner, ownerKind: T.ownerKind, state: T.state, mode: T.mode, why: T.why,
     ...(T.reason ? { reason: T.reason } : {}), ...(T.why === 'verification' ? { needs: 'Needs you' } : {}), ...(T.why === 'request' ? { needs: needsText(T.reason) } : {}), label: T.label,
     tabs: [...new Set([...pages.filter(p => p.tabId != null).map(p => p.tabId), ...pages.filter(p => p.hostTabId != null).map(p => p.hostTabId), ...T.surfaced.values()])], // a viewer page's chat tab is in use too
@@ -439,7 +447,8 @@ function viewOf(T) {
     ...(idle(T) ? { idle: true } : {}),
     ...(T.state === 'paused' && T.since ? { since: T.since } : {}), ...(T.why === 'cap' ? { capRaise: true } : {}),
     ...(T.waiting && T.state === 'running' ? { waiting: T.waiting } : {}),
-    ...(liveGhost && T.review ? { review: T.review.id, reviewIn: T.review.place } : liveGhost ? { canSteer: true } : {}),
+    ...(target ? { returnTo: target.place } : {}),
+    ...((liveGhost || target) && T.review ? { review: T.review.id, reviewIn: T.review.place } : liveGhost ? { canSteer: true } : {}),
     ...(T.step ? { step: T.step } : {}), ...(T.auto ? { auto: true } : {}) };
 }
 /** @returns {object[]} TaskView[] for one profile */
@@ -970,6 +979,17 @@ function register(c) {
   const ids = p => ((p.taskId !== undefined && !tid(p.taskId)) || (p.ghostId !== undefined && !gid(p.ghostId)) ? null
     : { taskId: tid(p.taskId) || undefined, ghostId: gid(p.ghostId) || undefined });
   c.handle('takeover:list', (_p, { profile } = {}) => ({ ok: true, tasks: list(profile) }), from);
+  c.handle('takeover:focus', (p, { profile, W, sender }) => {
+    // Zero denotes the composer. Never transfer a stale click between a
+    // composer and a decision, even within the same turn.
+    if (!p || Object.keys(p).length !== 2 || !tid(p.taskId) || !Number.isSafeInteger(p.review) || p.review < 0) return BAD;
+    const T = tasks.get(p.taskId);
+    if (!W || !sender || W.shellView?.webContents !== sender || W.profile !== profile ||
+        W.feedbackModal || W.welcomeModal || W.prompts?.size || !T?.composer || !sameProfile(T, profile) ||
+        !interactive(T) || (T.review?.id ?? 0) !== p.review) return NOTHING;
+    return (T.review || T.composer).focus() === true ? { ok: true } :
+      { ok: false, error: 'not-found', message: 'This task is no longer available' };
+  }, 'shell');
   c.handle('ghosts:steer', (p, { profile } = {}) => {
     if (!tid(p.taskId) || !gid(p.ghostId) || typeof p.text !== 'string' || !p.text.trim() || p.text.length > LIMITS.noteChars) return BAD;
     return steerGhost(profile, { taskId: p.taskId, ghostId: p.ghostId, text: p.text.trim() });
@@ -1199,9 +1219,25 @@ if (require.main === module) {
       assert.equal(h['ghosts:review'].from, 'ghosts');
       let opened = 0;
       const focus = () => { opened++; return true; };
+      const jump = h['takeover:focus'].fn, owner = { profile:P, sender, W:{ profile:P, shellView:{webContents:sender} } };
+      assert.equal(h['takeover:focus'].from, 'shell');
+      const target = { taskId: live.id, review: 0 };
+      assert.deepEqual(jump(target, owner), NOTHING);
+      let returns = 0;
+      live.linkComposer('chat', () => { returns++; return true; });
+      assert.equal(list(P)[0].returnTo, 'chat');
+      assert.deepEqual(jump({ ...target, yes:true }, owner), BAD);
+      assert.deepEqual(jump({ ...target, text:'no' }, owner), BAD);
+      for (const review of [-1, null, undefined, '0']) assert.deepEqual(jump({ ...target, review }, owner), BAD);
+      for (const extra of [{ profile:Q, W:{ ...owner.W, profile:Q } }, { sender:{} }, { W:{ ...owner.W, prompts:new Set([{}]) } }])
+        assert.deepEqual(jump(target, { ...owner, ...extra }), NOTHING);
+      assert.equal(returns, 0);
+      assert.ok(jump(target, owner).ok);
+      assert.equal(returns, 1);
       const old = live.offerReview('chat', focus);
       const first = { taskId: live.id, ghostId: g.id, review: list(P)[0].review };
       assert.equal(list(P)[0].reviewIn, 'chat');
+      assert.deepEqual(jump(target, owner), NOTHING);
       assert.equal(list(P)[0].canSteer, undefined);
       assert.deepEqual(steer(message, meta), NOTHING);
       assert.deepEqual(review({ ...first, yes: true }, source), BAD);
@@ -1211,19 +1247,26 @@ if (require.main === module) {
       const withdraw = live.offerReview('bar', focus);
       old();
       assert.deepEqual(review(first, source), NOTHING);
+      assert.deepEqual(jump({ ...target, review:first.review }, owner), NOTHING);
       assert.equal(opened, 0);
       assert.equal(list(P)[0].reviewIn, 'bar');
       assert.ok(review({ ...first, review:list(P)[0].review }, source).ok);
       assert.equal(opened, 1);
       assert.equal(list(P)[0].state, 'running');
       assert.equal(list(P)[0].reviewIn, 'bar');
+      assert.ok(jump({ ...target, review:list(P)[0].review }, owner).ok);
+      assert.equal(opened, 2);
       withdraw();
       assert.equal(list(P)[0].canSteer, true);
       live.waiting('cap');
+      assert.deepEqual(jump(target, owner), NOTHING);
       assert.deepEqual(steer(message, meta), NOTHING);
       live.waiting(null); pause(P, {taskId:live.id});
+      assert.deepEqual(jump(target, owner), NOTHING);
       assert.deepEqual(steer(message, meta), NOTHING);
       live.end();
+      assert.deepEqual(jump(target, owner), NOTHING);
+      assert.equal(returns, 1);
       assert.deepEqual(steer(message, meta), NOTHING);
       for (const other of [testTask('mcp', g), testTask('agent', { ...g, isGhost:false }), testTask('agent', { ...g, gone:true })]) {
         assert.deepEqual(steer({ ...message, taskId:other.id }, meta), NOTHING); other.end();

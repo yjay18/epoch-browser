@@ -4869,6 +4869,15 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "415": {
+      "summary": "Return to a running task or decision from the toolbar",
+      "areas": ["chat-agent", "ghost-viewer", "shell-ipc", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "341", "scope": "Each task keeps its own steering and hand-back destination."},
+        {"kind": "amends", "target": "367", "scope": "Review is also reachable from the running task indicator."},
+        {"kind": "amends", "target": "388", "scope": "Focusing a running task is explicit and validated at its source."}
+      ]
+    },
     "414": {
       "summary": "Settle the last test visit before removing the temporary profile",
       "areas": ["tests", "storage-import-recovery"],

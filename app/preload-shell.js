@@ -238,6 +238,7 @@ if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.
     pause: (mode, taskId) => call('takeover:pause', { mode: mode === 'see' ? 'see' : 'pause', ...opt('taskId', taskId) }),
     handBack: ({ note, keepTab, taskId } = {}) => call('takeover:hand-back', { note: typeof note === 'string' ? note : '', keepTab: keepTab === true, ...opt('taskId', taskId) }),
     show: taskId => call('takeover:show', opt('taskId', taskId)),
+    focus: (taskId, review) => call('takeover:focus', { taskId, review }),
     end: taskId => call('takeover:end', opt('taskId', taskId)),   // keep this tab, end the task
     stop: taskId => call('takeover:stop', opt('taskId', taskId)),
     watch: (taskId, on) => call('takeover:watch', on === false ? { on: false } : { on: true, ...opt('taskId', taskId) }) // a background task's tab, live, never paused

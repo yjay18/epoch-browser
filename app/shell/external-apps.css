@@ -13,9 +13,9 @@
   #externalAppChip { max-width:38vw; padding-inline:7px; font:500 12px var(--sans); }
   #externalAppChip:has(> span:last-child:not([hidden])) > span:first-child { display:none; }
   .term:not(.prompting,.keymode,.findmode,.paused,.agent-at-work):has(#externalAppChip:not([hidden])) { gap:4px; padding-inline:5px; }
-  .term:not(.prompting,.keymode,.findmode,.paused,.agent-at-work):has(#externalAppChip:not([hidden])) .urlview { container:app-address / inline-size; }
+  .term:not(.prompting,.keymode,.findmode,.paused):is(.agent-at-work,:has(#externalAppChip:not([hidden]))) .urlview { container:app-address / inline-size; }
 }
-/* Keep the actual host and port when an app button leaves little room.
+/* Keep the actual host and port when app or agent controls leave little room.
    The input always retains the full URL for focus, reading and copying. */
 @container app-address (max-width:180px) {
   .urlview .url-extra { display:none; }

@@ -171,17 +171,22 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 #handBack { height: 24px; padding: 0 10px; }
 
 /* pass 6: an agent at work — its live step in quiet mono (a steady accent dot, no motion), Watch, and one Take over */
-.working { flex: 0 1 auto; min-width: 0; max-width: 260px; display: flex; align-items: center; gap: 7px; color: var(--muted); font: 11.5px var(--mono); }
+.working { flex: 0 1 auto; min-width: 0; max-width: 260px; display: flex; align-items: center; gap: 7px; color: var(--muted); font: 11.5px var(--mono);
+  height: 24px; padding: 0; border: 0; background: none; border-radius: 6px; }
+.working:enabled { color: var(--soft); cursor: pointer; min-width: 76px; padding: 0 7px; background: var(--hover); }
+.working:enabled:hover, .working:focus-visible { background: color-mix(in srgb, var(--accent) 10%, var(--hover)); color: var(--fg); }
+.working .task-action { flex: none; color: var(--fg); font: 500 12px var(--sans); white-space: nowrap; }
 .working i { flex: none; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); opacity: .8; }
 .working .wt { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .term.keymode .working, .term.findmode .working, .term.agent-at-work .hint { display: none; }
+#watch svg { display: none; width: 16px; height: 16px; }
 #watch[aria-pressed="true"] { color: var(--accent); }
 .tkwrap { position: relative; flex: none; display: flex; }
 .tkmenu { position: absolute; top: calc(100% + 12px); right: -6px; z-index: 4; width: 312px; padding: 6px; display: flex; flex-direction: column; gap: 2px;
           border-radius: 12px; border: 1px solid var(--line-strong); background: var(--menu); box-shadow: 0 18px 48px rgba(0,0,0,.45); }
 .tkmenu button { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 8px 10px; border: 0; border-radius: 8px; background: none; text-align: left; }
 .tkmenu button:hover, .tkmenu button:focus-visible { background: var(--hover); outline: none; }
-.tkmenu .n { color: var(--fg); font: 13px var(--sans); }
+.tkmenu .n, #focusTask { color: var(--fg); font: 13px var(--sans); }
 .tkmenu .s { color: var(--muted); font: 11px var(--mono); }
 :root.bar-bottom .tkmenu { top: auto; bottom: calc(100% + 12px); }
 
@@ -953,7 +958,21 @@ body.dimmed::before { opacity: 1; }
 @media (max-width: 800px) {
   .space-home { max-width: 72px; } .nav { margin-right: 0; }
   .term > .working { max-width: 72px; }
+  .term > .working:enabled { min-width: max-content; gap: 5px; }
+  .term > .working:enabled .wt { display: none; }
   #handNote { width: 60px; } .pcard { gap: 4px; } .pchoices { gap: 4px; }
+}
+@media (max-width: 600px) {
+  .term.agent-at-work { gap: 3px; padding-inline: 5px; }
+  .term.agent-at-work :is(#watch,#takeOver,#stop) { padding-inline: 4px; font: 500 12px var(--sans); }
+  .term.agent-at-work #stop kbd { display: none; }
+  .term.agent-at-work #working:enabled { padding-inline: 5px; }
+}
+@media (max-width: 500px) {
+  .term.agent-at-work #watch { padding-inline: 5px; }
+  .term.agent-at-work #watch svg { display: block; }
+  .term.agent-at-work #watch span { display: none; }
+  .term.agent-at-work #watch[aria-pressed="true"] { background: var(--hover); }
 }
 @media (prefers-reduced-motion: reduce) {
   :is(#menu,#suggest,#profileMenu,#shieldMenu,#takeOverMenu,#commandPopover,#agent,#list,#startPanel,#tabSearch,#quickSettings,#panelEditor,#phonePopover,#aiPopover,.wave2-cheat,#prompt,#takeover,#confirm,.site-confirm,.restyle-strip) { translate: none !important; scale: 1 !important; }
