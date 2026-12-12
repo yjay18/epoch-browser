@@ -309,7 +309,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/shotAgentControl.js](../../test/shotAgentControl.js) — Renderer fixtures for the same task in the shell, chat and Ghost tabs. Only loopback pages. No model call, no accepted action and no capture of…
 - [test/shotAiOff.js](../../test/shotAiOff.js) — Welcome/tour and AI off captures using the shot harness profile only.
 - [test/shotDotted.js](../../test/shotDotted.js) — Twenty-four frozen real Home scenes, including HTML clocks, weather and the design canvas; shot profile only.
-- [test/shotFeedback.js](../../test/shotFeedback.js) — One hidden sheet capture with a disposable local page and main&#39;s actual masked preview.
+- [test/shotFeedback.js](../../test/shotFeedback.js) — Hidden sheet with a disposable local page and main&#39;s actual masked preview. No submission.
 - [test/shotLaunch.js](../../test/shotLaunch.js) — Seven launch-page screenshots across five looks; runs only via DOT&#95;SHOT&#95;PASSES=passLaunch.
 - [test/shotMaterials.js](../../test/shotMaterials.js) — Hidden material captures over local white/dark pages and live-switched Home; no provider or owner data.
 - [test/shotMotionNative.js](../../test/shotMotionNative.js) — Local native-view transitions. The parent owns the hidden, disposable profile and compositor.

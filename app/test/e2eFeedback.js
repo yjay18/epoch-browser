@@ -8,6 +8,13 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
   const shown = () => S("!document.getElementById('feedbackOverlay').hidden");
   const ready = () => S("!document.getElementById('feedbackOverlay').hidden&&document.getElementById('feedbackOverlay').dataset.ready==='true'");
   const closed = () => until(async () => !await shown() && !owner.feedbackModal);
+  const key = (keyCode, modifiers = []) => {
+    for (const type of ['keyDown', 'keyUp']) shell.sendInputEvent({ type, keyCode, modifiers });
+  };
+  const pickShot = async () => {
+    await S("document.getElementById('feedbackScreenshot').click();true");
+    if (!await until(() => S("!document.getElementById('feedbackThumbWrap').hidden&&document.getElementById('feedbackThumb').src.startsWith('data:image/jpeg;base64,')"))) throw Error('Screenshot did not load');
+  };
   const brightBitmap = (w = 800, h = 500) => {
     const buf = Buffer.alloc(w * h * 4);
     for (let i = 0; i < buf.length; i += 4) { buf[i] = 220; buf[i + 1] = 220; buf[i + 2] = 220; buf[i + 3] = 255; }
@@ -28,7 +35,8 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     check('feedback menu hidden without configuration', !Menu.getApplicationMenu().items.find(x => x.label === 'Help').submenu.items.some(x => x.label === 'Send feedback…'));
     fixture = await require('./release-fixture')(); mainExports.refreshTestMenu();
     check('feedback menu shown when configured', Menu.getApplicationMenu().items.find(x => x.label === 'Help').submenu.items.some(x => x.label === 'Send feedback…'));
-    F._setCapture(async () => brightBitmap(800, 500));
+    let captures = 0;
+    F._setCapture(async () => { captures++; return brightBitmap(800, 500); });
     tab = tabs.create({ url: fixture.base + '/page' }); tabs.activate(tab); await loaded(tab);
 
     // 1. Basic command open, defaults, strict IPC checks, replyTo and Sent · <id>
@@ -38,7 +46,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     check('feedback sheet opens from command', visible);
     if (!visible) throw Error('Feedback command did not open the sheet: ' + (opened?.error || 'not-visible'));
     if (!await until(ready)) throw Error('Feedback preparation did not finish');
-    check('feedback defaults show thumbnail, hide empty errors and leave address off', await S("document.getElementById('feedbackScreenshot').checked&&!document.getElementById('feedbackAddress').checked&&document.getElementById('feedbackErrorsRow').hidden&&document.getElementById('feedbackThumb').src.startsWith('data:image/jpeg;base64,')"));
+    check('365 feedback opens without taking a screenshot and all attachments off', !captures && await S("!document.getElementById('feedbackScreenshot').checked&&!document.getElementById('feedbackAddress').checked&&document.getElementById('feedbackErrorsRow').hidden&&document.getElementById('feedbackAddressText').hidden&&!document.getElementById('feedbackThumb').src"));
     check('nothing posts before Send', fixture.posts.length === 0);
     check('feedback rejects forged and mistyped IPC inputs',
       (await invoke('feedback:send', shell, { note: 'fixture', screenshot: true, address: true, image: 'forged', url: 'https://forged.test' })).error === 'bad-input' &&
@@ -50,13 +58,17 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     );
     await S("document.getElementById('feedbackNote').value='Fixture feedback';document.getElementById('feedbackNote').dispatchEvent(new Event('input'));document.getElementById('feedbackReplyTo').value='a,b@x.com';document.getElementById('feedbackReplyTo').dispatchEvent(new Event('input'));true");
     check('sheet rejects comma replyTo address', await S("document.getElementById('feedbackReplyTo').dataset.invalid==='true'&&document.getElementById('feedbackSend').disabled"));
-    await S("document.getElementById('feedbackReplyTo').value='tester@example.test';document.getElementById('feedbackReplyTo').dispatchEvent(new Event('input'));document.getElementById('feedbackAddress').checked=true;document.getElementById('feedbackSend').click();true");
+    await pickShot();
+    await S("document.getElementById('feedbackReplyTo').value='tester@example.test';document.getElementById('feedbackReplyTo').dispatchEvent(new Event('input'));document.getElementById('feedbackAddress').click();true");
+    const address = await S("!document.getElementById('feedbackAddressText').hidden && document.getElementById('feedbackAddressText').textContent");
+    check('365 address preview and capture follow the owner’s choices', address === fixture.base + '/page' && captures === 1);
+    await S("document.getElementById('feedbackSend').click();true");
     const posted = await until(() => fixture.posts.length === 1);
     check('Send posts selected fields with ID and replyTo', posted && Object.keys(fixture.posts[0].body).sort().join(',') === 'arch,id,image,note,os,replyTo,url,version' && F.REPORT_ID_RE.test(fixture.posts[0].body.id) && fixture.posts[0].body.replyTo === 'tester@example.test');
     if (!posted) throw Error('Send did not post feedback');
     const post = fixture.posts[0];
     check('sheet confirms Sent with report ID', !!await until(() => S(`document.getElementById('feedbackStatus').textContent==='Sent · ${post.body.id}'`)));
-    check('Send uses main page and JPEG with feedback header', post.body.url === fixture.base + '/page' && post.body.image.startsWith('/9j/') && post.headers['x-dot-feedback'] === 'fixture-only' && !post.headers.cookie);
+    check('Send uses main page and JPEG with feedback header', post.body.url === address && post.body.image.startsWith('/9j/') && post.headers['x-dot-feedback'] === 'fixture-only' && !post.headers.cookie);
     check('success closes feedback', await closed());
 
     // 2. Failed send retains note and retry reuses the same report ID (§254)
@@ -72,6 +84,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     const retried = await until(() => fixture.posts.length === failedPostCount + 1);
     const retryId = fixture.posts.at(-1)?.body?.id;
     check('retry after failed send reuses report ID', retried && F.REPORT_ID_RE.test(failedId) && retryId === failedId);
+    check('365 a note and retry have no page details or image', captures === 1 && fixture.posts.slice(1).every(r => Object.keys(r.body).sort().join(',') === 'arch,id,note,os,version'));
     check('retry closes feedback', await closed());
 
     // 3. Long page addresses (§253): drop query/hash when > 2048; hide switch when still > 2048 while keeping screenshot
@@ -80,7 +93,10 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     await F.open(owner); if (!await until(ready)) throw Error('Long-query feedback preparation did not finish');
     check('long query URL keeps both screenshot and address switches', await S("!document.getElementById('feedbackScreenshotRow').hidden&&!document.getElementById('feedbackAddressRow').hidden"));
     const beforeLongCount = fixture.posts.length;
-    await S("document.getElementById('feedbackNote').value='Long query note';document.getElementById('feedbackNote').dispatchEvent(new Event('input'));document.getElementById('feedbackAddress').checked=true;document.getElementById('feedbackSend').click();true");
+    await pickShot();
+    await S("document.getElementById('feedbackNote').value='Long query note';document.getElementById('feedbackNote').dispatchEvent(new Event('input'));document.getElementById('feedbackAddress').click();true");
+    check('365 shortened address preview matches what will be sent', await S('feedbackAddressText.textContent') === fixture.base + '/page');
+    await S("document.getElementById('feedbackSend').click();true");
     const longQueryPosted = await until(() => fixture.posts.length === beforeLongCount + 1);
     check('long query URL drops query and hash without discarding screenshot', longQueryPosted && fixture.posts.at(-1).body.url === fixture.base + '/page' && fixture.posts.at(-1).body.image.startsWith('/9j/'));
     await closed();
@@ -88,6 +104,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     longPathTab = tabs.create({ url: fixture.base + '/page/' + 'p'.repeat(2100) });
     tabs.activate(longPathTab); await loaded(longPathTab);
     await F.open(owner); if (!await until(ready)) throw Error('Long-path feedback preparation did not finish');
+    await pickShot();
     check('over-2048 path hides Page address while capturing screenshot', await S("document.getElementById('feedbackAddressRow').hidden&&!document.getElementById('feedbackScreenshotRow').hidden&&document.getElementById('feedbackThumb').src.startsWith('data:image/jpeg;base64,')"));
     shell.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); shell.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
     check('Escape closes feedback', await closed());
@@ -110,6 +127,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     // 5. Hide part of screenshot (§255): larger preview, draw 2 boxes, Undo last, thumbnail refreshes, decode JPEG pixels
     F._clearErrors();
     await F.open(owner); if (!await until(ready)) throw Error('Redaction feedback preparation did not finish');
+    await pickShot();
     const origThumb = await S("document.getElementById('feedbackThumb').src");
     await S("document.getElementById('feedbackThumbWrap').click();true");
     const editorOpen = await until(() => S("!document.getElementById('feedbackEditor').hidden&&document.getElementById('feedbackPreview').complete&&document.getElementById('feedbackPreview').getBoundingClientRect().width>200"));
@@ -122,12 +140,30 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     await S("document.getElementById('feedbackUndo').click();true");
     const oneBox = await until(() => S("document.querySelectorAll('#feedbackBoxes .feedback-box').length===1"));
     check('Undo removes the last box', !!oneBox);
-    await S("document.getElementById('feedbackEditorDone').click();true");
+    await S("feedbackAddMask.focus();true"); key('Space');
+    if (!await until(() => S("document.activeElement.dataset.mask==='1'"))) throw Error('Keyboard mask did not receive focus');
+    const mask = () => S("(() => {const e=document.activeElement;return [e.dataset.mask,parseFloat(e.style.left),parseFloat(e.style.height)];})()");
+    const [, left, height] = await mask();
+    key('Right'); key('Down', ['shift']);
+    check('365 arrow moves and Shift resizes the active mask', await until(async () => {
+      const [id, x, h] = await mask();
+      return id === '1' && Math.abs(x - left - 1) < .01 && Math.abs(h - height - 1) < .01;
+    }), { left, height, after: await mask() });
+    key('Delete');
+    check('365 Delete removes just the focused mask', await until(() => S("feedbackBoxes.children.length===1 && document.activeElement.dataset.mask==='0'")));
+    await S("feedbackUndo.click();true");
+    check('365 Undo restores the removed mask', await S("feedbackBoxes.children.length===2"));
+    key('Escape');
+    check('365 Escape from the editor returns to the thumbnail', await until(() => S("feedbackEditor.hidden && document.activeElement===feedbackThumbWrap")), await S("[feedbackEditor.hidden,document.activeElement.id]"));
     const refreshed = await until(async () => {
       const src = await S("document.getElementById('feedbackThumb').src");
       return src && src.startsWith('data:image/jpeg;base64,') && src !== origThumb;
     });
     check('thumbnail refreshes after redaction', !!refreshed);
+    const edited = await S('feedbackThumb.src'), used = captures;
+    await S('feedbackScreenshot.click();true');
+    await pickShot();
+    check('365 reselecting a screenshot keeps the masked preview without recapturing', captures === used && await S('feedbackThumb.src') === edited);
     const beforeRedactCount = fixture.posts.length;
     await S("document.getElementById('feedbackNote').value='Redacted screenshot';document.getElementById('feedbackNote').dispatchEvent(new Event('input'));document.getElementById('feedbackSend').click();true");
     const redactPosted = await until(() => fixture.posts.length === beforeRedactCount + 1);
@@ -150,6 +186,10 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     const uIdx = (Math.floor(0.375 * sz.height) * sz.width + Math.floor(0.725 * sz.width)) * 4;
     const undoneVal = Math.min(bmp[uIdx], bmp[uIdx + 1], bmp[uIdx + 2]);
     check('decoded JPEG pixels inside redaction box (inset 2 px) are near black', maxInside <= 20 && undoneVal >= 180, { maxInside, undoneVal, sz });
+    const sample = (x, y) => bmp[(Math.floor(y * sz.height) * sz.width + Math.floor(x * sz.width)) * 4];
+    // The second mask starts at (.42, .48), moves to .43 and grows down to .61.
+    const pixels = [sample(.60, .51), sample(.70, .51), sample(.60, .65)];
+    check('365 the submitted JPEG contains the keyboard mask and leaves adjacent pixels intact', pixels[0] <= 20 && pixels[1] >= 180 && pixels[2] >= 180, { pixels });
     await closed();
 
     // 6. Private window strips image, URL and recent errors, and its crashes never leak to normal profiles (§256)

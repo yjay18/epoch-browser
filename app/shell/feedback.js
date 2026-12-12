@@ -1,4 +1,4 @@
-// Trusted shell sheet for Send feedback (ARCHITECTURE.md §245, §253–§256).
+// Trusted shell sheet for Send feedback (ARCHITECTURE.md §245, §253–§256, §365).
 'use strict';
 (() => {
   const q = new URLSearchParams(location.search);
@@ -48,14 +48,15 @@
   note.className = 'feedback-note';
   note.maxLength = 5000;
   note.required = true;
-  note.setAttribute('aria-label', 'Send feedback');
+  note.placeholder = 'What happened?';
+  note.setAttribute('aria-label', 'Feedback');
 
   const replyInput = document.createElement('input');
   replyInput.id = 'feedbackReplyTo';
   replyInput.className = 'feedback-reply';
   replyInput.type = 'email';
   replyInput.maxLength = MAX_REPLY_TO;
-  replyInput.placeholder = 'Reply email';
+  replyInput.placeholder = 'Reply email (optional)';
   replyInput.autocomplete = 'email';
   replyInput.setAttribute('aria-label', 'Reply email');
 
@@ -72,18 +73,22 @@
   shotToggle.id = 'feedbackScreenshot';
   shotToggle.type = 'checkbox';
   shotToggle.setAttribute('role', 'switch');
+  shotToggle.setAttribute('aria-controls', 'feedbackThumbWrap');
+  shotText.setAttribute('aria-live', 'polite');
   shotRow.append(shotText, shotToggle);
 
   const thumbWrap = document.createElement('button');
   thumbWrap.type = 'button';
   thumbWrap.id = 'feedbackThumbWrap';
   thumbWrap.className = 'feedback-thumb-wrap';
-  thumbWrap.setAttribute('aria-label', 'Hide part of screenshot');
+  thumbWrap.setAttribute('aria-label', 'Mask details in screenshot');
   thumbWrap.hidden = true;
   const thumb = document.createElement('img');
   thumb.id = 'feedbackThumb';
   thumb.alt = 'Screenshot';
-  thumbWrap.append(thumb);
+  const maskText = document.createElement('span');
+  maskText.textContent = 'Mask details';
+  thumbWrap.append(thumb, maskText);
 
   const addrRow = document.createElement('label');
   addrRow.id = 'feedbackAddressRow';
@@ -95,6 +100,13 @@
   addrToggle.type = 'checkbox';
   addrToggle.setAttribute('role', 'switch');
   addrRow.append(addrText, addrToggle);
+  const addrPreview = document.createElement('div');
+  addrPreview.id = 'feedbackAddressText';
+  addrPreview.className = 'feedback-errors-preview';
+  addrPreview.hidden = true;
+  addrPreview.dir = 'ltr';
+  addrPreview.tabIndex = 0;
+  addrToggle.setAttribute('aria-controls', addrPreview.id);
 
   const errorsRow = document.createElement('label');
   errorsRow.id = 'feedbackErrorsRow';
@@ -111,8 +123,10 @@
   errorsPreview.id = 'feedbackErrorsText';
   errorsPreview.className = 'feedback-errors-preview';
   errorsPreview.hidden = true;
+  errorsPreview.tabIndex = 0;
+  errorsToggle.setAttribute('aria-controls', errorsPreview.id);
 
-  switches.append(shotRow, thumbWrap, addrRow, errorsRow, errorsPreview);
+  switches.append(shotRow, thumbWrap, addrRow, addrPreview, errorsRow, errorsPreview);
 
   const meta = document.createElement('p');
   meta.id = 'feedbackMeta';
@@ -139,7 +153,10 @@
   sendBtn.disabled = true;
   footer.append(status, cancelBtn, sendBtn);
 
-  formWrap.append(note, replyInput, switches, meta, footer);
+  const fields = document.createElement('div');
+  fields.className = 'feedback-fields';
+  fields.append(note, replyInput, switches);
+  formWrap.append(fields, meta, footer);
 
   const editorWrap = document.createElement('div');
   editorWrap.id = 'feedbackEditor';
@@ -161,6 +178,16 @@
 
   const editorBar = document.createElement('div');
   editorBar.className = 'feedback-editor-bar';
+  const addBtn = document.createElement('button');
+  addBtn.type = 'button';
+  addBtn.id = 'feedbackAddMask';
+  addBtn.className = 'btn';
+  addBtn.textContent = 'Add mask';
+  const keys = document.createElement('span');
+  keys.id = 'feedbackMaskKeys';
+  keys.hidden = true;
+  keys.textContent = 'Move ↔ ↕    Resize ⇧ + ↔ ↕';
+  keys.setAttribute('aria-label', 'Arrow keys move, Shift and arrow keys resize, Delete removes the mask');
   const undoBtn = document.createElement('button');
   undoBtn.type = 'button';
   undoBtn.id = 'feedbackUndo';
@@ -172,7 +199,7 @@
   doneBtn.id = 'feedbackEditorDone';
   doneBtn.className = 'btn lead';
   doneBtn.textContent = 'Done';
-  editorBar.append(undoBtn, doneBtn);
+  editorBar.append(addBtn, keys, undoBtn, doneBtn);
   editorWrap.append(stage, editorBar);
 
   card.append(title, formWrap, editorWrap);
@@ -184,11 +211,13 @@
   let openSeq = 0;
   let savedInert = null;
   let editing = false;
+  let capturing = false, captureSeq = 0;
   let currentId = '';
   let baseThumbSrc = '';
   let basePreviewSrc = '';
   let fullSize = null;
   let boxes = [];
+  let maskHistory = [];
   let drag = null;
   const baseThumbImg = typeof Image === 'function' ? new Image() : null;
   if (baseThumbImg) baseThumbImg.onload = () => { if (boxes.length) refreshThumbnail(); };
@@ -208,18 +237,67 @@
     savedInert = null;
   }
 
-  function renderBoxes() {
+  function place(el, [x, y, w, h]) {
+    el.style.left = (x * 100) + '%';
+    el.style.top = (y * 100) + '%';
+    el.style.width = (w * 100) + '%';
+    el.style.height = (h * 100) + '%';
+  }
+
+  function renderBoxes(focus = null) {
     boxesLayer.replaceChildren();
-    for (const [x, y, w, h] of boxes) {
-      const el = document.createElement('div');
+    boxes.forEach((rect, i) => {
+      const el = document.createElement('button');
+      el.type = 'button';
       el.className = 'feedback-box';
-      el.style.left = (x * 100) + '%';
-      el.style.top = (y * 100) + '%';
-      el.style.width = (w * 100) + '%';
-      el.style.height = (h * 100) + '%';
+      el.dataset.mask = String(i);
+      const [x, y, w, h] = rect.map(v => Math.round(v * 1000) / 10 + '%');
+      el.setAttribute('aria-label', 'Mask ' + (i + 1) + ', left ' + x + ', top ' + y + ', width ' + w + ', height ' + h);
+      el.setAttribute('aria-describedby', keys.id);
+      el.title = 'Arrows move · Shift + arrows resize · Delete removes';
+      const handle = document.createElement('span');
+      handle.className = 'feedback-handle';
+      el.append(handle);
+      place(el, rect);
       boxesLayer.append(el);
+    });
+    keys.hidden = !boxes.length;
+    undoBtn.disabled = !maskHistory.length;
+    addBtn.disabled = boxes.length >= MAX_BOXES;
+    if (focus !== null) (boxesLayer.children[focus] || addBtn).focus({ preventScroll: true });
+  }
+
+  function changeBoxes(next, focus, merge = false) {
+    if (!merge || !maskHistory.length) {
+      maskHistory.push(boxes);
+      if (maskHistory.length > 64) maskHistory.shift();
     }
-    undoBtn.disabled = boxes.length === 0 || sending;
+    boxes = next;
+    renderBoxes(focus);
+  }
+
+  function adjust([x, y, w, h], dx, dy, resize) {
+    const fit = (v, max, min = 0) => round6(Math.min(max, Math.max(min, v)));
+    return resize ? [x, y, fit(w + dx, 1 - x, Math.min(0.01, w)), fit(h + dy, 1 - y, Math.min(0.01, h))]
+      : [fit(x + dx, 1 - w), fit(y + dy, 1 - h), w, h];
+  }
+
+  function maskKey(e) {
+    if (!editing || e.isComposing || drag) return false;
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') { undoBtn.click(); return true; }
+    const i = Number(e.target.dataset?.mask);
+    if (!boxes[i] || e.ctrlKey || e.metaKey) return false;
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      if (!e.repeat) changeBoxes(boxes.filter((_, n) => n !== i), Math.min(i, boxes.length - 2));
+      return true;
+    }
+    const step = e.altKey ? 0.001 : 0.01;
+    const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+    const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+    if (!dx && !dy) return false;
+    const next = adjust(boxes[i], dx, dy, e.shiftKey);
+    if (next.some((v, n) => v !== boxes[i][n])) changeBoxes(boxes.with(i, next), i, e.repeat);
+    return true;
   }
 
   function refreshThumbnail() {
@@ -251,17 +329,18 @@
 
   function setEditing(on) {
     editing = !!on;
+    title.textContent = editing ? 'Mask details' : 'Send feedback';
     if (editing) card.dataset.editing = 'true';
     else delete card.dataset.editing;
     formWrap.hidden = editing;
     editorWrap.hidden = !editing;
     if (editing) {
       renderBoxes();
-      requestAnimationFrame(() => { if (!root.hidden && editing) doneBtn.focus(); });
+      (addBtn.disabled ? doneBtn : addBtn).focus();
     } else {
-      if (drag) { drag.el?.remove(); drag = null; }
+      cancelDrag();
       refreshThumbnail();
-      requestAnimationFrame(() => { if (!root.hidden && !editing && !thumbWrap.hidden) thumbWrap.focus(); });
+      if (!thumbWrap.hidden) thumbWrap.focus();
     }
   }
 
@@ -273,7 +352,7 @@
     const replyOk = (!replyVal && !CTRL_RE.test(replyRaw)) || isValidEmail(replyRaw);
     if ((replyVal || CTRL_RE.test(replyRaw)) && !replyOk) replyInput.dataset.invalid = 'true';
     else delete replyInput.dataset.invalid;
-    sendBtn.disabled = !ready || sending || !noteOk || !replyOk;
+    sendBtn.disabled = !ready || sending || capturing || !noteOk || !replyOk || shotToggle.checked && !basePreviewSrc;
     cancelBtn.disabled = sending;
     note.readOnly = sending;
     replyInput.readOnly = sending;
@@ -281,8 +360,9 @@
     thumbWrap.disabled = !ready || sending;
     addrToggle.disabled = !ready || sending;
     errorsToggle.disabled = !ready || sending;
-    undoBtn.disabled = boxes.length === 0 || sending;
+    shotText.textContent = capturing ? 'Capturing…' : 'Screenshot';
     thumbWrap.hidden = shotRow.hidden || !shotToggle.checked || !thumb.getAttribute('src');
+    addrPreview.hidden = addrRow.hidden || !addrToggle.checked || !addrPreview.textContent;
     errorsPreview.hidden = errorsRow.hidden || !errorsToggle.checked || !errorsPreview.textContent;
   }
 
@@ -295,6 +375,8 @@
 
   async function close() {
     openSeq++;
+    capturing = false;
+    captureSeq++;
     if (closeTimer) { clearTimeout(closeTimer); closeTimer = null; }
     sending = false;
     editing = false;
@@ -304,6 +386,7 @@
     basePreviewSrc = '';
     fullSize = null;
     boxes = [];
+    maskHistory = [];
     delete card.dataset.editing;
     formWrap.hidden = false;
     editorWrap.hidden = true;
@@ -311,8 +394,11 @@
     root.hidden = true;
     root.dataset.ready = 'false';
     thumb.removeAttribute('src');
+    baseThumbImg?.removeAttribute('src');
     previewImg.removeAttribute('src');
     thumbWrap.hidden = true;
+    addrPreview.textContent = '';
+    addrPreview.hidden = true;
     errorsPreview.textContent = '';
     errorsPreview.hidden = true;
     setStatus('');
@@ -336,6 +422,8 @@
     basePreviewSrc = '';
     fullSize = null;
     boxes = [];
+    maskHistory = [];
+    title.textContent = 'Send feedback';
     delete card.dataset.editing;
     formWrap.hidden = false;
     editorWrap.hidden = true;
@@ -360,6 +448,8 @@
     if (seq !== openSeq) return { ok: false };
     if (!visible?.ok) return visible;
     root.hidden = false;
+    fields.scrollTop = 0;
+    card.scrollTop = 0;
     setBackgroundInert(true);
     syncOverlay();
     requestAnimationFrame(() => { if (!root.hidden) note.focus(); });
@@ -371,19 +461,8 @@
     }
     currentId = prep.id || '';
     shotRow.hidden = !prep.canScreenshot;
-    shotToggle.checked = !!prep.canScreenshot;
-    if (prep.canScreenshot && prep.thumbnail) {
-      baseThumbSrc = prep.thumbnail;
-      basePreviewSrc = prep.preview || prep.thumbnail;
-      fullSize = prep.imageSize || null;
-      thumb.src = baseThumbSrc;
-      previewImg.src = basePreviewSrc;
-      if (baseThumbImg) baseThumbImg.src = baseThumbSrc;
-    } else {
-      thumb.removeAttribute('src');
-      previewImg.removeAttribute('src');
-    }
-    addrRow.hidden = !prep.canAddress;
+    addrPreview.textContent = prep.address || '';
+    addrRow.hidden = !prep.canAddress || !prep.address;
     addrToggle.checked = false;
     errorsRow.hidden = !prep.canErrors;
     errorsToggle.checked = false;
@@ -395,8 +474,43 @@
     return { ok: true };
   }
 
+  async function toggleScreenshot() {
+    if (sending || shotRow.hidden || root.dataset.ready !== 'true') return;
+    const seq = ++captureSeq;
+    if (!shotToggle.checked || basePreviewSrc) {
+      if (capturing) api.capture(currentId, false).catch(() => {});
+      capturing = false;
+      syncControls();
+      return;
+    }
+    capturing = true;
+    setStatus('');
+    syncControls();
+    const result = await api.capture(currentId, true).catch(() => null);
+    if (seq !== captureSeq || root.hidden) return;
+    capturing = false;
+    if (result?.ok && result.thumbnail && result.preview) {
+      baseThumbSrc = result.thumbnail;
+      basePreviewSrc = result.preview;
+      fullSize = result.imageSize;
+      thumb.src = baseThumbSrc;
+      previewImg.src = basePreviewSrc;
+      if (baseThumbImg) baseThumbImg.src = baseThumbSrc;
+    } else {
+      shotToggle.checked = false;
+      const stale = result?.error === 'page-changed';
+      if (stale) {
+        shotRow.hidden = true;
+        switches.hidden = addrRow.hidden && errorsRow.hidden;
+        note.focus();
+      }
+      setStatus(stale ? 'Page changed. Reopen to capture it.' : "Couldn’t capture this page", 'error');
+    }
+    syncControls();
+  }
+
   async function submit() {
-    if (root.hidden || root.dataset.ready !== 'true' || sending) return;
+    if (root.hidden || root.dataset.ready !== 'true' || editing || sending || capturing || shotToggle.checked && !basePreviewSrc) return;
     const text = note.value;
     if (!text.trim() || text.length > 5000) return;
     const replyRaw = replyInput.value;
@@ -404,7 +518,7 @@
     if (CTRL_RE.test(replyRaw) || (replyVal && !isValidEmail(replyRaw))) return;
     const seq = openSeq;
     sending = true;
-    setStatus('');
+    setStatus('Sending…');
     syncControls();
     const res = await api.send({
       note: text,
@@ -435,16 +549,21 @@
     if (status.dataset.state === 'error') setStatus('');
     syncControls();
   });
-  shotToggle.addEventListener('change', syncControls);
+  shotToggle.addEventListener('change', toggleScreenshot);
+  addrToggle.addEventListener('change', syncControls);
   errorsToggle.addEventListener('change', syncControls);
   thumbWrap.addEventListener('click', () => {
-    if (root.dataset.ready === 'true' && !sending && basePreviewSrc) setEditing(true);
+    if (root.dataset.ready === 'true' && !sending && shotToggle.checked && basePreviewSrc) setEditing(true);
+  });
+  addBtn.addEventListener('click', () => {
+    if (drag || !editing || boxes.length >= MAX_BOXES) return;
+    const delta = (boxes.length % 5) * 0.04;
+    changeBoxes([...boxes, [round6(0.38 + delta), round6(0.44 + delta), 0.24, 0.12]], boxes.length);
   });
   undoBtn.addEventListener('click', () => {
-    if (!boxes.length || sending) return;
-    boxes.pop();
-    renderBoxes();
-    refreshThumbnail();
+    if (drag || !editing || !maskHistory.length) return;
+    boxes = maskHistory.pop();
+    renderBoxes(boxes.length - 1);
   });
   doneBtn.addEventListener('click', () => { setEditing(false); });
 
@@ -454,49 +573,54 @@
     return { x: clamp01((e.clientX - r.left) / r.width), y: clamp01((e.clientY - r.top) / r.height), w: r.width, h: r.height };
   };
   stage.addEventListener('pointerdown', e => {
-    if (e.button !== 0 || !editing || sending || boxes.length >= MAX_BOXES) return;
+    if (drag || e.button !== 0 || !editing || sending) return;
+    let el = e.target.closest('button.feedback-box');
+    const i = el ? Number(el.dataset.mask) : -1;
     const p = stagePoint(e);
-    if (!p) return;
+    if (!p || i < 0 && boxes.length >= MAX_BOXES) return;
     e.preventDefault();
-    try { stage.setPointerCapture(e.pointerId); } catch {}
-    const el = document.createElement('div');
-    el.className = 'feedback-box drawing';
-    boxesLayer.append(el);
-    drag = { id: e.pointerId, x0: p.x, y0: p.y, x1: p.x, y1: p.y, el };
-  });
-  stage.addEventListener('pointermove', e => {
-    if (!drag || e.pointerId !== drag.id) return;
-    const p = stagePoint(e);
-    if (!p) return;
-    drag.x1 = p.x; drag.y1 = p.y;
-    const x = Math.min(drag.x0, drag.x1), y = Math.min(drag.y0, drag.y1);
-    const w = Math.abs(drag.x1 - drag.x0), h = Math.abs(drag.y1 - drag.y0);
-    drag.el.style.left = (x * 100) + '%';
-    drag.el.style.top = (y * 100) + '%';
-    drag.el.style.width = (w * 100) + '%';
-    drag.el.style.height = (h * 100) + '%';
-  });
-  const finishDrag = e => {
-    if (!drag || e.pointerId !== drag.id) return;
-    const cur = drag; drag = null;
-    try { stage.releasePointerCapture(e.pointerId); } catch {}
-    const p = stagePoint(e);
-    if (p) { cur.x1 = p.x; cur.y1 = p.y; }
-    cur.el.remove();
-    const x = round6(Math.min(cur.x0, cur.x1));
-    const y = round6(Math.min(cur.y0, cur.y1));
-    const w = round6(Math.min(1 - x, Math.abs(cur.x1 - cur.x0)));
-    const h = round6(Math.min(1 - y, Math.abs(cur.y1 - cur.y0)));
-    const minW = p ? 2 / p.w : 0.005;
-    const minH = p ? 2 / p.h : 0.005;
-    if (w >= minW && h >= minH && boxes.length < MAX_BOXES) {
-      boxes.push([x, y, w, h]);
-      renderBoxes();
-      refreshThumbnail();
+    try { stage.setPointerCapture(e.pointerId); } catch { return; }
+    if (el) el.focus({ preventScroll: true });
+    else {
+      el = document.createElement('div');
+      el.className = 'feedback-box drawing';
+      boxesLayer.append(el);
     }
-  };
-  stage.addEventListener('pointerup', finishDrag);
-  stage.addEventListener('pointercancel', finishDrag);
+    drag = { id: e.pointerId, start: p, i, resize: e.target.classList.contains('feedback-handle'), el };
+  });
+  function dragRect(e) {
+    const p = stagePoint(e);
+    if (!p) return null;
+    const { start, i, resize } = drag;
+    const dx = p.x - start.x, dy = p.y - start.y;
+    if (i >= 0) return adjust(boxes[i], dx, dy, resize);
+    return [Math.min(start.x, p.x), Math.min(start.y, p.y), Math.abs(dx), Math.abs(dy)].map(round6);
+  }
+  function cancelDrag() {
+    if (!drag) return;
+    const { i, el, id } = drag;
+    drag = null;
+    if (i >= 0) place(el, boxes[i]);
+    else el.remove();
+    try { stage.releasePointerCapture(id); } catch {}
+  }
+  stage.addEventListener('pointermove', e => {
+    if (drag?.id !== e.pointerId) return;
+    const rect = dragRect(e);
+    if (rect) place(drag.el, rect);
+  });
+  stage.addEventListener('pointerup', e => {
+    if (drag?.id !== e.pointerId) return;
+    const { i, start } = drag, rect = dragRect(e);
+    cancelDrag();
+    if (!rect) return;
+    if (i < 0) {
+      if (rect[2] * start.w >= 2 && rect[3] * start.h >= 2) changeBoxes([...boxes, rect], boxes.length);
+    } else if (rect.some((v, n) => v !== boxes[i][n])) changeBoxes(boxes.with(i, rect), i);
+  });
+  for (const type of ['pointercancel', 'lostpointercapture']) {
+    stage.addEventListener(type, e => { if (drag?.id === e.pointerId) cancelDrag(); });
+  }
 
   cancelBtn.addEventListener('click', () => { close(); });
   sendBtn.addEventListener('click', () => { submit(); });
@@ -510,7 +634,9 @@
   document.addEventListener('keydown', e => {
     if (root.hidden) return;
     e.stopImmediatePropagation();
-    if (e.key === 'Escape') {
+    if (maskKey(e)) { e.preventDefault(); return; }
+    if (e.key === 'Escape' && !e.isComposing) {
+      if (drag) { e.preventDefault(); cancelDrag(); return; }
       e.preventDefault();
       e.stopImmediatePropagation();
       if (editing) setEditing(false);
@@ -518,7 +644,7 @@
       return;
     }
     if (e.key === 'Tab') {
-      const items = [...card.querySelectorAll('textarea,input,button')].filter(el => !el.disabled && !el.hidden && el.offsetParent !== null);
+      const items = [...card.querySelectorAll('textarea,input,button,[tabindex="0"]')].filter(el => !el.disabled && !el.hidden && el.offsetParent !== null);
       if (!items.length) { e.preventDefault(); card.focus(); return; }
       const idx = items.indexOf(document.activeElement);
       const next = e.shiftKey ? (idx <= 0 ? items.length - 1 : idx - 1) : (idx === items.length - 1 ? 0 : idx + 1);

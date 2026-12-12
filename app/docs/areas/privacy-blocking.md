@@ -16,6 +16,8 @@ A page cannot grant itself a permission or edit another origin. Keep threat chec
 
 ## Current rules
 
+§365. Send feedback leaves screenshot, page address and diagnostics off. Only an explicit screenshot request reads page pixels. Cancelled or stale captures cannot attach. The address switch reveals the actual sanitized address before sending. Private windows offer none of these attachments.
+
 §357. Distinguish a one-document retry from a saved site reset. The retry changes no setting. Keep blocking enabled elsewhere and keep all other privacy and permission decisions as they were. A reviewed reset and its matching Undo write all affected preferences together.
 
 §353. After a confirmed history clear, dismiss History and invalidate suggestions in all of that profile’s bars. Ignore results already in flight.

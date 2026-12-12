@@ -93,7 +93,9 @@ Custom shortcut settings and the command menu are the current shortcut inventory
 
 ## Downloads, permissions and privacy
 
-Nothing uploads a log. If Send feedback is configured, open it from Help → Send feedback… or `/feedback`. The sheet shows the note, version/system/chip information and optional masked screenshot and page address. Screenshot starts on for ordinary web pages; Page address starts off. Send feedback sends only what the sheet shows, only on Send. Private windows send neither image nor address.
+If Send feedback is configured, open it from Help → Send feedback… or `/feedback`. Your note and the version, system and chip shown in the sheet go out when you choose Send. A reply email is optional. Screenshot, Page address and Recent errors all start off. Each switch shows what you’ll share, including any query or fragment left in the address. Private windows leave out all three options.
+
+Select Screenshot to capture the current page. Open Mask details and drag over anything you want to hide. You can also choose Add mask, move it with the arrow keys and resize it with Shift and the arrows. Hold Alt for smaller steps. Delete removes a mask and Undo restores your last change. Done or Escape returns to the preview.
 
 Downloads stage privately while the save decision is pending.
 The Downloads button opens the panel; the full Downloads page has list management.

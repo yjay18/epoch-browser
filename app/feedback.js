@@ -1,4 +1,4 @@
-// Owner feedback capture, payload construction and cookie-less submission (ARCHITECTURE.md §245, §253–§256).
+// Owner feedback capture, payload construction and cookie-less submission (ARCHITECTURE.md §245, §253–§256, §365).
 'use strict';
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -284,6 +284,7 @@ function buildPayload(input, prep, meta = metaInfo(), isPrivate = false) {
   if (replyTo) payload.replyTo = replyTo;
   if (!isPrivate) {
     const safeUrl = input?.address === true ? sanitizePageUrl(prep?.url) : null;
+    if (input?.address === true && !safeUrl) return { ok: false, error: 'bad-input' };
     if (safeUrl) payload.url = safeUrl;
     if (input?.screenshot === true && typeof prep?.image === 'string' && prep.image.length > 0) {
       payload.image = prep.image;
@@ -333,59 +334,62 @@ function register(ctx, deps = {}) {
     m.sender.setIgnoreMenuShortcuts(open);
     return { ok: true };
   });
-  ctx.handle('feedback:prepare', async (_p, m) => {
+  // Opening the sheet does not read page pixels. Bind later opt-in to this report and this
+  // document, including the exact location for in-page routes. A reload can keep the same URL.
+  const doc = require('./page-document');
+  function page(W) {
+    const id = W.tabs.activeId(), wc = W.tabs.wcOf(id);
+    if (!wc || wc.isDestroyed() || require('./welcome-example').current(W)?.id === id ||
+        require('./safe-browsing').warningOf(wc) || !isHttpUrl(wc.getURL())) return null;
+    return wc;
+  }
+  async function screenshot(W, prep) {
+    const wc = page(W);
+    const current = () => wc && page(W) === wc && !doc.navigating(wc) &&
+      doc.current(wc, prep.source) && wc.getURL() === prep.source.url;
+    if (!current()) return { ok: false, error: 'page-changed' };
+    const job = {};
+    prep.pending = job;
+    try {
+      const captured = await capturePage(wc);
+      if (prepared.get(W) !== prep || prep.pending !== job || !W.feedbackModal) return { ok: false, error: 'cancelled' };
+      if (!current()) return { ok: false, error: 'page-changed' };
+      const size = captured.getSize();
+      const full = size.width > MAX_CAPTURE_WIDTH ? captured.resize({ width: MAX_CAPTURE_WIDTH }) : captured;
+      const imageSize = full.getSize(), bitmap = full.toBitmap();
+      const image = full.toJPEG(82).toString('base64');
+      if (!image || image.length > MAX_PAYLOAD_BYTES - 65536 || bitmap.length !== imageSize.width * imageSize.height * 4) {
+        return { ok: false, error: 'capture' };
+      }
+      const thumb = size.width > THUMB_WIDTH ? captured.resize({ width: THUMB_WIDTH }) : captured;
+      const thumbnail = 'data:image/jpeg;base64,' + thumb.toJPEG(74).toString('base64');
+      // Keep exactly this image for editing and retries. Switching it off and back on must not lose masks.
+      Object.assign(prep, { image, bitmap: Buffer.from(bitmap), bitmapSize: imageSize });
+      return { ok: true, thumbnail, preview: 'data:image/jpeg;base64,' + image, imageSize };
+    } catch { return { ok: false, error: 'capture' }; }
+    finally { if (prep.pending === job) prep.pending = null; }
+  }
+  ctx.handle('feedback:prepare', async (input, m) => {
     if (!shellSender(m) || !m.W.feedbackModal) return { ok: false, error: 'forbidden' };
     if (!loadConfig().feedbackURL) return { ok: false, error: 'not-found' };
-    const prep = { id: makeReportId(), rawUrl: null, url: null, image: null, bitmap: null, bitmapSize: null, errors: null, sending: false, ready: false };
-    prepared.set(m.W, prep);
-    const meta = metaInfo(deps.meta);
-    let thumbnail = null, preview = null;
-    if (!m.profile.incognito) {
-      const errText = recentErrorsText(m.profile);
-      if (errText) prep.errors = errText;
-      const id = m.W.tabs.activeId(), wc = m.W.tabs.wcOf(id);
-      if (wc && !wc.isDestroyed() && require('./welcome-example').current(m.W)?.id !== id && !require('./safe-browsing').warningOf(wc)) {
-        const rawUrl = wc.getURL();
-        if (isHttpUrl(rawUrl)) {
-          prep.rawUrl = rawUrl;
-          prep.url = sanitizePageUrl(rawUrl);
-          try {
-            const captured = await capturePage(wc);
-            if (wc.isDestroyed() || wc.getURL() !== prep.rawUrl || m.W.tabs.activeId() !== id) throw new Error('Page changed');
-            const size = captured.getSize();
-            const full = size.width > MAX_CAPTURE_WIDTH ? captured.resize({ width: MAX_CAPTURE_WIDTH }) : captured;
-            const fullSize = full.getSize();
-            const fullBitmap = typeof full.toBitmap === 'function' ? full.toBitmap() : null;
-            prep.image = full.toJPEG(82).toString('base64');
-            if (prep.image.length > MAX_PAYLOAD_BYTES - 65536) prep.image = null;
-            if (prep.image) {
-              if (fullBitmap && fullBitmap.length === fullSize.width * fullSize.height * 4) {
-                prep.bitmap = Buffer.from(fullBitmap);
-                prep.bitmapSize = fullSize;
-              }
-              thumbnail = 'data:image/jpeg;base64,' + (size.width > THUMB_WIDTH ? captured.resize({ width: THUMB_WIDTH }) : captured).toJPEG(74).toString('base64');
-              preview = 'data:image/jpeg;base64,' + prep.image;
-            }
-          } catch { prep.image = null; prep.bitmap = null; prep.bitmapSize = null; }
-          if (wc.isDestroyed() || wc.getURL() !== prep.rawUrl || m.W.tabs.activeId() !== id) {
-            prep.rawUrl = null; prep.url = null; prep.image = null; prep.bitmap = null; prep.bitmapSize = null; thumbnail = null; preview = null;
-          }
-        }
-      }
+    const invalid = { ok: false, error: 'bad-input' };
+    const prev = prepared.get(m.W);
+    if (prev?.sending || !input || typeof input !== 'object' || Array.isArray(input)) return invalid;
+    if (Object.keys(input).length) {
+      if (Object.keys(input).length !== 2 || typeof input.capture !== 'boolean' || !prev?.source ||
+          input.report !== prev.id || m.profile.incognito) return invalid;
+      if (!input.capture) { prev.pending = null; return { ok: true }; }
+      return prev.pending || prev.image ? invalid : screenshot(m.W, prev);
     }
-    if (prepared.get(m.W) !== prep || !m.W.feedbackModal) return { ok: false, error: 'cancelled' };
-    prep.ready = true;
+    const wc = !m.profile.incognito && page(m.W);
+    const source = wc ? doc.snapshot(wc) : null;
+    const url = source ? sanitizePageUrl(source.url) : null;
+    const errors = m.profile.incognito ? null : recentErrorsText(m.profile) || null;
+    const prep = { id: makeReportId(), source, url, errors, pending: null, sending: false };
+    prepared.set(m.W, prep);
     return {
-      ok: true,
-      id: prep.id,
-      ...meta,
-      canScreenshot: !!prep.image,
-      canAddress: !!prep.url,
-      canErrors: !!prep.errors,
-      errors: prep.errors,
-      thumbnail,
-      preview,
-      imageSize: prep.bitmapSize
+      ok: true, id: prep.id, ...metaInfo(deps.meta),
+      canScreenshot: !!source, canAddress: !!url, address: url, canErrors: !!errors, errors
     };
   });
   ctx.handle('feedback:send', async (input, m) => {
@@ -397,7 +401,7 @@ function register(ctx, deps = {}) {
     if ('errors' in input && typeof input.errors !== 'boolean') return { ok: false, error: 'bad-input' };
     if ('boxes' in input && !isValidBoxes(input.boxes)) return { ok: false, error: 'bad-input' };
     const cfg = loadConfig(), prep = prepared.get(m.W);
-    if (!cfg.feedbackURL || !prep?.ready || prep.sending) return { ok: false, error: 'bad-input' };
+    if (!cfg.feedbackURL || !prep || prep.pending || prep.sending) return { ok: false, error: 'bad-input' };
     let sendPrep = prep;
     if (!m.profile.incognito && input.screenshot && Array.isArray(input.boxes) && input.boxes.length > 0) {
       if (!prep.bitmap || !prep.bitmapSize) return { ok: false, error: 'bad-input' };

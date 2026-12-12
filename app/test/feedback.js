@@ -147,7 +147,8 @@ const F = require('../feedback');
   const bitmap = Buffer.alloc(100 * 50 * 4, 200);
   const image = { getSize: () => ({ width: 100, height: 50 }), resize: ({ width }) => (sizes.push(width), image), toBitmap: () => bitmap, toJPEG: () => Buffer.from('masked-jpeg') };
   const wideImage = { getSize: () => ({ width: 2400, height: 1200 }), resize: ({ width }) => (sizes.push(width), image), toBitmap: () => bitmap, toJPEG: () => Buffer.from('masked-jpeg') };
-  const W = { shellView: { webContents: shell }, tabs: { activeId: () => 1, wcOf: () => ({ isDestroyed: () => false, getURL: () => tabUrl }) } }, m = { W, sender: shell, profile: { id: 'default' } };
+  const tab = Object.assign(new (require('node:events').EventEmitter)(), { isDestroyed: () => false, getURL: () => tabUrl });
+  const W = { shellView: { webContents: shell }, tabs: { activeId: () => 1, wcOf: () => tab } }, m = { W, sender: shell, profile: { id: 'default' } };
   vm.runInNewContext(fs.readFileSync(require.resolve('../feedback'), 'utf8'), {
     exports: mod.exports, module: mod, Buffer, URL, AbortSignal, process, console, globalThis: {},
     require: id => id === './release-config' ? { load: () => ({ feedbackURL: 'https://example.test/send', feedbackKey: 'fixture' }) }
@@ -166,9 +167,18 @@ const F = require('../feedback');
   );
   assert.equal(handlers['feedback:visible']({ open: true }, { ...m, sender: {} }).error, 'forbidden');
   assert(handlers['feedback:visible']({ open: true }, m).ok);
-  const ready = await handlers['feedback:prepare']({}, m);
+  const prepare = () => handlers['feedback:prepare']({}, m);
+  const capture = (report, on = true) => handlers['feedback:prepare']({ report, capture: on }, m);
+  const ready = await prepare();
   assert(ready.canScreenshot && ready.canAddress && !ready.canErrors);
   assert.match(ready.id, F.REPORT_ID_RE);
+  assert.deepEqual(sizes, [], 'opening the sheet never captures the page');
+  assert.equal(ready.address, F.sanitizePageUrl(tabUrl));
+  assert(!ready.thumbnail && !ready.preview);
+  assert.equal((await capture('INVALID')).ok, false);
+  assert.equal((await capture(ready.id, 'true')).ok, false);
+  assert.equal((await handlers['feedback:send']({ note: 'too early', screenshot: true, address: false }, m)).error, 'bad-input');
+  assert((await capture(ready.id)).preview);
   assert.deepEqual(sizes, [1600, 360]);
   assert.equal(posts.length, 0);
 
@@ -207,6 +217,8 @@ const F = require('../feedback');
   // §253: long query/hash shortened without discarding image; long path hides address while keeping screenshot
   tabUrl = longQueryUrl;
   const longQueryPrep = await handlers['feedback:prepare']({}, m);
+  assert.equal(longQueryPrep.address, F.sanitizePageUrl(longQueryUrl));
+  assert((await capture(longQueryPrep.id)).ok);
   assert(longQueryPrep.ok && longQueryPrep.canScreenshot && longQueryPrep.canAddress);
   assert((await handlers['feedback:send']({ note: 'long query', screenshot: true, address: true }, m)).ok);
   assert.equal(JSON.parse(posts.at(-1)[1].body).url, 'https://example.test/path');
@@ -214,6 +226,8 @@ const F = require('../feedback');
 
   tabUrl = longPathUrl;
   const longPathPrep = await handlers['feedback:prepare']({}, m);
+  assert.equal(longPathPrep.address, null);
+  assert((await capture(longPathPrep.id)).ok);
   assert(longPathPrep.ok && longPathPrep.canScreenshot && !longPathPrep.canAddress, 'over-2048 path hides address but captures screenshot');
   assert((await handlers['feedback:send']({ note: 'long path', screenshot: true, address: false }, m)).ok);
   assert.equal(JSON.parse(posts.at(-1)[1].body).url, undefined);
@@ -235,6 +249,7 @@ const F = require('../feedback');
 
   m.profile.incognito = true;
   const privPrep = await handlers['feedback:prepare']({}, m);
+  assert.equal((await capture(privPrep.id)).ok, false);
   assert(!privPrep.canScreenshot && !privPrep.canAddress && !privPrep.canErrors);
   assert((await handlers['feedback:send']({ note: 'private', screenshot: true, address: true, errors: true }, m)).ok);
   assert.deepEqual(JSON.parse(posts.at(-1)[1].body), { id: privPrep.id, note: 'private', ...meta });
@@ -247,11 +262,13 @@ const F = require('../feedback');
     tour.id = 1;
     const excluded = await handlers['feedback:prepare']({}, m);
     assert(excluded.ok && !excluded.canScreenshot && !excluded.canAddress);
-    assert.equal(excluded.thumbnail, null);
+    assert(!excluded.thumbnail && !(await capture(excluded.id)).ok);
     assert.equal(sizes.length, beforeSizes);
     tour.id = 2;
     const ordinary = await handlers['feedback:prepare']({}, m);
     assert(ordinary.canScreenshot && ordinary.canAddress, 'another tab remains capturable during a tour lifetime');
+    tab.emit('did-navigate');
+    assert(!(await capture(ordinary.id)).ok && sizes.length === beforeSizes, 'same-address reload is a different page');
   } finally { example.end(W, false); }
 
   handlers['feedback:visible']({ open: false }, m);
@@ -261,7 +278,17 @@ const F = require('../feedback');
   m.profile.incognito = false;
   mod.exports.register({ handle: (ch, fn) => { handlers[ch] = fn; } }, { meta, capture: () => new Promise(r => { captureResolve = r; }), fetch: async () => { throw Error('no network'); } });
   handlers['feedback:visible']({ open: true }, m);
-  const pending = handlers['feedback:prepare']({}, m);
+  const active = await prepare();
+  const first = capture(active.id);
+  assert((await capture(active.id, false)).ok);
+  captureResolve(wideImage);
+  assert.equal((await first).error, 'cancelled');
+  assert.equal((await handlers['feedback:send']({ note: 'stale', screenshot: true, address: false }, m)).error, 'bad-input');
+  const reload = capture(active.id);
+  tab.emit('did-navigate');
+  captureResolve(wideImage);
+  assert.equal((await reload).error, 'page-changed');
+  const pending = capture((await prepare()).id);
   for (const screenshot of [false, true]) assert.equal((await handlers['feedback:send']({ note: 'too early', screenshot, address: false }, m)).error, 'bad-input', 'main refuses Send during capture');
   handlers['feedback:visible']({ open: false }, m);
   captureResolve(wideImage);
@@ -273,12 +300,14 @@ const F = require('../feedback');
     + uiSource.slice(uiSource.indexOf('  function syncControls()'), uiSource.indexOf('  function setStatus('))
     + uiSource.slice(uiSource.indexOf('  async function close()'), uiSource.indexOf("  note.addEventListener('input'"));
   let overlays = 0, focused = 0, inert = false, closedCalls = 0, lastStatus = '', lastState = '';
-  const preparedUI = { ok: true, id: '7788-WXYZ', canScreenshot: true, canAddress: true, canErrors: true, errors: 'uncaughtException: sample', thumbnail: 'data:image/jpeg;base64,fixture', preview: 'data:image/jpeg;base64,full', imageSize: { width: 800, height: 500 }, metaLine: 'Fixture metadata' };
+  const preparedUI = { ok: true, id: '7788-WXYZ', canScreenshot: true, canAddress: true, address: 'https://example.test/preview', canErrors: true, errors: 'uncaughtException: sample', metaLine: 'Fixture metadata' };
+  const capturedUI = { ok: true, thumbnail: 'data:image/jpeg;base64,fixture', preview: 'data:image/jpeg;base64,full', imageSize: { width: 800, height: 500 } };
   const mkImg = () => ({ removeAttribute() { this.src = ''; }, getAttribute() { return this.src; } });
   const uiContext = {
     openSeq: 0, closeTimer: null, sending: false, editing: false, drag: null, currentId: '', baseThumbSrc: '', basePreviewSrc: '', fullSize: null, boxes: [], baseThumbImg: null,
     root: { hidden: true, dataset: { ready: 'false' } },
     card: { dataset: {} },
+    title: {}, fields: {}, shotText: {}, addrPreview: {}, capturing: false, captureSeq: 0, maskHistory: [],
     formWrap: { hidden: false },
     editorWrap: { hidden: true },
     boxesLayer: { replaceChildren() {} },
@@ -303,7 +332,10 @@ const F = require('../feedback');
   assert((await uiContext.open()).ok);
   assert(!uiContext.root.hidden && inert);
   assert.equal(overlays, 1); assert.equal(focused, 1);
-  assert(uiContext.shotToggle.checked && !uiContext.addrToggle.checked && !uiContext.errorsToggle.checked);
+  assert(!uiContext.shotToggle.checked && !uiContext.addrToggle.checked && !uiContext.errorsToggle.checked);
+  assert(uiContext.thumbWrap.hidden && uiContext.addrPreview.hidden);
+  uiContext.addrToggle.checked = true; uiContext.syncControls();
+  assert(!uiContext.addrPreview.hidden && uiContext.addrPreview.textContent === preparedUI.address);
   assert(uiContext.errorsPreview.hidden && uiContext.errorsPreview.textContent === 'uncaughtException: sample');
   uiContext.note.value = 'Valid note'; uiContext.replyInput.value = 'bad-email'; uiContext.syncControls();
   assert(uiContext.sendBtn.disabled && uiContext.replyInput.dataset.invalid === 'true', 'invalid replyTo disables Send');
@@ -331,8 +363,20 @@ const F = require('../feedback');
   assert(uiContext.sendBtn.disabled && uiContext.shotToggle.disabled && uiContext.addrToggle.disabled && uiContext.errorsToggle.disabled);
   await uiContext.submit(); assert.equal(uiSent, undefined);
   prepareResolve(preparedUI); assert((await opening).ok); assert.equal(uiContext.root.dataset.ready, 'true');
-  assert(!uiContext.sendBtn.disabled && uiContext.shotToggle.checked && !uiContext.thumbWrap.hidden);
+  assert(!uiContext.sendBtn.disabled && !uiContext.shotToggle.checked && uiContext.thumbWrap.hidden);
+  uiContext.api.capture = async (id, on) => {
+    assert.equal(id, preparedUI.id); assert(on);
+    return new Promise(resolve => { captureResolve = resolve; });
+  };
+  uiContext.shotToggle.checked = true;
+  const taking = uiContext.toggleScreenshot();
+  assert(uiContext.sendBtn.disabled && !uiContext.shotToggle.disabled && uiContext.thumbWrap.hidden);
+  await uiContext.submit(); assert.equal(uiSent, undefined);
+  captureResolve(capturedUI); await taking;
+  assert(!uiContext.sendBtn.disabled && !uiContext.thumbWrap.hidden);
   uiContext.boxes.push([0.1, 0.2, 0.3, 0.4]);
+  uiContext.shotToggle.checked = false; await uiContext.toggleScreenshot(); assert(uiContext.thumbWrap.hidden);
+  uiContext.shotToggle.checked = true; await uiContext.toggleScreenshot(); assert(!uiContext.thumbWrap.hidden);
   await uiContext.submit();
   assert.equal(uiSent.screenshot, true);
   assert.equal(uiSent.note, 'Typed during capture');
@@ -346,8 +390,16 @@ const F = require('../feedback');
 
   // The real renderer must survive preparation through the real main handler.
   mod.exports.register({ handle: (ch, fn) => { handlers[ch] = fn; } }, { meta, capture: async () => wideImage });
-  uiContext.api = { visible: async open => handlers['feedback:visible']({ open }, m), prepare: () => handlers['feedback:prepare']({}, m) };
-  assert((await uiContext.open()).ok); assert(W.feedbackModal && !uiContext.root.hidden); assert(uiContext.shotToggle.checked && !uiContext.addrToggle.checked);
+  uiContext.api = { visible: async open => handlers['feedback:visible']({ open }, m), prepare, capture };
+  assert((await uiContext.open()).ok); assert(W.feedbackModal && !uiContext.root.hidden); assert(!uiContext.shotToggle.checked && !uiContext.addrToggle.checked);
+  uiContext.shotToggle.checked = true; await uiContext.toggleScreenshot();
+  assert(!uiContext.thumbWrap.hidden && uiContext.shotToggle.checked && uiContext.thumb.src.startsWith('data:image/jpeg;base64,'));
+  await uiContext.close();
+  assert((await uiContext.open()).ok);
+  tab.emit('did-navigate');
+  uiContext.shotToggle.checked = true; await uiContext.toggleScreenshot();
+  assert(uiContext.shotRow.hidden && !uiContext.shotToggle.checked && uiContext.thumbWrap.hidden);
+  assert.equal(lastState, 'error');
   await uiContext.close(); assert(!W.feedbackModal && uiContext.root.hidden);
   console.log('feedback checks passed');
 })().catch(e => { console.error(e); process.exitCode = 1; });

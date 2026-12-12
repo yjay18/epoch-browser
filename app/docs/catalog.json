@@ -4868,6 +4868,16 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "365": {
+      "summary": "Choose what goes into a feedback report",
+      "areas": ["shell-ipc", "privacy-blocking", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "245", "scope": "Report opening, thumbnail and attachment defaults"},
+        {"kind": "amends", "target": "246", "scope": "Send stays disabled through an explicitly requested capture"},
+        {"kind": "amends", "target": "253", "scope": "Preview the exact cleaned address before Send"},
+        {"kind": "amends", "target": "255", "scope": "Keyboard and pointer masking in the same editor"}
+      ]
+    },
     "364": {
       "summary": "Recover interrupted windows and choose tabs without replacing new work",
       "areas": ["schedules-memory", "storage-import-recovery", "tabs-navigation", "shell-ipc", "extensions-plugins", "tests"],

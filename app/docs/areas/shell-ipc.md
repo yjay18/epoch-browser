@@ -19,6 +19,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§365. Opening Send feedback prepares no image. All attachments are off. `feedback:prepare` accepts `{}` for the report or `{report, capture}` to start or cancel its screenshot. A new capture requires the same tab, document and URL. Send waits for capture. The owner sees the exact address and can draw, move and resize masks, including with a keyboard. Toggling a prepared image off and on preserves the edits.
+
 §364. Use the exact Resume sender and its own window for opening selected pages, reviewing a space and replacing it. Resume list is passive. Recovery uses Save in Resume as the safe choice.
 
 §360. A failed restore rollback or startup storage error stops launch before normal window and quit-time writes. Hidden tests get a fixed reason code. Only an interactive launch uses native error UI.
@@ -147,7 +149,7 @@ Settings → Outside agents lists the folders approved for each agent. Remove wi
 - [command-menu.js](../../command-menu.js) — Shared grouping for the owner&#39;s compact command menu. Unknown sources retain their own category.
 - [command-sources.js](../../command-sources.js) — Where the bar&#39;s commands come from, and whether each source&#39;s commands show in the bar, per profile. Dot&#39;s own commands &#40;source &#39;dot&#39;&#41; always…
 - [external-apps.js](../../external-apps.js) — External protocols are owner actions, bound to the initiating site&#39;s current document.
-- [feedback.js](../../feedback.js) — Owner feedback capture, payload construction and cookie-less submission &#40;ARCHITECTURE.md §245, §253–§256&#41;.
+- [feedback.js](../../feedback.js) — Owner feedback capture, payload construction and cookie-less submission &#40;ARCHITECTURE.md §245, §253–§256, §365&#41;.
 - [first-web-page.js](../../first-web-page.js) — Session-wide quiet-launch gate. Owner tabs and site-app pages report navigation starts; no URLs are retained.
 - [limiter.js](../../limiter.js) — Soft resource budgets. Metrics include the whole app; only this profile&#39;s safe background tabs are candidates.
 - [main.js](../../main.js) — Main process entry.
@@ -190,7 +192,7 @@ Settings → Outside agents lists the folders approved for each agent. Remove wi
 - [shell/external-apps.css](../../shell/external-apps.css) — externalAppSheet &#123; position:fixed; z-index:135; top:calc&#40;var&#40;--bar-h&#41; + 10px&#41;; width:min&#40;420px,calc&#40;100vw - 24px&#41;&#41;; max-height:calc&#40;100vh -…
 - [shell/external-apps.js](../../shell/external-apps.js) — App links wait here for an owner action; a chip never expands or launches itself.
 - [shell/feedback.css](../../shell/feedback.css) — Send feedback sheet sharing Dot&#39;s current look and material tokens.
-- [shell/feedback.js](../../shell/feedback.js) — Trusted shell sheet for Send feedback &#40;ARCHITECTURE.md §245, §253–§256&#41;.
+- [shell/feedback.js](../../shell/feedback.js) — Trusted shell sheet for Send feedback &#40;ARCHITECTURE.md §245, §253–§256, §365&#41;.
 - [shell/glass-menus.css](../../shell/glass-menus.css) — Glass menus &#40;§318&#41;: the typed slash menu, omnibox suggestions, the / button&#39;s catalog and the site shield in dot://settings&#39; look &#40;§317&#41;. Loaded…
 - [shell/index.html](../../shell/index.html) — Markup for Dot.
 - [shell/materials/base.css](../../shell/materials/base.css) — Shared material element mapping; values live in each material, never theme tokens.
