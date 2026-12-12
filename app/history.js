@@ -61,6 +61,10 @@ function indexOf(o) {
 }
 const hayOf = o => indexOf(o).hay;
 const WORDCH = /[\p{L}\p{N}]/u;
+function wordBefore(hay, i) {
+  const c = hay.charCodeAt(i-1);
+  return c < 128 ? (c >= 48 && c <= 57) || ((c|32) >= 97 && (c|32) <= 122) : WORDCH.test(hay[i-1]);
+}
 /** The query: lower-case words; lead = the one word without scheme or www. (null for several words). */
 function queryOf(text) {
   const words = String(text).trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -74,7 +78,7 @@ function tierOf(hay, { words, lead }) {
   for (const w of words) {
     let i = hay.indexOf(w);
     if (i < 0) return 0;
-    while (i > 0 && WORDCH.test(hay[i - 1])) i = hay.indexOf(w, i + 1);
+    while (i > 0 && wordBefore(hay,i)) i = hay.indexOf(w, i + 1);
     if (i < 0) tier = 1;
   }
   return words.length ? tier : 0;
@@ -85,10 +89,10 @@ const frecent = (a, b) => b.fr - a.fr || recent(a, b);
 const better = (a, b) => b.tier - a.tier || frecent(a, b); // < 0: a ranks first
 const siteOrder = (a, b) => b.score - a.score || recent(a, b);
 /** Keep the best `n` of a stream, best first (no full sort of 50 000 matches). */
-function keep(top, item, n) {
-  if (top.length === n && better(item, top[n - 1]) >= 0) return;
+function keep(top, item, n, order = better) {
+  if (top.length === n && order(item, top[n - 1]) >= 0) return;
   let i = top.length;
-  while (i > 0 && better(item, top[i - 1]) < 0) i--;
+  while (i > 0 && order(item, top[i - 1]) < 0) i--;
   top.splice(i, 0, item);
   if (top.length > n) top.pop();
 }
@@ -111,9 +115,10 @@ function create(c = {}) {
   const entries = new Map();
   const lastByTab = new Map(); // tabId -> last recorded URL (no hash), for in-page visits
   const typedTabs = new Map(); // tabId -> when the bar sent it somewhere (markTyped)
-  let timer = null;
+  let timer = null, index = null;
 
   function save(now) {
+    index = null;
     if (!file) return;
     clearTimeout(timer);
     timer = null;
@@ -208,21 +213,41 @@ function create(c = {}) {
   /** Frecency now: the decayed visits, plus a bookmark's weight. */
   const frOf = (e, now, marked) => decay(e.f, now - e.last) + (marked ? BOOKMARKED : 0);
 
+  // §363. Reuse a dense sequence of search strings and host membership across
+  // keystrokes. Scores still use the current time. No cached queries, results,
+  // bookmark titles or other spaces' choices. Writes invalidate this index.
+  function barIndex() {
+    if (index) return index;
+    const rows = [];
+    for (const e of entries.values()) {
+      const x = indexOf(e);
+      x.position = rows.length;
+      rows.push({e,hay:x.hay,site:null});
+    }
+    return index = { rows, sites:null };
+  }
+
   /**
    * One pass over the profile's pages and this space's bookmarks: the best KEEP matches (tier, then frecency) and the inline completion.
    * marks: the space's bookmarks [{url, title, at, folder?}]. @returns {{top: object[], complete: object|null}}
    */
   function rank(text, { space, marks = [], limit = KEEP } = {}) {
-    const q = queryOf(text), now = clock(), top = [], byUrl = new Map();
+    const q = queryOf(text), now = clock(), top = [], other = new Map();
+    const {rows} = barIndex();
+    const matched = marks.length ? new Array(rows.length) : null;
     for (const b of marks) if (b && typeof b.url === 'string') {
       // Imported copies may have different names and folders. Keep the best match before deduplicating.
-      const old = byUrl.get(b.url);
-      if (!old || tierOf(hayOf(b), q) >= tierOf(hayOf(old), q)) byUrl.set(b.url, b);
+      const e = entries.get(b.url), i = e?.[IDX].position;
+      const old = e ? matched[i] : other.get(b.url);
+      if (old && tierOf(hayOf(b), q) < tierOf(hayOf(old), q)) continue;
+      if (e) matched[i] = b; else other.set(b.url,b);
     }
     const typed = q.lead ? q.words[0] : null, hostOnly = typed !== null && !/[/?#]/.test(noScheme(typed));
     const hosts = new Map(); // completing a host: host -> {score, best, root, form}
     let page = null;         // completing a URL: the best page whose URL starts with the text
     const consider = (o, tier, fr, last, kind, title) => {
+      const cutoff = top.length===limit && top[limit-1];
+      if (tier!==3 && cutoff && (tier<cutoff.tier || (tier===cutoff.tier && fr<cutoff.fr))) return;
       const item = { url: o.url, title, kind, tier, fr, last, o };
       keep(top, item, limit);
       if (tier !== 3 || typed === null) return;
@@ -239,17 +264,17 @@ function create(c = {}) {
       if (home) h.root = item;
       hosts.set(host, h);
     };
-    const shown = new Set(); // bookmarked pages already matched by their history entry
-    for (const e of entries.values()) {
-      const tier = tierOf(hayOf(e), q);
-      if (!tier) continue;
-      const b = byUrl.get(e.url);
-      if (b) shown.add(e.url);
-      consider(e, tier, frOf(e, now, b), e.last, b ? 'bookmark' : 'history', b ? b.title : e.title);
+    for (let i=0; i<rows.length; i++) {
+      const row = rows[i], b = matched?.[i], tier = tierOf(row.hay,q);
+      if (tier) consider(row.e,tier,frOf(row.e,now,b),row.e.last,b?'bookmark':'history',b?b.title:row.e.title);
+      else if (b) {
+        const saved = tierOf(hayOf(b),q), visited = space!==undefined;
+        if (saved) consider(b,saved,visited?frOf(row.e,now,true):BOOKMARKED,visited?row.e.last:Number(b.at)||0,'bookmark',b.title);
+      }
     }
-    for (const b of byUrl.values()) { // matched by the bookmark's own title, or never visited
-      const tier = shown.has(b.url) ? 0 : tierOf(hayOf(b), q), e = tier && space !== undefined && entries.get(keyOf(space, b.url));
-      if (tier) consider(b, tier, e ? frOf(e, now, true) : BOOKMARKED, e ? e.last : Number(b.at) || 0, 'bookmark', b.title);
+    for (const b of other.values()) {
+      const tier = tierOf(hayOf(b),q);
+      if (tier) consider(b,tier,BOOKMARKED,Number(b.at)||0,'bookmark',b.title);
     }
     let complete = null;
     if (page) complete = { kind: 'url', title: page.title, url: page.url, complete: true, inline: page.form };
@@ -290,17 +315,36 @@ function create(c = {}) {
 
   /** The empty bar's quick picks: the profile's most frecent sites, each as its home page when visited, else its best page. */
   function topSites({ space, marks = [] } = {}) {
-    const now = clock(), marked = new Set(marks.map(b => b && b.url)), hosts = new Map();
-    for (const e of entries.values()) {
-      const fr = frOf(e, now, marked.has(e.url)), { host, home } = indexOf(e), h = hosts.get(host) || { score: 0, last: 0, url: host, best: null, root: null };
-      h.score += fr; h.last = Math.max(h.last, e.last);
-      const item = { url: e.url, title: e.title, last: e.last, fr };
-      if (!h.best || frecent(item, h.best) < 0) h.best = item;
-      if (home) h.root = e;
-      hosts.set(host, h);
+    const now = clock(), idx = barIndex();
+    if (!idx.sites) {
+      const hosts = new Map();
+      for (const row of idx.rows) {
+        const {host,home} = row.e[IDX];
+        let h = hosts.get(host);
+        if (!h) {
+          h = {score:0, last:0, url:host, best:null, bestFr:0, root:null};
+          hosts.set(host,h);
+        }
+        h.last = Math.max(h.last,row.e.last);
+        if (home) h.root = row.e;
+        row.site = h;
+      }
+      idx.sites = [...hosts.values()];
     }
-    return [...hosts.values()].sort(siteOrder).slice(0, ROWS)
-      .map(h => { const e = h.root || h.best; return { kind: 'history', title: e.title, url: e.url }; });
+    const marked = new Uint8Array(idx.rows.length);
+    for (const b of marks) {
+      const e = b && entries.get(b.url);
+      if (e) marked[e[IDX].position] = 1;
+    }
+    for (const h of idx.sites) { h.score=0; h.best=null; }
+    for (let i=0; i<idx.rows.length; i++) {
+      const {e,site:h} = idx.rows[i], fr = frOf(e,now,marked[i]);
+      h.score += fr;
+      if (!h.best || fr>h.bestFr || (fr===h.bestFr && recent(e,h.best)<0)) { h.best=e; h.bestFr=fr; }
+    }
+    const top = [];
+    for (const h of idx.sites) keep(top,h,ROWS,siteOrder);
+    return top.map(h => { const e = h.root || h.best; return { kind:'history', title:e.title, url:e.url }; });
   }
 
   /**
@@ -607,6 +651,33 @@ if (require.main === module) {
         assert.deepStrictEqual(urls(ties.search('page', sp)), ['https://tie.test/page-a', 'https://tie.test/page-z']);
       }
       ties.dispose();
+      // §363. A warm index shares visits across spaces, never bookmark
+      // membership. Adding, retitling, importing or deleting updates both views.
+      const quick = create({ clock: () => T }), a = 'https://a.test/p', b = 'https://b.test/p';
+      const home = { space: 'home', marks: [{ url: b, title: 'Saved copy', folder: 'Wildflowers' }] };
+      const work = { space: 'work', marks: [] };
+      quick.add({ tabId: 1, space: 'home', url: a, title: 'Nightfall' });
+      assert.deepStrictEqual(urls(quick.topSites(home)), [a]);
+      quick.importMany([{ url: b, last: T, count: 1, title: 'Daybreak' }], 'work');
+      for (let i = 0; i < 2; i++) {
+        assert.deepStrictEqual(urls(quick.topSites(home)), [b, a]);
+        assert.deepStrictEqual(urls(quick.topSites(work)), [a, b]);
+        assert.deepStrictEqual(urls(quick.suggest('wildflowers', home).filter(x => x.kind === 'bookmark')), [b]);
+        assert.ok(!quick.suggest('wildflowers', work).some(x => x.url === b));
+      }
+      quick.title({ space: 'work', url: b, title: 'Sunrise' });
+      assert.deepStrictEqual(urls(quick.search('daybreak', work)), []);
+      assert.deepStrictEqual(urls(quick.search('sunrise', work)), [b]);
+      assert.strictEqual(quick.topSites(home)[0].title, 'Sunrise');
+      quick.remove(b, 'home');
+      assert.deepStrictEqual(urls(quick.search('sunrise', work)), []);
+      assert.deepStrictEqual(urls(quick.topSites(home)), [a]);
+      quick.clear();
+      assert.deepStrictEqual(quick.topSites(work), []);
+      quick.add({ tabId: 2, space: 'work', url: b, title: 'Evening' });
+      assert.deepStrictEqual(urls(quick.search('evening', work)), [b]);
+      assert.deepStrictEqual(urls(quick.topSites(work)), [b]);
+      quick.dispose();
       // a file from before frecency: f comes from the count
       const legacyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-history-old-'));
       fs.writeFileSync(path.join(legacyDir, 'history.json'), JSON.stringify({ v: 1, entries: [{ url: 'https://old.test/', title: 'Old', last: T, count: 500, space: 'home' }, { url: 'https://new.test/', title: 'New', last: T, count: 2, space: 'home', f: 1.5 }] }));

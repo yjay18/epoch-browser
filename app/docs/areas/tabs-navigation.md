@@ -19,6 +19,8 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 ## Current rules
 
+§363. Discard the in-memory address-bar index when history changes. Each query supplies its own bookmark set and reads the current time. Keep the existing completion and tie ordering, including across changes of space.
+
 §362. History and bookmarks must reopen their own output up to their supported entry counts. Compact an expanded Unicode bookmark only when its canonical URL is identical.
 
 §361. Session v1 and v2 remain supported. A newer session, history or bookmark format stops normal startup. Direct readers also mark those files to prevent a later empty write.

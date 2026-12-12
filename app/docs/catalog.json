@@ -4867,6 +4867,14 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "363": {
+      "summary": "Keep address-bar suggestions responsive across large histories",
+      "areas": ["tabs-navigation", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "344", "scope": "Keep the best matching bookmark copy in the current space."},
+        {"kind": "amends", "target": "353", "scope": "Reuse history matching in the bar while retaining paged results in the library."}
+      ]
+    },
     "362": {
       "summary": "Reopen large history and bookmark files produced by Dot",
       "areas": ["storage-import-recovery", "tabs-navigation", "tests"],

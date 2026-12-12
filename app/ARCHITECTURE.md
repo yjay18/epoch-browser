@@ -15178,3 +15178,9 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 - Keep the shared JSON limits. Larger canonical v1 lists use bounded chunks, decode UTF-8 only on complete rows and enforce collection, file and row bounds. Do not turn a partial parse into a partial save. Leave unfamiliar large files alone. This does not scan or merge already quarantined .bad copies.
 - An accepted Unicode bookmark could expand beyond the navigation limit when stored. Keep a compact equivalent only if it resolves to exactly the original URL. Preserve the existing scheme, fragment and ordinary length rules.
 - Run the recovery tests for split buffers, embedded delimiter-like text, incomplete input and retries. Run node bookmarks.js for the URL round trip. The original fixture now reads 35,000 visits and 9,000 bookmarks without setting either file aside.
+
+## 363. Keep address-bar suggestions responsive across large histories
+
+- The profile keeps ordered search strings and lazily groups visited pages by host. A history write discards both, including for a memory-only store. Recompute decay, bookmark matches and the representative page for each query, and retain only the highest-ranked quick picks.
+- Use the original per-visit decay and tie breakers even when the clock shifts. Keep URL completions in contention independently of the visible shortlist. Each space supplies its own bookmarks for that query only. Neither typed queries nor suggestion results go to disk.
+- `node history.js` checks warmed searches across two spaces, changes of title, imports, deletion, clear and subsequent visits, as well as the existing 50,000-visit CPU budget.
