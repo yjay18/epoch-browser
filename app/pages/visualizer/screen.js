@@ -124,14 +124,29 @@ function showTiming(value) {
 }
 // Frames wait out the measured playback delay so the picture lands with the sound (Bluetooth).
 const frameQueue = DotVizAudio.createFrameQueue(receive);
-let allowLyrics = false;
-const sheet = DotVizLyricSheet.create(showControls);
+let allowLyrics = false, canFind = false;
+const sheet = DotVizLyricSheet.create(showControls, () => frameQueue.clear());
 // Keep native Escape handling when there is no dialog, including if focus
 // has just returned from a modal or a menu in the renderer.
 const modal = new MutationObserver(() => window.dotViz?.look({ dialogOpen: gallery.open || sheet.open }));
 for (const dialog of document.querySelectorAll('dialog')) modal.observe(dialog, { attributes: true, attributeFilter: ['open'] });
-let reading = false;
-lyricsSwitch.onchange = () => window.dotViz?.look({ lyrics: lyricsSwitch.checked });
+let reading = false, temporary = false, errorTimer, providers = '';
+const lookError = document.querySelector('#look-error');
+function lyricsButton(once, microphone) {
+  temporary = once;
+  lyricsSwitch.checked = once || allowLyrics;
+  lyricsControl.title = once ? 'Turn off lyrics for this song' :
+    microphone ? 'Lyrics for this microphone session · ElevenLabs' : 'Automatic lyrics for this profile' + providers;
+  lyricsSwitch.setAttribute('aria-label', once ? 'Lyrics for this song' : lyricsControl.title);
+}
+lyricsSwitch.onchange = async () => {
+  if (!temporary) return window.dotViz?.look({ lyrics: lyricsSwitch.checked });
+  const selected = lyrics;
+  if (await window.dotViz.lyrics({ op: 'clear', revision: selected.revision }) && lyrics?.revision === selected.revision) {
+    frameQueue.clear();
+    receiveLyrics(null);
+  }
+};
 pip.onclick = () => window.dotViz?.pip();
 document.querySelector('#close').onclick = () => window.dotViz?.close();
 document.body.onclick = event => {
@@ -142,20 +157,26 @@ function configure(policy) {
   calm = policy.calm;
   document.body.classList.toggle('calm', !!calm);
   const allowed = !!(policy.mode === 'full' && policy.lyricsAvailable && policy.settings.lyrics);
-  if (mode !== policy.mode || allowLyrics !== allowed) frameQueue.clear();
+  const manual = !!(policy.mode === 'full' && policy.lyricsAvailable && policy.canFind && !allowed);
+  const reset = mode !== policy.mode || allowLyrics !== allowed || canFind !== manual;
+  if (reset) frameQueue.clear();
   allowLyrics = allowed;
+  canFind = manual;
   document.body.dataset.mode = mode = policy.mode;
   if (view.mode !== mode || view.quality !== policy.quality) view.setMode(mode, policy.quality);
   const saved = policy.settings;
   if (mode !== 'full' && gallery.open) gallery.close();
   lyricsControl.hidden = !policy.lyricsAvailable;
-  lyricsSwitch.checked = saved.lyrics;
-  if (!allowLyrics) {
+  providers = policy.lyricServices ? ' · ' + policy.lyricServices : '';
+  lyricsButton(!reset && temporary, policy.mic);
+  if (reset) {
     sheet.close();
-    lyrics = undefined;
-    reading = sheet.update(null);
-    showTiming(null);
-    showSync(null);
+    receiveLyrics(null);
+  }
+  if (policy.saveError) {
+    clearTimeout(errorTimer);
+    lookError.textContent = policy.saveError;
+    errorTimer = setTimeout(() => { lookError.textContent = ''; }, 4000);
   }
   pip.hidden = !policy.pipAvailable;
   for (const item of DotViz.designs) {
@@ -218,7 +239,7 @@ const SYNC_TEXT = { finding: 'Finding lyrics', listening: 'Listening for lyrics'
   failed: 'Couldn’t sync lyrics', mismatch: 'Lyrics are for another version', choose: 'Choose a recording',
   uncertain: 'No confirmed recording', changed: 'Saved version changed',
   busy: 'LRCLIB is busy', unavailable: 'Can’t reach LRCLIB', instrumental: 'Instrumental', missing: 'Saved recording unavailable' };
-let shownSync = '', syncTimer;
+let shownSync = '', findOnly = false, syncTimer;
 // Resync (§279): look for where this video's lyrics sit again, with fresh clips.
 const resyncButton = document.querySelector('#resync'), resync = () => window.dotViz?.look({ lyricResync: true });
 resyncButton.onclick = resync;
@@ -229,14 +250,17 @@ function showSync(value) {
   if (resyncButton.hidden !== !value?.resync) resyncButton.hidden = !value?.resync;
   syncChip.classList.toggle('progress', state === 'syncing');
   if (state === 'syncing') syncChip.style.setProperty('--progress', Math.round((value.progress || 0) * 100) + '%');
-  if (text === shownSync) return;
+  const offer = canFind && !text;
+  if (text === shownSync && findOnly === offer) return;
+  findOnly = offer;
+  syncChip.classList.toggle('find-only', offer);
   shownSync = text;
   syncText.textContent = text;
-  syncChip.hidden = !text;
+  syncChip.hidden = !text && !offer;
   revealSync();
 }
 function revealSync() {
-  if (!shownSync) return;
+  if (!shownSync && !findOnly) return;
   syncChip.classList.remove('dormant');
   clearTimeout(syncTimer);
   syncTimer = setTimeout(() => syncChip.matches('.progress, :hover, :has(:focus-visible)') ? revealSync() : syncChip.classList.add('dormant'), 4000);
@@ -296,18 +320,22 @@ window.DotVizLyrics = { getState() {
   }
   return shotState;
 } };
+function receiveLyrics(value) {
+  const once = !!(canFind && value?.lyrics?.once);
+  lyrics = once || (allowLyrics && lyricsSwitch.checked && !value?.lyrics?.once) ? value?.lyrics : null;
+  const playingOnce = once && (lyrics.state === 'synced' || lyrics.state === 'plain');
+  if (temporary !== playingOnce) lyricsButton(playingOnce, false);
+  showTiming(lyrics);
+  showSync(lyrics);
+  reading = sheet.update(lyrics, value?.audio, design.value, canFind);
+}
 function receive(value) {
   if (value?.active != null) {
     active = value.active;
     document.body.classList.toggle('fading', !active);
   }
   if (!value?.audio && value?.active != null) return;
-  lyrics = allowLyrics && lyricsSwitch.checked ? value?.lyrics : null;
-  if (mode === 'full') {
-    showTiming(lyrics);
-    showSync(lyrics);
-    reading = sheet.update(lyrics, value?.audio, design.value);
-  }
+  if (mode === 'full') receiveLyrics(value);
   if (mic.hidden !== !value?.mic) mic.hidden = !value?.mic;
   if (value?.mic && mic.classList.contains('lyrics') !== !!lyrics?.enabled) {
     mic.classList.toggle('lyrics', !!lyrics?.enabled);

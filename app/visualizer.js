@@ -373,11 +373,15 @@ function due(s, key, rate, now) {
   return true;
 }
 
-function configure(s) {
+function configure(s, saveError = '') {
   if (!s.screen || s.screen.isDestroyed()) return;
   const value = policy(s.W, s.panel ? 'mini' : 'full');
   value.settings = { ...value.settings, design: s.design, lyrics: s.mic ? !!s.micLyrics : value.settings.lyrics };
   value.lyricsAvailable = !s.panel && lyrics.controlsAvailable(s);
+  value.canFind = lyrics.canFind(s) && !value.settings.lyrics;
+  value.mic = !!s.mic;
+  if (value.lyricsAvailable && !s.mic) value.lyricServices = lyrics.services(s.W.profile, !!s.pin);
+  if (saveError) value.saveError = saveError;
   value.pipAvailable = pictureTab(s) != null;
   if (!s.compensation && s.rawLatency) s.compensation = computeCompensation(s);
   value.visualDelay = s.compensation?.visual ?? 0;
@@ -428,26 +432,41 @@ function removeHome(s) {
   s.homeFade = null;
 }
 
+function lyricsPrompt(on, services) {
+  return {
+    kind: 'visualizer', origin: 'Visualizer',
+    text: on ? 'Show lyrics for this song?' : 'Use ' + services + ' for automatic lyrics in this profile?',
+    choices: [{ id: 'yes', label: on ? 'Show lyrics' : 'Turn on lyrics' }, { id: 'no', label: 'Not now' }], safe: 'no'
+  };
+}
 function offerLyrics(s, record) {
-  if (s.offer && s.offer.record !== record) {
+  const { W } = s;
+  const on = settings(W).lyrics;
+  if (s.offer && (s.offer.record !== record || s.offer.on !== on)) {
     s.offer.controller.abort();
     s.offer = null;
   }
-  const { W } = s;
   if (!record || record.W !== W || W.profile.incognito || offered.has(record.wc) ||
       W.prompts.size || W.shellView.webContents.isFocused()) return;
   offered.add(record.wc);
   const controller = new AbortController();
-  const offer = s.offer = { record, controller };
-  void context.promptInWindow(W, {
-    kind: 'visualizer', origin: 'Visualizer', text: 'Show lyrics for this song?',
-    choices: [{ id: 'yes', label: 'Show lyrics' }, { id: 'no', label: 'Not now' }], safe: 'no'
-  }, { signal: controller.signal, timeoutMs: 15000 }).then(choice => {
+  const offer = s.offer = { record, controller, on };
+  const services = !on && lyrics.services(W.profile, true);
+  void context.promptInWindow(W, lyricsPrompt(on, services), { signal: controller.signal, timeoutMs: 15000 }).then(choice => {
     if (s.offer !== offer) return;
     s.offer = null;
-    if (choice !== 'yes' || W.win.isDestroyed() || W.tabs.wcOf(record.id) !== record.wc ||
+    if (choice !== 'yes' || W.win.isDestroyed() || W.tabs.wcOf(record.id) !== record.wc || settings(W).lyrics !== on ||
         record.wc.isDestroyed() || !/^https?:/.test(record.wc.getURL())) return;
-    preferences.patch(settingsStore.of(W.profile), { lyrics: true });
+    if (!on && services !== lyrics.services(W.profile, true)) {
+      const shell = W.shellView.webContents;
+      if (!shell.isDestroyed()) shell.send('ui:echo', { text: 'Lyrics settings changed' });
+      return;
+    }
+    if (!on && !preferences.patch(settingsStore.of(W.profile), { lyrics: true }).ok) {
+      const shell = W.shellView.webContents;
+      if (!shell.isDestroyed()) shell.send('ui:echo', { text: 'Couldn’t turn on lyrics' });
+      return;
+    }
     return open(W, { tabId: record.id });
   });
 }
@@ -795,9 +814,12 @@ function register(ctx) {
     if (preferences.PALETTES.includes(value?.palette)) patch.palette = value.palette;
     if (typeof value?.lyrics === 'boolean' && !s.panel && lyrics.controlsAvailable(s)) patch.lyrics = value.lyrics;
     if (Object.keys(patch).length !== 1) return;
-    if (patch.design) s.design = patch.design;
     if (s.mic && typeof patch.lyrics === 'boolean') s.micLyrics = patch.lyrics;
-    else preferences.patch(settingsStore.of(s.W.profile), patch);
+    else if (!preferences.patch(settingsStore.of(s.W.profile), patch).ok) {
+      configure(s, 'Couldn’t save ' + (patch.design ? 'design' : patch.palette ? 'palette' : 'lyrics setting'));
+      return;
+    }
+    if (patch.design) s.design = patch.design;
     syncRate(s);
     configure(s);
   });
@@ -922,4 +944,4 @@ function testFixture(enabled, permissionProbe, reduceMotion, lyricsBaseURL) {
 function mediaPolicyChanged() {
   for (const s of presentations()) lyrics.sync(s, context);
 }
-module.exports = { pictureFor, visualizing, mediaPolicyChanged, allowsHomeFrame, bind, sync, depart, input, testFixture, register, watch, close, raise, toggle, open, muteChanged, isListener, allowCapture };
+module.exports = { pictureFor, visualizing, mediaPolicyChanged, allowsHomeFrame, bind, sync, depart, input, testFixture, register, watch, close, raise, toggle, open, muteChanged, isListener, allowCapture, lyricsPrompt };

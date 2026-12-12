@@ -2103,8 +2103,15 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await S('replyPrompt(shownPrompt,shownPrompt.safe);true');
       await sleep(SETTLE_MS);
     };
+    const showOffer = async name => {
+      promptIn(profile, require('./visualizer').lyricsPrompt(false, 'LRCLIB, AI lookup, and ElevenLabs clips'), options);
+      await until('Home lyrics request', () => S('shownPrompt?.kind==="visualizer"'));
+      await snap(name);
+      await next();
+    };
     try {
       prefs.configure({ theme: 'dot-dark', auto: { ...saved.auto, mode: 'off' } });
+      await showOffer('lyrics-offer');
       promptIn(profile, permissionPrompt('https://rail.example', ['notifications']), options);
       await until('site request in the bar', () => S('shownPrompt?.origin==="rail.example"'));
       await snap('site');
@@ -2123,6 +2130,8 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       promptIn(profile, permissionPrompt('https://meet.example', ['camera','microphone']), options);
       await until('camera request', () => S('shownPrompt?.text.includes("camera")'));
       await snap('site-light');
+      await next();
+      await showOffer('lyrics-narrow');
     } finally {
       ctrl.abort(); prefs.configure(saved);
       for (const w of [wc, swc]) if (!w.isDestroyed() && w.debugger.isAttached()) await unfit(w);

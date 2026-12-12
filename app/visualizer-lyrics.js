@@ -103,16 +103,34 @@ function controlsAvailable(s) {
   return !profile.incognito && (!s.mic || (settings.aiOn() && !!keys.keyFor(SLOT, profile)));
 }
 
+// A manual search starts with a local read of the playing tab. It never gives
+// the next track, another tab, Home, Mini or the microphone the same access.
+function canFind(s) {
+  const wc = s.source;
+  return !s.automatic && !s.panel && !s.mic && !s.W.profile.incognito &&
+    !!wc && !wc.isDestroyed() && /^https?:/.test(wc.getURL());
+}
+
+// Describe only the services in reach, without exposing keys, models or hosts.
+function services(profile, pinned) {
+  const names = ['LRCLIB'];
+  if (!profile.incognito && settings.aiOn()) {
+    if (songId.available(profile, settings.of(profile).get('visualizer').songLookup)) names.push('AI lookup');
+    if (pinned && keys.keyFor(SLOT, profile) && !keys.info(SLOT, profile).rejected) names.push('ElevenLabs clips');
+  }
+  return new Intl.ListFormat('en').format(names);
+}
+
 // Whether clips could reach ElevenLabs for this presentation at all: AI on, a working key and a pinned tab.
 function canClip(s) {
   const profile = s.W.profile;
-  return !!s.pin && s.source === s.pin && !s.pin.isDestroyed() && settings.aiOn() &&
+  return !s.song?.once && !!s.pin && s.source === s.pin && !s.pin.isDestroyed() && settings.aiOn() &&
     !!keys.keyFor(SLOT, profile) && !keys.info(SLOT, profile).rejected;
 }
 
 function eligible(s, ctx, incoming = false) {
   const profile = s.W.profile, source = sourceOf(s), binding = s.lyricBinding;
-  if (!s.rate || profile.incognito || !settings.aiOn() || !s.helper || s.helper.isDestroyed() ||
+  if (!s.rate || s.song?.once || profile.incognito || !settings.aiOn() || !s.helper || s.helper.isDestroyed() ||
       !(s.mic ? s.micLyrics : settings.of(profile).get('visualizer').lyrics) ||
       !binding || binding.source !== source || binding.document !== documents.get(source)) return false;
   // While an alignment clip is transcribed the policy rests, so the next clip starts on a fresh one (§279).
@@ -312,6 +330,7 @@ function clearSong(s) {
   s.song?.lookup?.abort();
   s.song?.search?.abort();
   s.readerOpen = false;
+  s.songRead = null;
   s.song = null;
 }
 
@@ -377,7 +396,7 @@ function setResult(s, ctx, result, manual = false) {
   const { meta, clock } = song;
   song.result = result;
   song.manual = manual;
-  song.hash = meta.track && !result.local ? lrc.songHash(meta.track, meta.artist) : '';
+  song.hash = !song.once && meta.track && !result.local ? lrc.songHash(meta.track, meta.artist) : '';
   if (result.status === 'synced' && song.hash) {
     song.alignKey = alignKey(meta, clock.duration, result);
     const saved = settings.of(profile).get('visualizer').lyricAligns?.[song.alignKey];
@@ -408,27 +427,29 @@ function keepChoice(profile, song, result, saved) {
   if (chosen.size > 12) chosen.delete(chosen.keys().next().value);
 }
 
-function syncSong(s, ctx) {
+function syncSong(s, ctx, startOnce = false) {
   const wc = s.source, profile = s.W.profile;
-  if (s.automatic || s.mic || profile.incognito || !s.rate ||
-      !settings.of(profile).get('visualizer').lyrics || !wc || wc.isDestroyed() || !/^https?:/.test(wc.getURL())) {
+  if (!s.rate || !canFind(s)) {
     clearSong(s);
     return;
   }
-  const base = providerBase(ctx, 'https://lrclib.net');
   const document = documents.get(wc);
-  if (s.song?.wc !== wc || s.song.document !== document) {
-    clearSong(s);
-    s.song = { wc, document, state: base ? 'pending' : 'none', lastRead: 0, revision: 0, clock: lrc.createClock(), hash: '' };
+  const once = !settings.of(profile).get('visualizer').lyrics;
+  if (s.song && (s.song.wc !== wc || s.song.document !== document || s.song.once !== once)) clearSong(s);
+  if (once && !s.song && !startOnce) return;
+  const base = providerBase(ctx, 'https://lrclib.net');
+  if (!s.song) {
+    s.song = { wc, document, once, state: base ? 'pending' : 'none', lastRead: 0, revision: 0, clock: lrc.createClock(), hash: '' };
   }
   const song = s.song;
   const now = hrNow();
-  if (!base || s.songRead || now - song.lastRead < 220) return;
+  if ((!base && !once) || s.songRead || (song.lastRead && now - song.lastRead < 220)) return;
   song.lastRead = now;
   const read = s.songRead = wc.executeJavaScriptInIsolatedWorld(NOW_PLAYING_WORLD, [{ code: nowPlaying }]);
   const current = () => s.song === song && documents.get(wc) === document;
-  void read.catch(() => null).then(raw => {
+  return read.catch(() => null).then(raw => {
     if (!current()) return;
+    if (once && !raw) return clearSong(s);
     const string = key => {
       const text = String(raw?.[key] ?? '').trim().slice(0, 300);
       return /(?:https?|file):\/\//i.test(text) ? '' : text;
@@ -437,11 +458,12 @@ function syncSong(s, ctx) {
     // Rounded: pages refine the media length while loading, which must not restart the song.
     const metadata = { title: string('title'), artist: string('artist'), album: string('album'), duration: Math.round(duration) };
     const meta = lrc.clean(metadata);
-    const choice = songId.choice(profile);
+    const choice = once ? null : songId.choice(profile);
     song.mediaId = raw?.id;
     song.seekable = !!raw?.seekable && s.pin === wc && Number.isSafeInteger(song.mediaId);
     const key = JSON.stringify([metadata, choice, song.mediaId]);
     const changed = key !== song.key;
+    if (once && song.key && changed) return clearSong(s);
     if (changed) {
       song.clock = lrc.createClock();
       s.alignRequest?.abort();
@@ -462,9 +484,9 @@ function syncSong(s, ctx) {
     if (!changed) return;
     song.key = key;
     song.meta = meta;
-    song.mediaKey = meta.track ? createHash('sha256').update(JSON.stringify(metadata)).digest('hex') : '';
+    song.mediaKey = !once && meta.track ? createHash('sha256').update(JSON.stringify(metadata)).digest('hex') : '';
     song.canSave = !!song.mediaKey && metadata.duration > 0;
-    song.hash = meta.track ? lrc.songHash(meta.track, meta.artist) : '';
+    song.hash = !once && meta.track ? lrc.songHash(meta.track, meta.artist) : '';
     song.choice = choice;
     resetTiming(s);
     invalidateClips(s);
@@ -475,6 +497,9 @@ function syncSong(s, ctx) {
     s.readerOpen = false;
     song.result = null;
     song.manual = false;
+    // Nothing goes to the catalogue until the listener submits a search.
+    // Skip saved choices, AI identification and clip alignment as well.
+    if (once) { song.state = 'ready'; return; }
     song.state = meta.track ? 'pending' : 'none';
     const saved = savedRecording(profile, song);
     const selected = song.mediaKey && recordings.get(profile)?.get(song.mediaKey);
@@ -527,7 +552,7 @@ function recordingControls(song, profile) {
 
 function readSong(song, profile) {
   const result = song.result;
-  return { ...recordingControls(song, profile), revision: song.revision, status: song.state, manual: song.manual, local: !!result?.local,
+  return { ...recordingControls(song, profile), revision: song.revision, status: song.state, manual: song.manual, once: song.once, local: !!result?.local,
     detected: song.meta, track: result?.track || song.meta.track, artist: result?.artist || song.meta.artist,
     album: result?.album || '', duration: result?.duration || 0, mediaDuration: song.clock.duration,
     seekable: song.seekable, timedWords: !!result?.timedWords, lines: result?.lines.map(({ text, t }) => ({ text, t })) || [],
@@ -535,12 +560,28 @@ function readSong(song, profile) {
 }
 
 async function reader(s, ctx, value) {
+  if (value?.op === 'close' && value.revision === 0 && s.song?.once && !s.song.key) {
+    // Escape while the local player read is still outstanding. Its callback
+    // must not reopen an old reader or block a new one.
+    clearSong(s);
+    return true;
+  }
+  if (value?.op === 'find') {
+    if (!s.rate || !canFind(s) || settings.of(s.W.profile).get('visualizer').lyrics || s.song) return null;
+    const ready = syncSong(s, ctx, true), started = s.song;
+    await ready;
+    if (!started?.once || s.song !== started || !started.key) return null;
+    value = { op: 'read', revision: started.revision };
+  }
   const song = s.song, profile = s.W.profile;
   const current = () => !!song?.key && s.song === song && value?.revision === song.revision &&
-    !s.automatic && !s.panel && !s.mic && !profile.incognito && s.rate &&
-    settings.of(profile).get('visualizer').lyrics && s.source === song.wc && !song.wc.isDestroyed() &&
-    documents.get(song.wc) === song.document && /^https?:/.test(song.wc.getURL());
+    s.rate && canFind(s) && song.once === !settings.of(profile).get('visualizer').lyrics &&
+    s.source === song.wc && documents.get(song.wc) === song.document;
   if (!current()) return null;
+  if (song.once && value.op === 'clear') {
+    clearSong(s);
+    return true;
+  }
   if (value.op === 'read') {
     s.readerOpen = true;
     return readSong(song, profile);
@@ -549,7 +590,10 @@ async function reader(s, ctx, value) {
   if (value.op === 'close' || value.op === 'cancel') {
     song.search?.abort();
     song.matches = null;
-    if (value.op === 'close') s.readerOpen = false;
+    if (value.op === 'close') {
+      s.readerOpen = false;
+      if (song.once && !song.result) clearSong(s);
+    }
     return true;
   }
   if (value.op === 'search') {
@@ -583,7 +627,7 @@ async function reader(s, ctx, value) {
     setResult(s, ctx, result, true);
     return readSong(song, profile);
   }
-  if (song.manual && ['remember', 'forget', 'detected'].includes(value.op)) {
+  if (!song.once && song.manual && ['remember', 'forget', 'detected'].includes(value.op)) {
     const saved = savedRecording(profile, song), id = song.result?.recordId;
     // Another window might have forgotten or replaced this version since
     // this sheet opened. Never discard an unseen choice.
@@ -678,7 +722,7 @@ function applyPolicy(s, ctx, allowed) {
 
 function snapshot(s) {
   const song = s.song, result = song?.result;
-  const current = song?.key && !s.panel ? { revision: song.revision, track: result?.track || song.meta.track,
+  const current = song?.key && !s.panel ? { revision: song.revision, once: song.once, track: result?.track || song.meta.track,
     artist: result?.artist || song.meta.artist, state: song.state, mediaDuration: song.clock.duration,
     elapsed: song.clock.position(hrNow()) } : {};
   if (result && (result.status === 'synced' || result.status === 'plain')) {
@@ -941,4 +985,4 @@ function register(ctx, presentations, configure) {
   });
 }
 
-module.exports = { controlsAvailable, bind, clip, invalidate, snapshot, reader, sync, poll, nudge, resync, offsetFor, setOffsetFor, register, documentChanged, resetFixture, alignNeeded, alignReady, applyAlignmentClip };
+module.exports = { controlsAvailable, canFind, services, bind, clip, invalidate, snapshot, reader, sync, poll, nudge, resync, offsetFor, setOffsetFor, register, documentChanged, resetFixture, alignNeeded, alignReady, applyAlignmentClip };

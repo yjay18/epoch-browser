@@ -6,6 +6,7 @@
 <link rel="stylesheet" href="visualizer.css">
 <div id="stage"><canvas></canvas><div id="lyric-script" dir="auto" hidden></div></div>
 <span id="mic" role="img" aria-label="Microphone live" hidden></span>
+<span id="look-error" role="status"></span>
 <div id="controls" role="toolbar" aria-label="Visualizer">
   <span id="timing" role="group" aria-label="Lyrics timing" hidden>
     <button id="earlier" aria-label="Lyrics earlier" title="Lyrics earlier"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 8h7"/></svg></button>
@@ -72,7 +73,10 @@
     <form id="lyric-form">
       <input id="lyric-query" aria-label="Song or artist" placeholder="Song or artist" dir="auto" maxlength="300" required
         autocomplete="off" autocapitalize="off" spellcheck="false">
-      <button type="submit">Search</button>
+      <button type="submit" aria-label="Search LRCLIB" title="Search LRCLIB">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.6"/><path d="m13 13 4 4"/></svg>
+        <span>Search</span>LRCLIB
+      </button>
     </form>
     <div id="lyric-results" aria-label="Recordings"></div>
     <div id="file-actions">

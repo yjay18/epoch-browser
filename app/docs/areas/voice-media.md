@@ -16,6 +16,8 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 ## Current rules
 
+§397. With automatic lyrics off, L and Find lyrics open a one-song search only in the full presentation on a regular web tab. Use local metadata for the editable field. Send only an explicit search to LRCLIB. Do not enable the profile switch, request a clip or AI lookup, use remembered recordings or persist timing. Clear the choice with the switch or on a source, document, player or song change. Home names the profile preference before enabling it.
+
 §396. Keep version labels when resolving song titles. Use the same title rules for the current song and catalogue results. Uncertain matches never justify extra paid identification or alignment clips. Show a picker only if it has choices.
 
 §392. Only a strong, suitably spaced low pair may override the hi-hat veto for a new vocal accent. Do not shift lyric timestamps or add another spectral pass.

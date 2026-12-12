@@ -459,17 +459,28 @@ Visualizer shows when the key is saved.
 Open Settings › **Visualizer** to change the design, palette, intensity and
 placements, or save an ElevenLabs key. In the full visualizer, press **G**
 to browse the ten designs or jump straight to any of the eight Paradox acts.
-Turn on **Lyrics** for any design. When Home offers **Show lyrics**, accepting
-opens your chosen design pinned to the playing tab.
+Play music in a regular tab. With automatic lyrics off, press **L** or click
+**Find lyrics** to look up just this song. Edit the song or artist and choose
+**Search LRCLIB**, or choose **Open file…**. Nothing goes to the catalogue
+until you search. This mode skips AI, audio clips and saved choices. Turn off
+the lyrics switch to clear the words, or let the next song clear them.
 
-Press **L** to read along. **Find lyrics** lets you search for another
+Turn on **Automatic lyrics for this profile** in the toolbar to look up
+music as it plays in any design. Home offers **Turn on lyrics** when the
+switch is off and **Show lyrics** when it’s on. Both open your chosen design
+pinned to the playing tab. Before turning on automatic lyrics, check which
+services are named on the switch or in the Home offer.
+
+With automatic lyrics on, press **L** to read along. **Find lyrics** lets you search for another
 recording by song or artist. Compare album, length and word or line timing.
+For versions with the same title and artist on different albums, the list
+shows how much longer or shorter each recording is than the player.
 Dot looks for the full set of performers before using a partial credit. If
 several collaborations match the same title, press **L** to choose one.
 If the video channel is getting in the way, **Search title only** retries a
 miss without the artist. You choose the recording to use.
-Search sends the text to LRCLIB when you submit it. Changing the query clears
-previous results. Your choice normally lasts for this profile’s session.
+Changing the query clears previous results. With automatic lyrics on,
+your choice normally lasts for this profile’s session.
 If Dot knows the source title and duration, **Remember** saves a catalogue
 ID and a hash of the source details in this profile. That ID can identify the
 recording. With Lyrics on, the same source can retrieve it by ID next time.
@@ -485,7 +496,7 @@ line you hear. **Reset** clears the adjustment. Use **[** and **]** for small
 changes. Scroll to read ahead, then choose **Follow** to catch up. Escape
 closes the reader or gallery first.
 
-Dot sends the song title, artist, album and duration to LRCLIB. Tab lookup
+Automatic lookup sends the song title, artist, album and duration to LRCLIB. Tab lookup
 works with AI features off. An optional **Song lookup** model can use the
 media title, artist, album and duration to retry a miss. When LRCLIB has no lyrics, Dot can send short
 clips from a pinned tab to ElevenLabs if AI is on and a key is saved. When a

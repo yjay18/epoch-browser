@@ -765,6 +765,8 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     const privateLookupCount = lookups.length;
     await viz.open(privateWindow, { tabId: privateTab });
     await required('Private tab visualizer is ready', () => state(privateWindow)?.lastFrame);
+    check('397 Private playback cannot start a one-song search', await state(privateWindow).screen.executeJavaScript(
+      "document.getElementById('open-lyrics').hidden && dotViz.lyrics({ op: 'find' }).then(data => data === null)"));
     check('Private tab sends no LRCLIB request', lookups.length === privateLookupCount && !state(privateWindow).song);
     check('Private tab sends no song identification request', modelRequests.length === 0);
     const closing = state(privateWindow).helper;
@@ -829,10 +831,20 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       await required('Saved key reveals Lyrics in Glyph rain', async () => !await lyricsHidden());
       await quick.executeJavaScript("document.querySelector('#lyrics').click()");
       await required('Quick Lyrics switch writes the profile setting', () => !settings.get('visualizer').lyrics);
+      const savedSet = settings.set;
+      const refuseLook = (name, value) => name === 'visualizer' ? { ok: false, error: 'save-failed' } : savedSet(name, value);
+      try {
+        settings.set = refuseLook;
+        await quick.executeJavaScript("document.querySelector('#lyrics').click()");
+        await required('397 A failed switch explains the error and returns to off', () => !settings.get('visualizer').lyrics &&
+          quick.executeJavaScript("!document.querySelector('#lyrics').checked && document.querySelector('#look-error').textContent.includes('lyrics setting')"));
+      } finally { settings.set = savedSet; }
       await quick.executeJavaScript("document.querySelector('#lyrics').click()");
       await required('Quick Lyrics switch can re-enable lyrics', () => settings.get('visualizer').lyrics);
       settings.set('aiFeatures', { enabled: false });
       await required('Tab Lyrics switch stays available with AI off', async () => !await lyricsHidden());
+      await required('397 With AI off, the switch names only LRCLIB', () => quick.executeJavaScript(
+        "document.getElementById('lyrics-control').title === 'Automatic lyrics for this profile · LRCLIB'"));
       settings.set('aiFeatures', { enabled: true });
       await required('Turning AI on reveals the Lyrics switch', async () => !await lyricsHidden());
       await quick.executeJavaScript("dotViz.look({design: 'orbit'})");
@@ -858,7 +870,70 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       await required('Disabled Lyrics presentation is ready', ready);
       check('Switch off sends no LRCLIB request', lookups.length === pendingLookups);
       check('Lyrics off sends no song identification request', modelRequests.length === 0);
+      // §397. Search or open a local file once, without changing the saved
+      // switch, enabling clips or sending song metadata on the listener's behalf.
+      const onceScreen = state(W).screen, onceJS = code => onceScreen.executeJavaScript(code);
+      const savedLook = JSON.stringify(settings.get('visualizer'));
+      await song.executeJavaScript('song.pause(); song.currentTime = 6.3; true');
+      await required('397 Automatic lyrics are off but Find lyrics is in reach', () => onceJS(
+        "document.querySelector('#sync.find-only') && !document.querySelector('#open-lyrics').hidden && !lyricsSwitch.checked"));
+      const readPlayer = song.executeJavaScriptInIsolatedWorld;
+      let finishRead;
+      try {
+        song.executeJavaScriptInIsolatedWorld = function (world, ...args) {
+          if (world !== 1016) return readPlayer.call(this, world, ...args);
+          return new Promise(resolve => { finishRead = resolve; });
+        };
+        key(onceScreen, 'L');
+        await required('397 A slow player opens a dismissible reader', () => finishRead && state(W).dialogOpen);
+        key(onceScreen, 'Escape');
+        await required('397 Escape cancels the pending local read', () => !state(W).song && !state(W).songRead && !state(W).dialogOpen);
+      } finally { song.executeJavaScriptInIsolatedWorld = readPlayer; }
+      key(onceScreen, 'L');
+      await required('397 L prepares an editable query without sending it', () => state(W).song?.once && onceJS(
+        "sheet.open && document.activeElement.id === 'lyric-query' && document.activeElement.value === 'Fixture channel Lyrics disabled fixture'"));
+      finishRead({ title: 'Old player', artist: 'Old artist' });
+      await required('397 A late read cannot replace the new query', () => !state(W).songRead && onceJS(
+        "sheet.open && document.activeElement.value === 'Fixture channel Lyrics disabled fixture'"));
+      check('397 No query or audio leaves the tab on open', !state(W).lyricEnabled && !modelRequests.length &&
+        !requests.length && lookups.length === pendingLookups);
+      key(onceScreen, 'Escape');
+      await required('397 Escape retires the unused search and keeps the art', () => state(W)?.screen === onceScreen &&
+        !state(W).song && onceJS('!sheet.open'));
+      await onceJS("document.querySelector('#open-lyrics').click();true");
+      await required('397 The pointer can reopen the same search', () => onceJS("sheet.open && document.activeElement.id === 'lyric-query'"));
+      await onceJS("(() => { const transfer = new DataTransfer(); transfer.items.add(new File(['[0:02]First line\\n[0:05]Only on this tab'], 'fixture.lrc')); const input = document.getElementById('lyric-file'); input.files = transfer.files; input.dispatchEvent(new Event('change')); })(); true");
+      await required('397 A local file follows the clock while automatic lyrics stay off', () => state(W).song?.result?.local &&
+        onceJS("document.querySelector('#sheet-lines [aria-current]')?.textContent === 'Only on this tab' && lyricsSwitch.checked && " +
+          "lyricsSwitch.getAttribute('aria-label') === 'Lyrics for this song' && document.getElementById('sheet-remember').hidden"));
+      check('397 A file uses no network, identification or clip', !state(W).lyricEnabled &&
+        !modelRequests.length && !requests.length && lookups.length === pendingLookups);
+      key(onceScreen, 'Escape');
+      await required('397 Escape returns to the one-song performance', () => onceJS(
+        "!sheet.open && DotVizLyrics.getState().line?.text === 'Only on this tab'"));
+      await onceJS('lyricsSwitch.click();true');
+      await required('397 Turning off this song forgets the file', () => !state(W).song && onceJS(
+        "!lyricsSwitch.checked && !DotVizLyrics.getState().line && !document.querySelector('#open-lyrics').hidden"));
+      key(onceScreen, 'L');
+      await required('397 A fresh search follows the file', () => onceJS("sheet.open && document.activeElement.id === 'lyric-query'"));
+      await onceJS("document.getElementById('lyric-query').value='Night Signals';document.getElementById('lyric-form').requestSubmit();true");
+      await required('397 Only the submitted query finds versions', () => onceJS("document.querySelectorAll('#lyric-results button').length === 3"));
+      await onceJS("document.querySelector('#lyric-results button').click();true");
+      await required('397 Selecting one version keeps automatic sync and saving unavailable', () =>
+        state(W).song?.result?.recordId === 7401 && onceJS(
+          "lyrics?.line?.text === 'बारिश का संगीत' && !lyrics.resync && document.getElementById('sheet-remember').hidden"));
+      const temporaryId = state(W).song.revision;
+      await submitClip(state(W));
+      check('397 A one-song choice cannot write a saved recording or trigger paid work', !await onceJS(
+        "dotViz.lyrics({ op: 'remember', revision: lyrics.revision })") && !state(W).lyricEnabled && !modelRequests.length &&
+        !requests.length && lookups.length === pendingLookups + 1 && lookups.at(-1).url.search === '?q=Night+Signals' &&
+        JSON.stringify(settings.get('visualizer')) === savedLook);
       await song.executeJavaScript("navigator.mediaSession.metadata = new MediaMetadata({title: 'Fixture Artist - Shining Lights (Official Video)', artist: 'FixtureArtistVEVO'}); true");
+      await required('397 The next track drops the one-song choice without an automatic lookup', () => !state(W).song && onceJS(
+        "!sheet.open && !lyricsSwitch.checked && !DotVizLyrics.getState().line && document.getElementById('lyric-query').value === ''"));
+      check('397 An old reader cannot search for the new song', !await onceJS(
+        "dotViz.lyrics({op:'search',query:'Stale',revision:" + temporaryId + "})") && lookups.length === pendingLookups + 1);
+      await song.executeJavaScript('song.play().then(() => true)', true);
       await set({ lyrics: true });
       await required('Seek delivers the current synced line', () => delivered.at(-1)?.mode === 'synced' &&
         delivered.at(-1)?.line?.words[0]?.text === 'shining');
@@ -1053,9 +1128,10 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       await screenReady('The artwork uses a single shaped line for complex scripts', "!document.querySelector('#lyric-script').hidden && document.querySelector('#lyric-script').textContent === 'बारिश का संगीत'");
       await title('Offline fixture');
       await screenReady('An outage has its own recovery state', "document.querySelector('#sync-text').textContent === 'Can’t reach LRCLIB'");
+      const beforeReplay = lookups.length;
       await title('No match fixture');
       await required('338 This profile reuses the explicit correction on replay', () => state(W).song.result?.artist === 'Night Signals');
-      check('338 Replaying a correction needs no second lookup', lookups.filter(({ url }) => url.searchParams.get('q') === 'Night Signals').length === 1);
+      check('338 Replaying a correction needs no second lookup', lookups.length === beforeReplay);
       await screenReady('A recorded match offers the reader', "document.querySelector('#open-lyrics').textContent === 'Read lyrics'");
       await screenJS("document.querySelector('#open-lyrics').click(); true");
       await screenReady('The song opens again', "!document.querySelector('#sheet-read').hidden");
@@ -1422,7 +1498,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         await play(offerWC);
         await offerWC.executeJavaScript("navigator.mediaSession.metadata = new MediaMetadata({title: 'Home song', artist: 'Fixture artist'}); true");
         tabs.activate(home);
-        await set({ home: true, design: 'orbit', lyrics: false });
+        await set({ home: true, design: 'orbit', lyrics: false, songLookup: 'off' });
         await required('Home draws with the shell focused', () => homeChild());
         await barLists('on Home with the visualizer drawing', '/set', tabs.wcOf(home));
         check('Home skips the offer while the shell is focused', !findOffer());
@@ -1442,10 +1518,10 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
           await decision;
         }
         viz.sync(W);
-        await required('Home asks once for lyrics with fixed copy', () => {
+        await required('397 Home names LRCLIB, clips and the profile preference', () => {
           const ask = findOffer();
-          return ask?.text === 'Show lyrics for this song?' && ask.origin === 'Visualizer' &&
-            JSON.stringify(ask.choices) === JSON.stringify([{ id: 'yes', label: 'Show lyrics' }, { id: 'no', label: 'Not now' }]);
+          return ask?.text === 'Use LRCLIB and ElevenLabs clips for automatic lyrics in this profile?' && ask.origin === 'Visualizer' &&
+            JSON.stringify(ask.choices) === JSON.stringify([{ id: 'yes', label: 'Turn on lyrics' }, { id: 'no', label: 'Not now' }]);
         });
         // The owner reaches for the bar while the card shows: the card answers Not now and the list opens.
         await barLists('while the Home lyrics card shows', '/set', tabs.wcOf(home));
@@ -1469,8 +1545,33 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         }, { signal: nextCard.signal });
         try { check('Home lyrics card yields to a new permission card', !findOffer() && W.prompts.size === 1); }
         finally { nextCard.abort(); await nextDecision; }
+        await nextOffer('/offer-lyrics-changed');
+        await set({ home: true, design: 'orbit', lyrics: true });
+        await required('397 A profile switch elsewhere retires the old offer', () => !findOffer());
+        await nextOffer('/offer-lyrics-on');
+        check('397 With automatic lyrics on, Home only offers to show them', findOffer().text === 'Show lyrics for this song?' &&
+          findOffer().choices[0].label === 'Show lyrics');
+        await set({ home: true, design: 'orbit', lyrics: false });
+        await required('397 Turning off lyrics retires the show-only offer', () => !findOffer());
+        await nextOffer('/offer-lyrics-services');
+        await set({ songLookup: 'openai:gpt-5-mini' });
+        check('397 An earlier offer cannot enable another service', (await reply('yes')).ok && !state(W) && !settings.get('visualizer').lyrics);
+        await nextOffer('/offer-lyrics-declined-write');
+        check('397 Home includes configured identification without naming the model', findOffer().text ===
+          'Use LRCLIB, AI lookup, and ElevenLabs clips for automatic lyrics in this profile?');
+        const send = shell.send;
+        let failed;
+        try {
+          shell.send = function(name, ...args) {
+            if (name === 'ui:echo' && args[0]?.text === 'Couldn’t turn on lyrics') failed = true;
+            return send.call(this, name, ...args);
+          };
+          settings.set = refuseLook;
+          await reply('yes');
+          await required('397 Home reports a failed save and stays on Home', () => failed && !state(W) && !settings.get('visualizer').lyrics);
+        } finally { settings.set = savedSet; shell.send = send; }
         await nextOffer('/offer-lyrics-yes');
-        check('Home card accepts Show lyrics', (await reply('yes')).ok);
+        check('Home card accepts Turn on lyrics', (await reply('yes')).ok);
         // §285: every design shows lyrics, so the offer opens the saved design instead of switching to Glyph rain.
         await required('285 Home opens the saved design pinned and saves only the Lyrics switch', () =>
           state(W)?.pin === offerWC && state(W).design === 'orbit' &&

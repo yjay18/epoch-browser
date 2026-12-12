@@ -25,6 +25,18 @@ function choice(profile) {
   return visualizer.lyrics && visualizer.songLookup !== 'off' ? visualizer.songLookup : null;
 }
 
+function route(selected) {
+  const at = selected.indexOf(':');
+  return { cheapest: selected === 'cheapest', selection: at < 0 ? undefined :
+    { id: selected.slice(0, at), model: selected.slice(at + 1) } };
+}
+
+function available(profile, selected) {
+  if (!selected || selected === 'off' || profile.incognito || !require('./settings-store').aiOn()) return false;
+  const { cheapest, selection } = route(selected);
+  return !!require('./media-ai').textChoice(profile, cheapest, selection);
+}
+
 function identify(profile, { title, artist, album, duration }, selected, signal, isTest) {
   if (signal?.aborted || choice(profile) !== selected || !selected) return null;
   const text = JSON.stringify({ title, artist, album, duration });
@@ -32,11 +44,9 @@ function identify(profile, { title, artist, album, duration }, selected, signal,
   if (!cache) answers.set(profile, cache = new Map());
   if (cache.has(text)) return cache.get(text);
   const timeout = AbortSignal.timeout(15000);
-  const at = selected.indexOf(':');
   const pending = require('./media-ai').text(profile, {
     feature: 'song-lookup', text, system, untrusted: true, maxTokens: 256,
-    cheapest: selected === 'cheapest', selection: at < 0 ? undefined :
-      { id: selected.slice(0, at), model: selected.slice(at + 1) },
+    ...route(selected),
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout, loopbackOnly: isTest
   }).then(result => {
     // Only a real answer is remembered; a failed or timed-out call may be retried on a later play.
@@ -47,7 +57,7 @@ function identify(profile, { title, artist, album, duration }, selected, signal,
   return pending;
 }
 
-module.exports = { choice, identify };
+module.exports = { choice, available, identify };
 
 if (require.main === module) {
   const assert = require('node:assert/strict');

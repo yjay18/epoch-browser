@@ -43,13 +43,14 @@
     });
   }
 
-  function create(reveal) {
+  function create(reveal, discardQueued) {
     const sheet = get('lyric-sheet'), open = get('open-lyrics'), title = get('song-title'), wave = get('song-wave');
     const read = get('sheet-read'), find = get('sheet-search'), form = get('lyric-form'), query = get('lyric-query');
     const clock = get('sheet-clock'), notice = get('sheet-notice'), results = get('lyric-results');
     const align = get('sheet-align'), reset = get('sheet-reset'), follow = get('sheet-follow'), lines = get('sheet-lines');
     const script = get('lyric-script'), file = get('lyric-file');
     const remember = get('sheet-remember'), detectedButton = get('sheet-detected');
+    let starting = false;
     const titleOnly = get('sheet-title-only');
     let live, song, revision, request = 0, pending = false, correcting = false, following = true, edited = false, searching = false;
     let activeRow, rows = [], marks = [], captionId, captionMarks, lastSecond, lastWave = 0;
@@ -62,7 +63,9 @@
       if (!sheet.open) return;
       request++;
       void call('close');
+      starting = false;
       sheet.close();
+      sheet.classList.remove('has-song');
       song = null;
       pending = correcting = searching = false;
       remember.hidden = true;
@@ -159,19 +162,31 @@
     }
     function choices(data) {
       results.replaceChildren();
+      // When the whole list shares the heading, give every row a useful
+      // name. Never hide a different artist, song or unlabelled version.
+      const byAlbum = data.items.length > 1 && song.track && song.artist &&
+        data.items.every(x => x.track === song.track && x.artist === song.artist && x.album) &&
+        new Set(data.items.map(x => x.album)).size === data.items.length;
       for (const [index, item] of data.items.entries()) {
         const row = element('button', '');
         const info = element('span', '');
-        const track = element('b', item.track), artist = element('small', label(item.artist, item.album));
-        track.dir = artist.dir = 'auto';
-        info.append(track, artist);
+        const title = element('b', byAlbum ? item.album : item.track);
+        let detail = byAlbum ? item.artist : label(item.artist, item.album);
+        if (byAlbum && item.duration > 0 && song.mediaDuration > 0) {
+          const gap = Math.round(item.duration) - Math.round(song.mediaDuration);
+          detail = gap === 0 ? 'Same length' : time(Math.abs(gap)) + (gap > 0 ? ' longer' : ' shorter');
+        }
+        const subtitle = element('small', detail);
+        title.dir = subtitle.dir = 'auto';
+        info.append(title, subtitle);
+        row.title = label(item.track, item.artist, item.album);
         const timing = item.status === 'plain' ? 'Plain text' : item.timedWords ? 'Word sync' : 'Line sync';
         const kind = element('small', timing);
         kind.className = item.status === 'synced' ? 'synced' : '';
         const version = element('span', '');
         if (!song.local && song.lines.length && ['artist', 'track', 'album', 'duration', 'status', 'timedWords']
           .every(key => item[key] === song[key])) row.setAttribute('aria-current', 'true');
-        version.append(element('time', item.duration ? time(item.duration) : '–'), kind);
+        version.append(element('time', item.duration ? time(Math.round(item.duration)) : '–'), kind);
         row.append(info, version);
         row.onclick = () => choose('choose', { id: data.id, index });
         results.append(row);
@@ -185,19 +200,19 @@
       read.hidden = clock.hidden = true;
       find.hidden = false;
       get('sheet-back').hidden = !song.lines.length;
-      detectedButton.hidden = !song.manual;
+      detectedButton.hidden = !song.manual || song.once;
       edited = false;
       query.value = [song.artist, song.track].filter(Boolean).join(' ').slice(0, 300);
       // A video channel is not always the performer. On a miss offer a
       // shorter query, but send it only when the listener asks.
-      titleOnly.hidden = !['none', 'missing', 'uncertain', 'changed'].includes(song.status) || !song.artist || !song.track || !!song.lines.length;
+      titleOnly.hidden = !['none', 'missing', 'uncertain', 'changed', 'ready'].includes(song.status) || !song.artist || !song.track || !!song.lines.length;
       note(({ uncertain: 'No confirmed recording', changed: 'Saved version changed in another window',
         missing: 'Saved recording unavailable', busy: 'LRCLIB is busy. Try again shortly.',
         unavailable: 'Can’t reach LRCLIB. Try again.' })[song.status] || '');
       results.replaceChildren();
       if (song.choices) choices(song.choices);
       query.focus();
-      query.select();
+      query.setSelectionRange(0, query.value.length, 'backward');
     }
     function showRecording() {
       remember.setAttribute('aria-pressed', String(!!song.remembered));
@@ -225,6 +240,7 @@
       pending = false;
       song = data;
       revision = data.revision;
+      sheet.classList.toggle('has-song', !!song.lines.length);
       get('sheet-title').textContent = data.track || 'Find lyrics';
       get('sheet-artist').textContent = label(data.artist, data.local ? 'Local file' : data.album);
       showRecording();
@@ -240,20 +256,27 @@
       else if (data.lines.length) {
         song = data;
         showRecording();
-        detectedButton.hidden = !song.manual;
+        detectedButton.hidden = !song.manual || song.once;
         get('sheet-back').hidden = false;
       }
     }
     async function launch() {
       if (open.hidden || sheet.open) return;
-      revision = live.revision;
+      revision = live?.revision || 0;
+      const findOnce = starting = !revision;
       const mark = ++request;
       sheet.showModal();
       read.hidden = find.hidden = clock.hidden = true;
-      note('Finding lyrics');
+      note(findOnce ? 'Reading song details' : 'Finding lyrics');
       reveal();
-      const data = await call('read');
-      if (mark === request) load(data);
+      const data = await call(findOnce ? 'find' : 'read');
+      if (mark !== request) {
+        if (findOnce && data?.once) void call('close', { revision: data.revision });
+        return;
+      }
+      starting = false;
+      if (findOnce) discardQueued();
+      load(data);
     }
     async function choose(op, data) {
       if (pending) return;
@@ -390,18 +413,19 @@
       }
       return reading || !script.hidden;
     }
-    function update(value, audio, design) {
-      if (!value?.revision && !live?.revision && !sheet.open) return false;
+    function update(value, audio, design, canFind = false) {
+      if (!value?.revision && !live?.revision && !sheet.open && open.hidden === !canFind) return false;
       live = value;
       const available = !!value?.revision;
-      if (open.hidden !== !available) open.hidden = !available;
-      if (available) {
+      const show = available || canFind;
+      if (open.hidden !== !show) open.hidden = !show;
+      if (show) {
         const action = readable(value) ? 'Read lyrics' : 'Find lyrics';
         if (open.textContent !== action || !open.title) {
           open.textContent = action;
           open.title = action + ' (L)';
         }
-        const text = label(value.track, value.artist);
+        const text = available && value.state !== 'ready' ? label(value.track, value.artist) : '';
         if (title.textContent !== text) title.textContent = text;
         if (title.hidden !== !text) title.hidden = wave.hidden = !text;
         const now = performance.now();
@@ -417,6 +441,7 @@
         title.textContent = '';
         title.hidden = wave.hidden = true;
       }
+      if (starting) return false;
       if (sheet.open && (!available || (value.revision !== revision && !pending && value.revision > revision))) close();
       if (sheet.open && song?.status === 'pending' && !pending && value.revision === revision && value.state !== 'pending') {
         song.status = value.state;

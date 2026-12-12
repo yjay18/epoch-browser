@@ -4869,6 +4869,15 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "397": {
+      "summary": "Find lyrics for one song without enabling automatic lookup",
+      "areas": ["voice-media", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "338", "scope": "Offer manual search and local files for a single song with automatic lyrics off."},
+        {"kind": "amends", "target": "381", "scope": "Keep one-song choices separate from remembered versions."},
+        {"kind": "amends", "target": "277", "scope": "Name the profile-wide action on Home and retire an outdated offer."}
+      ]
+    },
     "396": {
       "summary": "Keep real subtitles when matching lyrics and explain empty choices",
       "areas": ["voice-media", "tests"],

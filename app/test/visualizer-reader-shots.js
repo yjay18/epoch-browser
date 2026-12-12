@@ -26,7 +26,9 @@ const song = { track: 'After the rain', artist: 'Night Signals', album: 'Small h
 const choices = ['Small hours', 'Live at the observatory', 'Radio edit', 'Echo sessions', 'Demo', 'Instrumental reprise']
   .map((album, i) => ({ track: song.track, album, artist: song.artist, duration: [198, 252, 180, 203, 187, 210][i],
     status: i === 4 ? 'plain' : 'synced', timedWords: i < 2 }));
-ipcMain.handle('viz:lyrics', (_event, value) => value.op === 'read' ? song : value.op === 'search'
+ipcMain.handle('viz:lyrics', (_event, value) => value.op === 'find'
+  ? { track: 'After the rain', artist: 'Night Signals', revision: 3, once: true, status: 'ready', lines: [] }
+  : value.op === 'read' ? song : value.op === 'search'
   ? { status: 'found', choices: { id: 1, items: choices } } : true);
 
 // --tiles samples Dot's own renderers into one small static image. No audio,
@@ -112,6 +114,9 @@ app.whenReady().then(async () => {
       const invalid = await run('Array.from(document.querySelectorAll("button, #controls, #lyric-sheet, #lyric-script"))' +
         '.filter(el => { const r = el.getBoundingClientRect(); return r.width && (r.left < -1 || r.right > innerWidth + 1); }).map(el => el.id)');
       if (invalid.length) throw Error(name + ' outside viewport: ' + invalid.join(','));
+      const input = await run('(() => { const q = document.getElementById("lyric-query");' +
+        'return q.clientWidth ? [q.clientWidth, q.scrollWidth, q.scrollLeft] : null; })()');
+      if (input && (input[0] + 1 < input[1] || input[2] > 1)) throw Error(name + ' example query clipped ' + input.join(','));
       const { data } = await contents.debugger.sendCommand('Page.captureScreenshot', { format: 'png', fromSurface: true });
       writeFileSync(join(output, name + '.png'), Buffer.from(data, 'base64'));
     }
@@ -140,6 +145,9 @@ app.whenReady().then(async () => {
     await capture('recordings-small');
     await contents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width: 320, height: 480, deviceScaleFactor: 1, mobile: false });
     await capture('recordings-compact');
+    const compared = await run('Array.from(document.querySelectorAll("#lyric-results button"), b => b.innerText)');
+    if (!compared[0]?.includes('Same length') || !compared[1]?.includes('Live at the observatory') ||
+        !compared[1]?.includes('0:54 longer') || !compared[2]?.includes('0:18 shorter')) throw Error('Missing recording comparison');
     await run('sheet.close(); true');
     Object.assign(song, { revision: 2, status: 'none', lines: [], manual: false, remembered: false, saved: false, canSave: false,
       artist: 'Video channel', album: '' });
@@ -163,6 +171,16 @@ app.whenReady().then(async () => {
     const lookup = await run('({ open: sheet.open, status: lyrics?.state, header: document.getElementById("sheet-title").textContent, ' +
       'visible: document.getElementById("sheet-title-only").getBoundingClientRect().width > 0 })');
     if (!lookup.open || !lookup.visible) throw Error('Title-only search missing ' + JSON.stringify(lookup));
+    for (const width of [1280, 360]) {
+      await scene('orbit', 'dot', width, width > 400 ? 800 : 700);
+      await run('configure({mode:"full",quality:"full",lyricsAvailable:true,canFind:true,pipAvailable:true,' +
+        'settings:{palette:"dot",design:"orbit",intensity:1,lyrics:false}}); packet.lyrics=null; showControls(); receive(packet);true');
+      await capture('find-' + width);
+      await run('sheet.launch().then(() => { packet.lyrics={revision:3,once:true,state:"ready",track:"After the rain",artist:"Night Signals"}; return true; })');
+      await capture('once-' + width);
+      if (!await run('sheet.open && document.activeElement.id === "lyric-query" && !lyricsSwitch.checked')) throw Error('No one-song search');
+      if (!await run('document.querySelector("#stage").clientWidth === innerWidth')) throw Error('An empty search displaced the scene');
+    }
     if (errors.length) throw Error(errors.join('\n'));
     console.log('Visualizer reader screenshots passed');
   } finally {
