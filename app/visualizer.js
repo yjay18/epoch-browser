@@ -110,6 +110,7 @@ function allowCapture(wc, details) {
 }
 function release(s, retry = false) {
   const wc = s.helper, source = s.source;
+  s.homeFlight = null;
   clearInterval(s.lyricTimer);
   lyrics.invalidate(s);
   s.lyricReady = false;
@@ -398,19 +399,41 @@ function pulse(W, value) {
 
 const homeURL = () => url('visualizer') + '?mode=home' + (context.isTest ? '&fixture=1' : '');
 function homeFrame(s, value) {
-  const frame = s.home?.frames.find(f => f.url === homeURL());
+  const home = s.home;
+  let frame;
+  try { frame = home?.frames.find(f => !f.detached && f.url === homeURL()); }
+  catch { return; } // The start page can disappear between paints.
   if (!frame) return;
+  // Home uses an asynchronous frame call. Slow paints must not queue a
+  // second of stale music. Keep one current sample for the next turn.
+  if (value.audio && s.homeFlight?.frame === frame) {
+    s.homeFlight.next = { value, at: performance.now() };
+    return;
+  }
+  // Control changes always go through and retire the previous pending sample.
+  const flight = s.homeFlight = value.audio ? { frame } : null;
   const initial = frame !== s.lastHomeFrame;
   if (initial && !value.policy) value = { ...value, policy: policy(s.W, 'home') };
   if (value.audio) {
     const { waveform, spectrum, mode, beat, drop, ...audio } = value.audio;
     value = { ...value, audio: { ...audio, spectrum: Array.from(spectrum) } };
   }
-  frame.executeJavaScript('window.dotVizHome?.(' + JSON.stringify(value) + ')').then(ready => {
-    if (!initial || !ready || !value.audio || frame.detached || s.home !== frame.parent || s.homeFade) return;
+  let result;
+  try { result = frame.executeJavaScript('window.dotVizHome?.(' + JSON.stringify(value) + ')'); }
+  catch { return finish(); }
+  result.then(ready => {
+    if (!initial || !ready || !flight || s.homeFlight !== flight || frame.detached || s.home !== frame.parent || s.homeFade) return;
     s.lastHomeFrame = frame;
     s.home.executeJavaScript("document.getElementById('dot-viz-home')?.classList.add('ready', 'playing')").catch(() => {});
-  }).catch(() => {});
+  }).then(finish, finish);
+  function finish() {
+    if (!flight || s.homeFlight !== flight) return;
+    s.homeFlight = null;
+    const next = flight.next;
+    if (next && s.home === home && !s.homeFade && performance.now() - next.at < 100) {
+      homeFrame(s, next.value);
+    }
+  }
 }
 function homeDocument(wc) {
   if (!wc || wc.isDestroyed()) return null;
@@ -429,6 +452,7 @@ function removeHome(s) {
   clearTimeout(s.homeFade);
   if (!s.home.detached) s.home.executeJavaScript("document.getElementById('dot-viz-home')?.remove()").catch(() => {});
   s.home = null;
+  s.homeFlight = null;
   s.lastHomeFrame = null;
   s.homeFade = null;
 }

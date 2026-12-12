@@ -15471,3 +15471,9 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 - When normal tab capture is unavailable, the silent visualizer analyser reads 64 ms PCM packets. Keep the two newest packets at the tap and at most two unstarted buffers in the listener. Preserve a buffer that is already playing. These samples feed analysis and never replace the tab’s physical audio output.
 - Owner-started captions keep contiguous 128 ms packets through a short stall, up to 48 packets or 192 KiB of decoded PCM at 16 kHz. A longer backlog stops with an explicit error. The two clients still have exclusive ownership. A poll uses the already installed isolated-world reader.
 - The offline recorder and listener checks verify ordering, bounded memory, exclusive capture and late packets. The hidden native probe records counts and the stop reason on a failed handoff without retaining any sample content.
+
+## 408. Keep the Home and Mini visualizers current when a renderer falls behind
+
+- The Home iframe gets one asynchronous audio delivery at a time. A newer sample replaces any waiting sample and expires after 100 ms. Policy changes, playback teardown and frame replacement retire pending work. Paint the first Home frame immediately so the page can reveal it.
+- Mini signals paint on receipt. Coalesce arrivals in the same task and keep the latest cumulative event counters. Stop queuing paints in a hidden or full-size view.
+- Measure the interval between 61 arrivals inside each native renderer. The Mini check also requires a render. Hold a real Home delivery in the fixture, replace the waiting sample and assert that no extra frame was submitted.

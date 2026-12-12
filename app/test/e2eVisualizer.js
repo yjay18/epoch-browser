@@ -153,7 +153,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
   let privateWindow, secondWindow, restoreTheme;
   const required = async (label, predicate, failureDetails) => {
     const pass = await until(predicate);
-    check(label, !!pass, !pass && typeof failureDetails === 'function' ? failureDetails() : undefined);
+    check(label, !!pass, !pass && typeof failureDetails === 'function' ? await failureDetails() : undefined);
     if (!pass) throw Error(label);
   };
   const ready = () => !!state(W)?.lastFrame;
@@ -536,6 +536,24 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       homeChild()?.executeJavaScript('homeFrameTimes.length === 61'));
     const homeFPS = await homeChild().executeJavaScript('60000 / (homeFrameTimes.at(-1) - homeFrameTimes[0])');
     check('Home receives about 30 frames per second (' + homeFPS.toFixed(1) + ')', homeFPS >= 25 && homeFPS <= 34);
+    {
+      const frame = homeChild(), send = frame.executeJavaScript;
+      let held, calls = 0;
+      frame.executeJavaScript = function (script, ...args) {
+        if (script.startsWith('window.dotVizHome?.(') && script.includes('"audio"')) {
+          calls++;
+          if (!held) return new Promise(resolve => { held = resolve; });
+        }
+        return send.call(this, script, ...args);
+      };
+      try {
+        const latest = () => state(W, true)?.homeFlight?.next;
+        await required('408 Slow Home holds one delivery and one newer sample', () => held && latest());
+        const sample = latest();
+        await required('408 New samples replace the waiting frame', () => latest() && latest() !== sample);
+        check('408 No stale queue builds behind a blocked Home renderer', calls === 1);
+      } finally { frame.executeJavaScript = send; held?.(true); }
+    }
     const autoCapture = state(W, true).helper;
     await second.executeJavaScript('fixture.player.pause()');
     await first.executeJavaScript('fixture.player.pause()');
@@ -559,10 +577,16 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     tabs.activate(a);
     await required('Tab switch creates a hidden non-focusable panel', () => mini.panel && !mini.panel.isVisible() && !mini.panel.isFocusable());
     await required('The panel uses mini mode', () => mini.screen.executeJavaScript('view.mode === "mini"'));
-    await mini.screen.executeJavaScript('window.frameCount = 0; dotViz.onFrame(value => { if (value?.audio) window.frameCount++; }); true');
-    await sleep(1000);
-    const miniCount = await mini.screen.executeJavaScript('window.frameCount');
-    check('Mini receives about 60 frames per second (' + miniCount + ')', miniCount >= 50 && miniCount <= 66);
+    await mini.screen.executeJavaScript(`(() => {
+      window.miniSamples = [];
+      dotViz.onFrame(value => { if (value?.audio && miniSamples.length < 61) miniSamples.push(performance.now()); });
+      window.miniPaints = 0;
+      const render = view.render;
+      view.render = function (...args) { window.miniPaints++; return render.apply(this, args); };
+    })()`);
+    await required('408 Mini receives and paints a sustained sequence', () => mini.screen.executeJavaScript('miniSamples.length === 61 && miniPaints > 0'));
+    const miniFPS = await mini.screen.executeJavaScript('60000 / (miniSamples.at(-1) - miniSamples[0])');
+    check('Mini receives about 60 frames per second (' + miniFPS.toFixed(1) + ')', miniFPS >= 50 && miniFPS <= 66);
     const area = displays.getDisplayMatching(W.win.getBounds()).workArea;
     const bounds = mini.panel.getBounds();
     check('Mini is anchored to the owner work area', bounds.x === area.x + area.width - 336 &&
@@ -920,7 +944,9 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       key(onceScreen, 'L');
       await required('397 A fresh search follows the file', () => onceJS("sheet.open && document.activeElement.id === 'lyric-query'"));
       await onceJS("document.getElementById('lyric-query').value='Night Signals';document.getElementById('lyric-form').requestSubmit();true");
-      await required('397 Only the submitted query finds versions', () => onceJS("document.querySelectorAll('#lyric-results button').length === 3"));
+      await required('397 Only the submitted query finds versions', () => onceJS("document.querySelectorAll('#lyric-results button').length === 3"),
+        async () => ({ searches: lookups.length - pendingLookups, state: state(W)?.song?.state, reader: state(W)?.readerOpen,
+          view: await onceJS("({open:sheet.open, resultCount:document.querySelectorAll('#lyric-results button').length, notice:document.getElementById('sheet-notice').textContent})").catch(() => null) }));
       await onceJS("document.querySelector('#lyric-results button').click();true");
       await required('397 Selecting one version keeps automatic sync and saving unavailable', () =>
         state(W).song?.result?.recordId === 7401 && onceJS(

@@ -4869,6 +4869,14 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "408": {
+      "summary": "Keep the Home and Mini visualizers current when a renderer falls behind",
+      "areas": ["voice-media", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "385", "scope": "Limit work waiting on Home and Mini renderers."},
+        {"kind": "amends", "target": "407", "scope": "Avoid delayed paints after source recovery."}
+      ]
+    },
     "407": {
       "summary": "Resume live effects promptly after a delayed audio read",
       "areas": ["voice-media", "tests"],

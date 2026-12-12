@@ -195,7 +195,7 @@ function configure(policy) {
   syncAct();
   frameQueue.setDelay(policy.visualDelay);
   syncLoop();
-  if (!fixed && mode === 'mini' && active && visible()) draw(performance.now());
+  if (mode === 'mini') queuePaint();
 }
 window.dotViz?.onPolicy(configure);
 let timer, holdUntil = 0;
@@ -344,18 +344,29 @@ function receive(value) {
   frame = value?.audio || null;
   frameAt = performance.now();
   if (!frame) seen = null;
-  if (mode === 'mini' && active && visible()) draw(frameAt);
+  if (mode === 'mini') queuePaint();
 }
 window.dotViz?.onFrame(frameQueue.push);
 window.dotVizHome = value => {
   if (mode !== 'home') return;
   configure(value.policy);
   receive(value);
+  // Home waits for this call before exposing the canvas over the start page.
   if (active && value.audio && visible()) draw(performance.now());
   return true;
 };
 const visible = () => !document.hidden || params.get('fixture') === '1';
-let raf = 0;
+let raf = 0, paint = 0;
+// Mini is already paced by the source. Coalesce a backlog of samples in a
+// single task even during the handoff between native windows, when a display
+// animation callback can be suspended. Event counters preserve the latest hits.
+function queuePaint() {
+  if (fixed || paint || !active || !visible()) return;
+  paint = setTimeout(() => {
+    paint = 0;
+    if (mode === 'mini' && active && visible()) draw(performance.now());
+  }, 0);
+}
 function needsLoop() {
   return !fixed && mode === 'full' && visible();
 }
@@ -368,6 +379,10 @@ function animate(now) {
   raf = requestAnimationFrame(animate);
 }
 function syncLoop() {
+  if (paint && (mode !== 'mini' || !visible())) {
+    clearTimeout(paint);
+    paint = 0;
+  }
   if (needsLoop()) {
     if (!raf) raf = requestAnimationFrame(animate);
   } else if (raf) {
