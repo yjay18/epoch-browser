@@ -19,6 +19,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§349. Use the passive tabs:search only from the main bar. Clear live result bindings on close or when switching to Archived. Keep filter words on device. Arrow selection must leave the field and list in place.
+
 §347. Show site permission choices in the bar when they fit. In an expanded request, focus Not now from the review trigger. The screen picker requires a deliberate source choice. Escape from the active request’s page or bar refuses only that request.
 
 §346. Welcome has one active key editor. Clear the input on close and switch. Continue needs an available model. Set up later closes setup. Paid-only keys can open Settings without activating paid use.

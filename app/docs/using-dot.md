@@ -22,7 +22,7 @@ Use the menu for the live command inventory rather than assuming a fixed list.
 | Command | Purpose |
 | --- | --- |
 | `/new`, `/close`, `/reload` | Tab basics |
-| `/tabs [words]` | Search this window’s tabs |
+| `/tabs [words]` | Search open tabs across this profile’s windows and spaces |
 | `/space [name]` | List or switch spaces |
 | `/space new <name>`, `/space rename <name>` | Organize this profile’s tab sets |
 | `/work`, `/personal`, `/studio`, `/home` | Open dashboards or return home |
@@ -66,7 +66,7 @@ Drag tabs or group labels to reorder; Escape cancels the drag.
 Right-click a tab to pin, duplicate, mute, group, move to another window or close a batch.
 Pins stay out of Close other tabs and Close tabs to the right.
 Cmd+Shift+T reopens the last closed batch with its groups and order.
-Collapsed groups expand when a matching tab is selected from tab search.
+Tab search starts at the active tab. It shows the window and space for tabs elsewhere. Select a match to bring the existing tab forward and expand its group. Audio filters the list to playing or muted tabs. Open and Archived keep the same search words. Private windows search their own open tabs only.
 Group, split, busy-task and owner-typing protections also constrain bulk closes.
 
 Saved sessions restore URLs/titles, tab order, groups, pins and splits.

@@ -217,10 +217,16 @@
   <nav id="bookmarks" class="bms" aria-label="Bookmarks" hidden></nav>
   <!-- pass D1: under a split, the focused side's segment of the hairline -->
   <i id="splitMark" aria-hidden="true" hidden></i>
-  <!-- the tab pass (27.8): every tab of this window, filtered as you type; hangs under the bar at #tabSearchBtn. Overlay. -->
+  <!-- Tab search is confined to this profile. Filtering runs in the bar. -->
   <section id="tabSearch" aria-label="Search tabs" hidden>
     <input id="tabQuery" placeholder="Search tabs" aria-label="Search tabs" maxlength="200" autocomplete="off" spellcheck="false"
            role="combobox" aria-autocomplete="list" aria-controls="tabResults" aria-expanded="true">
+    <div class="tab-filters" role="group" aria-label="Tabs to show">
+      <button id="openTabs" type="button" aria-pressed="true">Open</button>
+      <button id="audioTabs" type="button" aria-pressed="false" hidden>Audio</button>
+      <button id="archivedTabs" type="button" aria-pressed="false">Archived</button>
+      <output id="tabMatchCount" aria-label="Matching tabs"></output>
+    </div>
     <ul id="tabResults" role="listbox" aria-label="Open tabs"></ul>
   </section>
 </header>

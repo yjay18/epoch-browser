@@ -1092,15 +1092,28 @@ const tabAct = (op, done) => async text => {
   echo(r.ok ? done(r) : r.message || errText(r), r.ok ? 2200 : 4000);   // tab-actions names the reason ("this is the only tab in this window")
   return r;
 };
-// ---------- tab search (27.8): every tab of this window from tabs:all, filtered here as you type ----------
-let tsArchived = false;
-const tsArchiveBtn = el('button', 'archive-toggle', 'Archived'); tsArchiveBtn.id = 'archivedTabs'; tsArchiveBtn.type = 'button'; tsArchiveBtn.setAttribute('aria-pressed', 'false');
-tabSearch.prepend(tsArchiveBtn);
-tsArchiveBtn.onclick = () => { tsArchived = !tsArchived; tsArchiveBtn.setAttribute('aria-pressed', String(tsArchived)); tabQuery.placeholder = tsArchived ? 'Search archived tabs' : 'Search tabs'; tsRows = null; tsSelId = 0; tabQuery.value = ''; tabQuery.focus(); loadTabSearch(); };
+// ---------- tab search: inventory from this profile's windows, filter text stays here ----------
+let tsArchived = false, tsAudio = false;
+const tsOpenBtn = $('#openTabs'), tsArchiveBtn = $('#archivedTabs'), tsAudioBtn = $('#audioTabs'), tsCount = $('#tabMatchCount');
+function tabFilter(button) {
+  const archived = button === tsArchiveBtn, reload = archived !== tsArchived;
+  tsArchived = archived; tsAudio = button === tsAudioBtn;
+  for (const b of [tsOpenBtn, tsAudioBtn, tsArchiveBtn]) b.setAttribute('aria-pressed', String(b === button));
+  tabQuery.placeholder = tsArchived ? 'Search archived tabs' : tsAudio ? 'Search audio tabs' : 'Search tabs';
+  tabQuery.setAttribute('aria-label', tabQuery.placeholder);
+  tabResults.setAttribute('aria-label', tsArchived ? 'Archived tabs' : tsAudio ? 'Playing or muted tabs' : 'Open tabs');
+  if (reload) { tsRows = null; if (tsArchived) call(dot.tabs.search(false)); }
+  tsSelId = 0; tabResults.scrollTop = 0; tabQuery.focus(); renderTabSearch();
+  if (reload) loadTabSearch();
+}
+for (const b of [tsOpenBtn, tsAudioBtn, tsArchiveBtn]) b.onclick = () => tabFilter(b);
 let tsRows = null, tsSelId = 0, tsTimer = 0, tsSeq = 0, tsNote = '';   // tsRows null: not read yet
 const noScheme = u => u.replace(/^[a-z][a-z0-9+.-]*:(?:\/\/)?/i, '');
 // every word, lower case, in the title, the address without its scheme, or the group's name
-const tsHits = () => { const words = norm(tabQuery.value).split(' ').filter(Boolean); return (tsRows || []).filter(r => words.every(w => r.hay.includes(w))); };
+const tsHits = () => {
+  const words = norm(tabQuery.value).split(' ').filter(Boolean);
+  return (tsRows || []).filter(r => (!tsAudio || r.audible || r.muted) && words.every(w => r.hay.includes(w)));
+};
 function tsRow(r, on) {
   const li = el('li'); li.id = 'ts' + r.id; li.dataset.id = r.id;
   li.setAttribute('role', 'option'); li.setAttribute('aria-selected', String(on));
@@ -1108,39 +1121,67 @@ function tsRow(r, on) {
   const ico = el('span', 'ico');
   if (r.favicon) { const img = el('img'); img.alt = ''; img.draggable = false; img.src = r.favicon; img.onerror = () => img.replaceWith(el('i', 'led')); ico.append(img); }
   else ico.append(el('i', 'led'));
-  li.append(ico, el('span', 't', r.title), el('span', 'u', r.where));
+  const copy = el('span', 'tab-match'), title = el('span', 't', r.title);
+  title.dir = 'auto'; title.title = r.title;
+  copy.append(title);
+  if (r.where && r.title.toLowerCase() !== r.where.toLowerCase()) copy.append(el('span', 'u', r.where));
+  li.append(ico, copy);
   if (r.group) { const g = paintGroup(el('span', 'g'), r.group.color); g.append(el('i'), r.group.name); li.append(g); }
-  if (r.spaceLabel) li.append(el('span', 'sp', r.spaceLabel));
-  if (r.pinned) li.append(el('span', 'mk', 'pinned'));
-  if (r.muted || r.audible) { const m = el('span', 'mk'); m.title = r.muted ? 'Muted' : 'Playing sound'; m.append(glyph(r.muted ? 'g-muted' : 'g-sound')); li.append(m); }
+  if (r.spaceLabel || r.windowLabel) {
+    const place = el('span', 'tab-place');
+    if (r.windowLabel) place.append(el('span', 'win', r.windowLabel));
+    if (r.spaceLabel) place.append(el('span', 'sp', r.spaceLabel));
+    place.title = [r.windowLabel,r.spaceLabel].filter(Boolean).join(' · ');
+    li.append(place);
+  }
+  if (r.pinned) li.append(el('span', 'mk', 'Pinned'));
+  if (r.muted || r.audible) {
+    const m = el('span', 'mk'); m.title = r.muted ? 'Muted' : 'Playing sound';
+    m.setAttribute('role','img'); m.setAttribute('aria-label', m.title);
+    m.append(glyph(r.muted ? 'g-muted' : 'g-sound')); li.append(m);
+  }
   return li;
 }
 function renderTabSearch() {
   if (tabSearch.hidden) return;
   const hits = tsHits();
   let i = hits.findIndex(r => r.id === tsSelId);
+  const chooseActive = i < 0 && !tabQuery.value.trim();
+  if (chooseActive) i = hits.findIndex(r => r.active);
   if (i < 0) i = 0;
   tsSelId = hits[i]?.id || 0;
-  tabResults.replaceChildren(...hits.map((r, k) => tsRow(r, k === i)), ...(!hits.length && tsRows ? [el('li', 'empty', tsNote || (tsArchived ? 'No archived tabs' : 'No matching tabs'))] : []));
-  if (tsSelId) tabQuery.setAttribute('aria-activedescendant', 'ts' + tsSelId); else tabQuery.removeAttribute('aria-activedescendant');
+  const empty = tabQuery.value.trim() ? 'No matching tabs' : tsArchived ? 'No archived tabs' : tsAudio ? 'No audio tabs' : 'No matching tabs';
+  tsCount.textContent = tsRows ? String(hits.length) : '';
+  tabResults.replaceChildren(...hits.map((r, k) => tsRow(r, k === i)), ...(!hits.length && tsRows ? [el('li', 'empty', tsNote || empty)] : []));
+  if (tsSelId) {
+    tabQuery.setAttribute('aria-activedescendant', 'ts' + tsSelId);
+    if (chooseActive) document.getElementById('ts' + tsSelId)?.scrollIntoView({ block: 'nearest' });
+  } else tabQuery.removeAttribute('aria-activedescendant');
 }
 async function loadTabSearch() {
   clearTimeout(tsTimer);
-  const seq = ++tsSeq, r = await call(tsArchived ? dot.archived.list('') : dot.tabs.all());
+  tsTimer = 0;
+  const seq = ++tsSeq, r = await call(tsArchived ? dot.archived.list('') : dot.tabs.search(true));
   if (seq !== tsSeq || tabSearch.hidden) return;
   tsNote = r.ok ? '' : errText(r);
   tsRows = (r.ok && Array.isArray(tsArchived ? r.items : r.tabs) ? (tsArchived ? r.items : r.tabs) : []).filter(t => (tsArchived ? typeof t?.id === 'string' : Number.isInteger(t?.id)) && typeof t.url === 'string').map(t => {
     const title = typeof t.title === 'string' && t.title ? t.title : t.url || 'New tab', url = noScheme(t.url);
     const group = t.group && typeof t.group === 'object' ? { name: typeof t.group.name === 'string' ? t.group.name.slice(0, 40) : '', color: t.group.color } : null;
     const current = typeof t.current === 'boolean' ? t.current : t.space === space;
-    return { id: t.id, title, where: url.replace(/^([^/?#]+)\/$/, '$1'), group, active: t.active === true, pinned: t.pinned === true,
+    const windowLabel = !tsArchived && t.otherWindow ? 'Window ' + t.otherWindow : '';
+    return { id: t.id, title, windowLabel, where: url.replace(/^([^/?#]+)\/$/, '$1'), group, active: t.active === true, pinned: t.pinned === true,
       audible: t.audible === true, muted: t.muted === true, favicon: favOk(t.favicon) ? t.favicon : '',
-      spaceLabel: current ? '' : String(t.spaceLabel || t.space || '').slice(0, 64), hay: [title, url, group?.name || ''].join('\n').toLowerCase() };
+      spaceLabel: current ? '' : String(t.spaceLabel || t.space || '').slice(0, 64), hay: [title, url, group?.name || '', windowLabel].join('\n').toLowerCase() };
   });
+  if (!tsArchived) tsAudioBtn.hidden = !tsAudio && !tsRows.some(r => r.muted || r.audible);
   renderTabSearch();
 }
+function tabSearchChanged() {
+  if (!tabSearch.hidden && !tsArchived && !tsTimer) tsTimer = setTimeout(loadTabSearch, 120);
+}
+dot.on('tabs:search-changed', tabSearchChanged);
 function placeTabSearch() {   // under the bar at its button, kept inside the window
-  const w = Math.min(440, innerWidth - 24), b = tabSearchBtn.getBoundingClientRect();
+  const w = tabSearch.offsetWidth, b = tabSearchBtn.getBoundingClientRect();
   tabSearch.style.left = (b.width ? Math.max(12, Math.min(b.left, innerWidth - w - 12)) : 12) + 'px';
 }
 // /tabs [text], the button and ui:focus {target:'tabs'}; the rail has no room below it, so it asks the bar
@@ -1149,8 +1190,9 @@ function openTabSearch(text = '') {
   if (!panel.hidden && !agentBusy && !pending) closePanel();   // a running agent keeps its panel
   closeMenu(); closeSuggest(); closeList(); closeShield(); closeProfileMenu(); closeStartPanel(); closeTakeOverMenu();
   const was = !tabSearch.hidden;
-  if (!was) { tsArchived = false; tsArchiveBtn.setAttribute('aria-pressed', 'false'); tabQuery.placeholder = 'Search tabs'; tsRows = null; }
+  if (!was) { tsArchived = tsAudio = false; tsRows = null; tsAudioBtn.hidden = true; }
   tabSearch.hidden = false; tabSearchBtn.setAttribute('aria-expanded', 'true');
+  if (!was) tabFilter(tsOpenBtn);
   placeTabSearch();
   if (!was || text) { tabQuery.value = String(text || '').slice(0, 200); tsSelId = 0; }
   tabQuery.focus(); tabQuery.setSelectionRange(tabQuery.value.length, tabQuery.value.length);
@@ -1161,22 +1203,31 @@ function closeTabSearch() {
   if (tabSearch.hidden) return;
   const had = tabSearch.contains(document.activeElement);
   tabSearch.hidden = true; tabSearchBtn.setAttribute('aria-expanded', 'false');
-  clearTimeout(tsTimer); tsSeq++; tsRows = null; clearAfterExit(tabResults, tabSearch);
+  clearTimeout(tsTimer); tsTimer = 0; tsSeq++; tsRows = null; clearAfterExit(tabResults, tabSearch);
+  call(dot.tabs.search(false));
   if (had) document.activeElement.blur();
   syncOverlay();
 }
 async function pickTab(id) {   // main switches space and opens a collapsed group first
+  const result = tsHits().find(r => r.id === id);
+  if (!result) return;
+  const pending = tsArchived ? dot.archived.reopen(String(id)) : result.windowLabel ? dot.tabs.focusResult(id) : dot.tabs.activate(id);
   closeTabSearch();
-  const r = await call(tsArchived ? dot.archived.reopen(String(id)) : dot.tabs.activate(id));
+  const r = await call(pending);
   if (!r.ok) echo(errText(r));
 }
-tabQuery.addEventListener('input', () => { tsSelId = 0; renderTabSearch(); });
+tabQuery.addEventListener('input', () => { tsSelId = 0; tabResults.scrollTop = 0; renderTabSearch(); });
 tabQuery.addEventListener('keydown', e => {
+  if (e.isComposing) return;
   const hits = tsHits(), i = Math.max(0, hits.findIndex(r => r.id === tsSelId));
   if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && hits.length) {
     e.preventDefault();
+    document.getElementById('ts' + tsSelId)?.setAttribute('aria-selected', 'false');
     tsSelId = hits[(i + (e.key === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length].id;
-    renderTabSearch(); $('#ts' + tsSelId)?.scrollIntoView({ block: 'nearest' });
+    const selected = document.getElementById('ts' + tsSelId);
+    selected?.setAttribute('aria-selected', 'true');
+    tabQuery.setAttribute('aria-activedescendant', 'ts' + tsSelId);
+    selected?.scrollIntoView({ block: 'nearest' });
   } else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (hits[i]) pickTab(hits[i].id); }
 });
 // Leaving the field for another part of the bar closes the list; the window losing focus keeps it.
@@ -2674,7 +2725,7 @@ dot.on('tabs:update', d => {
     .map(g => ({ id: g.id, name: g.name.slice(0, 40), color: g.color, collapsed: g.collapsed === true }));
   // 27.5: an update that takes the dragged tab or group away (or pins it) ends the drag; nothing is sent
   if (drag && (drag.gid ? !groupList.some(g => g.id === drag.gid) : !tabs.some(t => t.id === drag.id && !!t.pinned === drag.pinned))) cancelDrag();
-  if (!tabSearch.hidden) { clearTimeout(tsTimer); tsTimer = setTimeout(loadTabSearch, 120); }   // 27.8: the rows follow
+  tabSearchChanged();
   if (typeof d?.space === 'string') space = d.space;
   spaceLabel = typeof d?.spaceLabel === 'string' ? d.spaceLabel : '';
   if (Array.isArray(d?.spaces)) spaces = d.spaces.filter(s => typeof s?.name === 'string')

@@ -205,6 +205,7 @@ module.exports = async h => {
       && r.tabs.find(t => t.id === B).group.name === 'Read' && r.tabs.find(t => t.id === A).pinned === true, r.ok ? r.tabs.map(t => [t.id, t.space]) : r);
     r = await T(`run('/tabs')`);
     check('/tabs opens the list with its field focused', r && r.ok && !!await until(() => T(`!document.getElementById('tabSearch').hidden && document.activeElement.id === 'tabQuery' && document.querySelectorAll('#tabResults li[data-id]').length === ${all1}`)));
+    check('349 opening tab search starts at the active tab', await T(`tabResults.querySelector('[aria-selected=true]')?.dataset.id==='${m.activeId()}'`));
     type(bar, 'lighthouse');
     check('typing filters as you go: the other space\'s tab, with its space label', !!await until(() => T(`(l => l.length === 1 && l[0].dataset.id === '${N}' && l[0].querySelector('.sp')?.textContent === 'Reading')(document.querySelectorAll('#tabResults li[data-id]'))`)));
     key(bar, 'Return');
@@ -317,7 +318,31 @@ module.exports = async h => {
       check('the new window has its own bar with that tab', !!await until(() => X2(`document.querySelectorAll('#tabs .tab:not(.leaving)').length === 2 && document.querySelector('#tabs .tab:not(.leaving):not(.home-item) .t').textContent === 'Charlie'`)));
       r = await X2(`dot.tabs.all()`);
       const r1 = await T(`dot.tabs.all()`);
-      check('tab search lists only its own window\'s tabs', r.ok && r.tabs.length === 2 && r.tabs.some(t => t.id === C2.id) && r1.ok && !r1.tabs.some(t => t.id === C2.id), r);
+      check('the normal tab list still returns only its own window\'s tabs', r.ok && r.tabs.length === 2 && r.tabs.some(t => t.id === C2.id) && r1.ok && !r1.tabs.some(t => t.id === C2.id), r);
+      const activeBefore = m.activeId();
+      check('349 cross-window focus requires a displayed result', !(await T(`dot.tabs.focusResult(${C2.id})`)).ok);
+      check('349 a page cannot inventory open windows', (await invoke('tabs:search', W2.tabs.wcOf(C2.id), { open:true })).error==='forbidden');
+      await T(`run('/tabs charlie')`);
+      check('349 a remote result names the right window and space', !!await until(() => T(`
+        document.querySelector('#ts${C2.id} .win')?.textContent==='Window 2' && !!document.querySelector('#ts${C2.id} .sp')?.textContent
+      `)));
+      await T(`document.getElementById('archivedTabs').click();true`);
+      check('349 archive search retains the current words', await T(`tabQuery.value==='charlie' && tabQuery.placeholder==='Search archived tabs'`));
+      await T(`document.getElementById('openTabs').click();true`);
+      await until(() => T(`!!document.getElementById('ts${C2.id}')`));
+      await X2(`dot.tabs.act('mute')`);
+      check('349 a mute in the other window updates open search without taking focus', !!await until(() => T(`
+        document.querySelector('#ts${C2.id} [aria-label=Muted]') && !document.getElementById('audioTabs').hidden
+      `)) && mainExports.windowOf(PT) === W2);
+      await T(`document.getElementById('audioTabs').click();true`);
+      check('349 Audio filters the same query to the matching muted tab', await T(`tabQuery.value==='charlie' && document.activeElement===tabQuery &&
+        tabResults.children.length===1 && tabResults.firstElementChild.dataset.id==='${C2.id}' && tabResults.scrollWidth<=tabResults.clientWidth`));
+      key(bar,'Return');
+      check('349 Enter focuses the existing window without moving the tab or losing page state', !!await until(async () =>
+        !WT.tabSearchResults && mainExports.windowOf(PT)===W2 && await T('tabSearch.hidden')) && W2.tabs.activeId()===C2.id &&
+        m.activeId()===activeBefore && (await W2.tabs.wcOf(C2.id).executeJavaScript('window.n'))===42);
+      check('349 closing search drops the result binding', !(await T(`dot.tabs.focusResult(${C2.id})`)).ok);
+      await X2(`dot.tabs.act('unmute')`);
       r = await X2(`dot.tabs.act('move-window')`);
       const m2 = await tabMenu(C2.id, X2);
       check('the only tab of a window cannot move to a new one', r.error === 'bad-input' && r.message === 'this is the only tab in this window' && item(m2, 'Move to new window').enabled === false, r);
@@ -573,6 +598,13 @@ module.exports = async h => {
       await I(`dot.incognito.setAi(false)`);
       check('turning AI off closes the incognito ghost view', !IW.ghostsOpen && !!await until(() => I(`document.querySelector('#ghosts').hidden`)));
       const i1 = await open('/hush1', 'Hush one', { host: 'quiet-incog.test', mm: mi }), i2 = await open('/hush2', 'Hush two', { host: 'quiet-incog.test', mm: mi });
+      const regular = await T('dot.tabs.search(true)'), privateList = await I('dot.tabs.search(true)');
+      check('349 search in either direction excludes the other privacy context', regular.ok && regular.tabs.length > 0 &&
+        !regular.tabs.some(t => t.id===i1 || t.id===i2 || t.url.includes('quiet-incog')) && privateList.ok &&
+        privateList.tabs.some(t=>t.id===i1) && privateList.tabs.every(t=>mi.has(t.id) && !t.otherWindow));
+      check('349 private search hides Archive and refuses cross-window actions', await I('tsArchiveBtn.hidden') &&
+        (await I(`dot.tabs.focusResult(${m.activeId()})`)).error==='incognito');
+      await I('dot.tabs.search(false)'); await T('dot.tabs.search(false)');
       r = await I(`dot.tabs.act('group', { id: ${i1}, text: 'quiet-incog' })`);
       const r2 = await I(`dot.tabs.act('pin', { id: ${i2} })`);
       check('groups and pins work in an incognito window', r.ok && r.count === 2 && r2.ok && mi.list().tabs[1].id === i2 && mi.list().tabs[1].pinned && mi.groupOf(r.group.id).name === 'quiet-incog', r);

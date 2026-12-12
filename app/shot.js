@@ -1653,6 +1653,48 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     await require('./test/shotSetup')({ p, profile, tabs, loaded, until, fit, unfit, shoot, sleep, settle: SETTLE_MS, owner: require('./profiles').windowOf(profile) });
   }
 
+  async function passTabSearch(p) {
+    const prefs = require('./plugins').of(profile), saved = { theme: prefs.data.theme, auto: structuredClone(prefs.data.auto) };
+    const main = require('./main'), before = tabs.activeId(), ids = [], size = win.getContentSize(), min = win.getMinimumSize();
+    const snap = async name => { await sleep(SETTLE_MS + 180); await shoot(p + 'control-search-' + name); };
+    let second, first;
+    try {
+      prefs.configure({theme:'dot-dark', auto:{...saved.auto,mode:'off'}});
+      for (const slug of ['keepers','tides','radio']) {
+        const target = url + 'tp/' + slug, id = tabs.create({url:target}); ids.push(id); await loaded(id,target);
+      }
+      first = tabs.wcOf(ids[0]);
+      tabs.group(ids.slice(0,2), { name:'Research', color:'#5aa9e6' });
+      tabs.wcOf(ids[2]).emit('audio-state-changed', {audible:true}); tabs.activate(ids[0]);
+      const windows = new Set(main.windowsOf(profile));
+      if (!main.newWindow(profile, m => m.create({url:url+'tp/shanty'})).ok) throw Error('Could not open the second search fixture');
+      second = main.windowsOf(profile).find(w=>!windows.has(w));
+      await second.shellReady;
+      const other = second.tabs, id = other.activeId(), wc = other.wcOf(id);
+      await until('second window page', () => !wc.isLoading() && wc.getTitle()==='Sea shanties');
+      other.setMuted(id,true);
+      await S("openTabSearch('');true"); await overlay(true);
+      await until('tab from the other window', () => S('!!tabResults.querySelector(".win")'));
+      await snap('open');
+      await S("tsAudioBtn.click();true");
+      await snap('audio');
+      await S("tsOpenBtn.click();true");
+      prefs.configure({theme:'dot-light'});
+      win.setMinimumSize(360,480); win.setContentSize(432,646); win.emit('resize');
+      await until('narrow search', () => shellView.getBounds().width===432);
+      await fit(swc,shellView.getBounds()); await fit(first,tabs.viewOf(ids[0]).getBounds());
+      await snap('narrow');
+    } finally {
+      await S('closeTabSearch();true').catch(()=>{});
+      for (const w of [first,swc]) if (w && !w.isDestroyed() && w.debugger.isAttached()) await unfit(w);
+      if (second && !second.win.isDestroyed()) second.win.close();
+      win.setContentSize(...size); win.setMinimumSize(...min); win.emit('resize');
+      if (tabs.has(before)) tabs.activate(before);
+      for (const id of ids) if (tabs.has(id)) tabs.close(id);
+      prefs.configure(saved);
+    }
+  }
+
   async function passRequests(p) {
     const prefs = require('./plugins').of(profile), saved = { theme: prefs.data.theme, auto: structuredClone(prefs.data.auto) };
     const { permissionPrompt } = require('./permissions'), { promptIn } = require('./main');
@@ -2421,7 +2463,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('#key to close', async () => !await visible('#key'));
 
       // Design iteration: DOT_SHOT_PASSES=passW26Settings,passW6SchedPanel captures only those passes (no count check).
-      if (ONLY) { const named = { passRequests, passSetup, passAgentControl, passDrawLibrary, passUploadCard, passW76DrawText, passW7YesCards, passF, passFeedback, passWave2Keys, passWave3Import, passAiOff, passMaterials, pass5b, pass5f, passW6Widget, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW8Widgets, passW28Designs, passW26Settings, passW75Menus, passW9Docs, passWave5Listen, passLaunch };
+      if (ONLY) { const named = { passTabSearch, passRequests, passSetup, passAgentControl, passDrawLibrary, passUploadCard, passW76DrawText, passW7YesCards, passF, passFeedback, passWave2Keys, passWave3Import, passAiOff, passMaterials, pass5b, pass5f, passW6Widget, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW8Widgets, passW28Designs, passW26Settings, passW75Menus, passW9Docs, passWave5Listen, passLaunch };
         for (const name of ONLY) { if (!named[name]) throw new Error('Unknown pass ' + name); await withCity(profile, () => named[name](p, web)); }
         break; }
       if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await withCity(profile, () => pass45(p, web)); await pass46(p, web); await withCity(profile, () => pass5a(p, web)); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await withCity(profile, () => pass5f(p, web)); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web);

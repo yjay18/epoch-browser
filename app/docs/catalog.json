@@ -4866,6 +4866,15 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "349": {
+      "summary": "Find a tab across windows without moving it",
+      "areas": ["tabs-navigation", "shell-ipc", "profiles-spaces", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "27", "scope": "Profile tab search and window-local inventory"},
+        {"kind": "amends", "target": "311", "scope": "Focus an existing window without moving a tab"},
+        {"kind": "amends", "target": "241", "scope": "Tour tabs stay out of search"}
+      ]
+    },
     "348": {
       "summary": "Update download progress without replacing active controls",
       "areas": ["downloads", "shell-ipc", "tests"],

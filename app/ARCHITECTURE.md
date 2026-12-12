@@ -15086,3 +15086,10 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 - Merge newer progress received while a list waits for icons. Reuse the row, Pause or Cancel controls and progress element for byte changes and the existing file row when relative time rolls over. Keep focus on the same file when Pause becomes Resume. The shared reveal label reads Show in folder.
 - When any live transfer has unknown length, show aggregate bytes and remove the percentage until totals are known. Motion preferences apply to the indeterminate indicator.
 - Downloads tests cover eight windows, list races, privacy, missing totals, button identity, keyboard focus and the shared accessible action on the full page and popover.
+
+## 349. Find a tab across windows without moving it
+
+- The search box lists tabs in the current window first and other windows of the same regular profile next. Audio filters to playing or muted tabs. Open, Audio and Archived retain the typed query. Match against title, address, group and the window label. Arrow keys move the current selection in place.
+- Keep tabs:all, tabs:activate, agent inventory and mentions scoped as before. The separate passive tabs:search read checks the exact bar and profile. Other-window changes invalidate only open searches. While open, remember the tab id to window id bindings in main. Only a listed tab still held by its original window can be focused via tabs:focus-result. Closing clears the bindings. Exclude tour tabs and other windows’ fixed Home placeholders.
+- Private search stays inside the private window. Private profiles cannot focus results in other windows or read the archive. Searches send no filter text to a service.
+- Tab group checks verify stale selection, foreign windows and synthetic senders. The native tab pass exercises a live page with unsaved state, a mute in the other window, group expansion, profile isolation, private tabs, filters and keyboard selection. The opt-in passTabSearch renders two fixture windows without playing audio.

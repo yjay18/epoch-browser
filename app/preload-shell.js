@@ -4,7 +4,7 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 const trustedPage = ipcRenderer.sendSync('dot:internal-page');
 
 // main -> shell events the shell may subscribe to; anything else is refused.
-const EVENTS = ['viz:bar', 'navigation:update', 'tabs:update', 'tabs:routed', 'presentation:update', 'ui:echo', 'tab:active', 'agent:log', 'agent:confirm', 'ui:focus',
+const EVENTS = ['viz:bar', 'navigation:update', 'tabs:update', 'tabs:search-changed', 'tabs:routed', 'presentation:update', 'ui:echo', 'tab:active', 'agent:log', 'agent:confirm', 'ui:focus',
   'import:update', 'import:progress', 'find:result', 'prompt:ask', 'prompt:settled', 'downloads:update', 'downloads:attention',
   // pass 4 (ARCHITECTURE.md 16): ghost tabs, chat spend, key expiry/rejection, spend counters, bookmarks bar
   'routines:update', 'ghosts:update', 'chat:update', 'key:expiring', 'key:rejected', 'usage:update', 'bookmarks:update',
@@ -104,6 +104,8 @@ if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.
     dragEnd: ({ ids, gid, screenX, screenY, pinned } = {}) => call('tabs:drag-end', { ...(Array.isArray(ids) ? { ids } : {}), ...int('gid', gid), x: Number(screenX), y: Number(screenY), ...(pinned ? { pinned: true } : {}) }),
     dragCancel: () => call('tabs:drag-cancel', {}),
     all: () => call('tabs:all', {}),
+    search: open => call('tabs:search', { open }),
+    focusResult: id => call('tabs:focus-result', { id }),
     act: (op, { id, text } = {}) => call('tabs:act', { op, ...int('id', id), ...opt('text', text) })
   },
   windows: {

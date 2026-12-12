@@ -116,23 +116,56 @@ function register(ctx) {
     return g ? { ok: true, group: g } : BAD;
   }));
 
-  // tab search (27.8): every tab of this window, the current space first, then the others in the profile's order
-  ctx.handle('tabs:all', withTabs(m => {
+  // The ordinary tab list remains window-local. Only the search surface in the
+  // main bar can explicitly request other windows, and only for this profile.
+  function rowsOf(m, otherWindow = 0) {
     const l = m.list(), all = m.listAll(), act = m.activeId(), labels = new Map(l.spaces.map(s => [s.name, s.label || s.name]));
     const out = [];
     for (const space of [l.space, ...l.spaces.map(s => s.name).filter(n => n !== l.space)]) {
       const s = all.spaces[space];
       if (!s) continue;
       const gs = new Map((s.groups || []).map(g => [g.id, g]));
-      for (const t of s.tabs.filter(t => !t.tour)) {
+      for (const t of s.tabs) {
+        if (t.tour || otherWindow && t.homeItem) continue;
         const g = gs.get(t.group);
-        out.push({ id: t.id, title: t.title, url: t.url, space, spaceLabel: labels.get(space) || space, current: space === l.space,
-          active: t.id === act, ...(t.pinned ? { pinned: true } : {}), ...(g ? { group: { id: g.id, name: g.name, color: g.color } } : {}),
+        out.push({ id: t.id, title: t.title, url: t.url, space, spaceLabel: labels.get(space) || space, current: !otherWindow && space === l.space,
+          active: !otherWindow && t.id === act, ...(otherWindow ? { otherWindow } : {}),
+          ...(t.pinned ? { pinned: true } : {}), ...(g ? { group: { id: g.id, name: g.name, color: g.color } } : {}),
           ...(t.audible ? { audible: true } : {}), ...(t.muted ? { muted: true } : {}), ...(t.favicon ? { favicon: t.favicon } : {}) });
       }
     }
-    return { ok: true, tabs: out };
-  }));
+    return out;
+  }
+  ctx.handle('tabs:all', withTabs(m => ({ ok: true, tabs: rowsOf(m) })));
+  const isBar = ({ W, profile, sender }) => !!sender && W?.profile === profile && sender === W.shellView?.webContents;
+  ctx.handle('tabs:search', ({ open }, meta) => {
+    if (!isBar(meta)) return { ok: false, error: 'forbidden' };
+    const { W, profile } = meta;
+    if (open === false) { W.tabSearchResults = null; return { ok: true }; }
+    if (open !== true) return BAD;
+    const rows = rowsOf(W.tabs), targets = new Map();
+    if (!profile.incognito) ctx.windowsOf(profile).forEach((other, index) => {
+      if (other === W || other.profile !== profile || !other.tabs || other.win.isDestroyed()) return;
+      for (const row of rowsOf(other.tabs, index + 1)) {
+        rows.push(row);
+        targets.set(row.id, other.win.id);
+      }
+    });
+    W.tabSearchResults = targets;
+    return { ok: true, tabs: rows };
+  });
+  ctx.handle('tabs:focus-result', ({ id }, meta) => {
+    if (!isBar(meta) || meta.profile.incognito) return { ok: false, error: 'forbidden' };
+    if (!Number.isSafeInteger(id) || id < 1) return BAD;
+    // Bind to the displayed result, never to a renderer-supplied window index.
+    // Tab ids are application-wide and change when a tab moves between windows.
+    const { W, profile } = meta, windowId = W.tabSearchResults?.get(id);
+    if (windowId == null) return NO_TAB;
+    const target = ctx.windowsOf(profile).find(w => w !== W && w.profile === profile && w.win.id === windowId && !w.win.isDestroyed());
+    if (!target?.tabs?.has(id) || !target.tabs.activate(id)) return NO_TAB;
+    ctx.focusWindow(target);
+    return { ok: true };
+  });
 }
 
 module.exports = { COLORS, MAX_NAME, MAX_GROUPS, CTRL, cleanName, isColor, nextColor, order, register };
@@ -185,8 +218,9 @@ if (require.main === module) {
   };
   const P = { id: 'aaaaaaaa' }, h = {};
   tabsOf = Q => (Q === P ? M : null);
-  register({ handle: (ch, fn) => { h[ch] = fn; } });
-  assert.deepEqual(Object.keys(h).sort(), ['groups:update', 'tabs:all', 'tabs:move', 'tabs:move-group', 'tabs:move-many']);
+  const windows = [], focused = [];
+  register({ handle: (ch, fn) => { h[ch] = fn; }, windowsOf: () => windows, focusWindow: W => focused.push(W) });
+  assert.deepEqual(Object.keys(h).sort(), ['groups:update', 'tabs:all', 'tabs:focus-result', 'tabs:move', 'tabs:move-group', 'tabs:move-many', 'tabs:search']);
   const call = (ch, p = {}, Q = P) => h[ch](p, { profile: Q });
   assert.equal(call('tabs:move', { id: 1, index: 0 }, { id: 'other' }).error, 'no-tab', 'no window for that profile');
   for (const p of [{}, { id: '1', index: 0 }, { id: 1, index: -1 }, { id: 1, index: 1.5 }, { id: 1, index: 0, group: '7' }, { id: 1, index: 0, group: 8 }])
@@ -213,6 +247,30 @@ if (require.main === module) {
   assert.ok(!('pinned' in all.tabs[1]) && !('muted' in all.tabs[1]) && !('favicon' in all.tabs[2]));
   const savedAll=M.listAll;M.listAll=()=>{const all=savedAll();all.spaces.home.tabs.push(st(99,'home',{tour:true}));return all;};
   assert(!call('tabs:all').tabs.some(t=>t.id===99),'tab search excludes the example');
+  {
+    const bar = {}, first = { profile:P, tabs:M, shellView:{webContents:bar} };
+    const second = { profile:P, win:{ id:42, isDestroyed:()=>false }, tabs:{ ...M,
+      listAll:()=>({ spaces:{ home:{ tabs:[st(7,'home',{homeItem:true}), st(8,'home',{tour:true}), st(9,'home',{audible:true})] } } }),
+      has:id=>id===9, activate:id=>id===9 } };
+    const foreign = { profile:{ id:'other' }, win:{id:5,isDestroyed:()=>false}, tabs:M };
+    windows.push(first,second,foreign);
+    const meta = { W:first, sender:bar, profile:P };
+    assert.equal(h['tabs:search']({open:true},{...meta,sender:{}}).error, 'forbidden');
+    assert.equal(h['tabs:focus-result']({id:9},meta).error,'no-tab');
+    const search = h['tabs:search']({open:true},meta);
+    assert.deepEqual(search.tabs.map(x=>x.id), [1,2,3,4,9]);
+    assert.equal(search.tabs.at(-1).otherWindow,2); assert.equal(search.tabs.at(-1).audible,true);
+    assert.equal(h['tabs:focus-result']({id:8},meta).error,'no-tab');
+    assert.ok(h['tabs:focus-result']({id:9},meta).ok && focused[0]===second);
+    windows.splice(1,1);
+    assert.equal(h['tabs:focus-result']({id:9},meta).error,'no-tab');
+    windows.push(second);
+    h['tabs:search']({open:false},meta);
+    assert.equal(h['tabs:focus-result']({id:9},meta).error,'no-tab');
+    const incognito = { incognito:true }, priv = { ...meta, profile:incognito, W:{...first,profile:incognito} };
+    assert.deepEqual(h['tabs:search']({open:true},priv).tabs.map(x=>x.id),[1,2,3,4]);
+    assert.equal(h['tabs:focus-result']({id:9},priv).error,'forbidden');
+  }
   // §311: tabs:move-many validation & consecutive reorder
   for (const p of [{}, { ids: [], index: 0 }, { ids: ['1'], index: 0 }, { ids: [1], index: -1 }, { ids: [1], index: 0, group: 8 }])
     assert.equal(call('tabs:move-many', p).error, 'bad-input', JSON.stringify(p));

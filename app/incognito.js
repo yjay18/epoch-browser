@@ -13,7 +13,7 @@ const AI_CHANNELS = Object.freeze(['agent:', 'chat:', 'sketch:', 'selection:', '
  * Always refused in an incognito window: each would write outside the window's memory (bookmarks excepted, 25.4).
  * looks:change is here, not with AI: its edit lands in the parent profile's saved look.
  */
-const OFF_CHANNELS = Object.freeze(['welcome:choose', 'viz:lyrics', 'visualizer:lyrics-status', 'visualizer:lyrics-key', 'storage:sizes', 'tabs:collect', 'tabs:unroute', 'tile:', 'reading-list:listen', 'dashboards:layout', 'dashboards:gallery', 'dashboards:refresh', 'dashboards:defaults', 'dashboards:default', 'archived:', 'navigation:hover', 'reading-list:', 'routines:', 'teach:', 'bookmarks:add', 'bookmarks:remove', 'bookmarks:toggle', 'memory:', 'resume:', 'backup:', 'updates:', 'lab:', 'widget-types:', 'keys:set', 'keys:clear', 'keys:import', 'import:', 'profiles:create',
+const OFF_CHANNELS = Object.freeze(['welcome:choose', 'viz:lyrics', 'visualizer:lyrics-status', 'visualizer:lyrics-key', 'storage:sizes', 'tabs:focus-result', 'tabs:collect', 'tabs:unroute', 'tile:', 'reading-list:listen', 'dashboards:layout', 'dashboards:gallery', 'dashboards:refresh', 'dashboards:defaults', 'dashboards:default', 'archived:', 'navigation:hover', 'reading-list:', 'routines:', 'teach:', 'bookmarks:add', 'bookmarks:remove', 'bookmarks:toggle', 'memory:', 'resume:', 'backup:', 'updates:', 'lab:', 'widget-types:', 'keys:set', 'keys:clear', 'keys:import', 'import:', 'profiles:create',
   'profiles:update', 'profiles:delete', 'spaces:create', 'spaces:rename', 'spaces:delete', 'vault:', 'onepassword:', 'signin:', 'mcp:', 'skills:approve',
   'capture:', 'commands:owner-run', 'privacy:clear', 'history:delete', 'startpage:set', 'sources:set', 'plugins:load', 'plugins:reload', 'plugins:remove',
   'plugins:set', 'plugins:configure', 'plugins:patch', 'plugins:resolve', 'plugins:restore', 'plugins:undo',
@@ -169,7 +169,7 @@ if (require.main === module) {
     'safe-browsing:status permissions:list permissions:revoke pip:toggle plugins:list plugins:read print:pdf print:print profiles:list profiles:open ' +
     'commands:menu prompt:list prompt:reply settings:get settings:open settings:sections settings:set skills:list sources:list spaces:list spaces:switch ' +
     'split:close split:drag split:new split:ratio split:swap startpage:get tabs:activate tabs:close tabs:menu tabs:new ' +
-    'navigation:close navigation:promote navigation:hide-hover groups:menu groups:update tabs:act tabs:all tabs:move tabs:move-many tabs:close-many tabs:move-group windows:new ' + // the tab pass (27.11) & §311: memory only here; windows:new opens a window of the base profile
+    'navigation:close navigation:promote navigation:hide-hover groups:menu groups:update tabs:act tabs:all tabs:search tabs:move tabs:move-many tabs:close-many tabs:move-group windows:new ' + // the tab pass (27.11) & §311: memory only here; windows:new opens a window of the base profile
     'site-styles:state site-styles:resolve site-styles:list site-styles:edit reading:state reading:reader reading:translate reading:configure site:get site:set limiter:status limiter:action sidebar:state sidebar:close sidebar:quick sidebar:notes sidebar:notes-open ' + // site edits stay in the incognito session; panel writes/open are refused above
     'media:state media:action visualizer:open visualizer:placements viz:capture-id ' +
     'fill:pick image:page trail:get trail:go ' + // trail: §182, memory only

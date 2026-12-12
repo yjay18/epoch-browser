@@ -185,6 +185,10 @@ const MAX_WINDOWS = 8;     // windows of one profile
 const Wof = P => (P && windows.get(P.id)) || null;
 /** P's open windows, in open order. */
 const windowsOf = P => (P ? [...allW].filter(W => W.profile.id === P.id) : []);
+function refreshTabSearch(source) {
+  // Send an invalidation, never tab data. Only a bar with search open reads the results.
+  for (const W of allW) if (W !== source && W.tabSearchResults && W.profile === source.profile) send(W, 'tabs:search-changed', {});
+}
 const bumpOrder = W => { if (!W || !allW.has(W)) return; const i = winOrder.indexOf(W); if (i >= 0) winOrder.splice(i, 1); winOrder.push(W); };
 /** W is its profile's current window: profiles.windowOf, tabs.of, Wof and every pctx call name it (27.3). */
 function setCurrent(W) {
@@ -317,7 +321,7 @@ function createWindow(P, { fill, body, bounds } = {}) {
   W.phasePrefs = OFFSCREEN;
   const m = W.tabs = tabs.createManager({
     win, barHeight: W.barH, viewPrefs: OFFSCREEN, profile: P, spaces: spaces.of(P),
-    onChange: s => { visualizer.muteChanged(W); visualizer.sync(W, s); W.readAloudLayout?.(); send(W, 'tabs:update', s); require('./home-themes').soundChanged(W); require('./phone').update(W); require('./media-player').refresh(W); saveSoon(W); if (!P.incognito && W.tabs) require('./resume').of(P).schedule(() => resumeSnapshot(P)); setImmediate(() => { if (alive(W)) dashboards.syncBackground(P); }); require('./recall').seen(W); require('./captions').layout(W); },
+    onChange: s => { visualizer.muteChanged(W); visualizer.sync(W, s); W.readAloudLayout?.(); send(W, 'tabs:update', s); refreshTabSearch(W); require('./home-themes').soundChanged(W); require('./phone').update(W); require('./media-player').refresh(W); saveSoon(W); if (!P.incognito && W.tabs) require('./resume').of(P).schedule(() => resumeSnapshot(P)); setImmediate(() => { if (alive(W)) dashboards.syncBackground(P); }); require('./recall').seen(W); require('./captions').layout(W); },
     onActive: id => {
       visualizer.depart(W);
       W.chatViewerLayout?.();
@@ -468,6 +472,7 @@ function closeWindow(W) {
   require('./page-selection').closeWindow(W); require('./sketch-page').closeWindow(W); require('./live-tile').closeWindow(W);
   if (dragTarget === W) clearDragPreview();
   allW.delete(W);
+  refreshTabSearch(W);
   { const oi = winOrder.indexOf(W); if (oi >= 0) winOrder.splice(oi, 1); }
   const rest = windowsOf(P).filter(x => x.tabs);
   if (windows.get(P.id) === W) { if (rest.length) setCurrent(rest[rest.length - 1]); else windows.delete(P.id); }
@@ -822,7 +827,7 @@ const testNotification = () => SMOKE || SHOT ? notificationFixture : require('el
  */
 // the pointer at a background window's bar edge, or its bar losing focus to another window of the profile: these never make
 // the sender's window current (27.3), or ⌘⇧T, zoom and the agent's cards would go to the window just left (pass FS, 28.2)
-const PASSIVE = new Set(['ui:bar-reveal', 'limiter:status', 'reading:state', 'tasks:list', 'shortcuts:get', 'reading-list:list', 'teach:state', 'routines:list', 'routines:runs', 'navigation:hover', 'navigation:hide-hover', 'google-signin:state', 'tabs:drag-move', 'tabs:drag-cancel']);
+const PASSIVE = new Set(['tabs:search', 'ui:bar-reveal', 'limiter:status', 'reading:state', 'tasks:list', 'shortcuts:get', 'reading-list:list', 'teach:state', 'routines:list', 'routines:runs', 'navigation:hover', 'navigation:hide-hover', 'google-signin:state', 'tabs:drag-move', 'tabs:drag-cancel']);
 function handle(channel, fn, from = 'shell') {
   const froms = Array.isArray(from) ? from : from === 'both' ? ['shell', 'settings'] : [from];
   ipcMain.handle(channel, async (e, payload) => {

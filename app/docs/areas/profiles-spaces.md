@@ -19,6 +19,8 @@ Profiles never share browsing sessions. Private windows use memory sessions and 
 
 ## Current rules
 
+§349. Regular tab search can focus a tab in another window of that same profile. A private window has only its own open tabs. Keep archived tabs and tabs:focus-result unavailable there.
+
 §342. When the saved space list is missing or damaged, recover valid ids from the primary and secondary session windows before restoring tabs. The same profile limit and id checks apply.
 
 §283 hides Touch ID locks on Windows and uses native path separators for private storage checks.
