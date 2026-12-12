@@ -1363,7 +1363,10 @@ function buildMenu(target = focusedW()) {
         { label: 'Reopen closed tab', ...binding('/reopen'), click: on((_W, P) => navExtras.reopen(P)) },
         { label: 'Close tab', ...binding('/close'), click: (...a) => { const f = BaseWindow.getFocusedWindow(); if (siteAppWindow(f)) f.close(); else onActive((W, id) => W.tabs.close(id))(...a); } },
         { label: 'Open location', ...binding('/location'), click: on(W => focusShell(W, 'address')) },
-        { label: 'Bookmark this page', ...binding('/bookmark'), click: onActive((W, id) => bookmarks.of(W.profile).bookmarkActive(id)) },
+        { label: 'Bookmark this page', ...binding('/bookmark'), click: onActive((W, id) => {
+          const r = bookmarks.of(W.profile).bookmarkActive(id);
+          if (r.choose) send(W, 'bookmarks:update', { choose: r.choose });
+        }) },
         { label: 'Reload page', ...binding('/reload'), click: onActive((W, id) => sidebar.focused(W) ? sidebar.action(W, 'reload') : W.tabs.reload(id)) } // not role:'reload', which reloads the shell
       ]
     },

@@ -4,7 +4,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, shoot, sleep, settle,
   const plugins = require('../plugins').of(profile), sidebar = require('../sidebar'), settings = require('../settings-store').of(profile), W = require('../profiles').windowOf(profile);
   const theme = plugins.data.theme, previous = tabs.activeId(), savedSidebar = settings.get('sidebar'), savedPanel = W.panelId, savedPinned = W.panelPinned, S = js => shell.executeJavaScript(js, true); let tab;
   const fixture = [
-    ['Tab: Harbour notes', 'Tabs', 142, 1.2, 'End tab process'], ['Tab: Tides and travel', 'Tabs', 128, .2, 'End tab process'],
+    ['Tab: Harbour notes', 'Tabs', 142, 1.2, 'Close tab'], ['Tab: Tides and travel', 'Tabs', 128, .2, 'Close tab'],
     ['Dot', 'Dot', 154, .6], ['Graphics', 'Dot', 58, .4], ['Network', 'Dot', 43, 0], ['Bar', 'Dot', 78, .1], ['Chat', 'Dot', 77, 0, 'Sleep'],
     ['Side panel: WhatsApp', 'Panels', 134, .1, 'Sleep'], ['Side panel: LinkedIn', 'Panels', 116, 0, 'Sleep'], ['Extension: Reading tools', 'Extensions', 90, 0]
   ].map(([title, group, memory, cpu, action], i) => ({ id: 'shot:' + i, title, kind: ({ Tabs: 'Tab', Panels: 'Panel', Extensions: 'Extension' })[group] || 'Dot', group, memory, cpu, action, canEnd: !!action }));

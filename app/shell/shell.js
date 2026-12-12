@@ -1694,7 +1694,7 @@ const bmKey = u => String(u).replace(/#.*$/, '');
 // fromEvent: a change main announced (⌘D, an import, another page); only then is a flip on the active page said aloud.
 async function loadBookmarks(fromEvent = false) {
   const at = space, r = await call(dot.bookmarks?.list());   // the space the answer belongs to
-  if (!r.ok) return;
+  if (!r.ok || at !== space) return false;
   const items = (Array.isArray(r.items) ? r.items : []).filter(b => typeof b?.url === 'string' && /^https?:/i.test(b.url));
   const t = active(), u = t && !t.internal && !t.isHome && t.url ? bmKey(t.url) : '';
   const had = !!u && bms.some(b => bmKey(b.url) === u), has = !!u && items.some(b => bmKey(b.url) === u);
@@ -1703,6 +1703,7 @@ async function loadBookmarks(fromEvent = false) {
   if (typeof r.bar === 'boolean') bmBar = r.bar;
   renderBookmarks();
   if (listKind === 'bookmarks') renderList(bmRows(listFilter));
+  return true;
 }
 // The bar shows an imported "Bookmarks bar" folder's own items and every bookmark made in Dot (no folder), newest first.
 const BAR_FOLDER = /^(bookmarks|favorites|favourites)[ _-]?(bar|toolbar)$/i;
@@ -1723,28 +1724,42 @@ function renderBookmarks() {
 }
 bmEl.addEventListener('click', e => { const n = e.target.closest('.bm'); if (n) go(n.dataset.url); });
 bmEl.addEventListener('auxclick', e => { const n = e.button === 1 && e.target.closest('.bm'); if (n) call(dot.tabs.new(n.dataset.url)); });
-let listFilter = '';
+let listFilter = '', bookmarkCopies = null;
 const BM_ROWS = 300;   // the panel shows the first 300 matches; /bookmarks <text> narrows
 function bmRows(text = '') {
-  const q = text.toLowerCase(), hits = q ? bms.filter(b => b.url.toLowerCase().includes(q) || String(b.title || '').toLowerCase().includes(q)) : bms;
+  const q = text.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const hits = bookmarkCopies ? bms.filter(b => b.url === bookmarkCopies) : q.length ? bms.filter(b => {
+    const hay = [b.url, b.title, b.folder].join(' ').toLowerCase();
+    return q.every(word => hay.includes(word));
+  }) : bms;
   return hits.slice(0, BM_ROWS).map(b => ({
-    key: b.url, title: b.title || b.url, sub: b.url.replace(/^https?:\/\//, ''), meta: typeof b.folder === 'string' ? b.folder : '',
+    key: 'bookmark:' + b.id, title: b.title || b.url, sub: b.url.replace(/^https?:\/\//, ''), meta: b.folder || (bookmarkCopies ? 'No folder' : ''),
     open: () => { closeList(); go(b.url); },
-    actions: [{ act: 'del', label: '×', aria: 'Remove bookmark', fn: async () => {
-      const d = await call(dot.bookmarks.remove(b.url));
+    actions: [{ act: 'del', label: '×', aria: 'Remove bookmark' + (b.folder ? ' from ' + b.folder : ''), fn: async () => {
+      if (b.space !== space || bmSpace !== space) return;
+      const d = await call(dot.bookmarks.remove(b.id));
+      if (b.space !== space || bmSpace !== space) return;
       if (!d.ok) return echo(errText(d));
-      bms = bms.filter(x => x.url !== b.url); renderBookmarks(); renderList(bmRows(listFilter));
+      bms = bms.filter(x => x.id !== b.id); renderBookmarks();
+      if (listKind === 'bookmarks') renderList(bmRows(listFilter));
     } }]
   }));
 }
-async function showBookmarks(text = '') {
+async function showBookmarks(text = '', choose = null) {
   if (KEYISH.test(text)) return echo(ERR['key-in-text'], 4000);
-  await loadBookmarks();
+  if (!await loadBookmarks()) return;
+  bookmarkCopies = choose ? bms.find(b => b.id === choose)?.url : null;
   listFilter = text;
+  if (choose) {
+    if (!bookmarkCopies) return;
+    openList('bookmarks', 'Bookmarks for this page', bmRows(), 'No copies left');
+    listItems.querySelector('.main')?.focus();
+    return;
+  }
   openList('bookmarks', text ? 'Bookmarks · ' + text : 'Bookmarks', bmRows(text), text ? 'Nothing matches' : 'No bookmarks in this space yet',
     (bms.length > BM_ROWS && !text ? `first ${BM_ROWS} of ${bms.length} · /bookmarks <text> narrows · ` : '') + shortcutText('⌘D bookmarks this page · /import brings them over'));
 }
-dot.on('bookmarks:update', () => loadBookmarks(true));
+dot.on('bookmarks:update', data => Number.isInteger(data?.choose) ? showBookmarks('', data.choose) : loadBookmarks(true));
 
 // ---------- owner files dropped on the bar or tab strip ----------
 const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
@@ -1812,6 +1827,7 @@ function openList(kind, title, rows, empty, foot = '') {
 }
 function closeList() {
   if (list.hidden) return;
+  bookmarkCopies = null;
   listKind = ''; listRows = []; list.hidden = true; clearAfterExit(listItems, list);
   spaceBtn.setAttribute('aria-expanded', 'false'); spendBtn.setAttribute('aria-expanded', 'false');
   syncOverlay();

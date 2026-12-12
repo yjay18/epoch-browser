@@ -19,6 +19,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§344. The focused window's bookmark shortcut can request the folder chooser through bookmarks:update by id. Ordinary broadcasts only refresh each window's own space. Task Manager labels a normal close as Close tab and offers no such action for a fixed Home.
+
 §341. Resolve the panel Pause by the /do turn and task id. In the bar select one task before pausing or handing back. Keep the note and tab choice with that task through list updates. The trusted `ghosts:steer` route checks the profile, page and task before using the live correction queue.
 
 §340. The task panel labels whether the next input steers, declines and steers, queues a question or sends a new message. Keep focus in a correction when approval arrives. Stop or failed work gives any unread notes back as drafts. Use the existing guarded prompt controls in the expanded sheet, preserving the safe choice, arming interval and native text editing.

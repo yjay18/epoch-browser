@@ -41,6 +41,14 @@ module.exports = async ({ check, until, P0, tabs, mainExports, invoke }) => {
     check('W6 Mem web pages cannot list or sleep processes', (await invoke('tasks:list', m.wcOf(page))).error === 'forbidden' && (await invoke('tasks:end', m.wcOf(page), { id: result.items[0].id })).error === 'forbidden');
     const child = await require('electron').ipcMain._invokeHandlers.get('tasks:list')({ sender: shell, senderFrame: { url: shell.getURL() } }, {});
     check('W6 Mem child frames cannot list processes', child.error === 'forbidden');
+    const home = m.resourceTabs().find(t => t.homeItem), own = memory.owners(P, [], [m], []);
+    const fixed = own.find(t => t.id === 'tab:' + home?.id);
+    check('344 the fixed Home never offers Close tab', !!fixed && !fixed.action && !fixed.end &&
+      !(await invoke('tasks:end', shell, { id: fixed.id })).ok && m.has(home.id));
+    const row = result.items.find(t => t.id === 'tab:' + page);
+    check('344 an individual tab says Close tab and closes only that tab', row?.action === 'Close tab' && row.canEnd &&
+      (await invoke('tasks:end', shell, { id: row.id })).ok && !!await until(() => !m.has(page)) && m.has(home.id) &&
+      m.list().tabs.some(t => t.id === m.activeId() && t.internal === 'tasks'));
   } finally {
     memory._setDelays(null); if (P) await profiles.remove(P.id); if (tabs.has(previous)) tabs.activate(previous);
     server.closeAllConnections(); await new Promise(resolve => server.close(resolve));

@@ -327,8 +327,8 @@ Dot reads disposable source copies and leaves the original browser unchanged. En
 can require owner approval to read that browser’s Safe Storage key. Safari may require macOS file access.
 CSV password and HTML bookmark exports can also be dropped onto the bar. Test fixtures never use real sources.
 
-⌘D bookmarks the page (⌘D again removes it). `/bookmarks [words]` lists and searches them, bookmarks show up in the
-address suggestions, and settings can turn on a bookmarks bar under the command box.
+⌘D bookmarks the page. Press it again to remove the bookmark. If the page is in several folders, choose which copy to remove.
+Search by folder, page title or address in the bar or with `/bookmarks [words]`. Turn on the bookmarks bar in Settings.
 
 ## Use Dot from Claude Code (MCP)
 

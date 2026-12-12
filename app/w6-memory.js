@@ -141,7 +141,7 @@ function owners(P, windows, managers, contents) {
   for (const m of managers) for (const t of m.resourceTabs()) {
     const mine = m.profile === P;
     const sleep = t.internal === 'dashboard' && safe(t) && !protectedContents(t.wc) && !refreshing.get(m.profile) && !require('./widget-service').active.has(m.profile.id);
-    const action = mine ? t.internal === 'dashboard' ? sleep ? 'Sleep' : null : 'End tab process' : null;
+    const action = !mine || t.homeItem ? null : t.internal === 'dashboard' ? sleep ? 'Sleep' : null : 'Close tab';
     add(t.wc, t.internal === 'dashboard' ? 'Dashboard' : t.internal === 'chat' ? 'Chat' : 'Tab: ' + (mine ? t.title : 'Other profile'), t.internal || t.isHome ? 'Dot' : 'Tabs', action, action ? () => sleep ? sleepSurface(m, t.id) : m.close(t.id) : null, 'tab:' + t.id);
   }
   const profiles = require('./profiles'), extSessions = require('./extensions')._sessions();

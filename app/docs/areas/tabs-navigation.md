@@ -19,6 +19,8 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 ## Current rules
 
+§344. Bookmark matches include the folder. Rank imported copies before deduplicating URLs for the bar. The panel removes the selected id in this space. When several folders contain the active page, the bookmark shortcut opens that choice in its window.
+
 §343. Clearing history invalidates every pending recently closed batch for this profile. A chat edit with an invalidated batch declines Undo before changing the layout.
 
 §342. The session writer gives the selected tab and its split partner priority at 500 tabs. Shrink histories around the current entry and rebase its index when the whole snapshot would exceed 16 MiB. Compute file grants only over the final session. `node session.js` covers the limits and `home18` covers startup and a second launch.

@@ -34,7 +34,7 @@ function uiChecks() {
   doc = { head: new Element('head'), body: new Element('body'), createElement: t => new Element(t), getElementById(id) { const find = e => e.id === id ? e : e.children.map(find).find(Boolean); return find(doc.body); } };
   const page = new Element('main'), cmd = new Element('input'), usage = new Element('p'); cmd.id = 'cmd'; usage.id = 'ramUsage'; doc.body.append(cmd, usage, page);
   const window = {}; vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../shell/w6-memory-ui.js'), 'utf8'), { window, document: doc });
-  const items = [{ id: 'a', title: 'Bar', group: 'Dot', kind: 'Dot', memory: 78, cpu: 1 }, { id: 'b', title: '<script>page</script>', group: 'Tabs', kind: 'Tabs', memory: 100, cpu: 2, canEnd: true, action: 'End tab process' }, { id: 'c', title: 'Side panel: Mail', group: 'Panels', kind: 'Panels', memory: 50, cpu: 0, canEnd: true, action: 'Sleep' }];
+  const items = [{ id: 'a', title: 'Bar', group: 'Dot', kind: 'Dot', memory: 78, cpu: 1 }, { id: 'b', title: '<script>page</script>', group: 'Tabs', kind: 'Tabs', memory: 100, cpu: 2, canEnd: true, action: 'Close tab' }, { id: 'c', title: 'Side panel: Mail', group: 'Panels', kind: 'Panels', memory: 50, cpu: 0, canEnd: true, action: 'Sleep' }];
   let ended, sort;
   const options = { sort: 'memory', ascending: false, sortBy: key => { sort = key; }, end: id => { ended = id; } };
   window.DotMemoryUI.tasks(page, items, options);
@@ -81,6 +81,8 @@ async function main() {
   let hooks = 0;
   W.tabs = tabs.createManager({ profile: P, win, spaces: sp, barHeight: 81, viewPrefs: {}, raiseShell() {}, onChange() {}, onActive() {}, onSlash() {}, onWebContents() { hooks++; return () => hooks--; } });
   const tab = W.tabs.create({ url: 'http://127.0.0.1/page' }), source = W.tabs.wcOf(tab); W.tabs.viewOf(tab).setVisible(true);
+  assert.equal(memory.owners(P, [], [W.tabs], []).find(r => r.id === 'tab:' + tab).action, 'Close tab');
+  assert.equal(memory.owners({ id: 'foreign' }, [], [W.tabs], []).find(r => r.id === 'tab:' + tab).action, null);
   const context = { isTest: true, root, app: new EventEmitter(), windows: () => [W], windowsOf: () => [W], handle() {}, layoutWindow: () => sidebar.layout(W, { width: 1280, height: 820, top: 81 }) };
   context.app.getAppMetrics = () => [{ pid: 1, type: 'Browser', memory: { workingSetSize: 10240 }, cpu: { percentCPUUsage: 0 } }, ...[...contents].map(wc => ({ pid: wc.getOSProcessId(), type: 'Tab', memory: { workingSetSize: 1024 }, cpu: { percentCPUUsage: .1 } }))];
   memory.register(context); memory._setDelays({ panel: 0, home: 0, dashboard: 0, chat: 0 }); sidebar.register(context);

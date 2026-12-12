@@ -15051,3 +15051,10 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 
 - The confirmed History choice in Clear browsing data names recently closed tabs. Empty the profile's shared stack synchronously and invalidate the tokens outstanding chat closures hold, including any batch already evicted from the stack. A pending tab edit cannot reopen that history or partially undo the rest of the edit. Subsequent closes have new tokens.
 - No extra store is loaded to clear an empty stack. A different profile, its private windows, existing open tabs, and cookie-only or cache-only clearing are unaffected. Verify with `node privacy.js`, `node tab-actions.js` and the hidden core suite.
+
+## 344. A folder choice for repeated bookmarks and a clear tab action
+
+- Imported bookmarks can have the same URL in several folders. Search all their titles and folders, then show a single best matching address in the bar. The bookmarks panel uses the selected row id within the active space. Keep the saved indicator while another copy survives. Repair duplicate numeric ids on load.
+- When a shortcut would delete an arbitrary copy, send a chooser to just that window. The owner picks a folder. A single copy keeps the direct toggle. Continue ignoring URL fragments as before.
+- Task Manager says Close tab when it uses ordinary tab close. Fixed Home has no close action. Keep shared processes, other profiles and background sleep eligibility unchanged.
+- Verify with the bookmarks, history and w6-mem self-checks and hidden pass4 and mem suites.

@@ -35,15 +35,19 @@ function create(c = {}) {
   function load() {
     items = []; seq = 0;
     const raw = file ? readJson(file) : undefined;
-    const seen = new Set();
+    const seen = new Set(), ids = new Set();
     for (const b of raw && Array.isArray(raw.items) ? raw.items : []) {
       if (items.length >= MAX) break;
       const url = b && normalize(b.url);
-      if (!url || !Number.isInteger(b.id) || b.id <= 0 || !isSpace(b.space) || seen.has(b.space + ' ' + clip(b.folder, 300) + ' ' + url)) continue;
+      if (!url || !Number.isSafeInteger(b.id) || b.id <= 0 || !isSpace(b.space) || seen.has(b.space + ' ' + clip(b.folder, 300) + ' ' + url)) continue;
       seen.add(b.space + ' ' + clip(b.folder, 300) + ' ' + url);
-      items.push({ id: b.id, url, title: clip(b.title, 300) || hostOf(url), folder: clip(b.folder, 300), space: b.space, at: Number(b.at) || 0 });
-      seq = Math.max(seq, b.id);
+      // Row actions rely on a unique id even in an older, manually repaired store.
+      const id = ids.has(b.id) || b.id > Number.MAX_SAFE_INTEGER - MAX * 2 ? 0 : b.id;
+      ids.add(id);
+      items.push({ id, url, title: clip(b.title, 300) || hostOf(url), folder: clip(b.folder, 300), space: b.space, at: Number(b.at) || 0 });
+      seq = Math.max(seq, id);
     }
+    for (const b of items) if (!b.id) b.id = ++seq;
   }
   function save() { if (file) writePrivate(file, JSON.stringify({ v: 1, items })); }
   /** bookmarks:update {space, count, url?, bookmarked?} to the bar; the bar re-reads bookmarks:list. */
@@ -91,15 +95,15 @@ function create(c = {}) {
     const i = items.findIndex(b => (typeof idOrUrl === 'number' ? b.id === idOrUrl : b.url === u) && (!space || b.space === space));
     if (i < 0) return { ok: true, removed: false };
     const [b] = items.splice(i, 1);
-    save(); changed(b.space, { url: b.url, bookmarked: false });
+    save(); changed(b.space, { url: b.url, bookmarked: !!find(b.url, b.space) });
     return { ok: true, removed: true };
   }
 
-  /** Omnibox feed: bookmarks whose url/title contains the text, for the current space. The NAV omnibox folds these in. */
+  /** Omnibox feed: bookmarks whose url, title or folder contains the text, for the current space. */
   function suggest(text, { space, limit = 3 } = {}) {
     const q = String(text).trim().toLowerCase();
     if (!q || q.startsWith('/') || q.length > 200) return [];
-    return list(space).filter(b => b.url.toLowerCase().includes(q) || b.title.toLowerCase().includes(q))
+    return list(space).filter(b => b.url.toLowerCase().includes(q) || b.title.toLowerCase().includes(q) || b.folder.toLowerCase().includes(q))
       .slice(0, limit).map(b => ({ kind: 'bookmark', title: b.title, url: b.url }));
   }
 
@@ -111,7 +115,11 @@ function create(c = {}) {
     const url = t && !t.isHome && !t.internal && !t.error ? normalize(t.url) : null;
     if (!url) return { ok: false, error: 'bad-input', message: 'only web pages can be bookmarked' };
     const have = find(url, t.space);
-    if (have) { remove(have.id); return { ok: true, bookmarked: false, url }; }
+    if (have) {
+      // A toggle is ambiguous when the owner saved the page in more than one folder.
+      if (items.some(b => b !== have && b.url === url && b.space === t.space)) return { ok: true, bookmarked: true, choose: have.id };
+      remove(have.id); return { ok: true, bookmarked: false, url };
+    }
     const r = add({ url, title: t.title, space: t.space });
     return r.ok ? { ok: true, bookmarked: true, bookmark: r.bookmark } : r;
   }
@@ -214,7 +222,22 @@ if (require.main === module) {
     assert.equal(bookmarkActive(5).bookmarked, true);
     assert.equal(list('work').some(b => b.url === 'https://cmd-d.test/a' && b.title === 'Cmd D'), true);
     assert.deepEqual(bookmarkActive(5), { ok: true, bookmarked: false, url: 'https://cmd-d.test/a' });
+    const copyUrl = 'https://cmd-d.test/a';
+    const copies = ['Red', 'Seaview'].map(folder => ({ url: copyUrl, title: 'Home', folder }));
+    assert.equal(addMany(copies, 'work').added, 2);
+    const [first, second] = list('work').filter(b => b.url === copyUrl);
+    assert.deepEqual(bookmarkActive(5), { ok: true, bookmarked: true, choose: first.id });
+    assert.equal(suggest('seaVIEW', { space: 'work' })[0].url, copyUrl);
+    assert.equal(remove(second.id, 'home').removed, false);
+    assert.equal(remove(second.id, 'work').removed, true);
+    assert.equal(sent.at(-1)[1].bookmarked, true);
+    init(dir);
+    assert.deepEqual(list('work').filter(b => b.url === copyUrl), [first]);
+    assert.equal(bookmarkActive(5).bookmarked, false);
     assert.equal(bookmarkActive(6).error, 'bad-input'); assert.equal(bookmarkActive(7).error, 'bad-input'); assert.equal(bookmarkActive(99).error, 'bad-input');
+    fs.writeFileSync(path.join(dir, FILE), JSON.stringify({ v: 1, items: copies.map(b => ({ ...b, space: 'home', id: 7 })) }));
+    init(dir);
+    assert.deepEqual(list('home').map(b => b.id), [7, 8]);
     fs.writeFileSync(path.join(dir, FILE), JSON.stringify({ v: 1, items: [{ id: 1, url: 'javascript:x', space: 'home' }, { id: 'x', url: 'https://a.test/', space: 'home' }, { id: 3, url: 'https://ok.test/', space: 'home', title: '' }] }));
     init(dir);
     assert.deepEqual(list().map(b => [b.id, b.title]), [[3, 'ok.test']]); // malformed dropped, empty title -> host

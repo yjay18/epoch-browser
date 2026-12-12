@@ -4865,6 +4865,14 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "344": {
+      "summary": "Find saved folders, remove one bookmark copy and name the task manager tab action",
+      "areas": ["tabs-navigation", "shell-ipc", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "16", "scope": "Page toggles offer folder choice when a bookmarked URL has more than one copy"},
+        {"kind": "amends", "target": "95", "scope": "Label the ordinary tab close action explicitly and omit it on fixed Home"}
+      ]
+    },
     "343": {
       "summary": "Clear the profile's recently closed tabs and invalidate pending reopen tokens",
       "areas": ["privacy-blocking", "tabs-navigation", "chat-agent", "shell-ipc", "tests"],

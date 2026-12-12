@@ -46,15 +46,16 @@ function realTitle(title, url) {
 const hostOf = url => parse(url).host;
 
 // ---- matching (pure) ----
-// The in-memory index: per page or bookmark object, its lower-case haystack "url-without-scheme title". Rebuilt when
-// the object's url or title changed. No space in a URL, so a one-word prefix test on the haystack is a URL prefix test.
+// The in-memory index: per page or bookmark object, its lower-case haystack "url-without-scheme title [folder]".
+// No space in a URL, so a one-word prefix test on the haystack is a URL prefix test.
 // It also keeps the host (with port) and whether the URL is a site's home page: 50 000 URL parses take longer than a frame.
 const IDX = Symbol('index'); // a symbol key: JSON.stringify and IPC cloning skip it, and it reads faster than a WeakMap
 function indexOf(o) {
   let x = o[IDX];
-  if (!x || x.url !== o.url || x.title !== o.title) {
+  if (!x || x.url !== o.url || x.title !== o.title || x.folder !== o.folder) {
     const bare = noScheme(o.url).toLowerCase(), end = bare.search(/[/?#]|$/);
-    x = o[IDX] = { url: o.url, title: o.title, hay: bare + ' ' + String(o.title).toLowerCase(), host: bare.slice(0, end), home: bare.length === end + 1 && bare[end] === '/' };
+    const hay = bare + ' ' + String(o.title).toLowerCase() + (o.folder ? ' ' + String(o.folder).toLowerCase() : '');
+    x = o[IDX] = { url: o.url, title: o.title, folder: o.folder, hay, host: bare.slice(0, end), home: bare.length === end + 1 && bare[end] === '/' };
   }
   return x;
 }
@@ -208,11 +209,15 @@ function create(c = {}) {
 
   /**
    * One pass over the profile's pages and this space's bookmarks: the best KEEP matches (tier, then frecency) and the inline completion.
-   * marks: the space's bookmarks [{url, title, at}]. @returns {{top: object[], complete: object|null}}
+   * marks: the space's bookmarks [{url, title, at, folder?}]. @returns {{top: object[], complete: object|null}}
    */
   function rank(text, { space, marks = [], limit = KEEP } = {}) {
     const q = queryOf(text), now = clock(), top = [], byUrl = new Map();
-    for (const b of marks) if (b && typeof b.url === 'string') byUrl.set(b.url, b);
+    for (const b of marks) if (b && typeof b.url === 'string') {
+      // Imported copies may have different names and folders. Keep the best match before deduplicating.
+      const old = byUrl.get(b.url);
+      if (!old || tierOf(hayOf(b), q) >= tierOf(hayOf(old), q)) byUrl.set(b.url, b);
+    }
     const typed = q.lead ? q.words[0] : null, hostOnly = typed !== null && !/[/?#]/.test(noScheme(typed));
     const hosts = new Map(); // completing a host: host -> {score, best, root, form}
     let page = null;         // completing a URL: the best page whose URL starts with the text
@@ -538,6 +543,13 @@ if (require.main === module) {
       const marks = [{ url: 'https://beta.test/page', title: 'Beta saved', at: 1 }, { url: 'https://zeta.test/page', title: 'Zeta', at: 2 }];
       const bm = R.suggest('page', { ...sp, marks }).filter(x => x.kind === 'bookmark');
       assert.deepStrictEqual(bm.map(x => [x.url, x.title]), [['https://beta.test/page', 'Beta saved'], ['https://zeta.test/page', 'Zeta']]);
+      const saved = [{ ...marks[1], folder: 'Coimbra papers' }, { ...marks[1], folder: 'Other', title: 'Copy' }];
+      const findSaved = q => R.suggest(q, { ...sp, marks: saved }).filter(x => x.kind === 'bookmark').map(x => x.title);
+      assert.deepStrictEqual(findSaved('coimbra zeta'), ['Zeta']);
+      assert.deepStrictEqual(findSaved('OTHER'), ['Copy']);
+      saved[0].folder = 'Botany';
+      assert.deepStrictEqual(findSaved('coimbra'), []);
+      assert.deepStrictEqual(findSaved('botany'), ['Zeta']);
       assert.strictEqual(urls(R.suggest('page', { ...sp, marks }).filter(x => x.kind !== 'search'))[1], 'https://beta.test/page', 'a bookmark outranks typed and clicked pages');
       const open = [{ id: 1, url: 'https://alpha.test/page', title: 'Alpha' }, { id: 2, url: 'https://beta.test/page', title: 'Beta' }];
       const withTabs = R.suggest('page', { ...sp, tabs: open, active: 1 });

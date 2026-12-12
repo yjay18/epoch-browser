@@ -468,6 +468,30 @@ module.exports = async function pass4(h) {
   check('the bar confirms it', !!await until(() => S(`/Bookmarked/.test(document.querySelector('#cmd').placeholder + document.querySelector('#echo')?.textContent)`)));
   cmdD.click();
   check('⌘D again removes it', !!await until(() => !bookmarks.list('home').some(b => b.url === BASE + '/')));
+  {
+    const url = BASE + '/', extra = ['Research', 'Seaview'].map(folder => ({ url, folder, title: 'Plans' }));
+    bookmarks.addMany(extra, 'home');
+    const copies = () => bookmarks.list('home').filter(b => b.url === url);
+    const [first, second] = copies();
+    const rows = () => S("[...document.querySelectorAll('#listItems .m')].map(e=>e.textContent).join(',')");
+    try {
+      cmdD.click();
+      check('344 bookmark toggle asks which folder without deleting a copy', !!await until(async () => await visible('#list') &&
+        await rows() === 'Research,Seaview') && copies().length === 2);
+      esc(); await until(async () => !await visible('#list'));
+      check('344 address bar finds the right folder even when that URL has a different last copy',
+        (await S("dot.omni.suggest('research plans')")).items.some(b => b.kind === 'bookmark' && b.url === url));
+      await S("run('/bookmarks seaVIEW plans')");
+      check('344 bookmarks filter matches a folder and title', !!await until(async () => await rows() === 'Seaview'));
+      await S("document.querySelector('#listItems [data-act=del]')?.click()");
+      check('344 removing only the second copy preserves the first on disk and in the panel', !!await until(() =>
+        copies().length === 1 && copies()[0].id === first.id) && !copies().some(b => b.id === second.id) &&
+        !!await until(async () => await rows() === '') && (await S("run('/bookmarks research plans').then(()=>true)")) && await rows() === 'Research');
+    } finally {
+      esc(); await until(async () => !await visible('#list'));
+      for (const b of copies()) bookmarks.remove(b.id, 'home');
+    }
+  }
   r = await S(`dot.bookmarks.add(${JSON.stringify(BASE + '/next?bm')}, 'Kumquat notes')`);
   const sg = await S(`dot.omni.suggest('kumquat')`);
   check('bookmarks feed the omnibox', r.ok && sg.ok && sg.items.some(i => i.kind === 'bookmark' && i.url === BASE + '/next?bm'), sg.items);
