@@ -29,6 +29,8 @@ const ghostSource=fs.readFileSync(path.join(__dirname,'../pages/ghost.js'),'utf8
 const ghostList={children:[],insertBefore(n,next){const old=this.children.indexOf(n);if(old>=0)this.children.splice(old,1);const i=next?this.children.indexOf(next):this.children.length;this.children.splice(i,0,n);inserts++;}};
 for(const id of ['count','waiting','empty','normal','peekbar'])ghostIds.set(id,{textContent:'',setAttribute(k,v){this[k]=v;}});ghostIds.set('list',ghostList);
 const ghostContext=vm.createContext({cards,ghosts:[{id:1}],peekId:null,filtering:false,$:id=>ghostIds.get(id),window:{DotPageMotion:{rows(){},pop(){},time:()=>240}},setTimeout:fn=>timers.push(fn),card(g){if(!cards.has(g.id)){const classes=new Set(),li={classes,classList:{add:c=>classes.add(c),remove:c=>classes.delete(c)},remove(){ghostList.children.splice(ghostList.children.indexOf(this),1);}};cards.set(g.id,{li,attention:g.waiting});}return cards.get(g.id).li;}});
+const bodyClasses = new Set();
+ghostContext.document = { body: { classList: { contains: name => bodyClasses.has(name) } } };
 const drawStart=ghostSource.indexOf('function draw()'), drawEnd=ghostSource.indexOf('/** takeover:update');
 a.ok(drawStart>=0 && drawEnd>drawStart,'locate the production Ghost list update');
 vm.runInContext(ghostSource.slice(drawStart,drawEnd)+';draw()',ghostContext);
@@ -39,5 +41,10 @@ a.ok(first.hidden && !cards.get(2).li.hidden);a.equal(ghostIds.get('waiting')['a
 vm.runInContext('filtering=false;draw()',ghostContext);
 a.ok(!first.hidden);a.equal(cards.get(1).li,first);a.equal(inserts,2,'filtering retains existing cards');
 ghostContext.ghosts=[{id:2}];vm.runInContext('draw()',ghostContext);a.equal(ghostList.children.length,1);a.equal(timers.length,2);
+a.equal(ghostIds.get('waiting').hidden, true, 'the sole waiting card is already on screen');
+bodyClasses.add('task-replay'); vm.runInContext('draw()',ghostContext);
+a.equal(ghostIds.get('waiting').hidden, false, 'a recorded result keeps a way back to the waiting task');
+bodyClasses.clear(); vm.runInContext('draw()',ghostContext);
+a.equal(ghostIds.get('waiting').hidden, true); a.equal(inserts,2,'returning does not reinsert the live card');
 const css=fs.readFileSync(path.join(__dirname,'../pages/motion.css'),'utf8');a.match(css,/prefers-reduced-motion/);a.match(css,/display var\(--t-base\) allow-discrete/);a.ok(!css.includes('transition:all'));
 setImmediate(()=>{a.equal(removed,1,'exiting snapshots are removed');console.log('page motion self-check ok · tokens, slow shots, stagger lifecycle, batched FLIP, reduced motion and inert value snapshots');});
