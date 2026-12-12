@@ -130,6 +130,9 @@ if (SMOKE || SHOT) {
   // a main-process error is written out, never a modal "JavaScript error" box that would hang a hidden test run
   process.on('uncaughtException', e => process.stderr.write(`uncaught: ${(e && e.stack) || e}\n`));
   if (!given) process.on('exit', () => {
+    // The test runner's immediate exit skips the normal window-close flush.
+    // Settle the last visit before its disposable directory goes away.
+    history.flushAll();
     try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
     // Chromium writes profile files while it shuts down, after this runs: a detached shell removes the folder once we are gone
     try { require('node:child_process').spawn('/bin/sh', ['-c', 'sleep 2; rm -rf "$0"', tmp], { detached: true, stdio: 'ignore' }).unref(); } catch {}

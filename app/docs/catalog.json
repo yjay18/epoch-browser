@@ -4869,6 +4869,13 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "414": {
+      "summary": "Settle the last test visit before removing the temporary profile",
+      "areas": ["tests", "storage-import-recovery"],
+      "edges": [
+        {"kind": "amends", "target": "373", "scope": "Use the same pending history flush during disposable test teardown."}
+      ]
+    },
     "413": {
       "summary": "Identify the next /do model and search role defaults",
       "areas": ["providers-spend", "internal-pages-docs", "shell-ipc", "tests"],
