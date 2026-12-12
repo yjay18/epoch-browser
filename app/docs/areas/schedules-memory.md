@@ -16,6 +16,8 @@ Model memories select exact owner excerpts, never tool/page facts. Keep routine 
 
 ## Current rules
 
+§389. Resume borrows recent web tabs from the profile’s in-memory stack and archive. Do not write an extra history file. Keep request paths, local and temporary tabs, and Back and Forward entries out of these listings. Only the active trusted page can apply a selection.
+
 §374. Clearing history only dismisses recovery after the Resume clear succeeds. A failed Recall clear reloads the remaining page records on its next search.
 
 §364. Keep interrupted sessions in separate, bounded rows per window and space. Search and opening use original tab indices. A replacement needs the one-use review for its unchanged pages. Use the hidden phaseF suite and passRecovery for session workflows.

@@ -4869,6 +4869,15 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "389": {
+      "summary": "Find closed groups and archived tabs in Resume",
+      "areas": ["tabs-navigation", "schedules-memory", "storage-import-recovery", "profiles-spaces", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "364", "scope": "Include closed and archived pages beside saved sessions."},
+        {"kind": "amends", "target": "343", "scope": "Invalidate stale reopen tokens along with history."},
+        {"kind": "amends", "target": "27", "scope": "Retain split pairs and the entire recoverable close."}
+      ]
+    },
     "388": {
       "summary": "Keep background bars from redirecting shortcuts and agent prompts",
       "areas": ["shell-ipc", "extensions-plugins", "tests"],

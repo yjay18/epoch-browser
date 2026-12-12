@@ -43,6 +43,7 @@ function create(c) {
     lifetime.cleared = true;
     lifetime = { cleared: false };
     closed.length = 0;
+    require('./resume').recentChanged(c.profile);
   }
   let findWc = null;       // the WebContents the current search runs in
   const data = zoomFile ? store.readJson(zoomFile) : null;
@@ -194,7 +195,9 @@ function snapshotTab(m, id, state = m.listAll()) {
     }
   } catch {} // A stale renderer must not lose the captured address, place, group or split.
   const fileRoots = m.fileRootsOf?.(id);
-  return { id, url: t.url, space, at, ...(fileRoots?.length ? { fileRoots } : {}), ...(history ? { history } : {}), ...(t.muted ? { muted: true } : {}),
+  return { id, url: t.url, space, at, ...(t.temporary ? { temporary:true } : {}),
+    ...(t.title ? { title:String(t.title).slice(0,300) } : {}),
+    ...(fileRoots?.length ? { fileRoots } : {}), ...(history ? { history } : {}), ...(t.muted ? { muted: true } : {}),
     ...(t.pinned ? { pinned: true } : {}), ...(t.split ? { split: t.split } : {}),
     ...(g ? { group: { id: g.id, name: g.name, color: g.color, collapsed: g.collapsed } } : {}) };
 }
@@ -202,19 +205,24 @@ function snapshotTab(m, id, state = m.listAll()) {
 /** tabs.js hook before one tab closes. */
 function onClosed(tab, P) { return onClosedBatch(tab ? [tab] : [], P); }
 
-/** Tabs closed together are one reopen entry. The token lets chat Undo consume only its own entry. */
-const MAX_BATCH = 500;
+/** Each close gets its own undo token. Large group/menu closes can exceed
+ * the 500-tab limit already enforced on one Chat or multiselect action. */
+const MAX_BATCH = 500, MAX_REOPEN = MAX_BATCH * MAX_CLOSED;
 function onClosedBatch(list, P) {
-  const batch = Array.isArray(list) ? list.filter(t => t && typeof t.url === 'string' && t.url && Number.isInteger(t.at)).slice(0, MAX_BATCH) : [];
-  if (!batch.length || !P) return null;
-  const { closed, lifetime } = of(P), entry = { batch, restored: new Map(), lifetime };
-  closed.push(entry);
-  if (closed.length > MAX_CLOSED) closed.shift();
-  return entry;
+  const all = Array.isArray(list) ? list.filter(t => t && typeof t.url === 'string' && t.url && Number.isInteger(t.at)) : [];
+  if (!all.length || !P || all.length > MAX_REOPEN) return null;
+  const { closed, lifetime } = of(P), restored = new Map(), closedAt = Date.now();
+  // Pop in strip order. Share restored ids so split pairs can straddle the boundary.
+  for (let i = Math.floor((all.length - 1) / MAX_BATCH) * MAX_BATCH; i >= 0; i -= MAX_BATCH) {
+    closed.push({ batch:all.slice(i,i+MAX_BATCH), restored, lifetime, closedAt });
+  }
+  if (closed.length > MAX_CLOSED) closed.splice(0, closed.length - MAX_CLOSED);
+  require('./resume').recentChanged(P);
+  return closed.at(-1);
 }
 function forgetClosed(P, entry) {
   const closed = of(P).closed, at = closed.indexOf(entry);
-  if (at >= 0) closed.splice(at, 1);
+  if (at >= 0) { closed.splice(at, 1); require('./resume').recentChanged(P); }
 }
 /** Reopen lazily, keeping navigation history, strip positions, groups and split pairs. */
 function reopenBatch(m, batch, restored = new Map()) {
@@ -224,6 +232,7 @@ function reopenBatch(m, batch, restored = new Map()) {
     const n = m.normalizeInput(t.url);
     if (!n.ok) continue;
     const id = m.create({ url: n.url, owner: false, fileRoots: require('./local-file-session').restoreRoots(t.fileRoots, n.url), space: t.space, history: t.history, activate: false, lazy: true });
+    if (id == null) continue;
     restored.set(t.id, id);
     if (t.muted) m.setMuted(id, true);
     if (t.pinned) m.pin(id, true);
@@ -235,9 +244,14 @@ function reopenBatch(m, batch, restored = new Map()) {
     m.move(id, t.at, gid != null ? { group: gid } : {});
     made.push(id);
   }
-  for (const t of batch) if (t.split?.side === 'left' && restored.has(t.id)) {
-    const right = restored.get(t.split.with) ?? t.split.with;
-    if (m.has(right)) m.split(restored.get(t.id), right, { ratio: t.split.ratio, activate: false });
+  // Two sides may come back separately through Resume and the shortcut.
+  // Restore a pair once, without breaking a newer split made in between.
+  const fresh = new Set(made);
+  for (const t of batch) if (t.split && fresh.has(restored.get(t.id))) {
+    const self = restored.get(t.id), other = restored.get(t.split.with) ?? t.split.with;
+    const left = t.split.side === 'left';
+    if ((!left && fresh.has(other)) || !m.has(other) || m.splitOf?.(other) || m.splitOf?.(self)) continue;
+    m.split(left ? self : other, left ? other : self, { ratio: t.split.ratio, activate: false });
   }
   for (const t of batch) if (t.group?.collapsed) { const gid = gids.get(t.group.id); if (gid != null) m.updateGroup(gid, { collapsed: true }); }
   if (made.length && m.spaceOf(made[0]) !== m.currentSpace()) m.activate(made[0]);
@@ -250,6 +264,7 @@ function reopen(P) {
   const m = T(P);
   if (!m) return null;
   const closed = of(P).closed;
+  if (closed.length) require('./resume').recentChanged(P);
   while (closed.length) {
     const c = closed.pop();
     if (c.batch) {
@@ -278,4 +293,4 @@ function devtools(P) {
   else wc.openDevTools({ mode: 'detach' });
 }
 
-module.exports = { FACTORS, step, of, create, register, onNavigated, onContextMenu, onClosed, onClosedBatch, snapshotTab, reopenBatch, forgetClosed, reopen, zoom, devtools, contextMenuItems };
+module.exports = { FACTORS, MAX_REOPEN, step, of, create, register, onNavigated, onContextMenu, onClosed, onClosedBatch, snapshotTab, reopenBatch, forgetClosed, reopen, zoom, devtools, contextMenuItems };

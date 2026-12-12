@@ -96,8 +96,103 @@ async function resume() {
     copy.dispose();
     captured.dispose();
     manager.isOwnerTyping = () => true; assert.throws(() => R.apply(manager, row, { mode: 'replace' }));
+    await recentTabs();
     console.log('resume self-check ok');
   } finally { require('../settings-store').of.drop(P.id); fs.rmSync(root, { recursive: true, force: true }); }
+}
+async function recentTabs() {
+  const R = require('../resume'), nav = require('../nav-extras'), archives = require('../archived-tabs');
+  const root = temp(), P = {id:'a11ce001',dir:root}, other = {id:'a11ce002',dir:path.join(root,'second')};
+  const sender = {}, opened = [], handlers = {}, events = [];
+  const m = {
+    activeId:()=>10, wcOf:()=>sender, currentSpace:()=>'home', has:id=>opened.some(t=>t.id===id),
+    spaces:{ has:()=>true, labelOf:()=>'Fieldwork', defaultId:()=>'home' },
+    move(){}, activate(){}, spaceOf:()=>'home', normalizeInput:url=>({ok:true,url}),
+    create(t){opened.push({...t,id:100 + opened.length});return opened.at(-1).id;},
+    internalContents:name => {assert.equal(name,'resume');return [{isDestroyed:()=>false,send:(ch,d)=>events.push({ch,d})}];}
+  };
+  const meta = {profile:P,W:{tabs:m},sender};
+  R.register({handle:(name,fn)=>handlers[name]=fn,windowsOf:p=>p===P?[meta.W]:[]});
+  const list = (profile=P) => handlers['resume:list']({recent:true},{...meta,profile}).recent;
+  const reopen = (id, selected=[0], details=meta) => handlers['resume:apply']({id,mode:'reopen',selected}, details);
+  try {
+    const archive=archives.of(P);
+    const closed=nav.onClosedBatch(['Harbour','Coast'].map((title,i)=>({
+      id:i+1, at:i, title, url:'https://island.invalid/'+i+'?q=SECRET', space:'home',
+      history:{entries:[{url:'https://previous.invalid/',title:'SECRET'}],index:0}
+    })),P);
+    const saved=archive.add({title:'Timetables',url:'https://trains.invalid/',space:'home'});
+    nav.onClosed({id:3,at:1,space:'home',url:saved.url,archivedId:saved.id},P);
+    const special = [
+      {url:'file:///tmp/fixture.html'}, {url:'dot://chat'}, {url:'https://temporary.invalid/',temporary:true},
+      {url:'https://user:pass@hidden.invalid/'}, {url:'https://special.invalid/',fileRoots:[root]}
+    ];
+    nav.onClosedBatch(special.map((t,i)=>({...t,id:10+i,at:i,space:'home'})), P);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(events,[{ch:'resume:changed',d:{recent:true}}],'one invalidation without a title or address');
+    const rows=list(), group=rows.find(r=>r.kind==='closed'), archived=rows.find(r=>r.kind==='archived');
+    assert.equal(rows.length,2,'no duplicate archive or temporary, internal, credentialed or local pages');
+    assert.deepEqual(group.state.tabs.map(t=>t.title),['Harbour','Coast']);
+    assert.equal(group.spaceLabel,'Fieldwork');
+    assert.doesNotMatch(JSON.stringify(rows),/SECRET|previous\.invalid|fileRoots|history|[?]q=/);
+    assert.equal(fs.existsSync(path.join(root,'resume.json')),false,'no new history file');
+    assert.deepEqual(list(other),[]); assert.deepEqual(list({...P,incognito:true}),[]);
+    for (const profile of [other,{...P,incognito:true}]) {
+      for (const r of rows) assert.equal(reopen(r.id,[0],{...meta,profile}).ok,false);
+    }
+    for (const selected of [null, [], [0,0], [1,2], [-1], ['0'], [0.5]]) assert.equal(reopen(group.id,selected).ok,false);
+    assert.equal(reopen(archived.id,[1]).ok,false);
+    assert.equal(reopen(group.id,[1],{...meta,sender:{}}).ok,false);
+    assert.equal(opened.length,0);
+    const create=m.create;
+    try {
+      m.create=()=>null;
+      assert.equal(reopen(group.id,[1]).ok,false);
+      assert.deepEqual(list().find(r=>r.kind==='closed'),group,'a failed reopen leaves both choices intact');
+      assert.equal(reopen(archived.id).ok,false);
+      assert.equal(archive.has(saved.id),true,'a failed reopen must keep the archive');
+    } finally { m.create=create; }
+    assert.ok(reopen(group.id,[1]).ok);
+    assert.equal(opened[0].url,'https://island.invalid/1?q=SECRET');
+    assert.equal(opened[0].history.entries[0].title,'SECRET','the new tab still gets its own history');
+    assert.equal(closed.restored.size,1,'Chat Undo can see a partial reopen');
+    const remaining = list().find(r=>r.kind==='closed');
+    assert.notEqual(remaining.id,group.id);
+    assert.equal(reopen(group.id).error,'not-found','a stale selection cannot reopen a sibling');
+    assert.ok(reopen(archived.id).ok); assert.equal(archive.has(saved.id),false);
+    assert.equal(reopen(archived.id).error,'not-found');
+    nav.of(P).clearClosed(); assert.deepEqual(list(),[]);
+    assert.equal(reopen(remaining.id).error,'not-found');
+    assert.equal(opened.length,2);
+    // Either half can come back first. A new split formed in the meantime wins.
+    for (const [first,paired] of [[0,false],[1,false],[0,true],[1,true]]) {
+      const splits=[];
+      m.split=(a,b,opts)=>splits.push([a,b,opts.ratio]);
+      const start=opened.length, initial=100+start;
+      m.splitOf=id=>paired && id===initial ? {left:id,right:10} : null;
+      nav.onClosedBatch(['left','right'].map((side,i)=>({
+        id:20+i,at:i,space:'home',url:'https://island.invalid/'+side+'?q=SECRET',
+        title:'island.invalid/'+side+'?q=SECRET',split:{side,with:21-i,ratio:0.6}
+      })),P);
+      const [pair]=list();
+      assert.doesNotMatch(JSON.stringify(pair),/SECRET/,'an address used as a title omits the path and query');
+      assert.ok(reopen(pair.id,[first]).ok);
+      assert.deepEqual(splits,[]);
+      assert.ok(reopen(list()[0].id,[0]).ok);
+      assert.deepEqual(splits,paired ? [] : [[initial+first,initial+1-first,0.6]]);
+      assert.deepEqual(list(),[]);
+    }
+    const many=Array.from({length:501},(_,i)=>({id:30+i,at:i,space:'home',url:'https://island.invalid/'+i}));
+    nav.onClosedBatch(many,P);
+    const batches=list(), count=opened.length;
+    assert.deepEqual(batches.map(row=>row.state.tabs.length),[500,1]);
+    for (const row of batches) assert.ok(reopen(row.id,row.state.tabs.map((_,i)=>i)).ok);
+    assert.deepEqual(opened.slice(count).map(t=>t.url),many.map(t=>t.url));
+    assert.deepEqual(list(),[]);
+  } finally {
+    for (const p of [P,other]) for(const store of [nav,archives,R,require('../settings-store')]) store.of.drop(p.id);
+    fs.rmSync(root,{recursive:true,force:true});
+  }
 }
 // Fail between the actual file operations and then restart the same transaction.
 // File names, data, encryption and the injected disk errors are synthetic.

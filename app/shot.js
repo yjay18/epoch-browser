@@ -1757,7 +1757,8 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     ];
     const pages = info.map(([title, host],i) => ({ id:i+1, title, url:'https://' + host + '.test/coast/' + title.toLowerCase().replace(/ /g,'-') }));
     const now = Date.now();
-    let rwc, rid, home;
+    const nav = require('./nav-extras'), archive = require('./archived-tabs').of(profile);
+    let rwc, rid, home, batch, savedWalk;
     try {
       await S('closePanel();true');
       prefs.configure({theme:'dot-dark',auto:{...saved.auto,mode:'off'}});
@@ -1795,8 +1796,36 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
         await R("document.getElementById('cancel').click();true");
         await R("const q=document.getElementById('resumeQuery');q.value='train';q.dispatchEvent(new Event('input',{bubbles:true}));true");
         await snap('search');
+        const group = {id:879,name:'Porto by train',color:require('./tab-groups').COLORS[1].hex};
+        const outbound = [['Lisbon to Porto · Direct services','rail'],['Two adults · Off-peak fares','tickets'],['Evening departures from Porto','timetable']];
+        batch = nav.onClosedBatch(outbound.map(([title,host],i)=>({
+          id:800+i, title, space, group, url:'https://'+host+'.test/time?private=fixture', at:i
+        })),profile);
+        savedWalk = archive.add({title:'Sintra cliff walk at low tide',url:'https://walks.test/sintra',space},now-90*60000);
+        rwc.setBackgroundThrottling(false);
+        await R("loadResume().then(()=>true)");
+        await until('closed and archived results',()=>R("items.some(r=>r.kind==='closed' && r.name==='Porto by train') && items.some(r=>r.kind==='archived')"));
+        await R("query.value='';draw();select(results.find(i=>i.row.name==='Porto by train'));true");
+        await snap('recent');
+        prefs.configure({theme:'dot-dark'});
+        await R("document.querySelector('[data-source=closed]').click();$('sessionTabs').querySelectorAll('input')[1].click();true");
+        await snap('closed');
+        await R("document.querySelector('[data-source=archived]').click();true");
+        await snap('archived');
+        await R("document.querySelector('[data-source=all]').click();query.value='train';draw();true");
+        await snap('combined');
+        for (const w of [rwc,swc]) if (w.debugger.isAttached()) await unfit(w);
+        win.setMinimumSize(360,480); win.setContentSize(388,576); win.emit('resize');
+        await until('narrow Resume width',()=>shellView.getBounds().width===388);
+        await fit(swc,{width:388,height:576}); await fit(rwc,tabs.viewOf(rid).getBounds());
+        await R("query.value='';draw();document.querySelector('[data-source=closed]').click();true");
+        if (await R("document.documentElement.scrollWidth>innerWidth || [...document.querySelectorAll('button,input,select')].some(b=>b.getClientRects().length && b.getBoundingClientRect().right>innerWidth+1)"))
+          throw Error('Clipped narrow Resume control');
+        await snap('closed-compact');
       }
     } finally {
+      if (batch) nav.forgetClosed(profile,batch);
+      if (savedWalk) archive.remove(savedWalk.id);
       for (const w of [rwc,swc,home]) if (w && !w.isDestroyed() && w.debugger.isAttached()) await unfit(w);
       if (rid && tabs.has(rid)) tabs.close(rid);
       if (tabs.has(before)) tabs.activate(before);

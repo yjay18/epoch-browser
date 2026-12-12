@@ -3,6 +3,11 @@
 #resume header, #resume h1, .find, .open-actions, #review, #sessionTabs label { display:flex; align-items:center; }
 #resume header { justify-content:space-between; gap:20px; padding:0 0 24px; }
 #resume h1 { font:600 24px/1.2 var(--sans); letter-spacing:-.03em; gap:14px; }
+#resumeSources { display:flex; align-items:center; gap:2px; padding:3px; border:1px solid var(--line); border-radius:10px; }
+#resumeSources[hidden], #resumeSources button[hidden] { display:none; }
+#resumeSources button { border:0; border-radius:7px; background:transparent; color:var(--soft); font:500 12.5px/1.5 var(--sans); padding:4px 11px; cursor:pointer; }
+#resumeSources button:hover { color:var(--fg); background:var(--hover); }
+#resumeSources button[aria-pressed=true] { color:var(--fg); background:var(--fill-hover); }
 .find { position:relative; min-width:0; width:min(298px,55%); color:var(--muted); }
 .find svg { width:16px; height:16px; position:absolute; left:11px; pointer-events:none; }
 #resumeQuery { min-width:0; width:100%; padding-left:34px; font-size:13px; height:34px; }
@@ -25,7 +30,7 @@
 #resume section { padding:26px 0 0 clamp(20px,3vw,42px); min-width:0; min-height:0; display:flex; flex-direction:column; }
 .detail { display:grid; grid-template-columns:minmax(0,1fr) max-content; column-gap:10px; align-items:center; margin-bottom:18px; }
 #sessionName { font:600 19px/1.35 var(--sans); letter-spacing:-.015em; }
-#sessionWhen { font:12px/1.55 var(--mono); color:var(--muted); grid-row:2; margin-top:4px; }
+#sessionWhen { font:12px/1.55 var(--mono); color:var(--muted); grid-row:2; margin-top:4px; overflow-wrap:anywhere; }
 #clearPicks { grid-area:1/2/3/3; }
 #sessionTabs { list-style:none; margin:0; padding:0; border-bottom:1px solid var(--line); }
 #sessionTabs li { border-top:1px solid var(--line); }
@@ -48,6 +53,9 @@
 #resumeStatus { margin-left:calc(28% + 40px); overflow-wrap:anywhere; }
 @media (max-width:890px) {
   #resume { width:calc(100% - 52px); }
+  #resume header { flex-wrap:wrap; row-gap:14px; }
+  #resumeSources { order:1; max-width:100%; }
+  #resumeSources button { padding-inline:clamp(5px,2.4vw,12px); }
   #states { padding-right:12px; }
   .open-actions .btn { font-size:12.5px; padding-inline:11px; }
   #replace { margin-left:0; }

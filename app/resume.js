@@ -130,14 +130,108 @@ function apply(m, row, { mode, selected } = {}) {
   m.activate(active);
   return { ok: true };
 }
+// A recent row borrows an existing reopen token. No extra history is saved.
+// The token changes after a partial reopen, so old checkbox positions cannot
+// unexpectedly refer to different tabs in this window or a second window.
+const recentIds = new WeakMap(), changed = new Set();
+let notifyRecent;
+function recentChanged(P) {
+  if (!notifyRecent || !P || P.incognito || changed.has(P)) return;
+  changed.add(P);
+  setImmediate(() => { changed.delete(P); notifyRecent(P); });
+}
+function recentSite(tab) {
+  if (tab.temporary || tab.archivedId || tab.fileRoots?.length) return null;
+  let url;
+  try { url = new URL(tab.url); } catch { return null; }
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return null;
+  // Untitled tabs sometimes use the URL as the title. Keep request paths,
+  // query strings, native history and local grants out of this response.
+  const raw = String(tab.title || '').trim();
+  const title = /^https?:\/\//i.test(raw) || raw.includes(tab.url) ||
+    raw.toLowerCase().startsWith(url.host + '/') ? '' : raw.slice(0,300);
+  return { url:url.origin, title, ...(tab.group?.name ? {groupName:tab.group.name} : {}) };
+}
+function closedTabs(entry) {
+  if (!entry.batch || entry.lifetime?.cleared) return [];
+  const tabs = [];
+  for (const tab of entry.batch) {
+    if (!Number.isInteger(tab.id) || entry.restored.has(tab.id)) continue;
+    const display = recentSite(tab);
+    if (display) tabs.push({tab,display});
+  }
+  return tabs;
+}
+function recentList(P, m) {
+  if (P.incognito || !m) return [];
+  const result = [], archives = require('./archived-tabs');
+  const add = (kind, id, at, space, tabs) => {
+    const first = tabs[0];
+    const group = first.groupName && tabs.every(t => t.groupName === first.groupName);
+    result.push({ kind, id, at, spaceLabel:m.spaces.labelOf(space) || '',
+      name:group ? first.groupName : first.title || new URL(first.url).host, state:{tabs} });
+  };
+  for (const entry of require('./nav-extras').of(P).closed) {
+    const tabs = closedTabs(entry);
+    if (!tabs.length) continue;
+    if (!recentIds.has(entry)) recentIds.set(entry, 'closed-' + crypto.randomBytes(12).toString('hex'));
+    add('closed', recentIds.get(entry), entry.closedAt, tabs[0].tab.space, tabs.map(t=>t.display));
+  }
+  for (const item of archives.of(P).search('', archives.MAX)) {
+    const tab = recentSite(item);
+    if (tab) add('archived', 'archived-' + item.id, item.at, m.spaces.has(item.space) ? item.space : m.spaces.defaultId(), [tab]);
+  }
+  return result.reverse().sort((a,b) => b.at - a.at);
+}
+function reopen(P, m, id, selected) {
+  const gone = { ok:false, error:'not-found', message:'These tabs are no longer available' };
+  if (P.incognito || typeof id !== 'string' || !Array.isArray(selected) || !selected.length ||
+    selected.length > 500 || !selected.every(n => Number.isInteger(n) && n >= 0) || new Set(selected).size !== selected.length) return gone;
+  if (/^archived-[a-f0-9]{16}$/.test(id)) {
+    if (selected.length !== 1 || selected[0] !== 0) return gone;
+    const archives = require('./archived-tabs').of(P);
+    const key = id.slice('archived-'.length), tab = archives.reopen(m, key);
+    if (tab == null) return gone;
+    return { ok:true, ...(archives.has(key) ? { message:'Tab opened. Could not update the archive.' } : {}) };
+  }
+  const nav = require('./nav-extras');
+  const entry = nav.of(P).closed.find(e => recentIds.get(e) === id);
+  if (!entry) return gone;
+  const tabs = closedTabs(entry), chosen = selected.map(i => tabs[i]?.tab);
+  if (chosen.some(t => !t)) return gone;
+  let first;
+  try { first = nav.reopenBatch(m, chosen, entry.restored); }
+  finally {
+    // Keep ⌘⇧T and Chat Undo in sync even if a later tab failed to open.
+    const opened = new Set(chosen.filter(t => m.has(entry.restored.get(t.id))));
+    if (opened.size) {
+      recentIds.delete(entry);
+      entry.batch = entry.batch.filter(t => !opened.has(t));
+      if (!entry.batch.length) nav.forgetClosed(P, entry);
+      else recentChanged(P);
+    }
+  }
+  if (first == null) return gone;
+  m.activate(first);
+  return {ok:true};
+}
 function register(ctx) {
   const reviews = new WeakMap();
+  notifyRecent = P => {
+    for (const W of ctx.windowsOf?.(P) || []) {
+      for (const wc of W.tabs?.internalContents('resume') || []) if (!wc.isDestroyed()) wc.send('resume:changed', { recent:true });
+    }
+  };
   ctx.handle('resume:open', (_, { W }) => ({ ok: true, id: W.tabs.openInternal('resume') }));
-  ctx.handle('resume:list', (_, { profile }) => ({ ok: true, items: of(profile).list() }), 'resume');
+  ctx.handle('resume:list', ({recent}, { profile, W }) => ({
+    ok:true, ...(recent === true ? {} : {items:of(profile).list()}), recent:recentList(profile, W?.tabs)
+  }), 'resume');
   ctx.handle('resume:apply', ({ id, mode, selected, review }, { profile, W, sender }) => {
-    const m = W.tabs, row = of(profile).get(id);
-    if (!row) return {ok:false, error:'not-found', message:'This session is no longer available'};
+    const m = W.tabs;
     if (m.wcOf(m.activeId()) !== sender) return {ok:false, message:'Return to Resume to open tabs'};
+    if (mode === 'reopen') return reopen(profile, m, id, selected);
+    const row = of(profile).get(id);
+    if (!row) return {ok:false, error:'not-found', message:'This session is no longer available'};
     if (mode === 'review' || mode === 'replace') {
       // Bind the destructive action to the pages the owner reviewed in this
       // specific window. Never close tabs opened or navigated in the meantime.
@@ -157,5 +251,5 @@ function register(ctx) {
     return apply(m, row, { mode, selected });
   }, 'resume');
 }
-module.exports = { of, create, prune, apply, register, LIMIT };
+module.exports = { of, create, prune, apply, register, recentChanged, LIMIT };
 if (require.main === module) require('./test/phase-f').resume().catch(e => { console.error(e); process.exitCode = 1; });

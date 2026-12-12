@@ -180,10 +180,15 @@ function moveGroupOut(P, m, gid, ctx) {
  */
 function closeMany(P, m, ids, record, focus) {
   const nav = require('./nav-extras'), busy = busyTabs(P), reasons = new Set(), snapshots = new Map();
+  const unique = [...new Set(ids)];
+  if (unique.length > nav.MAX_REOPEN) {
+    pc(P)?.send?.('listen:error', { ok:false, message:'Too many tabs to reopen safely. Close a smaller selection.' });
+    return 0;
+  }
   let state;
   try { state = m.listAll(); } catch {}
   const rows = new Map(Object.values(state?.spaces || {}).flatMap(s => s.tabs).map(t => [t.id, t]));
-  const targets = [...new Set(ids)].filter(id => {
+  const targets = unique.filter(id => {
     if (!m.has(id) || rows.get(id)?.tour) return false;
     const unit = unitOf(m, id);
     const reason = unit.some(id => rows.get(id)?.pinned) ? 'pinned tabs stay' : unit.some(id => m.isOwnerTyping?.(id)) ? 'the owner is typing in this tab' : unit.some(id => busy.includes(id)) ? BUSY.message : null;
@@ -797,7 +802,7 @@ if (require.main === module) {
     M = strip6(); M.pair = { left: 3, right: 4, ratio: 0.5 }; M.active = 5;
     assert.deepEqual(await call({ op: 'close-others', id: 3 }), { ok: true, closed: 2 });
     assert.deepEqual(M.log, [['activate', 3], ['close', 2, { quiet: true }], ['close', 5, { quiet: true }]], 'active first, so no neighbour is shown on the way');
-    assert.deepEqual([batches.at(-1)[0], batches.at(-1)[1].map(({ id, history, ...t }) => t)], [P, [{ url: 'https://t2.example/', space: 'home', at: 1 }, { url: 'https://t5.example/', space: 'home', at: 4 }]], 'one ⌘⇧T entry: each tab\'s address and place');
+    assert.deepEqual([batches.at(-1)[0], batches.at(-1)[1].map(({ id, history, ...t }) => t)], [P, [{ title: 'Tab 2', url: 'https://t2.example/', space: 'home', at: 1 }, { title: 'Tab 5', url: 'https://t5.example/', space: 'home', at: 4 }]], 'one ⌘⇧T entry: each tab\'s address and place');
     assert.deepEqual(M.tabs.map(t => t.id), [1, 3, 4, 6, 10]);
     M = strip6(); M.active = 4;
     assert.deepEqual(await call({ op: 'close-right', id: 2 }), { ok: true, closed: 3 });
@@ -810,6 +815,15 @@ if (require.main === module) {
     assert.deepEqual(await call({ op: 'close-right', id: 5 }), { ok: true, closed: 0 });
     assert.ok(M.tabs.some(t => t.id === 6), 'a pinned tab after it stays');
 
+    // Refuse the action before closing anything if even an empty stack would drop a tab.
+    {
+      M = strip6();
+      const before = batches.length, limit = require('./nav-extras').MAX_REOPEN;
+      assert.equal(closeMany(P,M,Array.from({length:limit+1},(_,i)=>i)),0);
+      assert.equal(batches.length,before);
+      assert.equal(M.log.length,0);
+      assert.match(sent.at(-1)[1].message,/smaller selection/);
+    }
     // A bad renderer loses only optional history; every removed tab enters one batch.
     {
       M = fake([1, 2, 3, 4, 5, 6].map(id => ({ id, group: 7 })), [{ id: 7, name: 'Research', color: G }]);

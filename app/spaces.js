@@ -229,6 +229,7 @@ async function removeSpace(P, name, pc, ctx) {
     // Closed-tab undo must not recreate a deleted space in a different partition.
     const closed = nav.of(P).closed;
     for (const entry of [...closed]) if ((entry.batch || [entry]).some(t => t.space === id)) nav.forgetClosed(P, entry);
+    require('./resume').recentChanged(P);
     for (const b of data.bookmarks) marks.remove(b.id);
     ctx.saveSessions?.();
     return { ok: true, deleted: id, tabs: count, movedTo: choice === 'close' ? null : target };
@@ -266,6 +267,7 @@ function register(ctx) {
     const m = tabs.of(profile);
     if (m) m.refresh();
     require('./ghost').refresh();
+    require('./resume').recentChanged(profile);
     return { ok: true };
   }, ['shell', 'settings']);
 }

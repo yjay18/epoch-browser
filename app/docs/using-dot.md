@@ -86,7 +86,8 @@ Group, split, busy-task and owner-typing protections also constrain bulk closes.
 Saved sessions restore URLs/titles, tab order, groups, pins and splits.
 After an unexpected quit, Restore reopens your previous windows and keeps any tabs opened while you were deciding. **Save in Resume** keeps the previous windows for later. **Choose tabs…** opens the same list without opening the sites.
 Use `/resume` to search saved windows by tab, address, group or space. Opening tabs adds them to this space. Choose a subset with the checkboxes. To start separately, open a complete session as a new space. Replacing the current space asks for confirmation and stops if the tabs change. Reopen local files from disk.
-Resume follows the retention period in Settings. Clearing history also clears these saved sessions.
+In **Resume**, switch between **Sessions**, **Closed** and **Archived** without clearing the search. Choose one web tab or a whole group. Reopen keeps the other closed tabs available for Cmd+Shift+T on Mac or Ctrl+Shift+T on Windows. Groups over 500 tabs appear in batches.
+Closed tabs stay in memory during this run. Saved sessions follow the retention period in Settings. Clearing history clears these sessions, recently closed tabs and archives.
 Dot saves up to 500 tabs per space in each window. If you have more, it prioritizes the selected tab, its split partner and pins. Bookmark extras before quitting.
 Large sessions may keep fewer Back and Forward entries.
 Only active restored tabs load immediately; background pages load on demand.

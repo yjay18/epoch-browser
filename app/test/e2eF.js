@@ -241,6 +241,114 @@ module.exports = async ({ check, until, P0, mainExports, invoke, base, loaded })
     check('364 selected search result uses its original index and leaves other tabs alone',
       !!await until(()=>manager.wcOf(manager.activeId())?.getURL()===two) &&
       manager.has(arriving) && !manager.list().tabs.some(t=>[one,other].includes(t.url)));
+    // Close real web tabs in the disposable recovery profile. Each reopen
+    // goes through the trusted page with the original session still present.
+    const throttle = reader.getBackgroundThrottling();
+    const queryFor = text => R(`query.value=${JSON.stringify(text)};query.dispatchEvent(new Event('input',{bubbles:true}));true`);
+    const findSource = source => R(`document.querySelector('[data-source="${source}"]').click();true`);
+    const ferry = base + '/?westbound-unlisted', map = base + '/?harbour-unlisted';
+    const groupTabs = [];
+    let beforeClear;
+    try {
+      reader.setBackgroundThrottling(false);
+      for (const [url,title] of [[ferry,'Morning departure'],[map,'Island chart']]) {
+        const id = manager.create({url}); groupTabs.push(id);
+        const wc = manager.wcOf(id);
+        await until(()=>!wc.isLoading() && wc.getURL()===url);
+        await wc.executeJavaScript(`document.title=${JSON.stringify(title)};true`);
+        await until(()=>manager.list().tabs.find(t=>t.id===id)?.title===title);
+      }
+      if (!manager.group(groupTabs,{name:'Ferry plans',color:require('../tab-groups').COLORS[1].hex})) throw Error('could not group the two ferry tabs');
+      if (!manager.split(...groupTabs,{ratio:0.6}).ok) throw Error('could not pair the two ferry tabs');
+      manager.activate(rid);
+      await queryFor('tide');
+      await R("$('sessionTabs').querySelector('input').click();true");
+      const batch = await invoke('tabs:close-many',bar,{ids:groupTabs});
+      const present = await until(()=>R("items.some(r=>r.kind==='closed' && r.name==='Ferry plans')"));
+      check('389 closing a group updates Resume without disturbing checked items or the filter',
+        batch.closed===2 && present && await R("picked.size===1 && query.value==='tide' && $('sessionTabs').querySelector('input').checked"),
+        {batch,present,view:await R('({picked:picked.size,filter:query.value,rows:items.filter(r=>r.kind).length})')});
+      await queryFor(''); await findSource('closed');
+      const group = await R(`items.find(r=>r.kind==='closed' && r.name==='Ferry plans')`);
+      check('389 the group has its titles and space, without real request targets or navigation history',
+        group?.state.tabs.length===2 && group.spaceLabel===manager.spaces.labelOf(scope) &&
+        !/unlisted|history|fileRoots/.test(JSON.stringify(group)) && group.state.tabs[1].title==='Island chart');
+      if (!group) throw Error('missing closed group');
+      await R("$('sessionTabs').querySelectorAll('input')[1].click();true");
+      const renamed = await invoke('spaces:rename',bar,{name:scope,label:'Ferry research'});
+      check('389 the group follows a renamed space and keeps checked items', renamed.ok &&
+        !!await until(()=>R("$('sessionWhen').textContent.includes('Ferry research') && picked.has(1) && $('sessionTabs').querySelectorAll('input')[1].checked")));
+      const op = {id:group.id,mode:'reopen',selected:[1]};
+      check('389 shell and web content cannot use the Resume action',
+        (await invoke('resume:apply',bar,op)).error==='forbidden' && (await invoke('resume:apply',manager.wcOf(live),op)).error==='forbidden');
+      await queryFor('island chart');
+      check('389 closed results reopen only matching tabs and never offer replacement',await R(`
+        $('sessionTabs').children.length===1 && $('openPicks').textContent==='Reopen 1 tab' &&
+        $('openSpace').hidden && $('replace').hidden && !sources.hidden`));
+      await R("$('openPicks').click();true");
+      const opened = await until(()=>manager.wcOf(manager.activeId())?.getURL()===map);
+      const firstGroup = manager.list().tabs.find(t=>t.url===map)?.group;
+      check('389 selected closed result restores its group, preserving the existing tabs',
+        opened && manager.groupOf(firstGroup)?.name==='Ferry plans' && !manager.list().tabs.some(t=>t.url===ferry) && manager.has(live));
+      check('389 inactive Resume cannot reopen the next tab', !(await invoke('resume:apply',reader,op)).ok);
+      manager.activate(rid);
+      const left = await until(()=>R("items.find(r=>r.kind==='closed' && r.name==='Ferry plans' && r.state.tabs.length===1)"));
+      check('389 the old selection cannot reopen a sibling',left && left.id!==group.id &&
+        (await invoke('resume:apply',reader,op)).error==='not-found' && !manager.list().tabs.some(t=>t.url===ferry));
+      await queryFor('');
+      const sibling = require('../nav-extras').reopen(P);
+      check('389 the normal shortcut restores just the remaining tab without duplicating the first',
+        !!await until(()=>manager.wcOf(sibling)?.getURL()===ferry) && manager.list().tabs.filter(t=>t.url===map).length===1 &&
+        manager.list().tabs.find(t=>t.url===ferry)?.group===firstGroup);
+      const pair = manager.splitOf(sibling);
+      check('389 restoring the two halves separately recovers their original split', pair?.left===sibling &&
+        pair.right===manager.list().tabs.find(t=>t.url===map)?.id && Math.abs(pair.ratio-0.6)<0.01, pair);
+      const archive = require('../archived-tabs').of(P), url = base+'/?late-return';
+      const item = archive.add({title:'Last boat home',url,space:scope});
+      manager.activate(rid);
+      await until(()=>R("items.some(r=>r.kind==='archived' && r.name==='Last boat home')"));
+      await findSource('archived'); await queryFor('last boat');
+      const saved = await R('active?.row.id');
+      await R("$('openPicks').click();true");
+      check('389 an archived page opens once in its space and leaves the archive',
+        !!await until(()=>manager.wcOf(manager.activeId())?.getURL()===url) && !archive.has(item.id));
+      manager.activate(rid);
+      check('389 a stale archived item cannot open a duplicate', (await invoke('resume:apply',reader,{...op,id:saved,selected:[0]})).error==='not-found');
+      await findSource('all');
+      await queryFor('customs quay');
+      const tram = base + '/?tram-unlisted';
+      let second;
+      try {
+        if (!mainExports.newWindow(P, () => {}).ok) throw Error('missing second recovery window');
+        second = mainExports.windowOf(P); await second.shellReady;
+        if (second === owner) throw Error('recovery test needs a second window');
+        const extra = second.tabs, id = extra.create({url:tram}), wc = extra.wcOf(id);
+        const mark = async (target, key) => {
+          await until(()=>!target.isLoading() && target.getURL()===tram);
+          await target.executeJavaScript("document.title='Customs Quay tram';true");
+          await until(()=>extra.list().tabs.find(t=>t.id===key)?.title==='Customs Quay tram');
+        };
+        await mark(wc,id);
+        extra.close(id);
+        const found = () => R("active?.row.kind==='closed' && active.row.name==='Customs Quay tram' && active.row.id");
+        const sharedId = await until(found);
+        check('389 Resume sees another window closing a tab without making itself the shortcut target',
+          sharedId && mainExports.windowOf(P)===second && await R("query.value==='customs quay' && $('openPicks').textContent==='Reopen 1 tab'"),
+          {found:!!sharedId, current:mainExports.windowOf(P)===second, view:await R("({query:query.value,source,hidden:document.hidden,matches:results.length,rows:items.filter(i=>i.kind).length})")});
+        const key = require('../nav-extras').reopen(P);
+        check('389 reopening elsewhere removes the stale result and does not lose the query',
+          !!await until(()=>extra.wcOf(key)?.getURL()===tram) && !!await until(()=>R("!active && !results.length && query.value==='customs quay'")) &&
+          !manager.list().tabs.some(t=>t.url===tram), {key,inSecond:extra.has(key),inFirst:manager.has(key)});
+        if (!extra.has(key)) throw Error('reopened in the wrong window');
+        await mark(extra.wcOf(key),key);
+        extra.close(key);
+        beforeClear = await until(found);
+        check('389 closing it again produces a fresh result', beforeClear && beforeClear!==sharedId);
+      } finally {
+        if (second && second!==owner && !second.win.isDestroyed()) second.win.close();
+        await until(()=>mainExports.windowOf(P)===owner);
+      }
+    } finally { reader.setBackgroundThrottling(throttle); }
     const late = mainExports.offerRecovery(owner,{current:scope,spaces:{[scope]:[{url:other}]}});
     const waiting = await until(()=>[...owner.prompts.values()].find(c=>c.ask.kind==='recovery'));
     const settingsId = manager.openSettings(), settingsPage = manager.wcOf(settingsId);
@@ -286,8 +394,11 @@ module.exports = async ({ check, until, P0, mainExports, invoke, base, loaded })
     check('374 Clear retry removes the saved and archived rows on disk', !archive.has(archived.id) &&
       !JSON.parse(io.readFileSync(archiveFile,'utf8')).entries.length && !JSON.parse(io.readFileSync(resumeFile,'utf8')).items.length);
     check('364 Clear history dismisses the pending recovery and clears even an inactive Resume page',
-      clear.ok && !owner.prompts.has(waiting.ask.id) && !!await until(()=>R("!$('states').children.length && !$('sessionTabs').children.length && !query.value")) &&
+      clear.ok && !owner.prompts.has(waiting.ask.id) && !!await until(()=>R("!items.length && sources.hidden && !$('states').children.length && !$('sessionTabs').children.length && !query.value")) &&
       !(await invoke('prompt:reply', bar, {id:waiting.ask.id,choice:'restore'})).ok && !manager.list().tabs.some(t=>t.url===other));
+    manager.activate(rid);
+    check('389 clearing history revokes the other window’s old reopen target', beforeClear &&
+      (await invoke('resume:apply',reader,{id:beforeClear,mode:'reopen',selected:[0]})).error==='not-found');
     if (owner.prompts.has(waiting.ask.id)) waiting.finish('cleared');
     await late;
   } finally {

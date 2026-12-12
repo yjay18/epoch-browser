@@ -10,14 +10,20 @@
 <main id="resume">
   <header>
     <h1><span class="mark" aria-hidden="true"></span>Resume</h1>
+    <div id="resumeSources" role="group" aria-label="Show tabs from" hidden>
+      <button type="button" data-source="all" aria-pressed="true">All</button>
+      <button type="button" data-source="sessions" aria-pressed="false">Sessions</button>
+      <button type="button" data-source="closed" aria-pressed="false">Closed</button>
+      <button type="button" data-source="archived" aria-pressed="false">Archived</button>
+    </div>
     <label class="find">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5"/></svg>
       <input id="resumeQuery" type="search" class="field" placeholder="Find a tab or space" aria-label="Find a tab or space" autocomplete="off" spellcheck="false" maxlength="180">
     </label>
   </header>
   <div id="sessions" hidden>
-    <nav id="states" aria-label="Past sessions"></nav>
-    <select id="sessionPicker" class="field" aria-label="Past sessions"></select>
+    <nav id="states" aria-label="Recent tabs and sessions"></nav>
+    <select id="sessionPicker" class="field" aria-label="Recent tabs and sessions"></select>
     <section aria-labelledby="sessionName">
       <div class="detail">
         <h2 id="sessionName" dir="auto"></h2>

@@ -17,6 +17,7 @@ function create(c) {
   function commit(next) {
     if (file && store.writePrivate(file, JSON.stringify({ v: 1, entries: next })) === false) return false;
     entries = next;
+    require('./resume').recentChanged(c.profile);
     return true;
   }
   function search(text = '', limit = 50) {
@@ -39,7 +40,8 @@ function create(c) {
       const e = entries.find(e => e.id === id);
       if (!e || privateWindow) return null;
       const tab = m.create({ url: e.url, space: m.spaces.has(e.space) ? e.space : m.spaces.defaultId() });
-      remove(id); return tab;
+      if (tab != null) remove(id);
+      return tab;
     }, dispose() {} };
 }
 const of = require('./profiles').scoped(create);

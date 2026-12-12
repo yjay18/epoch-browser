@@ -19,6 +19,8 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 ## Current rules
 
+§389. Reopening part of a closed group consumes just that part. Keep the remaining tabs on the same shortcut stack, invalidate the old selection and preserve any new split. Large group closes use successive entries of at most 500 tabs.
+
 §374. Auto-archive closes an idle tab only after saving the entry, including when a prior read refused further writes. Preserve saved highlights and time per site on failed clearing.
 
 §363. Discard the in-memory address-bar index when history changes. Each query supplies its own bookmark set and reads the current time. Keep the existing completion and tie ordering, including across changes of space.
