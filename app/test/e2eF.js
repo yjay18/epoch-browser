@@ -62,6 +62,44 @@ module.exports = async ({ check, until, P0, mainExports, invoke, base }) => {
       JSON.stringify(await I('[crashLog.checked, resumeDays.value, updateAuto.checked]')) === JSON.stringify(before));
   } finally { dataStore.readJson(protectedFile); if (warn) dataStore.readJson.unreadable.delete('settings.json'); }
   const fixture = path.join(P0.dir, 'f-preview.dotbackup'), originalPick = dialog.showOpenDialog;
+  const folder = fs.mkdtempSync(path.join(P0.dir,'schedule-test-'));
+  try {
+    let dest = folder;
+    dialog.showOpenDialog = async () => ({ canceled:false,filePaths:[dest] });
+    await I("openSettingsSection('backup');true");
+    await until(()=>I('!backupWeekly.disabled'));
+    await I('backupWeekly.click();true');
+    check('368 setting up a first weekly backup is a draft until it succeeds',
+      await I("backupNow.textContent==='Back up & start weekly' && backupNext.textContent==='Saves password on this device' && !backupStatus.textContent") &&
+      !(await I('dotInternal.backup.status()')).weekly);
+    await I('backupFolder.click();true');
+    if (!await until(()=>I("!backupNow.disabled && backupPath.textContent.includes('schedule-test-')"))) throw Error('Cannot choose the fixture backup folder');
+    await I("backupPassword.value='short';backupNow.click();true");
+    check('368 a short password keeps the form and focus', await I("document.activeElement===backupPassword && backupPassword.value==='short' && backupWeekly.checked"));
+    await I("backupPassword.value='fixture weekly password';backupNow.click();true");
+    const saved=await until(()=>I("!backupNow.disabled && backupLast.textContent.startsWith('Last saved') && backupNext.textContent.startsWith('Next ')"),12000);
+    const actual=await I("dotInternal.backup.status()");
+    check('368 the actual archive, status and weekly schedule agree without returning a password', !!saved &&
+      actual.weekly && actual.last && !('password' in actual) && await I("backupWeekly.checked && !backupPassword.value") &&
+      fs.readdirSync(folder).filter(n=>n.endsWith('.dotbackup')).length===1,await I('backupStatus.textContent'));
+    const rename=fs.renameSync;
+    try {
+      fs.renameSync=function(from,to,...args) {
+        if (to===path.join(P0.dir,'backup.bin')) throw Object.assign(new Error('private fixture detail'),{code:'ENOSPC'});
+        return rename.call(fs,from,to,...args);
+      };
+      await I('backupWeekly.click();true');
+      check('368 failure to stop weekly backups restores the switch and shows a fixed message',
+        !!await until(()=>I("!backupWeekly.disabled && backupWeekly.checked && backupStatus.textContent==='Backup settings could not be saved'")));
+    } finally { fs.renameSync=rename; }
+    await I('backupWeekly.click();true');
+    check('368 stop weekly works without a password', !!await until(()=>I("!backupWeekly.disabled && !backupWeekly.checked && !backupNext.textContent && backupStatus.textContent==='Weekly backups off'")) &&
+      !(await I("dotInternal.backup.status()")).weekly);
+    dest=path.join(folder,'another');
+    fs.mkdirSync(dest);
+    await I('backupFolder.click();true');
+    check('368 the last success belongs to the selected folder', !!await until(()=>I("!backupWeekly.disabled && backupPath.textContent.endsWith('another') && backupLast.textContent==='No backup yet'")));
+  } finally { dialog.showOpenDialog = originalPick; fs.rmSync(folder,{recursive:true,force:true}); }
   fs.writeFileSync(fixture, await backup.encrypt({ v: 1, files: [{ name: 'Profiles/' + P0.id + '/settings.json', data: Buffer.from('{"v":1}').toString('base64'), sealed: false }] }, 'fixture backup password'));
   try {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [fixture] });

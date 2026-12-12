@@ -85,6 +85,10 @@ Only active restored tabs load immediately; background pages load on demand.
 Split view places two tabs of the same space side by side; the bar controls the focused pane.
 The divider can be dragged or adjusted from the keyboard.
 
+In **Settings → Backup**, choose a folder and an archive password of at least ten characters. Backups cover **all profiles**, including their saved sessions and Notes. Passwords and autofill are optional. Keep the archive password somewhere safe. The bookmark and history exports cover only your current profile.
+
+To start a schedule, select **Back up weekly** and save a backup. Dot stores the password encrypted on this device while weekly backups are on. It checks at startup and hourly while running. The last success, next due date and any problems appear here. Turn off the switch to stop the schedule and forget the stored password. **Preview restore** lists what an archive will add or replace before you decide whether to restart.
+
 Cmd+T opens a tab, Cmd+W closes it, Cmd+R reloads, Cmd+F finds and Cmd+D bookmarks.
 Cmd+Plus/Minus/0 controls zoom, Cmd+P prints and Cmd+Option+I opens developer tools.
 Cmd+Shift+C copies this page’s link; Control+Tab / Control+Shift+Tab walk recent tabs in this space until you release Control (all three are rebindable in Settings › Shortcuts, and existing assignments take priority).
@@ -175,7 +179,6 @@ Browser work uses the visible page unless Background is enabled or separately ap
 Open Ghost tabs to watch, stop or take over background pages. Waiting filters the list to tasks that need attention.
 Use Steer on a running Dot task to send a correction for its next step. Escape keeps an unsent note on its card.
 If the agent needs approval, choose **Review in Chat** or **Review in bar** to visit the original request. Review leaves the decision to you. You can finish your note when the task resumes.
-If the agent needs approval, review the request in its chat or task panel first.
 Clicking, scrolling or typing in an agent-controlled page pauses its task.
 Take over pauses the task. Select Show what I do in its options to record a masked demonstration.
 When several tasks are paused, choose which one to resume in the bar. Each keeps its own draft and Keep tab choice.

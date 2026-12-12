@@ -16,6 +16,8 @@ Never run importers on real browser profiles in tests. Stage and verify before s
 
 ## Current rules
 
+§368. Treat weekly backup failures per schedule. Never advance the success date on failure or remove archives by scanning names in a folder. Save only the last four owned weekly names in the encrypted configuration. Weekly passwords are present only while enabled. The initial switch is a draft until the first successful archive.
+
 §366. `writePrivate` returns false for a protected file. Check for this explicitly when saving settings. Do not report a protected or failed write as a success or notify listeners. Only the exact protected path is affected.
 
 §364. Check the Resume version and verify an interrupted copy before replacing session.json. Retry failed copies on save. Clear history cancels deferred and pending recovery.

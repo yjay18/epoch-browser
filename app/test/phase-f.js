@@ -169,6 +169,65 @@ async function interruptedRestore(B) {
     console.log('360 interrupted restore ok · incomplete and changed staging, six boundaries, failed rollback, retry and legacy rescue');
   } finally { fs.rmSync(base,{recursive:true,force:true}); }
 }
+async function weeklyBackups(B) {
+  const root=temp(), safeStorage=safe('weekly'), handlers={}, notices=[], events=[];
+  const owners=['default','abcdabcd'].map(id=>({id,dir:path.join(root,'Profiles',id)}));
+  const [a,b]=owners, missing=path.join(root,'missing'), folder=path.join(root,'shared');
+  const config=P=>path.join(P.dir,'backup.bin');
+  const cfg=async P=>JSON.parse((await safeStorage.decryptStringAsync(fs.readFileSync(config(P)))).result);
+  const save=async (P,c)=>fs.writeFileSync(config(P),await safeStorage.encryptStringAsync(JSON.stringify(c)));
+  const status=profile=>handlers['backup:status']({},{profile});
+  const profiles={list:()=>owners,isUnlocked:P=>!P.locked};
+  const password='sample weekly archive';
+  try {
+    fs.mkdirSync(folder);
+    for (const P of owners) {
+      fs.mkdirSync(P.dir,{recursive:true});
+      fs.writeFileSync(path.join(P.dir,'settings.json'),'{"v":1}');
+    }
+    const tracked=[4,3,2,1].map(n=>'Dot-weekly-'+n+'-a001af.dotbackup');
+    const independent=['Dot-weekly-0-000000.dotbackup','Dot-backup-0-aaaaaa.dotbackup','Dot-safety-0-aaaaaa.dotbackup'];
+    for (const name of [...tracked,...independent]) fs.writeFileSync(path.join(folder,name),'untouched');
+    await save(a,{password,folder:missing,weekly:true,secrets:true,last:11});
+    await save(b,{password,folder,weekly:true,secrets:false,last:22,recent:tracked});
+    const {weekly}=B.register({root,profiles,isTest:true,handle:(ch,fn)=>handlers[ch]=fn,notify:n=>notices.push(n),
+      forProfile:P=>({sendToAll:(name,ch)=>events.push([P.id,name,ch])})},{safeStorage});
+    const tick=weekly();
+    await assert.rejects(handlers['backup:weekly']({enabled:false},{profile:b}),/busy/);
+    await tick;
+    const first=await status(a), second=await status(b);
+    assert.equal(first.problem,'folder'); assert.equal(first.last,11); assert.equal(first.secrets,true);
+    assert.ok(second.last>22 && !second.problem && second.next-second.last===7*86400000);
+    assert.ok(!JSON.stringify([first,second,notices,events]).includes(password));
+    assert.ok(!JSON.stringify([notices,events]).includes(root));
+    assert.deepEqual(events,owners.map(P=>[P.id,'settings','backup:changed']));
+    const updated=await cfg(b);
+    assert.equal(updated.recent.length,4); assert.deepEqual(updated.recent.slice(1),tracked.slice(0,3));
+    assert.ok(!fs.existsSync(path.join(folder,tracked[3])));
+    for (const name of [...independent,...tracked.slice(0,3)]) assert.equal(fs.readFileSync(path.join(folder,name),'utf8'),'untouched');
+    const data=await B.decrypt(fs.readFileSync(path.join(folder,updated.recent[0]),'utf8'),password);
+    assert.deepEqual(data.files.map(f=>f.name).sort(),owners.map(P=>'Profiles/'+P.id+'/settings.json').sort());
+    await weekly();
+    assert.equal(notices.length,1); assert.equal(events.length,2);
+    fs.mkdirSync(missing); b.locked=true;
+    await weekly();
+    assert.equal((await status(a)).problem,'profiles'); assert.equal(notices.length,1);
+    b.locked=false;
+    await weekly();
+    const recovered=await status(a);
+    assert.ok(recovered.last>11 && !recovered.problem && recovered.weekly && recovered.secrets);
+    assert.equal(fs.readdirSync(missing).length,1);
+    await assert.rejects(handlers['backup:now']({password,folder},{profile:a}),/folder changed/);
+    await handlers['backup:weekly']({enabled:false},{profile:a});
+    assert.ok(!(await status(a)).weekly && !Object.hasOwn(await cfg(a),'password'));
+    await assert.rejects(handlers['backup:weekly']({enabled:true},{profile:a}),/password first/);
+    safeStorage.deny=true;
+    await assert.rejects(status(b),/locked/);
+    safeStorage.deny=false;
+    assert.equal((await status(b)).last,second.last);
+    console.log('368 weekly backups ok · separate failures, retry, retention, no password in status, disable and stale folder');
+  } finally { fs.rmSync(root,{recursive:true,force:true}); }
+}
 async function backup() {
   const B = require('../backup'), root = temp(), target = temp(), source = safe('MacA'), dest = safe('MacB');
   try {
@@ -222,6 +281,7 @@ async function backup() {
     assert.ok(B.csv([{ title: '=1+2,"x"\nline' }]).includes("'=1+2,"));
     assert.ok(B.csv([{ title: '\t=SUM(A1)' }]).includes("'\t=SUM"));
     await interruptedRestore(B);
+    await weeklyBackups(B);
     console.log('backup self-check ok');
   } finally { fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(target, { recursive: true, force: true }); }
 }

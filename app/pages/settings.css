@@ -437,7 +437,14 @@ details > summary::before { margin-right: 2px; }
 #s-routines #routineList + .btn { margin-top: 14px; }
 #s-memory .memory-row { align-items: center; min-height: var(--row-h); padding: 8px 0; border-top: 1px solid var(--line); }
 #s-backup .phase-f-grid { display: block; margin: 0; }
-#s-backup .backup-preview { padding: 12px; border-radius: var(--control-r); background: var(--fill); }
+#s-backup .backup-heading { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+#backupLast, #backupNext { font: 12px/1.5 var(--sans); letter-spacing: normal; text-transform: none; }
+#s-backup .switch-row:has(#backupPath) { flex-wrap: wrap; row-gap: 6px; }
+#s-backup #backupPath { flex: 1 1 164px; overflow-wrap: anywhere; user-select: text; }
+#backupIssue { margin: 0 0 12px; color: color-mix(in srgb, var(--accent) 72%, var(--fg)); font-size: 13px; }
+#s-backup .backup-preview { padding: 12px; border-radius: var(--control-r); background: var(--fill); overflow-wrap: anywhere; }
+#s-backup .switch-row:has(#backupPassword) { flex-wrap: wrap; row-gap: 6px; }
+#s-backup #backupPassword { max-width: 100%; }
 .widget-schedule-row .note { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
 .widget-schedule-row > .note { margin: 0 auto 0 0; }
 .grid > input.field:not(.num), .grid > div > input.field:not(.num) { width: 240px; }

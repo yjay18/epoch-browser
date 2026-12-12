@@ -38,7 +38,7 @@
     memory: 'Choose what Dot remembers between chats.',
     recall: 'Search the pages you read on this device.',
     accounts: 'Connect calendars, queues, mail and tracking.',
-    backup: 'Export or restore this profile.',
+    backup: 'Back up all profiles or export from this one.',
     about: 'Check the version and updates.'
   };
   const pages = {

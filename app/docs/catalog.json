@@ -4868,6 +4868,14 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "368": {
+      "summary": "Show when a weekly backup succeeded, failed or needs attention",
+      "areas": ["storage-import-recovery", "internal-pages-docs", "shell-ipc", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "52", "scope": "Report and retry weekly schedule failures and scope retention to owned archives."},
+        {"kind": "amends", "target": "366", "scope": "Keep weekly settings aligned with the persisted schedule."}
+      ]
+    },
     "367": {
       "summary": "Return from Ghost tabs to the unanswered decision",
       "areas": ["shell-ipc", "chat-agent", "ghost-viewer", "tests"],

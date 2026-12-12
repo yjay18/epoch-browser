@@ -41,11 +41,78 @@
   choice('crashLog', 'recovery', 'log', 'memory', 'Crash log updated');
   choice('updateAuto', 'updates', 'automatic', 'update', 'Updates changed');
   api.on('settings:changed', ({ key, value }) => choices.get(key)?.apply(value));
-  async function backupStatus() { const r = await api.backup.status(); if (r.ok) { $('backupPath').textContent = r.folder || 'No folder selected'; $('backupWeekly').checked = r.weekly; } }
-  $('backupWeekly').onchange = () => run('backup', () => api.backup.weekly($('backupWeekly').checked), 'Weekly backup updated');
-  $('backupFolder').onclick = async () => { await run('backup', () => api.backup.folder()); backupStatus(); };
+  const weekly = $('backupWeekly'), secrets = $('backupSecrets'), now = $('backupNow');
+  let schedule = null, writing = false, revision = 0, draft = false;
+  const date = value => new Date(value).toLocaleString(undefined, { dateStyle:'medium', timeStyle:'short' });
+  function backupControls() {
+    const starts = weekly.checked && !schedule?.weekly;
+    for (const button of [$('backupFolder'), now, weekly, secrets]) button.disabled = writing || !schedule;
+    $('backupNext').textContent = starts ? 'Saves password on this device' : !schedule?.weekly ? '' :
+      schedule.problem ? 'Needs attention' : !schedule.next || schedule.next <= Date.now() ? 'Due now' : 'Next ' + date(schedule.next);
+    now.textContent = starts ? 'Back up & start weekly' : weekly.checked ? 'Back up & update weekly' : 'Back up now';
+  }
+  async function backupStatus() {
+    const rev = ++revision;
+    const r = await api.backup.status().catch(() => ({ ok:false }));
+    if (rev !== revision) return;
+    if (!r.ok) {
+      schedule = null;
+      $('backupLast').textContent = 'Status unavailable';
+      $('backupIssue').textContent = r.message || 'Could not read backup settings';
+      $('backupIssue').hidden = false;
+      backupControls();
+      return;
+    }
+    if (!draft || !schedule || schedule.weekly !== r.weekly) {
+      weekly.checked = r.weekly;
+      secrets.checked = r.weekly && r.secrets;
+      draft = false;
+    }
+    schedule = r;
+    $('backupPath').textContent = r.folder || 'No folder selected';
+    $('backupLast').textContent = r.last ? 'Last saved ' + date(r.last) : 'No backup yet';
+    $('backupIssue').textContent = r.detail;
+    $('backupIssue').hidden = !r.problem;
+    backupControls();
+  }
+  async function writeBackup(work, text, reset=false) {
+    if (writing) return;
+    writing = true; revision++;
+    backupControls();
+    try {
+      const r = await work();
+      if (reset && r.ok) draft = false;
+      if (r.error !== 'cancelled') say('backup',r,text);
+    } catch { say('backup',{ok:false}); }
+    finally {
+      await backupStatus();
+      writing = false;
+      backupControls();
+    }
+  }
+  backupControls();
+  api.on('backup:changed', () => { if (!writing) backupStatus(); });
+  weekly.onchange = () => {
+    // Starting the schedule needs a successful archive and a saved password.
+    // Stopping it takes effect immediately, even without that password.
+    if (schedule?.weekly && !weekly.checked) {
+      draft = false;
+      return writeBackup(() => api.backup.weekly(false), 'Weekly backups off');
+    }
+    draft = true;
+    $('backupStatus').textContent = '';
+    backupControls();
+  };
+  secrets.onchange = () => { draft = true; };
+  $('backupFolder').onclick = () => writeBackup(() => api.backup.folder());
   const password = () => { const p = $('backupPassword').value; $('backupPassword').value = ''; return p; };
-  $('backupNow').onclick = async () => { const p = password(); await run('backup', () => api.backup.now({ password: p, secrets: $('backupSecrets').checked, weekly: $('backupWeekly').checked }), 'Backup saved'); backupStatus(); };
+  now.onclick = () => {
+    if (!schedule?.folder) { $('backupStatus').textContent = 'Choose a backup folder'; $('backupFolder').focus(); return; }
+    if ($('backupPassword').value.length < 10) { $('backupStatus').textContent = 'Use at least 10 characters'; $('backupPassword').focus(); return; }
+    const options = { password:password(), secrets:secrets.checked, weekly:weekly.checked, folder:schedule.folder };
+    $('backupStatus').textContent = 'Backing up…';
+    return writeBackup(() => api.backup.now(options), options.weekly ? 'Backup saved · weekly backups on' : 'Backup saved', true);
+  };
   let preview;
   $('backupPreview').onclick = async () => {
     $('backupRestore').hidden = $('backupChanges').hidden = true; preview = null;
@@ -53,8 +120,8 @@
     if (r.ok) { preview = r.id; $('backupChanges').textContent = r.files.map(f => f.action + ' · ' + f.name).join('\n') + '\nOther files stay. A safety backup is saved before restoring.'; $('backupRestore').hidden = $('backupChanges').hidden = false; }
   };
   $('backupRestore').onclick = async () => { $('backupRestore').disabled = true; await run('backup', () => api.backup.restore(preview), 'Restore ready · restarting'); $('backupRestore').disabled = false; };
-  $('exportBookmarks').onclick = () => run('backup', () => api.backup.export('bookmarks'), 'Bookmarks exported');
-  $('exportHistory').onclick = () => run('backup', () => api.backup.export('history'), 'History exported');
+  $('exportBookmarks').onclick = () => run('export', () => api.backup.export('bookmarks'), 'Bookmarks exported');
+  $('exportHistory').onclick = () => run('export', () => api.backup.export('history'), 'History exported');
   $('updateEarly').onchange = async () => { const r = await run('update', () => api.updates.early($('updateEarly').checked), 'Updates changed'); if (r.ok) updates(true); };
   function formatTime(at) {
     try { return new Date(at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); }

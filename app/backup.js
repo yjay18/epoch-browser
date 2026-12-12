@@ -82,8 +82,11 @@ async function collect(root, safe, secrets = false) {
   await walk(root); return { v: 1, at: Date.now(), files };
 }
 async function writeArchive(root, folder, password, safe, secrets, prefix = 'Dot-backup-') {
+  if (!folder || !fs.statSync(folder,{throwIfNoEntry:false})?.isDirectory()) throw Object.assign(new Error('Choose an available backup folder'), { code:'ENOENT' });
   const archive = await encrypt(await collect(root, safe, secrets), password);
-  const file = path.join(folder, prefix + Date.now() + '-' + crypto.randomBytes(3).toString('hex') + '.dotbackup'); writePrivate(file, archive); return file;
+  const file = path.join(folder, prefix + Date.now() + '-' + crypto.randomBytes(3).toString('hex') + '.dotbackup');
+  if (writePrivate(file, archive) === false) throw new Error('Could not write the backup');
+  return file;
 }
 // Restoration runs before migration or any profile opens. The archive is
 // authenticated on import. These digests check the actual staged bytes (after
@@ -200,26 +203,92 @@ async function stage(root, data, safe) {
 const html = items => '<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">\n<TITLE>Bookmarks</TITLE>\n<DL><p>\n' + items.map(b => `<DT><A HREF="${esc(b.url)}">${esc(b.title || b.url)}</A>`).join('\n') + '\n</DL><p>\n';
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const csv = items => 'URL,Title,Space,Last visit,Visits\r\n' + items.map(b => [b.url, b.title, b.space, b.last, b.count].map(v => '"' + String(v ?? '').replace(/^[\s\x00-\x1f]*[=+@-]/, "'$&").replace(/"/g, '""') + '"').join(',')).join('\r\n');
-function register(ctx) {
-  for (const P of require('./profiles').list()) if (P.dir && !P.incognito) try { pruneImports(P.dir); } catch {}
-  const root = ctx.root, safe = () => require('electron').safeStorage, pending = new Map(); let busy = false;
+// Only these fixed reasons can leave main. Never include a path, archive content
+// or an error from a store or encryption provider in a scheduled notification.
+const PROBLEMS = {
+  profiles:'Unlock all profiles to back up',
+  tasks:'Waiting for agent tasks to finish',
+  folder:'Check the backup folder and its permissions',
+  space:'Free up space in the backup folder',
+  size:'Backup exceeds 192 MB',
+  password:'Choose a password to restart weekly backups',
+  config:'Backup settings could not be saved',
+  save:'Could not save the backup'
+};
+function problemOf(e) {
+  if (e?.message === 'Unlock all profiles first') return 'profiles';
+  if (e?.message === 'Finish agent work first') return 'tasks';
+  if (e?.message === 'Backup exceeds 192 MB' || e?.message === 'Archive is too large') return 'size';
+  if (['EACCES','EPERM','ENOENT','ENOTDIR','EROFS'].includes(e?.code)) return 'folder';
+  if (e?.code === 'ENOSPC' || e?.code === 'EDQUOT') return 'space';
+  return 'save';
+}
+function publicStatus(c) {
+  const last = Number.isSafeInteger(c.last) && c.last > 0 ? c.last : null;
+  const problem = c.weekly && Object.hasOwn(PROBLEMS, c.problem) ? c.problem : null;
+  return { ok:true, folder:c.folder || '', weekly:!!c.weekly, secrets:c.secrets === true, last,
+    next:c.weekly && last ? last + WEEK : null, problem, detail:problem ? PROBLEMS[problem] : '' };
+}
+const ownArchives = c => Array.isArray(c.recent) ? c.recent.filter(n => typeof n === 'string' && /^Dot-weekly-\d+-[a-f0-9]{6}\.dotbackup$/.test(n)).slice(0,4) : [];
+function register(ctx, { safeStorage } = {}) {
+  const profiles = ctx.profiles || require('./profiles');
+  for (const P of profiles.list()) if (P.dir && !P.incognito) try { pruneImports(P.dir); } catch {}
+  const root = ctx.root, safe = () => safeStorage || require('electron').safeStorage, pending = new Map(); let busy = false;
   const configFile = P => path.join(P.dir, 'backup.bin');
   async function config(P) { const r = await readSealed(configFile(P), safe(), 16384); if (r.state === 'locked') throw new Error('Backup password is locked'); return r.state === 'ok' && r.data && typeof r.data === 'object' && !Array.isArray(r.data) ? r.data : {}; }
+  const issues = new Map();
+  function changed(P) { ctx.forProfile?.(P)?.sendToAll?.('settings', 'backup:changed', {}); }
+  async function save(P,c) {
+    const bytes = await safe().encryptStringAsync(JSON.stringify(c));
+    if (bytes.length > 16384 || writePrivate(configFile(P), bytes) === false) throw new Error(PROBLEMS.config);
+    issues.delete(P.id);
+    changed(P);
+  }
   async function exclusive(fn) { if (busy) throw new Error('Backup is busy'); busy = true; try { return await fn(); } finally { busy = false; } }
   async function flush() {
-    if (require('./profiles').list().some(P => !require('./profiles').isUnlocked(P))) throw new Error('Unlock all profiles first');
-    if (require('./profiles').list().some(P => require('./takeover').list(P).length)) throw new Error('Finish agent work first');
+    if (profiles.list().some(P => !profiles.isUnlocked(P))) throw new Error('Unlock all profiles first');
+    if (profiles.list().some(P => require('./takeover').list(P).length)) throw new Error('Finish agent work first');
     ctx.saveSessions?.();
-    for (const P of require('./profiles').list()) for (const name of ['history', 'bookmarks', 'chat-store', 'memories']) { const mod = require('./' + name); if (mod.of.has(P.id)) await mod.of(P).flush?.(); }
+    for (const P of profiles.list()) for (const name of ['history', 'bookmarks', 'chat-store', 'memories']) { const mod = require('./' + name); if (mod.of.has(P.id)) await mod.of(P).flush?.(); }
   }
   const pick = async (pc, opts) => { const { dialog } = require('electron'); return pc.win() ? dialog.showOpenDialog(pc.win(), opts) : dialog.showOpenDialog(opts); };
-  ctx.handle('backup:status', async (_, { profile }) => { const c = await config(profile); return { ok: true, folder: c.folder || '', weekly: !!c.weekly, last: c.last || null }; }, 'settings');
-  ctx.handle('backup:folder', async (_, { profile, ctx: pc }) => { const r = await pick(pc, { properties: ['openDirectory', 'createDirectory'] }); if (r.canceled) return { ok: false, error: 'cancelled' }; const c = await config(profile); c.folder = r.filePaths[0]; writePrivate(configFile(profile), await safe().encryptStringAsync(JSON.stringify(c))); return { ok: true, folder: c.folder }; }, 'settings');
-  ctx.handle('backup:weekly', async ({ enabled }, { profile }) => { const c = await config(profile); if (typeof enabled !== 'boolean' || enabled && !c.password) throw new Error('Save a backup password first'); c.weekly = enabled; if (!enabled) delete c.password; writePrivate(configFile(profile), await safe().encryptStringAsync(JSON.stringify(c))); return { ok: true }; }, 'settings');
-  ctx.handle('backup:now', ({ password, secrets, weekly }, { profile }) => exclusive(async () => {
-    await flush(); const c = await config(profile); if (!c.folder) throw new Error('Choose a backup folder');
-    const file = await writeArchive(root, c.folder, password, safe(), secrets === true);
-    writePrivate(configFile(profile), await safe().encryptStringAsync(JSON.stringify({ folder: c.folder, ...(weekly === true ? { password } : {}), secrets: secrets === true, weekly: weekly === true, last: Date.now() })));
+  ctx.handle('backup:status', async (_, { profile }) => {
+    const c = await config(profile);
+    return publicStatus({ ...c, problem:issues.get(profile.id) || c.problem });
+  }, 'settings');
+  ctx.handle('backup:folder', async (_, { profile, ctx: pc }) => {
+    const r = await pick(pc, { properties: ['openDirectory', 'createDirectory'] });
+    if (r.canceled) return { ok: false, error: 'cancelled' };
+    return exclusive(async () => {
+      const c = await config(profile);
+      if (c.folder !== r.filePaths[0]) {
+        c.folder = r.filePaths[0];
+        delete c.last; delete c.recent; delete c.problem;
+        try { await save(profile, c); } catch { throw new Error(PROBLEMS.config); }
+      }
+      return { ok:true, folder:c.folder };
+    });
+  }, 'settings');
+  ctx.handle('backup:weekly', ({ enabled }, { profile }) => exclusive(async () => {
+    const c = await config(profile);
+    if (typeof enabled !== 'boolean' || enabled && !c.password) throw new Error('Save a backup password first');
+    c.weekly = enabled;
+    if (!enabled) { delete c.password; delete c.problem; }
+    try { await save(profile,c); } catch { throw new Error(PROBLEMS.config); }
+    return { ok:true };
+  }), 'settings');
+  ctx.handle('backup:now', ({ password, secrets, weekly, folder }, { profile }) => exclusive(async () => {
+    const c = await config(profile);
+    if (!c.folder) throw new Error('Choose a backup folder');
+    if (folder !== undefined && folder !== c.folder) throw new Error('The backup folder changed. Check it and try again.');
+    if (typeof password !== 'string' || password.length < 10 || password.length > 1024) throw new Error('Use a password of 10–1024 characters');
+    let file;
+    try { await flush(); file = await writeArchive(root, c.folder, password, safe(), secrets === true); }
+    catch (e) { throw new Error(PROBLEMS[problemOf(e)]); }
+    try {
+      await save(profile, { folder:c.folder, ...(weekly === true ? { password } : {}), secrets:secrets === true, weekly:weekly === true,
+        recent:ownArchives(c), last:Date.now() });
+    } catch { throw new Error('Archive saved, but backup settings were not updated'); }
     return { ok: true, file };
   }), 'settings');
   ctx.handle('backup:preview', ({ password }, { profile, ctx: pc }) => exclusive(async () => {
@@ -250,18 +319,51 @@ function register(ctx) {
     const data = readJson(path.join(profile.dir, kind + '.json'), MAX), items = data?.items || data?.entries || [];
     writePrivate(r.filePath, kind === 'bookmarks' ? html(items) : csv(items)); return { ok: true };
   }, 'settings');
-  if (!ctx.isTest) {
-    const weekly = () => exclusive(async () => {
-      for (const P of require('./profiles').list()) {
-        if (!require('./profiles').isUnlocked(P)) continue;
-        const c = await config(P); if (!c.weekly || !c.password || !c.folder || Date.now() - (c.last || 0) < WEEK) continue;
-        await flush(); await writeArchive(root, c.folder, c.password, safe(), c.secrets, 'Dot-weekly-');
-        c.last = Date.now(); writePrivate(configFile(P), await safe().encryptStringAsync(JSON.stringify(c)));
-        fs.readdirSync(c.folder).filter(n => /^Dot-weekly-\d+-[a-f0-9]+\.dotbackup$/.test(n)).sort().reverse().slice(4).forEach(n => fs.rmSync(path.join(c.folder, n)));
+  async function scheduled(P) {
+    const c = await config(P);
+    if (!c.weekly || Date.now() - (c.last || 0) < WEEK) return;
+    let problem, file;
+    if (!c.password || !c.folder) problem = c.folder ? 'password' : 'folder';
+    else try {
+      await flush();
+      file = await writeArchive(root, c.folder, c.password, safe(), c.secrets, 'Dot-weekly-');
+    } catch (e) { problem = problemOf(e); }
+    if (problem) {
+      if (c.problem !== problem) {
+        await save(P,{...c,problem});
+        if (problem !== 'tasks' && problem !== 'profiles') ctx.notify?.({ title:'Dot · weekly backup', body:PROBLEMS[problem] });
       }
-    }).catch(() => {});
+      return;
+    }
+    const recent = [path.basename(file),...ownArchives(c)];
+    delete c.problem;
+    await save(P,{...c,last:Date.now(),recent:recent.slice(0,4)});
+    // Other profiles and devices may use this folder too. Only retire names
+    // this very schedule recorded, after the new archive and config are safe.
+    for (const name of recent.slice(4)) {
+      const old = path.join(c.folder,name);
+      try { if (stat(old)?.isFile()) fs.unlinkSync(old); } catch { /* leave the older copy */ }
+    }
+  }
+  const weekly = async () => {
+    if (busy) return; // a manual operation owns the archive, retry on the next tick
+    await exclusive(async () => {
+      for (const P of profiles.list()) {
+        if (P.incognito || !profiles.isUnlocked(P)) continue;
+        try { await scheduled(P); }
+        catch {
+          if (issues.has(P.id)) continue;
+          issues.set(P.id,'config');
+          changed(P);
+          ctx.notify?.({title:'Dot · weekly backup', body:'Check backup settings in Dot'});
+        }
+      }
+    });
+  };
+  if (!ctx.isTest) {
     const timer = setInterval(weekly, 3600000); timer.unref(); setTimeout(weekly, 20000).unref();
   }
+  return { weekly };
 }
 // Local pre-import rollback snapshot: ciphertext is copied as-is, never decrypted into an archive.
 async function beforeImport(P, session) {

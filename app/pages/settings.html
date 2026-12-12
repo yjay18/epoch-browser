@@ -680,13 +680,20 @@
   </div></section>
   <section id="s-backup" aria-labelledby="h-backup">
     <h2 id="h-backup"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-backup-body"><span class="n">33</span>Backup<span class="section-status sub"></span></button></h2><div id="s-backup-body" class="section-body"><div class="body">
-      <div class="switch-row"><span id="backupPath" class="sub mono"></span><button id="backupFolder" class="btn" type="button">Choose folder</button></div>
-      <div class="phase-f-grid"><label class="switch-row"><span class="label">Include passwords and autofill</span><input id="backupSecrets" type="checkbox" class="switch" role="switch"></label><label class="switch-row"><span class="label">Back up weekly</span><input id="backupWeekly" type="checkbox" class="switch" role="switch"></label></div>
-      <div class="switch-row"><label class="label" for="backupPassword">Archive password</label><input id="backupPassword" class="field" type="password" autocomplete="new-password" minlength="10" maxlength="1024"></div>
-      <div class="actions"><button id="backupNow" class="btn" type="button">Back up now</button><button id="backupPreview" class="btn quiet" type="button">Restore…</button></div>
+      <h3 class="backup-heading">All profiles<span id="backupLast" class="sub" role="status"></span></h3>
+      <div class="switch-row"><span id="backupPath" class="sub mono" dir="auto">No folder selected</span><button id="backupFolder" class="btn" type="button">Choose folder</button></div>
+      <div class="phase-f-grid">
+        <label class="switch-row"><span class="label">Include passwords and autofill</span><input id="backupSecrets" type="checkbox" class="switch" role="switch"></label>
+        <label class="switch-row"><span class="label">Back up weekly</span><span id="backupNext" class="sub"></span><input id="backupWeekly" type="checkbox" class="switch" role="switch" aria-label="Back up weekly" aria-describedby="backupNext"></label>
+      </div>
+      <p id="backupIssue" role="status" hidden></p>
+      <div class="switch-row"><label class="label" for="backupPassword">Archive password</label><input id="backupPassword" class="field" type="password" autocomplete="new-password" placeholder="10+ characters" minlength="10" maxlength="1024"></div>
+      <div class="actions"><button id="backupNow" class="btn lead" type="button" aria-describedby="backupNext">Back up now</button><button id="backupPreview" class="btn quiet" type="button">Preview restore…</button></div>
       <pre id="backupChanges" class="backup-preview" hidden></pre><button id="backupRestore" class="btn danger" type="button" hidden>Restore and restart</button>
-      <div class="actions"><button id="exportBookmarks" class="btn quiet" type="button">Export bookmarks</button><button id="exportHistory" class="btn quiet" type="button">Export history</button></div>
       <p id="backupStatus" class="status" role="status"></p>
+      <h3>This profile</h3>
+      <div class="actions"><button id="exportBookmarks" class="btn quiet" type="button">Export bookmarks</button><button id="exportHistory" class="btn quiet" type="button">Export history</button></div>
+      <p id="exportStatus" class="status" role="status"></p>
     </div>
   </div></section>
   <section id="s-about" aria-labelledby="h-about">

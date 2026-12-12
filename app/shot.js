@@ -1805,6 +1805,51 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     }
   }
 
+  async function passBackup(p) {
+    const file = require('node:path').join(profile.dir,'backup.bin'), fs=require('node:fs');
+    if (fs.existsSync(file)) throw Error('Use an empty test schedule');
+    const before=tabs.activeId(), size=win.getContentSize(), min=win.getMinimumSize();
+    const looks=require('./plugins').of(profile), saved={theme:looks.data.theme,auto:structuredClone(looks.data.auto)};
+    const sw=shellView.webContents;
+    let id, wc;
+    const run=code=>wc.executeJavaScript(code);
+    const snap=async name=>{
+      await sleep(SETTLE_MS+180);
+      if (await run('document.documentElement.scrollWidth>innerWidth || [...document.querySelectorAll("#s-backup :is(input,button)")].some(el=>el.getBoundingClientRect().right>innerWidth+1)')) throw Error('Backup controls clipped');
+      await shoot(p+'control-backup-'+name);
+    };
+    const show=async data=>{
+      const c={folder:'/Volumes/Studio archive/Dot backups', weekly:true, last:Date.now()-3*86400000,...data};
+      fs.writeFileSync(file,await require('electron').safeStorage.encryptStringAsync(JSON.stringify(c)));
+      wc.send('backup:changed',{});
+      await until('backup state',()=>run('backupWeekly.checked && backupIssue.hidden==='+!data.problem));
+    };
+    try {
+      looks.configure({theme:'dot-dark',auto:{...saved.auto,mode:'off'}});
+      id=tabs.openSettings(); await loaded(id);
+      wc=tabs.wcOf(id); await fit(wc,tabs.viewOf(id).getBounds());
+      await run("openSettingsSection('backup');true");
+      await until('ready',()=>run('!backupWeekly.disabled'));
+      await run('backupWeekly.click();true');
+      await snap('draft');
+      await run('backupWeekly.click();true');
+      await show({}); await snap('saved');
+      looks.configure({theme:'dot-light'});
+      await show({problem:'folder',last:Date.now()-9*86400000}); await snap('retry');
+      win.setMinimumSize(360,480); win.setContentSize(410,760); win.emit('resize');
+      await until('compact settings',()=>shellView.getBounds().width===410);
+      await fit(sw,shellView.getBounds()); await fit(wc,tabs.viewOf(id).getBounds());
+      await run("openSettingsSection('backup');true");
+      await snap('compact');
+    } finally {
+      for (const w of [wc,sw]) if (w && !w.isDestroyed() && w.debugger.isAttached()) await unfit(w);
+      if (id && tabs.has(id)) tabs.close(id);
+      if (tabs.has(before)) tabs.activate(before);
+      win.setContentSize(...size); win.setMinimumSize(...min); win.emit('resize');
+      looks.configure(saved); fs.rmSync(file,{force:true});
+    }
+  }
+
   async function passLibrary(p, web) {
     const prefs = require('./plugins').of(profile), saved = { theme:prefs.data.theme, auto:structuredClone(prefs.data.auto) };
     const size = win.getContentSize(), wc = tabs.wcOf(web), space = tabs.currentSpace();
@@ -2753,7 +2798,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('#key to close', async () => !await visible('#key'));
 
       // Design iteration: DOT_SHOT_PASSES=passW26Settings,passW6SchedPanel captures only those passes (no count check).
-      if (ONLY) { const named = { passRecovery, passAudio, passSiteRepair, passLibrary, passImportLimits, passImportFiles, passCommands, passTabSearch, passRequests, passSetup, passAgentControl, passDrawLibrary, passUploadCard, passW76DrawText, passW7YesCards, passF, passFeedback, passWave2Keys, passWave3Import, passAiOff, passMaterials, pass5b, pass5f, passW6Widget, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW8Widgets, passW28Designs, passW26Settings, passW75Menus, passW9Docs, passWave5Listen, passLaunch };
+      if (ONLY) { const named = { passBackup, passRecovery, passAudio, passSiteRepair, passLibrary, passImportLimits, passImportFiles, passCommands, passTabSearch, passRequests, passSetup, passAgentControl, passDrawLibrary, passUploadCard, passW76DrawText, passW7YesCards, passF, passFeedback, passWave2Keys, passWave3Import, passAiOff, passMaterials, pass5b, pass5f, passW6Widget, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW8Widgets, passW28Designs, passW26Settings, passW75Menus, passW9Docs, passWave5Listen, passLaunch };
         for (const name of ONLY) { if (!named[name]) throw new Error('Unknown pass ' + name); await withCity(profile, () => named[name](p, web)); }
         break; }
       if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await withCity(profile, () => pass45(p, web)); await pass46(p, web); await withCity(profile, () => pass5a(p, web)); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await withCity(profile, () => pass5f(p, web)); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web);
