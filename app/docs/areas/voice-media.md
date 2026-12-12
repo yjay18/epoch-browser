@@ -16,6 +16,8 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 ## Current rules
 
+§402. Kaleidoscope lights a hit immediately and moves the glass with damped turns. Preserve the integer mirror folds, time-based feedback and the continuous lyric face. Drive the actual uniforms in test/visualizer-sync.js.
+
 §398. Synced lyrics have up to 350 ms of preview, shared by every word in the line. An interrupted or late entrance must still read on the first beat. Separate the line texture from the seek cursor so rewinding unlights later words and jumping ahead does not trigger a burst. Use the existing shaped caption for lines longer than 72 characters.
 
 §397. With automatic lyrics off, L and Find lyrics open a one-song search only in the full presentation on a regular web tab. Use local metadata for the editable field. Send only an explicit search to LRCLIB. Do not enable the profile switch, request a clip or AI lookup, use remembered recordings or persist timing. Clear the choice with the switch or on a source, document, player or song change. Home names the profile preference before enabling it.

@@ -4869,6 +4869,15 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "402": {
+      "summary": "Let Kaleidoscope turn into the beat",
+      "areas": ["voice-media", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "339", "scope": "Mirror transitions, facet lighting and the motion of the glass"},
+        {"kind": "amends", "target": "398", "scope": "Continuous letters through the Kaleidoscope entrance"},
+        {"kind": "amends", "target": "265", "scope": "Frame-rate-independent feedback and travel"}
+      ]
+    },
     "401": {
       "summary": "Keep dashboard refreshes in their own window",
       "areas": ["shell-ipc", "dashboards-widgets", "tests"],

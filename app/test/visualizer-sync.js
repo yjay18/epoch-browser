@@ -286,4 +286,65 @@ assert.equal(response().bands[4], 0);
   sung(12, .98, 4, true);
   assert.equal(b.fired.length, 0);
 }
+// Drive the actual design without a surface. A downbeat can light the glass
+// immediately. Rotation and a change of symmetry have their own time scales.
+{
+  let design;
+  const DotViz = { register: d => { design = d; }, util: { TAU: Math.PI * 2, clamp: window.DotViz.util.clamp } };
+  vm.runInNewContext(fs.readFileSync(require.resolve('../pages/visualizer/kaleidoscope.js'), 'utf8'), { DotViz });
+  const stub = methods => new Proxy(methods, { get: (o, k) => o[k] ?? (() => {}) });
+  const traces = [30, 60, 120].map(fps => {
+    const u = {};
+    const gl = stub({
+      getUniformLocation: (_, key) => key,
+      uniform1f: (key, v) => { u[key] = v; },
+      uniform2f: (key, x, y) => { u[key] = [x, y]; }
+    });
+    const gpu = stub({ gl, createPingPong: () => stub({ write: stub({}), read: {} }),
+      createTarget: (width, height) => stub({ width, height }) });
+    const ctx = { gl: gpu, mode:'full', quality:'full', intensity: 1, settings: {}, rand:() => .66,
+      palette: { id:'dot', rgb: Array(5).fill([220, 200, 40]), bgRgb: [9, 9, 10] },
+      response: { bands: new Float32Array(12), voice: 0 } };
+    const screen = design.create(ctx);
+    screen.resize(1280, 720);
+    const rest = { hit: false, strength: 0 }, pulse = { hit: true, strength: 1 };
+    const input = { level: 0, bass: 0, mid: 0, air: 0, section:'calm', kick: rest, snare: rest, hat: rest };
+    screen.frame(input, 0, 0);
+    const motion = [];
+    let footprint = 1, decay = 1;
+    for (let i = 1; i <= fps; i++) {
+      const t = i / fps;
+      const frame = i === 1 ? { ...input, kick: pulse, snare: pulse } : input;
+      screen.frame(frame, t, 1 / fps);
+      footprint *= u.u_zoom;
+      if (i === 1) {
+        assert.ok(u.u_kick > .7 && u.u_glint > .45);
+        assert.ok(u.u_rot > 0 && u.u_rot < .06, 'turn should accelerate into the beat');
+      }
+      if (!(i % (fps / 10))) motion.push(u.u_rot, ...u.u_off);
+    }
+    for (let i = 1; i <= fps; i++) {
+      screen.frame({ ...input, section:'break' }, 1 + i / fps, 1 / fps);
+      decay *= u.u_decay;
+    }
+    for (let i = 1; i <= fps / 2; i++) {
+      screen.frame({ ...input, section:'drop', drop: i === 1 }, 2 + i / fps, 1 / fps);
+      assert.equal(u.u_N, 12);
+      if (i === 1) {
+        assert.deepEqual(u.u_shift, [6, 0]);
+        assert.ok(u.u_dropA > .9 && u.u_zoom > .968, 'light the ring before the zoom gathers speed');
+      }
+      if (i === fps / 5) assert.ok(u.u_shift[1] > .25 && u.u_shift[1] < .9);
+    }
+    assert.equal(u.u_shift[1], 1);
+    screen.dispose();
+    return { motion, footprint, decay };
+  });
+  for (const t of traces.slice(1)) {
+    assert.ok(t.motion.every((value, i) => Math.abs(value - traces[0].motion[i]) < .001));
+    assert.ok(Math.abs(t.footprint - traces[0].footprint) < 1e-6);
+    assert.ok(Math.abs(t.decay - traces[0].decay) < 1e-6);
+  }
+}
+
 console.log('visualizer sync, lyric rendering, spectrum and response checks ok');

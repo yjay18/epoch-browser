@@ -15432,3 +15432,9 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 - A retained dashboard requests its state every 30 seconds. Treat dashboards:current as a passive read. The trusted sender selects its board and supplies the Open tabs widget from its own tab manager, even while another window of the profile receives shortcuts and agent prompts.
 - Use a read-only snapshot for an inactive window or noncurrent dashboard page. Keep existing private, draft and sender checks. Only the built-in Dot source receives the window-specific tab manager.
 - Node test/pass5b.js covers different boards, Open tabs and the foreground manager. Hidden phaseD explicitly requests the older dashboard after opening a second window during Ghost replay, covering the timer race on fast as well as slow hosts.
+
+## 402. Let Kaleidoscope turn into the beat
+
+- Light the glass on the beat. Damped rotation, the tile position and the drop zoom follow on their own time scales. Integrate the kick envelope for travel, twist and zoom and apply feedback decay per second. Auto symmetry rolls between two integer folds for 320 ms to avoid a visible seam or an instant pattern swap.
+- Use the triangular lattice inverse for Crystal, light the Shards crown with two strips and trace the raised flutes in Petals. The cut centre replaces the feedback underneath so it retains detail across successive downbeats. The new lyric takes light one facet at a time over solid type, after the departing shards clear.
+- The fixture in test/visualizer-sync.js drives the shader uniforms at 30, 60 and 120 Hz, including the first beat and a break-to-drop switch. The runner in test/visualizer-shots.js renders the effects and test/visualizer-reader-shots.js --tiles refreshes the static picker.

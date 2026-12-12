@@ -13,7 +13,7 @@ uniform sampler2D u_prev;
 uniform vec2 u_res;
 uniform float u_t, u_N, u_rot, u_zoom, u_twist, u_decay, u_C, u_flow, u_density, u_style;
 uniform float u_lead, u_glint, u_gseed, u_dropR, u_dropA, u_bass, u_bright, u_fb, u_kick;
-uniform vec2 u_off;
+uniform vec2 u_off, u_shift; // previous mirror count and section transition (0..1)
 uniform vec3 u_pal[5];
 uniform float u_bands[12], u_voice;
 uniform vec3 u_L;
@@ -31,16 +31,21 @@ vec3 jewel(float h) {
   return h < 0.4 ? u_pal[0] : h < 0.6 ? u_pal[1] : h < 0.76 ? u_pal[3] : h < 0.9 ? u_pal[4] : u_pal[2];
 }
 
-// Mirror-fold into the fundamental wedge; returns (r, a) with a in [0, seg/2]
-vec2 fold(vec2 p) {
-  float seg = TAU / u_N;
-  float a = mod(atan(p.y, p.x) - u_rot, seg);
-  return vec2(length(p), abs(a - seg * 0.5));
+// Mirror-fold into the fundamental wedge; the folded angle is in [0, seg/2]
+float fold(float angle, float mirrors) {
+  float seg = TAU / mirrors;
+  return abs(mod(angle, seg) - seg * 0.5);
+}
+
+// Coverage changes continuously when a note crosses a cell's threshold.
+float visibleCell(vec2 id, float density) {
+  float f = h1(id + 7.31);
+  return smoothstep(f - 0.044, f + 0.044, density);
 }
 
 // Shard / crystal facet: returns colour (rgb) + coverage (a)
 vec4 facet(vec2 cid, vec2 toC, float edge, float fw, float sides) {
-  float vis = step(h1(cid + 7.31), u_density);
+  float vis = visibleCell(cid, u_density);
   vec3 base = jewel(h1(cid + 1.73));
   // cut-gem: split the cell into pyramid facets around its centre
   float fa = atan(toC.y, toC.x);
@@ -49,7 +54,8 @@ vec4 facet(vec2 cid, vec2 toC, float edge, float fw, float sides) {
   float fc = (fi + 0.5) * k + h1(cid + 9.1) * 0.6;
   vec3 n = normalize(vec3(-cos(fc), -sin(fc), 1.25 + h1(cid) * 0.8));
   float diff = 0.1 + 0.9 * max(dot(n, u_L), 0.0);
-  float spec = pow(max(reflect(-u_L, n).z, 0.0), 36.0);
+  vec3 ray = reflect(-u_L, n);
+  float spec = pow(max(ray.z, 0.0), 36.0);
   float mf = mod(fa, k);
   float seam = min(mf, k - mf) * length(toC);
   float seamL = 1.0 - smoothstep(0.0, fw * 1.2, seam);
@@ -57,6 +63,29 @@ vec4 facet(vec2 cid, vec2 toC, float edge, float fw, float sides) {
   float fres = smoothstep(0.0, 0.55, length(toC));
   vec3 col = mix(deep * 0.55, base, diff) * (0.75 + 0.45 * fres) * diff * 1.25 + spec * mix(base, vec3(1.0), 0.6) * 1.1;
   col *= 1.0 - seamL * 0.35;
+  // A cut crown above a darker pavilion. Two narrow softboxes slide across
+  // the inclined faces. Split the reflection using the active palette so
+  // even Mono can have bright rim light without taking on a colour cast.
+  float polish = (1.0 - smoothstep(.055, .27, fw)) * (1.0 - u_lead);
+  float slope = dot(toC, vec2(n.y, -n.x));
+  float bevel = edge - .19 * length(toC);
+  float crown = smoothstep(-fw, fw, bevel);
+  float rail = dot(ray.xy, vec2(.93, -.37)) + .66 * slope + .31 * edge;
+  float line = abs(rail) - (.37 + .15 * ray.z);
+  float spread = .021 + .012 * u_voice;
+  float aa = .018 + min(fw, .2) * .75;
+  float white = 1.0 - smoothstep(.0, aa, abs(line));
+  vec3 fire = mix(u_pal[3], u_pal[4], smoothstep(-aa, aa, line));
+  fire *= 1.0 - smoothstep(.0, aa, abs(abs(line) - spread));
+  float band = 1.0 - smoothstep(.0, .14 + fw, abs(line));
+  float inset = 1.0 - smoothstep(.0, .01 + fw, abs(bevel));
+  float shine = (.29 + .71 * diff) * (1.0 + .22 * u_kick);
+  col *= 1.0 - (.11 * band + .34 * (1.0 - crown)) * polish;
+  float catchLight = smoothstep(.02, .38, -dot(toC, ray.xy));
+  col *= 1.0 + (.53 * catchLight - .14) * polish;
+  col += polish * shine * (
+    (.14 * band + .84 * white) * mix(base, vec3(1.0), .78) + .53 * fire
+    + inset * (.06 + .74 * diff) * mix(base, vec3(1.0), .54) + .20 * catchLight * u_pal[2]);
   // light catching the bevelled rim, or dark lead in stained-glass mode
   float rim = 1.0 - smoothstep(0.0, 0.05 + fw, edge);
   vec2 ed = normalize(-toC + 1e-5);
@@ -102,7 +131,7 @@ vec4 shards(vec2 x, float fw) {
 
 vec4 crystal(vec2 x, float fw) {
   // equilateral triangle lattice
-  vec2 s = vec2(x.x + x.y * 0.57735, x.y * 1.1547);
+  vec2 s = vec2(x.x - x.y * 0.57735, x.y * 1.1547);
   vec2 c = floor(s), f = fract(s);
   float up = step(1.0, f.x + f.y);
   vec2 cid = c * 2.0 + up;
@@ -125,11 +154,20 @@ vec4 petals(vec2 x, float fw) {
   float wdt = pow(sin(3.14159 * fu), 0.65) * 0.46;
   float edge = (wdt - abs(fy)) / cnt;
   vec3 base = jewel(h1(cid + 1.73));
-  float vis = step(h1(cid + 7.31), u_density + 0.15);
+  float vis = visibleCell(cid, u_density + 0.15);
   float vein = 1.0 - smoothstep(0.0, fw * 1.5, abs(fy) / cnt - 0.004);
   float shade = 0.45 + 0.55 * (1.0 - abs(fy) / max(wdt, 0.01)) * smoothstep(0.0, 0.6, fu);
   vec3 col = base * shade * 1.2 + vein * mix(base, vec3(1.0), 0.6) * 0.35;
   col += (1.0 - smoothstep(0.0, 0.03 + fw, edge)) * mix(base, vec3(1.0), 0.5) * 0.5 * (1.0 - u_lead);
+  // Raised flutes follow the taper of each petal. Fade the detail before
+  // it becomes smaller than a pixel near the centre of the instrument.
+  float side = fy / max(.04, wdt);
+  float curve = abs(side) + .18 * (fu - .35) + .22 * u_L.y * sign(side);
+  float rib = 1.0 - smoothstep(.0, .05 + fw * 1.8, abs(curve - .66));
+  float reflection = 1.0 - smoothstep(.0, .045 + fw, abs(curve - .38));
+  float enamel = (1.0 - smoothstep(.04, .20, fw)) * (1.0 - u_lead);
+  col *= 1.0 - enamel * .28 * smoothstep(.46, .71, curve);
+  col += enamel * (.18 * rib * u_pal[4] + .45 * reflection * mix(base, vec3(1.0), .72));
   float leadW = 0.05 * u_lead;
   col *= 1.0 - (1.0 - smoothstep(leadW, leadW + fw * 1.5, edge)) * 0.9;
   float gh = h1(cid + u_gseed);
@@ -138,33 +176,44 @@ vec4 petals(vec2 x, float fw) {
   return vec4(col, vis * smoothstep(0.0, fw, edge));
 }
 
-void main() {
-  vec2 p = (gl_FragCoord.xy - 0.5 * u_res) / u_res.y;
-  vec2 ra = fold(p);
-  float r = ra.x;
-
-  // feedback: sample the previous (symmetric) frame closer to the centre and twisted
-  vec2 q = rot(u_twist) * p * u_zoom;
-  vec3 prev = texture(u_prev, q * vec2(u_res.y / u_res.x, 1.0) + 0.5).rgb;
-  vec3 col = prev * u_decay * u_fb;
-
+// Draw each symmetry independently. Interpolating a fractional mirror count
+// would leave a visible radial seam where the angle wraps.
+vec3 pattern(float r, float theta, float mirrors, float cellScale, vec3 trails) {
+  float angle = fold(theta, mirrors);
   // log-polar shard space
-  vec2 x = vec2(log(max(r, 1e-4)) - u_flow, ra.y) * u_C + u_off;
-  float fw = max(fwidth(x.x), fwidth(x.y));
+  vec2 x = vec2(log(max(r, 1e-4)) - u_flow, angle) * cellScale + u_off;
+  float fw = max(0.0001, max(fwidth(x.x), fwidth(x.y)));
   vec4 s = u_style < 0.5 ? shards(x, fw) : u_style < 1.5 ? petals(x, fw) : crystal(x, fw);
   // Preserve the mirror axes. Light refracts through successive annuli of
   // glass instead of raising the exposure of the entire mandala on a beat.
   float layer = clamp(r * 16.0, 0.0, 10.999);
   int i = int(layer);
   float note = mix(u_bands[i], u_bands[i + 1], smoothstep(.0, 1.0, fract(layer)));
-  float prism = sin(ra.y * u_N * 3.0 + r * 42.0 - u_flow * 2.3);
+  float prism = sin(angle * mirrors * 3.0 + r * 42.0 - u_flow * 2.3);
   float fire = pow(max(0.0, prism), 12.0) * (.22 + note) * (1.0 - smoothstep(.18, .8, fw));
-  s.rgb = mix(s.rgb, s.rgb.bgr * u_pal[4], .25 * u_voice) * (.63 + .60 * note);
+  s.rgb = mix(s.rgb, s.rgb.bgr * u_pal[4], .25 * u_voice) * (.68 + .60 * note);
   s.rgb += (u_pal[4] + .23 * u_pal[2]) * fire * (.32 + .85 * u_voice);
   float depth = smoothstep(0.015, 0.2, r);
   s.a *= depth;
   s.rgb *= u_bright * (0.55 + 0.45 * smoothstep(0.0, 0.5, r));
-  col = mix(col, s.rgb, s.a);
+  return mix(trails, s.rgb, s.a);
+}
+
+void main() {
+  vec2 p = (gl_FragCoord.xy - 0.5 * u_res) / u_res.y;
+  float r = length(p);
+  float theta = atan(p.y, p.x) - u_rot;
+  vec2 q = rot(u_twist) * p * u_zoom;
+  vec3 prev = texture(u_prev, q * vec2(u_res.y / u_res.x, 1.0) + 0.5).rgb;
+  vec3 trails = prev * u_decay * u_fb;
+  vec3 col = pattern(r, theta, u_N, u_C, trails);
+  if (u_shift.y < 1.0) {
+    // Roll the new reflection out from the centre. Both patterns see the
+    // same light and trail, including when feedback has been turned off.
+    vec3 old = pattern(r, theta, u_shift.x, u_C + 0.18 * (u_shift.x - u_N), trails);
+    float arrive = smoothstep(0.0, 0.64, u_shift.y - 0.36 * min(r * 1.5, 1.0));
+    col = mix(old, col, arrive);
+  }
 
   // the sung word, mirrored into every wedge as a spoke of letters (and a second ring for the hook word)
   if (u_wA.x > 0.0) {
@@ -188,9 +237,30 @@ void main() {
     }
   }
 
-  // central jewel and drop shock ring (fed back into the tunnel)
-  float core = exp(-r * r * (640.0 - 340.0 * u_bass - 160.0 * u_kick)) * (0.14 + 0.65 * u_bass + 0.62 * u_kick);
-  col += core * mix(u_pal[0], u_pal[1], 0.45) * u_bright;
+  // Replace the trail under the hub. Additive light here would feed back
+  // indefinitely, blowing out the cut faces into a white disk.
+  float coreR = .033 + .021 * u_bass + .008 * u_kick;
+  float radius = r / coreR;
+  if (radius < 1.5) {
+    float pitch = TAU / 12.0;
+    float cut = theta + .38 * u_t;
+    float axis = (floor(cut / pitch) + .5) * pitch;
+    float angle = cut - axis;
+    float d = radius * cos(angle);
+    float side = abs(angle) / pitch * 2.0;
+    float px = min(.21, 1.0 / max(1.0, coreR * u_res.y));
+    float face = smoothstep(.47 - px, .47 + px, d - .18 * side);
+    float lamp = .5 + .5 * cos(axis * 3.0 - 1.4 * u_t + 1.9 * sign(angle));
+    float luster = mix(.23, 2.45, abs(lamp - face));
+    vec3 glass = mix(u_pal[3], u_pal[1], lamp) * luster;
+    float rim = 1.0 - smoothstep(0.0, .026 + px, abs(d - .96));
+    float seam = 1.0 - smoothstep(0.0, .02 + px, abs(d - .18 * side - .47));
+    float glint = pow(abs(cos(cut * 3.0)), 12.0) * max(0.0, .9 - radius);
+    glass += (.61 * seam + (1.5 * lamp + .28) * rim + glint) * mix(u_pal[1], vec3(1.0), .61);
+    glass += exp(-radius * radius * 9.0) * (2.3 + u_kick) * mix(u_pal[1], vec3(1.0), .75);
+    col = mix(col, glass * u_bright, 1.0 - smoothstep(1.0, 1.0 + px * 1.8, d));
+  }
+  // An outward pulse of light follows the bass drum.
   float ringD = abs(r - u_dropR);
   col += u_dropA * u_dropA * exp(-ringD * ringD * 2500.0) * mix(u_pal[1], u_pal[2], 0.35) * 0.55;
   o = vec4(min(col, vec3(4.0)), 1.0);
@@ -235,7 +305,9 @@ vec3 glassLine(vec3 c, sampler2D tex, vec2 tu, float A, float form, bool cur) {
   vec2 cell = floor(sk) * 2.0 + step(1.0, fract(sk.x) + fract(sk.y));
   float h = hh1(cell);
   // shards assemble on arrival and slide apart as the line leaves
-  float shown = cur ? smoothstep(h - 0.12, h, form * 1.12) : step(form, h);
+  // Light the facets in sequence while keeping a continuous letter underneath.
+  float sweep = smoothstep(h - 0.16, h + 0.06, form * 1.14);
+  float shown = cur ? smoothstep(0.0, .38, form) : 1.0 - smoothstep(h * .72, h * .72 + .28, form);
   vec2 shift = cur ? vec2(0.0) : (vec2(hh1(cell + 3.1), hh1(cell + 7.7)) - 0.5) * form * vec2(0.03, 0.12);
   vec4 L = texture(tex, tu + shift);
   int id = int(L.g * 17.0 + 0.5) - 1;
@@ -250,7 +322,8 @@ vec3 glassLine(vec3 c, sampler2D tex, vec2 tu, float A, float form, bool cur) {
     glass = mix(mix(u_jA, u_jB, hh1(vec2(float(id), 2.0))), vec3(1.0), 0.42 + 0.4 * fl) * cut * (1.05 + 0.5 * fl + 0.25 * u_lk);
     c += mix(u_jA, u_jB, 0.5) * L.b * (0.35 * fl + 0.12) * a;
   } else {
-    glass = u_cream * (0.62 + 0.14 * u_chorus);
+    glass = u_cream * (0.81 + 0.05 * u_chorus);
+    if (cur) glass = mix(mix(u_jA, vec3(1.0), .52), glass, sweep) + .36 * sweep * (1.0 - sweep);
   }
   return mix(c, glass, L.r * a);
 }
@@ -272,7 +345,7 @@ void main() {
   if (u_la.x + u_la.y > 0.0) {
     vec2 tu = (p - u_lr.xy) / u_lr.zw * 0.5 + 0.5;
     float backing = 1.0 - smoothstep(.32, .78, abs(tu.y - .5));
-    c *= 1.0 - .63 * backing * clamp(u_la.x * u_la.z + u_la.y, 0.0, 1.0);
+    c *= 1.0 - .70 * backing * clamp(u_la.x * smoothstep(0., .36, u_la.z) + u_la.y, 0.0, 1.0);
     if (tu.x > 0.0 && tu.x < 1.0 && tu.y > 0.0 && tu.y < 1.0) {
       if (u_la.y > 0.0) c = glassLine(c, u_l1, tu, u_la.y, u_la.w, false);
       if (u_la.x > 0.0) c = glassLine(c, u_l0, tu, u_la.x, u_la.z, true);
@@ -305,7 +378,7 @@ void main() {
       const downProg = G.createFullscreenProgram(DOWN_FS);
       const dispProg = G.createFullscreenProgram(DISPLAY_FS);
       const UF = locs(gl, fbProg, ['u_prev', 'u_res', 'u_t', 'u_N', 'u_rot', 'u_zoom', 'u_twist', 'u_decay', 'u_C', 'u_flow',
-        'u_density', 'u_style', 'u_lead', 'u_glint', 'u_gseed', 'u_dropR', 'u_dropA', 'u_bass', 'u_bright', 'u_fb', 'u_kick',
+        'u_density', 'u_style', 'u_lead', 'u_glint', 'u_gseed', 'u_shift', 'u_dropR', 'u_dropA', 'u_bass', 'u_bright', 'u_fb', 'u_kick',
         'u_off', 'u_pal', 'u_L', 'u_lyr', 'u_wBox', 'u_wGeo', 'u_wGeo2', 'u_wA', 'u_wCol', 'u_bands', 'u_voice']);
       const UD = locs(gl, downProg, ['u_src', 'u_px']);
       const UP = locs(gl, dispProg, ['u_src', 'u_glow', 'u_gpx', 'u_res', 'u_bg', 'u_glowAmt', 'u_expo',
@@ -339,8 +412,20 @@ void main() {
       let palId = '';
 
       // motion state
-      let N = 6, rot = 0, rotT = 0, flow = 0, twist = 0;
-      let offX = 0, offY = 0, offTX = 0, offTY = 0, lastRetile = -1;
+      // Exact critically damped step. Keep the flash on the transient, then
+      // let the glass accelerate into the turn without snapping or overshoot.
+      function spring(rate) {
+        let value = 0, velocity = 0;
+        return (target, dt) => {
+          const x = value - target, d = (velocity + rate * x) * dt, decay = Math.exp(-rate * dt);
+          velocity = (velocity - rate * d) * decay;
+          value = target + (x + d) * decay;
+          return value;
+        };
+      }
+      const turn = spring(21), slideX = spring(19), slideY = spring(19), surge = spring(16);
+      let N = 6, previousN = 6, shift = 1, rotT = 0, flow = 0, twist = 0;
+      let offTX = 0, offTY = 0, lastRetile = -1;
       let glint = 0, gseed = 0, dropA = 0, dropR = 0, burst = 0, lead = 0, bright = 0.8, density = 0.5;
       let tension = 0, secAge = 0, sec = '', kickE = 0;
       let lx = 0.4, ly = 0.5;
@@ -410,20 +495,26 @@ void main() {
           const seg = S.segments || 'auto';
           let nT = seg === 'auto' ? (s === 'drop' ? 12 : s === 'build' ? 8 : 6) : +seg;
           if (small_ && nT > 8 && q === 'tile') nT = 8;
-          if (nT !== N) {
+          shift = Math.min(1, shift + dt / 0.32);
+          if (nT !== N && shift === 1) {
+            previousN = N;
             N = nT;
-            offTX += 0.5; // re-seat the shards as the symmetry changes
+            shift = first ? 1 : 0;
           }
 
-          // kick: crisp rotational snap + radial pulse (beat-locked feel)
+          // Kick: immediate radial light and a measured turn.
           const seg2 = TAU / N;
           if (audio.kick.hit) {
-            rotT += seg2 * (0.18 + 0.24 * audio.kick.strength) * K * calmK * (s === 'break' ? 0.35 : 1);
+            rotT += seg2 * (0.135 + 0.180 * audio.kick.strength) * K * calmK * (s === 'break' ? 0.35 : 1);
             kickE = Math.max(kickE, 0.55 + 0.45 * audio.kick.strength);
           }
+          // Integrate the envelope over this frame for movement. Sampling just
+          // its end would make the tunnel travel further on faster displays.
+          const peak = kickE;
           kickE *= Math.exp(-dt * 8.5);
+          const kickTravel = (peak - kickE) / 8.5;
           rotT += dt * (0.02 + 0.08 * audio.level) * calmK;
-          rot += (rotT - rot) * Math.min(1, sdt * 18);
+          const rot = turn(rotT, sdt);
 
           // snare: crisp lattice re-tile + flash
           if (audio.snare.hit && t - lastRetile > 0.14) {
@@ -434,8 +525,7 @@ void main() {
             glint = Math.max(glint, 0.75 * audio.snare.strength);
             gseed = Math.floor(ctx.rand() * 997);
           }
-          offX += (offTX - offX) * Math.min(1, sdt * 16);
-          offY += (offTY - offY) * Math.min(1, sdt * 16);
+          const offX = slideX(offTX, sdt), offY = slideY(offTY, sdt);
 
           // hat: glint a fresh random set of shards
           if (audio.hat.hit) {
@@ -456,9 +546,12 @@ void main() {
 
           // flow (fly-in speed) and twist driven dynamically by bass, kicks, and mids
           const base = s === 'break' ? 0.03 : s === 'calm' || s === 'intro' ? 0.08 : s === 'build' ? 0.14 + tension * 0.38 : 0.34;
-          const speed = (base + audio.bass * 0.48 * K + kickE * 0.65 * K + burst * burst * 2.6) * calmK;
-          flow += dt * speed;
-          twist = dt * (0.02 + audio.mid * 0.24 * K + kickE * 0.16 * K + tension * 0.12) * calmK * (s === 'break' ? 0.3 : 1);
+          // Light the drop ring on the hit, then accelerate into it. Otherwise
+          // a single frame steps a large fraction of a cell in log radius.
+          const rush = surge(burst * burst, sdt);
+          const travel = (dt * (base + audio.bass * 0.42 * K + rush * 1.18) + kickTravel * 0.40 * K) * calmK;
+          flow += travel;
+          twist = (dt * (0.02 + audio.mid * 0.24 * K + tension * 0.12) + kickTravel * 0.16 * K) * calmK * (s === 'break' ? 0.3 : 1);
 
           const leadT = s === 'break' ? 1 : 0;
           lead += (leadT - lead) * Math.min(1, sdt * 1.2);
@@ -469,8 +562,8 @@ void main() {
 
           const fbAmt = S.feedback !== undefined ? +S.feedback : 0.7;
           const decayBase = 0.86 + 0.12 * fbAmt; // per 60 Hz frame
-          const decay = Math.pow(decayBase, dt * 60) * (s === 'break' ? 0.97 : 1);
-          const zoom = Math.exp(-speed * dt * (1.05 + fbAmt * 0.30)) * (1 - 0.018 * kickE * calmK);
+          const decay = Math.pow(decayBase * (s === 'break' ? 0.97 : 1), dt * 60);
+          const zoom = Math.exp(-travel * (1.05 + fbAmt * 0.30) - 0.75 * kickTravel * calmK);
           const style = S.style === 'petals' ? 1 : S.style === 'crystal' ? 2 : 0;
           const C = (small_ ? 3.2 : 4.2) + N * 0.18;
 
@@ -517,6 +610,7 @@ void main() {
           gl.uniform2f(UF.u_res, bw, bh);
           gl.uniform1f(UF.u_t, t * calmK);
           gl.uniform1f(UF.u_N, N);
+          gl.uniform2f(UF.u_shift, previousN, shift);
           gl.uniform1f(UF.u_rot, rot);
           gl.uniform1f(UF.u_zoom, zoom);
           gl.uniform1f(UF.u_twist, twist);
@@ -533,7 +627,7 @@ void main() {
           gl.uniform1f(UF.u_dropR, dropR);
           gl.uniform1f(UF.u_dropA, dropA * (home ? 0.4 : 1));
           gl.uniform1f(UF.u_bass, clamp(audio.bass * K));
-          gl.uniform1f(UF.u_bright, bright * (0.78 + 0.38 * kickE * K + 0.28 * audio.level));
+          gl.uniform1f(UF.u_bright, bright * (0.88 + 0.19 * kickE * K + 0.24 * audio.level));
           gl.uniform1f(UF.u_fb, fbAmt > 0.01 ? 1 : 0);
           gl.uniform1f(UF.u_kick, kickE * calmK);
           gl.uniform2f(UF.u_off, offX, offY);
@@ -578,12 +672,12 @@ void main() {
           gl.uniform2f(UP.u_res, W, H);
           gl.uniform3fv(UP.u_bg, bgArr);
           gl.uniform1f(UP.u_glowAmt, glow ? (home ? 0.35 : 0.6 + 0.3 * burst) : 0);
-          gl.uniform1f(UP.u_expo, 1.15 + 0.28 * burst + 0.24 * kickE * calmK);
+          gl.uniform1f(UP.u_expo, 1.22 + 0.19 * rush + 0.14 * kickE * calmK);
           const prev = lyrOn ? LB.prev : null;
-          // the old line shatters first, then the new one assembles shard by shard
-          const form = cur ? clamp((t - cur.born - (prev ? Math.max(0, 0.12 - (cur.born - prev.died)) : 0)) / 0.19) : 0;
-          const prevF = prev ? (t - prev.died) / 0.16 : 1;
-          gl.uniform4f(UP.u_la, form > 0 ? 1 : 0, prevF < 1 ? 1 - prevF * prevF : 0, form, Math.min(1, prevF));
+          // Let the departing shards clear before the next glint crosses the type.
+          const form = cur ? clamp((t - cur.born - (prev ? Math.max(0, 0.108 - (cur.born - prev.died)) : 0)) / 0.19) : 0;
+          const prevF = prev ? clamp((t - prev.died) / 0.108) : 1;
+          gl.uniform4f(UP.u_la, form > 0 ? 1 : 0, 1 - prevF * prevF, form, prevF);
           if (cur || prevF < 1) {
             // centred, wide enough for three rows; chorus lines sit larger
             const halfW = (W / H) * 0.44 * (cur?.chorus ? 1.08 : 1);
