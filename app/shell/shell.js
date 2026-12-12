@@ -1895,8 +1895,11 @@ function renderPrompt() {
     if (lines.length) request.append('\n' + lines.join('\n'));
     const source = el('b', null, p.origin);
     source.dir = 'auto';
-    promptText.replaceChildren(...(KIND_TAG[p.kind] ? [el('span', 'tag', KIND_TAG[p.kind]), ' '] : []),
-      ...(p.origin && p.origin !== KIND_TAG[p.kind] ? [source, ' '] : []), request);
+    // Keep a one-line permission in the bar as origin + question. Expanded
+    // multiline requests have room for the separate category as well.
+    const tag = p.kind === 'permission' && !lines.length ? null : KIND_TAG[p.kind];
+    promptText.replaceChildren(...(tag ? [el('span', 'tag', tag), ' '] : []),
+      ...(p.origin && p.origin !== tag ? [source, ' '] : []), request);
     promptEl.dataset.kind = p.kind; promptText.title = p.text;
     let lead = false;
     promptChoices.replaceChildren(...p.choices.map(c => {
