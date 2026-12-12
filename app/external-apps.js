@@ -118,6 +118,19 @@ async function request(W, t, value) {
   if (r.mode === 'sheet' && !ctx.isTest) W.shellView.webContents.focus();
   send(W, state(W)); return { ok: true, mode: r.mode };
 }
+// The site menu receives this origin's remembered handlers only, never a link target.
+function forSite(P, origin) {
+  if (P.incognito || !origin || site(origin) !== origin) return [];
+  return [...store(P).rows.values()].filter(r => r.origin === origin)
+    .map(r => ({ scheme:r.scheme, name:r.name, pendingRemoval:!!r.pendingRemoval }));
+}
+function forget(P, origin, scheme, name) {
+  if (P.incognito || !origin || site(origin) !== origin || typeof scheme !== 'string' || classify(scheme + ':x')?.scheme !== scheme) return { ok:false, error:'bad-input' };
+  const s = store(P), key = origin + '\n' + scheme;
+  const row = s.rows.get(key);
+  if (name !== undefined && (!row || row.name !== name)) return { ok:false, error:'expired' };
+  return row && !s.set(key, null) ? { ok:false, error:'save' } : { ok:true };
+}
 function register(c) {
   ctx = c;
   deps = c.isTest ? { name: () => '', open: async () => {} } : { name: url => c.app.getApplicationNameForProtocol(url), open: (url, options) => require('electron').shell.openExternal(url, options) };
@@ -131,12 +144,10 @@ function register(c) {
   });
   c.handle('external-apps:list', (p, { profile: P }) => Object.keys(p).length ? { ok: false, error: 'bad-input' } : { ok: true, items: P.incognito ? [] : [...store(P).rows.values()] }, 'settings');
   c.handle('external-apps:remove', (p, { profile: P }) => {
-    if (P.incognito || Object.keys(p).sort().join(',') !== 'origin,scheme' || site(p.origin) !== p.origin || classify(p.scheme + ':x')?.scheme !== p.scheme) return { ok: false, error: 'bad-input' };
-    const s = store(P), key = p.origin + '\n' + p.scheme;
-    if (s.rows.has(key) && !s.set(key, null)) return { ok: false, error: 'save' };
-    return { ok: true };
+    if (Object.keys(p).sort().join(',') !== 'origin,scheme') return { ok:false, error:'bad-input' };
+    return forget(P, p.origin, p.scheme);
   }, 'settings');
 }
-module.exports = { classify, decision, request, register, state, OWNER, TTL,
+module.exports = { classify, decision, request, register, state, forSite, forget, OWNER, TTL,
   _setDeps(value) { if (!ctx?.isTest) throw Error('Test mode only'); deps = value; },
   _drop(P) { if (!ctx?.isTest) throw Error('Test mode only'); stores.delete(P); } };

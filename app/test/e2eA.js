@@ -23,6 +23,13 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     let r = await S(`dot.site.set(${JSON.stringify(target)}, {op:'permission',permission:'notifications',value:'deny'})`);
     check('A permission edits use the existing store', r.ok && require('../permissions').of(P0).origins.get(base)?.notifications === 'deny', r);
     await loaded(first);
+    await S("closeShield();document.querySelector('#blocked').click();true");
+    const shell = Wr.shellView.webContents;
+    shell.sendInputEvent({ type:'keyDown', keyCode:'Right' });
+    shell.sendInputEvent({ type:'keyUp', keyCode:'Right' });
+    check('405 Arrow keys move from Page to Access and expose a saved block before the site asks again',
+      !!await until(() => S("document.activeElement.id === 'siteAccessTab' && document.activeElement.getAttribute('aria-selected')==='true' && document.querySelector('#sitePage').hidden && document.querySelector('#sitePermissions select[data-permission=notifications]')?.value==='deny'")) &&
+      !require('../permissions').usedFor(W(first),base).includes('notifications'));
     r = await S(`dot.site.set(${JSON.stringify(target)}, {op:'zoom',value:'in'})`);
     check('A zoom uses nav-extras and resets', r.ok && W(first).getZoomFactor() > 1);
     await S(`dot.site.set(${JSON.stringify(target)}, {op:'zoom',value:'reset'})`);
@@ -32,7 +39,12 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     const otherOrigin = base.replace('127.0.0.1', 'localhost');
     await W(first).session.cookies.set({ url: otherOrigin, name: 'phaseA-keep', value: 'local-only' });
     await S(`document.querySelector('#siteClear').click(); true`);
-    check('A site clearing has a visible confirmation', await S(`!document.querySelector('#siteClearConfirm').hidden`));
+    check('A site clearing opens with Cancel focused and the site in view', await S("document.activeElement.id==='siteClearNo' && document.getElementById('shieldDomain').checkVisibility() && !document.getElementById('siteAgent').checkVisibility() && !document.getElementById('shieldReadingSave').checkVisibility()"));
+    shell.sendInputEvent({ type:'keyDown', keyCode:'Escape' });
+    shell.sendInputEvent({ type:'keyUp', keyCode:'Escape' });
+    check('405 Escape keeps the site data and returns keyboard focus to the button on Access', !!await until(() => S("document.activeElement.id==='siteClear' && document.querySelector('#siteClearConfirm').hidden && !shieldMenu.hidden")) &&
+      (await W(first).session.cookies.get({ url:base, name:'phaseA-clear' })).length===1);
+    await S("document.getElementById('siteClear').click(); true");
     await S(`document.querySelector('#siteClearYes').click(); true`);
     check('A confirmed clearing removes this site cookies and keeps another host', !!await until(async () => !(await W(first).session.cookies.get({ url: base, name: 'phaseA-clear' })).length)
       && (await W(first).session.cookies.get({ url: otherOrigin, name: 'phaseA-keep' })).length === 1);

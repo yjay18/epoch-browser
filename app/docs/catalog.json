@@ -4869,6 +4869,15 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "405": {
+      "summary": "Review site access separately from page controls",
+      "areas": ["shell-ipc", "privacy-blocking", "tabs-navigation", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "347", "scope": "Expose saved choices and keep one-time grants scoped to the tab"},
+        {"kind": "amends", "target": "357", "scope": "Separate Page and Access while preserving the original repair review"},
+        {"kind": "amends", "target": "393", "scope": "Use the same saved app-link store, current handler and retry semantics in Site settings"}
+      ]
+    },
     "404": {
       "summary": "Recheck pinned media and release a stopped source after capture",
       "areas": ["voice-media", "tests"],

@@ -103,13 +103,28 @@
   background: var(--g-chip); box-shadow: var(--g-chip-shadow); color: var(--soft); font: 10.5px/1 var(--mono); }
 
 /* ---------- the shield: a header, switch islands with lit bulbs, then quiet rows split by dotted rules ---------- */
-#shieldMenu#shieldMenu { width: 320px; padding: 6px 8px 8px; font: 13px var(--sans); }
+#shieldMenu#shieldMenu { display: flex; flex-direction: column; width: min(332px, 100vw - 24px); padding: 6px 8px 8px; font: 13px var(--sans); }
 #shieldMenu#shieldMenu .site-header { gap: 2px; padding: 10px 10px 4px; border: 0; }
 #shieldMenu#shieldMenu .site-header strong { font: 600 14px/1.3 var(--sans); letter-spacing: -.01em; overflow-wrap: anywhere; }
-#shieldMenu#shieldMenu #shieldConnection { color: var(--muted); font: 11.5px var(--sans); }
+#shieldMenu#shieldMenu .site-status { display: flex; flex-wrap: wrap; column-gap: 12px; color: var(--muted); font: 11.5px/1.5 var(--sans); }
+#shieldMenu#shieldMenu #siteViews { display: flex; flex: none; gap: 2px; margin: 6px 2px 4px; padding: 3px; border-radius: 11px; background: var(--g-well); box-shadow: var(--g-well-shadow); }
+#shieldMenu#shieldMenu #siteViews button { flex: 1; justify-content: center; min-height: 28px; font-size: 12.5px; font-weight: 500; border-radius: 8px; color: var(--soft); }
+#shieldMenu#shieldMenu #siteViews button[aria-selected="true"] { color: var(--fg); background: var(--g-chip); box-shadow: var(--g-chip-shadow); }
+#shieldMenu#shieldMenu #siteViews button:focus-visible { outline: 1.5px solid var(--accent); outline-offset: -1px; }
+#shieldMenu#shieldMenu [role=tabpanel] { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scroll-padding: 16px;
+  animation: site-scroll-edges linear both; animation-timeline: scroll(self); }
+/* Fade the cut edge only when more rows exist in that direction. */
+@keyframes site-scroll-edges {
+  0% { mask-image: linear-gradient(black calc(100% - 14px), transparent); }
+  .1%, 99.9% { mask-image: linear-gradient(transparent, black 14px, black calc(100% - 14px), transparent); }
+  100% { mask-image: linear-gradient(transparent, black 14px); }
+}
+#shieldMenu#shieldMenu .site-stats { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; padding: 4px 10px 6px; }
 #shieldMenu#shieldMenu :is(.sm-n, .sm-when) { padding: 4px 10px; color: var(--muted); font: 11.5px/1.45 var(--sans); }
 #shieldMenu#shieldMenu .sm-n:empty { padding-block: 0; }
-#shieldMenu#shieldMenu #shieldCount { padding: 12px 10px 6px; font-weight: 500; }
+#shieldMenu#shieldMenu .site-stats :is(#shieldCount, #shieldWhen) { padding: 0; }
+#shieldMenu#shieldMenu #shieldCount { font-weight: 500; }
+#shieldMenu#shieldMenu #shieldWhen { font-size: 11px; }
 #shieldMenu#shieldMenu button { min-height: 32px; gap: 10px; padding: 0 10px; border-radius: 9px; color: var(--fg); font: 13px var(--sans); }
 #shieldMenu#shieldMenu button:hover:not(:disabled) { background: var(--g-hover); }
 #shieldMenu#shieldMenu button:focus-visible { outline: none; background: var(--g-sel); box-shadow: var(--g-sel-edge), inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); }
@@ -164,16 +179,25 @@
 #shieldMenu#shieldMenu .site-zoom #siteZoomReset { min-width: 50px; color: var(--fg); }
 #shieldMenu#shieldMenu .site-zoom button:hover { background: var(--g-chip); color: var(--fg); }
 /* dotted rules between the groups below the switches */
-#shieldMenu#shieldMenu :is(#sitePermissions, .site-row:has(> .site-zoom), #siteData, .site-row:has(> #siteAgent), #siteInstallApp) { position: relative; margin-top: 11px; }
-#shieldMenu#shieldMenu :is(#sitePermissions, .site-row:has(> .site-zoom), #siteData, .site-row:has(> #siteAgent))::before,
-#shieldMenu#shieldMenu #siteInstallApp::after {
+#shieldMenu#shieldMenu :is(#sitePermissions, .site-row:has(> .site-zoom), #siteData, #siteApps, #siteTools) { position: relative; margin-top: 11px; }
+#shieldMenu#shieldMenu :is(#sitePermissions, .site-row:has(> .site-zoom), #siteData, #siteApps, #siteTools)::before {
   content: ''; position: absolute; left: 10px; right: 10px; top: -6px; border-top: 1px dotted var(--g-rule); pointer-events: none;
 }
 #shieldMenu#shieldMenu #siteBroken { margin-top: 6px; }
+#shieldMenu#shieldMenu #siteTools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; padding-top: 2px; }
+#shieldMenu#shieldMenu #siteTools button { justify-content: center; padding-inline: 5px; font-size: 12.5px; background: var(--g-island); }
+#shieldMenu#shieldMenu #siteTools button:hover:not(:disabled) { background: var(--g-island-hover); }
 #blocked.paused { color: var(--accent); }
 #shieldMenu#shieldMenu :is(#siteRetry, #siteUndoReset) { margin-bottom: 8px; background: var(--g-island); font-weight: 500; }
 #shieldMenu#shieldMenu :is(#siteRetry, #siteUndoReset):hover:not(:disabled) { background: var(--g-island-hover); }
-#shieldMenu#shieldMenu:has(#siteReview:not([hidden])) > :not(.site-header, #siteReview, #siteMessage) { display:none !important; }
+#shieldMenu#shieldMenu:has(:is(#siteReview, #siteClearConfirm):not([hidden])) > :not(.site-header, #siteReview, #siteClearConfirm, #siteMessage) { display:none !important; }
+#shieldMenu#shieldMenu :is(#siteReview, #siteClearConfirm) { overflow-y: auto; }
+#shieldMenu#shieldMenu #siteAgentParent, #shieldMenu#shieldMenu #siteMessage { overflow-wrap: anywhere; }
+#shieldMenu#shieldMenu #siteMessage:not(:empty) { color: var(--fg); border-top: 1px dotted var(--g-rule); }
+#shieldMenu#shieldMenu .site-handler { display: grid; min-width: 0; overflow-wrap: anywhere; }
+#shieldMenu#shieldMenu .site-scheme { color: var(--muted); font: 11px/1.5 var(--mono); }
+#shieldMenu#shieldMenu #siteAppLinks button { flex: none; }
+#shieldMenu#shieldMenu #siteAppLinks button:focus-visible { outline: 1.5px solid var(--accent); }
 #siteReview { margin-top: 8px; padding: 12px; border-radius: 12px; background: var(--g-island); }
 #siteReview strong { display:block; font-size: 13px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 #siteReviewChanges { list-style: none; padding:0; margin: 8px 0 12px; }
@@ -183,9 +207,10 @@
 #shieldMenu#shieldMenu #siteReviewSave:hover:not(:disabled) { background: var(--g-sel); }
 #shieldMenu#shieldMenu #siteReview button:focus-visible { outline:2px solid var(--accent); outline-offset: -2px; }
 #shieldMenu#shieldMenu #siteClear { margin-top: 0; }
-#shieldMenu#shieldMenu #siteSafe { margin-top: 6px; border-top: 0; }
+#shieldMenu#shieldMenu #siteClearTitle { font: 600 13px/1.4 var(--sans); color: var(--fg); }
 #shieldMenu#shieldMenu .site-confirm { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; padding: 10px 12px 12px; border: 0; border-radius: 12px; background: var(--g-island); color: var(--soft); }
 #shieldMenu#shieldMenu .site-confirm p { flex: 1 0 100%; margin: 0 0 4px; font-size: 12.5px; }
 #shieldMenu#shieldMenu :is(.site-row, .site-confirm) button:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 11%, transparent); }
 #shieldMenu#shieldMenu .site-confirm button { flex: 1; width: auto; min-height: 28px; justify-content: center; border-radius: 8px; background: var(--g-chip); box-shadow: var(--g-chip-shadow); }
-#shieldMenu#shieldMenu .site-confirm #siteClearYes { background: var(--accent); color: var(--bg); box-shadow: inset 0 .5px 0 rgba(255,255,255,.3), 0 0 14px color-mix(in srgb, var(--accent) 28%, transparent); }
+#shieldMenu#shieldMenu .site-confirm #siteClearYes { font-weight: 550; color: var(--fg); background: var(--g-hover); }
+#shieldMenu#shieldMenu .site-confirm button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

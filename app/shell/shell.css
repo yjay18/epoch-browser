@@ -745,7 +745,6 @@ html.bar-bottom .command-popover { top:auto; bottom:calc(100% + 6px); }
 .site-header { display:flex; flex-direction:column; gap:3px; padding:10px; border-bottom:1px solid var(--line); }
 .site-header strong { font:500 14px var(--sans); }
 #shieldConnection { color:var(--muted); font:11px var(--sans); }
-#siteSafe { border-top:1px solid var(--line); margin-top:8px; }
 /* the same switch as quick settings and Performance: tinted track, accent thumb when on */
 #shieldMenu :is(#shieldSite, #shieldPrint, #shieldBanners, .site-switch)::before { width:32px; height:18px; box-sizing:border-box; border-radius:9px; border:1px solid var(--line-strong); background:var(--hover); box-shadow:none; }
 #shieldMenu :is(#shieldSite, #shieldPrint, #shieldBanners, .site-switch) { position:relative; }

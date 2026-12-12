@@ -20,7 +20,7 @@
   const saveButton = button('Save to reading list', save), shieldSave = button('Save to reading list', save);
   saveButton.id = 'quickReadingSave'; shieldSave.id = 'shieldReadingSave';
   $('#quickBrowser').append(saveButton, button('Reading list', () => { window.dotPhaseA.closeQuick(); call(dot.readingList.open()); }));
-  $('#siteSafe').before(shieldSave);
+  $('#siteTools').append(shieldSave);
   function paintCheat() {
     const q = filter.value.trim().toLowerCase(), groups = new Map();
     for (const row of window.DotShortcuts.rows) {

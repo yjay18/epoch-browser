@@ -94,6 +94,26 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     await blank.wc.executeJavaScript("document.getElementById('app').click();true"); await new Promise(r => setTimeout(r, 80));
     check('W6 Browse agent-controlled tabs never offer or launch apps', apps.state(W).closed && opens.length === 2); tabs.pageFor(blank.id).setGate(null);
     tabs.activate(auto.id);
+    // Two schemes for this origin and the same handler for another one.
+    const handler = { origin:fixture.base, scheme:'dot-test-app', name:'Test app' };
+    const allows = [handler, { ...handler, scheme:'different', name:'Second app' }, { ...handler, origin:'https://elsewhere.test' }];
+    require('../store').writePrivate(file, JSON.stringify({v:1,allows}));
+    apps._drop(P0);
+    await until(() => S('activeId===' + auto.id));
+    await S("closeShield();document.getElementById('blocked').click();document.getElementById('siteAccessTab')?.click();true");
+    check('405 Access shows only this origin’s app choices', !!await until(() => S("document.querySelectorAll('#siteAppLinks button').length===2 && document.getElementById('siteApps').checkVisibility()")));
+    const edit = { tabId:auto.id, url:auto.wc.getURL(), op:'forget-app', scheme:handler.scheme, name:'Replaced app' };
+    check('405 A stale app name cannot forget the new choice', !(await invoke('site:set',shell,edit)).ok && JSON.parse(fs.readFileSync(file)).allows.length===3);
+    const storage = require('../store'), originalWrite = storage.writePrivate;
+    try {
+      storage.writePrivate = (path,...args) => path===file ? false : originalWrite(path,...args);
+      await S("document.querySelector('#siteAppLinks button')?.click();true");
+      check('405 Unsaved app removal stays visible and can be retried', !!await until(() => S("document.querySelector('#siteAppLinks button')?.textContent==='Retry' && !!document.querySelector('#siteMessage').textContent")));
+    } finally { storage.writePrivate=originalWrite; }
+    await S("document.querySelector('#siteAppLinks button')?.click();true");
+    check('405 Forget keeps the other app and origin without a launch', !!await until(() => S("document.querySelectorAll('#siteAppLinks button').length===1 && document.querySelector('#siteAppLinks button').dataset.scheme==='different'")) &&
+      JSON.stringify(JSON.parse(fs.readFileSync(file)).allows)===JSON.stringify(allows.slice(1)) && opens.length===2);
+    await S('closeShield();true');
   } finally {
     const state = apps.state(W); if (state.token) await invoke('external-apps:reply', shell, { token: state.token, open: false, remember: false });
     for (const id of chats) await chat.of(P0).remove(id);

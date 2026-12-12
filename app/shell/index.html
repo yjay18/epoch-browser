@@ -149,38 +149,62 @@
       <button id="blocked" data-tour="shield" class="badge" aria-label="Site settings" aria-haspopup="dialog" aria-expanded="false" aria-controls="shieldMenu" hidden title="Site settings"><svg aria-hidden="true"><use href="#g-shield"/></svg><span id="blockedCount"></span></button>
       <!-- pass D1: the shield's menu, hanging from the box's right end; overlay -->
       <div id="shieldMenu" role="dialog" aria-label="Site settings" hidden>
+        <header class="site-header">
+          <strong id="shieldDomain"></strong>
+          <div class="site-status"><span id="shieldConnection"></span><span id="siteSafe"></span></div>
+        </header>
         <p id="shieldGrant" class="sm-n" hidden></p>
         <button id="shieldRevoke" type="button" hidden data-dot-ai-only>Revoke agent sign-in</button>
-        <header class="site-header"><strong id="shieldDomain"></strong><span id="shieldConnection"></span></header>
-        <p id="shieldCount" class="sm-n"></p>
-        <button id="siteRetry" type="button" class="site-action" hidden>Reload once without blocking</button>
-        <button id="siteUndoReset" type="button" class="site-action" hidden>Undo site reset</button>
-        <button id="shieldSite" type="button" role="switch" aria-checked="false">Blocking</button>
-        <button id="shieldAnnoyances" type="button" role="switch" aria-checked="false" hidden>Hide annoyances</button>
-        <button id="shieldPrint" type="button" role="switch" aria-checked="false" hidden>Fingerprint protection</button>
-        <button id="shieldBanners" type="button" role="switch" aria-checked="false" hidden>Reject cookie banners</button>
-        <button id="siteJs" class="site-switch" type="button" role="switch" aria-checked="true">JavaScript</button>
-        <button id="siteAutoplay" class="site-switch" type="button" role="switch" aria-checked="true">Autoplay</button>
-        <button id="siteMobile" class="site-switch" type="button" role="switch" aria-checked="false">Mobile site</button>
-        <button id="siteDark" class="site-switch" type="button" role="switch" aria-checked="false">Dark page</button>
-        <div id="siteHidden" class="site-rows"></div>
-        <button id="siteBroken" type="button" class="site-action" aria-controls="siteReview" aria-expanded="false" hidden>Reset site and disable protections…</button>
+        <div id="siteViews" role="tablist" aria-label="Site controls">
+          <button type="button" id="sitePageTab" role="tab" aria-selected="true" aria-controls="sitePage">Page</button>
+          <button type="button" id="siteAccessTab" role="tab" aria-selected="false" tabindex="-1" aria-controls="siteAccess">Access</button>
+        </div>
+        <div id="sitePage" role="tabpanel" aria-labelledby="sitePageTab">
+          <div class="site-stats"><p id="shieldCount" class="sm-n"></p><p id="shieldWhen" class="sm-when"></p></div>
+          <button id="siteRetry" type="button" class="site-action" hidden>Reload once without blocking</button>
+          <button id="siteUndoReset" type="button" class="site-action" hidden>Undo site reset</button>
+          <button id="shieldSite" type="button" role="switch" aria-checked="false">Blocking</button>
+          <button id="shieldAnnoyances" type="button" role="switch" aria-checked="false" hidden>Hide annoyances</button>
+          <button id="shieldPrint" type="button" role="switch" aria-checked="false" hidden>Fingerprint protection</button>
+          <button id="shieldBanners" type="button" role="switch" aria-checked="false" hidden>Reject cookie banners</button>
+          <button id="siteJs" class="site-switch" type="button" role="switch" aria-checked="true">JavaScript</button>
+          <button id="siteAutoplay" class="site-switch" type="button" role="switch" aria-checked="true">Autoplay</button>
+          <button id="siteMobile" class="site-switch" type="button" role="switch" aria-checked="false">Mobile site</button>
+          <button id="siteDark" class="site-switch" type="button" role="switch" aria-checked="false">Dark page</button>
+          <div id="siteHidden" class="site-rows"></div>
+          <div id="siteStyleSaved" hidden><label class="site-row">Restyled by chat<select id="siteStyleEnabled" aria-label="Site style"><option value="on">On</option><option value="off">Off</option></select></label><button id="siteStyleRemove">Remove</button></div>
+          <div class="site-row"><span>Zoom</span><span class="site-zoom"><button id="siteZoomOut" aria-label="Zoom out" title="Zoom out">−</button><button id="siteZoomReset" title="Reset zoom">100%</button><button id="siteZoomIn" aria-label="Zoom in" title="Zoom in">+</button></span></div>
+          <button id="siteBroken" type="button" class="site-action" aria-controls="siteReview" aria-expanded="false" hidden>Reset site and disable protections…</button>
+          <div id="siteTools">
+            <button type="button" id="siteInstallApp">Install as app…</button>
+            <button type="button" id="siteSendPhone">Send to phone</button>
+            <button type="button" id="siteAddPanel" class="site-action">Add to sidebar…</button>
+          </div>
+        </div>
+        <div id="siteAccess" role="tabpanel" aria-labelledby="siteAccessTab" hidden>
+          <label class="site-row" data-dot-ai-only>Agent rules<select id="siteAgent" aria-label="Agent rules"><option value="default">Default</option><option value="never">Never open</option><option value="ask">Always ask</option></select></label>
+          <p id="siteAgentParent" class="sm-n" data-dot-ai-only hidden></p>
+          <button id="siteAgentSettings" type="button" class="site-action" data-dot-ai-only>Manage agent rules</button>
+          <div id="sitePermissions" class="site-rows"></div><button id="siteAllPermissions" type="button" class="site-action">All permissions…</button>
+          <section id="siteApps" aria-labelledby="siteAppsLabel" hidden>
+            <p id="siteAppsLabel" class="sm-n">Open in apps</p>
+            <div id="siteAppLinks"></div>
+          </section>
+          <p id="siteData" class="sm-n"></p>
+          <button id="siteClear" type="button" class="site-action" aria-controls="siteClearConfirm" aria-expanded="false">Clear this site's data</button>
+        </div>
         <section id="siteReview" aria-labelledby="siteReviewTitle" hidden>
           <strong id="siteReviewTitle"></strong>
           <ul id="siteReviewChanges"></ul>
           <button id="siteReviewSave" type="button">Save changes and reload</button>
           <button id="siteReviewCancel" type="button">Cancel</button>
         </section>
-        <p id="shieldWhen" class="sm-when"></p>
-        <div id="siteStyleSaved" hidden><label class="site-row">Restyled by chat<select id="siteStyleEnabled" aria-label="Site style"><option value="on">On</option><option value="off">Off</option></select></label><button id="siteStyleRemove">Remove</button></div>
-        <div id="sitePermissions" class="site-rows"></div><button id="siteAllPermissions" type="button" class="site-action">All permissions…</button>
-        <div class="site-row"><span>Zoom</span><span class="site-zoom"><button id="siteZoomOut" aria-label="Zoom out" title="Zoom out">−</button><button id="siteZoomReset" title="Reset zoom">100%</button><button id="siteZoomIn" aria-label="Zoom in" title="Zoom in">+</button></span></div>
-        <p id="siteData" class="sm-n"></p>
-        <button id="siteClear" type="button" class="site-action">Clear this site's data</button>
-        <div id="siteClearConfirm" class="site-confirm" hidden><p>Clear cookies and site data? Cookies shared with subdomains are cleared too.</p><button id="siteClearYes">Clear data</button><button id="siteClearNo">Cancel</button></div>
-        <label class="site-row" data-dot-ai-only>Agent rules<select id="siteAgent" aria-label="Agent rules"><option value="default">Default</option><option value="never">Never open</option><option value="ask">Always ask</option></select></label>
-        <button id="siteAgentSettings" type="button" class="site-action" data-dot-ai-only>Manage agent rules</button>
-        <button id="siteInstallApp">Install as app…</button><button id="siteSendPhone">Send to phone</button><button id="siteAddPanel" type="button" class="site-action">Add to sidebar…</button><p id="siteSafe" class="sm-n"></p><p id="siteMessage" class="sm-n" role="status"></p>
+        <section id="siteClearConfirm" class="site-confirm" aria-labelledby="siteClearTitle" hidden>
+          <strong id="siteClearTitle">Clear cookies and site data?</strong>
+          <p>Cookies shared with subdomains are cleared too.</p>
+          <button id="siteClearNo" type="button">Cancel</button><button id="siteClearYes" type="button">Clear data</button>
+        </section>
+        <p id="siteMessage" class="sm-n" role="status"></p>
       </div>
       <!-- omnibox suggestions while typing words or an address; overlay -->
       <ul id="suggest" role="listbox" aria-label="Suggestions" hidden></ul>

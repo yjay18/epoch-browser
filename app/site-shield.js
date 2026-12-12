@@ -32,16 +32,18 @@ function register(ctx) {
     return { ok: true, annoyancesAvailable: t.blocking && settings.of(P).get('blocker').annoyances, tabId: t.id, url: t.url, origin, blocking: t.blocking, blocked: t.blocked, zoom: t.zoom,
       permissions: Object.fromEntries(permissions.NAMES.map(n => [n, saved[n] || (permissions.hasOnce(wc, origin, [n]) ? 'once' : permissions.askableOrigin(origin) ? 'ask' : 'deny')])),
       usedPermissions: permissions.usedFor(wc, origin),
+      apps: require('./external-apps').forSite(P, origin),
       permissionsEditable: !!permissions.askableOrigin(origin), data,
       agent: ruleFor(settings.of(P).get('agentSites'), new URL(origin).hostname),
       safeBrowsing: { enabled: settings.of(P).get('safeBrowsing').enabled, warning: !!require('./safe-browsing').warningOf(wc) },
       guard: require('./privacy-guard').siteView(P, wc, t.url), // 69: fingerprint protection and cookie banners here
       reset:sw.reviewReset(P, wc, t.url), switches }; // §186, §357
   });
-  ctx.handle('site:set', async (p, { profile: P }) => {
-    const x = target(P, p);
+  ctx.handle('site:set', async (p, { profile: P, W }) => {
+    const x = target(P, p, W);
     if (!x) return BAD;
     const { m, t, wc, origin } = x;
+    if (p.op === 'forget-app' && typeof p.name === 'string') return require('./external-apps').forget(P, origin, p.scheme, p.name);
     if (p.op === 'permission') {
       const r = permissions.setForSite(P, wc, origin, p.permission, p.value);
       if (r.ok) m.reload(t.id);
@@ -49,18 +51,18 @@ function register(ctx) {
     }
     if (p.op === 'clear' && p.confirmed === true) {
       await privacy.clearSite(wc.session, origin);
-      if (target(P, p)) m.reload(t.id);
+      if (target(P, p, W)?.wc === wc) m.reload(t.id);
       return { ok: true };
     }
     if ((p.op === 'fingerprint' || p.op === 'cookies') && typeof p.value === 'boolean') { // 69: the page reloads under the new choice
       const r = require('./privacy-guard').setSite(P, p.op, t.url, p.value);
-      if (r.ok && target(P, p)) m.reload(t.id);
+      if (r.ok && target(P, p, W)?.wc === wc) m.reload(t.id);
       return r.ok ? { ok: true } : r;
     }
     const sw = require('./site-switches'); // §186: JavaScript, autoplay and mobile reload the page; dark and Show do not
     if (['js', 'autoplay', 'mobile', 'annoyances'].includes(p.op) && typeof p.value === 'boolean') {
       const r = sw.set(P, t.url, p.op, p.value);
-      if (r.ok && target(P, p)) m.reload(t.id);
+      if (r.ok && target(P, p, W)?.wc === wc) m.reload(t.id);
       return r.ok ? { ok: true } : r;
     }
     if (p.op === 'dark' && typeof p.value === 'boolean') { const r = sw.setDark(P, wc, t.url, p.value); return r.ok ? { ok: true } : r; }
@@ -71,10 +73,10 @@ function register(ctx) {
     }
     if (p.op === 'undo-reset' || (p.op === 'broken' && p.confirmed === true)) {
       const r = sw.siteBroken(P, t.url, wc, p.revision, p.op === 'undo-reset');
-      if (r.ok && target(P, p)) m.reload(t.id);
+      if (r.ok && target(P, p, W)?.wc === wc) m.reload(t.id);
       return r;
     }
-    if (p.op === 'zoom' && ['in', 'out', 'reset'].includes(p.value)) { require('./nav-extras').zoom(p.value, P); return { ok: true }; }
+    if (p.op === 'zoom' && ['in', 'out', 'reset'].includes(p.value)) { require('./nav-extras').zoom(p.value, P, m); return { ok: true }; }
     if (p.op === 'agent' && ['default', 'never', 'ask'].includes(p.value)) {
       const s = settings.of(P), lists = s.get('agentSites'), host = new URL(origin).hostname.replace(/\.$/, '');
       // A child host cannot silently weaken an owner rule on a parent host.

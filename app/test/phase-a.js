@@ -107,6 +107,25 @@ function windowRecord(P) {
     const siteRead=await handlers['site:get'](target,{profile:A});privacy.siteData=savedData; assert.deepEqual(siteRead.usedPermissions, []); assert.equal(Object.keys(siteRead.permissions).length,7);
     assert.ok(shield.target(A, target)); assert.equal(shield.target(B, target), null); assert.equal(shield.target(A, { ...target, url: 'https://other.test' }), null);
     assert.equal((await handlers['site:set']({ ...target, op: 'clear' }, { profile: A })).ok, false, 'confirmation mandatory');
+    // A site command belongs to the window that opened the sheet, even if an
+    // unrelated tab manager has an active tab with a matching number and URL.
+    {
+      const wrong = { tabs:{ list:()=>({ tabs:[] }), activeId:()=>one } };
+      assert.equal((await handlers['site:set']({ ...target, op:'agent', value:'never' }, { profile:A, W:wrong })).ok, false);
+      let level = 1, reloads = 0;
+      const original = { getURL:()=>target.url, getZoomFactor:()=>level, setZoomFactor:f=>{ level=f; } };
+      let page = original;
+      const W = { tabs:{ list:()=>({tabs:[{id:one,url:target.url}]}), activeId:()=>one, wcOf:()=>page, refresh(){}, reload(){ reloads++; } } };
+      const edit = patch=>handlers['site:set']({...target,...patch},{ profile:A, W });
+      assert.ok((await edit({op:'zoom',value:'in'})).ok && level > 1, 'zoom follows the sending window');
+      await edit({op:'zoom',value:'reset'});
+      const clear = privacy.clearSite;
+      try {
+        privacy.clearSite = async()=>{ page={...original}; };
+        assert.ok((await edit({op:'clear',confirmed:true})).ok);
+        assert.equal(reloads,0,'a replacement page at the same address is not reloaded after clearing');
+      } finally { privacy.clearSite = clear; }
+    }
     // §357: a one-page retry belongs only to the requesting tab, revokes on failure and never touches disk.
     {
       const b = require('../blocker'), wc = m.wcOf(one), url = target.url, release = b.watch(A,one,wc);

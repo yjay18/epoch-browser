@@ -16,6 +16,8 @@ A page cannot grant itself a permission or edit another origin. Keep threat chec
 
 ## Current rules
 
+§405. §405. Site settings shows saved or requested decisions on Access. Filter remembered handlers to the exact origin. Validate the chosen handler and use the sending window for all site actions. Clear data and site reset start on Cancel.
+
 §380. Canvas export requests frequent readback only on the private temporary surface. The page’s own context remains untouched. Keep the 1080p limit in the hidden guard suite.
 
 §378. Feedback includes the 12-character build id shown in its sheet when a valid revision is packaged. The full commit stays local unless the owner copies build details.

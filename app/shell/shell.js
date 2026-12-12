@@ -1636,7 +1636,7 @@ async function toggleBlock() {
   echo(r.blocking ? '✓ blocking on · ' + r.site : '✓ blocking off · ' + r.site + ' · reloaded', 3200);
 }
 // ---------- pass D1 (25.9): the shield's menu, picture in picture, split, print ----------
-let shieldTab = 0, shieldUrl = '', shieldDate = '';
+let shieldTab = 0, shieldUrl = '', shieldDate = '', shieldRevision = 0;
 function renderShield() {
   const t = active();
   const paused = !!t?.blockingPaused, retry = $('#siteRetry');
@@ -1656,17 +1656,17 @@ function openShield() {
   closeMenu(); closeSuggest(); closeList(); closeStartPanel(); closeProfileMenu(); closeTakeOverMenu(); closeTabSearch();
   shieldTab = activeId; shieldUrl = active()?.url; renderShield();
   $('#shieldGrant').hidden = $('#shieldRevoke').hidden = true;
-  const grantTab = shieldTab;
+  const revision = ++shieldRevision;
   call(dot.signin.site()).then(r => {
-    if (shieldTab !== grantTab || shieldMenu.hidden) return;
+    if (revision !== shieldRevision || shieldMenu.hidden) return;
     const g = r.ok && r.grant;
     $('#shieldGrant').hidden = $('#shieldRevoke').hidden = !g;
     $('#shieldGrant').textContent = g ? `Agent sign-in · ${g.site}${g.away ? ' · also when away' : ''}` : '';
   });
   shieldMenu.hidden = false; blockedBtn.setAttribute('aria-expanded', 'true'); syncOverlay();
   shieldMenu.scrollTop = 0;
-  (shieldSite.disabled ? $('#siteRetry') : shieldSite).focus();
-  window.dotPhaseA?.loadSite();
+  window.dotPhaseA?.loadSite({ open:true });
+  $('#sitePageTab').focus();
   call(dot.blocker.status()).then(r => {
     const at = r.ok && r.updatedAt != null ? new Date(typeof r.updatedAt === 'number' ? r.updatedAt : Date.parse(r.updatedAt)) : null;
     shieldDate = at && !isNaN(at) ? at.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '';
@@ -1676,6 +1676,8 @@ function openShield() {
 function closeShield() {
   if (shieldMenu.hidden) return;
   const had = shieldMenu.contains(document.activeElement);
+  ++shieldRevision;
+  $('#siteClear').setAttribute('aria-expanded', 'false');
   $('#siteClearConfirm').hidden = true;
   $('#siteReview').hidden = true;
   $('#siteBroken').setAttribute('aria-expanded', 'false');

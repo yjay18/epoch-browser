@@ -8,13 +8,34 @@ const siteLabels = { camera: 'Camera', microphone: 'Microphone', geolocation: 'L
 const pageTarget = () => { const t = active(); return t ? { tabId: t.id, url: t.url } : null; };
 const sameTarget = target => target && activeId === target.tabId && active()?.url === target.url;
 const siteMessage = r => { $('#siteMessage').textContent = r.ok ? '' : refusal(r); };
-async function siteEdit(patch) {
-  if (!sameTarget(siteTarget)) return closeShield();
-  const target = siteTarget;
+const siteViews = [$('#sitePageTab'), $('#siteAccessTab')];
+function showSiteView(tab) {
+  for (const item of siteViews) {
+    const on = item === tab, panel = document.getElementById(item.getAttribute('aria-controls'));
+    item.tabIndex = on ? 0 : -1;
+    item.setAttribute('aria-selected', String(on));
+    panel.hidden = !on;
+    if (on) panel.scrollTop = 0;
+  }
+}
+for (const tab of siteViews) {
+  tab.onclick = () => { showSiteView(tab); tab.focus(); };
+  tab.onkeydown = e => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    siteViews[e.key === 'Home' ? 0 : e.key === 'End' ? 1 : 1 - siteViews.indexOf(tab)].click();
+  };
+}
+async function siteEdit(patch, source) {
+  if (!sameTarget(siteTarget) || shieldMenu.hidden) return;
+  const target = siteTarget, request = siteRequest;
+  if (source) source.disabled = true;
   const r = await call(dot.site.set(target, patch));
-  if (!sameTarget(target) || shieldMenu.hidden) return;
-  siteMessage(r);
-  if (r.ok) await loadSite();
+  if (request !== siteRequest || !sameTarget(target) || shieldMenu.hidden) return;
+  // Read back the saved choice even on failure. Never leave a refused grant
+  // selected, or a failed removal looking like a successful one.
+  await loadSite({ result:r, from:patch });
 }
 async function siteReload(button, patch) {
   const target = siteTarget, request = siteRequest;
@@ -33,10 +54,17 @@ $('#siteReviewCancel').onclick = () => {
   $('#siteBroken').setAttribute('aria-expanded', 'false');
   $('#siteBroken').focus();
 };
-async function loadSite() {
+async function loadSite({ open = false, result, from } = {}) {
+  if (open) showSiteView(siteViews[0]);
   const target = pageTarget(), request = ++siteRequest;
   siteTarget = target;
+  $('#siteMessage').textContent = '';
   $('#siteClearConfirm').hidden = true;
+  $('#siteClear').setAttribute('aria-expanded', 'false');
+  $('#siteApps').hidden = $('#siteAgentParent').hidden = true;
+  $('#siteAppLinks').replaceChildren();
+  $('#siteAgent').value = 'default';
+  $('#siteAgent').title = '';
   $('#siteReview').hidden = $('#siteBroken').hidden = $('#siteUndoReset').hidden = true;
   $('#siteBroken').setAttribute('aria-expanded', 'false');
   $('#sitePermissions').replaceChildren();
@@ -50,9 +78,10 @@ async function loadSite() {
   if (!target) return;
   const r = await call(dot.site.get(target));
   if (request !== siteRequest || shieldMenu.hidden || !sameTarget(target)) return;
-  siteMessage(r);
+  siteMessage(result && !result.ok ? result : r);
   if (!r.ok) return;
-  for (const [name, value] of Object.entries(r.permissions).filter(([name]) => r.usedPermissions.includes(name))) {
+  for (const [name, value] of Object.entries(r.permissions).filter(([name, value]) =>
+    r.usedPermissions.includes(name) || (r.permissionsEditable && value !== 'ask'))) {
     const label = el('label', 'site-row', siteLabels[name]), select = el('select');
     select.setAttribute('aria-label', siteLabels[name]); select.dataset.permission = name;
     for (const [v, text] of [['ask', 'Ask'], ['allow', 'Always allow'], ['deny', 'Always block'], ...(value === 'once' ? [['once', 'Allow in this tab']] : [])]) {
@@ -60,15 +89,35 @@ async function loadSite() {
       const option = el('option', '', text); option.value = v; option.disabled = v === 'once'; select.append(option);
     }
     select.value = value; select.disabled = !r.permissionsEditable;
-    select.onchange = () => siteEdit({ op: 'permission', permission: name, value: select.value });
+    select.onchange = () => siteEdit({ op: 'permission', permission: name, value: select.value }, select);
     label.append(select); $('#sitePermissions').append(label);
+  }
+  $('#siteApps').hidden = !r.apps.length;
+  for (const app of r.apps) {
+    const row = el('div', 'site-row'), label = el('span', 'site-handler'), forget = el('button', '', app.pendingRemoval ? 'Retry' : 'Forget');
+    label.append(el('bdi', '', app.name), el('bdi', 'site-scheme', app.scheme + ':'));
+    forget.type = 'button';
+    forget.dataset.scheme = app.scheme;
+    forget.setAttribute('aria-label', (app.pendingRemoval ? 'Retry forgetting ' : 'Forget ') + app.name + ' for ' + app.scheme + ' links');
+    forget.onclick = () => siteEdit({ op:'forget-app', scheme:app.scheme, name:app.name }, forget);
+    row.append(label, forget);
+    $('#siteAppLinks').append(row);
   }
   $('#siteData').textContent = `${r.data.cookies} cookies · ${r.data.bytes == null ? 'Size unavailable' : '~' + (r.data.bytes / 1024).toFixed(1) + ' KB'}`;
   $('#siteZoomReset').textContent = r.zoom + '%';
   $('#siteAgent').value = r.agent.value; $('#siteAgent').disabled = r.agent.inheritedValue === 'never';
   $('#siteAgent option[value="default"]').disabled = r.agent.inheritedValue !== 'default';
   $('#siteAgent').title = r.agent.inherited.length ? 'Rule from ' + r.agent.inherited.join(', ') : '';
+  $('#siteAgentParent').textContent = $('#siteAgent').title;
+  $('#siteAgentParent').hidden = !r.agent.inherited.length;
   $('#siteClear').disabled = false;
+  if (!$('#siteAccess').hidden && from && document.activeElement === document.body) {
+    const key = from.op === 'permission' ? 'permission' : from.op === 'forget-app' ? 'scheme' : null;
+    if (key) {
+      const current = [...document.querySelectorAll('#siteAccess [data-' + key + ']')].find(item => item.dataset[key] === from[key]);
+      (current || $(key === 'permission' ? '#siteAllPermissions' : '#siteAccessTab')).focus();
+    } else if (from.op === 'agent') $('#siteAgent').focus();
+  }
   $('#siteSafe').textContent = 'Safe Browsing · ' + (r.safeBrowsing.enabled ? r.safeBrowsing.warning ? 'Warning' : 'On' : 'Off');
   // 69: per-site switches; each change reloads the page under the new choice
   const g = r.guard;
@@ -111,12 +160,22 @@ async function loadSite() {
 $('#siteZoomOut').onclick = () => siteEdit({ op: 'zoom', value: 'out' });
 $('#siteZoomIn').onclick = () => siteEdit({ op: 'zoom', value: 'in' });
 $('#siteZoomReset').onclick = () => siteEdit({ op: 'zoom', value: 'reset' });
-$('#siteAgent').onchange = e => siteEdit({ op: 'agent', value: e.target.value });
+$('#siteAgent').onchange = e => siteEdit({ op: 'agent', value: e.target.value }, e.target);
 $('#siteAllPermissions').onclick = () => { closeShield(); openSettings('permissions'); };
 $('#siteAgentSettings').onclick = () => { closeShield(); openSettings('ai'); };
-$('#siteClear').onclick = () => { $('#siteClearConfirm').hidden = false; $('#siteClearYes').focus(); };
-$('#siteClearNo').onclick = () => { $('#siteClearConfirm').hidden = true; $('#siteClear').focus(); };
-$('#siteClearYes').onclick = async () => { $('#siteClearYes').disabled = true; await siteEdit({ op: 'clear', confirmed: true }); $('#siteClearYes').disabled = false; };
+$('#siteClear').onclick = () => {
+  $('#siteClear').setAttribute('aria-expanded', 'true');
+  $('#siteClearConfirm').hidden = false;
+  $('#siteClearNo').focus();
+};
+$('#siteClearNo').onclick = () => {
+  $('#siteClearConfirm').hidden = true;
+  $('#siteClear').setAttribute('aria-expanded', 'false');
+  $('#siteClear').focus();
+};
+$('#siteClearYes').onclick = () => {
+  if (!$('#siteClearConfirm').hidden) siteReload($('#siteClearYes'), { op:'clear', confirmed:true });
+};
 
 function renderSidebar(s) {
   sidebarState = s;

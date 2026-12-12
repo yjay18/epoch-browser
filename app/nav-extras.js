@@ -70,8 +70,8 @@ function create(c) {
 const of = require('./profiles').scoped(create);
 
 /** Zoom one of P's tabs in, out or back to 100 %, and remember it for the page's host. @returns {number|null} percent */
-function zoomTab(P, id, dir) {
-  const m = T(P), wc = m && m.wcOf(id);
+function zoomTab(P, id, dir, m = T(P)) {
+  const wc = m && m.wcOf(id);
   if (!wc) return null;
   if (require('./internal-pages').pageOf(wc.getURL()) === 'pages/draw.html') { wc.send('draw:zoom', dir); return null; } // 161: on the canvas the zoom keys zoom the drawing, not the page
   const f = step(wc.getZoomFactor(), dir), z = of(P);
@@ -283,7 +283,7 @@ function reopen(P) {
 }
 
 /** ⌘+ ⌘- ⌘0 on the active tab of P's window. @param {'in'|'out'|'reset'} dir */
-function zoom(dir, P) { const m = T(P); if (DIRS.has(dir) && m) zoomTab(P, m.activeId(), dir); }
+function zoom(dir, P, m = T(P)) { if (DIRS.has(dir) && m) zoomTab(P, m.activeId(), dir, m); }
 
 /** ⌘⌥I: toggle detached devtools on the active tab of P's window (tabs only, never the shell view). */
 function devtools(P) {

@@ -1495,7 +1495,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await clickShell('#blocked');
       await until('site settings', () => S(`document.querySelectorAll('#sitePermissions select').length === 0 && !!document.querySelector('#shieldDomain').textContent && !!document.querySelector('#siteSafe').textContent`));
       await fitView(tabs.viewOf(web)); await sleep(SETTLE_MS); await shoot(p + '91-site-settings');
-      await S(`document.querySelector('#siteClear').click(); true`); await sleep(SETTLE_MS); await shoot(p + '92-site-clear');
+      await S(`document.querySelector('#siteAccessTab').click(); document.querySelector('#siteClear').click(); true`); await sleep(SETTLE_MS); await shoot(p + '92-site-clear');
       await S(`closeShield(); document.activeElement?.blur(); true`);
       store.set('sidebar', { enabled: true, width: 640, panels: [{ id: 'shotmessages', name: 'WhatsApp', url: url + 'panel-a', zoom: .8 }, ...require('./pages/panel-presets').presets.map(p => ({ id: 'shot' + p.id, name: p.name, url: p.url }))] }); layout();
       await S(`dot.sidebar.open('shotmessages')`);
@@ -1691,7 +1691,10 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     const prefs = require('./plugins').of(profile), saved = { theme:prefs.data.theme, auto:structuredClone(prefs.data.auto) };
     const size = win.getContentSize(), min = win.getMinimumSize(), wc = tabs.wcOf(web);
     const store = require('./settings-store').of(profile);
-    const old = Object.fromEntries(['siteSwitches','blocker','cookieBanners','fingerprint'].map(key=>[key,store.get(key)]));
+    const old = Object.fromEntries(['siteSwitches','blocker','cookieBanners','fingerprint','agentSites'].map(key=>[key,store.get(key)]));
+    const apps = require('./external-apps'), file = path.join(profile.dir, 'external-apps.json');
+    const before = fs.existsSync(file) ? fs.readFileSync(file) : null, {origin, hostname} = new URL(url);
+    const decisions = require('./permissions').of(profile).origins, prior = decisions.get(origin);
     const snap = async name => { await sleep(SETTLE_MS + 180); await shoot(p + 'control-repair-' + name); };
     const show = async () => {
       await S('openShield();true'); await overlay(true);
@@ -1703,7 +1706,20 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       tabs.activate(web); tabs.navigate(web,url); await loaded(web,url);
       sw.set(profile,url,'autoplay',false);
       await S('closePanel();closeShield();true'); await fit(wc,tabs.viewOf(web).getBounds());
+      store.set('agentSites', { neverOpen:[], alwaysAsk:[hostname] });
+      decisions.set(origin, { camera:'deny', microphone:'allow', notifications:'deny' });
+      require('./store').writePrivate(file, JSON.stringify({v:1,allows:[
+        {origin, scheme:'dot-calendar', name:'Calendar'}, {origin, scheme:'dot-meeting', name:'Meeting Room'}
+      ]}));
+      apps._drop(profile);
       await show(); await snap('options');
+      await until('page actions fit',()=>S("document.getElementById('sitePage').scrollHeight <= document.getElementById('sitePage').clientHeight + 1 && document.getElementById('siteTools').contains(document.getElementById('shieldReadingSave'))"));
+      await S("document.getElementById('siteAccessTab').click();true");
+      await until('saved site access',()=>S("document.querySelectorAll('#siteAppLinks button').length===2 && document.querySelector('#siteAccess').checkVisibility()"));
+      await snap('access');
+      await S("document.getElementById('siteClear').click();true");
+      await snap('clear');
+      await S("onEscape();document.getElementById('sitePageTab').click();true");
       await S("document.getElementById('siteRetry').click();true");
       await until('single retry',()=>S("shieldMenu.hidden && active().blockingPaused && !active().loading"));
       await show(); await snap('paused');
@@ -1717,9 +1733,18 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await S("document.getElementById('siteReviewSave').click();true");
       await until('saved site',()=>S("shieldMenu.hidden && !active().blockingPaused && !active().blocking && !active().loading"));
       await show(); await snap('undo');
+      await S("document.getElementById('siteAccessTab').click();true");
+      await snap('access-compact');
+      await S("document.getElementById('siteClear').focus();true");
+      await snap('access-end');
     } finally {
       await S('closeShield();true').catch(()=>{});
       for (const w of [wc,swc]) if (w && !w.isDestroyed() && w.debugger.isAttached()) await unfit(w);
+      if (before) require('./store').writePrivate(file, before);
+      else fs.rmSync(file, {force:true});
+      apps._drop(profile);
+      if (prior) decisions.set(origin, prior);
+      else decisions.delete(origin);
       for (const [k,v] of Object.entries(old)) store.set(k,v);
       win.setContentSize(...size); win.setMinimumSize(...min); win.emit('resize');
       prefs.configure(saved);
