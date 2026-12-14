@@ -1,10 +1,11 @@
 const assert=require('node:assert/strict');
 const {epilogue}=require('../pages/visualizer/paradox-act7');
-const {camera,unroll,printBed,endpoint,vertex,fragment}=require('../pages/visualizer/paradox-act8');
+const {camera,unroll,printBed,endpoint,onSheet,framing,contourLines,tribarLift,thickness,fold,vertex,fragment}=require('../pages/visualizer/paradox-act8');
 const dot=(a,b)=>a.reduce((n,x,i)=>n+x*b[i],0);
-function project(point,b){
-  const c=camera(b),v=point.map((x,i)=>x-c.eye[i]);
-  return [c.right,c.up].map(axis=>540*c.lens*2.65*dot(v,axis)/-dot(v,c.back));
+function project(point,b,aspect){
+  const c=camera(b,aspect),v=point.map((x,i)=>x-c.eye[i]);
+  const w=c.parallel*c.focus-(1-c.parallel)*dot(v,c.back);
+  return [c.right,c.up].map(axis=>540*c.lens*2.65*dot(v,axis)/w);
 }
 for(const beat of [215.2,244,272.8])for(let j=0;j<3;j++){
   const a=project(endpoint(j,1),beat),b=project(endpoint((j+1)%3,0),beat);
@@ -13,6 +14,52 @@ for(const beat of [215.2,244,272.8])for(let j=0;j<3;j++){
 }
 const axes=[0,1,2].map(j=>endpoint(j,1).map((v,i)=>v-endpoint(j,0)[i]));
 for(let j=0;j<3;j++)assert(Math.abs(dot(axes[j],axes[(j+1)%3]))<1e-10);
+const unitAxes=axes.map(dir=>dir.map(x=>x/.64));
+const point=(p,v)=>p.map((x,j)=>x+v.reduce((n,k,i)=>n+k*unitAxes[i][j],0));
+const gap=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+const aspects=[.414,.5625,.75,1,1.33,16/9,2.4];
+// Every point of the line that becomes the crease must belong both
+// to the flat paper and to the bar viewed along the reading axis.
+for(let j=0;j<3;j++){
+  const [a,b,k]=contourLines[2-j];
+  for(let n=0;n<=128;n++){
+    const p=endpoint(j,0).map((x,i)=>x+axes[j][i]*n/128),s=onSheet(p);
+    assert(Math.abs(s[2])<1e-10 && Math.abs(a*s[0]+b*s[1]+k)<1e-10);
+    for(const aspect of aspects)assert(gap(project(s,244,aspect),project(p,244,aspect))<1e-7);
+  }
+}
+// The whole bevel coincides through the reading angle, even while
+// dollying. Each bar clears the sheet, including the cut on leg three.
+for(let n=0;n<=288;n++){
+  const beat=208+n/4,h=thickness(beat);
+  if(h>0)assert.equal(fold(beat),1);
+  if(tribarLift(beat)>0)assert(h>0);
+  for(const x of [-h,h])for(const y of [-h,h]){
+    const vertices=[[-h,x,y],[.64+h,x,y],[.64+x,-h,y],[.64+x,.64+h,y],
+      [.64+x,.64+y,-h],[.64+x,.64+y,.64+y-2*h]];
+    for(const v of vertices){
+      const p=point(endpoint(0,0),v),s=onSheet(p);
+      assert(p[2]>.01);
+      s[2]=.001+.0025*p[2];
+      const q=p.map((x,j)=>s[j]+(x-s[j])*tribarLift(beat));
+      for(const aspect of aspects){
+        const c=camera(beat,aspect),[sx,sy]=project(q,beat,aspect);
+        const horizontal=(sx/540-framing(c,aspect,beat))/aspect;
+        const vertical=sy/540-.19*(1-1/c.lens)/.98;
+        assert(Math.max(Math.abs(horizontal),Math.abs(vertical))<.94);
+      }
+    }
+  }
+}
+for(const aspect of aspects)for(const beat of [242,243.09,244,245.71,246]){
+  const h=thickness(beat);
+  for(let n=0;n<=32;n++){
+    const x=(2*n/32-1)*h;
+    const a=point(endpoint(0,0),[x,h,-h]),b=point(endpoint(2,1),[x,h,-h]);
+    assert(gap(project(a,beat,aspect),project(b,beat,aspect))<1e-7);
+  }
+  assert(Math.abs(camera(beat+.01,aspect).zoom-camera(beat,aspect).zoom)>.0001);
+}
 // Evaluate the Gaussian centres, scales and amplitudes from the vertex program.
 const lobes=[...vertex.matchAll(/([+-]?\.?\d+)\*bump\(q,vec2\(([^)]+)\),vec2\(([^)]+)\)\)/g)].map(m=>{
   const [x,y]=m[2].split(',').map(Number),[sx,sy=sx]=m[3].split(',').map(Number);
@@ -41,10 +88,13 @@ for(const strength of [0,.53,.95,1.37])for(let x=-1.76;x<1.77;x+=.04)for(let y=-
   },x,y);
   assert(Math.hypot(vx,vy)>.1 && Math.hypot(vx+.18*ux,vy+.18*uy)>.1);
   const ring=(u,v)=>{
-    const [a,b]=turn(u-.20,v-.24,0,.04,.62+.54*strength/1.37);
-    return [Math.log(Math.exp(13*(-b-.13))+Math.exp(13*(.86*a+.49*b-.16))+Math.exp(13*(-.91*a+.41*b-.18)))/13];
+    const [a,b]=turn(u,v,.50434,.76259,.65*strength/1.37);
+    const sides=contourLines.map(([i,j,k])=>a*i+b*j+k);
+    const m=Math.max(...sides),t=Math.min(1,Math.abs(m)/.17);
+    return [m+t*t*(3-2*t)*Math.log(sides.reduce((n,x)=>n+Math.exp((x-m)*15),0))/15];
   };
-  // Only draw exterior contours. A smooth convex distance has a critical point inside.
+  // A rounded distance has a critical point inside. The exterior ink
+  // must stay regular even on the way into a sharp crease.
   if(ring(x,y)[0]>-.005){const [[dx],[dy]]=jacobian(ring,x,y);assert(Math.hypot(dx,dy)>.15);}
   for(const [a,b] of [[e,0],[0,e]]){
     const l=height(x-a,y-b),m=height(x,y),r=height(x+a,y+b);
