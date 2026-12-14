@@ -14,8 +14,40 @@
   const unit=a=>a.map(v=>v/Math.hypot(...a));
   const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
   const dot=(a,b)=>a.reduce((n,x,i)=>n+x*b[i],0);
+  // Three single strokes lead into sixteen traversals by a five-pen comb.
+  // Read the same score backwards for the lift. The paper cannot rise
+  // until the carriage has cleared the last area of relief.
+  function carriage(b) {
+    const single = b < 24 || b >= 328;
+    const run = b < 24 ? 1 + b/8 : b < 88 ? (b-24)/4 : b <= 280 ? 16
+      : b < 328 ? (328-b)/3 : b < 336 ? 4-(b-328)/4 : 2-.58*ease((b-336)/11);
+    const stride = single ? 1 : 5;
+    const pass = Math.floor(run), f = run-pass;
+    const first = single ? pass : 4+5*pass;
+    // Leave the pen up over the return at the ends. Integrating a short
+    // ramp keeps line speed uniform and gives the slide a soft landing.
+    const u = clamp(f/.84), edge = Math.min(u,1-u), v = edge/.13;
+    const travel = (edge<.13 ? .13*v**3*(1-.5*v) : edge-.065)/.87;
+    const stroke = u<.5 ? travel : 1-travel;
+    const advance = ease((f-.84)/.16);
+    const nib = ((first%2 ? 1-stroke : stroke)-.5)*3.34;
+    const rail = -1+(first+stride*advance)/23;
+    const rows = first+stride*stroke;
+    const park = ease((b-87.36)/.64)*(1-ease((b-280)/.48));
+    const fan = ease((b-22.72)/1.28)*(1-park)*(1-ease((b-328)/.64));
+    const lifted = Math.max(Math.sin(Math.PI*advance),park,ease((b-347)/3));
+    return {nib,rail,rows,fan,lifted};
+  }
+
+  // Limit how much of a transient can reach the entire sheet in a
+  // single frame. The shared spectrum envelope still drives the relief.
+  function sheetMotion(previous, bass, section, dt) {
+    const target=clamp(bass*.56+(section==='drop'?.44:section==='build'?.24:0));
+    return previous+(target-previous)*(1-Math.exp(-dt*2.35));
+  }
+
   function camera(b,aspect=16/9){
-    const hero=ease((b-16)/65)*(1-ease((b-302)/54));
+    const hero=ease((b-32)/62)*(1-ease((b-302)/54));
     const orbit=ease((b-188)/24)*(1-ease((b-277)/28));
     const tilt=.605+.19*ease((b-74)/27)*(1-ease((b-142)/32))+.15*(1-hero)+.05*Math.sin((b-244)*.035);
     const yaw=-.32+.12*Math.sin((b-244)*.025)+orbit*.59*Math.sin((b-244)*.036);
@@ -26,7 +58,7 @@
     const zoom=lens*(3.65-1.75*hero+.045*Math.sin((b-244)*.044))*(1+extra*(1-.76*hero));
     const back=[Math.sin(yaw)*Math.cos(tilt),-Math.cos(yaw)*Math.cos(tilt),Math.sin(tilt)];
     const right=unit(cross([0,0,1],back)),up=cross(back,right);
-    const target=[.08*Math.sin((b-244)*.033),-.53*(1-ease((b-24)/80))-.04, .06];
+    const target=[.08*Math.sin((b-244)*.033),-.53*(1-ease((b-20)/52))-.04+.21*ease((b-28)/34)*(1-ease((b-62)/36)), .06];
     target[2]+=.30*orbit;
     return {eye:add(target,back,zoom),right,up,back,zoom,tilt,lens};
   }
@@ -230,12 +262,17 @@ void main(){
    float die=(.21*engraving-.09*ridge+.13*web+.105*wash)*smoothstep(.48,1.,unwind);
    col-=vec3(.69,.85,.85)*imprint*die;
  }
- float row=(uv.y+1.00)*23.;
+ float row=(uv.y+1.)*23.;
  float index=floor(row+.5);
- float travel=clamp((uv.x+1.67)/3.34,0.,1.);if(mod(index,2.)>0.)travel=1.-travel;
- float mark=step(0.,index)*step(index+travel,rows)*step(abs(uv.x),1.67);
+ // The grouped pens have the same x coordinate. The next group starts
+ // on the side where its predecessor finished, even on the way back.
+ float start=index<4.?index:4.+5.*floor((index-4.)/5.);
+ float travel=clamp((uv.x+1.67)/3.34,0.,1.);
+ if(mod(start,2.)>0.)travel=1.-travel;
+ float written=step(start+travel*(index<4.?1.:5.),rows)*step(0.,index)*step(index,83.);
+ float mark=written*step(abs(uv.x),1.67);
  float endDist=length(vec2(abs(uv.x)-1.67,(row-index)/23.));
- float bead=(1.-smoothstep(.0012,.0038,endDist))*step(index+travel,rows)*step(0.,index);
+ float bead=(1.-smoothstep(.0012,.0038,endDist))*written;
  col=mix(col,ink(row),max(bead,stroke(row)*mark));
  if(pencil>.5){
    float px=max(.0006,length(fwidth(q))*.52);
@@ -343,7 +380,7 @@ void main(){
   function create(ctx){
     const drawLyrics=globalThis.DotVizParadoxLyrics?.create(ctx,8)||(()=>{});
     const G=ctx.gl,gl=G.gl,seed=ctx.rand();
-    let surface,present,sampler,snareRow=0,previousChapter=-1;
+    let surface,present,sampler,movement=0;
     let W=2,H=2,beat=0,tail=0,posed=null,s=cue(0,360),program,vao,indices,sealCount,depth,dw,dh;
     const uniforms={};
     const scalar=(k,v)=>gl.uniform1f(uniforms[k],v);
@@ -401,7 +438,7 @@ void main(){color=texture(sheet,v_uv);}`);
     return {
       resize(w,h){W=w;H=h;},pose(v){posed=v;},trace(){return [];},
       isMorphing(){return false;},isReadyForExit(){return true;},
-      prepareHandoff(k,r){if(r==='in'){beat=tail=0;s=cue(0,360);posed=null;}},
+      prepareHandoff(k,r){if(r==='in'){beat=tail=movement=0;s=cue(0,360);posed=null;}},
       get stats(){return {chapter:chapters[s.i],beat};},
       frame(audio,t,dt,opts={}){
         if(!program)init();
@@ -432,24 +469,23 @@ void main(){color=texture(sheet,v_uv);}`);
         gl.clearColor(.55,.38,.24,1);gl.clearDepth(1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
         gl.useProgram(program);gl.bindVertexArray(vao);
         for(const k of ['eye','right','up','back'])vector(k,cam[k]);
-        const energy=clamp((audio.bass||0)*.5+(audio.section==='drop'?.55:audio.section==='build'?.27:0));
-        const active=ease((b-76)/24)*(1-ease((b-192)/16));
-        const swirl=ease((b-144)/16)*(1-ease((b-207)/25));
-        let rows=i===0?2+p:i===1?3+p*58:i===2?61+ease(p*2)*107:i===5?168-ease(p)*165:i===6?3:168;
-        rows=sheet?sheet.rows:rows*.5;
-        if(posed||opts.handoff||i!==previousChapter)snareRow=0;
-        previousChapter=i;
-        if(i===1||i===5){
-          const direction=i===1?1:-1;
-          if(audio.snare?.hit)snareRow=Math.floor(direction*rows)+1;
-          if(snareRow)rows=direction*Math.max(direction*rows,snareRow);
-        }
-        const row=Math.floor(rows),fraction=rows-row;
-        const nib=sheet?.nib??plate?.nib??((row%2?1-fraction:fraction)*3.34-1.67);
-        const rail=sheet?.rail??plate?.rail??(i>1&&i<5?2.3:row/23-1.00);
+        const response=ctx.response;
+        const bass=response?.bass??audio.bass??0;
+        movement=sheetMotion(movement,bass,audio.section,posed?9:dt);
+        const energy=movement;
+        const active=ease((b-84)/24)*(1-ease((b-188)/20));
+        const swirl=ease((b-144)/23)*(1-ease((b-200)/23));
+        const press=carriage(b);
+        const {nib,rail}=sheet||plate||press;
+        const rows=sheet?.rows??press.rows;
+        const fan=sheet||plate?0:press.fan;
+        const raised=sheet?0:plate?1:press.lifted;
+        const wet=(1-raised)*clamp((response?.treble||0)*.56+(response?.hit||0)*.34+(audio.hat?.hit ? .35 : 0));
         const params={lens:cam.lens,aspect:w/h,kind:0,seed,relief:active*(.78+.48*energy),shoulder:ease((b-105)/18),rows,
           twist:swirl*(.53+.84*energy),density:swirl*(.52+.48*energy),rings:2.4*ease((b-208)/21)*(1-ease((b-272)/16)),
-          rail,nib,printing:plate?1:0,music:energy,mono:ctx.palette?.id==='mono'?1:0,evening:ease((b-310)/50),wet:audio.hat?.hit?1:0,chartScale:sheet?.fit??1,assembly:sheet?.assembly??1,unwind:sheet?.unwind??1,pencil:sheet&&sheet.unwind<1?1:0,imprint:1-ease((b-36)/42)};
+          rail,nib,printing:plate?1:0,music:energy,mono:ctx.palette?.id==='mono'?1:0,evening:ease((b-310)/50),wet,
+          chartScale:sheet?1+(sheet.fit-1)*(1-ease((opts.handoff.p-.594)/.19)):1,assembly:sheet?.assembly??1,
+          unwind:sheet?.unwind??1,pencil:sheet&&sheet.unwind<1?1:0,imprint:1-ease((b-36)/42)};
         for(const [k,v] of Object.entries(params))scalar(k,v);
         vector('accent',ctx.palette?.id==='mono'?[.34,.31,.29]:[.67,.17,.074]);
         gl.drawElements(gl.TRIANGLES,indices,gl.UNSIGNED_SHORT,0);
@@ -467,7 +503,7 @@ void main(){color=texture(sheet,v_uv);}`);
             }
           }
         }
-        if(i<2||i>4){
+        {
           const build=sheet?.assembly??1,span=sheet?.span??1,lift=sheet?.lift??1;
           const radius=.177*(sheet?.fit??1)*(1-build)+.056*build,z=.002+.19*lift,thickness=.001+.012*lift;
           bearing(5,nib,rail,z,radius,thickness);
@@ -486,7 +522,16 @@ void main(){color=texture(sheet,v_uv);}`);
             const r=.086*build,z=.13*lift;
             box(3,[nib-r,rail,z],[nib+r,rail,z],.067*build,.049*build);
             box(2,[nib-.024*build,rail-.055*build,z-.016*build],[nib+.024*build,rail-.055*build,z-.016*build],.031*build,.039*build);
-            box(4,[nib,rail-.077*build,z-.014*build],[nib+.001*build,rail,z*(1.-build)+.005*build],.009*build,.009*build);
+            const tip=z*(1.-build)+(.003+.039*raised)*build;
+            box(4,[nib,rail-.077*build,z-.014*build],[nib+.001*build,rail,tip],.007*build,.004*build);
+            if(fan>.001){
+              const spine=4*fan/23;
+              box(2,[nib,rail,.064],[nib,rail+spine,.064],.023*fan,.011*fan);
+              for(let j=1;j<=4;j++){
+                const y=rail+j*fan/23;
+                box(4,[nib,y,.064],[nib+.001*fan,y,.064+fan*(tip-.064)],.008*fan,.005*fan);
+              }
+            }
           }
         }
         gl.bindVertexArray(null);gl.disable(gl.DEPTH_TEST);
@@ -498,6 +543,6 @@ void main(){color=texture(sheet,v_uv);}`);
       },drawLyrics,dispose(){surface?.dispose();}
     };
   }
-  if(typeof module!=='undefined')module.exports={cue,cuts,chapters,camera,unroll,printBed,endpoint,vertex,fragment};
+  if(typeof module!=='undefined')module.exports={cue,cuts,chapters,camera,unroll,printBed,carriage,sheetMotion,endpoint,vertex,fragment};
   if(typeof DotViz!=='undefined')DotViz._paradoxActs.act8={create};
 })();
