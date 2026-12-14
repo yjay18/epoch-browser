@@ -14,13 +14,16 @@
   const unit=a=>a.map(v=>v/Math.hypot(...a));
   const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
   const dot=(a,b)=>a.reduce((n,x,i)=>n+x*b[i],0);
-  function camera(b){
+  function camera(b,aspect=16/9){
     const hero=ease((b-16)/65)*(1-ease((b-302)/54));
     const orbit=ease((b-188)/24)*(1-ease((b-277)/28));
     const tilt=.605+.19*ease((b-74)/27)*(1-ease((b-142)/32))+.15*(1-hero)+.05*Math.sin((b-244)*.035);
     const yaw=-.32+.12*Math.sin((b-244)*.025)+orbit*.59*Math.sin((b-244)*.036);
     const lens=1+9*(1-ease(Math.abs(b-244)/26));
-    const zoom=lens*(3.65-1.75*hero+.045*Math.sin((b-244)*.044));
+    // Give the carriage its whole width on a tall screen. As the
+    // sheet rises, return to the same optical centre for the tribar.
+    const extra=Math.max(0,1.58/Math.max(.32,aspect)-1);
+    const zoom=lens*(3.65-1.75*hero+.045*Math.sin((b-244)*.044))*(1+extra*(1-.76*hero));
     const back=[Math.sin(yaw)*Math.cos(tilt),-Math.cos(yaw)*Math.cos(tilt),Math.sin(tilt)];
     const right=unit(cross([0,0,1],back)),up=cross(back,right);
     const target=[.08*Math.sin((b-244)*.033),-.53*(1-ease((b-24)/80))-.04, .06];
@@ -36,17 +39,25 @@
     const tilt=Math.PI/2+(cam.tilt-Math.PI/2)*pull;
     cam.back=[Math.sin(yaw)*Math.cos(tilt),-Math.cos(yaw)*Math.cos(tilt),Math.sin(tilt)];
     cam.right=[Math.cos(yaw),Math.sin(yaw),0];cam.up=cross(cam.back,cam.right);
-    const sweep=ease((p-.35)/.48),write=ease((p-.83)/.17);
+    // The astronomical engraving opens directly into the instrument.
+    // The moon becomes its bearing, the orbits straighten into the rails,
+    // and only then does the pen travel down the page for the first line.
+    const lift=ease((p-.27)/.238),assembly=ease((p-.35)/.252);
+    const unwind=ease((p-.286)/.302),catcher=ease((p-.491)/.095);
+    const fit=Math.min(1,half*aspect/1.557,half/.85);
+    const catcherAt=1.26*fit;
+    const stop=catcherAt+(1.832-catcherAt)*ease((p-.555)/.183),span=stop*ease((p-.384)/.173)/1.832;
+    const sweep=ease((p-.62)/.198),write=ease((p-.818)/.182);
     const rows=write;
-    const rail=2.57-3.57*sweep+ease((write-.94)/.06)/23;
-    const nib=-1.67*ease((p-.58)/.25)+3.34*write;
-    const follow=ease((p-.61)/.175)*(1-ease((p-.79)/.21));
+    const rail=.49-1.49*sweep+ease((write-.94)/.06)/23;
+    const nib=-1.67*ease((p-.60)/.218)+3.34*write;
+    const follow=ease((p-.61)/.18)*(1-ease((p-.80)/.20));
     const focus=add(start,add(aim,start,-1),pull);
-    focus[0]+=(nib*.77-focus[0])*follow;
-    focus[1]+=((rail+.135)-focus[1])*follow;
+    focus[0]+=(nib*(.24+.56*ease((1.38-aspect)/1.04))-focus[0])*follow;
+    focus[1]+=((rail+.186)-focus[1])*follow;
     const range=half*2.65*(1-pull)+cam.zoom*pull;
-    cam.eye=add(focus,cam.back,range*(1-.39*follow));
-    return {half,rail,nib,rows};
+    cam.eye=add(focus,cam.back,range*(1-.18*follow));
+    return {half,rail,nib,rows,lift,assembly,unwind,span,catcher,stop,fit};
   }
   // Lay a print on the bed with a border on all sides. Its final view is
   // exactly one texel grid of the next act, for any window aspect ratio.
@@ -89,12 +100,17 @@ float height(vec2 q){return relief*(.42*bump(q,vec2(-.52,.04),vec2(.43,.48))
 precision highp float;
 layout(location=0) in vec3 point;
 uniform vec3 eye,right,up,back,origin,axisA,axisB,axisC;
-uniform float lens,aspect,relief,shoulder,kind;
+uniform float lens,aspect,relief,shoulder,kind,assembly;
 out vec3 world,local;
 ${heightGL}
 void main(){
  local=point;
- world=kind<.5?vec3(point.xy,height(point.xy)):origin+axisA*point.x+axisB*point.y+axisC*point.z;
+ if(kind>4.5 && kind<5.5 && dot(point.xy,point.xy)>.5){
+   float a=atan(point.y,point.x);
+   float tips=.228+.218*pow(abs(cos(a*8.)),12.)+.066*pow(abs(cos(a*16.)),4.);
+   local.xy*=mix(tips/.177,1.,assembly);
+ }
+ world=kind<.5?vec3(point.xy,height(point.xy)):origin+axisA*local.x+axisB*local.y+axisC*local.z;
  vec3 v=world-eye;
  float w=-dot(v,back);
  gl_Position=vec4((2.65*lens*dot(v,right)-.24*(lens-1.)/9.*w)/aspect,2.65*lens*dot(v,up)-.19*(lens-1.)/9.*w,w*.99-.10,w);
@@ -103,7 +119,7 @@ void main(){
 precision highp float;
 in vec3 world,local;
 uniform vec3 frameX,frameY,frameZ,accent,cutA,cutB,lockEye,lockRight,lockUp,lockBack;
-uniform float relief,kind,seed,rows,twist,density,rings,rail,nib,evening,wet,pencil,music,printing,imprint,mono;
+uniform float relief,kind,seed,rows,twist,density,rings,rail,nib,evening,wet,pencil,music,printing,imprint,mono,assembly,unwind,chartScale;
 out vec4 color;
 float noise(vec2 p){vec3 h=fract(vec3(p.xyx)*.1031);h+=dot(h,h.yzx+33.33);return fract((h.x+h.y)*h.z);}
 vec2 turn(vec2 p,vec2 c,float gain){
@@ -115,53 +131,68 @@ float stroke(float phase){
  return mix(1.-smoothstep(.45*w,1.4*w,d),.28,smoothstep(.22,.37,w));
 }
 vec3 ink(float phase){float unresolved=smoothstep(.22,.37,fwidth(phase));return mix(mod(floor(phase+.5),3.)<1.?accent:vec3(.055,.032,.022),(accent+2.*vec3(.055,.032,.022))/3.,unresolved);}
-// Copperplate astronomical chart on the loose tracing sheet. The sheet
-// curls around the carriage as it is lifted from the cotton underneath.
+// The last illustration is already printed on this cotton sheet. Its
+// planets ride their own elliptical paths to the ends of the two rails.
 float rule(float d,float w,float px){return 1.-smoothstep(w,w+px,abs(d));}
-vec3 planisphere(vec2 q,float px,float grain) {
- vec2 d=q-vec2(0.,.49);
- float r=length(d),a=atan(d.y,d.x+.00001);
- float turn=a* .159154943;
- vec3 midnight=vec3(.039,.098,.172),blue=vec3(.091,.204,.295);
- vec3 leaf=mix(vec3(.74,.414,.118),vec3(1.,.839,.432),.53+.47*sin(a*2.7+r*5.));
- vec3 parchment=vec3(.932,.838,.649);
- vec3 col=mix(blue,midnight,smoothstep(.04,1.6,r))+.034*grain;
+vec3 planisphere(vec2 q,float px,float grain,vec3 paper) {
+ vec2 d=(q-vec2(0.,rail))/chartScale;
+ float r=length(d),a=atan(d.y,d.x+.00001),turn=a*.159154943;
+ vec3 midnight=vec3(.039,.099,.156),blue=vec3(.106,.256,.313);
+ vec3 leaf=mix(vec3(.512,.228,.057),vec3(.947,.674,.229),.49+.44*cos(a*3.+4.*r));
+ vec3 parchment=paper*vec3(.989,.959,.919);
+ float traces=1.-smoothstep(.03,.94,unwind);
+ float border=max(abs(d.x)-1.506,abs(d.y)-.803);
+ float rim=rule(abs(border)-.021,.0018,px);
+ float corner=length(abs(d)-vec2(1.48,.776));
+ rim=max(rim,rule(corner-.080,.002,px)*step(border,0.));
+ vec3 col=mix(paper,parchment,.61*traces*(1.-smoothstep(-.17,.03,border)));
+ col=mix(col,midnight,.57*rim*traces);
  float axis=min(abs(d.x),abs(d.y));
  float spokes=rule(sin(12.*a)*r*.083,.0003,px);
  float grid=rule(min(abs(fract(d.x*4.+.5)-.5),abs(fract(d.y*4.+.5)-.5))*.25,.00042,px);
- col=mix(col,parchment,.11*grid+.17*spokes+.15*rule(axis,.001,px));
- vec2 cell=d*12.,ip=floor(cell);
+ float plate=1.-smoothstep(-.019,-.017,border);
+ col=mix(col,blue,traces*plate*(.17*grid+.17*spokes+.35*rule(axis,.001,px)));
+ vec2 cell=d*10.,ip=floor(cell);
  float star=noise(ip+seed);
  vec2 p=fract(cell)-.5-.56*(vec2(noise(ip+.1),noise(ip+.3))-.5);
- float pin=rule(length(p),.005+.042*star,px*12.)*smoothstep(.66,.93,star);
- col=mix(col,parchment,pin);
- float arcs=max(rule(r-.676,.003,px),rule(r-.703,.001,px));
+ float pin=rule(length(p),.007+.045*star,px*10.)*smoothstep(.52,.98,star);
+ col=mix(col,midnight,traces*pin*plate);
+ float arcs=max(rule(r-.676,.003,px),rule(r-.703,.002,px));
  arcs=max(arcs,rule(r-.572,.0012,px));
  float minor=abs(fract(turn*144.+.5)-.5);
  float major=abs(fract(turn*24.+.5)-.5);
  float compass=max(rule(major,.012,px*4.),rule(minor,.027,px*19.)*.65);
- float tick=compass*rule(r-.64,mix(.009,.028,step(major,.04)),px);
- col=mix(col,leaf,max(arcs,tick));
- float sun=.228+.218*pow(abs(cos(a*8.)),12.)+.066*pow(abs(cos(a*16.)),4.);
- if(r<sun)col=mix(vec3(.84,.392,.078),leaf,.22+.78*step(0.,sin(a*16.)));
- col=mix(col,parchment,rule(r-.194,.002,px));
- if(r<.174)col=mix(midnight,leaf,1.-smoothstep(.13,.135,length(d+vec2(.064,-.015))));
- float orbit=0.;
+ float tick=compass*rule(r-.64,mix(.014,.028,step(major,.04)),px);
+ float engraving=rule(r-.555,.005,px)+rule(r-.712,.003,px);
+ col=mix(col,midnight,max(arcs,tick)*traces);
+ col=mix(col,leaf,engraving*traces);
+ float shade=rule(sin(a*32.+r*5.)*r*.031,.0005,px);
+ float inner=1.-smoothstep(.55,.559,r);
+ col=mix(col,blue,.48*shade*traces*inner);
+ // The longitude lines straighten beside the same three moving planets.
  for(int i=0;i<3;i++){
-   float b=.43+1.02*float(i),c=cos(b),s=sin(b);
+   float h=float(i);
+   float pull=smoothstep(h*.064,.86+.07*h,unwind);
+   float b=(i==0?.402:i==1?-.465:.071)*(1.-pull),c=cos(b),s=sin(b);
    vec2 local=mat2(c,s,-s,c)*d;
-   vec2 ellipse=vec2(1.35-.155*float(i),.441+.046*float(i));
+   vec2 ellipse=mix(vec2(1.31-.092*h,.394+.104*h),vec2(1.26,.029),pull);
    float ring=length(local/ellipse);
-   orbit=max(orbit,rule(ring-1.,.0016,px*1.6));
-   float t=i==0?.62:i==1?3.58:2.43;
+   float dist=(ring-1.)*max(.1,ring)/max(length(local/(ellipse*ellipse)),.1);
+   float t=i==0?1.13:i==1?3.694:4.19;
+   t=mix(t,i==0?0.:i==1?3.141593:4.712389,pull);
    vec2 centre=ellipse*vec2(cos(t),sin(t));
    float z=length(local-centre);
-   float planet=.030+.019*float(i);
+   float planet=mix(.041+.014*h,.052,pull);
+   vec3 path=i==1?accent:midnight;
+   col=mix(col,path,rule(dist,.0017,px)*.98);
+   col=mix(col,path,.42*rule(abs(dist)-.014,.0008,px));
    col=mix(col,leaf,rule(z-planet-.021,.002,px));
-   if(z<planet)col=mix(vec3(.803,.269,.121),parchment,smoothstep(-.4,.74,(local.y-centre.y)/planet));
+   float sphere=sqrt(max(0.,1.-pow(min(z/planet,1.),2.)));
+   float sun=clamp(dot((local-centre)/planet,vec2(-.52,.62))+.58*sphere,0.,1.);
+   col=mix(col,mix(path,parchment,sun*.89),1.-smoothstep(planet-px,planet+px,z));
  }
  float reticle=rule(length(vec2(abs(d.x)-1.21,d.y))-.082,.002,px);
- return mix(col,leaf,max(reticle,.91*orbit))+.018*grain;
+ return mix(mix(col,leaf,traces*reticle),paper,smoothstep(.87,1.,unwind));
 }
 void main(){
  vec2 q=world.xy;
@@ -196,7 +227,7 @@ void main(){
    float ridge=rule(stepDown,.001,px);
    float web=rule(abs(fract(a*22.9183+.5)-.5),.016,px*28.)*rule(r-.64,.024,px);
    float wash=(1.-smoothstep(.17,.18,r))*(.5+.5*cos(a+.5));
-   float die=.21*engraving-.09*ridge+.13*web+.105*wash;
+   float die=(.21*engraving-.09*ridge+.13*web+.105*wash)*smoothstep(.48,1.,unwind);
    col-=vec3(.69,.85,.85)*imprint*die;
  }
  float row=(uv.y+1.00)*23.;
@@ -207,13 +238,8 @@ void main(){
  float bead=(1.-smoothstep(.0012,.0038,endDist))*step(index+travel,rows)*step(0.,index);
  col=mix(col,ink(row),max(bead,stroke(row)*mark));
  if(pencil>.5){
-   float px=max(.0007,length(fwidth(q))*.57);
-   float lift=rail-q.y;
-   if(lift>0.){
-     float bend=exp(-lift*25.);
-     vec3 vellum=planisphere(q+vec2(0.,.037*bend),px,grain);
-     col=vellum*(.96-.19*bend)+.15*vec3(.99,.74,.36)*exp(-abs(lift-.073)*52.);
-   }
+   float px=max(.0006,length(fwidth(q))*.52);
+   col=planisphere(q,px/chartScale,grain,col);
  }
  if(density>0.){
  float second=(uv.y+.18*uv.x+.94)*(16.5+density*6.);
@@ -228,9 +254,12 @@ void main(){
  if(distance<rings)col=mix(paper,ink(ring),stroke(ring)*smoothstep(-.005,.003,distance));
  }
  col*=1.-.16*smoothstep(0.,.6,rings)*exp(-dot((q-vec2(.23,.18))/vec2(.35,.16),(q-vec2(.23,.18))/vec2(.35,.16)))*(.65+.35*stroke(q.y*32.));
- float barShadow=exp(-abs(q.y-rail+.071)*21.);
+ float barShadow=exp(-abs(q.y-rail+.071)*21.)*smoothstep(.72,1.,unwind)
+   *(1.-smoothstep(1.16*chartScale,1.81*chartScale,abs(q.x)));
+ float casting=length(q-vec2(nib+.042*assembly,rail-.032*assembly));
+ col*=1.-.29*assembly*(1.-smoothstep(.006,.102,casting-.15*(1.-assembly)));
  float boxShadow=length((q-vec2(nib+.042,rail-.086))*vec2(.76,.97));
- col*=1.-.24*barShadow-.28*(1.-smoothstep(.042,.147,boxShadow));
+ col*=1.-.24*barShadow-.28*assembly*(1.-smoothstep(.042,.147,boxShadow));
  float pool=1.-smoothstep(.002,.006,length(q-vec2(nib,rail)));
  col=mix(col,mix(vec3(.10,.06,.04),vec3(.91,.70,.49),wet),pool);
  float edge=max(abs(q.x)-1.77,abs(q.y-.80)-1.83)+.002*grain;
@@ -262,6 +291,35 @@ void main(){
  col=mix(paper,ink(phase),stroke(phase));
  vec2 border=(1.-abs(face))/max(fwidth(face),vec2(.0001));
  col=mix(vec3(.09,.052,.03),col,smoothstep(.35,1.5,min(min(border.x,border.y),min(seamPx.x,seamPx.y))));
+ }else if(kind>4.5){
+ // A solid fluted sunburst, enamelled on its upper face. Its sixteen
+ // points retract against the rim as the centre becomes the pen bearing.
+ vec2 q=local.xy;
+ float r=length(q),a=atan(q.y,q.x+.000001);
+ float px=clamp(fwidth(r),.001,.25);
+ float sun=.5+.5*cos(a*2.5+.32+8.*assembly);
+ vec3 metal=mix(vec3(.54,.214,.027),vec3(1.,.817,.391),sun);
+ float bevel=1.-smoothstep(.001,.036+px,abs(r-.952));
+ vec3 night=vec3(.032,.086,.138);
+ col=metal*(.77+.22*step(0.,sin(a*16.))+.07*grain);
+ col+=vec3(.34,.26,.07)*bevel;
+ if(local.z>.995){
+   float ray=abs(fract(a*7.63944)-.5);
+   col=mix(col,night,.66*rule(ray,.018,px*4.)*step(1.,r));
+   float rim=max(rule(r-.89,.015,px),rule(r-1.045,.012,px));
+   col=mix(col,night,rim);
+   float cusp=length(q-vec2(.177,.19));
+   float moon=(1.-smoothstep(.675-px,.675+px,r))*smoothstep(.6-px,.6+px,cusp);
+   vec3 enamel=night*(.98+.41*q.y)+.08*exp(-abs(q.y-.49-q.x*.28)*6.);
+   col=mix(col,mix(enamel,metal,moon),1.-smoothstep(.792-px,.792+px,r));
+   col+=vec3(.98,.81,.54)*rule(r-.75,.008,px)*.48;
+   col+=vec3(.66,.38,.117)*exp(-length(q-vec2(.3,.26))*14.);
+   if(kind>5.5) {
+     vec3 metal=vec3(.82,.43,.115)*(.80+.23*sin(a*2.7+.6));
+     col=mix(metal,night,rule(r-.63,.15,px)*.86);
+     col=mix(col,night,.79*rule(q.x*.81+q.y*.59,.073,px)*(1.-smoothstep(.39,.5,r)));
+   }
+ }else col*=.55+.28*abs(normal.x+.58*normal.y);
  }else{
  float face=abs(dot(normal,normalize(vec3(-.5,-.4,.8))));
  float band=abs(local.z)>.999?local.y:local.z;
@@ -286,7 +344,7 @@ void main(){
     const drawLyrics=globalThis.DotVizParadoxLyrics?.create(ctx,8)||(()=>{});
     const G=ctx.gl,gl=G.gl,seed=ctx.rand();
     let surface,present,sampler,snareRow=0,previousChapter=-1;
-    let W=2,H=2,beat=0,tail=0,posed=null,s=cue(0,360),program,vao,indices,depth,dw,dh;
+    let W=2,H=2,beat=0,tail=0,posed=null,s=cue(0,360),program,vao,indices,sealCount,depth,dw,dh;
     const uniforms={};
     const scalar=(k,v)=>gl.uniform1f(uniforms[k],v);
     const vector=(k,v)=>gl.uniform3fv(uniforms[k],v);
@@ -294,7 +352,7 @@ void main(){
     const reviewLength=Number(new URLSearchParams(location.hash.slice(1)).get('acts'))||(ctx.mode==='home'?128:72);
     function init(){
       program=G.createProgram(vertex,fragment);
-      for(const k of 'eye right up back origin axisA axisB axisC lens aspect relief shoulder kind frameX frameY frameZ accent seed rows twist density rings rail nib evening wet pencil music printing imprint mono cutA cutB lockEye lockRight lockUp lockBack'.split(' '))uniforms[k]=gl.getUniformLocation(program,k);
+      for(const k of 'eye right up back origin axisA axisB axisC lens aspect relief shoulder kind frameX frameY frameZ accent seed rows twist density rings rail nib evening wet pencil music printing imprint mono assembly unwind chartScale cutA cutB lockEye lockRight lockUp lockBack'.split(' '))uniforms[k]=gl.getUniformLocation(program,k);
       vao=G.createVertexArray();gl.bindVertexArray(vao);
       const n=({mini:64,tile:40,home:80})[ctx.quality]||192,points=[],faces=[];
       for(let y=0;y<=n;y++)for(let x=0;x<=n;x++){
@@ -308,6 +366,18 @@ void main(){
       indices=faces.length;const start=points.length/3;
       for(let i=0;i<8;i++)points.push(i&1?1:-1,i&2?1:-1,i&4?1:-1);
       for(const [a,b,c,d] of [[0,1,2,3],[4,5,6,7],[0,2,4,6],[1,3,5,7],[0,1,4,5],[2,3,6,7]])faces.push(...[a,b,c,c,b,d].map(i=>start+i));
+      // Separate top and side triangles keep the face normal of the
+      // physical medallion and the narrow edge crisp at a grazing angle.
+      const centre=points.length/3, sides=256;
+      points.push(0,0,1,0,0,-1);
+      const base=points.length/3;
+      for(let j=0;j<sides;j++){
+        const a=2*Math.PI*j/sides,x=Math.cos(a),y=Math.sin(a);
+        points.push(x,y,1,x,y,-1);
+        const first=base+j*2,next=base+((j+1)%sides)*2;
+        faces.push(centre,first,next,centre+1,next+1,first+1,first,first+1,next,next,next+1,first+1);
+      }
+      sealCount=sides*12;
       gl.bindBuffer(gl.ARRAY_BUFFER,G.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(points),gl.STATIC_DRAW);
       gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,3,gl.FLOAT,false,0,0);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,G.createBuffer());gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(faces),gl.STATIC_DRAW);
@@ -316,6 +386,11 @@ precision highp float;in vec2 v_uv;uniform sampler2D sheet;out vec4 color;
 void main(){color=texture(sheet,v_uv);}`);
       sampler=gl.getUniformLocation(present,'sheet');
       depth=G.createRenderbuffer();surface=G.createTarget(2,2,{type:"byte"});
+    }
+    function bearing(kind,x,y,z,radius,thickness) {
+      scalar('kind',kind);vector('origin',[x,y,z]);
+      vector('axisA',[radius,0,0]);vector('axisB',[0,radius,0]);vector('axisC',[0,0,thickness]);
+      gl.drawElements(gl.TRIANGLES,sealCount,gl.UNSIGNED_SHORT,(indices+36)*2);
     }
     function box(kind,a,b,width,height,sectionSide){
       const axis=add(b,a,-1),side=sectionSide||unit(cross(axis,[0,0,1])),top=unit(cross(side,axis));
@@ -341,7 +416,7 @@ void main(){color=texture(sheet,v_uv);}`);
         s=cue(beat,duration);
         if(posed){const i=Math.max(0,chapters.indexOf(posed.a)),p=clamp(posed.p??.5);s={i,p,b:cuts[i]+p*(cuts[i+1]-cuts[i])};}
         if(opts.handoff)s=cue(opts.handoff.role==='in'?0:360,360);
-        const {i,p,b}=s,w=opts.outW||W,h=opts.outH||H,cam=camera(b+(posed?0:tail));
+        const {i,p,b}=s,w=opts.outW||W,h=opts.outH||H,cam=camera(b+(posed?0:tail),w/h);
         const plate=opts.handoff?.role==='out'?printBed(cam,w/h,opts.handoff.p):null;
         const sheet=opts.handoff?.role==='in'?unroll(cam,w/h,opts.handoff.p):null;
         const budget=({tile:115200,mini:360000,home:920000})[ctx.quality]||w*h;
@@ -374,7 +449,7 @@ void main(){color=texture(sheet,v_uv);}`);
         const rail=sheet?.rail??plate?.rail??(i>1&&i<5?2.3:row/23-1.00);
         const params={lens:cam.lens,aspect:w/h,kind:0,seed,relief:active*(.78+.48*energy),shoulder:ease((b-105)/18),rows,
           twist:swirl*(.53+.84*energy),density:swirl*(.52+.48*energy),rings:2.4*ease((b-208)/21)*(1-ease((b-272)/16)),
-          rail,nib,printing:plate?1:0,music:energy,mono:ctx.palette?.id==='mono'?1:0,evening:ease((b-310)/50),wet:audio.hat?.hit?1:0,pencil:sheet && opts.handoff.p<.83?1:0,imprint:1-ease((b-36)/42)};
+          rail,nib,printing:plate?1:0,music:energy,mono:ctx.palette?.id==='mono'?1:0,evening:ease((b-310)/50),wet:audio.hat?.hit?1:0,chartScale:sheet?.fit??1,assembly:sheet?.assembly??1,unwind:sheet?.unwind??1,pencil:sheet&&sheet.unwind<1?1:0,imprint:1-ease((b-36)/42)};
         for(const [k,v] of Object.entries(params))scalar(k,v);
         vector('accent',ctx.palette?.id==='mono'?[.34,.31,.29]:[.67,.17,.074]);
         gl.drawElements(gl.TRIANGLES,indices,gl.UNSIGNED_SHORT,0);
@@ -393,17 +468,26 @@ void main(){color=texture(sheet,v_uv);}`);
           }
         }
         if(i<2||i>4){
-          // Twin brass and steel rails carry an enamel slide. Its dark
-          // silhouette remains in front of both the chart and the print.
-          box(2,[-1.85,rail+.026,.093],[1.85,rail+.026,.093],.021,.025);
-          box(4,[-1.85,rail-.024,.098],[1.85,rail-.024,.098],.013,.018);
-          for(const side of [-1,1]){
-            const x=side*1.832;
-            box(2,[x-.044,rail,.063],[x+.044,rail,.063],.084,.062);
+          const build=sheet?.assembly??1,span=sheet?.span??1,lift=sheet?.lift??1;
+          const radius=.177*(sheet?.fit??1)*(1-build)+.056*build,z=.002+.19*lift,thickness=.001+.012*lift;
+          bearing(5,nib,rail,z,radius,thickness);
+          if(span>.001){
+            const width=1.832*span;
+            box(2,[-width,rail+.026*span,.093*span],[width,rail+.026*span,.093*span],.021*span,.025*span);
+            box(4,[-width,rail-.024*span,.098*span],[width,rail-.024*span,.098*span],.013*span,.018*span);
+            const stop=sheet?.stop??1.832,size=sheet?.catcher??1;
+            if(size>.001)for(const side of [-1,1]){
+              const x=side*stop;
+              box(2,[x-.059*size,rail,.063*size],[x+.059*size,rail,.063*size],.084*size,.062*size);
+              bearing(6,x,rail,.137*size,.052*size,.012*size);
+            }
           }
-          box(3,[nib-.086,rail,.13],[nib+.086,rail,.13],.067,.049);
-          box(2,[nib-.024,rail-.055,.114],[nib+.024,rail-.055,.114],.031,.039);
-          box(4,[nib,rail-.077,.116],[nib+.001,rail,audio.kick?.hit ? .002 : .014],.009,.009);
+          if(build>.001){
+            const r=.086*build,z=.13*lift;
+            box(3,[nib-r,rail,z],[nib+r,rail,z],.067*build,.049*build);
+            box(2,[nib-.024*build,rail-.055*build,z-.016*build],[nib+.024*build,rail-.055*build,z-.016*build],.031*build,.039*build);
+            box(4,[nib,rail-.077*build,z-.014*build],[nib+.001*build,rail,z*(1.-build)+.005*build],.009*build,.009*build);
+          }
         }
         gl.bindVertexArray(null);gl.disable(gl.DEPTH_TEST);
         gl.bindFramebuffer(gl.FRAMEBUFFER,opts.outFbo||null);gl.viewport(0,0,w,h);
