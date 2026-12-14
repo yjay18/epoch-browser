@@ -1525,7 +1525,7 @@ void main() {
 
         // Draughtsman's technical gear study of Act IV's orrery (exit spread for 3 -> 4):
         // Compass-drawn pitch circles, spokes, tooth outlines, balance studies, graduated arcs, and dimension lines,
-        // laid out at exact 2.0x scale (cam.size = 5.32) so every circle and gear aligns 1:1 with Act IV's face-on orrery!
+        // projected at the movement's own draft scale for the face-on orrery.
         gears: {
           init: () => ({}),
           build(pen, e) {

@@ -122,8 +122,8 @@ void main() {
   o=vec4(mix(page,col,ink),1.);
 }`;
 
-  // Cylindrical page roll. The untouched sheet keeps its registration. Only
-  // the curling strip is reprojected, with the paper's reverse facing the lens.
+  // Copper blooms along the registered drawing, winding outward from the
+  // arbor. Keep the movement in front as the backing paper curls away.
   const HO_3TO4_FS = HEAD + `
 uniform sampler2D uA, uB;
 uniform vec2 uRes;
@@ -131,37 +131,59 @@ uniform float uP;
 uniform vec3 uPaper;
 
 void main() {
-  vec3 metal = texture(uB, v_uv).rgb;
-  if (uP > 0.94) { o = vec4(metal, 1.0); return; }
-  if (uP < 0.025) { o = texture(uA, v_uv); return; }
-  vec2 q = v_uv - 0.5;
-  vec2 n = normalize(vec2(1.0, -0.31));
-  float p = smoothstep(0.025, 0.94, uP);
-  float ordinate = dot(q, vec2(-n.y, n.x));
-  float hinge = mix(0.66, -0.78, p) + sin(ordinate * 4.5 + 0.7) * (0.049 * sin(3.141593 * p));
-  float d = dot(q, n) - hinge;
-  float radius = 0.112 + 0.055 * sin(3.141593 * p);
-  float aa = 1.5 / max(1.0, uRes.y);
+  vec4 metal = texture(uB, v_uv);
+  if (uP >= .93) { o = vec4(metal.rgb, 1.); return; }
   vec3 paper = texture(uA, v_uv).rgb;
-  float nearShade = exp(-abs(d) * 24.0);
-  if (d < 0.0) {
-    o = vec4(paper * (1.0 - nearShade * 0.15), 1.0);
-    return;
+  vec2 q = v_uv - .5;
+  float aspect = uRes.x/uRes.y;
+  vec2 xy = q*vec2(aspect,1.)*max(1.,1.6/aspect);
+  float aa = 1.5 / max(1., uRes.y);
+  float r = length(xy);
+  float heat = smoothstep(.01,.162,uP)*(1.-smoothstep(.162,.239,uP));
+  paper *= 1.-heat*.33*exp(-r*14.);
+  paper += heat*vec3(1.,.51,.092)*(exp(-r*92.)+.42*exp(-abs(xy.y)*664.-abs(xy.x)*27.));
+  if (uP <= .12) { o = vec4(paper,1.); return; }
+  float angle = atan(xy.y,xy.x+.000001);
+  float facet = .004*cos(angle*16.+r*53.)+.005*sin(angle*5.-r*24.);
+  float travel = mix(-.04,.636,smoothstep(.12,.638,uP));
+  float front = travel-r-facet*smoothstep(.0,.09,r);
+
+  // The actual texture mask includes the teeth and holes between the
+  // meridians. The curling strip, never the metalwork, exposes its reverse.
+  float p = smoothstep(.405,.93,uP);
+  vec2 n = normalize(vec2(1.,-.31));
+  float ordinate = dot(q,vec2(-n.y,n.x));
+  float hinge = mix(.66,-.81,p) + sin(ordinate*4.5+.7)*(.049*sin(3.141593*p));
+  float d = dot(q,n)-hinge;
+  float radius = .112+.055*sin(3.141593*p);
+  float free = smoothstep(radius-aa,radius+aa,d);
+  float lift = smoothstep(.34,.72,uP);
+  vec2 offset = vec2(-.021/aspect,.031) * lift;
+  float shade = texture(uB,v_uv+offset*.32).a*.45 + texture(uB,v_uv+offset*.74).a*.32
+              + texture(uB,v_uv+offset).a*.23;
+  vec3 backing = paper*(1.-exp(-abs(d)*24.)*.15);
+  if (d >= 0. && free < 1.) {
+    float h = clamp(d/radius,0.,1.);
+    float theta = asin(h);
+    vec2 rolled = clamp(v_uv+n*(theta*radius-d),0.,1.);
+    vec3 fibers = texture(uA,rolled).rgb;
+    vec3 back = mix(uPaper*vec3(.82,.76,.67),max(fibers,uPaper*.83)*vec3(.98,.93,.83),.66);
+    float bendLight = .84+.29*sin(theta*1.9)-.10*h*h;
+    backing = mix(fibers*.85,back*bendLight,smoothstep(.10,.66,h));
+    backing += vec3(.22,.18,.109)*exp(-abs(d-radius+.002)*460.);
   }
-  float h = clamp(d / radius, 0.0, 1.0);
-  float theta = asin(h);
-  vec2 rolled = clamp(v_uv + n * (theta * radius - d), 0.0, 1.0);
-  vec3 fibers = texture(uA, rolled).rgb;
-  vec3 inkless = max(fibers, uPaper * 0.83);
-  float backside = smoothstep(0.10, 0.66, h);
-  vec3 back = mix(uPaper * vec3(0.82, 0.76, 0.67), inkless * vec3(0.98, 0.93, 0.83), 0.66);
-  float bendLight = 0.84 + 0.29 * sin(theta * 1.9) - 0.10 * h * h;
-  vec3 page = mix(fibers * 0.85, back * bendLight, backside);
-  float lip = exp(-abs(d - radius + 0.002) * 460.0);
-  page += vec3(0.22, 0.18, 0.109) * lip;
-  float shadow = exp(-max(d - radius, 0.0) * 16.0) * 0.60;
-  vec3 col = mix(page, metal * (1.0 - shadow), smoothstep(radius - aa, radius + aa, d));
-  o = vec4(clamp(col, 0.0, 1.0), 1.0);
+  backing *= 1.-shade*lift*.52;
+  float shadow = exp(-max(d-radius,0.)*16.)*.60;
+  vec3 ground = mix(backing,metal.rgb*(1.-shadow),free);
+
+  float strike = smoothstep(-aa,aa+.003,front);
+  float rim = exp(-abs(front)*121.)*(1.-smoothstep(.535,.626,uP));
+  float copper = 1.-smoothstep(.0,.092,front);
+  float ink = clamp(1.-dot(paper,vec3(.28,.55,.17)),0.,1.);
+  vec3 alloy = metal.rgb*(1.+copper*vec3(.58,.13,-.41))
+             + vec3(1.,.57,.14)*(copper*(.11+ink*.49)+rim*.87);
+  ground += rim*(.04+ink*.63)*vec3(1.,.49,.12);
+  o = vec4(mix(ground,alloy,metal.a*strike),1.);
 }`;
 
   // Act IV's face-on wheel and Act V's pane share the center and rim.
@@ -711,7 +733,7 @@ void main() { o = texture(uImage, v_uv); }`);
           const p = clamp(ho.p);
 
           resetGL(gl);
-          const passA = ho.kind === '7to8' ? p < .60 : ho.kind === '2to3' ? p < .512 : ho.kind === '4to5' ? p < .52 : ho.kind === '5to6' ? p < .595 : ho.kind === '6to7' ? p < .84 : ho.kind !== '8to1' || p < .975;
+          const passA = ho.kind === '3to4' ? p < .93 : ho.kind === '7to8' ? p < .60 : ho.kind === '2to3' ? p < .512 : ho.kind === '4to5' ? p < .52 : ho.kind === '5to6' ? p < .595 : ho.kind === '6to7' ? p < .84 : ho.kind !== '8to1' || p < .975;
           const passB = ho.kind === '4to5' ? p > .13 : ho.kind !== '8to1' || p >= .045;
           if(ho.kind==='7to8'){
             acts[ho.to].frame(audio,t,dt,{outFbo:hoB.fbo,outW:hoW,outH:hoH,journeyLyrics:true,handoff:{kind:ho.kind,role:'in',p}});

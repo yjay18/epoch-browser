@@ -204,7 +204,9 @@
     const trainZ = -0.26 - explode * 0.15;
     const bridgeZ = -0.025 + explode * 0.34;
     const orbZ = 0.34 + explode * 0.60;
-    const draftBeat = beat * ease((reveal - 0.25) / 0.63);
+    // The first half-turn is drawn in ink. Wind the train up from rest,
+    // then let it run at musical speed without racing to catch up.
+    const draftBeat = beat * ease((reveal - 0.50) / 0.12);
     const rear = -1.02 - 1.03 * explode;
 
     washer('mainplate', 'perlage', 0, 0, caseZ - 0.12, caseZ, 3.093);
@@ -941,7 +943,7 @@
     in vec2 v_uv;
     uniform sampler2D uScene, uBloom;
     uniform vec2 uTexel;
-    uniform float uFocus, uDofStrength, uExposure, uBloomAmt, uTime;
+    uniform float uFocus, uDofStrength, uExposure, uBloomAmt, uTime, uStamp;
     out vec4 pixel;
 
     vec3 aces(vec3 x) {
@@ -993,7 +995,9 @@
       // Ultra-fine film grain (deterministic per pixel, subtle motion)
       float g = fract(sin(dot(gl_FragCoord.xy + floor(uTime * 24.0) * 0.17, vec2(12.9898, 78.233))) * 43758.5453);
       col += (g - 0.5) * 0.012;
-      pixel = vec4(clamp(col, 0.0, 1.0), 1.0);
+      // In the drawing handover only, carry the actual machined silhouette
+      // (the slate ground has depth .96) into the compositor.
+      pixel = vec4(clamp(col, 0.0, 1.0), 1.0 - uStamp * smoothstep(.83, .95, center.a));
     }`;
 
   function rot3(x, y, z) {
@@ -1444,7 +1448,7 @@
       const backdrop = program(null, BACKDROP_FS, 'uBg uBreakAmt');
       const extract = program(null, BLOOM_EXTRACT_FS, 'uScene uTexel uThresh');
       const blur = program(null, BLOOM_BLUR_FS, 'uSrc uStep');
-      const post = program(null, POST_FS, 'uScene uBloom uTexel uFocus uDofStrength uExposure uBloomAmt uTime');
+      const post = program(null, POST_FS, 'uScene uBloom uTexel uFocus uDofStrength uExposure uBloomAmt uTime uStamp');
 
       const sceneTarget = G.createTarget(2, 2, { type: 'half' });
       const bloomA = G.createTarget(2, 2, { type: 'half' });
@@ -1591,7 +1595,7 @@
       }
 
       let W = 2, H = 2, pose = null, current = 'orrery', next = null, passage = 0;
-      let startBeat = 0, entered = 0, lastPhase, beatBase = 0, beat = 0, dropBeat = -100;
+      let pinnedBeats = 0, startBeat = 0, entered = 0, lastPhase, beatBase = 0, beat = 0, dropBeat = -100;
       let kick = 0, snare = 0, dark = 0, wind = 0, lastPrepared = '', approach;
       const history = [];
       function startMorph(b, t, kind, duration = 7) {
@@ -1614,7 +1618,7 @@
             current = kind === '3to4' ? 'orrery' : 'return';
             next = null;
             if (kind === '3to4') { startBeat = entered = beat; passage = 0; lastPrepared = ''; }
-            if (role === 'in') approach = null;
+            if (role === 'in') { approach = null; pinnedBeats = 0; }
           }
         },
 
@@ -1736,10 +1740,11 @@
           if (a === 'orrery' && !b && out45 < 0) camera.pitch += wind * 0.16;
 
           if (in34 >= 0) camera = cameraMix(draftCam, camera, ease5((in34 - 0.73) / 0.27));
-          let wheelBeat = lBeat, retract = 0;
+          if (in34 >= 0) pinnedBeats = home ? 8 : 6;
+          let wheelBeat = max(0, lBeat - pinnedBeats), retract = 0;
           const prepare = opts.prepareExit === '4to5' && opts.remainingBeats <= 4 && !next && current === 'return' && !pose;
           if (prepare || out45 >= 0) {
-            approach ??= { start: lBeat, lead: prepare ? opts.remainingBeats : 0 };
+            approach ??= { start: wheelBeat, lead: prepare ? opts.remainingBeats : 0 };
             const elapsed = approach.lead + (prepare ? -opts.remainingBeats : out45 * (home ? 16 : 12));
             const move = wheelApproach(approach.start, approach.lead, elapsed, home);
             wheelBeat = move.beat;
@@ -1868,7 +1873,9 @@
           gl.uniform1i(u.uBloom, 1);
           gl.uniform2f(u.uTexel, 1 / w, 1 / h);
           gl.uniform1f(u.uFocus, 0.5 - camera.focus / 7.2);
-          gl.uniform1f(u.uDofStrength, mini || in34 >= 0 ? 0 : (camera.size < 2 ? 3.7 : 1.48));
+          gl.uniform1f(u.uStamp, in34 >= 0 ? 1 : 0);
+          const iris = in34 < 0 ? 1 : ease((in34 - .73) / .27);
+          gl.uniform1f(u.uDofStrength, mini ? 0 : iris * (camera.size < 2 ? 3.7 : 1.48));
           const backlight = out45 < 0 ? 0 : ease5((out45 - 0.05) / 0.33);
           gl.uniform1f(u.uExposure, 1.08 + 0.04 * kick + 0.35 * backlight);
           gl.uniform1f(u.uBloomAmt, mini ? 0 : 0.17 + kick * 0.08 + 0.17 * backlight);
