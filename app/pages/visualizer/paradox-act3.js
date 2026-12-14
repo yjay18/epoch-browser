@@ -446,7 +446,7 @@ void main() {
     in vec3 vLocal, vNormal;
     uniform vec3 uView, uInk, uPaper;
     uniform mat3 uFrame;
-    uniform float uAlpha, uLift, uShadow, uTouch;
+    uniform float uAlpha, uLift, uShadow, uTouch, uMacro;
     out vec4 pixel;
     void main() {
       if (uShadow > 0.5) {
@@ -507,6 +507,31 @@ void main() {
           smoothstep(0.015, 0.085, vLocal.y);
         c = mix(lacquer, uInk * 0.95, 0.31) * (0.65 + 0.54 * nd) +
             linen * (0.56 * gloss + 0.21 * softbox + 0.075 * fill + 0.09 * fres + 0.24 * reflectedStrip);
+      }
+      // Only the macro shot resolves the cut scrollwork and the long
+      // reflection of the desk light running down the nib.
+      if (uMacro>0. && vMat<3.5) {
+        float z = abs(vLocal.z);
+        float arc = vLocal.x + .64*z + 1.8*z*z;
+        float stripes = cos(arc*197.);
+        float key = smoothstep(.015,.021,z) * smoothstep(.31,.38,arc) * (1.-smoothstep(.525,.54,arc));
+        float taper = smoothstep(.0,.32,vLocal.x);
+        float grain = .015*sin(620.*vLocal.z+1.6*sin(vLocal.x*76.));
+        float band = abs(vLocal.z+.017-.031*sin(vLocal.x*4.+uView.x));
+        float silk = exp(-band*72.);
+        float edge = smoothstep(.025,.055,z);
+        vec3 finish = c;
+        if (vMat>1.5) {
+          finish *= .70 + .29*taper + .16*sin(vLocal.z*120.) + grain;
+          finish += vec3(1.,.86,.52)*(.61*silk+.31*edge);
+          if (vMat<2.5) {
+            finish *= 1.-.40*key*smoothstep(.22,.96,stripes);
+            finish += linen*.35*key*smoothstep(.61,.97,cos(arc*197.+1.72));
+          }
+        } else {
+          finish += vec3(.24,.38,.55)*(.42*silk+.19*edge);
+        }
+        c = mix(c,finish,uMacro);
       }
       pixel = vec4(clamp(c, 0.0, 1.0), uAlpha);
     }`;
@@ -885,6 +910,8 @@ void main() {
       const faceB = makeFacePool(MAX_FACES);
       const penA = makePen(poolA, faceA);
       const penB = makePen(poolB, faceB);
+      // [start, end) indexes a continuous ink stroke in the actual spread.
+      const dip = { start: 0, end: 0, span: 1 };
 
       // ---- watercolour wash blobs (14 slots) + kick ink-splatter flicks (6 bursts)
       const blobPos = new Float32Array(14 * 4);
@@ -964,6 +991,10 @@ void main() {
               const ord = 0.10 + (i / n) * 0.68;
               // Solid paper-coloured block face fill when lifted into 3D
               pen.boxSolid(x, yTop * 0.5, z, 0.95, yTop, 0.95, 0, isHit ? 0.32 + 0.35 * e.kick : 0);
+              if (e.dipping && i === 0) {
+                dip.start = poolA.n;
+                dip.end = dip.start + 4; // foundation of the first tread
+              }
               pen.boxWire(x, yTop * 0.5, z, 0.96, yTop, 0.96, inkW, isHit && e.kick > 0.24 ? 3 : 0, 0.96, stepRev, 0, ord);
               // Crisp architectural tread edge
               pen.line(x - 0.48, yTop, z + 0.48, x + 0.48, yTop, z + 0.48, 2.5, 0, 0.96, stepRev, 0.9, ord + 0.02);
@@ -1194,7 +1225,9 @@ void main() {
               const isBeatRib = (i % 6) === (Math.floor(e.lb) % 6);
               pen.quad(edgeA[i], edgeB[i], edgeB[i + 1], edgeA[i + 1], isBeatRib ? 0.22 + 0.2 * e.drop : 0.02);
             }
+            if (e.dipping) dip.start = poolA.n;
             pen.poly(edgeA, false, 2.55 + (0.45 + 0.75 * e.drop) * e.kick, 0, 0.96, rev, 1.1, 0.12);
+            if (e.dipping) dip.end = poolA.n;
             pen.poly(edgeB, false, 2.55 + (0.45 + 0.75 * e.drop) * e.kick, 0, 0.96, rev, 1.1, 0.34);
             pen.poly(mid, false, 1.15, 1, 0.55 * sparse, rev, 0.9, 0.52);
 
@@ -1648,14 +1681,15 @@ void main() {
 
       // The cursor spends time in the gaps between strokes. Its tip lifts on these
       // flights and coasts away at each end of the drawing or erasing pass.
-      function traceInk(pool, pass, erasing, push) {
-        const last = pool.n - 1;
-        if (last < 0) return;
-        const alpha = ease(clamp(pass / 0.065)) * (1 - ease(clamp((pass - 0.90) / 0.10)));
+      function traceInk(pool, pass, erasing, push, dipping = false) {
+        const first = dipping ? dip.start : 0;
+        const last = dipping ? Math.min(pool.n, dip.end) - 1 : pool.n - 1;
+        if (last < first) return;
+        const alpha = (dipping ? 1 : ease(clamp(pass / 0.065))) * (1 - ease(clamp((pass - 0.90) / 0.10)));
         const draw = erasing ? 1 - ease(clamp((pass - 0.042) / 0.89)) : ease(clamp((pass - 0.042) / 0.89));
         let travel = 0;
-        for (let i = 0; i <= last; i++) {
-          const hop = i ? Math.hypot(pool.x0[i] - pool.x1[i - 1], pool.y0[i] - pool.y1[i - 1], pool.z0[i] - pool.z1[i - 1]) : 0;
+        for (let i = first; i <= last; i++) {
+          const hop = i > first ? Math.hypot(pool.x0[i] - pool.x1[i - 1], pool.y0[i] - pool.y1[i - 1], pool.z0[i] - pool.z1[i - 1]) : 0;
           travel += hop < 0.024 ? 0 : Math.min(1.35, 0.18 + hop * 0.34);
           pool.path0[i] = travel;
           travel += (pool.s1[i] - pool.s0[i]) * pool.rev[i];
@@ -1663,7 +1697,7 @@ void main() {
         }
         const cursor = draw * travel;
         let found = false;
-        for (let i = 0; i <= last; i++) {
+        for (let i = first; i <= last; i++) {
           const a = pool.path0[i], b = pool.path1[i];
           const ink = cursor >= b ? 1 : clamp((cursor - a) / Math.max(b - a, 1e-5));
           if (ink > 0) {
@@ -1673,7 +1707,7 @@ void main() {
           if (found || alpha < 0.005 || (cursor > b && i !== last)) continue;
           let head = [pool.x0[i], pool.y0[i], pool.z0[i]], tail = [pool.x1[i], pool.y1[i], pool.z1[i]];
           let f = ink * pool.rev[i], transit = 0;
-          if (cursor < a && i > 0) {
+          if (cursor < a && i > first) {
             head = [
               lerp(pool.x0[i - 1], pool.x1[i - 1], pool.rev[i - 1]),
               lerp(pool.y0[i - 1], pool.y1[i - 1], pool.rev[i - 1]),
@@ -1694,7 +1728,7 @@ void main() {
         }
       }
 
-      function renderTools(vp, time) {
+      function renderTools(vp, time, macro) {
         if (!activeTools.length) return;
         const u = toolP.u;
         const view = [Math.cos(cam.elev) * Math.sin(cam.yaw), Math.sin(cam.elev), Math.cos(cam.elev) * Math.cos(cam.yaw)];
@@ -1702,6 +1736,7 @@ void main() {
         gl.bindVertexArray(tools.vao);
         gl.uniformMatrix4fv(u.uVP, false, vp);
         gl.uniform3fv(u.uView, view);
+        gl.uniform1f(u.uMacro, macro);
         gl.uniform3fv(u.uPaper, col.paper);
         gl.uniform3fv(u.uInk, col.ink);
         gl.enable(gl.BLEND);
@@ -1747,7 +1782,7 @@ void main() {
       }
 
       // ---- combine pools A & B into instData through the active continuous transformation
-      function emitToGpu(morphKind, mp, foldAng, tNow, drawFrac) {
+      function emitToGpu(morphKind, mp, foldAng, tNow, drawFrac, dipping) {
         const nA = poolA.n, nB = poolB.n;
         let outN = 0;
         const push = (x0, y0, z0, x1, y1, z1, w, rev, a, kind, seed, wob) => {
@@ -1761,7 +1796,20 @@ void main() {
 
         if (!morphKind) {
           if (drawFrac < 1) {
-            traceInk(poolA, drawFrac, false, push);
+            if (dipping && dip.end > dip.start) {
+              // Wet the first closed contour by hand. The other strokes
+              // follow the spread's own order without making the pen dart
+              // between disconnected hatches on opposite sides of the sheet.
+              traceInk(poolA, clamp(drawFrac / dip.span), false, push, true);
+              for (let i=0; i<nA; i++) {
+                if (i>=dip.start && i<dip.end) continue;
+                const start = i<dip.start ? .26 + .15*i/Math.max(1,dip.start)
+                  : .32 + .51 * clamp(poolA.order[i]);
+                const f = ease((drawFrac - start) / .16);
+                if (f>0) push(poolA.x0[i], poolA.y0[i], poolA.z0[i], poolA.x1[i], poolA.y1[i], poolA.z1[i],
+                  poolA.w[i], poolA.rev[i]*f, poolA.a[i], poolA.kind[i], poolA.seed[i], poolA.wob[i]);
+              }
+            } else traceInk(poolA, drawFrac, false, push);
             return outN;
           }
           for (let i = 0; i < nA; i++) {
@@ -2293,6 +2341,9 @@ void main() {
           penA.reset();
           activeTools.length = 0;
           e.patentExit = hoOut34 >= 0;
+          e.dipping = hoIn23 >= 0;
+          dip.start = dip.end = 0;
+          dip.span = J.a.id === 'stairs' ? .61 : .93;
           e.lt = J.a.lt; e.lb = J.a.lb; e.kicks = J.a.kicks; e.snares = J.a.snares; e.snPh = clamp((t - J.a.snAt) * 2.4);
           camA.ty = undefined;
           J.a.def.build(penA, e, J.a.P);
@@ -2353,7 +2404,9 @@ void main() {
           blobPos.fill(0); blobCol.fill(0);
           const palCols = [col.washA, col.washB, col.washC];
           let bi = 0;
+          const macro = hoIn23 < 0 ? 0 : 1 - ease((hoIn23 - .32) / .29);
           const pushWash = (x, y, r, alpha, slot, seed) => {
+            alpha *= 1 - .86 * macro;
             if (bi >= 14 || alpha < 0.004) return;
             const c = palCols[slot % 3];
             blobPos[bi * 4] = x; blobPos[bi * 4 + 1] = y; blobPos[bi * 4 + 2] = r; blobPos[bi * 4 + 3] = alpha;
@@ -2384,9 +2437,27 @@ void main() {
           for (const sp of splashes) pushWash(sp.x, sp.y, sp.r, sp.alpha * wetCarry, sp.slot, sp.seed);
 
           // Pack strokes, solid paper-coloured faces, and foreground nibs/splatters to GPU
-          const drawFrac = hoOut34 >= 0 ? 1 : hoIn23 >= 0 ? clamp((hoIn23 - 0.055) / 0.88)
+          const drawFrac = hoOut34 >= 0 ? 1 : hoIn23 >= 0
+            ? .042 * dip.span * ease((hoIn23 - .24) / .245) +
+              (1 - .042 * dip.span) * clamp((hoIn23 - .485) / .503)
             : poseInk ?? (drawingEntry && !J.hold ? clamp(J.a.lt / 4.3) : 1);
-          const strokeCount = emitToGpu(morphKind, mp, foldAng, t, drawFrac);
+          const strokeCount = emitToGpu(morphKind, mp, foldAng, t, drawFrac, hoIn23 >= 0);
+          // The last cosmos lives in the ink at the real pen tip. A fixed
+          // point on the first stroke, rather than a chase camera, lets the
+          // nib take off without dragging the entire drawing with it.
+          if (hoIn23 >= 0 && hoIn23 < .746 && poolA.n) {
+            const pull = ease((hoIn23 - .275) / .471);
+            const aim = 1 - ease((hoIn23 - .442) / .304);
+            const approach = 1 - ease(drawFrac / (dip.span * .070));
+            const size = .32 / Math.max(1, 1.6 / (outW/outH));
+            cam.yaw = lerp(-.61, cam.yaw, pull);
+            cam.elev = lerp(.90, cam.elev, pull);
+            cam.persp = lerp(.024, cam.persp, pull);
+            cam.size = size * Math.pow(cam.size / size, pull);
+            cam.tx = lerp(cam.tx, poolA.x0[dip.start] + .115, aim);
+            cam.ty = lerp(cam.ty, poolA.y0[dip.start] + .085 + .33*approach, aim);
+            cam.tz = lerp(cam.tz, poolA.z0[dip.start] + .054, aim);
+          }
           if (poseClose && activeTools.length) {
             const { contact } = activeTools[activeTools.length - 1];
             cam.tx = lerp(cam.tx, contact[0] + 0.64, poseClose);
@@ -2547,7 +2618,7 @@ void main() {
             gl.drawArraysInstanced(gl.TRIANGLES, 0, SEGS * 6, nibCount);
           }
 
-          renderTools(VP, t);
+          renderTools(VP, t, macro);
           gl.bindVertexArray(null);
           gl.disable(gl.BLEND);
           gl.disable(gl.DEPTH_TEST);
@@ -2564,6 +2635,13 @@ void main() {
           G.drawFullscreen();
           gl.bindTexture(gl.TEXTURE_2D, null);
           if (!opts?.journeyLyrics) drawLyrics(audio, t, outW, outH);
+          if (hoIn23 >= 0 && activeTools.length) {
+            const tip = activeTools[0];
+            const [x,y,z] = tip.contact;
+            const project = i => VP[i]*x + VP[i+4]*(y + .027 + tip.lift) + VP[i+8]*z + VP[i+12];
+            const inv = .5 / Math.max(.001,project(3));
+            return [.5 + project(0)*inv, .5 + project(1)*inv, .024*Pm[5]*inv];
+          }
         },
 
         dispose() {},

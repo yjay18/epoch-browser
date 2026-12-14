@@ -3,7 +3,7 @@
  * Act III: Living Sketchbook, Act IV: Impossible Clockwork, Act V: Fractal Cathedral, Act VI: Shadow play, Act VII: Pop-up book, Act VIII: Plotter lines) with eight
  * signature in-world handovers:
  *   1 -> 2  Dive into an architectural lantern whose refractive glass aperture opens into the cosmic light world.
- *   2 -> 3  Luminous cosmic strands cool and condense into wet India ink as darkness bleaches into cotton paper.
+ *   2 -> 3  The sky gathers into the bead of ink on the sketchbook pen.
  *   3 -> 4  A compass-drawn technical gear study ignites along its ink lines into solid brushed brass clockwork.
  *   4 -> 5  The watch wheel becomes a rose window as the lens pulls into the nave.
  *   5 -> 6  The inked nave is a shadow cast by pointed paper hoops.
@@ -64,83 +64,62 @@ void main(){
   o=vec4(col,1.);
 }`;
 
-  // Handover 2 -> 3: Glowing cosmic strands cool into wet India ink as dark space turns organically into cotton paper.
+  // Back away from II through the curved surface of the ink. Its entire
+  // world is still moving inside the drop. The ball shrinks onto the real
+  // tip and is absorbed when the nib touches the first stroke.
   const HO_2TO3_FS = HEAD + `
 uniform sampler2D uA, uB;
 uniform vec2 uRes;
-uniform float uP, uTime, uKick;
-uniform vec3 uPaper, uInk, uWashA, uWashB;
-const float PI = 3.14159265;
-
-float h21(vec2 p) {
-  p = fract(p * vec2(234.34, 435.345));
-  p += dot(p, p + 34.23);
-  return fract(p.x * p.y);
-}
-float vnoise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(h21(i), h21(i + vec2(1.0, 0.0)), u.x),
-    mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), u.x),
-    u.y
-  );
-}
-float fbm3(vec2 p) {
-  float v = 0.0, a = 0.52;
-  mat2 m = mat2(0.8, 0.6, -0.6, 0.8);
-  for (int i = 0; i < 3; i++) {
-    v += a * vnoise(p);
-    p = m * p * 2.03 + vec2(13.7, 29.1);
-    a *= 0.48;
-  }
-  return v;
-}
+uniform float uP;
+uniform vec3 uTip, uInk;
 
 void main() {
-  if (uP <= 0.0005) { o = texture(uA, v_uv); return; }
-  if (uP >= 0.9995) { o = texture(uB, v_uv); return; }
-  float asp = uRes.x / max(uRes.y, 1.0);
-  vec2 p = (v_uv - 0.5) * vec2(asp * 2.0, 2.0);
+  vec3 page=texture(uB,v_uv).rgb;
+  if(uP>=.512) { o=vec4(page,1.); return; }
+  vec2 asp=vec2(uRes.x/uRes.y,1.);
+  float glass=smoothstep(.002,.25,uP);
+  float seal=smoothstep(.245,.512,uP);
+  float start=.525*length(asp);
+  float bead=min(.264,.34*asp.x);
+  float radius=mix(start,bead,smoothstep(.0,.295,uP));
+  radius=mix(radius,max(.00025,uTip.z*.34),seal);
+  float aa=.87/uRes.y;
+  vec2 q=(v_uv-mix(vec2(.5),uTip.xy,glass))*asp;
+  // Surface tension draws a short neck up the nib while the drop falls.
+  vec2 axis=normalize(vec2(.85,.50));
+  vec2 p=q/max(radius,.00025);
+  float dev=dot(p,axis);
+  float neck=smoothstep(.30,1.,dev);
+  float drop=glass*(1.-seal);
+  p-=axis*drop*(.17*neck*neck-.095);
+  p.y+=drop*.06*p.x*p.x;
+  float r=length(p);
+  float edge=(r-1.)*radius;
+  float ink=1.-smoothstep(-aa,aa,edge);
+  float shadow=length((p+vec2(-.18,.34))*vec2(.91,1.27));
+  page*=1.-glass*.33*exp(-shadow*shadow*.94);
+  if(edge>aa) { o=vec4(page,1.); return; }
 
-  vec3 colA = texture(uA, v_uv).rgb;
-  vec3 colB = texture(uB, v_uv).rgb;
-
-  float nCoarse = fbm3(p * 1.42 + vec2(3.1, -1.7));
-  float nMed = vnoise(p * 4.8 + vec2(nCoarse * 1.6, -nCoarse * 1.2));
-  float tooth = vnoise(gl_FragCoord.xy * 0.46);
-  float fibre = 0.5 * (vnoise(p * vec2(96.0, 12.0)) + vnoise(p * vec2(12.0, 96.0)));
-
-  float pool1 = length(p - vec2(-0.18, 0.10)) * 0.42;
-  float pool2 = length(p - vec2(0.38, -0.20)) * 0.46;
-  float radial = clamp(min(pool1, pool2), 0.0, 1.0);
-
-  float peakA = max(colA.r, max(colA.g, colA.b));
-  float strand = smoothstep(0.14, 0.68, peakA);
-  float core = smoothstep(0.36, 0.92, peakA);
-  float front = nCoarse * 0.36 + nMed * 0.16 + radial * 0.34 + strand * 0.14;
-
-  float sweep = uP * 1.32 - 0.16;
-  float soak = smoothstep(front - 0.25, front + 0.25, sweep);
-  float wetRim = 4.0 * soak * (1.0 - soak);
-
-  vec3 paperTex = uPaper * (0.955 + 0.045 * nCoarse + 0.025 * (tooth - 0.5) + 0.015 * (fibre - 0.5));
-  vec3 hueA = colA / max(peakA, 0.06);
-
-  vec3 pigColor = mix(uWashA * 0.62 + uWashB * 0.22, hueA * 0.65, 0.45);
-  vec3 cooledStrand = mix(paperTex, mix(pigColor, uInk, smoothstep(0.18, 0.78, core)), strand * (0.86 + 0.14 * tooth));
-  vec3 dampPaper = mix(paperTex, paperTex * mix(vec3(1.0), pigColor * 0.82 + vec3(0.12), 0.55), wetRim * (0.45 + 0.28 * tooth));
-
-  float coolToInk = smoothstep(0.10, 0.58, soak);
-  vec3 midState = mix(colA, mix(dampPaper, cooledStrand, strand), coolToInk);
-  midState += mix(uWashA, uInk, 0.45) * wetRim * strand * 0.18;
-
-  float drawnB = clamp(length(uPaper - colB) * 2.7, 0.0, 1.0);
-  float revealB = smoothstep(0.42, 0.96, soak) * smoothstep(0.18, 0.92, uP);
-  float strokeTakeover = clamp(revealB + drawnB * smoothstep(0.24, 0.70, soak) * 0.82, 0.0, 1.0);
-  vec3 col = mix(midState, colB, strokeTakeover);
-  col = mix(col, colB, smoothstep(0.88, 0.995, uP));
-  o = vec4(clamp(col, 0.0, 1.0), 1.0);
+  float z=sqrt(max(0.,1.-r*r));
+  vec3 n=normalize(vec3(p,max(.001,z)));
+  float theta=-.45*glass-.53*seal+.63*glass*z;
+  float c=cos(theta),s=sin(theta);
+  vec2 uv=mat2(c,s,-s,c)*p*(.49-.14*z)*min(1.,asp.x);
+  vec2 src=mix(v_uv,uv/asp+.5,glass);
+  vec3 stars=texture(uA,src).rgb;
+  float rim=1.-z;
+  float density=glass*(.17+.55*rim+.16*seal);
+  vec3 col=mix(stars,uInk*.31,density);
+  vec3 light=normalize(vec3(-.44+.18*seal,.56,.78));
+  vec3 reflection=reflect(vec3(0.,0.,-1.),n);
+  float spec=pow(max(0.,dot(n,light)),86.);
+  float window=smoothstep(.68,.74,reflection.y)*(1.-smoothstep(.06,.17,abs(reflection.x+.32*reflection.z+.39)));
+  float curl=pow(max(0.,dot(normalize(vec3(.74,-.62,.31)),n)),13.);
+  float glint=exp(-abs(r-.926)*86.)*(.06+.94*curl);
+  vec3 linen=vec3(1.,.945,.84);
+  col+=glass*(linen*(spec*.81+window*.33+rim*rim*.22)+vec3(1.,.52,.17)*(glint+.38*curl));
+  col*=1.-.84*glass*smoothstep(.96,1.,r);
+  o=vec4(mix(page,col,ink),1.);
 }`;
 
   // Cylindrical page roll. The untouched sheet keeps its registration. Only
@@ -427,7 +406,6 @@ void main() { o = texture(uImage, v_uv); }`);
         id: '',
         p0: [1, 0.42, 0.1], p1: [1, 0.7, 0.42], p2: [0.95, 0.94, 0.91],
         paper: [0.91, 0.88, 0.82], ink: [0.09, 0.08, 0.07],
-        washA: [0.88, 0.42, 0.24], washB: [0.35, 0.48, 0.68],
       };
       function syncPalette() {
         const p = ctx.palette;
@@ -442,8 +420,6 @@ void main() { o = texture(uImage, v_uv); }`);
           pal.p0[i] = c0[i]; pal.p1[i] = c1[i]; pal.p2[i] = c2[i];
           pal.paper[i] = clamp(lerp(warmPaper[i], c2[i], 0.22), 0.78, 0.93);
           pal.ink[i] = clamp(bg[i] * 0.45 + 0.045, 0.04, 0.14);
-          pal.washA[i] = clamp(c0[i] * 0.92 + 0.05, 0.05, 0.98);
-          pal.washB[i] = clamp(c1[i] * 0.88 + 0.06, 0.05, 0.96);
         }
       }
 
@@ -541,14 +517,13 @@ void main() { o = texture(uImage, v_uv); }`);
         if (u.uPal1) gl.uniform3fv(u.uPal1, pal.p1);
         if (u.uPal2) gl.uniform3fv(u.uPal2, pal.p2);
         if (u.uSun) gl.uniform3fv(u.uSun, arrival || [.155, .70, .065]);
+        if (u.uTip) gl.uniform3fv(u.uTip, arrival || [.5, .5, .008]);
         if (u.uBed && outgoing) {
           gl.uniformMatrix3fv(u.uBed, false, outgoing.matrix);
           gl.uniform3f(u.uPlate, outgoing.half, outgoing.centre, outgoing.rail);
         }
         if (u.uPaper) gl.uniform3fv(u.uPaper, pal.paper);
         if (u.uInk) gl.uniform3fv(u.uInk, pal.ink);
-        if (u.uWashA) gl.uniform3fv(u.uWashA, pal.washA);
-        if (u.uWashB) gl.uniform3fv(u.uWashB, pal.washB);
         G.drawFullscreen();
         if (buffered) {
           gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -718,7 +693,7 @@ void main() { o = texture(uImage, v_uv); }`);
           const p = clamp(ho.p);
 
           resetGL(gl);
-          const passA = ho.kind === '4to5' ? p < .52 : ho.kind === '5to6' ? p < .595 : ho.kind === '6to7' ? p < .84 : ho.kind !== '8to1' || p < .975;
+          const passA = ho.kind === '2to3' ? p < .512 : ho.kind === '4to5' ? p < .52 : ho.kind === '5to6' ? p < .595 : ho.kind === '6to7' ? p < .84 : ho.kind !== '8to1' || p < .975;
           const passB = ho.kind === '4to5' ? p > .13 : ho.kind !== '8to1' || p >= .045;
           if(ho.kind==='7to8'){
             acts[ho.to].frame(audio,t,dt,{outFbo:hoB.fbo,outW:hoW,outH:hoH,journeyLyrics:true,handoff:{kind:ho.kind,role:'in',p}});
