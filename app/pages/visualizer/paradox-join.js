@@ -189,6 +189,10 @@ void main() {
   float behind=uPlate.z-bed.y;
   float printed=smoothstep(.002,.021,behind)*desk.a;
   vec2 frequency=clamp(fwidth(mat2(68.,62.,-63.,71.)*q),0.,1.);
+  float wash=wet(q*vec2(4.5,12.))-.5;
+  float phase=q.y*59.+1.78*sin(q.x*4.+q.y*2.)+.54*sin(q.x*8.-q.y*6.)+.135*wash;
+  float groove=2.*abs(fract(phase)-.5);
+  float filterWidth=clamp(fwidth(phase)*1.25,.04,.48);
   if(printed<=0. || border < -aa) { o=vec4(desk.rgb,1); return; }
   vec4 tower=texture(uB,uv);
   vec2 dx=vec2(uTexel.x,0.),dy=vec2(0.,uTexel.y);
@@ -215,20 +219,22 @@ void main() {
   float rule=1.-smoothstep(.0006,.0014+aa,abs(border-.011));
   etch=mix(etch,ink,max(.88*disc,.35*rule));
   etch=mix(etch,vec3(.82,.37,.11),max(rim,corona*.65));
-  // Amber light on the wet edge follows the brass carriage. Colour then
-  // develops outwards from the printed eclipse, below the same silhouette.
+  // The head leaves a brass glint on the wet edge. Pigment spreads
+  // through the ruled lines of the sky and the engraved faces until
+  // the hatching is solid. All coordinates stay on the original sheet.
   etch+=vec3(.19,.084,.013)*exp(-abs(behind-.038)*42.);
-  float fire=smoothstep(.405,.95,uP);
-  float reach=length((.5+abs(uSun.xy-.5))*as);
-  // Expose the sky at a different rate from each lifted face. Only the
-  // surface pigment changes here. Geometry and lighting come from Act I.
-  float tide=.63*r/reach+.21*(1.-uv.y)+.11*wet(q*3.4)+.04*wet(q*16.)+.01*tooth;
-  float sky=tide+(.45-fire*1.52);
-  float front=mix(sky,.24+.12*tone+.04*r-fire,clamp(tower.a+outline,0.,1.));
-  float width=mix(.43,.079,tower.a);
-  float develop=1.-smoothstep(-.05,width,front);
-  float foil=exp(-abs(front)*36.)*smoothstep(.405,.5,uP)*(1.-smoothstep(.81,.95,uP));
-  vec3 colour=mix(etch,tower.rgb,develop);
+  float fire=smoothstep(.39,.94,uP);
+  float capillary=.18*wash+.078*(tooth-.5);
+  float face=max(disc,clamp(tower.a+outline,0.,1.));
+  float develop=fire*1.52-.265+capillary+.185*q.y;
+  float window=smoothstep(0.,.86,develop);
+  float sky=1.-smoothstep(window-filterWidth,window+filterWidth,groove);
+  float density=window+(sky-window)*sin(window*3.14159)*.71;
+  float dye=fire*1.53-.15-.22*tone+.08*wash+.24*pressure;
+  float fill=smoothstep(.03,.85,dye);
+  float coat=mix(density,fill,face);
+  vec3 colour=mix(etch,tower.rgb,coat);
+  float foil=sin(3.14159*fill)*(.12+.88*outline);
   float light=sin(3.14159*fire);
   colour+=vec3(.31,.18,.068)*foil*pressure;
   colour+=vec3(.22,.10,.045)*light*exp(-line*11.)*(1.-disc);

@@ -334,6 +334,7 @@ void main() {
     + 0.22 * smoothstep(0.0035, 0.0, abs(d - sr * (1.42 + 0.08 * uBeat))));
   // The moon is only seen where it covers the sun.
   c = mix(c, mix(c0, uTop * 0.14, max(uEcl, tot)), moon * max(disc, tot));
+  vec3 lunarSurface = c;
   if (uStyle.y > 0.001) {
     float m = sin(length(qp - vec2(-0.35, 0.12)) * 56.0 + uTime * 0.7) * sin(length(qp - vec2(0.38, -0.06)) * 56.0 - uTime * 0.5);
     c = mix(c, c * 0.74, smoothstep(-0.05, 0.05, m) * (0.3 + 0.3 * uBass) * uStyle.y);
@@ -378,6 +379,8 @@ void main() {
       c += uSunC * 0.12 * smoothstep(0.0025, 0.0, abs(d - r)) * uNight;
     }
   }
+  // The engraved disc occludes the sky as the ink turns into light.
+  c = mix(c, lunarSurface, moon * uReturn);
   o = vec4(pow(aces(c), vec3(1.0 / 2.2)), 0.0);
 }`;
 
@@ -1955,6 +1958,9 @@ void main() {
       // snaps a few pieces a quarter turn or slides them out and back, a hat flicks the small ones and lights.
       let WCX = 0, WCZ = 0, WGY = 0, WR = 1, PLAYK = 1;
       function play(idx, flying) {
+        // The three courses on the print are one plinth. A snare may
+        // turn a loose tile or a tread, but cannot shear the foundation.
+        if (idx < 3 && J.a.shadowLanding && (!J.tr || J.tr.P < .5)) return;
         const R = WR, big = Math.max(o.sx, o.sy, o.sz) / R;
         if (big > 1.3) return;
         const vol = Math.cbrt(o.sx * o.sy * o.sz) / R, mass = clamp(vol * 6), K = PLAYK;
@@ -2706,7 +2712,7 @@ void main() {
           gl.uniform1f(u.uFogNear, c.fogN * (1 - 0.3 * e.brk));
           gl.uniform1f(u.uFogFar, c.fogF * (1 - 0.3 * e.brk));
           gl.uniform1f(u.uHFog, c.hf);
-          gl.uniform1f(u.uExpo, (ctx.mode === 'home' ? 0.8 : 1) * (1 + 0.12 * warp * e.K + 0.06 * kickE * e.K) * (expoBoost || 1));
+          gl.uniform1f(u.uExpo, (ctx.mode === 'home' ? 0.8 : 1) * (1 + 0.12 * warp * (1 - eclipse) * e.K + 0.06 * kickE * e.K) * (expoBoost || 1));
           gl.uniform1f(u.uRipple, rippleAge);
           gl.uniform1f(u.uRipAmp, rippleAmp);
           gl.uniform1f(u.uDark, dark);
@@ -3260,7 +3266,7 @@ void main() {
           gl.uniform2f(u.uUvScale, vrw / rw, vrh / rh);
           gl.uniform1f(u.uTime, t % 100);
           gl.uniform1f(u.uVig, home ? 1.1 : 0.75);
-          gl.uniform1f(u.uLift, home ? 0 : Math.min(0.035, 0.035 * warp * warp * K));
+          gl.uniform1f(u.uLift, home ? 0 : Math.min(0.035, 0.035 * warp * warp * K * (1 - eclipse)));
           gl.uniform1f(u.uMatte, arriving || gate ? 1 : 0);
           G.drawFullscreen();
 
