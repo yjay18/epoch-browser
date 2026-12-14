@@ -1030,7 +1030,11 @@ void main(){
         gl.uniform1f(u.lastPage,hand?.kind==='7to8'?hand.p:0);
         if(entry)gl.uniform4fv(u.plate,entry.print);
         if(exit)gl.uniform4f(u.plate,exit.half,0,0,0);
-        gl.uniform1f(u.theatre,s.i===0?1:s.i===1?1-smooth(s.p/.91):0);
+        const theatre=s.i===0?1:s.i===1?1-smooth(s.p/.91):0;
+        gl.uniform1f(u.theatre,theatre);
+        // The cover and first spread are navy. Gilt gives way to ink
+        // as the page turns into the light, then returns on the cover.
+        drawLyrics.foil=smooth((Math.max(theatre,darkness)-.38)/.3);
         gl.uniform1f(u.dawn,entry?smooth((hand.p-.41)/.59)*.72:s.i===0?.72+.28*smooth(s.p):1);
         gl.uniform1f(u.arrival,entry && hand.source?1-hand.p:0);
         gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,hand?.source||map.texture);gl.uniform1i(u.room,1);

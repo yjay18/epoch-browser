@@ -84,7 +84,7 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 §280 groups visualizer controls in a glass toolbar with native design and palette menus and a live palette swatch. Hover, keyboard focus and an open menu hold it visible. Leaving the view shortens the fade delay. Mini uses a dimmed glass close button.
 
-§326 restores the Lyrics switch, lookup, alignment clips and saved-design Home offer across all designs. Paradox projects the line in the material of its current act.
+§326 restores the Lyrics switch, lookup, alignment clips and saved-design Home offer across all designs. Paradox projects the line in the material of its current act. Fit the chorus after enlarging it, including the outer edge of the clock dial. In Shadow Play a projector beside the lens uses the scene depth so text stays on the visible face of folded paper when the camera travels behind the screen. The book uses gilt on the dark cover and ink on the light pages.
 
 §285: lyrics work in every visualizer design, not only Glyph rain. The Lyrics switch, the song lookup, alignment clips and the Home offer no longer check the design; the offer opens the saved design. Each design draws the synced line, the sung word and the chorus hook word in its own style. Screenshots use `pages/visualizer/lyric-fixture.js` (`?shots=1&lyrics=fixture`), an invented synced song on the fixed clock.
 

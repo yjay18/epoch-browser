@@ -5,27 +5,29 @@
     2: `p.y += .24; p.x -= .19*p.y; p.y *= 1.48;
         p.y += .002*sin(p.x*24.+clock*2.);`,
     3: `p.y += .29; p.y -= .028*p.x;`,
-    4: `p.y += .06; float r=length(p); float a=atan(p.x,-p.y);
-        p=vec2(.34*a + .012*sin(clock*.65),.34-r);`,
-    5: `p.y += .21; p.y -= .06*cos(p.x*4.);`,
+    4: `p.y += .005; float r=length(p); float a=atan(p.x,-p.y);
+        p=vec2(.34*a + min(.012,.02*layoutData.y)*sin(clock*.65),.34-r);`,
+    5: `p.y += .235; p.y -= .045*cos(p.x*4.);`,
     7: `p.y += .30; p.y -= .02*p.x;`,
-    8: `p.y += .27; p.y -= .045*p.x;`,
-    6: `// Intersect the actual lamp-to-surface ray with a cutout halfway to the paper.
-        vec2 anchor=hook>0 ? vec2(.27,.64) : vec2(.275,.35);
-        vec2 n=(anchor-.5)*vec2(layoutData.x,1.);
-        vec3 aim=normalize(forward*lens+right*n.x+up*n.y);
-        float distanceToPaper=texture(depthMap,anchor).a*20.;
-        vec3 target=eye+aim*distanceToPaper;
-        vec3 card=mix(lamp,target,.5);
-        vec3 ray=normalize(forward*lens+right*p.x+up*p.y);
+    8: `p.y += .215; p.y -= .045*p.x;`,
+    6: `// A small projector travels beside the lens. The main beam crosses
+        // behind the paper during the orbit and cannot carry the line there.
+        // Match its bearing while keeping the parallax across folds small.
+        vec3 key=lamp-eye;
+        vec2 bearing=vec2(dot(key,right),dot(key,up));
+        vec2 offset=.066*bearing*inversesqrt(3.+dot(bearing,bearing))/lens;
+        vec3 source=eye+right*offset.x+up*offset.y;
+        vec2 view=pos*vec2(layoutData.x,1.);
+        vec3 ray=normalize(forward*lens+right*view.x+up*view.y);
         vec3 hit=eye+ray*(texture(depthMap,pos+.5).a*20.);
-        vec3 beam=hit-lamp;
-        float denom=dot(beam,forward);
-        if(abs(denom)<.0001)discard;
-        float along=dot(card-lamp,forward)/denom;
-        if(along<=0.||along>=1.)discard;
-        vec3 cut=lamp+beam*along-card;
-        p=vec2(dot(cut,right),dot(cut,up))*1.13*lens/max(.1,distanceToPaper*.5);`
+        vec3 beam=hit-source;
+        float depth=dot(beam,forward);
+        if(depth<=.2)discard;
+        vec3 cut=beam*(.2/depth);
+        p=vec2(dot(cut,right),dot(cut,up))*lens/.2;
+        float left=clamp(.5*(layoutData.x-layoutData.y)-.07,0.,.32);
+        p-=hook>0?vec2(0.,.14):vec2(-left,-.245+retired*.14);
+        p.y+=.045*p.x;`
   };
   const lighting = {
     2: `float spectral=texture(atlas,uv+vec2(.0018,0)).r;
@@ -49,7 +51,13 @@
         alpha=max(ink*(.72+.28*hatch),halo*.44);`,
     7: `float grain=fract(sin(dot(floor(gl_FragCoord.xy),vec2(12.9,78.2)))*43758.5);
         color=mix(vec3(.31,.25,.21),vec3(.12,.08,.07),lit)*(.84+.16*grain);
-        alpha=max(ink,halo*.2)*mix(.62,1.,lit);`,
+        vec3 gilt=mix(vec3(.82,.66,.45),vec3(1.,.92,.71),lit);
+        if(mono)gilt=vec3(mix(.68,.97,lit));
+        // The turning edge passes each letter in turn. Keep the rest of
+        // the line in full contrast on both sides of the fold.
+        float gilded=smoothstep(-.032,.032,foil*1.08-.54-pos.x);
+        color=mix(color,gilt*(.94+.06*grain),gilded);
+        alpha=max(ink,halo*.2)*mix(.86,1.,lit);`,
     8: `color=mix(vec3(.105,.075,.061),vec3(.74,.19,.09),lit);
         alpha=max(ink,halo*.18)*mix(.7,1.,lit);`
   };
@@ -61,7 +69,10 @@
       if (leave<=0) return;
       const hookAge=t-state.hookAt;
       if (hook && (slot.hookIdx<0 || hookAge<0 || hookAge>1.15 || state.lit[slot.hookIdx]<0)) return;
-      gl.uniform4f(u.layout,w/h,(slot.chorus?1.18:1)*Math.min(.94,w/h*.92),Math.min(1,age/.28,leave),t);
+      // Allow for the outside of the engraved dial. Fit the chorus after
+      // enlarging it so three rows still fit in a portrait window.
+      const span=Math.min(.94*(slot.chorus?1.18:1),w/h*(act===4?.84:.92));
+      gl.uniform4f(u.layout,w/h,span,Math.min(1,age/.28,leave),t);
       gl.uniform1f(u.retired,1-leave);
       gl.uniform1i(u.hook,hook?slot.hookIdx+1:0);
       if(hook) gl.uniform4fv(u.box,slot.boxes.subarray(slot.hookIdx*4,slot.hookIdx*4+4));
@@ -96,6 +107,7 @@
         `#version 300 es
         precision highp float; in vec2 pos; out vec4 o;
         ${act===6?'uniform sampler2D depthMap; uniform vec3 eye,forward,right,up,lamp; uniform float lens;':''}
+        ${act===7?'uniform float foil; uniform bool mono;':''}
         uniform sampler2D atlas; uniform vec4 layoutData,box; uniform int hook; uniform float sung[16],strength; uniform vec2 nib; uniform float retired;
         void main(){float clock=layoutData.w;vec2 p=pos*vec2(layoutData.x,1.);
         p.y-=retired*.14;
@@ -111,8 +123,9 @@
             o=vec4(mix(gold,vec3(.09,.07,.07),slit),layoutData.z); return;
           }
         }`:''}
-        if(hook>0){vec2 q=${act===6?'p':act===5?'pos*vec2(layoutData.x,1.)-vec2(0.,.17)':'pos*vec2(layoutData.x,1.)-vec2(0.,.09)'};
-          uv=box.xy+box.zw*.5+q/${act===5?'vec2(.36/max(box.z,.01),.09/max(box.z,.01))':'vec2(1.95,.49)'};
+        if(hook>0){vec2 q=${act===6?'p':act===5?'pos*vec2(layoutData.x,1.)-vec2(0.,.185)':'pos*vec2(layoutData.x,1.)-vec2(0.,.09)'};
+          float span=${act===5?'.36/max(box.z,.01)':'min(1.95,.88*layoutData.x/max(box.z,.01))'};
+          uv=box.xy+box.zw*.5+q/vec2(span,span*.25);
           ${act===5?`float r=length(q),angle=atan(q.y,q.x);
           float petals=abs(cos(6.*angle));
           float lead=min(abs(r-.21),min(abs(r-.183),abs(r-.06-.12*petals)));
@@ -129,8 +142,16 @@
         if(i<0||i>15||(hook>0&&hook!=i+1))discard;
         float ink=s.r,halo=s.b,lit=step(0.,sung[i]),flash=lit*exp(-max(0.,sung[i])*4.)*strength;
         vec3 color;float alpha;${lighting[act]}
+        ${act===3?'':`// Use the soft print already in the atlas for a local edge.
+        // It follows the contours without obscuring the rest of the set.
+        vec3 dark=vec3(.054,.042,.063), paper=vec3(1.,.91,.73);
+        vec3 ground=${act===7?'mix(mono?vec3(.93):paper,dark,gilded)':act>=6?'paper':'dark'};
+        float rim=.79*smoothstep(.068,.33,halo)*(1.-ink);
+        float opacity=alpha+rim*(1.-alpha);
+        color=mix(ground,color,alpha/max(.001,opacity));
+        alpha=opacity;`}
         o=vec4(color,alpha*layoutData.z);}`);
-        u={};for(const key of ['layoutData','box','hook','atlas','sung','strength','retired','nib','depthMap','eye','forward','right','up','lamp','lens'])u[key]=gl.getUniformLocation(program,key);
+        u={};for(const key of ['layoutData','box','hook','atlas','sung','strength','retired','nib','depthMap','eye','forward','right','up','lamp','lens','foil','mono'])u[key]=gl.getUniformLocation(program,key);
         u.layout=u.layoutData;
         textures.push(G.createTexture(),G.createTexture());
       }
@@ -150,6 +171,10 @@
       gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
       gl.useProgram(program);gl.uniform1i(u.atlas,0);gl.uniform1fv(u.sung,state.lit);
       gl.uniform1f(u.strength,Math.min(1,ctx.intensity));
+      if(act===7){
+        gl.uniform1f(u.foil,frame.foil??0);
+        gl.uniform1i(u.mono,ctx.palette?.id==='mono'?1:0);
+      }
       if(act===6){
         const c=frame.camera;
         gl.activeTexture(gl.TEXTURE1);

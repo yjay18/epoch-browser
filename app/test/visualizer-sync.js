@@ -289,6 +289,7 @@ assert.equal(response().bands[4], 0);
   const uniforms = {};
   const gl = stub({
     getUniformLocation: (_, key) => key,
+    uniform1f: (key, value) => { uniforms[key] = value; },
     uniform1fv: (key, values) => { uniforms[key] = Array.from(values); },
     uniform4f: (key, ...values) => { uniforms[key] = values; }
   });
@@ -340,6 +341,31 @@ assert.equal(response().bands[4], 0);
   sung(11.15, .265, 2, false);
   sung(12, .98, 4, true);
   assert.equal(b.fired.length, 0);
+
+  // Exercise a full chorus through the real Paradox layout. The outer
+  // letters on the dial have a larger radius than the centre of the text.
+  vm.runInNewContext(fs.readFileSync(require.resolve('../pages/visualizer/paradox-lyrics.js'), 'utf8'), rig);
+  line(6, .8);
+  ctx.lyrics.line.chorus = true;
+  ctx.gl = stub({ gl });
+  ctx.intensity = 1;
+  for (const act of [2, 4, 5, 6, 7, 8]) {
+    const render = rig.DotVizParadoxLyrics.create(ctx, act);
+    if (act === 6) render.camera = { lamp: [1, 2, 3], lens: 1 };
+    for (const ratio of [9 / 16, .75, 1, 4 / 3, 16 / 9, 32 / 9]) {
+      render.foil = ratio < 1 ? 1 : 0;
+      render({}, 16 + ratio, 720 * ratio, 720);
+      const [aspect, span] = uniforms.layoutData;
+      assert.equal(aspect, ratio);
+      assert.ok(span > 0 && span <= aspect * .93, 'cropped chorus in act ' + act);
+      if (act === 4) {
+        const outside = .34 + span / 8;
+        const angle = Math.min(Math.PI / 2, (.5 * span + .012) / .34);
+        assert.ok(outside * Math.sin(angle) < aspect / 2 && outside + .005 < .5);
+      }
+      if (act === 7) assert.equal(uniforms.foil, render.foil);
+    }
+  }
 }
 // Drive the actual design without a surface. A downbeat can light the glass
 // immediately. Rotation and a change of symmetry have their own time scales.
