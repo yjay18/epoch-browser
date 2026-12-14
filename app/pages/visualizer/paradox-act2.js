@@ -996,11 +996,14 @@ void main() {
           speed += (sTarget * hoSpd - speed) * (1 - Math.exp(-dt * (sTarget > speed ? 8 : 1.5)));
           camZ += (speed + Math.max(0, kickS.x) * 2.1 * energy * I * (hoOut23 >= 0 ? lerp(1, 0.35, ease(hoOut23)) : 1) + ds * 1.4) * dt;
           const bt = beats * TAU;
-          const sway = calm * (0.6 + 0.4 * energy) * (hoOut23 >= 0 ? lerp(1, 0.25, ease(hoOut23)) : 1);
+          // Look straight through the lantern while the braid is seated.
+          // Hand control back to the travelling camera before the last beat.
+          const free = hoIn12 < 0 ? 1 : ease((hoIn12 - .485) / .505);
+          const sway = free * calm * (0.6 + 0.4 * energy) * (hoOut23 >= 0 ? lerp(1, 0.25, ease(hoOut23)) : 1);
           const ro = [0.42 * Math.sin(bt / 40) * sway, 0.3 * Math.sin(bt / 28 + 1.3) * sway, camZ];
           const yaw = (0.2 * Math.sin(bt / 32) + 0.07 * Math.sin(bt / 12 + 2)) * sway;
           const pitch = (0.1 * Math.sin(bt / 24 + 0.7) + 0.03 * Math.sin(bt / 9)) * sway + 0.1 * wt[4];
-          const roll = (0.16 * Math.sin(bt / 64) * sway + rollS.x * 0.1 * I + (sec === 'break' && !home ? 0.25 * Math.sin(bt / 48) : 0)) * (hoOut23 >= 0 ? lerp(1, 0.2, ease(hoOut23)) : 1);
+          const roll = free * (0.16 * Math.sin(bt / 64) * sway + rollS.x * 0.1 * I + (sec === 'break' && !home ? 0.25 * Math.sin(bt / 48) : 0)) * (hoOut23 >= 0 ? lerp(1, 0.2, ease(hoOut23)) : 1);
           const cam = mul(mul(ry(yaw), rx(-pitch)), rz(roll));
           let fovTarget = home ? 1.56 : (1.55 + 0.55 * tension - 0.24 * flash - 0.1 * (sec === 'drop' ? 1 : 0));
           if (hoIn12 >= 0) fovTarget = lerp(1.26, fovTarget, ease(hoIn12));
@@ -1014,14 +1017,17 @@ void main() {
           const out0 = cur === 0 ? Ke : 0, in0 = nxt === 0 ? Ke : cur === 0 ? 1 : 0;
           const fromDrift = cur === 5 && nxt === 0;
           // Knot: when arriving from Drift, forms right inside the lantern field (8.0 -> 5.4) from beaded lanterns.
-          const knotDist = (fromDrift ? lerp(8.0, 5.4, ease(in0)) : lerp(34, 5.4, ease(in0))) - 1.5 * (cur === 0 ? f : 0) - 9.5 * out0 * out0 - 1.15 * db0 * wt[0];
-          const knotP = [ro[0] * 0.3 + 0.35 * Math.sin(bt / 20), ro[1] * 0.3 + 0.2 * Math.sin(bt / 14), camZ + knotDist];
-          const face = 1 - out0;
+          const distance = (fromDrift ? lerp(8.0, 5.4, ease(in0)) : lerp(34, 5.4, ease(in0))) - 1.5 * (cur === 0 ? f : 0) - 9.5 * out0 * out0 - 1.15 * db0 * wt[0];
+          const naturalRing = 2.2 + 2.2 * out0 * out0 - .25 * tension * wt[0] + .6 * ds * wt[0];
+          const ringOnGlass = Math.min(.25, .79 * (ho?.aperture ?? .22));
+          const knotDist = lerp(2.2 * fov / (2 * ringOnGlass), distance, free);
+          const knotP = [ro[0] * .3 + free * .35 * Math.sin(bt / 20), ro[1] * .3 + free * .2 * Math.sin(bt / 14), camZ + knotDist];
+          const face = (1 - out0) * free;
           const knotR = mul(mul(rx(0.55 * Math.sin(bt / 24 + 1) * face), ry((0.95 * Math.sin(bt / 32) + 0.25 * rollS.x + 0.65 * ds * wt[0]) * face)), rz(flow * 0.25));
           const spread = Math.max(0.24, 0.44 + 0.12 * bassS.x + 0.1 * punch + 1.2 * out0 * out0 - 0.14 * tension + 0.52 * ds * wt[0]);
           const filament = Math.max(0.012, 0.075 + 0.13 * Math.max(-0.4, punch) + 0.07 * snareS.x + 0.5 * out0 + 0.25 * ds * wt[0]);
           const knotThick = 0.02 + 0.012 * energy + 0.1 * out0 + 0.014 * db0 * wt[0];
-          const knotRing = 2.2 + 2.2 * out0 * out0 - 0.25 * tension * wt[0] + 0.6 * ds * wt[0];
+          const knotRing = lerp(2.2, naturalRing, free);
           const knotBead = fromDrift ? (1 - Ke) : 0;
 
           // Hole: seed during Fold->Well build, sprung open by drop, receding into a black sun over Tide.
@@ -1126,8 +1132,9 @@ void main() {
           gl.uniform4f(u.uSun, (holeP[0] - ro[0]) / sl, (holeP[1] - ro[1]) / sl, (holeP[2] - ro[2]) / sl, Math.max(0, holeS.x) * ease(far) * (0.6 + 0.4 * kEnv) * homeDim);
           gl.uniformMatrix3fv(u.uSilkR, false, knotR);
           gl.uniform3f(u.uSilkP, knotP[0], knotP[1], knotP[2]);
-          gl.uniform4f(u.uSilk, flow, spread, filament, pulsePhase);
-          gl.uniform4f(u.uSilk2, knotThick, (0.72 + 0.9 * energy + 1.2 * kEnv * I + 2.1 * db0 * wt[0]) * homeDim, knotRing, knotBead);
+          gl.uniform4f(u.uSilk, flow, lerp(.217, spread, free), lerp(.059, filament, free), pulsePhase);
+          const lamp = lerp(.47, .72 + .9 * energy + 1.2 * kEnv * I + 2.1 * db0 * wt[0], free);
+          gl.uniform4f(u.uSilk2, lerp(.019, knotThick, free), lamp * homeDim, knotRing, knotBead);
           gl.uniform4f(u.uVault, vaultMix, shell, beats * 0.5 + flow, (0.38 + 0.9 * kEnv * I + 0.3 * energy + 2.0 * db0 * wt[1]) * homeDim);
           gl.uniform4f(u.uFold, inv, (0.55 + 1.05 * kEnv * I + 0.42 * energy + 1.8 * db0 * wt[2]) * homeDim, beats * 0.5, db0 * wt[2]);
           {
@@ -1199,7 +1206,7 @@ void main() {
           gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, hist.read.texture); gl.uniform1i(comp.u.uScene, 0);
           gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, bA.texture); gl.uniform1i(comp.u.uBloom, 1);
           gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, wA.texture); gl.uniform1i(comp.u.uWide, 2);
-          const hoStrandBoost = hoOut23 >= 0 ? 1 + 0.18 * Math.sin(Math.PI * hoOut23) : hoIn12 >= 0 ? 1 + 0.12 * (1 - ease(hoIn12)) : 1;
+          const hoStrandBoost = hoOut23 >= 0 ? 1 + 0.18 * Math.sin(Math.PI * hoOut23) : hoIn12 >= 0 ? lerp(.66, 1, free) : 1;
           gl.uniform1f(comp.u.uBloomAmt, bloomOn ? (home ? 0.22 : 0.28 + 0.14 * energy) * (hoOut23 >= 0 ? lerp(1, 0.55, ease(hoOut23)) : 1) : 0);
           gl.uniform1f(comp.u.uExpo, (home ? 0.82 : 1.0) * (0.96 + 0.22 * energy + 0.26 * flash * calm + 0.08 * kEnv * I - 0.12 * tension) * hoStrandBoost);
           // Subtle chromatic aberration (3x tighter than v1) so thin rings and seams stay razor sharp.

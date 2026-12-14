@@ -23,68 +23,45 @@
 
   const HEAD = '#version 300 es\nprecision highp float;\nin vec2 v_uv;\nout vec4 o;\n';
 
-  // Handover 1 -> 2: Dive into a glowing architectural lantern opening into the cosmic light world.
+  // The actual instance array in I forms the blades. Put the refracting
+  // crystal just inside their inner edges, behind the travelling masonry.
   const HO_1TO2_FS = HEAD + `
 uniform sampler2D uA, uB;
 uniform vec2 uRes;
-uniform float uP, uTime, uKick;
-uniform vec3 uPal0, uPal1, uPal2;
-const float PI = 3.14159265;
-
-void main() {
-  if (uP <= 0.0005) { o = texture(uA, v_uv); return; }
-  if (uP >= 0.9995) { o = texture(uB, v_uv); return; }
-  float asp = uRes.x / max(uRes.y, 1.0);
-  vec2 d = v_uv - 0.5;
-  vec2 q = d * vec2(asp, 1.0);
-  float r = length(q);
-  float ang = atan(q.y, q.x);
-  vec2 dir = q / max(r, 1e-4);
-
-  // Opening glass lantern aperture: starts as a faceted lantern core, accelerates open as the camera dives through.
-  float openP = smoothstep(0.06, 0.95, uP);
-  float maxR = length(vec2(asp * 0.5, 0.5)) * 1.24;
-  float fluteAmt = smoothstep(0.0, 0.16, uP) * (1.0 - smoothstep(0.45, 0.85, uP));
-  float flute = 1.0 + 0.028 * cos(ang * 6.0 + uTime * 0.4) * fluteAmt;
-  float rad = maxR * pow(openP, 1.62) * flute;
-
-  // Outside the portal: Act I architecture rushes past radially with warm lantern glow on surrounding walls.
-  float tunnelPush = 0.24 * pow(openP, 1.35) * smoothstep(rad * 0.8, rad + 0.42, r);
-  vec2 uvA = clamp(0.5 + d * (1.0 - tunnelPush), vec2(0.001), vec2(0.999));
-  vec3 colA = texture(uA, uvA).rgb;
-
-  // Inside the portal: Act II cosmic world viewed through a refractive crystal lantern lens.
-  float normR = clamp(r / max(rad, 0.001), 0.0, 1.0);
-  float lensAmt = smoothstep(0.0, 0.14, uP) * (1.0 - smoothstep(0.58, 0.96, uP));
-  float globeZoom = mix(1.0, 2.35, (1.0 - smoothstep(0.16, 0.70, uP)) * smoothstep(0.0, 0.12, uP));
-  float barrel = mix(1.0, 0.72 + 0.28 * normR * normR, lensAmt * 0.75);
-  vec2 uvB = clamp(0.5 + d * globeZoom * barrel, vec2(0.001), vec2(0.999));
-
-  float rimW = mix(0.026, 0.072, openP);
-  float rimEnv = sin(PI * uP);
-  float rimBand = exp(-pow((r - rad) / rimW, 2.0)) * rimEnv;
-  vec2 caOff = (dir / vec2(asp, 1.0)) * (rimBand * 0.015 * (1.0 - 0.35 * uP));
-  vec3 colB = vec3(
-    texture(uB, clamp(uvB + caOff, vec2(0.001), vec2(0.999))).r,
-    texture(uB, uvB).g,
-    texture(uB, clamp(uvB - caOff, vec2(0.001), vec2(0.999))).b
-  );
-  float coreJewel = smoothstep(0.0, 0.14, uP) * (1.0 - smoothstep(0.24, 0.56, uP)) * (1.0 - normR * normR * 0.6);
-  colB += mix(uPal0, uPal2, 0.65) * coreJewel * 0.36;
-
-  float soft = mix(0.018, 0.095, openP);
-  float inPortal = (1.0 - smoothstep(rad - soft, rad + soft, r)) * smoothstep(0.0, 0.09, uP);
-  inPortal = mix(inPortal, 1.0, smoothstep(0.88, 0.99, uP));
-
-  vec3 warmGold = mix(uPal0, uPal2, 0.56);
-  vec3 prismRim = mix(uPal1, uPal2, 0.62);
-  float spill = exp(-max(0.0, r - rad) * 4.4) * rimEnv * (0.28 + 0.10 * uKick);
-  colA += warmGold * spill * (1.0 - inPortal);
-
-  vec3 col = mix(colA, colB, inPortal);
-  float specAng = 0.55 + 0.45 * clamp(dot(dir, normalize(vec2(-0.55, 0.65))), 0.0, 1.0);
-  col += mix(warmGold, prismRim, 0.45) * rimBand * specAng * (0.48 + 0.18 * uKick) * (1.0 - smoothstep(0.85, 0.99, uP));
-  o = vec4(clamp(col, 0.0, 1.0), 1.0);
+uniform float uP, uKick;
+uniform vec3 uGate, uPal0, uPal2;
+void main(){
+  vec4 scene=texture(uA,v_uv);
+  if(uP<=.22||uGate.x==0.){o=vec4(scene.rgb,1.);return;}
+  if(uP>=.95){o=vec4(texture(uB,v_uv).rgb,1.);return;}
+  vec2 as=vec2(uRes.x/uRes.y,1.);
+  vec2 q=(v_uv-.5)*as;
+  float r=length(q),a=atan(q.y,q.x)-uGate.z;
+  float R=uGate.x*smoothstep(.22,.476,uP);
+  float aa=max(fwidth(r),.00065);
+  float edge=r-R;
+  float flange=max(aa,min(.134*R,.034*uGate.y/.095)*(1.-smoothstep(.76,.94,uP)));
+  float form=smoothstep(.22,.41,uP);
+  vec2 dir=q/max(r,.0001);
+  // Only the ground bevel bends the light. The braid shares the optical
+  // axis and apparent radius of this same opening.
+  float inside=1.-smoothstep(-aa,aa,edge);
+  float refract=exp(-abs(edge)*42.)*form;
+  vec3 glass=texture(uB,v_uv+dir*refract*.021/as).rgb;
+  float blade=cos(24.*a);
+  float shine=pow(max(0.,cos(a*3.+uGate.z*6.)),12.);
+  float mask=(1.-smoothstep(.68,1.+aa/.022,abs(edge)/max(aa,flange)))*form;
+  float bevel=smoothstep(-flange,flange,edge);
+  float engraving=1.-smoothstep(.1,.16,abs(fract(a*15.2788745)-.5));
+  vec3 bronze=mix(vec3(.047,.018,.024),mix(uPal0,uPal2,.56),.33+.31*cos(6.28*bevel)+.06*blade);
+  bronze+=vec3(.86,.62,.32)*(.64*shine+.075*engraving+.20*pow(.5+.5*blade,10.));
+  bronze+=vec3(.86,.73,.60)*exp(-abs(edge+.58*flange)/aa);
+  vec3 col=mix(scene.rgb,glass,inside);
+  col=mix(col,bronze,mask);
+  col+=vec3(.45,.24,.093)*form*exp(-abs(edge)*19.)*(.25+.75*shine+.17*uKick);
+  // Keep the bevel under the stones as they close around the opening.
+  col=mix(col,scene.rgb,scene.a*(1.-smoothstep(.37,.48,uP)));
+  o=vec4(col,1.);
 }`;
 
   // Handover 2 -> 3: Glowing cosmic strands cool into wet India ink as dark space turns organically into cotton paper.
@@ -581,6 +558,7 @@ void main() { o = texture(uImage, v_uv); }`);
         gl.uniform1f(u.uTime, t % 1000);
         gl.uniform1f(u.uKick, kickE);
         if (u.uWheelPhase) gl.uniform1f(u.uWheelPhase, outgoing ?? 0);
+        if (u.uGate) gl.uniform3f(u.uGate, outgoing?.radius || 0, outgoing?.width || 0, outgoing?.turn || 0);
         if (u.uPal0) gl.uniform3fv(u.uPal0, pal.p0);
         if (u.uPal1) gl.uniform3fv(u.uPal1, pal.p1);
         if (u.uPal2) gl.uniform3fv(u.uPal2, pal.p2);
@@ -777,6 +755,7 @@ void main() { o = texture(uImage, v_uv); }`);
           const arrival = passB && ho.kind!=='7to8' ? acts[ho.to].frame(audio, t, dt, {
             outFbo: hoB.fbo, outW: hoW, outH: hoH, journeyLyrics: true, suppressMorph: true,
             handoff: { kind: ho.kind, role: 'in', p, wheelPhase: ho.kind === '4to5' ? outgoing : undefined,
+              aperture: ho.kind === '1to2' ? outgoing?.radius : undefined,
               source: (ho.kind === '5to6' || ho.kind === '6to7') && passA ? hoA.texture : null },
           }) : undefined;
 

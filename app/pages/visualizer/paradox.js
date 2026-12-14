@@ -200,7 +200,7 @@ uniform vec3 uMat[16];
 uniform vec3 uSun, uSunCol, uSkyCol, uGndCol, uFogCol, uGlowCol;
 uniform vec3 uTarget, uFwd, uRip;
 uniform vec4 uFrame;
-uniform float uFogNear, uFogFar, uHFog, uRefl, uWater, uTime, uExpo, uRipple, uRipAmp, uDark, uWaterAmt;
+uniform float uFogNear, uFogFar, uHFog, uRefl, uWater, uTime, uExpo, uRipple, uRipAmp, uDark, uWaterAmt, uIris;
 ${DITHER}
 vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
 void main() {
@@ -235,10 +235,32 @@ void main() {
   vec3 col = base * (amb * ao * 0.8 + uSunCol * ndl * sh * 1.05);
   col += mix(base * 0.25, base * 0.65 + uGlowCol * 0.16, uDark) * line;
   if (uDark > 0.01) {
-    float rim = pow(1.0 - max(dot(n, -uFwd), 0.0), 2.6) * uDark * (1.0 - fl);
+    // At square incidence a normalised dot product can round above 1.
+    float rim = pow(1.0 - clamp(dot(n, -uFwd), 0.0, 1.0), 2.6) * uDark * (1.0 - fl);
     col += (uSkyCol * 0.9 + uGlowCol * 0.24) * rim * (0.45 + 0.55 * sh);
   }
   col += base * vM.y * (2.4 + 0.95 * uDark) + uGlowCol * vM.w;
+  if (uIris > 0. && uWater < .5) {
+    // Brass leading around a sapphire lancet on each real blade. Its
+    // reflections turn with the instance, even at grazing incidence.
+    vec2 p = vL.xy * 2.;
+    float inset = min(1. - abs(p.x), 1. - abs(p.y));
+    float arch = max(abs(p.y) - .65, max(-.73 - p.x, p.x + .68*p.y*p.y - .77));
+    float aa = max(.009, fwidth(arch) * .68);
+    float face = smoothstep(.5,.91,abs(vLN.z));
+    float window = (1.-smoothstep(-aa,aa,arch))*face;
+    float rim = (1.-smoothstep(.025,.038+aa,abs(arch)))*face;
+    float glint = pow(.5+.5*cos(p.x*3.1 + vM.w*13. + p.y*.77),8.);
+    float edge = 1.-smoothstep(.01,.11,inset);
+    vec3 metal = vec3(.49,.196,.054) * (.24+.96*edge+.42*abs(p.y)+.77*glint);
+    metal += vec3(.87,.64,.27)*(rim+edge*glint)*.85;
+    vec3 glass = mix(vec3(.008,.013,.043),base*.23+.011,.35+.21*p.y);
+    float pane = .5+.5*cos(p.x*7.9+cos(p.y*6.28));
+    glass += vec3(.014,.138,.26)*(.24+.67*glint+.2*vM.w)*(.53+.81*pane);
+    glass += vec3(.56,.23,.041)*exp(-abs(p.x+.49)*4.3)*exp(-abs(p.y)*3.1);
+    vec3 panel = mix(metal,glass,window*(1.-rim));
+    col = mix(col,panel*(.50+.32*sh+.22*vM.w+.10*ndl)*(1.-.52*uRefl),uIris);
+  }
   // A ring of light runs outward over the ground from each kick; the drop sends a big one.
   float dr = length(vW.xz - uRip.xy) / uRip.z;
   float ring = exp(-abs(dr - uRipple * 1.7) * 9.0) * clamp(1.15 - uRipple, 0.0, 1.0);
@@ -1983,16 +2005,100 @@ void main() {
           }
         }
       }
-      function resolvePlain(flatAmt) {
+      // Sort once in the departing view. Neighbours in the building stay
+      // neighbours on the instrument, and no new pieces enter mid-flight.
+      let lantern = null;
+      function mountLantern() {
+        const sets = SA.map(s => ({n: s.n, d: s.d.slice(0, s.n * STR)}));
+        const {yaw, elev, tx, ty, tz} = cam, sin = Math.sin(yaw), cos = Math.cos(yaw);
+        const slots = Array.from({length: sets[0].n}, (_, i) => {
+          const d = sets[0].d, k = i * STR;
+          const x = d[k] - tx, y = d[k + 1] - ty, z = d[k + 2] - tz;
+          const u = cos * x - sin * z;
+          const v = Math.cos(elev) * y - Math.sin(elev) * (sin * x + cos * z);
+          // Some building chapters reserve invisible pieces for future
+          // floors. Do not assign those empty positions to a visible ring.
+          if (d[k + 13] < .01) return null;
+          return {dist: Math.hypot(u, v), a: Math.atan2(v, u)};
+        });
+        const sorted = slots.filter(Boolean).sort((a,b) => a.dist - b.dist);
+        const rows = Math.max(1, Math.min(7, Math.ceil(sorted.length / 52)));
+        for (let j = 0; j < rows; j++) {
+          const row = sorted.slice(Math.floor(j * sorted.length / rows), Math.floor((j + 1) * sorted.length / rows));
+          if (!row.length) continue;
+          row.sort((a,b) => a.a - b.a);
+          const step = TAU / row.length;
+          // Choose the least total rotation, allowing a full turn at the seam.
+          const phase = row.reduce((sum,s,k) => sum + s.a - k * step, 0) / row.length;
+          row.forEach((s,k) => {
+            s.angle = phase + step * k;
+            s.ring = j;
+            s.width = Math.tan(Math.min(.50, step * .5));
+            s.spoke = k % 4;
+          });
+        }
+        return {sets, slots, rows};
+      }
+      const gateQ = new Float32Array(4);
+      function lanternFrame(p, aspect) {
+        lantern ||= mountLantern();
+        const wind = ease5(p / .48);
+        const travel = ease((p - .47) / .48);
+        const radius = .072 + .146 * ease((p - .17) / .38) + .57 * Math.hypot(aspect, 1) * travel * travel;
+        const width = .264 / (lantern.rows + .38);
+        const scale = 2 * cam.size * Math.max(1, 1.6 / aspect);
+        if (cam.wat) cam.ty += wind * Math.max(0, cam.wy + .48 * scale - cam.ty);
+        cam.twist *= 1 - wind;
+        qAxis(gateQ, 0, 1, 0, cam.yaw);
+        qMul(gateQ, gateQ, qAxis(Q1, 1, 0, 0, -cam.elev));
+        const turn = .13 * wind + .73 * p * p;
+        return {p, scale, radius, width, turn};
+      }
+      function seatPiece(slot, gate) {
+        const {p, scale, radius, width, turn} = gate;
+        const {ring, spoke, angle} = slot;
+        const progress = ease5((p - .048 * ring / lantern.rows) / .42);
+        const gather = ease5(p / .313);
+        const seat = ease5((p - .147) / .31);
+        const a = angle + (ring & 1 ? -turn * .7 : turn);
+        const inner = radius + ring * width;
+        const extent = width * (.972 - .038 * spoke);
+        const r = inner + width * .50;
+        const depth = (.008 + .004 * Math.cos(6 * a - turn)) * scale;
+        V1[0] = Math.cos(a) * r * scale;
+        V1[1] = Math.sin(a) * r * scale;
+        V1[2] = depth;
+        qVec(gateQ, V1);
+        o.x = lerp(o.x, cam.tx + V1[0], progress);
+        o.y = lerp(o.y, cam.ty + V1[1], progress);
+        o.z = lerp(o.z, cam.tz + V1[2], progress);
+        // Tuck the long beams before turning, then widen within the angular
+        // footprint of the slot. Adjacent vanes have a gap even at the hub.
+        const slender = scale * Math.min(.035, inner * slot.width * .86);
+        const radial = scale * extent, tangent = scale * inner * slot.width * 1.90;
+        o.sx = lerp(lerp(o.sx, .73 * radial, gather), radial, seat);
+        o.sy = lerp(lerp(o.sy, slender, gather), tangent, seat);
+        o.sz = lerp(lerp(o.sz, slender, gather), scale * (.024 + .012 * (3 - spoke)), seat);
+        qMul(Q2, gateQ, qAxis(Q1, 0, 0, 1, a));
+        qSlerp(o.q, o.q, Q2, progress);
+        o.sb = BOX; o.sf = gather;
+        o.vis = lerp(o.vis, 1, seat);
+        const sweep = .5 + .5 * Math.cos(3 * a - 13 * p);
+        o.tint = lerp(o.tint, .08 + .51 * sweep ** 5, seat);
+        o.em = lerp(o.em, .02 + (spoke ? .03 : .2) + .29 * sweep ** 4, seat);
+      }
+      function resolvePlain(flatAmt, gate) {
         WCX = cam.cx; WCZ = cam.cz; WGY = cam.gy; WR = cam.cr;
         const fl = flatAmt || 0;
+        const sets = gate ? lantern.sets : SA;
         for (let f = 0; f < 3; f++) {
-          const S = SA[f];
+          const S = sets[f];
           for (let i = 0; i < S.n; i++) {
             load(S, i, pa, o.q);
             o.x = pa.x; o.y = pa.y; o.z = pa.z; o.sx = pa.sx; o.sy = pa.sy; o.sz = pa.sz;
             o.sa = o.sb = pa.sh; o.sf = 0; o.ma = o.mb = pa.mat; o.mf = 0; o.em = pa.em; o.vis = pa.vis; o.tint = pa.tint; o.bias = pa.bias; o.flat = fl;
             if (f === 2) o.y = cam.wy; else { play(i + f * 4000, false); if (!f) clearLens(); }
+            if (gate && f < 2 && lantern.slots[i]) seatPiece(lantern.slots[i], gate);
             push(f);
           }
         }
@@ -2506,7 +2612,7 @@ void main() {
         const key = pal.id;
         if (c.look !== key) { chapterLook(c); c.look = key; }
       }
-      function renderWorld(c, t, q, skyRoll, flatN, vrw, vrh, expoBoost, eclipse) {
+      function renderWorld(c, t, q, skyRoll, flatN, vrw, vrh, expoBoost, eclipse, gate) {
         const vw = vrw || rw, vh = vrh || rh;
         matrices(c, vw, vh);
         upload();
@@ -2555,6 +2661,14 @@ void main() {
         gl.uniform3fv(s.uSunC, LK.sun);
         gl.uniform3f(s.uSky, LK.sx, horizon + LK.sy, horizon);
         gl.uniform1f(s.uSunR, LK.sr);
+        if (gate) {
+          // Catch the nearest copy of the panoramic sun in the hub.
+          const x = (c.yaw + J.spin) * .6;
+          const offset = LK.sx - x - 3.77 * Math.round((LK.sx - x) / 3.77);
+          const align = ease5(gate.p / .39);
+          gl.uniform3f(s.uSky, x + offset * (1 - align), (horizon + LK.sy) * (1 - align), horizon);
+          gl.uniform1f(s.uSunR, lerp(LK.sr, gate.radius * .76, align));
+        }
         gl.uniform1f(s.uNight, dark);
         gl.uniform1f(s.uEcl, Math.max(dark, eclipse));
         gl.uniform1f(s.uReturn, eclipse);
@@ -2588,6 +2702,7 @@ void main() {
           gl.uniform1f(u.uRipAmp, rippleAmp);
           gl.uniform1f(u.uDark, dark);
           gl.uniform1f(u.uWaterAmt, c.wat);
+          gl.uniform1f(u.uIris, gate ? ease((gate.p - .19) / .24) : 0);
           gl.uniform2f(u.uShTexel, 1 / shadowSize, 1 / shadowSize);
           gl.uniform1i(u.uPcf, q === 'full' || q === 'home' ? 9 : 1);
           gl.activeTexture(gl.TEXTURE0);
@@ -2879,6 +2994,7 @@ void main() {
         resize(w, h) { W = w; H = h; sizeTargets(); },
         isMorphing() { return !!J.tr; },
         prepareHandoff(kind, role) {
+          lantern = null;
           if (kind === '8to1' && role === 'in') {
             J.a = makeChapter('stairs', createRng('paradox:stairs:1'), 14);
             shadowLanding(J.a);
@@ -2891,6 +3007,7 @@ void main() {
         // Screenshot hook: hold the journey on chapter `a` (local beat `at`), optionally part-way through morph
         // `tr` to chapter `b` at progress `p` (`held`: p is how far through a build the held morph is).
         pose(spec) {
+          lantern = null;
           if (!spec) { J.hold = false; return; }
           const rng = (id) => createRng('paradox:' + id + ':' + (spec.seed || 1));
           J.a = makeChapter(spec.a, rng(spec.a), spec.at);
@@ -2917,6 +3034,7 @@ void main() {
           const outW = (opts && opts.outW) || W, outH = (opts && opts.outH) || H;
           const ho = opts && opts.handoff ? opts.handoff : null;
           const arriving = ho?.kind === '8to1' && ho.role === 'in';
+          if (lantern && !ho) lantern = null;
           const posedLanding = J.hold && landingBeat != null && arriving;
           // The sky stays eclipsed as the paper is inked. Start the dawn from
           // the last rendered landing, even if a morph follows on the next bar.
@@ -3082,30 +3200,14 @@ void main() {
           for (const L of ALL) L.n = 0;
           look(J.a);
           MATS.set(J.a.mats, 0);
-          let flatN = UP, skyRoll = 0, flatAmt = 0, expoBoost = 1;
+          let flatN = UP, skyRoll = 0, flatAmt = 0, expoBoost = 1, gate = null;
           if (!tr) {
             emitChapter(J.a, SA, t);
             camOf(J.a, cam);
             const base = arriving ? { ...cam } : null;
             travel(cam, K);
             if (ho && ho.kind === '1to2' && ho.role === 'out') {
-              // Dive into a glowing architectural lantern at centre while golden rim light intensifies.
-              const hp = clamp(ho.p), dive = lerp(ease(hp), ease5(hp), 0.5), lensOpen = ease(clamp(hp / 0.30));
-              cam.size *= lerp(1, 0.24, dive);
-              cam.persp = lerp(cam.persp, 0.90, ease(hp));
-              cam.elev = lerp(cam.elev, 0.12, ease(hp * 0.85));
-              expoBoost = 1 + 0.30 * Math.sin(PI * hp);
-              const fov = lerp(0.012, 1.0, clamp(cam.persp)), D = (cam.size * Math.max(1, 1.6 / (vrw / vrh))) / Math.tan(fov / 2);
-              const el = clamp(cam.elev, -1.5, 1.52), dx = Math.cos(el) * Math.sin(cam.yaw), dy = Math.sin(el), dz = Math.cos(el) * Math.cos(cam.yaw);
-              EYE[0] = cam.tx + dx * D; EYE[1] = cam.ty + dy * D; EYE[2] = cam.tz + dz * D; EYE[3] = -dx; EYE[4] = -dy; EYE[5] = -dz; EYE[6] = D; EYE[7] = 1;
-              // Emit a glowing central lantern orb & luminous frame right at the dive target.
-              if (lensOpen > 0.01) {
-                SINK = SA; FAM = 0; ESC = 1;
-                const lr = cam.size * 0.12 * lensOpen * (1 + 0.35 * ease(hp));
-                E(BALL, cam.tx, cam.ty, cam.tz, lr, lr, lr, 6, (1.2 + 1.8 * hp) * lensOpen);
-                rot(0, 1, 0, t * 0.65);
-                E(ARCH, cam.tx, cam.ty, cam.tz, lr * 2.4, lr * 2.4, lr * 0.28, 6, (0.65 + 0.8 * hp) * lensOpen);
-              }
+              gate = lanternFrame(clamp(ho.p), vrw / vrh);
             } else if (arriving) {
               const hp = clamp(ho.p);
               const settle = ease5(clamp((hp - .69) / .31));
@@ -3121,7 +3223,7 @@ void main() {
               }
             }
             lookMix(J.a.sky, J.a.sky, 0);
-            resolvePlain(flatAmt);
+            resolvePlain(flatAmt, gate);
           } else {
             look(J.b);
             MATS.set(J.b.mats, 24);
@@ -3138,7 +3240,7 @@ void main() {
             flatN = tr.n; skyRoll = tr.skyRoll;
             resolveMorph(tr);
           }
-          renderWorld(cam, t, q, skyRoll, flatN, vrw, vrh, expoBoost, eclipse);
+          renderWorld(cam, t, q, skyRoll, flatN, vrw, vrh, expoBoost, eclipse, gate);
 
           // ---- post to output framebuffer (screen or offscreen handover FBO)
           gl.bindFramebuffer(gl.FRAMEBUFFER, outFbo);
@@ -3150,10 +3252,11 @@ void main() {
           gl.uniform1f(u.uTime, t % 100);
           gl.uniform1f(u.uVig, home ? 1.1 : 0.75);
           gl.uniform1f(u.uLift, home ? 0 : Math.min(0.035, 0.035 * warp * warp * K));
-          gl.uniform1f(u.uMatte, arriving ? 1 : 0);
+          gl.uniform1f(u.uMatte, arriving || gate ? 1 : 0);
           G.drawFullscreen();
 
           if (!outFbo && !opts?.journeyLyrics) drawLyrics(audio,t);
+          if (gate) return gate;
           if (arriving) {
             const aspect = vrw / vrh, horizon = .12 - (cam.elev - .5) * .45;
             const sunX = LK.sx - (cam.yaw + J.spin) * .6;
