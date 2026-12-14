@@ -1206,6 +1206,9 @@ uniform sampler2D uImage;
 void main() { o=texture(uImage,v_uv); }`;
 
   (DotViz._paradoxActs = DotViz._paradoxActs || {}).act5 = {
+    warmShaders(G) {
+      return [sceneFS, volumeFS, presentFS, displayFS].every(src => G.prepareProgram(G.FULLSCREEN_VERT, src));
+    },
     create(ctx) {
       const drawLyrics = globalThis.DotVizParadoxLyrics?.create(ctx, 5) || (() => {});
       const G = ctx.gl, gl = G.gl;

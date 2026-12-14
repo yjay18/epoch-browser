@@ -1595,6 +1595,10 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
   }
 
   (DotViz._paradoxActs = DotViz._paradoxActs || {}).act6 = {
+    warmShaders(G) {
+      return [shadowFS, sceneFS, hazeFS, presentFS, displayFS].every(src => G.prepareProgram(G.FULLSCREEN_VERT, src)) &&
+        G.prepareProgram(meshVS, meshFS);
+    },
     create(ctx) {
       const drawLyrics = globalThis.DotVizParadoxLyrics?.create(ctx, 6) || (() => {});
       const G=ctx.gl, gl=G.gl;

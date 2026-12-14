@@ -401,8 +401,10 @@ void main() { o = texture(uImage, v_uv); }`);
           if (i !== curAct || posed || ho || document.hidden || gl.isContextLost()) return;
           try {
             if (!hoProgs[kind]) joinProgram(kind);
-            else if (!acts[next]) actAt(next);
-            else if (acts[next].warmup()) warmed.add(next);
+            else if (!acts[next]) {
+              const incoming = actsNs[ORDER[next]];
+              if (!incoming.warmShaders || !G.prepareProgram || incoming.warmShaders(G)) actAt(next);
+            } else if (acts[next].warmup()) warmed.add(next);
           } catch {
             // Avoid retrying a failed allocation every frame. The actual
             // transition still uses the normal draw and context-loss path.

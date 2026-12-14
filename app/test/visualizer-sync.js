@@ -478,6 +478,14 @@ assert.equal(response().bands[4], 0);
   idle();
   assert.equal(programs, 1);
   assert.deepEqual(created, [1]);
+  // A queued act is constructed only after a later idle turn reports it ready.
+  let canLink = false;
+  acts.act2.warmShaders = g => g.prepareProgram('mesh', 'paint');
+  context.gl.prepareProgram = () => canLink;
+  step(1 / 60);
+  idle();
+  assert.deepEqual(created, [1]);
+  canLink = true;
   step(1 / 60);
   journey.resize(1024, 800, 2);
   idle();
@@ -564,7 +572,43 @@ assert.equal(response().bands[4], 0);
   assert.throws(() => scope.createProgram('v', 'f'), /Program link failed:\nfixture link/);
   assert.equal(shaders.size, 0);
   assert.equal(programs.size, 1);
+  // Missing extension leaves compilation to the ordinary path.
+  assert.equal(scope.prepareProgram('v', 'f'), true);
+  assert.equal(programs.size, 1);
   scope.dispose();
+  assert.equal(programs.size, 0);
+
+  bad = '';
+  let completed = false;
+  gl.getExtension = name => name === 'KHR_parallel_shader_compile' ? { COMPLETION_STATUS_KHR: 9 } : null;
+  gl.getProgramParameter = (prog, query) => {
+    assert.ok(programs.has(prog));
+    events.push(query === 9 ? 'poll' : 'result');
+    return query === 9 ? completed : !bad;
+  };
+  const lazy = surface.window.DotVizGL.createScope();
+  events.length = 0;
+  assert.equal(lazy.prepareProgram('v', 'f'), false);
+  const queued = [...programs][0];
+  assert.equal(lazy.prepareProgram('v', 'f'), false);
+  completed = true;
+  assert.equal(lazy.prepareProgram('v', 'f'), true);
+  assert.deepEqual(events, ['compile 1', 'compile 2', 'link', 'poll', 'poll']);
+  assert.equal(lazy.createProgram('v', 'f'), queued);
+  assert.equal(events.at(-1), 'result');
+  assert.equal(lazy.prepareProgram('v', 'ink'), false);
+  const ink = [...programs].at(-1);
+  assert.notEqual(lazy.createProgram('other', 'ink'), ink);
+  // An immediate seek can consume an unfinished program synchronously.
+  assert.equal(lazy.createProgram('v', 'ink'), ink);
+  bad = 2;
+  lazy.prepareProgram('v', 'broken');
+  assert.throws(() => lazy.createProgram('v', 'broken'), /FRAGMENT shader compile failed/);
+  assert.equal(programs.size, 3);
+  assert.equal(shaders.size, 0);
+  bad = '';
+  lazy.prepareProgram('v', 'abandoned');
+  lazy.dispose();
   assert.equal(programs.size, 0);
 }
 

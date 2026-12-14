@@ -226,7 +226,7 @@ void main() {
       return track('shaders', sh);
     }
 
-    function createProgram(vertSrc, fragSrc) {
+    function linkProgram(vertSrc, fragSrc, deferred) {
       let vs, fs, prog;
       try {
         // Queue both compiles and link before asking the driver for a
@@ -238,6 +238,7 @@ void main() {
         gl.attachShader(prog, vs);
         gl.attachShader(prog, fs);
         gl.linkProgram(prog);
+        if (deferred) return track('programs', prog);
         if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
           checkShader(vs, gl.VERTEX_SHADER, vertSrc);
           checkShader(fs, gl.FRAGMENT_SHADER, fragSrc);
@@ -255,6 +256,35 @@ void main() {
           resources.shaders.delete(sh);
         }
       }
+    }
+
+    // Only the idle scheduler opts in. Asking for LINK_STATUS before
+    // COMPLETION_STATUS_KHR can stall the scene that is still playing.
+    const pending = new Map();
+    let parallel;
+    function prepareProgram(vertSrc, fragSrc) {
+      if (parallel === undefined) parallel = gl.getExtension('KHR_parallel_shader_compile');
+      if (!parallel) return true;
+      const queued = pending.get(fragSrc);
+      if (queued) {
+        // A different vertex shader takes the ordinary synchronous path.
+        return queued.vertSrc !== vertSrc ||
+          !!gl.getProgramParameter(queued.prog, parallel.COMPLETION_STATUS_KHR);
+      }
+      pending.set(fragSrc, { vertSrc, prog: linkProgram(vertSrc, fragSrc, true) });
+      return false;
+    }
+
+    function createProgram(vertSrc, fragSrc) {
+      const queued = pending.get(fragSrc);
+      if (queued && queued.vertSrc === vertSrc) {
+        pending.delete(fragSrc);
+        if (gl.getProgramParameter(queued.prog, gl.LINK_STATUS)) return queued.prog;
+        gl.deleteProgram(queued.prog);
+        resources.programs.delete(queued.prog);
+        // Retry through the usual path for detailed shader diagnostics.
+      }
+      return linkProgram(vertSrc, fragSrc, false);
     }
 
     function createFullscreenProgram(fragSrc) {
@@ -403,6 +433,7 @@ void main() {
     }
 
     function dispose() {
+      pending.clear();
       if (!gl || isLost()) {
         for (const k of Object.keys(resources)) resources[k].clear();
         return;
@@ -424,6 +455,7 @@ void main() {
       extensions: Object.assign({}, ext),
       compileShader,
       createProgram,
+      prepareProgram,
       createFullscreenProgram,
       drawFullscreen,
       createTarget,
