@@ -15,12 +15,12 @@
     return { index, name: chapters[index], progress: (position - boundaries[index]) / (boundaries[index + 1] - boundaries[index]) };
   }
 
-  if (typeof module !== 'undefined' && module.exports) module.exports = { chapters, cue };
+  const clamp = (x,lo=0,hi=1) => Math.min(hi, Math.max(lo, x));
+  const lerp = (a,b,t) => a+(b-a)*t;
+  const smooth = (p) => { const x = clamp(p); return x * x * (3 - 2 * x); };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { chapters, cue, shot };
   if (typeof DotViz === 'undefined') return;
 
-
-  const { clamp, lerp } = DotViz.util;
-  const smooth = (p) => { const x = clamp(p); return x * x * (3 - 2 * x); };
   const shared = `#version 300 es
 precision highp float;
 in vec2 v_uv;
@@ -87,6 +87,9 @@ bool portalCamera(vec2 uv, inout vec3 origin, inout vec3 direction) {
   if(uWorld!=2 || direction.z<=.015) return false;
   float contact=(28.92-origin.z)/direction.z;
   vec3 at=origin+direction*contact;
+  // The lens is upside down in the lower nave. Carry that orientation
+  // through the little pointed doorway rather than cutting to its twin.
+  if(at.y<0.) at.xy=-at.xy;
   float opening=max(arch(vec2(at.x,at.y-4.92),.472,.847),4.12-at.y);
   if(contact<=0. || opening>=-.012) return false;
   // As the niche fills the screen the entrance rays become the night
@@ -761,13 +764,10 @@ void main() {
   }
   if(under) {
     vec3 deepWater=vec3(.005,.026,.038);
-    if(uDive>.5) {
-      float luminance=dot(c,vec3(.34,.52,.14));
-      vec3 teal=mix(c*vec3(.17,1.19,1.64),luminance*vec3(.15,1.02,1.17),.64);
-      c=mix(teal,deepWater,smoothstep(17.,88.,depth)*.51);
-    } else {
-      c*=vec3(.65,.75,.86);
-    }
+    float luminance=dot(c,vec3(.34,.52,.14));
+    vec3 teal=mix(c*vec3(.17,1.19,1.64),luminance*vec3(.15,1.02,1.17),.64);
+    vec3 dry=uWorld==2?c:c*vec3(.65,.75,.86);
+    c=mix(dry,mix(teal,deepWater,smoothstep(17.,88.,depth)*.51),uDive);
   }
   if(water<depth) {
     vec2 w=(origin+rd*water).xz;
@@ -787,14 +787,14 @@ void main() {
     float dwarf=1.-smoothstep(.24,.91,uPortalMove);
     float beam=exp(-sq((rd.x+.61*rd.y)*13.))*exp(-depth*.034);
     c=mix(c,vec3(.027,.073,.105),.15*dwarf)+uSun*.18*beam*dwarf;
-    depth=mix(length(vec3(0.,5.04,28.92)-uEye),depth,smoothstep(.53,.96,uPortalMove));
+    depth=mix(length(vec3(0.,5.04,28.92)-abs(uEye)),depth,smoothstep(.53,.96,uPortalMove));
   }
-  if(uDive<.5 && uWorld!=1 && uWorld!=2 && (uRose>500. || (uRoseGear>=0. && uRose>24.))) {
+  if(uDive<.5 && uWorld!=1 && (uWorld!=2 || (miniNave && uPortalMove>.4)) && (uRose>500. || (uRoseGear>=0. && uRose>24.))) {
     float axis=exp(-sq(rd.x*7.9)-sq((rd.y+.012)*14.));
     float veil=smoothstep(25.,73.,depth)*axis*smoothstep(24.,76.,uRose);
-    c=mix(c,horizon+mix(vec3(.020,.030,.037),vec3(.019,.052,.109),uNight),veil*.67);
+    c=mix(c,horizon+mix(vec3(.020,.030,.037),vec3(.019,.052,.109),uNight),veil*.67*(miniNave?smoothstep(.4,.96,uPortalMove):1.));
   }
-  if(uDive>.5) {
+  if(uDive>.01) {
     float rippleLine=.0037*sin(rd.x*18.+uTime*1.02)+.0011*cos(rd.x*43.-uTime*.43);
     float edge=abs(rd.y+uEye.y*.078-rippleLine);
     float meniscus=.46*exp(-edge*620.)+.10*exp(-edge*156.);
@@ -810,7 +810,7 @@ uniform float uDoorFlag;
 float rayTube(vec3 origin,vec3 rd,float stop,float gate,float offset,float width) {
   // Closest approach in the two coordinates perpendicular to a slanted
   // cylinder. The interval weight clips the analytic Gaussian to the hit.
-  float slope=.78+.10*sin(uTime*.20+uPhrase*3.);
+  float slope=.78+.10*sin(uTime*.20+.42*sin(uTime*.47));
   vec2 a=vec2((origin.x+slope*(origin.y-6.3)+.79+offset)/width,
     (origin.z+.41*origin.x-.24*origin.y-gate)/(.80+width*.48));
   vec2 v=vec2((rd.x+slope*rd.y)/width,(rd.z+.41*rd.x-.24*rd.y)/(.80+width*.48));
@@ -848,7 +848,7 @@ void main() {
   vec3 nearRay=vec3(rd.x,rd.y*(submerged?-1.:1.),rd.z);
   vec3 reflectionOrigin=origin+rd*min(stop,water);
   vec3 reflectionRay=vec3(rd.x,abs(rd.y),rd.z);
-  vec3 teal=vec3(.029,.36,.48)*(1.+.52*uMusic.x);
+  vec3 teal=vec3(.023,.276,.419)*(1.+.32*uMusic.x);
   vec3 nearColor=submerged?mix(warm*vec3(.67,.75,.86),teal,uDive):warm;
   vec3 farColor=submerged?warm:mix(warm*vec3(.66,.75,.87),teal,uDive);
   for(int i=0;i<5;i++) {
@@ -876,7 +876,12 @@ void main() {
     float turn=smoothstep(.04,.16,uPhrase)*(1.-smoothstep(.35,.52,uPhrase));
     light*=1.-turn*.91;
   }
-  if(uWorld==2) light*=mix(.39,1.,uPortalMove);
+  // Don't illuminate the whole lens as it crosses the shaft in front of
+  // the capital. The arch remains legible from the far side of the water.
+  if(uWorld==2) {
+    float clear=smoothstep(13.,22.8,uEye.z)*(1.-uPortalMove);
+    light*=mix(1.,.205,clear);
+  }
   float axis=exp(-19.*dot(rd.xy,rd.xy));
   float aerial=smoothstep(12.,70.,stop)*axis*(.042+.040*build+.046*drop);
   vec3 distanceLight=mix(uSun*vec3(.62,.66,.67),vec3(.19,.48,1.),uNight);
@@ -958,7 +963,7 @@ in vec2 v_uv;
 out vec4 o;
 uniform sampler2D uScene,uVolume;
 uniform vec2 uSceneTexel,uVolumeTexel,uOut;
-uniform float uFocus,uNight,uGlow,uPrintDepth;
+uniform float uFocus,uFocusStrength,uNight,uGlow,uPrintDepth;
 
 vec3 grade(vec3 col) {
   col=max(col-vec3(.004,.004,.005),0.);
@@ -982,7 +987,7 @@ void main() {
   vec4 solid=texelFetch(uScene,pixel,0);
   vec3 ready=mix(scene.rgb,solid.rgb,smoothstep(.012,.065,abs(scene.a-solid.a))*.53);
   vec3 col=ready*ready*4.;
-  if(uFocus>0.) {
+  if(uFocusStrength>.0001) {
     float radius=clamp(abs(scene.a*96.-uFocus)/(2.2+scene.a*6.),0.,1.)*5.9;
     if(radius>.6) {
       vec3 blur=scene.rgb*scene.rgb*2.;
@@ -992,7 +997,7 @@ void main() {
         vec3 sampleColor=texture(uScene,v_uv+shift).rgb;
         blur+=sampleColor*sampleColor;
       }
-      col=mix(col,blur*.4,smoothstep(.65,3.8,radius)*.88);
+      col=mix(col,blur*.4,smoothstep(.65,3.8,radius)*.88*uFocusStrength);
     }
   }
   vec3 glow=max(volume-.08,vec3(0.));
@@ -1046,17 +1051,22 @@ void main() {
         return [eye,target,1.03,azimuth+.10*Math.sin(Math.PI*S),1,0,600,0,0];
       }
       case 5: {
-        const z=lerp(6.6,29.4,p);
-        const sinking=smooth((p-.05)/.91);
-        const y=lerp(1.32,-2.46,sinking);
-        const flip=Math.PI*smooth((p-.44)/.56);
-        const x=.29*Math.sin(p*Math.PI);
-        return [[x,y,z],[x*.19,y+lerp(1.68,-1.23,sinking),z+14.],1.29,flip,0,1,600,0,0];
+        // Keep travelling in the reflected nave. The half roll makes its
+        // capital upright. Finish on exactly the next lens, aim and station.
+        const lower=shot(6,0);
+        const sink=smooth((p-.035)/.73), settle=smooth((p-.57)/.43);
+        const z=lerp(6.6,lower[0][2],p+p*p*(1-p));
+        const y=lerp(1.32,-2.46,sink)+settle*(lower[0][1]+2.46);
+        const x=lerp(.29*Math.sin(p*Math.PI),lower[0][0],settle);
+        const eye=[x,y,z];
+        const target=[x*.19,y+lerp(1.68,-1.23,sink),z+14.].map((v,i)=>lerp(v,lower[1][i],settle));
+        return [eye,target,lerp(1.29,lower[2],settle),lower[3]*smooth((p-.385)/.615),
+          2,1-smooth((p-.74)/.26),600,lower[7],0];
       }
       case 6: {
         const z = lerp(23.6, 28.75, S);
-        return [[lerp(-.81,0,S),lerp(5.50,4.68,S),z],[0,lerp(5.29,4.69,S),28.95+.15*S],
-          .76+.26*S,-.026*(1-S),2,0,600,Math.max(.19,28.91-z+.74*Math.sin(p*8.1)),0];
+        return [[lerp(.81,0,S),lerp(-5.50,-4.68,S),z],[0,lerp(-5.29,-4.69,S),28.95+.15*S],
+          .76+.26*S,Math.PI-.026*(1-S),2,0,600,Math.max(.19,28.91-z+.74*Math.sin(p*8.1)),0];
       }
       default: {
         const eye=naveCamera(.27*Math.sin(p*2.*Math.PI),1.33+.13*S,55+p*25);
@@ -1118,7 +1128,8 @@ void main() { o=texture(uImage,v_uv); }`;
           let camera=shot(index,progress);
           const portal=index===6?smooth((progress-.53)/.47):0;
           let night=index===7?1:index===6?smooth((progress-.69)/.31):0;
-          let focus=camera[7]*(1-smooth((portal-.27)/.49));
+          const approach=index===5?smooth((progress-.74)/.26):index===6?1:0;
+          let focus=camera[7];
           let roseLift=index===3?4.38:8.67, roseRadius=4.02, roseGear=-1;
           const handoff=opts.handoff;
           if(handoff?.kind==='4to5' && handoff.role==='in') {
@@ -1170,7 +1181,7 @@ void main() { o=texture(uImage,v_uv); }`;
           const intensity=(ctx.intensity||1)*(ctx.mode==='home'?.7:1);
           const clock=posed ? (posed.at ?? 7)+t*.15 : t;
           const doorway=handoff?.kind==='4to5'?smooth((handoff.p-.56)/.38):index===0?1:0;
-          const power=lerp(index===0?.98:index===3?lerp(1.23,.98,doorway):index===5?1.18:index===7?1.09:1.01,.94,portal)
+          const power=lerp(index===0?.98:index===3?lerp(1.23,.98,doorway):index===5?lerp(1.18,1.01,approach):index===7?1.09:1.01,1.09,portal)
             +energy*intensity*.45+growth*growth*.39;
           const [eye,target,lens,roll,world,dive,rose,,door,shift=0]=camera;
           const large=w*h>3.2e6;
@@ -1210,8 +1221,9 @@ void main() { o=texture(uImage,v_uv); }`;
           }
           const entrance=handoff?.kind==='4to5' ? smooth((handoff.p-.42)/.58) : 0;
           const roseCue=index===3&&!handoff?smooth(progress/.37):1;
-          const sun=sunlight[index].map((v,i)=>lerp(lerp(lerp(sunlight[2][i],v,roseCue),sunlight[0][i],entrance),sunlight[7][i],portal));
-          const haze=air[index].map((v,i)=>lerp(lerp(lerp(air[2][i],v,roseCue),air[0][i],entrance),air[7][i],portal));
+          const sky=table=>table[index].map((v,i)=>lerp(lerp(lerp(lerp(table[2][i],v,roseCue),
+            table[0][i],entrance),table[6][i],approach),table[7][i],portal));
+          const sun=sky(sunlight), haze=sky(air);
           function common(u) {
             gl.uniform2f(u.uRes,w,h);
             gl.uniform3fv(u.uEye,eye); gl.uniform3fv(u.uForward,forward);
@@ -1258,6 +1270,7 @@ void main() { o=texture(uImage,v_uv); }`;
           gl.uniform2f(u.uVolumeTexel,1/volume.width,1/volume.height);
           gl.uniform2f(u.uOut,w,h);
           gl.uniform1f(u.uFocus,focus);
+          gl.uniform1f(u.uFocusStrength,approach*(1-smooth((portal-.27)/.49)));
           gl.uniform1f(u.uNight,night);
           gl.uniform1f(u.uGlow,1.4+energy*1.75);
           gl.uniform1f(u.uPrintDepth,handoff?.kind==='5to6'?1:0);
