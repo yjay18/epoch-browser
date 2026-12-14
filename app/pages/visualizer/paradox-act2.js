@@ -1,21 +1,15 @@
 /*
- * Paradox II — the second act: where part one is built from matte blocks in daylight, this act has no
- * objects at all. Everything is one distance field made of light, raymarched in a single pass, and the
- * journey is that field transforming:
+ * Paradox II · Cosmic light and glass
  *
- *   knot   a trefoil rope of braided light strands that unbraids on every kick;
- *   vault  an endless minimal-surface cathedral of glass, refracting with dispersion, veins of light inside;
- *   fold   an inversion fractal city whose folds open on the downbeat and tighten through a build;
- *   well   a black lens that bends every ray: accretion ring, gyroscope rings and the stars curl around it;
- *   tide   a luminous sea that curls up over the camera into a ring, water running up the walls;
- *   drift  weightless glass lanterns linked by glowing constellation threads whose cores answer the hats.
+ * One rotating object in a distance field. The three lobes of the
+ * trefoil are the axes of the blown glass. Closing their major radius
+ * brings the facets together. Meridians emerge from the solid, level
+ * with the tide, and leave the stone hanging over the still water.
  *
- * Worlds never cut: behind a front that travels through space the old field thins away while the new one
- * grows through it, and every transition has its own geometric mechanism: the rope opens into the vault's
- * ribs and is flown through; the glass vault cracks along the fractal's planes and crystallizes into fold;
- * the fractal is eaten from the black lens outwards; the rings fall flat into the rising sea; the ring sea
- * unrolls away from under the lanterns; the lanterns swirl into the braided rope and stretch into strands.
- * Every world has its own build tension and drop burst, and a drop launches the next morph from that momentum.
+ * The six score cues remain knot, vault, fold, well, tide and drift.
+ * Ripples follow kicks. The pearls lift from the sea, answer the hats
+ * and wind back onto the thread. A drop can release a held change in
+ * shape without advancing the camera or the geometry in one step.
  *
  * Sharpness stack: analytic pixel-cone anti-aliasing for thin glowing strands/rings/threads and fractal
  * seams, Halton sub-pixel ray jitter resolved through a 1920x1080 reprojected temporal super-resolution
@@ -44,24 +38,20 @@ uniform vec2 uRes, uJit;
 uniform float uTime, uFov, uFar, uBubble, uSeed, uDispBoost;
 uniform vec3 uRo;
 uniform mat3 uCam;
-uniform int uA, uB, uSteps, uHits, uIter, uUnion, uExit;
-uniform float uK, uBulge, uWarp, uHaze, uMinStep;
-uniform vec4 uFront;      // xyz centre, w radius (negative: the far field changes first)
+uniform int uA, uSteps, uHits;
+uniform float uK, uForm, uJewel, uHaze, uMinStep;
 uniform vec3 uPal[5];
 uniform vec3 uBg;
-uniform vec4 uAud;        // kick, snare, hat, bass
+uniform float uHat, uGrade;
 uniform vec4 uMood;       // energy, tension, shock radius, shock strength
 uniform vec4 uSun;        // xyz direction, w strength
 uniform mat3 uSilkR;
 uniform vec3 uSilkP;
 uniform vec4 uSilk;       // flow, spread, filament radius, pulse phase
 uniform vec4 uSilk2;      // thickness, glow, ring radius, beadMix (1=lantern beads, 0=continuous rope)
-uniform vec4 uVault;      // gyroid mix, shell thickness, vein phase, vein glow
-uniform vec4 uFold;       // inversion strength, seam glow, seam phase, drop boost
-uniform vec3 uFoldO;
-uniform vec4 uHole;       // xyz centre, w radius
-uniform vec4 uWell;       // lens strength, disc brightness, disc phase, ring scale
-uniform vec3 uDiscN, uDiscU, uRingC;
+uniform vec4 uVault;      // twist, gauge, rib phase, glow
+uniform vec4 uFold;       // facet shift, seam light, pulse phase, pressure
+uniform vec3 uRingC, uRadii;
 uniform mat3 uRingR[3];
 uniform vec4 uTide;       // level, curvature, wave height, glow
 uniform vec4 uRip[4];     // s, z, age, strength
@@ -84,7 +74,7 @@ vec3 palc(float x) {
   return mix(a, b, f * f * (3.0 - 2.0 * f));
 }
 
-float gK, gPix;
+float gPix;
 vec3 gRd;
 bool gShade;
 
@@ -121,10 +111,11 @@ float wSilk(vec3 p, out vec3 e, out vec4 m) {
     float bPh = fract((a / TAU) * 7.0 - uSilk.x * 0.35 + id2 * 0.25 + id1 * 0.333) - 0.5;
     float bArc = abs(bPh) * (TAU * ringR / 7.0);
     float stretch = mix(0.22, 1.0, bead * bead);
-    float bRad = mix(uSilk2.x * 1.1, 0.17, bead * bead);
+    float scatter=smoothstep(.66,1.,bead);
+    float bRad=mix(uSilk2.x*1.1,.19,bead*bead)*(1.-scatter);
     float dBead = length(vec2(pfLen, bArc * stretch)) - bRad;
-    float dThread = pfLen - mix(uSilk2.x, 0.011, bead);
-    d = smin(dThread, dBead, 0.045 * (1.0 - 0.5 * bead));
+    float dThread = pfLen - mix(uSilk2.x,.011,bead)+scatter*.084;
+    d = smin(dThread, dBead+.075*scatter*scatter, .045*(1.-.5*bead));
     beadCore = smoothstep(bRad * 1.15, 0.0, length(vec2(pfLen, bArc * stretch))) * bead;
   }
   if (gShade && d < 0.38) {
@@ -138,94 +129,118 @@ float wSilk(vec3 p, out vec3 e, out vec4 m) {
     c=mix(silk,c,.37);
     c=mix(c,uPal[2],.54*max(pulse,beadCore*.85));
     float rEff = max(0.032, gPix * 1.05);
-    float g = uSilk2.y * (.41 + 1.47*pulse + 1.3*beadCore);
+    float g = uSilk2.y * (.41 + 1.47*pulse + 1.3*beadCore)*(1.-smoothstep(.76,1.,bead));
     e = c * g / (1.0 + (d * d) / (rEff * rEff));
     m = vec4(c*(.76+1.86*pulse+1.4*beadCore),0.);
   }
   return d * 0.62;
 }
 
-float wVault(vec3 p, out vec3 e, out vec4 m) {
-  const vec3 S = vec3(1.3, 0.9, 1.3);
-  vec3 q = p * S, sn = sin(q), cs = cos(q);
-  float f = mix(cs.x + cs.y + cs.z, dot(sn, cs.yzx), uVault.x) - 0.32;
-  vec3 g = mix(-sn, cs * cs.yzx - sn.zxy * sn, uVault.x) * S;
-  float d = min((abs(f) - uVault.y) / max(length(g), 0.45) * 0.82, 0.95);
-  e = vec3(0.0); m = vec4(0.0);
-  if (gShade && d < 0.035) {
-    float vein = pow(0.5 + 0.5 * cos(q.z * 0.8 + q.y * 0.55 * sin(q.x) - uVault.z * 2.0), 22.0);
-    vec3 c = palc(q.y * 0.11 + q.z * 0.05 + uTime * 0.015);
-    e = c * vein * uVault.w * smoothstep(0.025, -0.02, d);
-    float ribW = max(0.04, gPix * 18.0);
-    float rib = pow(0.5 + 0.5 * cos(q.y * 15.0 + f * 9.0), mix(36.0, 12.0, clamp(ribW, 0.0, 1.0)));
-    m = vec4(c * 0.035 + mix(c, uPal[2], 0.5) * (vein * 0.35 + rib * (0.18 + vein * 1.5) * uVault.w), 0.0);
+// The glass grows from the three local strand axes used by wSilk.
+// Shrinking the major radius to zero gathers the lobes into one
+// faceted crystal. Its raised seams can then leave the surface as rings.
+float wGlass(vec3 p, out vec3 e, out vec4 m) {
+  vec3 q = uSilkR * (p - uSilkP);
+  float r = length(q);
+  e = vec3(0.); m = vec4(0.);
+  if (r > 3.9) return r - 3.55;
+  float kiln = smoothstep(0.,1.,uForm);
+  float pleat = smoothstep(1.,2.,uForm);
+  float unroll = smoothstep(2.,3.,uForm);
+  float lobes = 1.-pleat, gem = pleat*(1.-unroll);
+  vec3 n = q/max(.0001,r);
+  float a = atan(q.y,q.x);
+  float ra = length(q.xy);
+  vec2 chart = vec2(ra-uSilk2.z*lobes,q.z);
+  float turn = a*(2./3.) + uSilk.x;
+  vec2 tc = rot(turn)*chart;
+  float sector = TAU/3.;
+  float sectorId = floor(.5+atan(tc.y,tc.x)/sector);
+  tc = rot(sectorId*sector)*tc-vec2(uSilk.y*lobes,0.);
+  float side = turn+sectorId*sector;
+  float phi = atan(tc.y,tc.x);
+  float shoulder = smoothstep(.08,.81,ra)*smoothstep(.0,.37,length(tc));
+  float flute = cos(6.*phi+3.*a-.8*uVault.x);
+  float curl = cos(3.*a+side+uVault.x);
+  float relief = shoulder*lobes*kiln*(.049*flute+.08*curl);
+  float gauge = mix(.008,uVault.y,kiln);
+  float d = length(tc) - (gauge+relief)*lobes - uJewel*pleat;
+
+  // Mirror the same eight faces into forty-eight facet sectors. Repeated
+  // smaller cuts in the sector are solid steps in the surface normal.
+  vec3 v = abs(n);
+  if (v.x<v.y) v.xy=v.yx;
+  if (v.x<v.z) v.xz=v.zx;
+  if (v.y<v.z) v.yz=v.zy;
+  float plane = max(v.x*.96,max((v.x+v.y)*.705,(v.x+v.y+v.z)*.57735));
+  vec2 uv = v.yz/max(.001,v.x);
+  float ridge = min(uv.x-uv.y,min(1.-uv.x,uv.y));
+  float teeth = abs(fract(3.*ridge + uFold.x)-.5);
+  float scale = 1./max(.7,plane)-1.;
+  float fin = abs(fract(8.*ridge+.2*uFold.x)-.5);
+  float ridgeDepth = .43*min(.24,ridge) - .125*teeth + .042*fin;
+  d -= gem*(uJewel*scale+ridgeDepth);
+
+  if (gShade && d < .24) {
+    float fw=max(.002,gPix);
+    float strand = a*9.+phi*3.-uVault.z;
+    float rim = 1.-smoothstep(.045,.15+7.*fw,abs(sin(strand)));
+    float band = pow(.5+.5*cos(phi*2.+side+uSilk.x),3.);
+    float point = pow(.5+.5*cos(3.*a-TAU*uSilk.w),14.);
+    vec3 cyan = mix(vec3(.015,.39,.69),uPal[4],.17);
+    vec3 fire = mix(vec3(1.,.303,.042),uPal[0],.46);
+    vec3 tint = mix(cyan,fire,smoothstep(.22,.85,.5+.5*cos(side)));
+    vec3 gold = mix(uPal[2],fire,.55);
+    vec3 glass = tint*(.07+.45*band+.31*point)+gold*rim*(.17+.28*point);
+    float seam = 1.-smoothstep(.004,.006+.7*fw,ridge);
+    float boss = 1.-smoothstep(.016,.027+fw*1.35,teeth);
+    float ripple = pow(.5+.5*cos(11.*v.x+8.*v.y+22.*v.z-uFold.z),5.);
+    float hair = 1.-smoothstep(.007,.025+fw*3.,abs(fract(uv.x*21.+uv.y*9.)-.5));
+    vec3 mineral = mix(vec3(.006,.011,.056),cyan,.179+.32*teeth-.128*cos(18.*ridge));
+    mineral *= .18+.76*ripple+.13*uFold.w;
+    mineral += gold*(.84*seam+.44*boss)*(.26+.91*ripple);
+    mineral += vec3(.32,.54,.91)*hair*(.21+.53*ripple)*smoothstep(.15,.024,ridge);
+    m = vec4(mix(glass,mineral,pleat),pleat);
+    e = mix(tint*point*.116*uVault.w,gold*seam*ripple*.27*uFold.y,pleat)*lobes/(1.+710.*d*d);
   }
-  return d;
+  return d*mix(.51,.89,unroll);
 }
 
-float wFold(vec3 p, out vec3 e, out vec4 m) {
-  vec3 q = p * 0.5 + uFoldO;
-  float sc = 1.0, trap = 10.0, trapX = 10.0, trapZ = 10.0;
-  for (int i = 0; i < uIter; i++) {
-    q = -1.0 + 2.0 * fract(0.5 * q + 0.5);
-    float r2 = dot(q, q);
-    trap = min(trap, r2);
-    trapX = min(trapX, abs(q.x));
-    trapZ = min(trapZ, abs(q.z));
-    float k = uFold.x / max(r2, 0.08);
-    q *= k; sc *= k;
-  }
-  float d = 0.5 * abs(q.y) / sc;
-  e = vec3(0.0); m = vec4(0.0);
-  if (gShade && d < 0.26) {
-    // Crisp, scale-filtered architectural veins along the fold meridians (no noisy speckle, no bullseye rings).
-    float fw = max(0.016, gPix * sc * 0.75);
-    float fade = smoothstep(0.35, 0.03, fw);
-    float sx = smoothstep(fw * 1.35, fw * 0.18, trapX) * fade;
-    float sz = smoothstep(fw * 1.25, fw * 0.18, trapZ) * fade;
-    float wave = 0.38 + 0.62 * pow(0.5 + 0.5 * cos(trap * 6.5 - uFold.z * 1.5), 3.0);
-    vec3 cMain = mix(uPal[0], uPal[2], 0.3 + 0.55 * wave);
-    vec3 cCross = mix(uPal[3], uPal[1], clamp(trap * 0.85, 0.0, 1.0));
-    vec3 glow = cMain * sx * wave + cCross * sz * 0.62 * (0.4 + 0.6 * wave + 0.6 * uAud.y + 0.7 * uFold.w);
-    float rEff = max(0.032, gPix * 1.25);
-    e = glow * uFold.y * 0.42 / (1.0 + (d * d) / (rEff * rEff));
-    // Store raw trap in m.a for subtle surface toning and ceiling/floor diamond coffers.
-    m = vec4(glow * uFold.y * (1.2 + 0.5 * uFold.w), clamp(trap, 0.0, 1.5));
-  }
-  return d;
-}
-
+// The three gilded meridians share a centre until they descend onto
+// the sea. Moving spheres on the rails retain the speed of the score.
 float wWell(vec3 p, out vec3 e, out vec4 m) {
   vec3 q = p - uRingC;
-  e = vec3(0.0); m = vec4(0.0);
-  float maxRing = (2.7 + 2.5) * uWell.w + 0.15;
-  float bnd = length(q) - maxRing;
-  if (bnd > 0.5) return bnd * 0.9;
-  float d = 10.0;
-  float rEff = max(0.03, gPix * 1.15);
-  float gBright = clamp(uWell.y * 0.95, 0.45, 1.8);
-  for (int i = 0; i < 3; i++) {
-    vec3 r = uRingR[i] * q;
-    float R = (2.7 + 1.25 * float(i)) * uWell.w;
-    float di = length(vec2(length(r.xz) - R, r.y)) - 0.026;
-    if (di < 0.42) {
-      float a = atan(r.z, r.x) / TAU;
-      float pulse = pow(0.5 + 0.5 * cos(TAU * (a * 2.0 + uSilk.w * 0.5 + float(i) * 0.33)), 10.0);
-      vec3 c = mix(palc(float(i) * 0.27 + a * 0.5), uPal[2], 0.32 + 0.58 * pulse);
-      e += c * gBright * (0.48 + 2.8 * pulse) / (1.0 + (di * di) / (rEff * rEff));
-      if (di < d) m = vec4(c * gBright * (1.05 + 2.8 * pulse), 0.0);
+  e=vec3(0.); m=vec4(0.);
+  float bnd=length(q)-uRadii.z-.13;
+  if (bnd>.36) return bnd;
+  float d=100.;
+  for(int i=0;i<3;i++) {
+    vec3 r=uRingR[i]*q;
+    float R=uRadii[i];
+    float arc=atan(r.z,r.x)+uSilk.x*(.59+.12*float(i))+float(i)*2.1;
+    vec2 h=vec2(length(r.xz)-R,r.y);
+    float bead=length(vec3(h,2.*abs(sin(arc*.5))*R))-.092;
+    float rail=length(h)-.015;
+    float rib=length(vec2(abs(h.x)-.072,h.y))-.0068;
+    rail=min(rail,rib+.018*(1.-smoothstep(.62,1.,cos(arc*6.))));
+    float di=min(rail,bead);
+    if(gShade && di<.168) {
+      float pulse=pow(.5+.5*cos(arc*2.+TAU*uSilk.w),8.);
+      float spark=pow(.5+.5*cos(arc*36.),27.);
+      vec3 c=mix(vec3(.037,.253,.697),vec3(.864,.257,.039),float(i)*.45);
+      c=mix(c,uPal[2],.22+.56*pulse+.2*spark);
+      e+=c*uVault.w*(.071+.412*pulse+.19*spark)/(1.+dot(h,h)*1150.);
+      if(di<d)m=vec4(c*(.76+1.6*pulse+.75*spark+(bead<rail?2.3:0.)),0.);
     }
-    d = min(d, di);
+    d=min(d,di);
   }
-  return d * 0.85;
+  return d*.92;
 }
 
 float wTide(vec3 p, out vec3 e, out vec4 m) {
   float yy = p.y - uTide.x, k = uTide.y, x = p.x;
-  float h = (2.0 * yy - k * (x * x + yy * yy)) / (1.0 + sqrt(k * k * x * x + (1.0 - k * yy) * (1.0 - k * yy)));
-  float th = atan(k * x, 1.0 - k * yy);
-  float s = k > 1e-4 ? th / k : x;
-  vec2 w = vec2(s, p.z);
+  float h = yy-k*x*x/(1.+.037*x*x);
+  vec2 w = vec2(x, p.z);
   float t = uTime;
   float w1 = sin(w.x * 0.55 + w.y * 0.38 + t * 1.1);
   float w2 = sin(-w.x * 0.83 + w.y * 0.71 + t * 1.5 + w1 * 0.9);
@@ -239,14 +254,15 @@ float wTide(vec3 p, out vec3 e, out vec4 m) {
     rg += ring;
   }
   wave += rg * 0.32;
-  float zen = 1.0 - smoothstep(2.2, 2.95, abs(th));
+  float zen = 1.-smoothstep(14.,42.,length(p.xz-uRo.xz));
   wave *= uTide.z * zen;
-  float d = (h - wave) * 0.58;
+  float d = (h - wave)*.64;
   e = vec3(0.0); m = vec4(0.0);
   if (d > 0.6) return d;
-  float lum = pow(crest, 8.0) * (0.1 + 0.5 * smoothstep(0.0, 0.6, w2)) + rg * 1.2 + max(fine, 0.0) * crest * uAud.z * 1.3;
+  float lum = pow(crest, 8.0) * (.17 + .81 * smoothstep(-.4,.7,w2)) + rg * 1.2 + max(fine, 0.0) * crest * uHat * 1.3;
   lum *= zen;
-  vec3 c = mix(uPal[1], uPal[4], 0.5 + 0.5 * sin(w.x * 0.3 + w.y * 0.17)) * lum * uTide.w + uPal[2] * rg * rg * 0.35 * uTide.w;
+  vec3 foam = mix(vec3(.023,.274,.418),vec3(.093,.526,.47),.5+.5*sin(w.x*.67+w.y*.37));
+  vec3 c = mix(foam,uPal[3],.22)*lum*uTide.w+uPal[2]*rg*rg*.41*uTide.w;
   e = c * 0.13 / (1.0 + d * d * 55.0);
   m = vec4(c + uPal[3] * 0.012, 0.0);
   return d;
@@ -262,26 +278,37 @@ vec4 driftCell(vec3 cell, out vec3 h) {
   if (h.x < thresh) return vec4(0.0);
   vec3 off = (h - 0.5) * 1.45 + 0.24 * sin(uDrift.x * (0.45 + h.yzx) + h * TAU);
   float beat = pow(0.5 + 0.5 * cos(TAU * (uDrift.y - length(cell) * 0.13)), 6.0);
-  float r = mix(0.28, 0.88, h.z * h.z) * uDrift.z * (1.0 + 0.12 * beat);
-  return vec4(off, r);
+  float r = mix(.23,.734,h.z*h.z) * uDrift.z * (1.0 + 0.12 * beat);
+  // Protect the camera path even when a row is moving vertically.
+  // Taper the whole bead before it reaches the near plane.
+  float clearance=length(cell.xz*5.4+off.xz-uRo.xz);
+  r*=smoothstep(3.76,8.48,clearance);
+  if(uA==4 && cell.y>1.5) r*=smoothstep(.48+.173*h.y,.927,uK);
+  return vec4(off,r);
 }
 
 float wDrift(vec3 p, out vec3 e, out vec4 m) {
   e = vec3(0.0); m = vec4(0.0);
-  if (uDrift.z < 0.01) return 10.0;
+  if (uDrift.z < .006) return 14.;
+  // Lift intact rows from under the water. Compressing a whole lattice
+  // into its surface consumes the tracing budget in empty cells and
+  // hides the distant stone before the first bead has appeared.
+  float emergence = uA==4?smoothstep(.073,.93,uK):1.;
   vec3 q = p;
+  q.y += 9.19*(1.-emergence);
+  if(uA==4 && uK<.48 && q.y>8.1) return q.y-7.5;
   float pull = uDrift2.w;
   if (pull > 0.001) {
     vec3 rel = q - uSilkP;
     float rxy = length(rel.xy);
-    rel.xy = rot(pull * pull * (2.6 / (1.0 + 0.16 * rxy))) * rel.xy;
-    rel.xy *= 1.0 + 0.28 * pull * smoothstep(2.0, 9.0, rxy);
+    rel.xy = rot(pull*pull*(.93/(1.+.14*rxy)))*rel.xy;
+    rel.xy *= 1.0 + 0.136 * pull * smoothstep(2.0, 9.0, rxy);
     q = uSilkP + rel;
   }
   const float C = 5.4;
   vec3 cell = floor(q / C + 0.5);
   vec3 f = q - cell * C;
-  float edge = (0.5 * C - max(abs(f.x), max(abs(f.y), abs(f.z)))) + 0.2;
+  float edge=.5*C-max(abs(f.x),max(abs(f.y),abs(f.z)))+.54;
 
   vec3 h;
   vec4 node = driftCell(cell, h);
@@ -294,10 +321,10 @@ float wDrift(vec3 p, out vec3 e, out vec4 m) {
   if (!gShade) return min(dOrb, edge);
 
   if (dOrb < 0.14) {
-    vec3 c = palc(h.y + cell.z * 0.07);
+    vec3 c = mix(palc(h.y+cell.z*.07),mix(vec3(.021,.263,.71),vec3(.864,.257,.039),h.z*h.x),.53);
     float beat = pow(0.5 + 0.5 * cos(TAU * (uDrift.y - length(cell) * 0.13)), 6.0);
     float hatSlot = fract(h.x * 11.7 + h.y * 5.3);
-    float hatSpark = pow(max(0.0, cos(TAU * (hatSlot - uDrift2.y))), 8.0) * uAud.z * 6.5 + uDrift2.z * 4.0;
+    float hatSpark = pow(max(0.,cos(TAU*(hatSlot-uDrift2.y))),8.)*uHat*3.7+uDrift2.z*2.2;
     float core = l / max(r * 0.25, 0.05);
     vec3 ax = normalize(h - 0.5 + vec3(0.02, 0.35, -0.02));
     float eq = abs(dot(dv, ax)) / max(r, 0.05);
@@ -319,9 +346,10 @@ float wDrift(vec3 p, out vec3 e, out vec4 m) {
     vec4 nb = driftCell(nc, nh);
     if (nb.w > 0.0) {
       float lh = hash1(min(cell, nc) * 1.37 + max(cell, nc) * 2.91);
-      float form = clamp(smoothstep(0.18, 0.85, 0.5 + 0.5 * sin(lh * TAU + uDrift.x * 0.32)) + uDrift2.z * 0.85 + pull * 0.4, 0.0, 1.0) * threadFade;
+      float form=clamp(smoothstep(.18,.85,.5+.5*sin(lh*TAU+uDrift.x*.32))+uDrift2.z*.46+pull*.28,0.,1.);
+      form*=threadFade*smoothstep(.007,.16,min(node.w,nb.w));
       if (lh > 0.22 && form > 0.05) {
-        vec3 ab = (nb.xyz + stepV * C) - off;
+        vec3 ab = nb.xyz+stepV*C-off;
         float ab2 = dot(ab, ab), ra = dot(gRd, ab);
         float tSeg = clamp((dot(dv, ab) - dot(dv, gRd) * ra) / max(ab2 - ra * ra, 1e-3), 0.0, 1.0);
         vec3 sp = off + ab * tSeg;
@@ -329,13 +357,13 @@ float wDrift(vec3 p, out vec3 e, out vec4 m) {
         if (sRay > 0.0 && sRay <= d) {
           float dRay = length((f + gRd * sRay) - sp);
           float rEff = max(0.016, gPix * 0.92);
-          float endFade = smoothstep(0.0, 0.14, tSeg) * smoothstep(1.0, 0.86, tSeg);
+          float endFade = smoothstep(0.,.14,tSeg)*(1.-smoothstep(.86,1.,tSeg));
           float core = exp(-(dRay * dRay) / (rEff * rEff * 1.35)) * endFade;
           if (core > 0.005) {
             float travel = pow(0.5 + 0.5 * cos(TAU * (tSeg - uDrift2.x * 0.45 + lh)), 10.0);
-            float hatPulse = pow(max(0.0, cos(TAU * (lh - uDrift2.y))), 6.0) * uAud.z;
+            float hatPulse = pow(max(0.0, cos(TAU * (lh - uDrift2.y))), 6.0) * uHat;
             vec3 tc = mix(palc(lh + 0.15), uPal[2], 0.45 + 0.5 * max(travel, hatPulse));
-            float br = form * uDrift.w * (1.2 + 3.6 * travel * (0.45 + uAud.z * 1.8) + 4.2 * hatPulse + 3.5 * uDrift2.z + 1.8 * pull);
+            float br = form * uDrift.w * (.62 + 2.4 * travel * (.51+uHat*1.12) + 2.4*hatPulse + 1.3*uDrift2.z + .8*pull);
             e += tc * br * core / max(d, 0.16);
           }
         }
@@ -345,95 +373,40 @@ float wDrift(vec3 p, out vec3 e, out vec4 m) {
   return d;
 }
 
-float mapW(int w, vec3 p, out vec3 e, out vec4 m) {
-  if (w == 0) return wSilk(p, e, m);
-  if (w == 1) return wVault(p, e, m);
-  if (w == 2) return wFold(p, e, m);
-  if (w == 3) return wWell(p, e, m);
-  if (w == 4) return wTide(p, e, m);
-  return wDrift(p, e, m);
-}
-// transparency, reflection, index of refraction, diffuse
-vec4 matW(int w) {
-  if (w == 1) return vec4(0.95, 0.72, 1.16, 0.0);
-  if (w == 2) return vec4(0.0, 0.58, 1.0, 1.0);
-  if (w == 4) return vec4(0.0, 1.0, 1.33, 0.0);
-  if (w == 5) return vec4(0.88, 1.0, 1.32, 0.0);
-  return vec4(0.0, 0.12, 1.0, 0.0);
-}
-
+// Distances select a real surface at each sample. Preserve the material
+// of that surface through the normal, depth and refraction passes.
+const int LIGHT=0, GLASS=1, WATER=2, PEARL=3;
+int surface;
 float map(vec3 p, out vec3 e, out vec4 m) {
-  gK = 0.0;
-  if (uK <= 0.0) {
-    float d = mapW(uA, p, e, m);
-    return max(d, uBubble - length(p - uRo));
+  surface = LIGHT;
+  float d=100.;
+  vec3 glow;
+  vec4 body;
+  e=vec3(0.); m=vec4(0.);
+  if (uA==0 || (uA==5 && uK>.001)) {
+    if (uForm < .41) d=wSilk(p,e,m);
   }
-  float d, kl;
-  vec3 e2; vec4 m2;
-  if (uUnion == 1) {
-    d = mapW(uA, p, e, m);
-    float d2 = mapW(uB, p, e2, m2);
-    e += e2;
-    if (d2 < d) { d = d2; m = m2; gK = 1.0; }
-  } else if (uA == 1 && uB == 2) {
-    // Vault -> Fold: smooth glass cracks along the fractal's exact planes and crystallizes into Fold.
-    float ph = clamp(length(p - uRo) / abs(uFront.w), 0.0, 1.0);
-    kl = clamp((uK * 1.45 - ph) / 0.45, 0.0, 1.0);
-    kl = kl * kl * (3.0 - 2.0 * kl);
-    vec3 fq = p * 0.5 + uFoldO;
-    vec3 fc = -1.0 + 2.0 * fract(0.5 * fq + 0.5);
-    float planeD = min(min(abs(fc.x), abs(fc.y)), abs(fc.z));
-    float sphD = abs(length(fc) - sqrt(max(uFold.x, 0.2)));
-    float crackD = min(planeD, sphD * 0.75);
-    float facetAmt = smoothstep(0.0, 0.55, kl) * (1.0 - smoothstep(0.75, 1.0, kl));
-    vec3 pV = p + 0.11 * facetAmt * sin(fc * 3.14159265);
-    float dV = 4.0, dF = 4.0;
-    e = vec3(0.0); e2 = vec3(0.0); m = vec4(0.0); m2 = vec4(0.0);
-    if (kl < 0.88) {
-      dV = wVault(pV, e, m);
-      float crackLine = smoothstep(0.052 + 0.03 * kl, 0.003, crackD) * smoothstep(0.0, 0.22, kl) * (1.0 - smoothstep(0.68, 0.92, kl));
-      vec3 cCol = mix(uPal[0], uPal[2], 0.48 + 0.42 * crackLine);
-      if (abs(dV) < 0.22) {
-        float onShell = smoothstep(0.22, 0.0, abs(dV));
-        e += cCol * crackLine * onShell * 0.95;
-        m.rgb += cCol * crackLine * (1.55 + 1.2 * uAud.x);
-      }
-      // Split the glass open along the fracture planes, then retract shards as the fractal takes over.
-      float gap = smoothstep(0.18, 0.78, kl) * 0.42;
-      dV = max(dV, gap - crackD) + 0.65 * smoothstep(0.62, 0.92, kl);
-    }
-    if (kl > 0.14) {
-      dF = wFold(p, e2, m2);
-      // Crystallize Fold directly out of the cracked glass ribs first, then expand to fill space.
-      float grow = smoothstep(0.76, 0.16, kl);
-      float nearGlass = kl < 0.85 ? smoothstep(0.0, 0.55, abs(dV)) : 0.0;
-      dF += grow * (0.22 + 0.55 * nearGlass);
-      float edgeCrys = smoothstep(0.08, 0.0, abs(dF)) * 4.0 * kl * (1.0 - kl);
-      e2 += mix(uPal[1], uPal[2], 0.5) * edgeCrys * 0.9;
-    }
-    e = e * (1.0 - smoothstep(0.6, 0.95, kl)) + e2 * smoothstep(0.14, 0.45, kl);
-    if (dF < dV) { d = dF; m = m2; gK = mix(0.65, 1.0, smoothstep(0.25, 0.75, kl)); }
-    else { d = dV; gK = 0.0; }
-    d *= 1.0 - 0.18 * 4.0 * kl * (1.0 - kl);
-  } else {
-    float ph = sqrt(clamp(length(p - uFront.xyz) / abs(uFront.w), 0.0, 1.0));
-    if (uFront.w < 0.0) ph = 1.0 - ph;
-    kl = clamp((uK * 1.4 - ph) / 0.4, 0.0, 1.0);
-    kl = kl * kl * (3.0 - 2.0 * kl);
-    float melt = 4.0 * kl * (1.0 - kl);
-    vec3 pw = p + uWarp * melt * sin(p.yzx * 0.9 + uTime * 0.7 + sin(p.zxy * 0.6));
-    float d1 = 4.0, d2 = 4.0;
-    e = vec3(0.0); e2 = vec3(0.0); m = vec4(0.0);
-    if (kl < 0.72) d1 = mapW(uA, pw, e, m);
-    if (kl > 0.12) d2 = mapW(uB, pw, e2, m2);
-    vec3 gc = mix(uPal[1], uPal[0], kl) * 0.85 + uPal[2] * 0.15;
-    e = e * (1.0 - kl) + e2 * kl + gc * uBulge * melt * ((1.0 - kl) / (1.0 + d1 * d1 * 500.0) + kl / (1.0 + d2 * d2 * 500.0));
-    d1 += 0.8 * smoothstep(0.3, 0.7, kl);
-    d2 += 0.8 * smoothstep(0.7, 0.3, kl);
-    if (d2 < d1) { d = d2; m = m2; gK = 1.0; } else d = d1;
-    d *= 1.0 - 0.3 * melt;
+  if (uForm>.015 && uJewel>.024) {
+    float pane=wGlass(p,glow,body);
+    if(pane<d) { d=pane; m=body; surface=GLASS; }
+    e+=glow;
   }
-  return max(d, uBubble - length(p - uRo));
+  if (uForm>2. && uForm<4.) {
+    float wire=wWell(p,glow,body);
+    if(wire<d) { d=wire; m=body; surface=LIGHT; }
+    e+=glow;
+  }
+  if (uA==4 || (uA==3 && uK>0.)) {
+    float sea=wTide(p,glow,body);
+    if(sea<d){d=sea; m=body; surface=WATER;}
+    e+=glow;
+  }
+  if (uA==5 || (uA==4 && uK>.01)) {
+    float glass=wDrift(p,glow,body);
+    if(glass<d) {d=glass; m=body; surface=PEARL;}
+    e+=glow;
+  }
+  return max(d,uBubble-length(p-uRo));
 }
 
 vec3 normalAt(vec3 p) {
@@ -443,6 +416,45 @@ vec3 normalAt(vec3 p) {
   vec3 n = normalize(h.xyy * map(p + h.xyy, e, m) + h.yyx * map(p + h.yyx, e, m) + h.yxy * map(p + h.yxy, e, m) + h.xxx * map(p + h.xxx, e, m));
   gShade = true;
   return n;
+}
+
+// A pair of long studio reflections models the curvature of polished glass.
+vec3 studio(vec3 v) {
+  float slant = dot(v,vec3(.39,.91,.14));
+  float strip = pow(max(0.,1.-abs(slant-.38)*2.),12.)*smoothstep(-.4,.33,v.x);
+  float lower = pow(max(0.,1.-abs(v.x+v.z*.24+.42)*2.1),18.)*smoothstep(.2,-.4,v.y);
+  float edge = pow(max(0.,dot(v,normalize(vec3(-.6,.46,-.31)))),82.);
+  return vec3(1.,.84,.61)*(strip*1.1+edge*1.76)+vec3(.35,.68,1.)*lower;
+}
+vec3 worldLight(vec3 p, vec3 n, vec3 rd, vec4 m, float cosv) {
+  vec3 q = uSilkR*(p-uSilkP)/uJewel;
+  float hard = smoothstep(1.,2.,uForm);
+  float liquid = smoothstep(2.,3.,uForm);
+  vec3 moon = normalize(vec3(-.66,.47,-.36));
+  float sun = dot(n,moon);
+  float rim = pow(1.-cosv,3.);
+  vec3 v = reflect(rd,n);
+  vec3 tint = m.rgb;
+  if(liquid>0.) {
+    // Belts on the rotating stone follow its latitude, including around
+    // the back at the terminator. A low harmonic carries smaller eddies.
+    float lat = q.y + .088*sin(4.*q.z+2.6*q.x+.46*uTime)+.035*sin(11.*q.x-7.*q.z+.39*uTime);
+    lat+=sin(18.*q.x-11.*q.z+.16*uTime)*.016;
+    float h = sin(13.*lat + .84*sin(4.*q.x-2.*q.z+.27*uTime));
+    float whorl = .5+.5*sin(26.*lat+1.6*h+sin(11.*q.x+5.*q.z+.47*uTime));
+    float wave = .5+.5*sin(41.*lat+5.*whorl+1.3*h);
+    vec3 lacquer=mix(vec3(.006,.026,.097),vec3(.057,.48,.66),smoothstep(.19,.89,whorl));
+    lacquer=mix(lacquer,vec3(.96,.54,.265),smoothstep(.59,.96,h)*(.66+.26*wave));
+    lacquer=mix(lacquer,vec3(.74,.85,.85),pow(wave,6.)*(.25+.46*whorl));
+    tint=mix(tint,lacquer,liquid);
+  }
+  vec3 c=tint*(.14+1.31*max(0.,sun)+.14*max(0.,n.y));
+  c+=mix(vec3(.014,.084,.195),vec3(.034,.009,.008),liquid)*pow(max(0.,-sun),3.);
+  c+=mix(vec3(.063,.26,.7),vec3(1.,.44,.14),smoothstep(-.38,.66,sun))*rim*.57;
+  c+=studio(v)*(.78+.46*rim-.63*liquid);
+  c+=mix(vec3(.29,.55,.91),uPal[2],.54)*pow(max(0.,dot(v,moon)),76.)*.86;
+  c+=mix(vec3(.03,.074,.15),uPal[3]*.04,.17)*hard*(1.-max(0.,sun));
+  return c;
 }
 
 vec3 sky(vec3 rd, float starK, float lightK) {
@@ -458,9 +470,24 @@ vec3 sky(vec3 rd, float starK, float lightK) {
   l += uPal[4] * 0.42 * smoothstep(0.35, 1.0, rd.y) + uPal[3] * 0.32 * smoothstep(0.4, 1.0, -rd.y);
   l += uPal[1] * 0.35 * pow(max(rd.z, 0.0), 3.0) + uPal[4] * 0.38 * pow(max(-rd.z, 0.0), 2.0);
   l += uPal[2] * 0.48 * pow(1.0 - abs(rd.y), 12.0);
-  c += l * lightK;
+  c+=l*lightK*.67;
+  vec3 g=normalize(vec3(-.72,.38,.96));
+  c+=mix(vec3(.043,.129,.367),uPal[4],.08)*pow(max(dot(rd,g),0.),4.)*.29;
+  c+=vec3(.21,.072,.118)*pow(max(0.,dot(rd,normalize(vec3(.53,-.42,.84)))),5.)*.096;
   float sd = max(dot(rd, uSun.xyz), 0.0);
-  c += uSun.w * (uPal[2] * pow(sd, 260.0) * 1.6 + uPal[0] * pow(sd, 30.0) * 0.1);
+  float sea = uSun.w;
+  vec3 air = vec3(.009,.051,.157)*pow(max(0.,1.-abs(rd.y-.15)),3.);
+  vec3 daylight = mix(vec3(.051,.27,.54),vec3(.85,.28,.117),pow(sd,7.));
+  daylight = mix(daylight,vec3(1.,.51,.207),pow(sd,107.));
+  float amber = exp(-10.*abs(rd.y+.018));
+  vec3 aureole = vec3(.66,.213,.093)*(.34*pow(sd,23.)+.47*pow(sd,106.));
+  c += sea*(air+daylight*amber*.63+aureole+vec3(.07,.105,.197)*pow(1.-abs(rd.y),27.));
+  // A second, fine layer of light behind the sculpture.
+  vec3 tiny = rd*176.;
+  vec3 slot = floor(tiny);
+  float pick = hash1(slot);
+  float dotStar = 1.-smoothstep(.028,.28,length(fract(tiny)-.5));
+  c+=mix(vec3(.143,.244,.48),uPal[2],.54)*step(.961,pick)*dotStar*starK*(.47+.31*sin(uTime*1.6+pick*481.));
   vec3 q = rd * 70.0, id = floor(q);
   float h = hash1(id);
   if (starK > 0.0 && h > 0.9) {
@@ -479,22 +506,22 @@ void main() {
   float pxCone = 2.0 / (uRes.y * uFov);
   float jit = hash1(vec3(gl_FragCoord.xy, uSeed));
   vec3 p = uRo + rd * jit * 0.09;
-  vec3 col = vec3(0.0), thr = vec3(1.0), disp = vec3(0.0), halo = vec3(0.0);
+  vec3 col = vec3(0.0), thr = vec3(1.0), disp = vec3(0.0);
   float tt = 0.0, side = 1.0, firstT = uFar;
   int hits = 0;
   bool open = true;
-  // Cool-balanced atmospheric haze prevents Fold from turning muddy brown.
-  vec3 hazeCol = (uA == 2 || (uK > 0.2 && uB == 2)) ? mix(uBg * 0.4 + uPal[4] * 0.65, uPal[1] * 0.35, 0.25) : (uPal[4] * 0.45 + uPal[3] * 0.35 + uPal[0] * 0.2);
-  vec3 haze = hazeCol * uHaze * (0.45 + 0.55 * uMood.x);
-  float stepK = uK > 0.0 && uUnion == 0 ? 0.78 : 0.92;
+  vec3 haze = mix(vec3(.019,.044,.123),uPal[3]*.27,.28)*uHaze*(.45+.55*uMood.x);
 
   for (int i = 0; i < uSteps; i++) {
     gPix = max(0.002, tt * pxCone);
     vec3 e; vec4 m;
     float d = map(p, e, m) * side;
-    float kl = gK;
-    vec4 mt = uK > 0.0 ? mix(matW(uA), matW(uB), kl) : matW(uA);
-    bool isThin = side > 0.0 && mt.x < 0.05 && mt.w < 0.05 && mt.y < 0.2;
+    int kind=surface;
+    bool isThin=side>0. && kind==LIGHT;
+    float hard = smoothstep(1.,1.95,uForm);
+    vec4 mt = kind==GLASS ? vec4(.88*(1.-hard),.78,1.31,hard) :
+              kind==WATER ? vec4(0.,1.,1.33,0.) :
+              kind==PEARL ? vec4(.88,1.,1.32,0.) : vec4(0.,.12,1.,0.);
     float eps = max(0.0015, tt * pxCone * 0.45);
 
     // Analytic sub-pixel cone coverage for thin glowing strands & rings (Knot, Well): eliminates stair-stepping.
@@ -503,14 +530,14 @@ void main() {
       if (cov > 0.01) {
         if (cov > 0.22 && firstT >= uFar * 0.98) firstT = tt;
         float shock = exp(-pow((length(p - uRo) - uMood.z) * 0.6, 2.0)) * uMood.w;
-        col += thr * m.rgb * (1.0 + shock * 2.5) * cov;
+        col += thr * m.rgb * (1.0 + shock * .53) * cov;
         thr *= (1.0 - cov * 0.94);
         if (max(thr.r, max(thr.g, thr.b)) < 0.025) { open = false; break; }
       }
       float adv = max(gPix * 0.75, 0.022);
       tt += adv;
       p += rd * adv;
-      if (tt > uFar) break;
+      if (tt >= uFar-.0001) break;
       continue;
     }
 
@@ -525,36 +552,19 @@ void main() {
         float f0 = mt.z > 1.01 ? 0.05 : 0.04;
         float fr = (f0 + (1.0 - f0) * pow(1.0 - cosv, 5.0)) * mt.y;
         float shock = exp(-pow((length(p - uRo) - uMood.z) * 0.6, 2.0)) * uMood.w;
-        vec3 surf = m.rgb * (1.0 + shock * 2.8);
-        if (mt.x > 0.5) surf += palc(dot(p, vec3(0.05, 0.11, 0.07)) + uTime * 0.01) * pow(1.0 - cosv, 3.0) * 0.22;
-        if (mt.w > 0.0) {
-          vec3 pe; vec4 pm;
-          gShade = false;
-          float ao = clamp(map(p + n * 0.14, pe, pm) / 0.14, 0.0, 1.0);
-          gShade = true;
-          // Smooth sculpted jewel-obsidian architecture (no spotted trap rings; glowing diamond coffers on ceiling/floor).
-          float elev = 0.5 + 0.5 * sin(p.y * 0.85 + p.z * 0.22);
-          float tSub = clamp(m.a * 0.65, 0.0, 1.0);
-          vec3 jewelA = mix(uPal[3], uPal[4], 0.52);
-          vec3 jewelB = mix(uPal[4], uPal[1], 0.35);
-          vec3 alb = uBg * 0.3 + mix(jewelA * 0.15, jewelB * 0.24, 0.55 * elev + 0.45 * tSub);
-          vec3 L1 = normalize(vec3(0.35, 0.78, 0.52));
-          vec3 L2 = normalize(vec3(-0.62, -0.45, -0.64));
-          vec3 L3 = normalize(vec3(-0.76, 0.24, 0.60));
-          vec3 lit = (0.30 + 0.16 * uFold.w) * cosv * mix(uPal[2], uPal[1], 0.35)
-                   + mix(uPal[2], uPal[1], 0.32) * 1.55 * max(dot(n, L1), 0.0)
-                   + uPal[3] * 1.35 * max(dot(n, L2), 0.0)
-                   + uPal[4] * 1.25 * max(dot(n, L3), 0.0);
-          float spec = pow(max(dot(n, normalize(L1 - rd)), 0.0), 48.0);
-          float spec2 = pow(max(dot(n, normalize(L3 - rd)), 0.0), 28.0);
-          // Crisp glowing diamond inlays exclusively on flat ceiling/floor vaults (abs(n.y) > 0.78).
-          float isFloor = smoothstep(0.76, 0.92, abs(n.y));
-          float diamond = isFloor * smoothstep(0.036, 0.0, abs(fract(m.a * 2.2) - 0.5) - 0.008);
-          surf += mt.w * alb * lit * (0.24 + 0.76 * ao * ao) * (1.0 + shock * 1.8);
-          surf += mt.w * (uPal[2] * spec * 0.78 + uPal[0] * spec2 * 0.48) * (0.35 + 0.65 * ao);
-          surf += mt.w * mix(uPal[0], uPal[2], 0.45) * diamond * (0.85 + 0.65 * uFold.y) * (0.5 + 0.5 * ao);
-          surf += mt.w * mix(uPal[0], uPal[1], 0.45) * 0.78 * pow(1.0 - cosv, 3.0) * (0.35 + 0.65 * ao);
-          fr *= 0.36 + 0.54 * ao;
+        vec3 surf = m.rgb * (1.0 + shock * .53);
+        if (kind==GLASS) {
+          surf=worldLight(p,n,rd,m,cosv)*(1.+shock*.31);
+        } else if (kind==WATER) {
+          vec3 echo = reflect(rd,n);
+          float lamp = max(0.,dot(echo,uSun.xyz));
+          float path=exp(-19.*abs(echo.x-uSun.x))*smoothstep(-.2,.3,echo.z);
+          float fres=pow(max(0.,1.-cosv),2.);
+          vec3 blue=mix(vec3(.002,.021,.081),vec3(.026,.12,.195),fres);
+          vec3 gleam=vec3(1.,.44,.165)*(.15*path+pow(lamp,181.)*.46+pow(lamp,915.)*1.58);
+          surf+=uSun.w*(blue+.68*sky(echo,0.,.042)*fres + gleam);
+        } else if (mt.x>.5) {
+          surf+=palc(dot(p,vec3(.05,.11,.07))+uTime*.01)*pow(1.-cosv,3.)*.22;
         }
         float refK = mt.z > 1.3 && mt.x < 0.5 ? 0.08 : mt.w > 0.5 ? 0.45 : mt.x > 0.5 ? 0.65 : 1.0;
         col += thr * (surf * (1.0 - mt.x * 0.5) + sky(reflect(rd, n), 0.3, refK) * fr);
@@ -562,11 +572,6 @@ void main() {
         hits++;
         if (mt.x < 0.03) { open = false; break; }
         if (hits >= uHits) { thr *= 0.3; break; }
-      } else if (uExit == 0) {
-        side = 1.0;
-        p += rd * 0.07;
-        tt += 0.07;
-        continue;
       }
       float ior = max(mt.z, 1.0001);
       vec3 r2 = refract(rd, n, side > 0.0 ? 1.0 / ior : ior);
@@ -583,46 +588,15 @@ void main() {
       continue;
     }
 
-    float dt = max(d * stepK, (side < 0.0 ? 0.022 : 0.0045) + uMinStep * tt);
+    float dt = min(uFar-tt,max(d*.93,(side<0. ? .018 : .0032)+uMinStep*tt));
     if (side < 0.0) thr *= exp(-dt * 0.78 * (1.0 - palc(dot(p, vec3(0.05, 0.11, 0.07)) + uTime * 0.01)));
-    if (uHole.w > 0.0) {
-      vec3 hv = p - uHole.xyz;
-      float hr = length(hv);
-      if (hr < uHole.w) { firstT = min(firstT, tt); open = false; break; }
-      dt = min(dt, 0.055 + 0.24 * (hr - uHole.w));
-      float hgt = dot(hv, uDiscN);
-      vec3 pr = hv - hgt * uDiscN;
-      float r = length(pr) / uHole.w;
-      if (uWell.y > 0.0 && r < 7.5 && abs(hgt) < 1.8 * uHole.w) {
-        dt = min(dt, 0.042 * uHole.w + abs(hgt) * 0.52);
-        float band = smoothstep(1.55, 2.3, r) * smoothstep(7.2, 3.2, r);
-        float thick = 0.072 * uHole.w * (0.6 + 0.25 * r);
-        float dens = band * exp(-hgt * hgt / (thick * thick));
-        if (dens > 0.001) {
-          if (dens > 0.08 && firstT >= uFar * 0.98) firstT = tt;
-          vec3 dv = cross(uDiscN, uDiscU);
-          float phi = atan(dot(pr, dv), dot(pr, uDiscU));
-          float swirl = 0.5 + 0.5 * sin(phi * 3.0 + log(r) * 9.0 - uWell.z * 2.0);
-          float streak = 0.55 + 0.45 * sin(r * 14.0 + sin(phi * 2.0 - uWell.z) * 3.0 + phi * 5.0 - uWell.z * 3.0);
-          float wave = pow(0.5 + 0.5 * cos(TAU * (r * 0.22 - uSilk.w)), 8.0);
-          vec3 dc = mix(uPal[2] * 2.5, uPal[0] * 1.5, smoothstep(1.6, 3.4, r));
-          dc = mix(dc, uPal[3], smoothstep(3.0, 6.5, r));
-          float dop = 1.0 + 0.55 * sin(phi + 0.6);
-          col += thr * dc * dens * (0.3 + 0.7 * swirl * streak + 1.5 * wave * uAud.x) * dop * uWell.y * dt * 0.45 / uHole.w;
-        }
-      }
-      float ph = abs(hr - 1.55 * uHole.w) / uHole.w;
-      halo += thr * uPal[2] * uWell.y * 0.02 * dt / (0.01 + ph * ph * 6.0) / uHole.w;
-      rd = normalize(rd - hv * (uWell.x * dt / (hr * hr * hr)));
-      gRd = rd;
-    }
     float shock = exp(-pow((length(p - uRo) - uMood.z) * 0.6, 2.0)) * uMood.w;
-    col += thr * (e * (1.0 + shock * 2.8) + haze) * dt;
+    col += thr * (e * (1.0 + shock * .53) + haze) * dt;
     thr *= exp(-0.028 * dt);
     if (max(thr.r, max(thr.g, thr.b)) < 0.02) { open = false; break; }
     tt += dt;
     p += rd * dt;
-    if (tt > uFar) break;
+    if (tt >= uFar-.0001) break;
   }
   if (open) {
     vec3 s;
@@ -631,7 +605,14 @@ void main() {
       vec3 dd = disp * (0.07 * uDispBoost);
       s = vec3(sky(normalize(rd - dd), 0.0, 0.7).r, sky(rd, 0.0, 0.7).g, sky(normalize(rd + dd), 0.0, 0.7).b);
     } else s = sky(rd, 1.0, 0.04);
-    col += thr * s + halo;
+    col += thr * s;
+  }
+  // Keep the tonal hierarchy of the crystal in other palettes.
+  if(uGrade>.0) {
+    float Y=dot(col,vec3(.2126,.7152,.0722));
+    vec3 hue=mix(uPal[4],uPal[0],smoothstep(-.68,.78,(col.r-col.b)/max(.002,Y)));
+    hue=mix(hue,uPal[2],.173+.6*smoothstep(.15,.83,Y));
+    col=mix(col,hue*Y/max(.12,dot(hue,vec3(.2126,.7152,.0722))),uGrade);
   }
   o = vec4(clamp(col, vec3(0.0), vec3(48.0)), clamp(firstT, 0.05, uFar));
 }`;
@@ -830,9 +811,7 @@ void main() {
 
   const WORLDS = ['knot', 'vault', 'fold', 'well', 'tide', 'drift'];
   const WORLD_BEATS = [27, 24, 27, 30, 25, 28], MORPH = 8;
-  // Morph front per outgoing world: radius (negative: far field first) and what it is centred on.
-  const FRONT = [[-22, 'cam'], [22, 'cam'], [36, 'hole'], [0, 'cam'], [22, 'cam'], [0, 'knot']];
-  const BUDGET = { full: 0.62e6, home: 0.48e6, mini: 0.30e6, tile: 0.12e6 };
+  const BUDGET = { full: .735e6, home: .48e6, mini: .30e6, tile: .12e6 };
   const TAA_BUDGET = { full: 1.56e6, home: 1.00e6, mini: 0.30e6, tile: 0.12e6 };
   const STEPS = { full: 64, home: 56, mini: 50, tile: 38 };
 
@@ -873,9 +852,9 @@ void main() {
       let restTilt = 0;
       let beats = 0, camZ = 0, speed = 1.2, tension = 0, flash = 0, shockR = 99, shockS = 0, energy = 0.45, bass = 0;
       let dropBurst = 0, hatPhase = 0, lastHomeRip = -1;
-      let kEnv = 0, sEnv = 0, hEnv = 0, ripSlot = 0, driftRise = 0, discPhase = 0, flow = 0, pulsePhase = 0;
+      let hEnv = 0, ripSlot = 0, driftRise = 0, flow = 0, pulsePhase = 0;
       const kickS = { x: 0, v: 0 }, snareS = { x: 0, v: 0 }, rollS = { x: 0, v: 0 }, dropS = { x: 0, v: 0 };
-      const holeS = { x: 0, v: 0 }, ringS = { x: 0.16, v: 0 }, fovS = { x: 1.55, v: 0 }, bassS = { x: 0, v: 0 };
+      const fovS = { x: 1.55, v: 0 }, bassS = { x: 0, v: 0 };
       const rip = new Float32Array(16), palLin = new Float32Array(15), ringM = new Float32Array(27);
       for (let i = 0; i < 4; i++) rip[i * 4 + 2] = 99;
 
@@ -890,13 +869,12 @@ void main() {
             cur = (entryIdx++ % 2 === 0) ? 0 : 5; // knot or drift
             K = 0; worldBeats = 2; morphing = false; held = false; posed = null;
             histValid = false; frameIdx = 0;
-            holeS.x = 0; holeS.v = 0;
           }
         },
 
-        // Screenshot hook: { a: 'fold', k: 0.5, f: 0.4, fo: [...] } holds the journey on a world or mid-morph.
+        // Screenshot hook: { a: 'fold', k: 0.5, f: 0.4 } holds the journey on a world or mid-morph.
         pose(spec) {
-          posed = spec ? { a: Math.max(0, WORLDS.indexOf(spec.a)), k: spec.k || 0, f: spec.f === undefined ? 0.4 : spec.f, fo: spec.fo } : null;
+          posed = spec ? { a: Math.max(0, WORLDS.indexOf(spec.a)), k: spec.k || 0, f: spec.f === undefined ? 0.4 : spec.f } : null;
           histValid = false;
           frameIdx = 0;
         },
@@ -926,11 +904,10 @@ void main() {
 
           // ---- audio: envelopes for light, springs for mass
           if (audio.kick.hit) {
-            kEnv = Math.max(kEnv, 0.55 + 0.45 * audio.kick.strength);
             kickS.v += 9 * (0.5 + 0.5 * audio.kick.strength);
             rollS.v += (ctx.rand() - 0.5) * (sec === 'drop' ? 2.4 : 0.8);
           }
-          if (audio.snare.hit) { sEnv = Math.max(sEnv, 0.5 + 0.5 * audio.snare.strength); snareS.v += 7; }
+          if (audio.snare.hit) snareS.v+=7;
           if (audio.hat.hit) {
             hEnv = Math.max(hEnv, 0.45 + 0.55 * audio.hat.strength);
             hatPhase = (hatPhase + 0.37) % 1;
@@ -939,7 +916,7 @@ void main() {
             hatPhase = (hatPhase + dt * 0.14) % 1;
             hEnv = Math.max(hEnv, 0.22 * (0.5 + 0.5 * Math.sin(beats * TAU * 0.5)));
           }
-          kEnv *= Math.exp(-dt * 5.5); sEnv *= Math.exp(-dt * 7); hEnv *= Math.exp(-dt * 11);
+          hEnv *= Math.exp(-dt * 11);
           spring(kickS, 0, 16, 0.3, dt); spring(snareS, 0, 22, 0.35, dt); spring(rollS, 0, 5, 0.5, dt);
           spring(dropS, 0, 9.5, 0.28, dt);
           bass += (audio.bass - bass) * (1 - Math.exp(-dt / (audio.bass > bass ? 0.02 : 0.16)));
@@ -953,7 +930,7 @@ void main() {
 
           if (audio.drop && !home) {
             flash = 1; shockR = 0; shockS = 1;
-            kickS.v += 15; dropBurst = 1; dropS.v += 17;
+            kickS.v += 6; dropBurst = 1; dropS.v += 8;
             // Tide drop: cascade all four bioluminescent rings immediately.
             if (cur === 4) {
               for (let i = 0; i < 4; i++) {
@@ -981,8 +958,6 @@ void main() {
               if (morphing && held) {
                 held = false;
                 morphDur = Math.min(morphDur, 2.8);
-                // Frame-0 velocity impulse so the very first frame after drop shows decisive release.
-                K = Math.min(0.95, K + 0.055);
               } else if (!morphing) {
                 // Ride the active world's own drop spectacle for 4 beats, then launch the next morph from that momentum.
                 worldBeats = Math.max(worldBeats, worldLength - MORPH - 4);
@@ -1032,67 +1007,69 @@ void main() {
           const sway = free * calm * (0.6 + 0.4 * energy) * (hoOut23 >= 0 ? lerp(1, 0.25, ease(hoOut23)) : 1);
           const ro = [0.42 * Math.sin(bt / 40) * sway, 0.3 * Math.sin(bt / 28 + 1.3) * sway, camZ];
           const yaw = (0.2 * Math.sin(bt / 32) + 0.07 * Math.sin(bt / 12 + 2)) * sway;
-          const pitch = (0.1 * Math.sin(bt / 24 + 0.7) + 0.03 * Math.sin(bt / 9)) * sway + 0.1 * wt[4];
-          const roll = free * (0.16 * Math.sin(bt / 64) * sway + rollS.x * 0.1 * I + .21 * restTilt * Math.sin(bt / 48)) * (hoOut23 >= 0 ? lerp(1, 0.2, ease(hoOut23)) : 1);
+          const pitch = (0.1 * Math.sin(bt / 24 + 0.7) + 0.03 * Math.sin(bt / 9)) * sway + .036 * wt[4];
+          const roll = free*(1.-.72*wt[4])*(.14*Math.sin(bt/64)*sway+rollS.x*.086*I+.18*restTilt*Math.sin(bt/48)) * (hoOut23 >= 0 ? lerp(1, 0.2, ease(hoOut23)) : 1);
           const cam = mul(mul(ry(yaw), rx(-pitch)), rz(roll));
-          let fovTarget = home ? 1.56 : (1.55 + 0.55 * tension - 0.24 * flash - 0.1 * (sec === 'drop' ? 1 : 0));
+          let fovTarget = home ? 1.56 : (1.55 + .15 * tension - .074 * flash - .046 * (sec === 'drop' ? 1 : 0));
           if (hoIn12 >= 0) fovTarget = lerp(1.26, fovTarget, ease(hoIn12));
           spring(fovS, fovTarget, 7, 0.42, dt);
           const fov = thread ? lerp(thread.lens,fovS.x-.05*punch,free) : fovS.x-.05*punch;
 
           // ---- per-world parameters (with signature build anticipation + drop burst in every world)
           const homeDim = home ? 0.72 : 1;
-          flow += dt * (0.25 + 0.5 * energy + 0.85 * db0) + Math.max(0, kickS.x) * dt * 1.2;
+          flow += dt * (0.25 + 0.5 * energy + 0.46 * db0) + Math.max(0, kickS.x) * dt * 1.2;
           // A periodic speed change keeps the pulse moving through the
           // downbeat. A fractional power would teleport its crest each beat.
           pulsePhase = beats + .094*Math.sin(bt);
-          const out0 = cur === 0 ? Ke : 0, in0 = nxt === 0 ? Ke : cur === 0 ? 1 : 0;
-          const fromDrift = cur === 5 && nxt === 0;
-          // The lanterns return to the core of the braid as the knot tightens.
-          const distance = lerp(fromDrift?8:34,6.45,ease(in0)) - .57*(cur===0?f:0)
-            - 9.5*out0*out0 - .23*ds*wt[0];
-          const naturalRing = 2.04 + 1.64*out0*out0 - .12*tension*wt[0] + .16*ds*wt[0];
-          const knotDist = thread ? lerp(thread.depth,distance,free) : distance;
-          const knotP = [ro[0] * .3 + free * .35 * Math.sin(bt / 20), ro[1] * .3 + free * .2 * Math.sin(bt / 14), camZ + knotDist];
-          const pitchSilk=(.97+.27*Math.sin(bt/29+1.3))*(1-.53*out0);
-          const yawSilk=(.36*Math.sin(bt/32)+.12*rollS.x+.20*ds*wt[0])*(1.-out0);
+          // Track one centre in front of the orbiting camera. The knot
+          // changes section and folds in on itself without crossing the lens.
+          const form = cur===5 ? 0 : Math.min(4,cur+Ke);
+          const hot = sstep(0,1,form);
+          const angular = sstep(1,2,form);
+          const release = sstep(2,3,form);
+          const descent = sstep(3,4,form);
+          const fromDrift = cur===5;
+          const far = cur===4 ? 1 : descent;
+          const away = cur===4 ? Ke : 0;
+          const open = .5+.5*Math.cos(audio.barPhase*TAU);
+          const portrait = Math.max(1,1.12/(outW/outH));
+          const distance = (6.29 - .36*hot - .81*angular + 1.27*release +
+            (fromDrift ? 2.*(1.-Ke) : 0) - .13*ds) * portrait;
+          const nearDist=thread ? lerp(thread.depth,distance,free) : distance;
+          const base = lerp(nearDist,29,descent);
+          const ox = free*(.29*Math.sin(bt/26)+.17*release)*(1.-descent);
+          const oy = free*.16*Math.sin(bt/23)+descent*3.89;
+          const knotP = [0,1,2].map(i=>ro[i]+cam[i]*ox+cam[3+i]*oy+cam[6+i]*base);
           if(thread && !free) flow=thread.phase;
+          const pitchSilk=.97+.27*Math.sin(bt/29+1.3)+angular*(.54*Math.sin(bt/46+1)-.37);
+          const yawSilk=.36*Math.sin(bt/32)+.12*rollS.x+.16*ds+angular*.37*Math.cos(bt/48);
+          const spin=flow*.25;
           const knotR = thread ? mul(mul(rx(lerp(thread.pitch,pitchSilk,free)),ry(lerp(thread.yaw,yawSilk,free))),
-            rz(lerp(thread.roll,flow*.25,free))) : mul(mul(rx(pitchSilk),ry(yawSilk)),rz(flow*.25));
-          const spread = .77+.12*bassS.x+.064*punch+.91*out0*out0-.095*tension+.17*ds*wt[0];
-          const filament = Math.max(.02,.076+.036*Math.max(-.4,punch)+.029*snareS.x+.41*out0+.074*ds*wt[0]);
-          const knotThick = .021 + .012*energy + .1*out0 + .006*ds*wt[0];
+            rz(lerp(thread.roll,spin,free))) : mul(mul(rx(pitchSilk),ry(yawSilk)),rz(spin));
+          const spread = .77+.12*bassS.x+.064*punch-.095*tension+.13*ds+.042*hot;
+          const filament = Math.max(.02,.076+.036*Math.max(-.4,punch)+.029*snareS.x+.074*ds)*(1.-.73*sstep(0,.27,form));
+          const knotThick = .021 + .012*energy + .006*ds;
+          const stoneR = (1.89+.12*open+.093*punch+.157*ds)*(1.-release) + (1.233+.065*punch+.104*ds)*release;
+          const jewel = lerp(stoneR,1.93,descent)*(1.-away*.999);
+          const naturalRing = 2.04-.12*tension+.16*ds-.48*hot;
           const knotRing = thread ? lerp(thread.radius,naturalRing,free) : naturalRing;
           const knotBead = fromDrift ? (1 - Ke) : 0;
 
-          // Hole: seed during Fold->Well build, sprung open by drop, receding into a black sun over Tide.
-          const inWell = nxt === 3 ? Ke : 0, toTide = cur === 3 ? Ke : 0, sunOut = cur === 4 ? Ke : 0;
-          const holeOn = cur === 3 || cur === 4 ? 1 - sstep(0, 0.3, sunOut) : Math.sqrt(inWell);
-          spring(holeS, holeOn, 9, 0.38, dt);
-          const far = cur === 4 ? 1 : toTide;
-          const holeR = Math.max(0, holeS.x) * lerp(0.78, 3.0, ease(far)) * (1 + 0.1 * punch + 0.22 * ds * wt[3]);
-          const holeP = [ro[0] * 0.2 + lerp(0.9, 0, far), ro[1] * 0.2 + lerp(0.35, 2.6, far), camZ + lerp(7.2, 44, ease(far))];
-          const lens = holeR * (1.15 + 0.35 * bassS.x + 0.35 * db0 * wt[3]);
-          const discB = Math.max(0, holeS.x) * (0.75 + 0.5 * energy + 0.5 * kEnv + 1.15 * db0 * wt[3]) * lerp(1, 0.3, far) * (nxt === 3 ? 0.25 + 0.75 * inWell : 1) * homeDim;
-          discPhase += dt * (1.2 + 2.2 * energy + 2.4 * db0 * wt[3]);
-          const tilt = lerp(0.42 + 0.12 * Math.sin(bt / 36), 0.06, far), spin = 0.3 * Math.sin(bt / 44);
-          const discN = [Math.sin(spin) * Math.sin(tilt), Math.cos(tilt), -Math.cos(spin) * Math.sin(tilt)];
-          const dl = Math.hypot(discN[2], discN[0]) || 1, discU = [discN[1] > 0.999 ? 1 : discN[2] / dl, 0, discN[1] > 0.999 ? 0 : -discN[0] / dl];
-
-          // Rings: gyroscope around the hole; into Tide they open, fall flat and sink.
-          const seaLevel = ro[1] - 1.45 - (nxt === 4 ? 11 * (1 - Ke) * (1 - Ke) : cur === 4 ? 26 * Ke * Ke : 0);
-          const ringC = [lerp(holeP[0], ro[0], toTide), lerp(holeP[1], seaLevel - 0.25, toTide * toTide), lerp(holeP[2], camZ + 9, toTide)];
-          spring(ringS, cur === 3 ? 1 : 0.16 + 0.84 * inWell * inWell * inWell, 8, 0.33, dt);
-          const ringScale = ringS.x * (1 + 0.07 * punch - 0.12 * tension * wt[3] + 0.34 * ds * wt[3]) * (1 + 1.6 * toTide);
-          for (let i = 0; i < 3; i++) {
-            const k = 1 - toTide;
-            const m = mul(rx((0.5 + 0.9 * i) * Math.sin(bt / (30 + 9 * i) + i * 2) * k + 0.25 * i * k), rz((flow * (0.5 - 0.2 * i) + i) * k));
-            ringM.set(m, i * 9);
+          // The meridians first grow inside the stone. The three
+          // independent orbital planes level out as they meet the tide.
+          const seaLevel = ro[1]-1.32-(cur===3 ? 18*(1.-Ke)**2 : 22*ease((away-.34)/.66)**2);
+          const ringC = [lerp(knotP[0],ro[0],descent),lerp(knotP[1],seaLevel-.93,descent),lerp(knotP[2],camZ+10,descent)];
+          const radii = [0,1,2].map(i=>lerp(.64,1.761+.621*i,release)*(1.+.056*punch-.069*tension+.13*ds)*(1.+1.47*descent));
+          for (let i=0;i<3;i++) {
+            const k=1.-descent;
+            const tilt=.64*Math.sin(bt/(33+i*7)+i*2.35)+.16*i;
+            const turn=(.88*Math.sin(flow*(.46-.11*i)+i)+.6*i);
+            ringM.set(mul(rx(tilt*k),rz(turn*k)),i*9);
           }
 
-          // Tide: flat at first, then curls overhead; gentle ambient ripples in calm home mode.
-          const curl = cur === 4 ? (0.19 + 0.045 * ds + (posed ? 0 : 0.055 * Math.sin(beats * 0.48))) * sstep(0.06, 0.42, f) * (1 - sstep(0, 0.7, Ke)) : 0;
-          const waveH = (0.2 + 0.22 * bassS.x + 0.07 * punch + 0.28 * ds * wt[4]) * (0.6 + 0.4 * energy) * (1 + 0.8 * (cur === 4 ? Ke * Ke : 0));
+          // The swell stays low enough for an unbroken horizon.
+          const curl = cur === 4 ? (.019 + .007*ds + .016*Math.sin(beats*.29)) * sstep(0.06, 0.42, f) * (1 - sstep(0, 0.7, Ke)) : 0;
+          const waveH = (.19 + .125*bassS.x + .04*punch + .16*ds*wt[4]) * (0.6 + 0.4 * energy) * (1 + 0.8 * (cur === 4 ? Ke * Ke : 0));
           if (audio.kick.hit && wt[4] > 0.05) {
             const i = (ripSlot = (ripSlot + 1) % 4) * 4;
             rip[i] = ro[0] + (ctx.rand() - 0.5) * 9; rip[i + 1] = camZ + 4 + ctx.rand() * 11; rip[i + 2] = 0; rip[i + 3] = 0.6 + 0.4 * audio.kick.strength;
@@ -1106,28 +1083,20 @@ void main() {
           }
           for (let i = 0; i < 4; i++) rip[i * 4 + 2] += dt;
 
-          // Drift: lanterns linked by threads; during Drift -> Knot they swirl inward before fading to the beaded rope.
+          // The stars draw together and wind back onto the same beaded rope.
           driftRise += dt * (0.22 + 0.3 * energy + 0.45 * db0 * wt[5]);
-          const orbScale = (cur === 5 ? 1 - 0.88 * sstep(0.25, 0.96, Ke) : sstep(0.25, 0.95, Ke)) * (1 + 0.06 * punch + 0.2 * ds * wt[5]);
-
-          // Vault and Fold (with dedicated drop bursts)
-          const vaultMix = clamp(0.14 + 0.13 * Math.sin(bt / 40) + 0.34 * ds * wt[1], 0.02, 0.95);
-          const shell = Math.max(0.024, 0.06 + 0.06 * bassS.x + 0.03 * punch + 0.045 * ds * wt[1] + 0.03 * tension * wt[1] - (cur === 1 ? 0.04 * Ke : 0));
-          const barOpen = 0.5 + 0.5 * Math.cos(audio.barPhase * TAU);
-          const inv = 1.22 + 0.09 * barOpen * (0.4 + 0.6 * energy) * calm + 0.05 * punch - 0.12 * tension + 0.24 * ds * wt[2] + (nxt === 2 ? 0.24 * (1 - Ke) : 0) + (cur === 2 ? 0.28 * Ke : 0);
+          const orbScale = (cur===5 ? 1.-sstep(.22,.96,Ke) : sstep(.154,.78,Ke))*(1.+.04*punch+.17*ds*wt[5]);
 
           for (let i = 0; i < 5; i++) for (let c = 0; c < 3; c++) palLin[i * 3 + c] = Math.pow(pal.rgb[i][c] / 255, 2.2);
-          const fr = FRONT[cur], fc = fr[1] === 'hole' ? holeP : fr[1] === 'knot' ? knotP : ro;
 
           // ---- scene pass into corner of rt with deterministic Halton sub-pixel jitter
-          const isUnion = (cur === 3 || cur === 4 || cur === 5) ? 1 : 0;
-          const morphCost = (cur === 3 || cur === 4 || cur === 5 ? 0.65 : 0.96) * 4 * Ke * (1 - Ke);
+          const morphCost = 4*Ke*(1-Ke);
           const hoRes = outFbo ? 0.78 : 1.0;
           const upscale = q === 'full' && outW * outH > 2.2 * tw * th;
           // Let the temporal resolve reconstruct heavier distance fields at large
           // output sizes. Drift in particular traces every lantern's exit surface.
-          const largeBudget = upscale ? 1 - 0.16 * wt[1] - 0.22 * wt[2] - 0.09 * wt[3] - 0.16 * wt[4] - 0.25 * wt[5] : 1;
-          const dyn = resMul * hoRes * (1 - 0.42 * morphCost) * (1 - 0.12 * wt[1] - 0.14 * wt[5]) * largeBudget;
+          const largeBudget = upscale ? 1-.07*wt[1]-.075*wt[2]-.05*wt[3]-.14*wt[4]-.23*wt[5] : 1;
+          const dyn = resMul * hoRes * (1-.17*morphCost)*(1-.05*wt[1]-.14*wt[5]) * largeBudget;
           const vw = Math.max(2, Math.round(rw * dyn)), vh = Math.max(2, Math.round(rh * dyn));
           const [jx, jy] = HALTON[frameIdx & 7];
           frameIdx++;
@@ -1147,45 +1116,34 @@ void main() {
           gl.uniform3f(u.uRo, ro[0], ro[1], ro[2]);
           gl.uniformMatrix3fv(u.uCam, false, cam);
           gl.uniform1i(u.uA, cur);
-          gl.uniform1i(u.uB, nxt);
           gl.uniform1i(u.uSteps, STEPS[q] || 70);
           gl.uniform1i(u.uHits, 2);
-          gl.uniform1i(u.uExit, wt[5] > 0.5 ? 1 : 0);
-          gl.uniform1i(u.uIter, 4);
-          gl.uniform1i(u.uUnion, isUnion);
           gl.uniform1f(u.uK, Ke);
-          gl.uniform1f(u.uBulge, 0.14);
-          gl.uniform1f(u.uWarp, 0.52);
-          gl.uniform1f(u.uMinStep, 0.0028 * wt[1] + 0.0042 * (wt[2] + wt[4] + wt[5]));
+          gl.uniform1f(u.uMinStep, .00017*wt[1] + .0036*(wt[4]+wt[5]));
           gl.uniform1f(u.uHaze, 0.0004 + 0.0011 * wt[2] + 0.0007 * wt[1]);
-          gl.uniform4f(u.uFront, fc[0], fc[1], fc[2], fr[0] || 1);
           gl.uniform3fv(u.uPal, palLin);
           gl.uniform3f(u.uBg, Math.pow(pal.bgRgb[0] / 255, 2.2), Math.pow(pal.bgRgb[1] / 255, 2.2), Math.pow(pal.bgRgb[2] / 255, 2.2));
-          gl.uniform4f(u.uAud, kEnv * I, sEnv * I, hEnv * (home ? 0.55 : ctx.intensity), bassS.x);
+          gl.uniform1f(u.uHat,hEnv*(home ? .55 : ctx.intensity));
+          gl.uniform1f(u.uGrade,pal.id==='dot' ? 0 : pal.id==='mono' ? 1 : .68);
           gl.uniform4f(u.uMood, energy, tension, shockR, shockS * I);
-          const sl = Math.hypot(holeP[0] - ro[0], holeP[1] - ro[1], holeP[2] - ro[2]) || 1;
-          gl.uniform4f(u.uSun, (holeP[0] - ro[0]) / sl, (holeP[1] - ro[1]) / sl, (holeP[2] - ro[2]) / sl, Math.max(0, holeS.x) * ease(far) * (0.6 + 0.4 * kEnv) * homeDim);
+          const sl = Math.max(.001,Math.hypot(...knotP.map((x,i)=>x-ro[i])));
+          gl.uniform4f(u.uSun,(knotP[0]-ro[0])/sl,(knotP[1]-ro[1])/sl,(knotP[2]-ro[2])/sl,far*(1.-away)*homeDim);
           gl.uniformMatrix3fv(u.uSilkR, false, knotR);
           gl.uniform3f(u.uSilkP, knotP[0], knotP[1], knotP[2]);
           gl.uniform4f(u.uSilk, flow, thread?lerp(thread.spread,spread,free):spread, lerp(.047,filament,free), pulsePhase);
           const lamp = lerp(.32,.43+.45*energy+.28*Math.max(0,punch)+.36*ds*wt[0],free);
           gl.uniform4f(u.uSilk2, lerp(.019, knotThick, free), lamp * homeDim, knotRing, knotBead);
-          gl.uniform4f(u.uVault, vaultMix, shell, beats * 0.5 + flow, (0.38 + 0.9 * kEnv * I + 0.3 * energy + 2.0 * db0 * wt[1]) * homeDim);
-          gl.uniform4f(u.uFold, inv, (0.55 + 1.05 * kEnv * I + 0.42 * energy + 1.8 * db0 * wt[2]) * homeDim, beats * 0.5, db0 * wt[2]);
-          {
-            const fo = (posed && posed.fo) || [0.5 + 0.14 * ds * wt[2], 1.0, 0.0];
-            gl.uniform3f(u.uFoldO, fo[0], fo[1], fo[2]);
-          }
-          gl.uniform4f(u.uHole, holeP[0], holeP[1], holeP[2], holeR);
-          gl.uniform4f(u.uWell, lens, discB, discPhase, ringScale);
-          gl.uniform3f(u.uDiscN, discN[0], discN[1], discN[2]);
-          gl.uniform3f(u.uDiscU, discU[0], discU[1], discU[2]);
-          gl.uniform3f(u.uRingC, ringC[0], ringC[1], ringC[2]);
+          gl.uniform1f(u.uForm,form);
+          gl.uniform1f(u.uJewel,jewel);
+          gl.uniform4f(u.uVault,flow,.451+.046*punch+.037*open+.055*ds,flow*1.41,.59+.23*energy+.26*punch+.11*ds);
+          gl.uniform4f(u.uFold,.14*open+.061*ds,.55+.26*energy+.13*punch,flow*2.1,open);
+          gl.uniform3f(u.uRingC,ringC[0],ringC[1],ringC[2]);
+          gl.uniform3f(u.uRadii,radii[0],radii[1],radii[2]);
           gl.uniformMatrix3fv(u.uRingR, false, ringM);
-          gl.uniform4f(u.uTide, seaLevel, curl, waveH, (0.38 + 0.5 * energy + 0.65 * kEnv * I + 1.45 * db0 * wt[4]) * homeDim);
+          gl.uniform4f(u.uTide, seaLevel, curl, waveH, (.34 + .41*energy+.38*punch+.59*ds*wt[4]) * homeDim);
           gl.uniform4fv(u.uRip, rip);
-          gl.uniform4f(u.uDrift, driftRise, beats * 0.5, orbScale, (0.9 + 0.65 * energy + 0.85 * sEnv * I) * homeDim);
-          gl.uniform4f(u.uDrift2, beats * 0.5 + flow * 0.25, hatPhase, db0 * wt[5], fromDrift ? Ke : 0);
+          gl.uniform4f(u.uDrift, driftRise, beats * 0.5, orbScale, (.67+.48*energy+.44*Math.max(0,snareS.x)*I) * homeDim);
+          gl.uniform4f(u.uDrift2, beats * 0.5 + flow * 0.25, hatPhase, Math.max(0,ds)*wt[5], fromDrift ? Ke : 0);
           G.drawFullscreen();
 
           // ---- temporal super-resolution resolve (rt -> hist.write at tw x th)
@@ -1243,9 +1201,9 @@ void main() {
           gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, wA.texture); gl.uniform1i(comp.u.uWide, 2);
           const hoStrandBoost = hoOut23 >= 0 ? 1 + 0.18 * Math.sin(Math.PI * hoOut23) : hoIn12 >= 0 ? lerp(.66, 1, free) : 1;
           gl.uniform1f(comp.u.uBloomAmt, bloomOn ? (home ? 0.22 : 0.28 + 0.14 * energy) * (hoOut23 >= 0 ? lerp(1, 0.55, ease(hoOut23)) : 1) : 0);
-          gl.uniform1f(comp.u.uExpo, (home ? 0.82 : 1.0) * (0.96 + 0.22 * energy + 0.26 * flash * calm + 0.08 * Math.max(0,punch) - 0.12 * tension) * hoStrandBoost);
+          gl.uniform1f(comp.u.uExpo, (home ? 0.82 : 1.0) * (0.96 + 0.22 * energy + .064 * ds * calm + 0.08 * Math.max(0,punch) - 0.12 * tension) * hoStrandBoost);
           // Subtle chromatic aberration (3x tighter than v1) so thin rings and seams stay razor sharp.
-          gl.uniform1f(comp.u.uCA, (home ? 0.002 : (0.004 + 0.015 * tension + 0.022 * flash + 0.007 * Math.max(0,punch)) * calm) * (hoOut23 >= 0 ? (1 - ease(hoOut23)) : 1));
+          gl.uniform1f(comp.u.uCA, (home ? 0.002 : (0.004 + 0.015 * tension + .012 * ds + 0.007 * Math.max(0,punch)) * calm) * (hoOut23 >= 0 ? (1 - ease(hoOut23)) : 1));
           gl.uniform1f(comp.u.uVig, home ? 0.62 : 0.52 + 0.26 * tension);
           gl.uniform1f(comp.u.uTime, t % 100);
           gl.uniform1f(comp.u.uGrain, upscale ? 0 : 1.4 / 255);
