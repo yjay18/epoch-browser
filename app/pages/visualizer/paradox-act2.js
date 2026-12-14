@@ -22,6 +22,7 @@
   'use strict';
   const { clamp, lerp } = DotViz.util;
   const TAU = Math.PI * 2;
+  const FAR = 46;
   const ease = (x) => { x = clamp(x); return x * x * (3 - 2 * x); };
   const sstep = (a, b, x) => ease((x - a) / (b - a));
 
@@ -39,7 +40,7 @@ uniform float uTime, uFov, uFar, uBubble, uSeed, uDispBoost;
 uniform vec3 uRo;
 uniform mat3 uCam;
 uniform int uA, uSteps, uHits;
-uniform float uK, uForm, uJewel, uHaze, uMinStep;
+uniform float uK, uForm, uJewel, uHaze, uMinStep, uDye;
 uniform vec3 uPal[5];
 uniform vec3 uBg;
 uniform float uHat, uGrade;
@@ -144,9 +145,9 @@ float wGlass(vec3 p, out vec3 e, out vec4 m) {
   float r = length(q);
   e = vec3(0.); m = vec4(0.);
   if (r > 3.9) return r - 3.55;
-  float kiln = smoothstep(0.,1.,uForm);
-  float pleat = smoothstep(1.,2.,uForm);
-  float unroll = smoothstep(2.,3.,uForm);
+  float kiln = max(smoothstep(0.,1.,uForm),smoothstep(.0,.48,uDye));
+  float pleat = max(smoothstep(1.,2.,uForm),uDye);
+  float unroll = max(smoothstep(2.,3.,uForm),uDye);
   float lobes = 1.-pleat, gem = pleat*(1.-unroll);
   vec3 n = q/max(.0001,r);
   float a = atan(q.y,q.x);
@@ -180,6 +181,11 @@ float wGlass(vec3 p, out vec3 e, out vec4 m) {
   float fin = abs(fract(8.*ridge+.2*uFold.x)-.5);
   float ridgeDepth = .43*min(.24,ridge) - .125*teeth + .042*fin;
   d -= gem*(uJewel*scale+ridgeDepth);
+  // Surface tension rounds the stone. The pen pulls its upper edge
+  // away from the contact and leaves a little heel of wet ink below.
+  vec3 axis=normalize(vec3(.81,.55,.013));
+  float neck=smoothstep(.33,1.,dot(p-uSilkP,axis)/max(.001,r));
+  d-=uJewel*uDye*(.126*neck*neck-.039+.036*n.y*n.y);
 
   if (gShade && d < .24) {
     float fw=max(.002,gPix);
@@ -384,14 +390,14 @@ float map(vec3 p, out vec3 e, out vec4 m) {
   vec4 body;
   e=vec3(0.); m=vec4(0.);
   if (uA==0 || (uA==5 && uK>.001)) {
-    if (uForm < .41) d=wSilk(p,e,m);
+    if (uForm < .41 && uDye < .31) d=wSilk(p,e,m);
   }
-  if (uForm>.015 && uJewel>.024) {
+  if ((uForm>.015 || uDye>.001) && uJewel>.006) {
     float pane=wGlass(p,glow,body);
     if(pane<d) { d=pane; m=body; surface=GLASS; }
     e+=glow;
   }
-  if (uForm>2. && uForm<4.) {
+  if (uForm>2. && uForm<4. && uDye<.91) {
     float wire=wWell(p,glow,body);
     if(wire<d) { d=wire; m=body; surface=LIGHT; }
     e+=glow;
@@ -454,6 +460,13 @@ vec3 worldLight(vec3 p, vec3 n, vec3 rd, vec4 m, float cosv) {
   c+=studio(v)*(.78+.46*rim-.63*liquid);
   c+=mix(vec3(.29,.55,.91),uPal[2],.54)*pow(max(0.,dot(v,moon)),76.)*.86;
   c+=mix(vec3(.03,.074,.15),uPal[3]*.04,.17)*hard*(1.-max(0.,sun));
+  if(uDye>.0) {
+    vec3 dyed=vec3(.002,.00078,.003)+.012*tint;
+    float glint=pow(max(0.,dot(v,normalize(vec3(-.57,.79,-.08)))),142.);
+    dyed+=mix(vec3(.136,.071,.036),vec3(.043,.079,.161),n.y*.5+.5)*rim;
+    dyed+=studio(v)*.46+vec3(1.,.959,.83)*glint*1.6;
+    c=mix(c,dyed,smoothstep(.088,.99,uDye));
+  }
   return c;
 }
 
@@ -518,7 +531,7 @@ void main() {
     float d = map(p, e, m) * side;
     int kind=surface;
     bool isThin=side>0. && kind==LIGHT;
-    float hard = smoothstep(1.,1.95,uForm);
+    float hard = max(uDye,smoothstep(1.,1.95,uForm));
     vec4 mt = kind==GLASS ? vec4(.88*(1.-hard),.78,1.31,hard) :
               kind==WATER ? vec4(0.,1.,1.33,0.) :
               kind==PEARL ? vec4(.88,1.,1.32,0.) : vec4(0.,.12,1.,0.);
@@ -661,8 +674,11 @@ vec3 sampleCatmullRom(sampler2D tex, vec2 uv, vec2 texel) {
 void main() {
   vec2 cUv = clamp((v_uv - uJit) * uScale, uRtTexel * 0.5, uMaxUv);
   vec4 c0 = texture(uCur, cUv);
+  // Keep the coverage of this sample, never the projected history. The
+  // handover needs the edges of the real geometry on this frame.
+  float coverage=clamp((${FAR}.0-c0.a)/14.,0.,1.);
   if (uBlend >= 0.99) {
-    o = vec4(clamp(c0.rgb, vec3(0.0), vec3(48.0)), 1.0);
+    o = vec4(clamp(c0.rgb,vec3(0.),vec3(48.)),coverage);
     return;
   }
   // 5-tap cross neighborhood stats in compressed HDR YCoCg space + closest foreground depth.
@@ -692,7 +708,7 @@ void main() {
 
   vec3 curC = compHDR(max(c0.rgb, vec3(0.0)));
   if (pq.z <= 0.02 || any(lessThan(prevUv, vec2(0.001))) || any(greaterThan(prevUv, vec2(0.999)))) {
-    o = vec4(clamp(c0.rgb, vec3(0.0), vec3(48.0)), 1.0);
+    o = vec4(clamp(c0.rgb,vec3(0.),vec3(48.)),coverage);
     return;
   }
   vec3 histRaw = sampleCatmullRom(uHist, prevUv, uHistTexel);
@@ -702,7 +718,7 @@ void main() {
   float vel = length(prevUv - v_uv);
   float alpha = clamp(uBlend + vel * 9.0, uBlend, 0.72);
   vec3 blended = invHDR(mix(histC, curC, alpha));
-  o = vec4(clamp(blended, vec3(0.0), vec3(48.0)), 1.0);
+  o = vec4(clamp(blended,vec3(0.),vec3(48.)),coverage);
 }`;
 
   const BRIGHT = HEAD + `
@@ -727,7 +743,7 @@ void main() {
   // Edge-aware sharpening and the colour finish work from the resolved image.
   const COMPOSITE = HEAD + `
 uniform sampler2D uScene, uBloom, uWide;
-uniform float uExpo, uCA, uVig, uTime, uBloomAmt, uSharp, uGrain;
+uniform float uExpo, uCA, uVig, uTime, uBloomAmt, uSharp, uGrain, uMark;
 uniform vec2 uTexel;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 void main() {
@@ -750,16 +766,23 @@ void main() {
   col *= 1.0 - uVig * dot(c, c) * 1.45;
   col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
   col += (hash(gl_FragCoord.xy + uTime * 61.0) - 0.5) * uGrain;
-  o = vec4(col, 1.0);
+  float cover=1.;
+  if (uMark>.5) {
+    vec2 h=uTexel*.64;
+    cover=texture(uScene,v_uv).a*.5+.125*(
+        texture(uScene,v_uv+h).a+texture(uScene,v_uv-h).a+
+        texture(uScene,v_uv+vec2(h.x,-h.y)).a+texture(uScene,v_uv+vec2(-h.x,h.y)).a);
+  }
+  o=vec4(col,cover);
 }`;
 
   const PRESENT = HEAD + `
 uniform sampler2D uImage;
 uniform float uTime;
 void main() {
-  vec3 colour = texture(uImage, v_uv).rgb;
+  vec4 colour=texture(uImage,v_uv);
   float noise = fract(sin(dot(gl_FragCoord.xy + uTime * 61.0, vec2(127.1, 311.7))) * 43758.5453) - 0.5;
-  o = vec4(colour + noise * (1.4 / 255.0), 1.0);
+  o=vec4(colour.rgb+noise*(1.4/255.),colour.a);
 }`;
 
   function makeProgram(G, src) {
@@ -807,7 +830,17 @@ void main() {
     // maps these centres back. Act I's camera points along negative Z.
     return [m[0]*x+m[1]*y+m[2]*z, m[3]*x+m[4]*y+m[5]*z, -m[6]*x-m[7]*y-m[8]*z];
   }
-  DotViz._paradoxBraid={braidFrame,threadAt};
+  // Back-project the pen's contact into the orbit camera. Interpolating
+  // the two transverse coordinates lets the tip meet the same moving
+  // stone under arbitrary pitch, roll, lens and aspect changes.
+  function stoneAt(eye,cam,x,y,z,tip,contact,aspect,lens) {
+    if (tip && contact) {
+      x=lerp(x,(tip[0]*2-1)*z*aspect/lens,contact);
+      y=lerp(y,(tip[1]*2-1)*z/lens,contact);
+    }
+    return [0,1,2].map(i=>eye[i]+cam[i]*x+cam[3+i]*y+cam[6+i]*z);
+  }
+  DotViz._paradoxBraid={braidFrame,threadAt,stoneAt};
 
   const WORLDS = ['knot', 'vault', 'fold', 'well', 'tide', 'drift'];
   const WORLD_BEATS = [27, 24, 27, 30, 25, 28], MORPH = 8;
@@ -999,6 +1032,9 @@ void main() {
           const sTarget = home
             ? 0.68 + 0.18 * Math.sin(beats * 0.12)
             : (sec === 'drop' ? 3.4 : sec === 'build' ? 1.5 - 1.1 * tension : sec === 'break' ? 0.55 : 1.25);
+          const drying=hoOut23<0 ? 0 : ease((hoOut23-.011)/.307);
+          const contact=hoOut23<0 ? 0 : ease((hoOut23-.161)/.154);
+          const drain=hoOut23<0 ? 0 : ease((hoOut23-.28)/.218);
           const hoSpd = hoIn12 >= 0 ? lerp(1.45, 1.0, ease(hoIn12)) : hoOut23 >= 0 ? lerp(1.0, 0.32, ease(hoOut23)) : 1.0;
           speed += (sTarget * hoSpd - speed) * (1 - Math.exp(-dt * (sTarget > speed ? 8 : 1.5)));
           camZ += (speed + Math.max(0, kickS.x) * 2.1 * energy * I * (hoOut23 >= 0 ? lerp(1, 0.35, ease(hoOut23)) : 1) + ds * 1.4) * dt;
@@ -1036,10 +1072,10 @@ void main() {
           const distance = (6.29 - .36*hot - .81*angular + 1.27*release +
             (fromDrift ? 2.*(1.-Ke) : 0) - .13*ds) * portrait;
           const nearDist=thread ? lerp(thread.depth,distance,free) : distance;
-          const base = lerp(nearDist,29,descent);
+          const base = lerp(lerp(nearDist,29,descent),6.4,drying);
           const ox = free*(.29*Math.sin(bt/26)+.17*release)*(1.-descent);
           const oy = free*.16*Math.sin(bt/23)+descent*3.89;
-          const knotP = [0,1,2].map(i=>ro[i]+cam[i]*ox+cam[3+i]*oy+cam[6+i]*base);
+          const knotP=stoneAt(ro,cam,ox,oy,base,ho?.tip,contact,outW/outH,fov);
           if(thread && !free) flow=thread.phase;
           const pitchSilk=.97+.27*Math.sin(bt/29+1.3)+angular*(.54*Math.sin(bt/46+1)-.37);
           const yawSilk=.36*Math.sin(bt/32)+.12*rollS.x+.16*ds+angular*.37*Math.cos(bt/48);
@@ -1050,16 +1086,18 @@ void main() {
           const filament = Math.max(.02,.076+.036*Math.max(-.4,punch)+.029*snareS.x+.074*ds)*(1.-.73*sstep(0,.27,form));
           const knotThick = .021 + .012*energy + .006*ds;
           const stoneR = (1.89+.12*open+.093*punch+.157*ds)*(1.-release) + (1.233+.065*punch+.104*ds)*release;
-          const jewel = lerp(stoneR,1.93,descent)*(1.-away*.999);
+          const beadR=.286*base*Math.min(1,outW/outH)/fov;
+          const currentR=cur===5 ? 0 : lerp(stoneR,1.93,descent)*(1.-away*.999);
+          const jewel=lerp(currentR,beadR,drying)*(1.-drain);
           const naturalRing = 2.04-.12*tension+.16*ds-.48*hot;
           const knotRing = thread ? lerp(thread.radius,naturalRing,free) : naturalRing;
           const knotBead = fromDrift ? (1 - Ke) : 0;
 
           // The meridians first grow inside the stone. The three
           // independent orbital planes level out as they meet the tide.
-          const seaLevel = ro[1]-1.32-(cur===3 ? 18*(1.-Ke)**2 : 22*ease((away-.34)/.66)**2);
+          const seaLevel = ro[1]-1.32-85*drying*drying-(cur===3 ? 18*(1.-Ke)**2 : 22*ease((away-.34)/.66)**2);
           const ringC = [lerp(knotP[0],ro[0],descent),lerp(knotP[1],seaLevel-.93,descent),lerp(knotP[2],camZ+10,descent)];
-          const radii = [0,1,2].map(i=>lerp(.64,1.761+.621*i,release)*(1.+.056*punch-.069*tension+.13*ds)*(1.+1.47*descent));
+          const radii = [0,1,2].map(i=>lerp(.64,1.761+.621*i,release)*(1.+.056*punch-.069*tension+.13*ds)*(1.+1.47*descent)*(1.-sstep(.0,.75,drying)));
           for (let i=0;i<3;i++) {
             const k=1.-descent;
             const tilt=.64*Math.sin(bt/(33+i*7)+i*2.35)+.16*i;
@@ -1085,7 +1123,7 @@ void main() {
 
           // The stars draw together and wind back onto the same beaded rope.
           driftRise += dt * (0.22 + 0.3 * energy + 0.45 * db0 * wt[5]);
-          const orbScale = (cur===5 ? 1.-sstep(.22,.96,Ke) : sstep(.154,.78,Ke))*(1.+.04*punch+.17*ds*wt[5]);
+          const orbScale = (cur===5 ? 1.-sstep(.22,.96,Ke) : sstep(.154,.78,Ke))*(1.+.04*punch+.17*ds*wt[5])*(1.-drying);
 
           for (let i = 0; i < 5; i++) for (let c = 0; c < 3; c++) palLin[i * 3 + c] = Math.pow(pal.rgb[i][c] / 255, 2.2);
 
@@ -1110,7 +1148,7 @@ void main() {
           gl.uniform1f(u.uTime, t);
           gl.uniform1f(u.uSeed, frameIdx % 64);
           gl.uniform1f(u.uFov, fov);
-          gl.uniform1f(u.uFar, 46);
+          gl.uniform1f(u.uFar, FAR);
           gl.uniform1f(u.uBubble, 0.34);
           gl.uniform1f(u.uDispBoost, 1 + 1.35 * db0 * wt[1]);
           gl.uniform3f(u.uRo, ro[0], ro[1], ro[2]);
@@ -1127,13 +1165,14 @@ void main() {
           gl.uniform1f(u.uGrade,pal.id==='dot' ? 0 : pal.id==='mono' ? 1 : .68);
           gl.uniform4f(u.uMood, energy, tension, shockR, shockS * I);
           const sl = Math.max(.001,Math.hypot(...knotP.map((x,i)=>x-ro[i])));
-          gl.uniform4f(u.uSun,(knotP[0]-ro[0])/sl,(knotP[1]-ro[1])/sl,(knotP[2]-ro[2])/sl,far*(1.-away)*homeDim);
+          gl.uniform4f(u.uSun,(knotP[0]-ro[0])/sl,(knotP[1]-ro[1])/sl,(knotP[2]-ro[2])/sl,far*(1.-away)*homeDim*(1.-drying));
           gl.uniformMatrix3fv(u.uSilkR, false, knotR);
           gl.uniform3f(u.uSilkP, knotP[0], knotP[1], knotP[2]);
           gl.uniform4f(u.uSilk, flow, thread?lerp(thread.spread,spread,free):spread, lerp(.047,filament,free), pulsePhase);
           const lamp = lerp(.32,.43+.45*energy+.28*Math.max(0,punch)+.36*ds*wt[0],free);
           gl.uniform4f(u.uSilk2, lerp(.019, knotThick, free), lamp * homeDim, knotRing, knotBead);
-          gl.uniform1f(u.uForm,form);
+          gl.uniform1f(u.uForm,cur===5 && hoOut23>=0 ? 4 : form);
+          gl.uniform1f(u.uDye,drying);
           gl.uniform1f(u.uJewel,jewel);
           gl.uniform4f(u.uVault,flow,.451+.046*punch+.037*open+.055*ds,flow*1.41,.59+.23*energy+.26*punch+.11*ds);
           gl.uniform4f(u.uFold,.14*open+.061*ds,.55+.26*energy+.13*punch,flow*2.1,open);
@@ -1207,6 +1246,7 @@ void main() {
           gl.uniform1f(comp.u.uVig, home ? 0.62 : 0.52 + 0.26 * tension);
           gl.uniform1f(comp.u.uTime, t % 100);
           gl.uniform1f(comp.u.uGrain, upscale ? 0 : 1.4 / 255);
+          gl.uniform1f(comp.u.uMark, hoOut23>=0 ? 1 : 0);
           gl.uniform1f(comp.u.uSharp, q === 'tile' ? 0.15 : (hoOut23 >= 0 ? lerp(0.42, 0.58, ease(hoOut23)) : 0.42));
           gl.uniform2f(comp.u.uTexel, 1 / tw, 1 / th);
           G.drawFullscreen();

@@ -2457,6 +2457,13 @@ void main() {
             cam.tx = lerp(cam.tx, poolA.x0[dip.start] + .115, aim);
             cam.ty = lerp(cam.ty, poolA.y0[dip.start] + .085 + .33*approach, aim);
             cam.tz = lerp(cam.tz, poolA.z0[dip.start] + .054, aim);
+            // The stone is already in shot. Bring the pen in along its
+            // real projected shaft, then follow the first stroke.
+            const reach = 1 - ease((hoIn23-.013)/.257);
+            const across = .481*reach*(outW/outH), up = .336*reach;
+            cam.tx -= Math.cos(cam.yaw)*across - Math.sin(cam.elev)*Math.sin(cam.yaw)*up;
+            cam.ty -= Math.cos(cam.elev)*up;
+            cam.tz += Math.sin(cam.yaw)*across + Math.sin(cam.elev)*Math.cos(cam.yaw)*up;
           }
           if (poseClose && activeTools.length) {
             const { contact } = activeTools[activeTools.length - 1];

@@ -47,62 +47,38 @@ void main(){
   o=vec4(mix(col,metal.rgb,metal.a),1.);
 }`;
 
-  // Back away from II through the curved surface of the ink. Its entire
-  // world is still moving inside the drop. The ball shrinks onto the real
-  // tip and is absorbed when the nib touches the first stroke.
+  // Light the same sheet behind the raised ink. Act II supplies real
+  // surface coverage from its depth pass, including the space between
+  // the meridians. The nib approaches its projected contact from above.
   const HO_2TO3_FS = HEAD + `
 uniform sampler2D uA, uB;
 uniform vec2 uRes;
 uniform float uP;
-uniform vec3 uTip, uInk;
+uniform vec3 uTip;
 
 void main() {
   vec3 page=texture(uB,v_uv).rgb;
-  if(uP>=.512) { o=vec4(page,1.); return; }
-  vec2 asp=vec2(uRes.x/uRes.y,1.);
-  float glass=smoothstep(.002,.25,uP);
-  float seal=smoothstep(.245,.512,uP);
-  float start=.525*length(asp);
-  float bead=min(.264,.34*asp.x);
-  float radius=mix(start,bead,smoothstep(.0,.295,uP));
-  radius=mix(radius,max(.00025,uTip.z*.34),seal);
-  float aa=.87/uRes.y;
-  vec2 q=(v_uv-mix(vec2(.5),uTip.xy,glass))*asp;
-  // Surface tension draws a short neck up the nib while the drop falls.
-  vec2 axis=normalize(vec2(.85,.50));
-  vec2 p=q/max(radius,.00025);
-  float dev=dot(p,axis);
-  float neck=smoothstep(.30,1.,dev);
-  float drop=glass*(1.-seal);
-  p-=axis*drop*(.17*neck*neck-.095);
-  p.y+=drop*.06*p.x*p.x;
-  float r=length(p);
-  float edge=(r-1.)*radius;
-  float ink=1.-smoothstep(-aa,aa,edge);
-  float shadow=length((p+vec2(-.18,.34))*vec2(.91,1.27));
-  page*=1.-glass*.33*exp(-shadow*shadow*.94);
-  if(edge>aa) { o=vec4(page,1.); return; }
+  if(uP>=.512){o=vec4(page,1.);return;}
+  vec4 stone=texture(uA,v_uv);
+  if(uP<=.001){o=vec4(stone.rgb,1.);return;}
 
-  float z=sqrt(max(0.,1.-r*r));
-  vec3 n=normalize(vec3(p,max(.001,z)));
-  float theta=-.45*glass-.53*seal+.63*glass*z;
-  float c=cos(theta),s=sin(theta);
-  vec2 uv=mat2(c,s,-s,c)*p*(.49-.14*z)*min(1.,asp.x);
-  vec2 src=mix(v_uv,uv/asp+.5,glass);
-  vec3 stars=texture(uA,src).rgb;
-  float rim=1.-z;
-  float density=glass*(.17+.55*rim+.16*seal);
-  vec3 col=mix(stars,uInk*.31,density);
-  vec3 light=normalize(vec3(-.44+.18*seal,.56,.78));
-  vec3 reflection=reflect(vec3(0.,0.,-1.),n);
-  float spec=pow(max(0.,dot(n,light)),86.);
-  float window=smoothstep(.68,.74,reflection.y)*(1.-smoothstep(.06,.17,abs(reflection.x+.32*reflection.z+.39)));
-  float curl=pow(max(0.,dot(normalize(vec3(.74,-.62,.31)),n)),13.);
-  float glint=exp(-abs(r-.926)*86.)*(.06+.94*curl);
-  vec3 linen=vec3(1.,.945,.84);
-  col+=glass*(linen*(spec*.81+window*.33+rim*rim*.22)+vec3(1.,.52,.17)*(glint+.38*curl));
-  col*=1.-.84*glass*smoothstep(.96,1.,r);
-  o=vec4(mix(page,col,ink),1.);
+  vec2 aspect=vec2(uRes.x/uRes.y,1.);
+  vec2 lightPos=vec2(.73,.88);
+  vec2 q=(v_uv-lightPos)*aspect;
+  float incidence=inversesqrt(1.+dot(q,q));
+  float power=smoothstep(.002,.383,uP);
+  vec3 daylight=vec3(.69,.46,.24)*incidence;
+  vec3 desk=mix(daylight,vec3(1.),smoothstep(.056,.373,uP));
+  vec3 table=page*power*desk;
+  // The grazing light casts a narrowing shadow onto the actual fibres.
+  float wet=smoothstep(.093,.31,uP);
+  float seal=smoothstep(.279,.508,uP);
+  vec2 p=(v_uv-uTip.xy)*aspect;
+  vec2 offset=vec2(-.063,-.118)*(1.-seal);
+  vec2 shadow=(p-offset)*vec2(.86,1.6)/(.163*(1.-seal)+max(.003,uTip.z*.21));
+  table*=1.-wet*(1.-seal)*.49*exp(-dot(shadow,shadow));
+  table+=stone.rgb*(1.-smoothstep(.128,.351,uP));
+  o=vec4(mix(table,stone.rgb,stone.a),1.);
 }`;
 
   // Copper blooms along the registered drawing, winding outward from the
@@ -227,7 +203,7 @@ void main() {
 uniform sampler2D uA, uB;
 uniform vec2 uRes, uTexel;
 uniform float uP;
-uniform vec3 uPaper, uInk, uSun;
+uniform vec3 uSun;
 float hash(vec2 p) {
   vec3 q=fract(vec3(p.xyx)*.1031);
   q+=dot(q,q.yzx+33.33);
@@ -423,21 +399,19 @@ void main() { o = texture(uImage, v_uv); }`);
         }
       }
 
-      // Palette colour helpers matching Act III's archival paper & India ink across palettes.
+      // Match the reverse of the curling sheet to Act III’s cotton paper.
       const pal = {
         id: '',
-        paper: [0.91, 0.88, 0.82], ink: [0.09, 0.08, 0.07],
+        paper: [0.91, 0.88, 0.82],
       };
       function syncPalette() {
         const p = ctx.palette;
         if (p.id === pal.id) return;
         pal.id = p.id;
         const c2 = p.rgb[2].map((v) => v / 255);
-        const bg = p.bgRgb.map((v) => v / 255);
         const warmPaper = p.id === 'ice' ? [0.89, 0.91, 0.93] : p.id === 'mono' ? [0.89, 0.88, 0.86] : [0.92, 0.89, 0.83];
         for (let i = 0; i < 3; i++) {
           pal.paper[i] = clamp(lerp(warmPaper[i], c2[i], 0.22), 0.78, 0.93);
-          pal.ink[i] = clamp(bg[i] * 0.45 + 0.045, 0.04, 0.14);
         }
       }
 
@@ -504,7 +478,7 @@ void main() { o = texture(uImage, v_uv); }`);
         handoffLog.push({ t: +tNow.toFixed(2), end: -1, kind: 'handoff-' + kind, a: 'act' + (fromIdx + 1), b: 'act' + (toIdx + 1), held: false, beats: dur });
       }
 
-      function renderHandoffPass(kind, p, t, outgoing, arrival) {
+      function renderHandoffPass(kind, p, outgoing, arrival) {
         const prog = joinProgram(kind);
         const u = prog.u;
         // Resolve the moving tracery and light edges at the source scale before the UHD copy.
@@ -526,7 +500,6 @@ void main() { o = texture(uImage, v_uv); }`);
         gl.uniform2f(u.uRes, W, H);
         if (u.uTexel) gl.uniform2f(u.uTexel, 1 / hoW, 1 / hoH);
         gl.uniform1f(u.uP, clamp(p));
-        gl.uniform1f(u.uTime, t % 1000);
         if (u.uWheelPhase) gl.uniform1f(u.uWheelPhase, outgoing ?? 0);
         if (u.uWheelRadius) gl.uniform1f(u.uWheelRadius, DotViz._paradoxMovement.escapeRadius);
         if (u.uSun) gl.uniform3fv(u.uSun, arrival || [.155, .70, .065]);
@@ -536,7 +509,6 @@ void main() { o = texture(uImage, v_uv); }`);
           gl.uniform3f(u.uPlate, outgoing.half, outgoing.centre, outgoing.rail);
         }
         if (u.uPaper) gl.uniform3fv(u.uPaper, pal.paper);
-        if (u.uInk) gl.uniform3fv(u.uInk, pal.ink);
         G.drawFullscreen();
         if (buffered) {
           gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -705,24 +677,28 @@ void main() { o = texture(uImage, v_uv); }`);
           resetGL(gl);
           const passA = ho.kind === '1to2' ? p <= .71 : ho.kind === '3to4' ? p < .93 : ho.kind === '7to8' ? p < .60 : ho.kind === '2to3' ? p < .512 : ho.kind === '4to5' ? p < .52 : ho.kind === '5to6' ? p < .595 : ho.kind === '6to7' ? p < .84 : ho.kind !== '8to1' || p < .975;
           const passB = ho.kind === '4to5' ? p > .13 : ho.kind !== '8to1' || p >= .045;
-          if(ho.kind==='7to8'){
-            acts[ho.to].frame(audio,t,dt,{outFbo:hoB.fbo,outW:hoW,outH:hoH,journeyLyrics:true,handoff:{kind:ho.kind,role:'in',p}});
+          // Some departing surfaces need the actual camera or marks of
+          // their destination. Render that view once, then use its pose.
+          const incomingFirst=ho.kind==='7to8'||ho.kind==='2to3';
+          let arrival;
+          if(incomingFirst){
+            arrival=acts[ho.to].frame(audio,t,dt,{outFbo:hoB.fbo,outW:hoW,outH:hoH,journeyLyrics:true,handoff:{kind:ho.kind,role:'in',p}});
             resetGL(gl);
           }
           const outgoing = passA ? acts[ho.from].frame(audio, t, dt, {
             outFbo: hoA.fbo, outW: hoW, outH: hoH, journeyLyrics: true, suppressMorph: true,
-            handoff: { kind: ho.kind, role: 'out', p, source:ho.kind==='7to8'?hoB.texture:null },
+            handoff: { kind: ho.kind, role: 'out', p, tip:ho.kind==='2to3'?arrival:null, source:ho.kind==='7to8'?hoB.texture:null },
           }) : undefined;
 
           resetGL(gl);
-          const arrival = passB && ho.kind!=='7to8' ? acts[ho.to].frame(audio, t, dt, {
+          if(passB && !incomingFirst) arrival = acts[ho.to].frame(audio, t, dt, {
             outFbo: hoB.fbo, outW: hoW, outH: hoH, journeyLyrics: true, suppressMorph: true,
             handoff: { kind: ho.kind, role: 'in', p, wheelPhase: ho.kind === '4to5' ? outgoing : undefined,
               source: (ho.kind === '5to6' || ho.kind === '6to7') && passA ? hoA.texture : null },
-          }) : undefined;
+          });
 
           resetGL(gl);
-          renderHandoffPass(ho.kind, p, t, outgoing, arrival);
+          renderHandoffPass(ho.kind, p, outgoing, arrival);
           drawLyrics(audio,t);
         },
 
