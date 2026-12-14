@@ -5,9 +5,38 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const {
-  boundaries, chapters, cue, shot, classicLamps, classicCenter, projectionBasis, lampStops,
+  boundaries, chapters, cue, shot, printCamera, classicLamps, classicCenter, projectionBasis, lampStops,
   scoreClock, cityDistance, cityPieces, drawingField, fieldSize, polygonDistance, stairPieces, alongRay, stairLamp,
 } = require('../pages/visualizer/paradox-act6');
+
+// The glass plate fills the frame without clipping a corner at any of
+// the aspect ratios used by the full, tile and mini views. No leaf can
+// catch up to the camera or change the ordering of the shadow stack.
+for (const aspect of [9/16, 1, 4/3, 16/9, 21/9, 32/9]) {
+  const start = printCamera(0, aspect);
+  const halfWidth = start.eye[0] * aspect / (2 * start.lens);
+  assert.ok(start.aim[2]-halfWidth >= 0 && start.aim[2]+halfWidth <= 8);
+  assert.ok(start.aim[1]-start.eye[0]/(2 * start.lens) > 0);
+  let prev = start;
+  for (let frame=1; frame<=719; frame++) {
+    const camera=printCamera(frame/719, aspect);
+    assert.ok(camera.reveal >= prev.reveal && camera.print <= prev.print);
+    assert.ok(camera.nave <= prev.nave && camera.gather >= prev.gather);
+    assert.ok(Math.hypot(...camera.eye.map((n,i)=>n-prev.eye[i])) < .04);
+    let last = camera.eye[0] - 1;
+    for (let j=0; j<8; j++) {
+      const blank = classicCenter[0]+(3.5-j)*.018;
+      const bay = 5.49-(1.57+j*6/19);
+      const x = (blank+(bay-blank)*camera.nave)*camera.reveal;
+      assert.ok(x>=0 && (!camera.reveal || x<last));
+      last=x;
+    }
+    prev=camera;
+  }
+  const delta = [prev.eye,prev.aim,prev.lens].flat().map((n,i)=>n-shot(0,0).flat()[i]);
+  assert.ok(Math.hypot(...delta)<1e-12);
+  assert.equal(prev.nave+prev.print, 0);
+}
 
 assert.equal(boundaries[0], 0);
 assert.equal(boundaries.at(-1), 360);

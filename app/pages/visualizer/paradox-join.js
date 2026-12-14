@@ -238,31 +238,10 @@ float wet(vec2 p) {
   return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
 }
 float lum(vec3 c) { return dot(c,vec3(.23,.66,.11)); }
-vec3 cotton(vec2 q) {
-  float grain=wet(q*vec2(231.,517.));
-  return uPaper*(.99+.035*(grain-.5)+.038*(wet(q*18.)-.5));
-}`;
-  const HO_5TO6_FS = PAPER_HANDOFF + DotViz._paradoxActs.act6.navePrintFS + `
-void main() {
-  if(uP>.49) { o=vec4(texture(uB,v_uv).rgb,1); return; }
-  vec2 q=(v_uv-.5)*vec2(uRes.x/uRes.y,1.);
-  vec3 paper=cotton(q);
-  vec3 stone=texture(uA,v_uv).rgb;
-  float tooth=wet(q*147.);
-  float edge=max(abs(q.x),abs(q.y)*1.13);
-  float cap=mix(1.01,-.14,smoothstep(.007,.29,uP));
-  float front=edge-cap+.042*(wet(q*8.)-.27)+.013*(tooth-.5);
-  float ink=smoothstep(-.050,.044,front);
-  vec3 print=drawNave(uA,v_uv,q,uTexel,paper,smoothstep(.39,.66,uP));
-  vec3 page=mix(stone,print,ink);
-  float pigment=exp(-abs(front)*24.)*smoothstep(.04,.14,uP)*(1.-smoothstep(.22,.31,uP));
-  page=mix(page,vec3(.86,.43,.27),pigment*(.12+.17*tooth));
-  float registration=smoothstep(.37,.49,uP);
-  vec3 wall=texture(uB,v_uv).rgb;
-  o=vec4(mix(page,wall,registration),1.);
-}`;
-  // Act VII reprojects VI's light on the flyleaf and the moving cuts.
-  const HO_6TO7_FS = HEAD + `
+`;
+  // VI registers the nave directly onto the receiving wall. VII projects
+  // VI's light on the flyleaf and the moving cuts. Both resolve just once.
+  const HO_RECEIVER_FS = HEAD + `
 uniform sampler2D uB;
 void main(){ o=texture(uB,v_uv); }`;
   const HO_8TO1_FS = PAPER_HANDOFF + `
@@ -405,7 +384,7 @@ void main() {
 
       const hoProgs = {}, hoSources = {
         '1to2': HO_1TO2_FS, '2to3': HO_2TO3_FS, '3to4': HO_3TO4_FS,
-        '4to5': HO_4TO5_FS, '5to6': HO_5TO6_FS, '6to7': HO_6TO7_FS,
+        '4to5': HO_4TO5_FS, '5to6': HO_RECEIVER_FS, '6to7': HO_RECEIVER_FS,
         '7to8': HEAD + `
 uniform sampler2D uA,uB;uniform float uP;
 void main(){
@@ -538,7 +517,6 @@ void main() { o = texture(uImage, v_uv); }`);
         // Resolve the moving tracery and light edges at the source scale before the UHD copy.
         const buffered = W * H > 3.2e6 && (
           (kind === '4to5' && p > .13 && p < .52) ||
-          (kind === '5to6' && p <= .49) ||
           (kind === '8to1' && p > .045 && p < .975)
         );
         if (buffered) {
@@ -740,8 +718,8 @@ void main() { o = texture(uImage, v_uv); }`);
           const p = clamp(ho.p);
 
           resetGL(gl);
-          const passA = ho.kind === '4to5' ? p < .52 : ho.kind === '5to6' ? p < .70 : ho.kind === '6to7' ? p < .84 : ho.kind !== '8to1' || p < .975;
-          const passB = ho.kind === '4to5' ? p > .13 : ho.kind === '5to6' ? p >= .37 : ho.kind !== '8to1' || p >= .045;
+          const passA = ho.kind === '4to5' ? p < .52 : ho.kind === '5to6' ? p < .595 : ho.kind === '6to7' ? p < .84 : ho.kind !== '8to1' || p < .975;
+          const passB = ho.kind === '4to5' ? p > .13 : ho.kind !== '8to1' || p >= .045;
           if(ho.kind==='7to8'){
             acts[ho.to].frame(audio,t,dt,{outFbo:hoB.fbo,outW:hoW,outH:hoH,journeyLyrics:true,handoff:{kind:ho.kind,role:'in',p}});
             resetGL(gl);

@@ -305,7 +305,22 @@
     }
   }
 
-  if (typeof module !== 'undefined') module.exports = { chapters, boundaries, cue, shot, classicLamps, classicCenter, projectionBasis, scoreClock, cityDistance, cityPieces, drawingField, fieldSize, polygonDistance, stairPieces, alongRay, stairLamp, lampStops };
+  // Hold a face-on pinhole camera for the deposit, then make room for
+  // the foremost arch before swinging round to the first lamp.
+  function printCamera(hp, aspect) {
+    const pull=smooth((hp-.245)/.42), orbit=smooth((hp-.45)/.55);
+    const head=shot(0,0);
+    return {
+      eye:blend([2.89+2.60*pull,2.13,4.13],head[0],orbit),
+      aim:blend([0,2.13,4.13],head[1],orbit),
+      lens:mix(.98*Math.max(1,aspect/2.50),head[2],orbit),
+      reveal:smooth((hp-.31)/.36), nave:1-smooth((hp-.665)/.335),
+      print:1-smooth((hp-.295)/.30), gather:clamp((hp-.01)/.34),
+      light:.73-.51*orbit,
+    };
+  }
+
+  if (typeof module !== 'undefined') module.exports = { chapters, boundaries, cue, shot, printCamera, classicLamps, classicCenter, projectionBasis, scoreClock, cityDistance, cityPieces, drawingField, fieldSize, polygonDistance, stairPieces, alongRay, stairLamp, lampStops };
   if (typeof DotViz === 'undefined') return;
 
   function stairDestination(index) {
@@ -624,32 +639,6 @@ float fragments(vec3 p) {
   return min(d,wire)+gather*.105;
 }
 const vec2 NAVE_HOTSPOT=vec2(4.13,1.43);
-float naveProfile(vec2 k) {
-  float archway=arch(k*vec2(1.,1.43),.334,.098);
-  float shell=max(max(archway,-arch((k+vec2(0.,.016))*vec2(1.,1.51),.302,.078)),-k.y-.238);
-  vec2 pillar=vec2(abs(k.x)-.313,k.y+.129);
-  vec2 aisle=vec2(abs(k.x)-.434,k.y+.096);
-  float flying=max(abs(arch(aisle*vec2(1.,1.52),.152,-.065))-.014,-aisle.y-.125);
-  return min(shell,min(box2(pillar,vec2(.028,.109)),flying));
-}
-float naveHoops(vec3 p) {
-  vec3 l=uLamp[0].xyz;
-  float axial=l.x-p.x;
-  vec2 q=p.zy-mix(NAVE_HOTSPOT,l.zy,p.x/l.x);
-  // Cathedral bays are six units apart. Keep the 1:19 spacing
-  // along the lamp's projection axis and register to its vanishing point.
-  const float spacing=6./19.;
-  float moved=mix(.17,spacing,uNave);
-  float near=mix(2.15,1.57,uNave);
-  float gate=clamp(floor((axial-near)/moved+.5),0.,7.);
-  float d=10.;
-  for(int i=-1;i<=1;i++) {
-    float j=clamp(gate+float(i),0.,7.);
-    float rib=abs(axial-(near+j*moved));
-    d=min(d,max(naveProfile(rot(q,(1.-uNave)*(j-3.5)*.57)),rib-.020));
-  }
-  return d;
-}
 float screenSet(vec3 p) {
   vec3 l=uLamp[0].xyz;
   float t=l.x/max(.10,l.x-p.x);
@@ -673,7 +662,6 @@ vec3 form(vec3 p) {
 }
 float sculpture(vec3 p) {
   vec3 q=p-uCenter;
-  if(uNave>.94) return naveHoops(p);
   if(uPanel>.80) return screenSet(p);
   if(uStairRelease>.001 && uShatter<.985) return uShatter>.001?fragments(p)+(1.-uShatter)*.37:4.;
   if(uStage.z>.998 && uPanel<.005) return colouredSet(p);
@@ -738,7 +726,8 @@ float sculpture(vec3 p) {
   }
   if(uPanel>.005) face=min(face,screenSet(p));
   if(uShatter>.001) face=min(face+uShatter*.32,debris);
-  if(uNave>.005) face=min(face+max(0.,uNave-.45)*.19,naveHoops(p)+(1.-uNave)*.25);
+  // The stack creases around the blank. Only form it behind the travelling fold.
+  if(uNave>.001) face=max(face,q.y-1.6+3.2*smoothstep(.02,.31,uNave));
   return face;
 }
 vec2 interval(vec3 ro,vec3 rd,vec3 center,vec3 halfSize) {
@@ -758,7 +747,6 @@ vec3 traceObject(vec3 ro,vec3 rd,float limit,int steps) {
   if(uSet.x>.76 && uPanel<.005 && uStage.z<.004 && uPeel<.044) return vec3(limit,.34,limit);
   if(uSet.w>.85 && uPanel<.005 && uPeel<.044) return vec3(limit,.34,limit);
   vec3 center=uCenter, dims=vec3(1.79,1.48,1.73);
-  if(uNave>.005) { center=mix(center,uLamp[0].xyz+uAim[0].xyz*2.68,uNave); dims=vec3(2.15,1.90,2.09); }
   if(uPanel>.005) dims=vec3(2.25,1.83,2.34);
   if(uShatter>.55) dims=vec3(1.72,1.45,1.70);
   vec2 span=interval(ro,rd,center,dims);
@@ -819,20 +807,23 @@ vec3 drawNave(sampler2D source,vec2 uv,vec2 q,vec2 texel,vec3 cream,float gather
   vec4 dx=texture(source,uv+vec2(texel.x,0.))-texture(source,uv-vec2(texel.x,0.));
   vec4 dy=texture(source,uv+vec2(0.,texel.y))-texture(source,uv-vec2(0.,texel.y));
   float blue=smoothstep(.04,.31,stone.b-stone.r);
-  float dark=(1.-smoothstep(.033,.32,printLight(stone.rgb)))*
-    smoothstep(.028,.16,stone.a)*(1.-.87*blue);
-  float edge=(abs(printLight(dx.rgb))+abs(printLight(dy.rgb)))*(1.-.92*blue)+
-    1.32*(abs(dx.a)+abs(dy.a));
-  vec2 row=vec2(q.x+q.y,q.y-q.x)*155.;
-  vec2 line=1.-smoothstep(vec2(.060),vec2(.252),abs(fract(row)-.5));
-  float crosshatch=max(line.x,line.y*smoothstep(.21,.76,dark));
-  float ink=clamp(.86*crosshatch*dark+edge*2.56,0.,.98);
-  vec3 drawing=mix(cream,vec3(.033,.025,.021),ink);
-  const vec2 focus=vec2(.5,.263);
-  vec2 from=focus+(uv-focus)/mix(1.,.25,gathered);
-  float within=step(0.,min(min(from.x,1.-from.x),min(from.y,1.-from.y)));
-  float warmth=printWarm(texture(source,clamp(from,0.,1.)).rgb)*within;
-  return mix(drawing,vec3(1.,.66,.25),warmth*(.89-.45*gathered));
+  float dark=(1.-smoothstep(.032,.38,printLight(stone.rgb)))*
+    smoothstep(.028,.16,stone.a)*(1.-.77*blue);
+  float etch=(abs(printLight(dx.rgb))+abs(printLight(dy.rgb)))*(1.-.86*blue)+
+    1.6*(abs(dx.a)+abs(dy.a));
+  vec2 line=sin(vec2(q.x+q.y,q.y-q.x)*494.);
+  float hatch=max(line.x,line.y*smoothstep(.15,.83,dark));
+  float ink=clamp((.37+.27*hatch)*dark+etch*2.17,0.,.99);
+  vec3 pigment=mix(vec3(.032,.066,.132),vec3(.11,.35,.60),blue);
+  vec3 drawing=mix(cream,pigment,ink);
+  float leaf=printWarm(stone.rgb)+clamp(etch-.36,0.,.46)*smoothstep(.2,.8,stone.r);
+  drawing=mix(drawing,vec3(.90,.55,.13),min(1.,leaf));
+  // The stone deposits ink from the depths of the aisle out to the piers.
+  // Local edges glint as the light reaches them. No screen-aligned wipe.
+  float wave=.22+.46*min(1.13,length(q-vec2(0.,-.19)))+.22*stone.a-.058*blue;
+  float front=gathered*1.27-wave;
+  vec3 col=mix(stone.rgb,drawing,smoothstep(-.155,.30,front));
+  return col+vec3(.32,.20,.044)*exp(-abs(front)*21.)*min(1.,etch*3.);
 }`;
   const sceneFS = head + state + camera + navePrintFS + `
 uniform sampler2D uMaps, uNavePrint;
@@ -902,20 +893,66 @@ float gelShadow(vec3 lamp,vec3 ray) {
   float fold=tf>.015&&tf<.995?gelPaper((r+tf*v).xy)/tf:1.;
   return min(min(arch,tower),min(stairs,fold));
 }
+// Leaf coordinates live on the receiving wall. Moving a cutout along the
+// light rays changes its parallax but never moves its print on the wall.
+float ribPlane(float j) {
+  float open=uLamp[0].x-(1.57+j*6./19.);
+  return mix(uCenter.x+(3.5-j)*.018,open,uNave)*uReveal;
+}
+float ribCut(vec2 q,float j) {
+  float close=1.-uNave;
+  float scale=(1.57+j*6./19.)/5.49;
+  vec2 v=q-mix(NAVE_HOTSPOT,vec2(2.94,2.47),close);
+  vec2 k=v*scale;
+  float outer=max(arch(k*vec2(1.,1.43),.334,.098),-k.y-.238)/scale;
+  float inner=arch((k+vec2(0.,.016))*vec2(1.,1.51),.302,.078)/scale;
+  float shell=max(mix(outer,box2(v,vec2(.91)),close),-inner-close*1.42);
+  vec2 pillar=vec2(abs(k.x)-.313,k.y+.129);
+  vec2 aisle=vec2(abs(k.x)-.434,k.y+.096);
+  float flying=max(abs(arch(aisle*vec2(1.,1.52),.152,-.065))-.014,-aisle.y-.125);
+  return min(shell,(min(box2(pillar,vec2(.028,.109)),flying)+close*.060)/scale);
+}
 float naveShadow(vec2 q,float axial,out float ribs) {
-  // Project each physical rib onto the same plane. Keep its ink edge visible
-  // where several thin casts overlap, like the ribs in the printed nave.
   float d=1.;
   ribs=0.;
   for(int j=0;j<8;j++) {
-    float bay=1.57+float(j)*6./19.;
-    if(bay>=axial) break;
-    float scale=bay/uLamp[0].x;
-    float rib=naveProfile((q-NAVE_HOTSPOT)*scale)/scale;
+    if(uLamp[0].x-ribPlane(float(j))>axial+.001) break;
+    float rib=ribCut(q,float(j));
     d=min(d,rib);
-    ribs=max(ribs,stroke(rib,.009,.009));
+    ribs=max(ribs,stroke(rib,.009,.009)*uNave);
   }
   return d;
+}
+vec3 liftRibs(vec3 rd,vec3 col,inout float depth) {
+  if(rd.x>=-.001) return col;
+  vec3 l=uLamp[0].xyz;
+  for(int i=7;i>=0;i--) {
+    float j=float(i);
+    float x=ribPlane(j);
+    float t=(x-uEye.x)/rd.x;
+    if(t<.001 || t>=depth) continue;
+    vec3 pt=uEye+rd*t;
+    float project=l.x/(l.x-x);
+    vec2 stamp=l.zy+(pt.zy-l.zy)*project;
+    float edge=ribCut(stamp,j);
+    float w=clamp(t*project/(uLens*uRes.y),.002,.048);
+    float crease=1.6-3.2*smoothstep(.02,.31,uNave);
+    edge=max(edge,crease-(pt.y-uCenter.y));
+    if(edge>w) continue;
+    float rim=1.-smoothstep(.005,.014+w,abs(edge+.014));
+    float glow=clamp(.24+.08*j+.2*sin(stamp.x*6.+stamp.y*5.+j),0.,1.);
+    vec3 enamel=mix(vec3(.026,.071,.11),vec3(.085,.29,.34),glow);
+    vec3 metal=mix(vec3(.68,.30,.055),vec3(1.,.88,.50),glow);
+    float cover=1.-smoothstep(-w,w,edge);
+    // A row of inlaid brass bosses along the voussoirs and columns.
+    vec2 k=(stamp-NAVE_HOTSPOT)*((1.57+j*6./19.)/5.49);
+    float along=k.y<.068?k.y-.068:.47*atan((k.y-.068)*.78,abs(k.x)+.224);
+    float bead=length(vec2(mod(along+.029,.058)-.029,edge*.31+.017));
+    float brass=max(rim,(1.-smoothstep(.002,.006+w*.14,bead))*uNave*(1.-smoothstep(.01,.036,w)));
+    col=mix(col,mix(enamel,metal,brass),cover*smoothstep(0.,.075,uReveal));
+    if(cover>.5) depth=t;
+  }
+  return col;
 }
 vec3 paintedRoom(vec3 p,int wall,float aa) {
   float back=wall==0?uBack:0.;
@@ -980,13 +1017,13 @@ vec3 paintedRoom(vec3 p,int wall,float aa) {
       tap=vec3(dist-2.,.091+shape*2.7,1.);
     } else if(uStage.z>.998 && uPanel<.005) {
       tap=vec3(dist-2.,.091+gelShadow(uLamp[i].xyz,v)*5.4,1.);
-    } else if(uNave>.999 && i==0) {
+    } else if(uNave>.005 && i==0) {
       float axial=-v.x;
       vec2 projected=uLamp[0].zy+v.zy*uLamp[0].x/max(.001,axial);
-      float drawDistance=box2(projected-NAVE_HOTSPOT-vec2(0.,.39),vec2(2.27,1.52));
+      float drawDistance=box2(projected-vec2(3.64,2.),vec2(2.66,1.81));
       float projectedDistance=drawDistance>.2?1.:naveShadow(projected,axial,ribs);
       if(wall!=0) ribs=0.;
-      tap=vec3(dist-2.,.091+projectedDistance*5.4,1.);
+      tap=vec3(dist-2.,.091+projectedDistance*mix(2.7,5.4,uNave),1.);
     } else if (uSet.x>.98 && uSet.z>.999 && ((uSet.y<.001 && i==0 && wall==0) || (uSet.y>.999 && i==1 && wall==1))) {
       tap=vec3(dist-1.,.091+cityInk(q,uSet.y)*2.35,1.);
       exact=true;
@@ -1164,20 +1201,24 @@ vec3 paintedRoom(vec3 p,int wall,float aa) {
   if(uNave>.005 && wall==0) {
     // At registration the camera is normal to the wall. The print keeps
     // the same perspective chart as the camera withdraws along its normal.
-    vec2 printQ=vec2(4.13-q.x,q.y-2.13)*(.98/2.89);
+    vec2 printQ=vec2(4.13-q.x,q.y-2.13)*(.98/2.89)*max(1.,uRes.x/uRes.y/2.50);
     vec2 uv=printQ/vec2(uRes.x/uRes.y,1.)+.5;
     float margin=min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y));
-    float area=smoothstep(mix(-.11,.001,uGather),mix(-.07,.14,uGather),margin);
+    float area=smoothstep(mix(-.11,.001,1.-uPrint),mix(-.07,.14,1.-uPrint),margin);
     if(uHasPrint>0 && area>.001 && uPrint>.001) {
       vec3 cream=page*vec3(1.014,.999,.951);
       vec2 texel=1./vec2(textureSize(uNavePrint,0));
       vec3 drawing=drawNave(uNavePrint,uv,printQ,texel,cream,uGather);
-      color=mix(color,drawing,area*uPrint);
+      // Outside ink lifts first. The last marks to leave are on the
+      // central arch, directly behind the brass leaves as they peel up.
+      float radius=length(printQ+vec2(0.,.16));
+      float ink=smoothstep(.03,.38,uPrint-.57*min(1.,radius));
+      color=mix(color,drawing,area*ink);
     }
     vec2 r=(q-NAVE_HOTSPOT)*vec2(.93,1.06);
     float hotspot=exp(-dot(r,r)*30.);
     float pool=exp(-dot(r,r)*5.5);
-    float ignition=.19+.81*uGather;
+    float ignition=uGather*uGather;
     color=mix(color,vec3(1.,.90,.69),(hotspot*.86+pool*.27)*uNave*ignition*(1.-core*.96));
   }
   if(wall==0 && uPanel>.01) {
@@ -1385,14 +1426,7 @@ void main() {
   float aa=clamp(length(fwidth(q))*.47,.002,.034);
   vec3 color;
   if(uBack<.5 || wall!=0) {
-    float nearClip=0.;
-    if(uNave>.999 && uReveal<1.) {
-      // Uncover complete ribs as the lens leaves the wall, between bay planes.
-      float bay=1.57+(7.5-floor(uReveal*8.))*6./19.;
-      nearClip=clamp((uEye.x-uLamp[0].x+bay)/max(.001,-rd.x),0.,depth);
-    }
-    vec3 obj=traceObject(uEye+rd*nearClip,rd,depth-nearClip,uSteps);
-    obj.xz+=nearClip;
+    vec3 obj=uNave>.31?vec3(depth,.34,depth):traceObject(uEye,rd,depth,uSteps);
     float ball=traceBall(uEye,rd,obj.x);
     if(ball<obj.x) {
       depth=ball;
@@ -1408,6 +1442,7 @@ void main() {
       float outline=1.-smoothstep(edgeWidth*.65,edgeWidth*1.23,obj.y);
       color=mix(color,INK,outline*.87);
     }
+    if(uNave>.005 && uReveal>.0001) color=liftRibs(rd,color,depth);
     color=hardware(uEye,rd,color,depth);
   } else color=paintedRoom(p,wall,aa);
   if(uMeshDepth>0) gl_FragDepth=depth/55.;
@@ -1623,7 +1658,6 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
   }
 
   (DotViz._paradoxActs = DotViz._paradoxActs || {}).act6 = {
-    navePrintFS,
     create(ctx) {
       const drawLyrics = globalThis.DotVizParadoxLyrics?.create(ctx, 6) || (() => {});
       const G=ctx.gl, gl=G.gl;
@@ -1763,17 +1797,8 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
           const flare=(cueBeat)=>Math.exp(-Math.max(0,at-cueBeat)*1.12)*smooth((at-cueBeat+.035)/.035);
           const flash=handoff?0:Math.max(flare(96),flare(288));
           if(handoff?.kind==='5to6') {
-            const hp=handoff.p;
-            const pull=smooth((hp-.50)/.24), orbit=smooth((hp-.70)/.28);
-            reveal=smooth((hp-.704)/.17);
-            nave=1-smooth((hp-.884)/.116);
-            print=1-smooth((hp-.48)/.21);
-            gather=smooth((hp-.39)/.27);
-            const head=shot(0,0);
-            eye=blend([2.89+2.08*pull,2.13,4.13],head[0],orbit);
-            aim=blend([0,2.13,4.13],head[1],orbit);
-            lens=mix(.98,head[2],orbit);
-            at=0; clock=0; morph=0; colour=0; night=0; peel=0; shatter=0; light=.73-.56*orbit; back=0;
+            ({eye,aim,lens,reveal,nave,print,gather,light}=printCamera(handoff.p,w/h));
+            at=0; clock=0; morph=0; colour=0; night=0; peel=0; shatter=0; back=0;
           } else if(handoff?.kind==='6to7') {
             const hp=handoff.p;
             [eye,aim,lens]=shot(7,1);
@@ -1787,6 +1812,9 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
             smooth((at-190)/23),panel), stair:handoff?0:smooth((at-230)/10)*(1-smooth((at-292)/9)),
             cityLight:handoff?0:smooth((at-74)/20)*(1-smooth((at-157)/7)), bridge, dance, flash, snare };
           const dyn=layout(at,clock,morph,handoff?0:city,colour,night,peel,nave,growth,kick,panel,env);
+          // Light the lamp as the gold image sets. Otherwise its volume
+          // brightens the nave a full frame before the print even begins.
+          if (handoff?.kind==='5to6') dyn.src[3]*=smooth(gather);
           // Light the physical gels independently. Only the lamp brightness
           // changes, keeping the projected silhouettes registered to the set.
           if (!handoff && colour > 0) {
@@ -1859,7 +1887,7 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
             gl.uniform4f(u.uSet,handoff?0:city,bridge,loose<.0001?1:0,handoff?0:staircase);
             gl.uniform3fv(u.uBall,ball); gl.uniform1i(u.uMeshDepth,meshes?1:0);
             gl.uniform1f(u.uDance,dance); gl.uniform1f(u.uFlash,flash);
-            gl.uniform1f(u.uDraw,handoff?1:index===0?penFront(at):index===3?penFront(at-96):index===6&&at>=288?penFront(at-288):1);
+            gl.uniform1f(u.uDraw,handoff?.kind==='5to6'?mix(penFront(0),1,nave):handoff?1:index===0?penFront(at):index===3?penFront(at-96):index===6&&at>=288?penFront(at-288):1);
             gl.uniform1f(u.uWet,index===3?smooth((at-95.6)/4.):index===6&&at>=288?smooth((at-288)/4.):1);
             gl.uniform1f(u.uStairRelease,handoff?0:paperPeel);
             bind(fieldTex,2,u.uCityField);
@@ -1901,7 +1929,7 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
           }
           const casts=ctx.settings?.shadows!==false;
           const classicCasts=!handoff&&index<2&&dance<.00001&&(dyn.cut[0]<.001||dyn.cut[1]>.999);
-          const analytical=classicCasts||(colour>.998&&panel<.005&&!meshes)||nave>.999;
+          const analytical=classicCasts||(colour>.998&&panel<.005&&!meshes)||nave>.005;
           if(casts&&!analytical) {
             maps.bind(); depthBuffer(maps,meshes); use(shadow); G.drawFullscreen();
             if(meshes) for(let i=0;i<dyn.count;i++) {
