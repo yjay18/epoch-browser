@@ -2742,6 +2742,9 @@ void main() {
         }
         gl.bindVertexArray(null);
         gl.disable(gl.DEPTH_TEST);
+        // Only colour survives this pass. Tile renderers can discard depth
+        // before resolving MSAA and start each full overwrite from a clear.
+        gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]);
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, msaaFbo);
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, tA.fbo);
         gl.blitFramebuffer(0, 0, vw, vh, 0, 0, vw, vh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
@@ -3259,6 +3262,7 @@ void main() {
 
           // ---- post to output framebuffer (screen or offscreen handover FBO)
           gl.bindFramebuffer(gl.FRAMEBUFFER, outFbo);
+          if (!outFbo) gl.clear(gl.COLOR_BUFFER_BIT);
           gl.viewport(0, 0, outW, outH);
           gl.useProgram(post.p);
           const u = post.u;

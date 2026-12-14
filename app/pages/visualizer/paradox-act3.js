@@ -2495,7 +2495,7 @@ void main() {
           gl.viewport(0, 0, vrw, vrh);
           gl.depthMask(true);
           gl.clearDepth(1.0);
-          gl.clear(gl.DEPTH_BUFFER_BIT);
+          gl.clear(gl.DEPTH_BUFFER_BIT | (outFbo ? 0 : gl.COLOR_BUFFER_BIT));
           gl.disable(gl.DEPTH_TEST);
 
           // Pass 1: Cotton paper + watercolour washes + creases
@@ -2631,9 +2631,11 @@ void main() {
           gl.disable(gl.DEPTH_TEST);
           gl.depthMask(true);
 
+          gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]);
           // Present sceneTex cleanly to the target framebuffer (screen or offscreen handover FBO)
           gl.bindFramebuffer(gl.FRAMEBUFFER, outFbo);
           gl.viewport(0, 0, outW, outH);
+          if (!outFbo) gl.clear(gl.COLOR_BUFFER_BIT);
           gl.useProgram(blitP.p);
           gl.activeTexture(gl.TEXTURE0);
           gl.bindTexture(gl.TEXTURE_2D, sceneTex);

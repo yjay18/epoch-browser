@@ -1310,12 +1310,14 @@ void main() { o=texture(uImage,v_uv); }`;
           const budget=sceneBudget[quality] || sceneBudget.full;
           // At UHD the draw-to-screen copy also has a cost. Keep the two
           // expensive lenses on their smaller budgets before reconstruction.
-          const cap=index===4 ? (large?912:1152) : index===6 ? (large?1088:1216) : large?1144:budget;
+          const cap=index===4 ? (large?912:1152) : index===6 ? (large?1088:1216) : large?1112:budget;
           const compact=quality==='mini'||quality==='tile';
           const width=Math.max(2,Math.round(Math.min(compact?w*.76:w,budget,cap)));
           const height=Math.max(2,Math.round(h*width/w));
           scene.resize(width,height);
-          const lightScale=compact?3:2;
+          // The shafts are reconstructed against scene depth. At UHD
+          // keep more samples on the stone and tracery than the mist.
+          const lightScale=compact?3:large?2.5:2;
           volume.resize(Math.ceil(width/lightScale),Math.ceil(height/lightScale));
           const resolveW=Math.min(w,large?1472:1664), resolveH=Math.max(2,Math.round(h*resolveW/w));
           const upsample=resolveW<w;
@@ -1402,6 +1404,7 @@ void main() { o=texture(uImage,v_uv); }`;
           if(upsample) {
             gl.bindFramebuffer(gl.FRAMEBUFFER,opts.outFbo||null);
             gl.viewport(0,0,w,h);
+            gl.clear(gl.COLOR_BUFFER_BIT);
             gl.useProgram(display.p);
             bind(image.texture,0,display.u.uImage);
             G.drawFullscreen();

@@ -1005,7 +1005,7 @@ void main(){
         if(exit)[yaw,elev,span,x,y,z,persp]=exit.pose;
         const eye=[Math.sin(yaw)*Math.cos(elev),Math.sin(elev),Math.cos(yaw)*Math.cos(elev)];
         const right=unit(cross([0,1,0],eye)),up=cross(eye,right);
-        const fullBudget=w*h>3.2e6?1600000:2073600;
+        const fullBudget=w*h>3.2e6?1536000:2073600;
         const budget={tile:90000,mini:190000,home:680000,full:fullBudget}[ctx.quality]||fullBudget;
         const scale=Math.min(1,Math.sqrt(budget/(w*h))),iw=Math.max(2,Math.round(w*scale)),ih=Math.max(2,Math.round(h*scale));
         if(iw!==oldW||ih!==oldH){target.resize(iw,ih);attach(target.fbo,depth,iw,ih);oldW=iw;oldH=ih;}
@@ -1014,6 +1014,7 @@ void main(){
         gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);gl.enable(gl.DEPTH_TEST);gl.depthMask(true);gl.depthFunc(gl.LEQUAL);
         map.bind();gl.clearColor(0,0,0,1);gl.clearDepth(1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
         gl.useProgram(shadow.p);gl.drawArrays(gl.TRIANGLES,0,count/10);
+        gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]);
         // Keep the last night exposure as the closed book starts to open.
         const opening=hand?.role==='out'?smooth(hand.p/.36):1;
         const studio=s.i===0?smooth((s.p-.28)/.72):s.i===6?(exit?opening:1-smooth(s.p)):s.i===7?0:1;
@@ -1040,8 +1041,10 @@ void main(){
         gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,hand?.source||map.texture);gl.uniform1i(u.room,1);
         gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,map.texture);gl.uniform1i(u.shadows,0);
         gl.drawArrays(gl.TRIANGLES,0,count/10);
+        gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]);
         gl.disable(gl.DEPTH_TEST);gl.bindVertexArray(null);
         gl.bindFramebuffer(gl.FRAMEBUFFER,opts.outFbo||null);gl.viewport(0,0,w,h);
+        gl.clear(gl.COLOR_BUFFER_BIT);
         gl.useProgram(copy.p);gl.bindTexture(gl.TEXTURE_2D,target.texture);gl.uniform1i(copy.u.image,0);G.drawFullscreen();
         if(!opts.journeyLyrics)drawLyrics(audio,t,w,h);
       },

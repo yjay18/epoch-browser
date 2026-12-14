@@ -523,7 +523,7 @@ void main(){
     const drawLyrics=globalThis.DotVizParadoxLyrics?.create(ctx,8)||(()=>{});
     const G=ctx.gl,gl=G.gl,seed=ctx.rand();
     let surface,present,sampler,stock,movement=0;
-    let W=2,H=2,beat=0,tail=0,posed=null,s=cue(0,360),program,vao,indices,sealCount,depth,dw,dh;
+    let W=2,H=2,beat=0,tail=0,posed=null,s=cue(0,360),program,vao,indices,sealCount,flatOffset,depth,dw,dh;
     const uniforms={};
     const scalar=(k,v)=>gl.uniform1f(uniforms[k],v);
     const vector=(k,v)=>gl.uniform3fv(uniforms[k],v);
@@ -576,6 +576,11 @@ void main(){
         faces.push(centre,first,next,centre+1,next+1,first+1,first,first+1,next,next,next+1,first+1);
       }
       sealCount=sides*12;
+      // The unembossed sheet is a single plane. Use the same four
+      // corners and interpolated world coordinates without the grid.
+      const last=n*(n+1);
+      flatOffset=faces.length*Uint16Array.BYTES_PER_ELEMENT;
+      faces.push(0,n,last,last,n,last+n);
       gl.bindBuffer(gl.ARRAY_BUFFER,G.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(points),gl.STATIC_DRAW);
       gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,3,gl.FLOAT,false,0,0);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,G.createBuffer());gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(faces),gl.STATIC_DRAW);
@@ -658,7 +663,8 @@ void main(){color=texture(sheet,v_uv);}`);
           gl.uniformMatrix3fv(uniforms.castEnds,false,projected.slice(0,3).flat());
           vector('freeEnd',projected[3]);
         }
-        gl.drawElements(gl.TRIANGLES,indices,gl.UNSIGNED_SHORT,0);
+        if(params.relief>0) gl.drawElements(gl.TRIANGLES,indices,gl.UNSIGNED_SHORT,0);
+        else gl.drawElements(gl.TRIANGLES,6,gl.UNSIGNED_SHORT,flatOffset);
         if(i===4){
           const half=thickness(b);
           if(half>.0001){
@@ -705,6 +711,7 @@ void main(){color=texture(sheet,v_uv);}`);
         gl.invalidateFramebuffer(gl.FRAMEBUFFER,[gl.DEPTH_ATTACHMENT]);
         gl.bindVertexArray(null);gl.disable(gl.DEPTH_TEST);
         gl.bindFramebuffer(gl.FRAMEBUFFER,opts.outFbo||null);gl.viewport(0,0,w,h);
+        gl.clear(gl.COLOR_BUFFER_BIT);
         gl.useProgram(present);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,surface.texture);
         gl.uniform1i(sampler,0);G.drawFullscreen();
         if(!opts.journeyLyrics)drawLyrics(audio,t,w,h);

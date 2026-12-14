@@ -1917,7 +1917,7 @@
           }
 
           sceneTarget.bind();
-          gl.clear(gl.DEPTH_BUFFER_BIT);
+          gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT);
           gl.disable(gl.DEPTH_TEST);
           gl.useProgram(backdrop.p);
           let u = backdrop.u;
@@ -1956,6 +1956,7 @@
           gl.disable(gl.BLEND);
           gl.disable(gl.DEPTH_TEST);
           gl.depthMask(true);
+          gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]);
           gl.bindVertexArray(null);
 
           if (!mini) {
@@ -1981,6 +1982,7 @@
 
           gl.bindFramebuffer(gl.FRAMEBUFFER, opts.outFbo || null);
           gl.viewport(0, 0, outW, outH);
+          gl.clear(gl.COLOR_BUFFER_BIT);
           gl.useProgram(post.p);
           u = post.u;
           gl.activeTexture(gl.TEXTURE0);
