@@ -18,7 +18,7 @@
  */
 (function () {
   'use strict';
-  const { clamp, lerp, createRng } = DotViz.util;
+  const { clamp, createRng } = DotViz.util;
   const PI = Math.PI;
 
   const HEAD = '#version 300 es\nprecision highp float;\nin vec2 v_uv;\nout vec4 o;\n';
@@ -81,68 +81,47 @@ void main() {
   o=vec4(mix(table,stone.rgb,stone.a),1.);
 }`;
 
-  // Copper blooms along the registered drawing, winding outward from the
-  // arbor. Keep the movement in front as the backing paper curls away.
+  // Print along each wheel's teeth in mesh coordinates. Act IV passes
+  // the local coverage of the struck metal. It also casts that part's
+  // shadow immediately, even when the adjoining part is still ink.
   const HO_3TO4_FS = HEAD + `
 uniform sampler2D uA, uB;
 uniform vec2 uRes;
 uniform float uP;
-uniform vec3 uPaper;
 
 void main() {
-  vec4 metal = texture(uB, v_uv);
-  if (uP >= .93) { o = vec4(metal.rgb, 1.); return; }
-  vec3 paper = texture(uA, v_uv).rgb;
-  vec2 q = v_uv - .5;
-  float aspect = uRes.x/uRes.y;
-  vec2 xy = q*vec2(aspect,1.)*max(1.,1.6/aspect);
-  float aa = 1.5 / max(1., uRes.y);
-  float r = length(xy);
-  float heat = smoothstep(.01,.162,uP)*(1.-smoothstep(.162,.239,uP));
-  paper *= 1.-heat*.33*exp(-r*14.);
-  paper += heat*vec3(1.,.51,.092)*(exp(-r*92.)+.42*exp(-abs(xy.y)*664.-abs(xy.x)*27.));
-  if (uP <= .12) { o = vec4(paper,1.); return; }
-  float angle = atan(xy.y,xy.x+.000001);
-  float facet = .004*cos(angle*16.+r*53.)+.005*sin(angle*5.-r*24.);
-  float travel = mix(-.04,.636,smoothstep(.12,.638,uP));
-  float front = travel-r-facet*smoothstep(.0,.09,r);
+  vec4 metal=texture(uB,v_uv);
+  if(uP>=.93){o=vec4(metal.rgb,1.);return;}
 
-  // The actual texture mask includes the teeth and holes between the
-  // meridians. The curling strip, never the metalwork, exposes its reverse.
-  float p = smoothstep(.405,.93,uP);
-  vec2 n = normalize(vec2(1.,-.31));
-  float ordinate = dot(q,vec2(-n.y,n.x));
-  float hinge = mix(.66,-.81,p) + sin(ordinate*4.5+.7)*(.049*sin(3.141593*p));
-  float d = dot(q,n)-hinge;
-  float radius = .112+.055*sin(3.141593*p);
-  float free = smoothstep(radius-aa,radius+aa,d);
-  float lift = smoothstep(.34,.72,uP);
-  vec2 offset = vec2(-.021/aspect,.031) * lift;
-  float shade = texture(uB,v_uv+offset*.32).a*.45 + texture(uB,v_uv+offset*.74).a*.32
-              + texture(uB,v_uv+offset).a*.23;
-  vec3 backing = paper*(1.-exp(-abs(d)*24.)*.15);
-  if (d >= 0. && free < 1.) {
-    float h = clamp(d/radius,0.,1.);
-    float theta = asin(h);
-    vec2 rolled = clamp(v_uv+n*(theta*radius-d),0.,1.);
-    vec3 fibers = texture(uA,rolled).rgb;
-    vec3 back = mix(uPaper*vec3(.82,.76,.67),max(fibers,uPaper*.83)*vec3(.98,.93,.83),.66);
-    float bendLight = .84+.29*sin(theta*1.9)-.10*h*h;
-    backing = mix(fibers*.85,back*bendLight,smoothstep(.10,.66,h));
-    backing += vec3(.22,.18,.109)*exp(-abs(d-radius+.002)*460.);
-  }
-  backing *= 1.-shade*lift*.52;
-  float shadow = exp(-max(d-radius,0.)*16.)*.60;
-  vec3 ground = mix(backing,metal.rgb*(1.-shadow),free);
+  vec3 fibres=texture(uA,v_uv).rgb;
+  float aspect=uRes.x/uRes.y;
+  float height=smoothstep(.04,.67,uP);
+  vec2 stepLight=vec2(-.015/aspect,.025)*(.23+.77*height);
+  float nearShade=texture(uB,v_uv+stepLight*.16).a;
+  float soft=nearShade*.21+texture(uB,v_uv+stepLight*.39).a*.25
+             +texture(uB,v_uv+stepLight*.74).a*.24
+             +texture(uB,v_uv+stepLight*.99).a*.18
+             +texture(uB,v_uv+stepLight*1.21).a*.12;
+  // As the watch is lifted the light stays on the steel. The tabletop
+  // drops out of its pool and keeps the silk grain of the drafting sheet.
+  float up=smoothstep(.492,.921,uP);
+  float field=sin(3.141593*up);
+  float tungsten=(1.-up)/(1.+2.77*up*up);
+  vec2 desk=v_uv-.5;
+  float shade=1.-.52*soft-.14*nearShade;
+  vec3 lamp=vec3(1.,1.-.23*field,1.-.44*field);
+  lamp*=1.+field*(.53*desk.x+.39*desk.y-.62*dot(desk,desk));
+  vec3 sheet=fibres*lamp*shade*tungsten;
+  vec3 ground=sheet+metal.rgb*(1.-tungsten);
 
-  float strike = smoothstep(-aa,aa+.003,front);
-  float rim = exp(-abs(front)*121.)*(1.-smoothstep(.535,.626,uP));
-  float copper = 1.-smoothstep(.0,.092,front);
-  float ink = clamp(1.-dot(paper,vec3(.28,.55,.17)),0.,1.);
-  vec3 alloy = metal.rgb*(1.+copper*vec3(.58,.13,-.41))
-             + vec3(1.,.57,.14)*(copper*(.11+ink*.49)+rim*.87);
-  ground += rim*(.04+ink*.63)*vec3(1.,.49,.12);
-  o = vec4(mix(ground,alloy,metal.a*strike),1.);
+  // The travelling gold line only follows the current part of the drawing.
+  float strike=metal.a;
+  float molten=4.*strike*(1.-strike)*(1.-smoothstep(.565,.648,uP));
+  vec3 gild=vec3(1.,.51,.128);
+  float graphite=1.-dot(fibres,vec3(.27,.59,.14));
+  vec3 relief=metal.rgb*(1.+vec3(.51,.071,-.26)*(1.-height));
+  vec3 col=mix(ground,relief,strike)+gild*molten*(.21+.69*graphite+.32*(1.-smoothstep(.435,.528,uP)));
+  o=vec4(col,1.);
 }`;
 
   // Act IV's face-on wheel and Act V's pane share the center and rim.
@@ -399,22 +378,6 @@ void main() { o = texture(uImage, v_uv); }`);
         }
       }
 
-      // Match the reverse of the curling sheet to Act III’s cotton paper.
-      const pal = {
-        id: '',
-        paper: [0.91, 0.88, 0.82],
-      };
-      function syncPalette() {
-        const p = ctx.palette;
-        if (p.id === pal.id) return;
-        pal.id = p.id;
-        const c2 = p.rgb[2].map((v) => v / 255);
-        const warmPaper = p.id === 'ice' ? [0.89, 0.91, 0.93] : p.id === 'mono' ? [0.89, 0.88, 0.86] : [0.92, 0.89, 0.83];
-        for (let i = 0; i < 3; i++) {
-          pal.paper[i] = clamp(lerp(warmPaper[i], c2[i], 0.22), 0.78, 0.93);
-        }
-      }
-
       const reviewClock = new URLSearchParams(location.hash.slice(1));
       const fixedReview = new URLSearchParams(location.search).get('shots') === '1' && reviewClock.has('t');
       const override = Number(reviewClock.get('acts'));
@@ -508,7 +471,6 @@ void main() { o = texture(uImage, v_uv); }`);
           gl.uniformMatrix3fv(u.uBed, false, outgoing.matrix);
           gl.uniform3f(u.uPlate, outgoing.half, outgoing.centre, outgoing.rail);
         }
-        if (u.uPaper) gl.uniform3fv(u.uPaper, pal.paper);
         G.drawFullscreen();
         if (buffered) {
           gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -617,7 +579,6 @@ void main() { o = texture(uImage, v_uv); }`);
         },
 
         frame(audio, t, dt) {
-          syncPalette();
           actAt(curAct);
           if (hoA && ctx.quality !== lastQ) ensureHoTargets();
 

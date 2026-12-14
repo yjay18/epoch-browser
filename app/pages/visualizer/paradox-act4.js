@@ -377,6 +377,21 @@
       /^(orrery-track|orrery-arm|planet-seat|cage-upper|train-\d-(pivot|cock|bridge-end))/.test(p.id));
   }
 
+  // Start at the mainspring. Carry the impulse through meshing neighbours,
+  // then raise the cage, orbital rails, casing and the plate underneath.
+  function strikeTime(id) {
+    if (id.startsWith('barrel-') || id==='mainspring') return .029;
+    if (id.startsWith('train-')) return .042+.047*Number(id[6]);
+    if (id.startsWith('escape-') || id.startsWith('balance-')) return .237;
+    if (id.startsWith('cage-') || id.startsWith('tourbillon-')) return .278;
+    if (id.startsWith('orrery-') || id.startsWith('planet-')) return .213;
+    if (id.startsWith('meridian-')) return .304;
+    if (id==='mainplate') return .46;
+    return .37;
+  }
+  const platingSpan=.171;
+  const platingEnd=.65;
+
   const INSTANCE_VS = `
     layout(location=0) in vec3 aPos;
     layout(location=1) in vec3 aNorm;
@@ -385,7 +400,7 @@
     layout(location=6) in vec3 aCenter;
     layout(location=7) in vec3 aScale;
     layout(location=8) in vec3 aColor;
-    layout(location=9) in vec3 aMaterial;
+    layout(location=9) in vec4 aMaterial;
     vec3 profilePosition() {
       vec3 p = aPos;
       if (aMaterial.z >= 0.0) {
@@ -412,7 +427,7 @@
     out float vBevel, vAO, vViewZ;
     flat out mat3 uRot;
     flat out vec3 uColor;
-    flat out vec2 vMaterial;
+    flat out vec3 vMaterial;
     void main() {
       vLocal = profilePosition();
       vec3 w = aCenter + aRot * (vLocal * aScale);
@@ -425,7 +440,7 @@
       vShadow = uLightVP * vec4(w, 1.0);
       uRot = aRot;
       uColor = aColor;
-      vMaterial = aMaterial.xy;
+      vMaterial = aMaterial.xyw;
       gl_Position = uVP * vec4(w, 1.0);
     }`;
 
@@ -442,7 +457,7 @@
     uniform int uShadowPcf;
     flat in mat3 uRot;
     flat in vec3 uColor;
-    flat in vec2 vMaterial;
+    flat in vec3 vMaterial;
     #define uMat vMaterial.x
     #define uBrush vMaterial.y
     uniform vec3 uCamPos, uAccent, uKeyDir;
@@ -531,6 +546,27 @@
       float NoL = max(dot(N, uKeyDir), 0.0);
       float shadow = evalShadow(N);
       float depthNorm = clamp((vViewZ - (uCamDist - 3.6)) / 7.2, 0.02, 0.98);
+      if (vMaterial.z>=0.) {
+        // While the lens is locked square to the paper there is no
+        // defocus. Reuse its channel for the surface deposit. Keep the
+        // depth attachment in charge of occlusion, including small holes.
+        vec2 direction=normalize(vLocal.xy+vec2(.00003,.00001));
+        float angle=acos(clamp(dot(direction,vec2(-.8,.6)),-1.,1.))*.318309886;
+        float reach=clamp(length(vLocal.xy),0.,1.);
+        float arc=.68*angle+.126*reach;
+        if (uMat>8.5 && uMat<9.5) {
+          // The backing plate is burnished in overlapping, staggered
+          // rows. Pick up the same circles that catch the key light.
+          vec2 at=vWorld.xy*3.95;
+          float y=floor(at.y+.5);
+          float drift=.5+.5*cos(.63*at.x+.24*at.y);
+          at.x+=mod(y,2.)*.5;
+          float print=length(fract(at+.5)-.5);
+          arc=.12+.148*drift+.31*print+.146*reach;
+        }
+        float coat=smoothstep(arc,arc+.19,vMaterial.z);
+        depthNorm=.96-.5*coat;
+      }
       // Parts further back fall darker (studio macro light inverse-square falloff)
       float depthFalloff = clamp(1.16 - (vViewZ - (uCamDist - 1.3)) * 0.145, 0.34, 1.18);
 
@@ -995,9 +1031,9 @@
       // Ultra-fine film grain (deterministic per pixel, subtle motion)
       float g = fract(sin(dot(gl_FragCoord.xy + floor(uTime * 24.0) * 0.17, vec2(12.9898, 78.233))) * 43758.5453);
       col += (g - 0.5) * 0.012;
-      // In the drawing handover only, carry the actual machined silhouette
-      // (the slate ground has depth .96) into the compositor.
-      pixel = vec4(clamp(col, 0.0, 1.0), 1.0 - uStamp * smoothstep(.83, .95, center.a));
+      float cover=uStamp>1.5 ? clamp((.96-center.a)*2.,0.,1.) :
+          1.-uStamp*smoothstep(.83,.95,center.a);
+      pixel=vec4(clamp(col,0.,1.),cover);
     }`;
 
   function rot3(x, y, z) {
@@ -1425,7 +1461,7 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { movementLayout, patentStudy, profiles, pitchRadius, toothAngle, train, oddTrain, oddRear, escapeWheel, escapeRadius, wheelAngle, wheelApproach, chapters };
+    module.exports = { movementLayout, patentStudy, profiles, pitchRadius, toothAngle, train, oddTrain, oddRear, escapeWheel, escapeRadius, wheelAngle, wheelApproach, chapters, strikeTime, platingSpan, platingEnd };
   }
   if (typeof DotViz === 'undefined') return;
 
@@ -1490,7 +1526,7 @@
       }
 
       // 21 floats per part: orientation, world origin, scale, material and local ring profile.
-      const stride = 21, itemCap = 240;
+      const stride = 22, itemCap = 240;
       const batches = new Map();
       for (const [key, mesh] of Object.entries(meshes)) {
         for (const glass of [false, true]) {
@@ -1505,7 +1541,7 @@
           }
           gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
           gl.bufferData(gl.ARRAY_BUFFER, itemCap * stride * 4, gl.DYNAMIC_DRAW);
-          for (const [location, size, offset] of [[3, 3, 0], [4, 3, 3], [5, 3, 6], [6, 3, 9], [7, 3, 12], [8, 3, 15], [9, 3, 18]]) {
+          for (const [location, size, offset] of [[3, 3, 0], [4, 3, 3], [5, 3, 6], [6, 3, 9], [7, 3, 12], [8, 3, 15], [9, 4, 18]]) {
             gl.enableVertexAttribArray(location);
             gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride * 4, offset * 4);
             gl.vertexAttribDivisor(location, 1);
@@ -1578,6 +1614,7 @@
           dst[offset + 18] = mat;
           dst[offset + 19] = material === 'crystal' ? crystal : part.brush || brush || 0;
           dst[offset + 20] = shape === 'ring' || shape === 'arc' ? part.ri / part.r : -1;
+          dst[offset + 21] = stage.plating ? clamp((stage.ink-strikeTime(id))/platingSpan) : -1;
         }
         for (const batch of batches.values()) {
           if (!batch.count) continue;
@@ -1739,7 +1776,7 @@
           }
           if (a === 'orrery' && !b && out45 < 0) camera.pitch += wind * 0.16;
 
-          if (in34 >= 0) camera = cameraMix(draftCam, camera, ease5((in34 - 0.73) / 0.27));
+          if (in34 >= 0) camera = cameraMix(draftCam, camera, ease5((in34 - .608) / .392));
           if (in34 >= 0) pinnedBeats = home ? 8 : 6;
           let wheelBeat = max(0, lBeat - pinnedBeats), retract = 0;
           const prepare = opts.prepareExit === '4to5' && opts.remainingBeats <= 4 && !next && current === 'return' && !pose;
@@ -1777,7 +1814,9 @@
           const coating = (id) => id === 'sapphire' ? 1 : id === 'orrery' || id === 'meridians' ? 0.27 : 0;
           const crystal = out45 >= 0 ? 0 : mix(coating(a), b ? coating(b) : coating(a), slide);
           const odd = a === 'odd-train' || b === 'odd-train';
+          const plating = in34>=0 && in34<platingEnd;
           collect(layout, ed, camera, mini, crystal, {
+            ink: in34, plating,
             odd, watch: a !== 'odd-train' || Boolean(b),
             retract, release: out45 > 0 ? ease((out45 - .04) / .31) : 0,
             pivot: out45 > 0 ? layout.parts.find(part => part.id === 'escape-wheel') : null,
@@ -1873,9 +1912,9 @@
           gl.uniform1i(u.uBloom, 1);
           gl.uniform2f(u.uTexel, 1 / w, 1 / h);
           gl.uniform1f(u.uFocus, 0.5 - camera.focus / 7.2);
-          gl.uniform1f(u.uStamp, in34 >= 0 ? 1 : 0);
-          const iris = in34 < 0 ? 1 : ease((in34 - .73) / .27);
-          gl.uniform1f(u.uDofStrength, mini ? 0 : iris * (camera.size < 2 ? 3.7 : 1.48));
+          gl.uniform1f(u.uStamp, plating ? 2 : in34>=0 ? 1 : 0);
+          const focus = in34 < 0 ? 1 : ease((in34 - .712) / .288);
+          gl.uniform1f(u.uDofStrength, mini ? 0 : focus * (camera.size < 2 ? 3.7 : 1.48));
           const backlight = out45 < 0 ? 0 : ease5((out45 - 0.05) / 0.33);
           gl.uniform1f(u.uExposure, 1.08 + 0.04 * kick + 0.35 * backlight);
           gl.uniform1f(u.uBloomAmt, mini ? 0 : 0.17 + kick * 0.08 + 0.17 * backlight);

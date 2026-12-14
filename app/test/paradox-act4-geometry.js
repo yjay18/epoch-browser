@@ -4,8 +4,26 @@
 const assert = require('node:assert/strict');
 const {
   movementLayout, patentStudy, profiles, pitchRadius, toothAngle,
-  train, oddTrain, oddRear, escapeWheel, escapeRadius, wheelAngle, wheelApproach, chapters,
+  train, oddTrain, oddRear, escapeWheel, escapeRadius, wheelAngle, wheelApproach, chapters, strikeTime, platingSpan, platingEnd,
 } = require('../pages/visualizer/paradox-act4');
+
+// Every plate, post and tooth must be solid before the defocus channel
+// goes back to storing camera depth, even without sampling the endpoint.
+const strikeParts=movementLayout({beat:0,reveal:0}).parts.filter(p=>!p.id.startsWith('odd-'));
+for (const part of strikeParts) {
+  const start=strikeTime(part.id);
+  assert.ok(start>=0 && start+platingSpan<platingEnd, 'coating incomplete on '+part.id);
+}
+for (const [i] of train.entries()) {
+  const on=strikeTime('train-'+i);
+  if (i) {
+    const prev=strikeTime('train-'+(i-1));
+    assert.ok(on>prev && on<prev+platingSpan);
+  }
+  assert.ok(on+platingSpan<strikeTime('mainplate'));
+}
+assert.ok(strikeTime('mainspring')<strikeTime('train-0'));
+assert.ok(strikeTime('escape-wheel')<strikeTime('cage-upper'));
 
 // The glass is aligned to the actual tip of the escape wheel at its
 // final orthographic half-span, independent of the number of teeth.
