@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict');
-const {camera,endpoint,vertex,fragment}=require('../pages/visualizer/paradox-act8');
+const {camera,printBed,endpoint,vertex,fragment}=require('../pages/visualizer/paradox-act8');
 const dot=(a,b)=>a.reduce((n,x,i)=>n+x*b[i],0);
 function project(point,b){
   const c=camera(b),v=point.map((x,i)=>x-c.eye[i]);
@@ -50,4 +50,25 @@ for(const strength of [0,.53,.95,1.37])for(let x=-1.76;x<1.77;x+=.04)for(let y=-
     assert(Math.abs(r-l)<.001 && Math.abs(r-2*m+l)<.000001);
   }
 }
-console.log('Plotter perspective, surface and scalar fields ok');
+// Sample the laser head, corners and an interior mark as the gantry moves.
+// Project them with the vertex shader's camera, then recover the print
+// position with the exact homography used in the handover.
+for(const aspect of [.55,1,1.6,16/9,2.4,3.8]){
+  let last=-Infinity;
+  for(let i=0;i<=113;i++){
+    const p=i/113,c=camera(360+p*12);
+    const {matrix:m,half,centre,rail,nib}=printBed(c,aspect,p);
+    assert(half*aspect<1.77 && centre-half>-1.03 && centre+half<2.63);
+    assert(rail>=last);last=rail;
+    if(i===0)assert(Math.abs(rail+1-1/23)<1e-8 && nib===0);
+    if(p>=.78)assert(rail>centre+half+.1);
+    for(const [x,y] of [[nib,rail],[-half*aspect,centre-half],[half*aspect,centre+half],[.12,.33]]){
+      const v=[x-c.eye[0],y-c.eye[1],-c.eye[2]];
+      const sx=2.65*dot(v,c.right)/(-dot(v,c.back)*aspect),sy=2.65*dot(v,c.up)/-dot(v,c.back);
+      const [rx,ry,rw]=[0,1,2].map(j=>m[j]*sx+m[j+3]*sy+m[j+6]);
+      assert(rw>0 && Math.hypot(rx/rw-x,ry/rw-y)<1e-8);
+      if(p>=.78)assert(Math.hypot(sx-x/(half*aspect),sy-(y-centre)/half)<1e-8);
+    }
+  }
+}
+console.log('Plotter perspective, surface, scalar fields and moving print registration ok');

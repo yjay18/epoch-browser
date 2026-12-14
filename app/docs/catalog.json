@@ -4869,6 +4869,13 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "418": {
+      "summary": "Register Paradox artwork on the moving surfaces that carry it",
+      "areas": ["voice-media", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "412", "scope": "Use the same geometry for the outgoing impression and the incoming solid."}
+      ]
+    },
     "417": {
       "summary": "Reopen a one-song search during the audio delay",
       "areas": ["voice-media", "tests"],

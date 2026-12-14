@@ -15532,3 +15532,9 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 - When the listener dismisses a search before choosing lyrics, main releases the temporary song. The same song can still appear in a delayed frame. Using its revision to reopen the reader used to close the new dialog immediately.
 - Keep the last dismissed one-song search revision in the full-window reader. Upon a new request, treat that frame or an earlier one as a fresh local find. Preserve a chosen file or recording and keep every follow-up tied to its revision. No search runs until the listener submits it.
 - The hidden visualizer test puts the dismissed frame and the pointer click in one renderer task. Check for an editable query on a newer revision, unchanged service counts and a working local file.
+
+## 418. Register Paradox artwork on the moving surfaces that carry it
+
+- Pass the drawing, camera or physical parameters along with the outgoing frame. Use a single material coordinate system on both sides of a handover. Keep direct chapter selection, the audio clock and the continuous journey on the same rendering path.
+- For the return to Act I, intersect the view ray with the plotter bed. The roller leaves a print of the incoming geometry on that sheet. Preserve coverage for the carriage, then raise the actual stairs from the plate before handing back the orbit.
+- Keep the handover programs lazy. Check projected points throughout the move, at the end and at intermediate aspect ratios. Keep the hidden journey checks at several frame rates as well as deterministic stills.

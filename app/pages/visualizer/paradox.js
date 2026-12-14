@@ -3108,7 +3108,12 @@ void main() {
               }
             } else if (arriving) {
               const hp = clamp(ho.p);
-              const settle = ease5(clamp((hp - 0.81) / 0.19));
+              const settle = ease5(clamp((hp - .69) / .31));
+              // The plate starts in shallow relief. Raise every instance (and
+              // its shadow) from the same plane before releasing the orbit.
+              flatAmt = .92 * (1 - ease5(clamp((hp - .375) / .39)));
+              base.ty += (base.cy - base.gy) * .54 * flatAmt;
+              base.elev += .18 * flatAmt;
               // The ink print and solid use this same camera. Bring back the orbit
               // after the pigment has reached the outer tower edges.
               for (const key of ['tx', 'ty', 'tz', 'yaw', 'elev', 'size', 'persp']) {

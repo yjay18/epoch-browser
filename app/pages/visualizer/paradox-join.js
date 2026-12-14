@@ -261,21 +261,6 @@ float wet(vec2 p) {
   return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
 }
 float lum(vec3 c) { return dot(c,vec3(.23,.66,.11)); }
-float pen(vec2 q,vec2 direction,float weight) {
-  float line=dot(q,direction), row=floor(line);
-  float seed=hash(vec2(row,direction.y));
-  float x=dot(q,normalize(vec2(direction.y,-direction.x)))*(12.+seed*8.)+seed*3.1;
-  float t=fract(x), press=hash(vec2(row,floor(x)));
-  float lift=smoothstep(.005,.15,t)*(1.-smoothstep(.76+.17*press,1.,t));
-  float wobble=(seed-.5)*.24+sin(t*4.4+seed*6.28)*.10;
-  float width=(.115+.129*weight)*(.65+.4*press)*lift;
-  float aa=clamp(fwidth(line)*.55,.026,.29);
-  return (1.-smoothstep(width-aa,width+aa,abs(fract(line)-.5-wobble)))*lift;
-}
-float hatch(vec2 q,float strength) {
-  return max(pen(q,vec2(143.,149.),strength),
-    pen(q,vec2(-148.,116.),strength)*smoothstep(.17,.61,strength));
-}
 vec3 cotton(vec2 q) {
   float grain=wet(q*vec2(231.,517.));
   return uPaper*(.99+.035*(grain-.5)+.038*(wet(q*18.)-.5));
@@ -309,52 +294,70 @@ void main(){
   o=vec4(mix(texture(uB,v_uv).rgb,texture(uA,v_uv).rgb,smoothstep(-aa,aa,front)),1.);
 }`;
   const HO_8TO1_FS = PAPER_HANDOFF + `
+uniform mat3 uBed;
+uniform vec3 uPlate; // half height, centre, rail on the bed
 void main() {
   if(uP<.045) { o=vec4(texture(uA,v_uv).rgb,1); return; }
-  vec2 unfolded=v_uv;
-  float rise=smoothstep(.10,.40,uP);
-  // The architectural mask stays registered while the nib scans each contour.
-  vec4 tower=texture(uB,clamp(unfolded,0.,1.));
-  if(unfolded.y<0. || unfolded.y>1.) tower.a=0.;
-  if(uP>.975) { o=vec4(tower.rgb,1); return; }
+  if(uP>=.975) { o=vec4(texture(uB,v_uv).rgb,1); return; }
+  vec4 desk=texture(uA,v_uv);
+  vec3 ray=uBed*vec3(v_uv*2.-1.,1.);
+  vec2 bed=ray.xy/max(.001,ray.z);
   vec2 as=vec2(uRes.x/uRes.y,1.);
-  vec2 q=(v_uv-.5)*as, sun=(uSun.xy-.5)*as;
-
-  vec3 paper=cotton(q);
-  vec3 spread=texture(uA,v_uv).rgb;
-  float matte=smoothstep(.10,.82,tower.a);
-  float a=texture(uB,unfolded+vec2(uTexel.x,0)).a, b=texture(uB,unfolded-vec2(uTexel.x,0)).a;
-  float c=texture(uB,unfolded+vec2(0,uTexel.y)).a, d=texture(uB,unfolded-vec2(0,uTexel.y)).a;
-  float outline=abs(a-b)+abs(c-d);
-  vec3 neighbour=texture(uB,unfolded+uTexel).rgb;
-  float tone=1.-smoothstep(.28,.92,lum(tower.rgb));
-  float facet=abs(lum(tower.rgb)-lum(neighbour));
-  float crosshatch=hatch(q+.0035*tone,tone);
-  vec3 shade=mix(paper,vec3(.076,.047,.034),clamp(.013+.36*tone+.84*crosshatch+1.74*facet,0.,.99));
-  float grain=wet(q*178.);
-  vec2 warp=vec2(wet(q*21.)-.5,wet(q*25.+12.)-.5);
-  vec2 bleedStep=vec2(.017/as.x,.017)*(.46+.95*wet(q*33.));
-  float rim=max(max(texture(uB,unfolded+bleedStep*vec2(1.,0.)+warp*.010).a,
-    texture(uB,unfolded-bleedStep*vec2(1.,0.)+warp*.010).a),
-    max(texture(uB,unfolded+bleedStep*vec2(0.,1.)+warp*.010).a,
-    texture(uB,unfolded-bleedStep*vec2(0.,1.)+warp*.010).a));
-  float bleed=smoothstep(.015,.94,rim)*(1.-matte)*(.36+.35*grain);
-  spread=mix(spread,uInk,bleed*rise*.16);
-  vec2 scan=clamp((v_uv-vec2(.17,.08))/vec2(.66,.79),0.,1.);
-  float row=floor(scan.y*64.);
-  float run=mod(row,2.)<1.?scan.x:1.-scan.x;
-  float written=1.-smoothstep(rise*65.-.1,rise*65.+.1,row+run);
-  vec3 sketch=mix(spread,shade,matte*written);
-  sketch=mix(sketch,uInk,clamp((outline+facet*matte*4.)*.83*written,0.,.82));
-  // Colour follows architectural facets, then a wet edge climbs the sky.
-  float faceTime=.35+.26*floor(clamp(tone,0.,.999)*6.)/6.;
-  float fill=smoothstep(faceTime,faceTime+.11,uP);
-  float skyTime=.48+.41*v_uv.y+.028*(wet(q*18.)-.5);
-  float sky=smoothstep(skyTime-.028,skyTime+.028,uP);
-  float glow=exp(-dot(q-sun,q-sun)/max(.002,2.4*uSun.z*uSun.z));
-  sketch=mix(sketch,vec3(1.,.86,.64),.48*glow*smoothstep(.12,.45,uP));
-  float eclipse=smoothstep(.43,.69,uP)*(1.-smoothstep(.85,1.15,length(q-sun)/max(.001,uSun.z)));
-  o=vec4(mix(sketch,tower.rgb,max(eclipse,mix(sky,fill,matte))),1.);
+  vec2 q=(bed-vec2(0.,uPlate.y))/(2.*uPlate.x);
+  vec2 uv=.5+q/as;
+  vec2 edge=(.5-abs(uv-.5))*as;
+  float border=min(edge.x,edge.y);
+  float aa=max(.0004,.6*fwidth(border));
+  float behind=uPlate.z-bed.y;
+  float printed=smoothstep(.002,.021,behind)*desk.a;
+  vec2 frequency=clamp(fwidth(mat2(68.,62.,-63.,71.)*q),0.,1.);
+  if(printed<=0. || border < -aa) { o=vec4(desk.rgb,1); return; }
+  vec4 tower=texture(uB,uv);
+  vec2 dx=vec2(uTexel.x,0.),dy=vec2(0.,uTexel.y);
+  vec4 a=texture(uB,uv-dx), b=texture(uB,uv+dx);
+  vec4 c=texture(uB,uv-dy), d=texture(uB,uv+dy);
+  float outline=clamp(length(vec2(a.a-b.a,c.a-d.a)),0.,1.);
+  float facet=length(vec2(lum(a.rgb-b.rgb),lum(c.rgb-d.rgb)));
+  float tone=1.-smoothstep(.2,.94,lum(tower.rgb));
+  float tooth=wet(q*190.);
+  // Two screens of engraved strokes. Fade the frequency, not the outline,
+  // when the print is too small to resolve the individual incisions.
+  vec2 lines=mat2(68.,62.,-63.,71.)*q+.24*tooth;
+  vec2 hatch=mix(smoothstep(vec2(.38),vec2(.65),abs(fract(lines)-.5)*2.),vec2(.47),frequency);
+  float shade=.04+.16*tone+.48*hatch.x*tone+.27*hatch.y*tone*tone;
+  float pressure=max(outline*.83,tower.a*clamp(shade+facet*1.94,0.,.94));
+  vec3 ink=mix(vec3(.067,.10,.17),vec3(.39,.11,.053),smoothstep(.48,.91,tower.r-tower.b+.30));
+  vec3 etch=mix(desk.rgb,ink,pressure);
+  vec2 toSun=q-(uSun.xy-.5)*as;
+  float r=length(toSun);
+  float line=abs(r-uSun.z);
+  float rim=1.-smoothstep(.0008,.0018+aa,line);
+  float corona=1.-smoothstep(.001,.0035+aa,abs(r-1.24*uSun.z));
+  float disc=1.-smoothstep(uSun.z-aa,uSun.z+aa,r);
+  float rule=1.-smoothstep(.0006,.0014+aa,abs(border-.011));
+  etch=mix(etch,ink,max(.88*disc,.35*rule));
+  etch=mix(etch,vec3(.82,.37,.11),max(rim,corona*.65));
+  // Amber light on the wet edge follows the brass carriage. Colour then
+  // develops outwards from the printed eclipse, below the same silhouette.
+  etch+=vec3(.19,.084,.013)*exp(-abs(behind-.038)*42.);
+  float fire=smoothstep(.405,.95,uP);
+  float reach=length((.5+abs(uSun.xy-.5))*as);
+  // Expose the sky at a different rate from each lifted face. Only the
+  // surface pigment changes here. Geometry and lighting come from Act I.
+  float tide=.63*r/reach+.21*(1.-uv.y)+.11*wet(q*3.4)+.04*wet(q*16.)+.01*tooth;
+  float sky=tide+(.45-fire*1.52);
+  float front=mix(sky,.24+.12*tone+.04*r-fire,clamp(tower.a+outline,0.,1.));
+  float width=mix(.43,.079,tower.a);
+  float develop=1.-smoothstep(-.05,width,front);
+  float foil=exp(-abs(front)*36.)*smoothstep(.405,.5,uP)*(1.-smoothstep(.81,.95,uP));
+  vec3 colour=mix(etch,tower.rgb,develop);
+  float light=sin(3.14159*fire);
+  colour+=vec3(.31,.18,.068)*foil*pressure;
+  colour+=vec3(.22,.10,.045)*light*exp(-line*11.)*(1.-disc);
+  float coverage=smoothstep(-aa,aa,border);
+  // At normal incidence the print is the frame. Include the last half
+  // texel so there is no seam along the outer pixels as the orbit resumes.
+  o=vec4(mix(desk.rgb,colour,printed*max(coverage,smoothstep(.75,.78,uP))),1.);
 }`;
 
   function makeProgram(G, src) {
@@ -557,7 +560,7 @@ void main() { o = texture(uImage, v_uv); }`);
         handoffLog.push({ t: +tNow.toFixed(2), end: -1, kind: 'handoff-' + kind, a: 'act' + (fromIdx + 1), b: 'act' + (toIdx + 1), held: false, beats: dur });
       }
 
-      function renderHandoffPass(kind, p, t, wheelPhase, arrival) {
+      function renderHandoffPass(kind, p, t, outgoing, arrival) {
         const prog = joinProgram(kind);
         const u = prog.u;
         // Resolve the moving tracery and light edges at the source scale before the UHD copy.
@@ -582,11 +585,15 @@ void main() { o = texture(uImage, v_uv); }`);
         gl.uniform1f(u.uP, clamp(p));
         gl.uniform1f(u.uTime, t % 1000);
         gl.uniform1f(u.uKick, kickE);
-        if (u.uWheelPhase) gl.uniform1f(u.uWheelPhase, wheelPhase ?? 0);
+        if (u.uWheelPhase) gl.uniform1f(u.uWheelPhase, outgoing ?? 0);
         if (u.uPal0) gl.uniform3fv(u.uPal0, pal.p0);
         if (u.uPal1) gl.uniform3fv(u.uPal1, pal.p1);
         if (u.uPal2) gl.uniform3fv(u.uPal2, pal.p2);
         if (u.uSun) gl.uniform3fv(u.uSun, arrival || [.155, .70, .065]);
+        if (u.uBed && outgoing) {
+          gl.uniformMatrix3fv(u.uBed, false, outgoing.matrix);
+          gl.uniform3f(u.uPlate, outgoing.half, outgoing.centre, outgoing.rail);
+        }
         if (u.uPaper) gl.uniform3fv(u.uPaper, pal.paper);
         if (u.uInk) gl.uniform3fv(u.uInk, pal.ink);
         if (u.uWashA) gl.uniform3fv(u.uWashA, pal.washA);

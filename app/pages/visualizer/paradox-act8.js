@@ -27,6 +27,30 @@
     target[2]+=.30*orbit;
     return {eye:add(target,back,zoom),right,up,back,zoom,tilt,lens};
   }
+  // Lay a print on the bed with a border on all sides. Its final view is
+  // exactly one texel grid of the next act, for any window aspect ratio.
+  function printBed(cam,aspect,p){
+    const half=Math.min(1.35,1.53/aspect),centre=.49;
+    const sweep=ease(p/.57),approach=ease(p/.78);
+    const rail=-1+1/23+3.68*sweep;
+    // The head follows the centre of the engraving. The whole roller transfers
+    // the plate, including the registration marks, just behind the head.
+    const nib=.43*Math.sin(Math.PI*sweep*3)*Math.sin(Math.PI*sweep);
+    const aim=add(cam.eye,cam.back,-cam.zoom);
+    const yaw=Math.atan2(cam.back[0],-cam.back[1])*(1-approach);
+    const tilt=cam.tilt+(Math.PI/2-cam.tilt)*approach;
+    const back=[Math.sin(yaw)*Math.cos(tilt),-Math.cos(yaw)*Math.cos(tilt),Math.sin(tilt)];
+    const right=[Math.cos(yaw),Math.sin(yaw),0],up=cross(back,right);
+    const target=add(aim,add([0,centre,0],aim,-1),approach);
+    const eye=add(target,back,cam.zoom+(2.65*half-cam.zoom)*approach);
+    Object.assign(cam,{eye,right,up,back});
+    // Intersect a screen ray with z=0. Divide by the third coordinate in
+    // the shader so perspective and the moving rail agree between samples.
+    const matrix=[right.map(x=>x*aspect/2.65),up.map(x=>x/2.65),back.map(x=>-x)].flatMap(ray=>[
+      eye[2]*ray[0]-eye[0]*ray[2],eye[2]*ray[1]-eye[1]*ray[2],-ray[2],
+    ]);
+    return {matrix,half,centre,rail,nib};
+  }
   const lock=camera(244);
   const axes=[75,-45,195].map(angle=>{
     const t=angle*Math.PI/180;
@@ -58,7 +82,7 @@ void main(){
 precision highp float;
 in vec3 world,local;
 uniform vec3 frameX,frameY,frameZ,accent,cutA,cutB,lockEye,lockRight,lockUp,lockBack;
-uniform float relief,kind,seed,rows,twist,density,rings,rail,nib,evening,wet,pencil,music;
+uniform float relief,kind,seed,rows,twist,density,rings,rail,nib,evening,wet,pencil,music,printing;
 out vec4 color;
 float noise(vec2 p){vec3 h=fract(vec3(p.xyx)*.1031);h+=dot(h,h.yzx+33.33);return fract((h.x+h.y)*h.z);}
 vec2 turn(vec2 p,vec2 c,float gain){
@@ -133,7 +157,8 @@ void main(){
  float light=.48+.34*abs(dot(normal,normalize(vec3(-.5,-.4,.8))));
  col=(kind<2.5?vec3(.78,.78,.74):vec3(.26,.23,.20))*light;
  }
- color=vec4(col,1.);
+ // Coverage carries the real gantry into the composite in front of the ink.
+ color=vec4(col,kind>.5?1.-printing:1.);
 }`;
   function create(ctx){
     const drawLyrics=globalThis.DotVizParadoxLyrics?.create(ctx,8)||(()=>{});
@@ -147,7 +172,7 @@ void main(){
     const reviewLength=Number(new URLSearchParams(location.hash.slice(1)).get('acts'))||(ctx.mode==='home'?128:72);
     function init(){
       program=G.createProgram(vertex,fragment);
-      for(const k of 'eye right up back origin axisA axisB axisC lens aspect relief shoulder kind frameX frameY frameZ accent seed rows twist density rings rail nib evening wet pencil music cutA cutB lockEye lockRight lockUp lockBack'.split(' '))uniforms[k]=gl.getUniformLocation(program,k);
+      for(const k of 'eye right up back origin axisA axisB axisC lens aspect relief shoulder kind frameX frameY frameZ accent seed rows twist density rings rail nib evening wet pencil music printing cutA cutB lockEye lockRight lockUp lockBack'.split(' '))uniforms[k]=gl.getUniformLocation(program,k);
       vao=G.createVertexArray();gl.bindVertexArray(vao);
       const n=({mini:64,tile:40,home:80})[ctx.quality]||192,points=[],faces=[];
       for(let y=0;y<=n;y++)for(let x=0;x<=n;x++){
@@ -184,8 +209,8 @@ void main(){color=texture(sheet,v_uv);}`);
       frame(audio,t,dt,opts={}){
         if(!program)init();
         const duration=opts.durationBeats||(review?reviewLength:ctx.mode==='home'?480:360);
-        // The drawing ends on an empty page. Keep the camera drifting as we
-        // wait for the next bar and while the first staircase lines appear.
+        // Drift while waiting for the bar. The final sweep then takes the
+        // camera to the exact normal of the bed.
         const advance=dt*(audio.bpm||120)/60;
         if(!posed && !opts.handoff){
           beat+=advance;
@@ -195,6 +220,7 @@ void main(){color=texture(sheet,v_uv);}`);
         if(posed){const i=Math.max(0,chapters.indexOf(posed.a)),p=clamp(posed.p??.5);s={i,p,b:cuts[i]+p*(cuts[i+1]-cuts[i])};}
         if(opts.handoff)s=cue(opts.handoff.role==='in'?0:360,360);
         const {i,p,b}=s,w=opts.outW||W,h=opts.outH||H,cam=camera(b+(posed?0:tail));
+        const plate=opts.handoff?.role==='out'?printBed(cam,w/h,opts.handoff.p):null;
         const pageDive=opts.handoff?.role==='in'?1-ease((opts.handoff.p-.72)/.28):0;
         if(pageDive){
           const yaw=-.32*(1-pageDive),elevation=cam.tilt+(1.54-cam.tilt)*pageDive;
@@ -227,11 +253,12 @@ void main(){color=texture(sheet,v_uv);}`);
           if(audio.snare?.hit)snareRow=Math.floor(direction*rows)+1;
           if(snareRow)rows=direction*Math.max(direction*rows,snareRow);
         }
-        const row=Math.floor(rows),fraction=rows-row,nib=(row%2?1-fraction:fraction)*3.34-1.67;
-        const rail=i>1&&i<5?2.3:row/23-1.00;
+        const row=Math.floor(rows),fraction=rows-row;
+        const nib=plate?.nib??((row%2?1-fraction:fraction)*3.34-1.67);
+        const rail=plate?.rail??(i>1&&i<5?2.3:row/23-1.00);
         const params={lens:cam.lens,aspect:w/h,kind:0,seed,relief:active*(.78+.48*energy),shoulder:ease((b-105)/18),rows,
           twist:swirl*(.53+.84*energy),density:swirl*(.52+.48*energy),rings:2.4*ease((b-208)/21)*(1-ease((b-272)/16)),
-          rail,nib,music:energy,evening:ease((b-310)/50),wet:audio.hat?.hit?1:0,pencil:pageDive};
+          rail,nib,printing:plate?1:0,music:energy,evening:ease((b-310)/50),wet:audio.hat?.hit?1:0,pencil:pageDive};
         for(const [k,v] of Object.entries(params))scalar(k,v);
         vector('accent',ctx.palette?.id==='mono'?[.34,.31,.29]:[.67,.17,.074]);
         gl.drawElements(gl.TRIANGLES,indices,gl.UNSIGNED_SHORT,0);
@@ -259,9 +286,10 @@ void main(){color=texture(sheet,v_uv);}`);
         gl.useProgram(present);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,surface.texture);
         gl.uniform1i(sampler,0);G.drawFullscreen();
         if(!opts.journeyLyrics)drawLyrics(audio,t,w,h);
+        return plate;
       },drawLyrics,dispose(){surface?.dispose();}
     };
   }
-  if(typeof module!=='undefined')module.exports={cue,cuts,chapters,camera,endpoint,vertex,fragment};
+  if(typeof module!=='undefined')module.exports={cue,cuts,chapters,camera,printBed,endpoint,vertex,fragment};
   if(typeof DotViz!=='undefined')DotViz._paradoxActs.act8={create};
 })();
