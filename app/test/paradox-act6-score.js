@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const {
-  boundaries, chapters, cue, shot, printCamera, classicLamps, classicCenter, projectionBasis, lampStops,
+  boundaries, chapters, cue, shot, screenEdge, printCamera, classicLamps, classicCenter, projectionBasis, lampStops,
   scoreClock, cityDistance, cityPieces, drawingField, fieldSize, polygonDistance, stairPieces, alongRay, stairLamp,
 } = require('../pages/visualizer/paradox-act6');
 
@@ -116,12 +116,14 @@ for (let frame = 0; frame <= 180 * 30; frame++) {
   const forward = normalized(aim.map((v, i) => v - eye[i]));
   const right = normalized([-forward[2], 0, forward[0]]);
   assert.ok(distance(eye, aim) > 2.4, `Lens passes through its subject at frame ${frame}`);
+  const pastEdge = Math.max(0, eye[2] - screenEdge(frame / 15));
+  assert.ok(Math.hypot(eye[0], pastEdge) > .75, `Lens meets the screen at frame ${frame}`);
   if (previous) {
     assert.ok(distance(eye, previous.eye) < .13, `Camera teleports at frame ${frame}`);
     assert.ok(withinTwoDegrees(forward, previous.forward) && withinTwoDegrees(right, previous.right),
       `Camera whips or rolls at frame ${frame}`);
     if ((eye[0] < 0) !== (previous.eye[0] < 0)) {
-      assert.ok(eye[2] > 8.5, 'Camera should clear the outside edge of the paper');
+      assert.ok(pastEdge > 3, 'Camera should clear the outside edge of the paper');
       crossings.push(chapters[index]);
     }
   }

@@ -268,6 +268,13 @@
     return steps;
   }
 
+  function screenEdge(at) {
+    // The puppets change into stairs while the camera is still behind
+    // the paper. Keep its edge free until the lens has rounded it.
+    const open=1-smooth((at-185)/21)*(1-smooth((at-250)/13));
+    return 8.15+55*open*open;
+  }
+
   function shot(index, p) {
     const t=smooth(p), bow=Math.sin(Math.PI*p)**2;
     switch (index) {
@@ -320,7 +327,7 @@
     };
   }
 
-  if (typeof module !== 'undefined') module.exports = { chapters, boundaries, cue, shot, printCamera, classicLamps, classicCenter, projectionBasis, scoreClock, cityDistance, cityPieces, drawingField, fieldSize, polygonDistance, stairPieces, alongRay, stairLamp, lampStops };
+  if (typeof module !== 'undefined') module.exports = { chapters, boundaries, cue, shot, screenEdge, printCamera, classicLamps, classicCenter, projectionBasis, scoreClock, cityDistance, cityPieces, drawingField, fieldSize, polygonDistance, stairPieces, alongRay, stairLamp, lampStops };
   if (typeof DotViz === 'undefined') return;
 
   function stairDestination(index) {
@@ -503,7 +510,7 @@ uniform vec4 uConeA[3], uDual[3], uDesign[3];
 uniform vec3 uCenter;
 uniform vec4 uStage, uMusic;
 uniform vec2 uCut;
-uniform float uClock, uNight, uPeel, uNave, uBack, uPanel, uShatter, uDance, uFlash, uDraw, uWet, uStairRelease;
+uniform float uClock, uNight, uPeel, uNave, uBack, uPanel, uScreenEdge, uShatter, uDance, uFlash, uDraw, uWet, uStairRelease;
 uniform int uCount;
 uniform vec4 uSet;
 uniform vec3 uBall;
@@ -660,7 +667,9 @@ vec3 form(vec3 p) {
 }
 float sculpture(vec3 p) {
   vec3 q=p-uCenter;
-  if(uPanel>.80) return screenSet(p);
+  // The stairs have their own projected mesh. As the city sinks, keep
+  // the original three-shadow wedge off stage on both sides of the paper.
+  if(uPanel>.80 || (uSet.w>.001 && uStairRelease<.001)) return screenSet(p);
   if(uStairRelease>.001 && uShatter<.985) return uShatter>.001?fragments(p)+(1.-uShatter)*.37:4.;
   if(uStage.z>.998 && uPanel<.005) return colouredSet(p);
   float debris=4.;
@@ -853,10 +862,6 @@ vec3 paper(vec2 q,float n,float tooth) {
   float thread=pow(wash(strands*vec2(43.,8.5)),14.);
   return uPaper*(.990+(n-.5)*.056+(tooth-.5)*.043+(fibre+striation-1.)*.043-thread*.13);
 }
-float paperEdge() {
-  float open=1.-uPanel;
-  return 8.15+55.*open*open;
-}
 vec3 receiver(vec3 ro,vec3 rd,out int wall,out float depth) {
   float floorHit=rd.y<-.00001?-ro.y/rd.y:55.;
   float farWall=rd.z<-.00001?-ro.z/rd.z:55.;
@@ -864,7 +869,7 @@ vec3 receiver(vec3 ro,vec3 rd,out int wall,out float depth) {
   wall=farWall<floorHit?1:2;
   if(abs(rd.x)>.00001) {
     float t=-ro.x/rd.x;
-    if(t>0. && t<depth && ro.z+rd.z*t<paperEdge()) { depth=t; wall=0; }
+    if(t>0. && t<depth && ro.z+rd.z*t<uScreenEdge) { depth=t; wall=0; }
   }
   return ro+rd*depth;
 }
@@ -1223,7 +1228,7 @@ vec3 paintedRoom(vec3 p,int wall,float aa) {
     color=mix(color,vec3(1.,.90,.69),(hotspot*.86+pool*.27)*uNave*ignition*(1.-core*.96));
   }
   if(wall==0 && uPanel>.01) {
-    float rim=1.-smoothstep(.012,.012+aa,paperEdge()-p.z);
+    float rim=1.-smoothstep(.012,.012+aa,uScreenEdge-p.z);
     color=mix(color,INK,rim*.68*uPanel);
   }
   // The paper intercepts the projections before they can reach the floor
@@ -1232,7 +1237,7 @@ vec3 paintedRoom(vec3 p,int wall,float aa) {
     vec3 lamp=uLamp[0].xyz;
     float atPaper=lamp.x/(lamp.x-p.x);
     float z=mix(lamp.z,p.z,atPaper);
-    float shelter=(1.-smoothstep(paperEdge()-.22,paperEdge()+.22,z))*smoothstep(0.,.26,-p.x);
+    float shelter=(1.-smoothstep(uScreenEdge-.22,uScreenEdge+.22,z))*smoothstep(0.,.26,-p.x);
     float bounce=exp(p.x*.65);
     vec3 shade=page*(.67+.12*bounce-.16*vignette)*vec3(1.,.945,.84);
     shade=mix(shade,INK,seam*.23+guides*.25);
@@ -1742,6 +1747,7 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
             bind(fieldTex,2,u.uCityField);
             gl.uniform4f(u.uMusic,kick*gain,snare*gain,hats*gain,energy*gain);
             gl.uniform1f(u.uClock,posed?clock:t); gl.uniform1f(u.uNight,night); gl.uniform1f(u.uPeel,peel);
+            gl.uniform1f(u.uScreenEdge,screenEdge(at));
             gl.uniform1f(u.uNave,nave); gl.uniform1f(u.uBack,back); gl.uniform1f(u.uPanel,panel); gl.uniform1f(u.uShatter,shatter); gl.uniform1i(u.uCount,dyn.count);
             gl.uniform3fv(u.uEye,eye); gl.uniform3fv(u.uForward,forward);
             gl.uniform3fv(u.uRight,right); gl.uniform3fv(u.uUp,up);
@@ -1751,7 +1757,7 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
           for(const prog of [shadow,scene,haze]) for(const key of [
             'uLamp','uAim','uConeA','uDual','uDesign','uCenter','uCut','uStage','uMusic','uClock','uNight','uPeel','uNave','uBack',
             'uSet','uBall','uMeshDepth','uDance','uFlash','uDraw','uWet','uStairRelease','uCityField',
-            'uPanel','uShatter','uCount','uEye','uForward','uRight','uUp','uRes','uLens',
+            'uPanel','uScreenEdge','uShatter','uCount','uEye','uForward','uRight','uUp','uRes','uLens',
           ]) prog.u[key] ??= null;
           function drawMesh(castPass, origin, facing, r, upAxis, sx, sy, key) {
             const u=mesh.u;
