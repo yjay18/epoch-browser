@@ -286,7 +286,7 @@ assert.equal(response().bands[4], 0);
     vm.runInNewContext(fs.readFileSync(require.resolve('../pages/visualizer/lyric-' + part + '.js'), 'utf8'), rig);
   }
   const stub = methods => new Proxy(methods, { get: (o, k) => o[k] ?? (() => {}) });
-  const uniforms = {};
+  const uniforms = {}, lines = [];
   const gl = stub({
     getUniformLocation: (_, key) => key,
     uniform1f: (key, value) => { uniforms[key] = value; },
@@ -347,7 +347,7 @@ assert.equal(response().bands[4], 0);
   vm.runInNewContext(fs.readFileSync(require.resolve('../pages/visualizer/paradox-lyrics.js'), 'utf8'), rig);
   line(6, .8);
   ctx.lyrics.line.chorus = true;
-  ctx.gl = stub({ gl });
+  ctx.gl = stub({ gl, drawFullscreen() { lines.push(uniforms.layoutData[2]); } });
   ctx.intensity = 1;
   for (const act of [2, 4, 5, 6, 7, 8]) {
     const render = rig.DotVizParadoxLyrics.create(ctx, act);
@@ -365,6 +365,21 @@ assert.equal(response().bands[4], 0);
       }
       if (act === 7) assert.equal(uniforms.foil, render.foil);
     }
+    // Both lines use the same print area. Test the tightest two-line
+    // change with the normal preview and on a seek into the next line.
+    for (let frame = 0; frame <= 24; frame++) {
+      line(7, frame / 60 - .35);
+      lines.length = 0;
+      render({}, 20 + frame / 60, 1280, 720);
+      assert.ok(lines.filter(a => a > .001).length <= 1, 'overprinted lines in act ' + act);
+      if (frame >= 21) assert.deepEqual(lines, [1]);
+    }
+    line(8, 1.4);
+    lines.length = 0;
+    render({}, 22, 1280, 720);
+    assert.deepEqual(lines, [1], 'no entrance delay after a seek');
+    line(6, .8);
+    ctx.lyrics.line.chorus = true;
   }
 }
 // Drive the actual design without a surface. A downbeat can light the glass

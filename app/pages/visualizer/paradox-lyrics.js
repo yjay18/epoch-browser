@@ -26,7 +26,7 @@
         vec3 cut=beam*(.2/depth);
         p=vec2(dot(cut,right),dot(cut,up))*lens/.2;
         float left=clamp(.5*(layoutData.x-layoutData.y)-.07,0.,.32);
-        p-=hook>0?vec2(0.,.14):vec2(-left,-.245+retired*.14);
+        p-=hook>0?vec2(0.,.14):vec2(-left,-.245+rise);
         p.y+=.045*p.x;`
   };
   const lighting = {
@@ -65,15 +65,20 @@
     const G=ctx.gl, gl=G.gl;
     let state, program, u;
     function draw(slot,t,w,h,hook) {
-      const age=t-slot.born, leave=state.prev===slot ? 1-(t-slot.died)/.31 : 1;
-      if (leave<=0) return;
+      // Settle one impression before laying the next in the same space.
+      // Both phases fit the 350 ms preview. Use song-relative birth and
+      // death times so seeking into a line skips its entrance immediately.
+      const retiring=state.prev===slot, release=.105;
+      const start=retiring||!state.prev?slot.born:Math.max(slot.born,state.prev.died+release);
+      const alpha=Math.min(1,(t-start)/.175,retiring?1-(t-slot.died)/release:1);
+      if (alpha<=0) return;
       const hookAge=t-state.hookAt;
       if (hook && (slot.hookIdx<0 || hookAge<0 || hookAge>1.15 || state.lit[slot.hookIdx]<0)) return;
       // Allow for the outside of the engraved dial. Fit the chorus after
       // enlarging it so three rows still fit in a portrait window.
       const span=Math.min(.94*(slot.chorus?1.18:1),w/h*(act===4?.84:.92));
-      gl.uniform4f(u.layout,w/h,span,Math.min(1,age/.28,leave),t);
-      gl.uniform1f(u.retired,1-leave);
+      gl.uniform4f(u.layout,w/h,span,alpha*alpha*(3-2*alpha),t);
+      gl.uniform1f(u.retired,retiring?1:0);
       gl.uniform1i(u.hook,hook?slot.hookIdx+1:0);
       if(hook) gl.uniform4fv(u.box,slot.boxes.subarray(slot.hookIdx*4,slot.hookIdx*4+4));
       if (act===3) {
@@ -110,7 +115,8 @@
         ${act===7?'uniform float foil; uniform bool mono;':''}
         uniform sampler2D atlas; uniform vec4 layoutData,box; uniform int hook; uniform float sung[16],strength; uniform vec2 nib; uniform float retired;
         void main(){float clock=layoutData.w;vec2 p=pos*vec2(layoutData.x,1.);
-        p.y-=retired*.14;
+        float rise=retired*(1.-layoutData.z)*.022;
+        p.y-=rise;
         ${sources[act]}
         vec2 uv=p/vec2(layoutData.y,layoutData.y*.25)+.5;
         ${act===3?`if(hook==0 && nib.x>=0.){
@@ -140,7 +146,8 @@
         if(any(lessThan(uv,vec2(0)))||any(greaterThanEqual(uv,vec2(1))))discard;
         vec3 s=texture(atlas,uv).rgb; int i=int(round(s.g*255./15.))-1;
         if(i<0||i>15||(hook>0&&hook!=i+1))discard;
-        float ink=s.r,halo=s.b,lit=step(0.,sung[i]),flash=lit*exp(-max(0.,sung[i])*4.)*strength;
+        float ink=s.r,halo=s.b,lit=max(retired,step(0.,sung[i]));
+        float flash=(1.-retired)*lit*exp(-max(0.,sung[i])*4.)*strength;
         vec3 color;float alpha;${lighting[act]}
         ${act===3?'':`// Use the soft print already in the atlas for a local edge.
         // It follows the contours without obscuring the rest of the set.
