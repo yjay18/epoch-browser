@@ -151,18 +151,31 @@ void main(){
 precision highp float;
 in vec3 world,local;
 uniform vec3 frameX,frameY,frameZ,accent,cutA,cutB,lockEye,lockRight,lockUp,lockBack;
-uniform float relief,kind,seed,rows,twist,density,rings,rail,nib,evening,wet,pencil,music,printing,imprint,mono,assembly,unwind,chartScale;
+uniform float relief,kind,seed,rows,twist,density,rings,rail,nib,evening,wet,pencil,music,printing,imprint,mono,assembly,unwind,chartScale,scaleInk;
 out vec4 color;
 float noise(vec2 p){vec3 h=fract(vec3(p.xyx)*.1031);h+=dot(h,h.yzx+33.33);return fract((h.x+h.y)*h.z);}
 vec2 turn(vec2 p,vec2 c,float gain){
  vec2 d=p-c;float a=gain*exp(-dot(d,d)*5.5);
  return c+mat2(cos(a),sin(a),-sin(a),cos(a))*d;
 }
+uniform sampler2D stock;
+float fibre(vec2 p) { return textureLod(stock,p*(1./256.),0.).r; }
+float footprint(float v) { return max(.0001,length(vec2(dFdx(v),dFdy(v)))); }
 float stroke(float phase){
- float w=max(.0001,fwidth(phase)),d=abs(fract(phase+.5)-.5);
- return mix(1.-smoothstep(.45*w,1.4*w,d),.28,smoothstep(.22,.37,w));
+ // Filter across a line's normal. A diagonal must weigh the same as a
+ // horizontal. Stop resolving individual strokes below three pixels.
+ float w=footprint(phase);
+ float halfWidth=.83*scaleInk;
+ float d=abs(fract(phase+.5)-.5)/w;
+ float line=1.-smoothstep(halfWidth-.59,halfWidth+.59,d);
+ float average=min(.38,2.*halfWidth*w);
+ return mix(line,average,smoothstep(.204,.35,w));
 }
-vec3 ink(float phase){float unresolved=smoothstep(.22,.37,fwidth(phase));return mix(mod(floor(phase+.5),3.)<1.?accent:vec3(.055,.032,.022),(accent+2.*vec3(.055,.032,.022))/3.,unresolved);}
+vec3 ink(float phase){
+ float unresolved=smoothstep(.204,.35,footprint(phase));
+ vec3 carbon=vec3(.043,.024,.016);
+ return mix(mod(floor(phase+.5),3.)<1.?accent:carbon,(accent+2.*carbon)/3.,unresolved);
+}
 // The last illustration is already printed on this cotton sheet. Its
 // planets ride their own elliptical paths to the ends of the two rails.
 float rule(float d,float w,float px){return 1.-smoothstep(w,w+px,abs(d));}
@@ -228,10 +241,15 @@ vec3 planisphere(vec2 q,float px,float grain,vec3 paper) {
 }
 void main(){
  vec2 q=world.xy;
- float grain=noise(floor(q*1950.)+seed)-.5;
+ float grain=fibre(q*1240.+seed)-.5;
  vec3 normal=normalize(cross(dFdx(world),dFdy(world)));
- vec3 paper=vec3(.965,.889,.746)*(1.+.113*(dot(normal,normalize(vec3(-.6,.48,.65)))-.65)+.08*min(0.,world.z)-.055*evening);
- paper+=.026*grain+.008*(noise(floor(q*vec2(180.,850.)))-.5);
+ float sun=dot(normal,normalize(vec3(-.57,.54,.67)));
+ float warm=1.-smoothstep(-1.85,2.02,q.x-q.y*.49);
+ float tooth=fibre(q*138.)-.5;
+ float pulp=fibre(q*vec2(17.,41.))-.5;
+ vec3 paper=vec3(.965,.889,.746)*(1.+.139*(sun-.639)+.062*min(0.,world.z)-.055*evening);
+ paper+=.026*grain+.022*tooth+.018*pulp;
+ paper*=mix(vec3(.936,.910,.91),vec3(1.047,1.046,1.034),warm);
  vec3 col=paper;
  if(kind<.5){
  vec2 uv=q;
@@ -243,11 +261,12 @@ void main(){
  uv.y+=relief*(.24*depression+.19*atan(7.*(uv.y+.26))*depression);
  paper*=1.-.32*relief*depression*depression;
  col=paper;
- if(imprint>0.){
+ float platePixel=max(.0006,length(fwidth(q))*.52);
+ if(imprint>0. && abs(q.x)<1.46 && abs(q.y-.49)<.78){
    // A relief impression in the fibres is all the chart leaves behind.
    // Paired lips catch the raking light on opposite sides of the die.
    vec2 d=q-vec2(0.,.49);
-   float px=max(.0006,length(fwidth(q))*.52);
+   float px=platePixel;
    float r=length(d),a=atan(d.y,d.x+.00001);
    float sun=.228+.218*pow(abs(cos(a*8.)),12.)+.066*pow(abs(cos(a*16.)),4.);
    float rim=min(abs(r-sun),min(abs(r-.676),min(abs(r-.703),abs(r-.195))));
@@ -275,7 +294,7 @@ void main(){
  float bead=(1.-smoothstep(.0012,.0038,endDist))*written;
  col=mix(col,ink(row),max(bead,stroke(row)*mark));
  if(pencil>.5){
-   float px=max(.0006,length(fwidth(q))*.52);
+   float px=platePixel;
    col=planisphere(q,px/chartScale,grain,col);
  }
  if(density>0.){
@@ -299,19 +318,43 @@ void main(){
  col*=1.-.24*barShadow-.28*assembly*(1.-smoothstep(.042,.147,boxShadow));
  float pool=1.-smoothstep(.002,.006,length(q-vec2(nib,rail)));
  col=mix(col,mix(vec3(.10,.06,.04),vec3(.91,.70,.49),wet),pool);
- float edge=max(abs(q.x)-1.77,abs(q.y-.80)-1.83)+.002*grain;
- float grainLine=sin(q.y*201.+3.*sin(q.x*2.+q.y*18.));
- float grainRing=sin(14.*q.y+1.07*grainLine+.25*sin(q.x*1.03));
- vec3 wood=vec3(.278,.153,.104)+vec3(.12,.083,.05)*(.53+.33*grainRing+.14*grainLine)+.04*grain;
- float gutter=abs(q.x)-1.77;
- vec3 steel=vec3(.077,.090,.096)+.019*grain;
- float groove=1.-smoothstep(.023,.026,abs(gutter-.064));
- float stop=1.-smoothstep(.001,.007,abs(q.y-.80)-1.93);
- wood=mix(wood,steel,groove*stop);
- wood+=vec3(.58,.39,.19)*rule(abs(gutter-.064)-.026,.002,.003)*stop;
- float guide=abs(fract(q.y*23.)-.5);
- wood+=vec3(.54,.39,.19)*rule(guide,.025,.048)*rule(gutter-.121,.012,.003)*stop;
- col=mix(col,wood*(1.-.37*exp(-max(edge,0.)*38.)),smoothstep(-.001,.001,edge));
+ // The sheet has a torn lip, a narrow raw edge and a shadow on the
+ // walnut. Keep the worktop grain fixed to the bed through the orbit.
+ float along=abs(q.x)-1.77,across=abs(q.y-.80)-1.83;
+ float fray=fibre(q*53.)-.5;
+ float edge=max(along,across)+.009*fray+.005*grain;
+ float aa=clamp(max(length(dFdx(q)),length(dFdy(q))),.0005,.08);
+ float w=edge+.029;
+ float deckle=1.-smoothstep(.001,.009+aa,abs(w)+fray*.008);
+ col=mix(col,paper*.79,deckle*.21);
+ if(edge>-.04){
+   vec2 cut=vec2(q.x*.64,q.y*3.65);
+   float heart=fibre(cut+.5);
+   float arc=q.y+.077*sin(q.x*.81+q.y*2.7)+.043*heart;
+   float ring=arc*58.+1.8*heart+.62*sin(cut.y*2.);
+   float curl=sin(ring)*.55+.45*sin(ring*1.72);
+   float hair=fibre(vec2(q.x*4.,arc*143.))-.5;
+   float wide=fibre(vec2(q.x*.87,arc*24.))-.5;
+   float vein=1.-smoothstep(.16,.33,abs(fract(arc*6.4+hair*.22)-.5));
+   float silk=1.-smoothstep(.005,.037,aa);
+   vec3 wood=vec3(.42,.238,.137)+vec3(.115,.076,.044)*(.54*heart+wide*1.4+(hair*.55+vein*.22+curl*.23)*silk);
+   float light=1.-smoothstep(-2.01,2.4,q.x*.76-q.y*.41);
+   wood*=.66+.52*light;
+   wood+=vec3(.16,.092,.03)*exp(-abs(.74*q.x-q.y-.79)*1.51);
+   float gutter=abs(q.x)-1.77;
+   vec3 steel=vec3(.072,.075,.075)+.02*grain;
+   float groove=1.-smoothstep(.024,.024+aa,abs(gutter-.064));
+   float stop=1.-smoothstep(.001,.007,abs(q.y-.80)-1.93);
+   wood=mix(wood,steel,groove*stop);
+   wood+=vec3(.58,.39,.19)*rule(abs(gutter-.064)-.026,.002,aa)*stop;
+   float guide=abs(fract(q.y*23.)-.5);
+   wood+=vec3(.54,.39,.19)*rule(guide,.03,aa*19.)*rule(gutter-.121,.012,aa)*stop*silk;
+   float gap=max(abs(q.x-.021)-1.77,abs(q.y-.772)-1.83);
+   wood*=1.-.40*exp(-max(gap,0.)*24.);
+   float cutFace=(1.-smoothstep(.002,.012+aa,edge))*(1.-smoothstep(.012,.036,aa));
+   wood=mix(wood,vec3(.62,.463,.288)+grain*.08,cutFace);
+   col=mix(col,wood,smoothstep(-aa*.57,aa*.57,edge));
+ }
  }else if(kind<1.5){
  vec3 ray=world-lockEye;
  vec2 read=2.65*vec2(dot(ray,lockRight),dot(ray,lockUp))/-dot(ray,lockBack);
@@ -323,8 +366,8 @@ void main(){
  // Coplanar faces share a world-space hatch through both solid elbows.
  vec3 coord=vec3(dot(world,frameX),dot(world,frameY),dot(world,frameZ));
  vec3 facing=abs(vec3(dot(normal,frameX),dot(normal,frameY),dot(normal,frameZ)));
- float phase=facing.x>.8?coord.y*105.+coord.z*29.:
-             facing.y>.8?coord.z*104.-coord.x*31.:coord.x*108.+coord.y*22.;
+ float phase=facing.x>.8?coord.y-coord.z:facing.y>.8?coord.z-coord.x:coord.x-coord.y;
+ phase*=92.*scaleInk;
  col=mix(paper,ink(phase),stroke(phase));
  vec2 border=(1.-abs(face))/max(fwidth(face),vec2(.0001));
  col=mix(vec3(.09,.052,.03),col,smoothstep(.35,1.5,min(min(border.x,border.y),min(seamPx.x,seamPx.y))));
@@ -380,7 +423,7 @@ void main(){
   function create(ctx){
     const drawLyrics=globalThis.DotVizParadoxLyrics?.create(ctx,8)||(()=>{});
     const G=ctx.gl,gl=G.gl,seed=ctx.rand();
-    let surface,present,sampler,movement=0;
+    let surface,present,sampler,stock,movement=0;
     let W=2,H=2,beat=0,tail=0,posed=null,s=cue(0,360),program,vao,indices,sealCount,depth,dw,dh;
     const uniforms={};
     const scalar=(k,v)=>gl.uniform1f(uniforms[k],v);
@@ -389,7 +432,22 @@ void main(){
     const reviewLength=Number(new URLSearchParams(location.hash.slice(1)).get('acts'))||(ctx.mode==='home'?128:72);
     function init(){
       program=G.createProgram(vertex,fragment);
-      for(const k of 'eye right up back origin axisA axisB axisC lens aspect relief shoulder kind frameX frameY frameZ accent seed rows twist density rings rail nib evening wet pencil music printing imprint mono assembly unwind chartScale cutA cutB lockEye lockRight lockUp lockBack'.split(' '))uniforms[k]=gl.getUniformLocation(program,k);
+      for(const k of 'eye right up back origin axisA axisB axisC lens aspect relief shoulder kind frameX frameY frameZ accent seed rows twist density rings rail nib evening wet pencil music printing imprint mono assembly unwind chartScale scaleInk stock cutA cutB lockEye lockRight lockUp lockBack'.split(' '))uniforms[k]=gl.getUniformLocation(program,k);
+      // A tiny repeatable paper grain. Sampling a filtered texel keeps
+      // the fibres anchored to the sheet without rehashing four corners
+      // at every octave of cotton, walnut grain and torn edge.
+      const grain=new Uint8Array(256*256);
+      let state=0x6bbe91c7;
+      for(let j=0;j<grain.length;j++){
+        state^=state<<13;state^=state>>>17;state^=state<<5;
+        grain[j]=state>>>24;
+      }
+      stock=G.createTexture();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,stock);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.R8,256,256,0,gl.RED,gl.UNSIGNED_BYTE,grain);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT);
       vao=G.createVertexArray();gl.bindVertexArray(vao);
       const n=({mini:64,tile:40,home:80})[ctx.quality]||192,points=[],faces=[];
       for(let y=0;y<=n;y++)for(let x=0;x<=n;x++){
@@ -468,6 +526,8 @@ void main(){color=texture(sheet,v_uv);}`);
         gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);gl.enable(gl.DEPTH_TEST);gl.depthMask(true);gl.depthFunc(gl.LEQUAL);
         gl.clearColor(.55,.38,.24,1);gl.clearDepth(1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
         gl.useProgram(program);gl.bindVertexArray(vao);
+        gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,stock);
+        gl.uniform1i(uniforms.stock,0);
         for(const k of ['eye','right','up','back'])vector(k,cam[k]);
         const response=ctx.response;
         const bass=response?.bass??audio.bass??0;
@@ -484,7 +544,7 @@ void main(){color=texture(sheet,v_uv);}`);
         const params={lens:cam.lens,aspect:w/h,kind:0,seed,relief:active*(.78+.48*energy),shoulder:ease((b-105)/18),rows,
           twist:swirl*(.53+.84*energy),density:swirl*(.52+.48*energy),rings:2.4*ease((b-208)/21)*(1-ease((b-272)/16)),
           rail,nib,printing:plate?1:0,music:energy,mono:ctx.palette?.id==='mono'?1:0,evening:ease((b-310)/50),wet,
-          chartScale:sheet?1+(sheet.fit-1)*(1-ease((opts.handoff.p-.594)/.19)):1,assembly:sheet?.assembly??1,
+          scaleInk:Math.min(1.51,Math.max(.66,ih/1040)),chartScale:sheet?1+(sheet.fit-1)*(1-ease((opts.handoff.p-.594)/.19)):1,assembly:sheet?.assembly??1,
           unwind:sheet?.unwind??1,pencil:sheet&&sheet.unwind<1?1:0,imprint:1-ease((b-36)/42)};
         for(const [k,v] of Object.entries(params))scalar(k,v);
         vector('accent',ctx.palette?.id==='mono'?[.34,.31,.29]:[.67,.17,.074]);
@@ -534,6 +594,7 @@ void main(){color=texture(sheet,v_uv);}`);
             }
           }
         }
+        gl.invalidateFramebuffer(gl.FRAMEBUFFER,[gl.DEPTH_ATTACHMENT]);
         gl.bindVertexArray(null);gl.disable(gl.DEPTH_TEST);
         gl.bindFramebuffer(gl.FRAMEBUFFER,opts.outFbo||null);gl.viewport(0,0,w,h);
         gl.useProgram(present);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,surface.texture);
