@@ -7,6 +7,23 @@
  */
 (function () {
   'use strict';
+  // Fit the printed blocks in screen space, including after a resize
+  // mid-word. Keep the line clear of both the hook and the bottom edge.
+  function fitText(rect, aspect, printAspect, hook, chorus) {
+    const maxW = hook ? .72 : .78 * (chorus ? 1.06 : 1);
+    const maxH = hook ? .42 : .40;
+    const w = Math.min(maxW, maxH * printAspect / aspect);
+    const h = w * aspect / printAspect;
+    // Reserve the maximum chorus height in the 4:1 line atlas. A
+    // change of line must not make a lingering hook jump.
+    const lineH = Math.min(.40, .78 * 1.06 * aspect / 4);
+    const mid = hook ? Math.max(.60, .27 + lineH / 2 + .02 + maxH / 2) : .27;
+    rect[0] = .5 - w / 2; rect[1] = mid - h / 2; rect[2] = w; rect[3] = h;
+    return mid;
+  }
+  if (typeof module !== 'undefined' && module.exports) module.exports = { fitText };
+  if (typeof DotViz === 'undefined') return;
+
   const { clamp, lerp } = DotViz.util;
 
   const MAXS = 16;
@@ -279,6 +296,24 @@ void main() {
     // their edges bleeding into the thread colour; the water's motion barely breathes in the strokes
     vec2 wob = (vec2(dens(v_uv + vec2(uTx.x * 2.0, 0.0)), dens(v_uv + vec2(0.0, uTx.y * 2.0))) - dens(v_uv)) * 0.0025;
     vec2 tu = (v_uv - uLR.xy) / uLR.zw + clamp(wob,vec2(-.0008),vec2(.0008));
+    // The word lands on the surface first. Keep its wash beneath the
+    // lower line, especially where a wide chorus wraps to two rows.
+    if (uLA.w > 0.0) {
+      vec2 hu = (v_uv - uHR.xy) / uHR.zw + clamp(wob,vec2(-.002),vec2(.002));
+      float bloom = 1. - pow(1. - uLA.w, 3.);
+      vec2 halo = (hu - .5) * vec2(1.35, 1.);
+      outc *= 1.0 - .52 * exp(-4.4 * dot(halo,halo)) * bloom;
+      if (hu.x > 0.0 && hu.x < 1.0 && hu.y > 0.0 && hu.y < 1.0) {
+        vec4 Hk = texture(uLH, uHB.xy + hu * uHB.zw);
+        float sh = soft(Hk.b);
+        // Follow the letterforms even at the first kick, while the
+        // upward jets of bright dye are still crossing their hairlines.
+        vec2 edge = smoothstep(vec2(0.), vec2(.079,.10), min(hu, 1. - hu));
+        outc *= 1.0 - .89 * smoothstep(.020,.37,Hk.b) * edge.x * edge.y * bloom;
+        outc += uAcc * max(sh - Hk.r, 0.0) * uLA.w * .58;
+        outc = mix(outc, mix(uInk,vec3(1.),.24) * 1.18, Hk.r * bloom);
+      }
+    }
     if (tu.x > 0.0 && tu.x < 1.0 && tu.y > 0.0 && tu.y < 1.0) {
       if (uLA.y > 0.0) {
         // the old line lifts off like smoke and thins as it goes
@@ -289,8 +324,9 @@ void main() {
       if (uLA.x > 0.0) {
         vec4 L = texture(uL0, tu);
         // Darken the water around the wet lettering as one wash, including bright dye plumes.
-        float wash = 1.0-smoothstep(.35,.52,abs(tu.y-.5));
-        outc *= 1.0-.55*wash*uLA.x*(1.-smoothstep(.41,.5,abs(tu.x-.5)));
+        vec2 wetUV = (tu - .5) * vec2(.86,1.3);
+        float wash = 1. - smoothstep(.08,.50,length(wetUV));
+        outc *= 1.0 - .47 * wash * uLA.x;
 
         int id = int(L.g * 17.0 + 0.5) - 1;
         float lit = (id >= 0 && id < 16) ? uSung[id] : -1.0;
@@ -300,23 +336,9 @@ void main() {
         float fl = lit < 0.0 ? 0.0 : exp(-lit * 4.0);
         float dense = lit < 0.0 ? 0.82 : 1.0;
         float sb = soft(L.b);
-        outc *= 1.0 - .94 * smoothstep(.015,.38,L.b) * a;
+        outc *= 1.0 - .96 * smoothstep(.008,.28,L.b) * a;
         outc += uAcc * max(sb - L.r, 0.0) * a * (lit < 0.0 ? 0.0 : 0.3 + 1.0 * fl);
         outc = mix(outc, uInk * (1.0 + 0.35 * fl), L.r * a * dense);
-      }
-    }
-    if (uLA.w > 0.0) {
-      vec2 hu = (v_uv - uHR.xy) / uHR.zw + clamp(wob,vec2(-.002),vec2(.002));
-      // Dissolve the dye under the large hook before applying its fine edge.
-      // Let the wash feather beyond the texture bounds on all four sides.
-      vec2 hood = 1.0 - smoothstep(vec2(.30, .20), vec2(.65, .71), abs(hu - .5));
-      outc *= 1.0 - .78 * hood.x * hood.y * uLA.w;
-      if (hu.x > 0.0 && hu.x < 1.0 && hu.y > 0.0 && hu.y < 1.0) {
-        vec4 Hk = texture(uLH, uHB.xy + hu * uHB.zw);
-        float sh = soft(Hk.b);
-        outc *= 1.0 - .94 * smoothstep(.015,.38,Hk.b) * uLA.w;
-        outc += uAcc * max(sh - Hk.r, 0.0) * uLA.w * 0.9;
-        outc = mix(outc, mix(uInk,vec3(1.),.24) * 1.18, Hk.r * sqrt(uLA.w));
       }
     }
   }
@@ -746,9 +768,10 @@ void main() {
               lyrTex[cur.slot].update(LB.canvases[cur.slot]);
               pourAt.fill(-9);
             }
-            // lower third, wide enough for three rows
-            const lw = 0.78 * (cur?.chorus ? 1.06 : 1), lh = (lw * aspect) / LB.aspect;
-            lineRect[0] = 0.5 - lw / 2; lineRect[1] = 0.27 - lh / 2; lineRect[2] = lw; lineRect[3] = lh;
+            fitText(lineRect, aspect, LB.aspect, false, cur?.chorus);
+            if (t - hookT < 2.6 && hookBox[3] > 0) {
+              fitText(hookRect, aspect, hookBox[2] * LB.aspect / hookBox[3], true);
+            }
             for (const i of LB.fired) {
               pourAt[i] = t;
               const b = cur.boxes;
@@ -760,13 +783,12 @@ void main() {
               if (i === cur.hookIdx) {
                 hookT = t; hookSlot = cur.slot;
                 hookBox.set(b.subarray(i * 4, i * 4 + 4));
-                const hw = 0.72, hh = Math.min(0.42, (hw * aspect) / ((hookBox[2] / hookBox[3]) * LB.aspect));
-                hookRect[0] = 0.5 - hw / 2; hookRect[1] = 0.6 - hh / 2; hookRect[2] = hw; hookRect[3] = hh;
+                const hookY = fitText(hookRect, aspect, hookBox[2] * LB.aspect / hookBox[3], true);
                 // splash: a ring of strokes thrown out from the word's centre
                 const v = 2.4 * K;
                 for (let k = 0; k < 8 && nS < MAXS; k++) {
                   const a = (k / 8) * 6.283 + rand() * 0.4;
-                  splat(0.5 + Math.cos(a) * 0.12 / aspect, 0.6 + Math.sin(a) * 0.08, Math.cos(a) * v, Math.sin(a) * v * 0.7,
+                  splat(0.5 + Math.cos(a) * 0.12 / aspect, hookY + Math.sin(a) * 0.08, Math.cos(a) * v, Math.sin(a) * v * 0.7,
                     0.03, 0.022, 0.5, k % 2 ? 0.9 : 0.2, 0, k % 2 ? 0 : 0.6);
                 }
               }

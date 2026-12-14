@@ -12,6 +12,26 @@ vm.runInNewContext(fs.readFileSync(require.resolve('../pages/visualizer/audio.js
 const audio = window.DotVizAudio;
 const sampleRate = 48000;
 
+// The chorus used to stretch as the viewport widened. On an ultrawide
+// display a two-line verse could touch both the hook and the bottom edge.
+{
+  const { fitText } = require('../pages/visualizer/ink');
+  const line = new Float32Array(4), hook = new Float32Array(4);
+  for (const aspect of [9 / 16, 1, 4 / 3, 16 / 9, 2, 21 / 9, 32 / 9, 4]) {
+    for (const word of [.62, 1.7, 3.5, 6, 12]) {
+      fitText(line, aspect, 4, false, true);
+      const centre = fitText(hook, aspect, word, true);
+      assert.ok(line[1] >= .06 && hook[1] + hook[3] < .93);
+      assert.ok(line[1] + line[3] + .019 < hook[1], 'ink overlap at ' + aspect);
+      assert.ok(Math.abs(centre - hook[1] - hook[3] / 2) < 1e-6);
+      for (const [box, ratio] of [[line, 4], [hook, word]]) {
+        assert.ok(box[0] >= .08 && box[0] + box[2] < .92);
+        assert.ok(Math.abs(box[2] * aspect / box[3] - ratio) < 1e-5, 'stretched word');
+      }
+    }
+  }
+}
+
 // Deliver a burst of fallback packets to a stalled listener. Only two
 // unstarted buffers may survive, and already-playing audio stays intact.
 {
