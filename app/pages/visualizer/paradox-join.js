@@ -379,6 +379,7 @@ void main() { o = texture(uImage, v_uv); }`);
 
       // Use separate idle turns for the shader and the incoming act, well
       // before the exit cue. A manual jump never waits for a queued callback.
+      const warmed = new Set();
       let warming = null, warmFailed = false;
       function cancelWarmup() {
         if (warming != null) cancelIdleCallback(warming);
@@ -386,14 +387,16 @@ void main() { o = texture(uImage, v_uv); }`);
       }
       function warmNext(i) {
         const kind = HO_KINDS[i], next = (i + 1) % acts.length;
-        if (warming != null || warmFailed || (hoProgs[kind] && acts[next]) || fixedReview ||
+        const ready = acts[next] && (!acts[next].warmup || warmed.has(next));
+        if (warming != null || warmFailed || (hoProgs[kind] && ready) || fixedReview ||
             typeof requestIdleCallback !== 'function' || document.hidden) return;
         warming = requestIdleCallback(() => {
           warming = null;
           if (i !== curAct || posed || ho || document.hidden || gl.isContextLost()) return;
           try {
             if (!hoProgs[kind]) joinProgram(kind);
-            else actAt(next);
+            else if (!acts[next]) actAt(next);
+            else if (acts[next].warmup()) warmed.add(next);
           } catch {
             // Avoid retrying a failed allocation every frame. The actual
             // transition still uses the normal draw and context-loss path.

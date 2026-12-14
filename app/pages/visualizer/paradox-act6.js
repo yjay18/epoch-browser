@@ -166,18 +166,24 @@
     return edge;
   }
 
-  function drawingField() {
+  // Paint a few rows or one stair face per turn. Stopping between
+  // passes cannot change the drawing order or the quantisation.
+  function* drawingPasses() {
     const [w, h] = fieldSize;
     const pixels = new Uint8Array(w * h * 4);
-    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
-      const x = (i + .5) / w * panelSize[0], y = (j + .5) / h * panelSize[1];
-      const k=(j*w+i)*4;
-      for (let v=0;v<2;v++) pixels[k+v]=Math.round(clamp(.5 + cityDistance(x,y,v)/.32)*255);
-      pixels[k+2]=255;
+    for (let j = 0; j < h; j++) {
+      const y = (j + .5) / h * panelSize[1];
+      for (let i = 0; i < w; i++) {
+        const x = (i + .5) / w * panelSize[0], k=(j*w+i)*4;
+        for (let v=0;v<2;v++) pixels[k+v]=Math.round(clamp(.5 + cityDistance(x,y,v)/.32)*255);
+        pixels[k+2]=255;
+      }
+      if (j % 6 === 5) yield;
     }
     const pixelX=w/panelSize[0], pixelY=h/panelSize[1];
     const faceOrder=[['rim',.84],['nose',.70],['tread',.18]];
-    for (const [face, shade] of faceOrder) for (const step of stairPieces()) {
+    const steps=stairPieces();
+    for (const [face, shade] of faceOrder) for (const step of steps) {
       const points=step[face];
       const minX=Math.floor((Math.min(...points.map(p=>p[0]))-.17)*pixelX);
       const maxX=Math.ceil((Math.max(...points.map(p=>p[0]))+.17)*pixelX);
@@ -190,8 +196,14 @@
         const coverage=clamp(.65-d*46);
         if(coverage>.001) pixels[i+3]=Math.round(mix(pixels[i+3],(shade+.16*Math.exp(-Math.abs(d)*53))*255,coverage));
       }
+      yield;
     }
     return pixels;
+  }
+  function drawingField(passes=drawingPasses()) {
+    let next;
+    do { next=passes.next(); } while(!next.done);
+    return next.value;
   }
 
   function random(seed) {
@@ -336,7 +348,7 @@
     };
   }
 
-  if (typeof module !== 'undefined') module.exports = { chapters, boundaries, cue, shot, screenEdge, printCamera, printRays, classicLamps, classicCenter, projectionBasis, scoreClock, cityDistance, cityPieces, drawingField, fieldSize, polygonDistance, stairPieces, alongRay, stairLamp, lampStops };
+  if (typeof module !== 'undefined') module.exports = { chapters, boundaries, cue, shot, screenEdge, printCamera, printRays, classicLamps, classicCenter, projectionBasis, scoreClock, cityDistance, cityPieces, drawingField, drawingPasses, fieldSize, polygonDistance, stairPieces, alongRay, stairLamp, lampStops };
   if (typeof DotViz === 'undefined') return;
 
   function stairDestination(index) {
@@ -1585,6 +1597,7 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
       const depths=new Map();
       function texture(w,h,internal,format,type,data,filter) {
         const tex=G.createTexture();
+        if(!tex) throw new Error('Shadow play could not allocate its artwork');
         gl.bindTexture(gl.TEXTURE_2D,tex);
         gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,filter);
         gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,filter);
@@ -1619,12 +1632,27 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
         gl.enable(gl.DEPTH_TEST);
         gl.depthRange(0,1); gl.depthMask(true); gl.depthFunc(gl.ALWAYS);
       }
-      function init() {
-        shadow=program(shadowFS); scene=program(sceneFS); haze=program(hazeFS);
-        present=program(presentFS); display=program(displayFS);
-        maps=G.createTarget(2,2,{type:'byte'}); material=G.createTarget(2,2,{type:'byte'});
-        volume=G.createTarget(2,2,{type:'byte'}); image=G.createTarget(2,2,{type:'byte'});
-        fieldTex=texture(...fieldSize,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,drawingField(),gl.LINEAR);
+      let drawing=drawingPasses();
+      // Compile at most one program in an idle turn. On a seek, finish
+      // only the passes needed to draw the requested frame.
+      function prepareStage() {
+        if(!shadow) shadow=program(shadowFS);
+        else if(!scene) scene=program(sceneFS);
+        else if(!haze) haze=program(hazeFS);
+        else if(!present) present=program(presentFS);
+        else if(!display) display=program(displayFS);
+        else if(!fieldTex) {
+          maps=G.createTarget(2,2,{type:'byte'}); material=G.createTarget(2,2,{type:'byte'});
+          volume=G.createTarget(2,2,{type:'byte'}); image=G.createTarget(2,2,{type:'byte'});
+          fieldTex=texture(...fieldSize,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,null,gl.LINEAR);
+        }
+      }
+      function paint(complete) {
+        const pixels=complete?drawingField(drawing):drawing.next().value;
+        if(!pixels) return;
+        gl.bindTexture(gl.TEXTURE_2D,fieldTex);
+        gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,...fieldSize,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+        drawing=null;
       }
       function bind(tex,slot,location) {
         gl.activeTexture(gl.TEXTURE0+slot);
@@ -1639,6 +1667,12 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
       let kick=0,snare=0,hats=0,energy=0,growth=.27,barPhase=0,score=scoreClock();
       const trace=[];
       return {
+        warmup() {
+          if(!fieldTex) prepareStage();
+          else if(drawing) paint(false);
+          else if(!mesh) meshInit();
+          return !!mesh;
+        },
         resize(w,h) { W=w; H=h; },
         pose(spec) { posed=spec; },
         trace() { return trace.slice(); },
@@ -1653,7 +1687,7 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
         },
         drawLyrics,
         frame(audio,t,dt,opts={}) {
-          if(!shadow) init();
+          while(!fieldTex) prepareStage();
           const w=opts.outW||W,h=opts.outH||H,quality=ctx.quality||'full',home=ctx.mode==='home';
           const length=opts.durationBeats||duration(home);
           const handoff=opts.handoff;
@@ -1716,6 +1750,14 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
             at=360; clock=180+hp*2.; morph=0; colour=0; night=1; peel=0; shatter=1; light=1; back=0;
           }
           const forward=unit(minus(aim,eye)), right=unit(cross(forward,[0,1,0])), up=cross(right,forward);
+          // Some views never receive an idle turn. No city ink is
+          // sampled before beat 76. Use the approach and opening bars,
+          // then drain synchronously for a seek directly to the city.
+          if(drawing) {
+            const needed=!handoff && at>=76;
+            const slices=Math.max(1,Math.min(4,Math.ceil(dt*32)));
+            for(let i=0;drawing && i<slices;i++) paint(needed);
+          }
           const meshes=!handoff&&(city>.001||staircase>.001);
           if(meshes&&!mesh) meshInit();
           const env={ rail:handoff?0:Math.max(smooth((at-76)/18)*(1-smooth((at-153)/9)),

@@ -385,12 +385,13 @@ assert.equal(response().bands[4], 0);
 // Start the journey with one act. Give the next act its own idle turn,
 // inherit the latest size, and never run an old warm-up after a jump.
 {
-  const created = [], disposed = [], sizes = new Map(), pending = new Map();
+  const created = [], disposed = [], warmed = [], sizes = new Map(), pending = new Map();
   let design, serial = 0, programs = 0;
   const acts = {};
   for (let i = 1; i <= 8; i++) acts['act' + i] = { create() {
     created.push(i);
-    return { resize: (...args) => sizes.set(i, args), frame() {}, pose() {}, drawLyrics() {}, dispose: () => disposed.push(i) };
+    return { resize: (...args) => sizes.set(i, args), frame() {}, pose() {}, drawLyrics() {}, dispose: () => disposed.push(i),
+      warmup() { warmed.push(i); return warmed.length === 2; } };
   } };
   const sandbox = { document: { hidden: false }, location: { search: '', hash: '' }, URLSearchParams,
     requestIdleCallback(fn) { pending.set(++serial, fn); return serial; },
@@ -421,6 +422,23 @@ assert.equal(response().bands[4], 0);
   idle();
   assert.deepEqual(created, [1, 2]);
   assert.deepEqual(sizes.get(2), [1024, 800, 2]);
+  assert.deepEqual(warmed, []);
+  // No work on hidden tabs, even if visibility changes after scheduling.
+  step(1 / 60);
+  sandbox.document.hidden = true;
+  idle();
+  step(1 / 60);
+  assert.equal(pending.size, 0);
+  assert.deepEqual(warmed, []);
+  sandbox.document.hidden = false;
+  step(1 / 60);
+  idle();
+  assert.deepEqual(warmed, [2]);
+  step(1 / 60);
+  idle();
+  assert.deepEqual(warmed, [2, 2]);
+  step(1 / 60);
+  assert.equal(pending.size, 0);
   journey.jump(5);
   step(150);
   assert.equal(pending.size, 1);
@@ -436,6 +454,13 @@ assert.equal(response().bands[4], 0);
   assert.equal(pending.size, 0);
   assert.deepEqual(disposed, [1, 2, 5, 6, 7, 8]);
 
+  sandbox.location = { search: '?shots=1', hash: '#t=0&acts=72' };
+  const still = design.create(context);
+  still.resize(640, 400, 1);
+  still.frame({ bpm: 120, barPhase: .1 }, 0, 30);
+  assert.equal(pending.size, 0);
+  still.dispose();
+  sandbox.location = { search: '', hash: '' };
   context.gl.createFullscreenProgram = () => { throw Error('allocation failed'); };
   const retry = design.create(context);
   retry.resize(640, 400, 1);

@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const {
   boundaries, chapters, cue, shot, screenEdge, printCamera, printRays, classicLamps, classicCenter, projectionBasis, lampStops,
-  scoreClock, cityDistance, cityPieces, drawingField, fieldSize, polygonDistance, stairPieces, alongRay, stairLamp,
+  scoreClock, cityDistance, cityPieces, drawingField, drawingPasses, fieldSize, polygonDistance, stairPieces, alongRay, stairLamp,
 } = require('../pages/visualizer/paradox-act6');
 
 // The print and each cutout must start on the same stone pier. Project
@@ -198,6 +198,12 @@ for (const piece of pieces) {
   }
 }
 const field=drawingField(), [width,height]=fieldSize;
+// A paused or interrupted warm-up resumes the same drawing. The
+// scheduler may run out of idle turns, including on a manual seek.
+const layers=drawingPasses();
+for(let i=0;i<37;i++)assert.equal(layers.next().done,false);
+const resumed=drawingField(layers);
+assert.deepEqual(resumed,field);
 function rasterDistance(x,y,channel) {
   const u=x*width/8-.5,v=y*height/5.5-.5;
   const ix=Math.floor(u),iy=Math.floor(v),fx=u-ix,fy=v-iy;

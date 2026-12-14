@@ -873,8 +873,16 @@ void main(){
       gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,w,h);
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,rb);
     }
+    function warmup(finish=false){
+      if(!lit){
+        lit=program(VS,FS);
+        if(!finish)return false;
+      }
+      shadow ||= program(SHADOW_VS,SHADOW_FS);
+      return true;
+    }
     function init(){
-      lit=program(VS,FS); shadow=program(SHADOW_VS,SHADOW_FS);
+      warmup(true);
       copy=program(null,'#version 300 es\nprecision highp float;in vec2 v_uv;uniform sampler2D image;out vec4 o;void main(){o=texture(image,v_uv);}');
       buffer=G.createBuffer(); vao=G.createVertexArray();gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
       [[3,0],[2,3],[4,5],[1,9]].forEach(([size,offset],n)=>{
@@ -928,10 +936,11 @@ void main(){
     return {
       drawLyrics,resize(w,h){W=w;H=h;},pose(s){posed=s;},isMorphing(){return false;},isReadyForExit(){return true;},
       trace(){return history.slice();},
+      warmup,
       get stats(){return {chapter:chapters[previous],beat};},
       prepareHandoff(kind,role){if(role==='in'){beat=kick=snare=hat=drop=energy=previous=0;posed=null;history.length=0;}},
       frame(audio,t,dt,opts={}){
-        if(!lit)init();
+        if(!map)init();
         const hand=opts.handoff;
         const duration=opts.durationBeats||(fixed?(Number(hash.get('acts'))||(ctx.mode==='home'?128:72)):ctx.mode==='home'?480:360);
         if(!posed && !hand)beat+=dt*(audio.bpm|| (opts.durationBeats?100:120))/60;

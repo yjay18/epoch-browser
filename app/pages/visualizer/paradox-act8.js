@@ -529,8 +529,12 @@ void main(){
     const vector=(k,v)=>gl.uniform3fv(uniforms[k],v);
     const review=new URLSearchParams(location.search).has('shots') && location.hash.includes('t=');
     const reviewLength=Number(new URLSearchParams(location.hash.slice(1)).get('acts'))||(ctx.mode==='home'?128:72);
+    function warmup(){
+      program ||= G.createProgram(vertex,fragment);
+      return true;
+    }
     function init(){
-      program=G.createProgram(vertex,fragment);
+      warmup();
       for(const k of 'eye right up back origin axisA axisB axisC lens aspect relief shoulder kind frameX frameY frameZ accent seed rows twist density rings rail nib evening wet pencil music printing imprint mono assembly unwind chartScale scaleInk stock lift pivot gauge contours castEnds freeEnd mitre lockBack focus parallel shift'.split(' '))uniforms[k]=gl.getUniformLocation(program,k);
       // A tiny repeatable paper grain. Sampling a filtered texel keeps
       // the fibres anchored to the sheet without rehashing four corners
@@ -596,9 +600,10 @@ void main(){color=texture(sheet,v_uv);}`);
       resize(w,h){W=w;H=h;},pose(v){posed=v;},trace(){return [];},
       isMorphing(){return false;},isReadyForExit(){return true;},
       prepareHandoff(k,r){if(r==='in'){beat=tail=movement=0;s=cue(0,360);posed=null;}},
+      warmup,
       get stats(){return {chapter:chapters[s.i],beat};},
       frame(audio,t,dt,opts={}){
-        if(!program)init();
+        if(!surface)init();
         const duration=opts.durationBeats||(review?reviewLength:ctx.mode==='home'?480:360);
         // Drift while waiting for the bar. The final sweep then takes the
         // camera to the exact normal of the bed.
