@@ -625,6 +625,7 @@ void main() { o = texture(uImage, v_uv); }`);
           if(passB && !incomingFirst) arrival = acts[ho.to].frame(audio, t, dt, {
             outFbo: hoB.fbo, outW: hoW, outH: hoH, journeyLyrics: true, suppressMorph: true,
             handoff: { kind: ho.kind, role: 'in', p, wheelPhase: ho.kind === '4to5' ? outgoing : undefined,
+              naveView: ho.kind === '5to6' ? outgoing : undefined,
               source: (ho.kind === '5to6' || ho.kind === '6to7') && passA ? hoA.texture : null },
           });
 

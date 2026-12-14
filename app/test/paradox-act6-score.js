@@ -5,9 +5,32 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const {
-  boundaries, chapters, cue, shot, screenEdge, printCamera, classicLamps, classicCenter, projectionBasis, lampStops,
+  boundaries, chapters, cue, shot, screenEdge, printCamera, printRays, classicLamps, classicCenter, projectionBasis, lampStops,
   scoreClock, cityDistance, cityPieces, drawingField, fieldSize, polygonDistance, stairPieces, alongRay, stairLamp,
 } = require('../pages/visualizer/paradox-act6');
+
+// The print and each cutout must start on the same stone pier. Project
+// the vault into screen space, locate the point on the receiver, then
+// use the renderer's wall matrix to recover the original bay.
+const cathedral = require('../pages/visualizer/paradox-act5');
+const dot = (a,b) => a.reduce((s,v,i)=>s+v*b[i],0);
+for (const aspect of [9/16,1,4/3,16/9,21/9,32/9]) {
+  const {eye, lens} = printCamera(0, aspect);
+  for (let frame=0; frame<=64; frame++) {
+    const camera=cathedral.engravingCamera(frame/183);
+    const {forward,rx,ux,projection}=cathedral.basis(camera);
+    const matrix=printRays(projection,aspect);
+    for (let bay=0; bay<8; bay++) for (const [x,y] of [[-4.65,0],[-4.65,12.2],[0,17.95],[4.65,12.2],[4.65,0]]) {
+      const point=[x,y,90+6*bay], delta=point.map((v,i)=>v-camera[0][i]);
+      const distance=dot(delta,forward)*camera[2];
+      const z=eye[2]-dot(delta,rx)/distance*eye[0]/lens;
+      const h=eye[1]+(dot(delta,ux)/distance-camera[9])*eye[0]/lens;
+      const ray=[0,1,2].map(i=>z*matrix[i]+h*matrix[i+3]+matrix[i+6]);
+      assert.ok(ray[2]>0);
+      assert.ok(Math.hypot(...delta.map((d,i)=>d-ray[i]*delta[2]/ray[2]))<1e-10);
+    }
+  }
+}
 
 // The glass plate fills the frame without clipping a corner at any of
 // the aspect ratios used by the full, tile and mini views. No leaf can

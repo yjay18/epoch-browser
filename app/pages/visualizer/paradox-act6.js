@@ -314,6 +314,15 @@
 
   // Hold a face-on pinhole camera for the deposit, then make room for
   // the foremost arch before swinging round to the first lamp.
+  // Convert a point on the receiver (z, y, 1) to the cathedral's
+  // unnormalised ray. The wall faces the lens along -x, so paper z and
+  // screen x have opposite signs. Keep the vertical lens shift.
+  function printRays(projection, aspect) {
+    const k=(.98/2.89)*Math.max(1,aspect/2.5);
+    const x=projection.slice(0,3).map(v=>-k*v), y=projection.slice(3,6).map(v=>k*v);
+    return [...x,...y,...projection.slice(6).map((v,i)=>v-4.13*x[i]-2.13*y[i])];
+  }
+
   function printCamera(hp, aspect) {
     const pull=smooth((hp-.245)/.42), orbit=smooth((hp-.45)/.55);
     const head=shot(0,0);
@@ -321,13 +330,13 @@
       eye:blend([2.89+2.60*pull,2.13,4.13],head[0],orbit),
       aim:blend([0,2.13,4.13],head[1],orbit),
       lens:mix(.98*Math.max(1,aspect/2.50),head[2],orbit),
-      reveal:smooth((hp-.31)/.36), nave:1-smooth((hp-.665)/.335),
-      print:1-smooth((hp-.295)/.30), gather:clamp((hp-.01)/.34),
+      reveal:.016*smooth((hp-.10)/.21)+.984*smooth((hp-.31)/.36), nave:1-smooth((hp-.665)/.335),
+      print:1-smooth((hp-.135)/.40), gather:clamp((hp-.01)/.34),
       light:.73-.51*orbit,
     };
   }
 
-  if (typeof module !== 'undefined') module.exports = { chapters, boundaries, cue, shot, screenEdge, printCamera, classicLamps, classicCenter, projectionBasis, scoreClock, cityDistance, cityPieces, drawingField, fieldSize, polygonDistance, stairPieces, alongRay, stairLamp, lampStops };
+  if (typeof module !== 'undefined') module.exports = { chapters, boundaries, cue, shot, screenEdge, printCamera, printRays, classicLamps, classicCenter, projectionBasis, scoreClock, cityDistance, cityPieces, drawingField, fieldSize, polygonDistance, stairPieces, alongRay, stairLamp, lampStops };
   if (typeof DotViz === 'undefined') return;
 
   function stairDestination(index) {
@@ -814,23 +823,22 @@ vec3 drawNave(sampler2D source,vec2 uv,vec2 q,vec2 texel,vec3 cream,float gather
   vec4 dx=texture(source,uv+vec2(texel.x,0.))-texture(source,uv-vec2(texel.x,0.));
   vec4 dy=texture(source,uv+vec2(0.,texel.y))-texture(source,uv-vec2(0.,texel.y));
   float blue=smoothstep(.04,.31,stone.b-stone.r);
-  float dark=(1.-smoothstep(.032,.38,printLight(stone.rgb)))*
-    smoothstep(.028,.16,stone.a)*(1.-.77*blue);
-  float etch=(abs(printLight(dx.rgb))+abs(printLight(dy.rgb)))*(1.-.86*blue)+
-    1.6*(abs(dx.a)+abs(dy.a));
-  vec2 line=sin(vec2(q.x+q.y,q.y-q.x)*494.);
-  float hatch=max(line.x,line.y*smoothstep(.15,.83,dark));
-  float ink=clamp((.37+.27*hatch)*dark+etch*2.17,0.,.99);
-  vec3 pigment=mix(vec3(.032,.066,.132),vec3(.11,.35,.60),blue);
-  vec3 drawing=mix(cream,pigment,ink);
-  float leaf=printWarm(stone.rgb)+clamp(etch-.36,0.,.46)*smoothstep(.2,.8,stone.r);
-  drawing=mix(drawing,vec3(.90,.55,.13),min(1.,leaf));
-  // The stone deposits ink from the depths of the aisle out to the piers.
-  // Local edges glint as the light reaches them. No screen-aligned wipe.
-  float wave=.22+.46*min(1.13,length(q-vec2(0.,-.19)))+.22*stone.a-.058*blue;
-  float front=gathered*1.27-wave;
-  vec3 col=mix(stone.rgb,drawing,smoothstep(-.155,.30,front));
-  return col+vec3(.32,.20,.044)*exp(-abs(front)*21.)*min(1.,etch*3.);
+  float grey=printLight(stone.rgb);
+  float etch=abs(printLight(dx.rgb))+abs(printLight(dy.rgb))+1.16*(abs(dx.a)+abs(dy.a));
+  // Etch the stone in place. The blue ray stays blue, and the gilt
+  // on the arches is the brightest thing on the printing surface.
+  float crest=clamp(etch*1.77,0.,1.);
+  float farBay=smoothstep(.035,.57,stone.a);
+  vec2 line=sin(vec2(q.x+q.y,q.y-q.x)*232.);
+  float hatch=(line.x+.38*line.y)*clamp(1.-length(fwidth(q))*34.,0.,1.);
+  vec3 slate=mix(vec3(.029,.081,.13),vec3(.18,.36,.48),farBay);
+  vec3 drawing=slate*(.78+grey*1.3+.095*hatch)+stone.rgb*.45;
+  drawing=mix(drawing,vec3(.19,.42,.71),.35*blue);
+  float leaf=printWarm(stone.rgb)+crest*(.37+.53*smoothstep(.06,.43,grey))*(1.-blue*.75);
+  vec3 gilding=mix(vec3(.74,.37,.09),cream*vec3(1.,.90,.64),clamp(.24+grey,0.,1.));
+  drawing=mix(drawing,gilding,min(1.,leaf));
+  float set=smoothstep(.08,.99,gathered+.16*farBay-.13+.075*leaf);
+  return mix(stone.rgb,drawing,set);
 }`;
   const sceneFS = head + state + camera + navePrintFS + `
 uniform sampler2D uMaps, uNavePrint;
@@ -838,6 +846,8 @@ uniform vec3 uPaper, uWash;
 uniform float uMapSize, uStrokeScale;
 uniform int uSteps, uCast, uHasPrint;
 uniform float uPrint, uGather, uReveal;
+uniform vec3 uPrintEye;
+uniform mat3 uPrintRay;
 
 float stroke(float v,float width,float aa) { return 1.-smoothstep(width-aa,width+aa,abs(v)); }
 // Each stroke has one paper-space row. Pressure changes along its length
@@ -902,17 +912,34 @@ float ribPlane(float j) {
   float open=uLamp[0].x-(1.57+j*6./19.);
   return mix(uCenter.x+(3.5-j)*.018,open,uNave)*uReveal;
 }
+vec2 printedPoint(vec2 q) {
+  return vec2(4.13-q.x,q.y-2.13)*(.98/2.89)*max(1.,uRes.x/uRes.y/2.50);
+}
+vec2 ribLocal(vec2 q,float j) {
+  vec2 seated=(q-mix(NAVE_HOTSPOT,vec2(2.94,2.47),1.-uNave))*((1.57+j*6./19.)/5.49);
+  if(uGather>=.999 || uHasPrint==0) return seated;
+  // Trace the receiving wall back into the camera used to paint it.
+  // Piers in the nave sit at x=±4.65 every six units. A new leaf starts
+  // on each of the next eight piers, including the vault at its crown.
+  vec3 ray=uPrintRay*vec3(q,1.);
+  vec2 pier=uPrintEye.xy+ray.xy*((90.+6.*j-uPrintEye.z)/ray.z);
+  vec2 source=vec2(-pier.x*(.318/4.65),.068+(pier.y-12.2)*(.415/5.75));
+  return mix(source,seated,smoothstep(.415,1.,uGather));
+}
 float ribCut(vec2 q,float j) {
   float close=1.-uNave;
   float scale=(1.57+j*6./19.)/5.49;
   vec2 v=q-mix(NAVE_HOTSPOT,vec2(2.94,2.47),close);
-  vec2 k=v*scale;
-  float outer=max(arch(k*vec2(1.,1.43),.334,.098),-k.y-.238)/scale;
-  float inner=arch((k+vec2(0.,.016))*vec2(1.,1.51),.302,.078)/scale;
+  vec2 k=ribLocal(q,j);
+  float stamp=smoothstep(.415,1.,uGather);
+  vec2 stem=vec2(k.x,max(k.y,-.36));
+  float outer=max(arch(stem*vec2(1.,1.43),.334,.098),-k.y-mix(.813,.238,stamp))/scale;
+  float inner=arch((stem+vec2(0.,.016))*vec2(1.,1.51),.302,.078)/scale;
   float shell=max(mix(outer,box2(v,vec2(.91)),close),-inner-close*1.42);
-  vec2 pillar=vec2(abs(k.x)-.313,k.y+.129);
+  vec2 pillar=vec2(abs(k.x)-.313,k.y+mix(.687,.129,stamp));
   vec2 aisle=vec2(abs(k.x)-.434,k.y+.096);
   float flying=max(abs(arch(aisle*vec2(1.,1.52),.152,-.065))-.014,-aisle.y-.125);
+  flying+=.015*(1.-smoothstep(.18,.88,stamp));
   return min(shell,(min(box2(pillar,vec2(.028,.109)),flying)+close*.060)/scale);
 }
 float naveShadow(vec2 q,float axial,out float ribs) {
@@ -940,19 +967,30 @@ vec3 liftRibs(vec3 rd,vec3 col,inout float depth) {
     float edge=ribCut(stamp,j);
     float w=clamp(t*project/(uLens*uRes.y),.002,.048);
     float crease=1.6-3.2*smoothstep(.02,.31,uNave);
-    edge=max(edge,crease-(pt.y-uCenter.y));
+    // The full-length piers extend below the eventual folded blank.
+    // Leave their feet attached to their own cast until the fold begins.
+    edge=max(edge,crease-(pt.y-uCenter.y)-.92*smoothstep(.31,.82,uNave));
     if(edge>w) continue;
-    float rim=1.-smoothstep(.005,.014+w,abs(edge+.014));
-    float glow=clamp(.24+.08*j+.2*sin(stamp.x*6.+stamp.y*5.+j),0.,1.);
-    vec3 enamel=mix(vec3(.026,.071,.11),vec3(.085,.29,.34),glow);
-    vec3 metal=mix(vec3(.68,.30,.055),vec3(1.,.88,.50),glow);
-    float cover=1.-smoothstep(-w,w,edge);
-    // A row of inlaid brass bosses along the voussoirs and columns.
-    vec2 k=(stamp-NAVE_HOTSPOT)*((1.57+j*6./19.)/5.49);
+    // Velvet blue in the returns, champagne on the bevel facing the
+    // opening. Each of the eight leaves has its own moving reflection.
+    vec2 k=ribLocal(stamp,j);
     float along=k.y<.068?k.y-.068:.47*atan((k.y-.068)*.78,abs(k.x)+.224);
+    float glint=exp(-19.*abs(along+.245-.75*uReveal-.019*j));
+    float glow=.34+.32*cos(along*6.+.55*j-4.*uReveal)+.16*sin(stamp.x*6.+stamp.y*5.+j);
+    vec3 enamel=mix(vec3(.022,.072,.126),vec3(.056,.297,.32),glow+.26*glint);
+    vec3 metal=mix(vec3(.59,.247,.043),vec3(.99,.88,.53),.14+glow*.84);
+    metal+=glint*vec3(.38,.48,.43);
+    float gilded=1.-smoothstep(.002,.012+w,abs(edge+.014));
+    float chamfer=1.-smoothstep(.001,.019+w,abs(edge+.036));
+    enamel+=metal*(.18*chamfer+.15*glint);
+    float cover=1.-smoothstep(-w,w,edge);
     float bead=length(vec2(mod(along+.029,.058)-.029,edge*.31+.017));
-    float brass=max(rim,(1.-smoothstep(.002,.006+w*.14,bead))*uNave*(1.-smoothstep(.01,.036,w)));
-    col=mix(col,mix(enamel,metal,brass),cover*smoothstep(0.,.075,uReveal));
+    float brass=max(gilded,(1.-smoothstep(.002,.006+w*.14,bead))*uNave*(1.-smoothstep(.01,.036,w)));
+    // The seams catch light up both sides of each bay. Their gold
+    // stays registered as the same pieces lift off the wall.
+    float seam=uGather-.020*(7.-j)-.187*clamp((k.y+.56)*.95,0.,1.);
+    float mount=smoothstep(.16,.47,seam+.099*brass);
+    col=mix(col,mix(enamel,metal,brass),cover*mount);
     if(cover>.5) depth=t;
   }
   return col;
@@ -1208,24 +1246,24 @@ vec3 paintedRoom(vec3 p,int wall,float aa) {
   if(uNave>.005 && wall==0) {
     // At registration the camera is normal to the wall. The print keeps
     // the same perspective chart as the camera withdraws along its normal.
-    vec2 printQ=vec2(4.13-q.x,q.y-2.13)*(.98/2.89)*max(1.,uRes.x/uRes.y/2.50);
+    vec2 printQ=printedPoint(q);
     vec2 uv=printQ/vec2(uRes.x/uRes.y,1.)+.5;
     float margin=min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y));
-    float area=smoothstep(mix(-.11,.001,1.-uPrint),mix(-.07,.14,1.-uPrint),margin);
+    float area=smoothstep(-.086,.006+.11*uGather,margin+.17*uPrint);
     if(uHasPrint>0 && area>.001 && uPrint>.001) {
       vec3 cream=page*vec3(1.014,.999,.951);
       vec2 texel=1./vec2(textureSize(uNavePrint,0));
       vec3 drawing=drawNave(uNavePrint,uv,printQ,texel,cream,uGather);
-      // Outside ink lifts first. The last marks to leave are on the
-      // central arch, directly behind the brass leaves as they peel up.
-      float radius=length(printQ+vec2(0.,.16));
-      float ink=smoothstep(.03,.38,uPrint-.57*min(1.,radius));
+      // The vanishing point keeps its colour longest. Withdraw each
+      // span of the print at the depth where its stone was recorded.
+      float bay=smoothstep(.045,.35,texture(uNavePrint,uv).a);
+      float ink=smoothstep(.37,.99,uPrint+.33*bay);
       color=mix(color,drawing,area*ink);
     }
     vec2 r=(q-NAVE_HOTSPOT)*vec2(.93,1.06);
     float hotspot=exp(-dot(r,r)*30.);
     float pool=exp(-dot(r,r)*5.5);
-    float ignition=uGather*uGather;
+    float ignition=uGather*uGather*(1.-.77*uPrint);
     color=mix(color,vec3(1.,.90,.69),(hotspot*.86+pool*.27)*uNave*ignition*(1.-core*.96));
   }
   if(wall==0 && uPanel>.01) {
@@ -1808,6 +1846,10 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
           const plate=handoff?.source;
           bind(plate||maps.texture,1,scene.u.uNavePrint);
           gl.uniform1i(scene.u.uHasPrint,plate?1:0);
+          if(handoff?.naveView) {
+            gl.uniform3fv(scene.u.uPrintEye,handoff.naveView.eye);
+            gl.uniformMatrix3fv(scene.u.uPrintRay,false,printRays(handoff.naveView.projection,w/h));
+          }
           gl.uniform1f(scene.u.uPrint,print); gl.uniform1f(scene.u.uGather,gather); gl.uniform1f(scene.u.uReveal,reveal);
           gl.uniform1f(scene.u.uMapSize,atlas);
           gl.uniform1f(scene.u.uStrokeScale,large?height/864:h/1080);

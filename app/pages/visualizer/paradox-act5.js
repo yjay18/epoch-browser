@@ -34,7 +34,7 @@
       projection:[...rx.map(v=>v*lens),...ux.map(v=>v*lens),...forward.map((v,i)=>v+shift*lens*ux[i])] };
   }
 
-  if (typeof module !== 'undefined' && module.exports) module.exports = { chapters, cue, shot, basis, cityPoint };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { chapters, cue, shot, basis, cityPoint, engravingCamera };
   if (typeof DotViz === 'undefined') return;
 
   const shared = `#version 300 es
@@ -1117,6 +1117,13 @@ void main() {
     return [[x,y,z],[x*.33,y+.91,z+14],lens,0,0,0,600,0,0,.10];
   }
 
+  function engravingCamera(progress) {
+    const pull=smooth(progress/.38);
+    const camera=naveCamera(0,lerp(1.46,2.38,pull),lerp(80,76.8,pull),lerp(1.32,1.08,pull));
+    camera[9]=.10*(1-pull);
+    return camera;
+  }
+
   function shot(index, p) {
     const S = smooth(p);
     switch (index) {
@@ -1267,9 +1274,7 @@ void main() { o=texture(uImage,v_uv); }`;
             focus=0;
           }
           if(handoff?.kind==='5to6' && handoff.role==='out') {
-            const pull=smooth(handoff.p/.38);
-            camera=naveCamera(0,lerp(1.46,2.38,pull),lerp(80,76.8,pull),lerp(1.32,1.08,pull));
-            camera[9]=.10*(1.-pull);
+            camera=engravingCamera(handoff.p);
             night=1;
             focus=0;
           }
@@ -1315,7 +1320,7 @@ void main() { o=texture(uImage,v_uv); }`;
           const resolveW=Math.min(w,large?1472:1664), resolveH=Math.max(2,Math.round(h*resolveW/w));
           const upsample=resolveW<w;
           if(upsample) image.resize(resolveW,resolveH);
-          const {forward,rx,ux}=basis(camera);
+          const {forward,rx,ux,projection}=basis(camera);
           const palette=ctx.palette;
           const tint=palette.id==='dot'?[1,1,1]:palette.rgb[2].map((v)=>.64+.47*v/255);
           const glassTint=palette.id==='dot'?[1,1,1]:palette.rgb[1].map((v)=>.56+.67*v/255);
@@ -1402,6 +1407,7 @@ void main() { o=texture(uImage,v_uv); }`;
             G.drawFullscreen();
           }
           if (!opts?.journeyLyrics) drawLyrics(audio, t, w, h);
+          if(handoff?.kind==='5to6') return {eye,projection};
         },
         dispose() {
           scene.dispose(); volume.dispose(); image.dispose();
