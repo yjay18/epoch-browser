@@ -671,8 +671,11 @@
         float reflection = dot(refl, vec3(0.28, 0.56, 0.16));
         float thinFilm = 0.5 + 0.5 * sin(NoV * 27.0 + vLocal.x * 2.0);
         vec3 film = mix(vec3(0.21, 0.39, 0.82), vec3(0.51, 0.27, 0.68), thinFilm);
-        pixel = vec4(film * (0.18 + reflection) + refl * 0.24,
-          clamp(vBevel * 0.21 + rim * 0.26 + reflection * (0.075 + uBrush * 0.215), 0.0, 0.34));
+        // Keep the train visible under the crystal as a softbox sweeps
+        // over it. Fade the entire reflection with the crystal's weight.
+        float strength=smoothstep(0.,.42,uBrush);
+        pixel = vec4(film * (.18 + .52*reflection) + refl * .17,
+          strength * min(.24,vBevel * .19 + rim * .22 + reflection * (.048 + uBrush * .089)));
         return;
       }
 
@@ -1455,6 +1458,38 @@
     };
   }
 
+  // A short acceleration and braking distance leaves the middle of
+  // a dolly at constant speed. The integral of smoothstep has no corner
+  // where it meets the straight portion.
+  function dollyTime(p) {
+    const ramp = .225;
+    const edge = min(p, 1 - p), u = edge / ramp;
+    const d = (edge < ramp ? ramp * u ** 3 * (1 - .5 * u) : edge - ramp / 2) / (1 - ramp);
+    return p <= .5 ? d : 1 - d;
+  }
+
+  function dolly(a, b, p, turn, reverseDial = false) {
+    // Equal fractions of the trip should cover equal fractions of a
+    // frame. Integrate the zoom in log space and scale travel with it.
+    const u = dollyTime(clamp(p));
+    const leg = reverseDial ? dollyTime(clamp(p / .765)) : u;
+    const ratio = b.size / a.size;
+    const travel = abs(1 - ratio) < 1e-6 ? leg : Math.expm1(Math.log(ratio) * leg) / (ratio - 1);
+    const shot = cameraMix(a, b, travel);
+    shot.pitch = mix(a.pitch, b.pitch, u);
+    // Keep the face visible over the gap between the two dials. Roll
+    // through the edge only once the larger case is under the lens.
+    const orbit = reverseDial ? dollyTime(clamp((p - .245) / .755)) : u;
+    shot.yaw = mix(a.yaw, b.yaw + turn, orbit);
+    return shot;
+  }
+
+  // The secondary dial faces the lens square on arrival. Its own slow
+  // rotation only starts after the camera settles over it.
+  function deckView(age, arriving) {
+    return arriving ? 0 : ease((age - 2) / 15);
+  }
+
   const score = chapters.map((id, i) => [id, [0, 18, 43, 69, 95, 119, 146, 174, 202, 231, 256, 282, 325][i]]);
   const reviewScore = [['orrery', 0], ['winding', 40], ['tourbillon', 100], ['exploded', 160], ['meridians', 216], ['return', 282]];
   const materials = {
@@ -1487,7 +1522,7 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { movementLayout, patentStudy, profiles, pitchRadius, toothAngle, train, oddTrain, oddRear, escapeWheel, escapeRadius, wheelAngle, wheelApproach, seatWheel, chapters, strikeTime, platingSpan, platingEnd };
+    module.exports = { movementLayout, patentStudy, profiles, pitchRadius, toothAngle, train, oddTrain, oddRear, escapeWheel, escapeRadius, wheelAngle, wheelApproach, seatWheel, dolly, deckView, chapters, strikeTime, platingSpan, platingEnd };
   }
   if (typeof DotViz === 'undefined') return;
 
@@ -1731,9 +1766,10 @@
             }
             const duration = opts.durationBeats || 360;
             const cues = duration <= 142 ? reviewScore : score;
+            const travel = duration <= 142 ? min(10, duration * .132) : min(15, duration * .055);
             const cueBeat = max(0, beat - startBeat - 12) / duration * 360;
             if (opts.prepareExit === '4to5') {
-              if (lastPrepared !== '4to5' && !next && current !== 'return') startMorph('return', t, 'rack-focus', min(7, duration * 0.11));
+              if (lastPrepared !== '4to5' && !next && current !== 'return') startMorph('return', t, 'rack-focus', travel);
               if (!next || next.b === 'return') lastPrepared = '4to5';
             } else if (!next && !opts.suppressMorph && barEdge) {
               let cue = passage;
@@ -1743,7 +1779,7 @@
                 const id = cues[cue][0];
                 const kind = id === 'exploded' ? 'explode' : id === 'reassembly' ? 'reassembly'
                   : id === 'dial' ? 'flip' : id === 'odd-train' || current === 'odd-train' ? 'roll' : 'rack-focus';
-                if (id !== current) startMorph(id, t, kind, min(8, duration * 0.075));
+                if (id !== current) startMorph(id, t, kind, travel);
               }
             }
           }
@@ -1756,12 +1792,13 @@
           const slide = ease5(p);
           const lBeat = pose?.at == null ? max(0, beat - startBeat) : pose.at * (audio.bpm || 120) / 60;
           const dropAge = max(0, beat - dropBeat);
-          const actualDrop = !pose && dropAge < 16 ? sin(PI * pow(clamp(dropAge / 16), 0.63)) : 0;
+          const actualDrop = !pose && dropAge < 16 ? ease(dropAge / 4.5) * ease((16 - dropAge) / 11.5) : 0;
           const poseDrop = pose && audio.section === 'drop' ? 0.64 : 0;
-          const assembly = b ? mix(a === 'exploded' ? 0.85 : 0, b === 'exploded' ? 0.85 : 0, slide)
-            : a === 'exploded' ? 0.62 + 0.33 * sin(lBeat * 0.16) ** 2 : 0;
-          const explode = in34 < 0 && out45 < 0
-            ? max(actualDrop, poseDrop, assembly, kind === 'spring' || pose?.tr === 'explode' ? sin(PI * p) : 0) : 0;
+          const spread = 0.62 + 0.33 * sin(lBeat * 0.16) ** 2;
+          const assembly = spread * mix(a === 'exploded' ? 1 : 0, b === 'exploded' ? 1 : 0, slide);
+          const lift = max(actualDrop, poseDrop, assembly, kind === 'spring' || pose?.tr === 'explode' ? sin(PI * p) : 0);
+          const settle = ease((opts.remainingBeats ?? 8) / 8);
+          const explode = in34 < 0 && out45 < 0 ? lift * settle : 0;
           const ed = editions[ctx.palette.id] || editions.dot;
 
           const drift = max(0, lBeat) * 0.072;
@@ -1778,7 +1815,7 @@
               focus: base.focus + sin(drift * 1.55) * (0.19 + close * 0.35),
             };
             if (id === 'odd-train') {
-              const view = ease((pose ? lBeat - 12 : beat - entered - 2) / 15);
+              const view = deckView(pose ? lBeat - 10 : beat - entered, !pose && b === id);
               shot.yaw = view * 0.72;
               shot.pitch = view * 0.29;
               shot.target = base.target;
@@ -1788,17 +1825,26 @@
               shot.target[0] += 1.14 * run - 0.38;
               shot.target[1] -= 0.72 * run - 0.30;
             }
+            if (id === 'orrery') shot.pitch += wind * .16;
             return shot;
           };
           let camera = cameraAt(a);
           if (b && actCameras[b]) {
-            const incoming = cameraAt(b);
-            camera = cameraMix(camera, incoming, slide);
+            const outgoing = camera, incoming = cameraAt(b);
+            // Pick the direction from the authored headings, once. Small
+            // drifts near a half-turn must never reverse the orbit mid-shot.
+            const turn = TAU * Math.round((actCameras[a].yaw - actCameras[b].yaw) / TAU);
+            camera = dolly(camera, incoming, p, turn, a === 'odd-train' && b === 'dial');
             if (abs(actCameras[a].target[1] - actCameras[b].target[1]) > 4) {
-              const gallery = sin(PI * p) ** 2;
-              camera.size += 2.25 * gallery;
+              const gallery = sin(PI * clamp(a === 'odd-train' ? p / .765 : p)) ** 2;
+              camera.size += 2.88 * gallery;
               camera.target[0] += 0.64 * gallery;
               camera.pitch += 0.21 * gallery;
+            } else if (actCameras[a].size < 2 && actCameras[b].size < 2) {
+              // Widen just enough to follow the train on a long traverse.
+              const span = hypot(incoming.target[0] - outgoing.target[0], incoming.target[1] - outgoing.target[1]);
+              const flip = abs(outgoing.yaw - incoming.yaw - turn) > 2;
+              camera.size += (flip ? 2.05 : max(0, span - 1.4) * .37) * sin(PI * p) ** 2;
             }
           }
           camera.yaw += explode * 0.17;
@@ -1808,7 +1854,6 @@
           if (pose?.showBarrel || pose?.tension > 0) {
             camera = cameraMix(camera, barrelCamera, pose.showBarrel ? 1 : pose.tension);
           }
-          if (a === 'orrery' && !b && out45 < 0) camera.pitch += wind * 0.16;
 
           if (in34 >= 0) camera = cameraMix(draftCam, camera, ease5((in34 - .608) / .392));
           if (in34 >= 0) pinnedBeats = home ? 8 : 6;
@@ -1837,7 +1882,7 @@
           const size = camera.size * draftHalfScale(asp);
           const projection = mat4Ortho(-size * asp, size * asp, -size, size, 1, 34);
           const vp = mul4(projection, view);
-          const side = cos(camera.yaw) < -0.12 ? -1 : 1;
+          const side = 2 * ease((cos(camera.yaw) + .36) / .48) - 1;
           const light = norm3([-0.61, 0.48, side * 0.58]);
           const lightAt = camera.target.map((v, i) => v + light[i] * 13);
           const lightSpan = max(2.5, camera.size * 1.26);

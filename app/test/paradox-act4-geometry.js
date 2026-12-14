@@ -4,7 +4,7 @@
 const assert = require('node:assert/strict');
 const {
   movementLayout, patentStudy, profiles, pitchRadius, toothAngle,
-  train, oddTrain, oddRear, escapeWheel, escapeRadius, wheelAngle, wheelApproach, seatWheel, chapters, strikeTime, platingSpan, platingEnd,
+  train, oddTrain, oddRear, escapeWheel, escapeRadius, wheelAngle, wheelApproach, seatWheel, dolly, deckView, chapters, strikeTime, platingSpan, platingEnd,
 } = require('../pages/visualizer/paradox-act4');
 
 // Every plate, post and tooth must be solid before the defocus channel
@@ -29,6 +29,30 @@ assert.ok(strikeTime('escape-wheel')<strikeTime('cage-upper'));
 // final orthographic half-span, independent of the number of teeth.
 const escapeTip = Math.max(...profiles.get(escapeWheel.n).map(([x,y])=>Math.hypot(x,y)));
 assert.ok(Math.abs(escapeTip / (2 * .59) - escapeRadius) < 1e-8);
+// The camera turns the secondary dial only after its arrival. Moving the
+// clock of the outgoing shot must not disturb that first face-on view.
+assert.equal(deckView(27, true), deckView(0, false));
+assert.equal(deckView(2, false), 0);
+assert.equal(deckView(17, false), 1);
+// The plate may change size fivefold. Measure speed in frame heights and
+// log zoom, including cadences that never sample the exact end of a shot.
+for (const [wide, close, turn] of [[5.26, 1.05, 0], [1.05, 5.26, 0], [2.67, 3.56, 1], [1, 1, 0]]) {
+  const a = { size: wide, target: [0, 0, 0], pitch: .4, yaw: .7, focus: 0 };
+  const b = { size: close, target: [2, -1, 0], pitch: 0, yaw: 3.3, focus: .3 };
+  for (const hz of [29, 60]) {
+    const n = hz * 4.77;
+    let last = a;
+    for (let frame = 1; frame <= Math.ceil(n); frame++) {
+      const shot = dolly(a, b, frame / n, 0, Boolean(turn));
+      assert.ok(shot.yaw >= last.yaw && shot.yaw - last.yaw < 4.6 / n);
+      assert.ok(shot.target[0] >= last.target[0] && (shot.target[0] - last.target[0]) / last.size < 2.7 / n);
+      assert.ok(Math.abs(Math.log(shot.size / last.size)) < 2.2 / n);
+      last = shot;
+    }
+    assert.ok(Math.abs(last.size - close) < 1e-10 && Math.abs(last.target[0] - 2) < 1e-10);
+  }
+}
+
 // Every possible stop of the cage must rotate to the nearest lead, in
 // one direction, and finish before the brass gives way to the glass.
 for (let angle = -60; angle < 60; angle += .071) {
