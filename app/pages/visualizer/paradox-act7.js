@@ -55,15 +55,15 @@
     return [x*c-y*s,y*c+x*s,z];
   }
   const pageHeight=x=>-.142*Math.exp(-Math.abs(x)*3.1)+.047*Math.sin(Math.PI*Math.abs(x)/5)-.065*(Math.abs(x)/5)**5;
-  const styles={desk:0,page:1,edge:2,cloth:3,paper:4,ochre:5,peach:6,violet:7,ink:8,red:9,gold:10,dial:11,register:12};
+  const styles={desk:0,page:1,edge:2,cloth:3,paper:4,ochre:5,peach:6,violet:7,ink:8,red:9,gold:10,dial:11,register:12,leafStock:13};
   const {desk,page,edge,cloth,paper,ochre,peach,violet,ink,red,gold,dial,register}=styles;
   // Each panel carries its own local UVs and distances to the cut perimeter.
   // Internal triangulation edges have no ink.
   function scene(state,emit) {
     const {i,p,beat,kick,snare}=state;
     const wave=(rate,phase=0)=>(1+Math.sin(beat*rate+phase))/2;
-    const turn=i===2?(p*4)%1:0;
     const stage=i===2?Math.min(3,Math.floor(p*4)):0;
+    const turn=i===2?p*4-stage:i===3?clamp((p-.74)/.26):i===5?clamp((p-.75)/.25):0;
     const angle=state.theta??(i===0?PI*.5:i===1?PI*mix(.5,1,smooth(p)):i===6?closing(p,state.duration):i===7?0:PI);
     const leftRot=angle-PI;
     let place=v=>v, setWorld=v=>v, axes=linkage(PI), mechanism=null;
@@ -116,20 +116,20 @@
     }
     // A turning leaf carries its own set of cuts. The next spread underneath
     // stays articulated while the travelling leaf folds its relief into itself.
-    const flip=i===2?clamp(smooth(turn)+.012*kick*Math.sin(2*PI*turn)):0;
-    const moving=i===2?PI*flip:0;
+    const flip=clamp(smooth(turn)+.006*kick*Math.sin(2*PI*turn));
+    const moving=PI*flip,turning=flip>.0001 && flip<.9999;
     // The illustrations sit on the stiff middle of the sheet. Two thinner
     // margins bend around it; integrating their tangent keeps the sheet length.
-    let curlX=0,curlY=0;
-    if(i===2 && flip>.0001 && flip<.9999){
+    let curlX=0,curlY=0,vaulted=false;
+    if(turning){
       place=v=>v;
-      let x=0,y=.011;
+      let x=0,y=0;
       const bend=Math.sin(flip*PI)*.92;
       for(let j=0;j<50;j++){
         const u=(j+.5)*.10;
-        const tilt=moving-bend*(Math.max(0,1-u/.8)+.88*Math.max(0,(u-4.5)/.5));
+        const tilt=moving-bend*((i===2 && stage>0 && stage<3?Math.max(0,1-u/.8):0)+.88*Math.max(0,(u-4.5)/.5));
         const nx=x+.1*Math.cos(tilt),ny=y+.1*Math.sin(tilt);
-        poly([[x,y,-3.52],[nx,ny,-3.52],[nx,ny,3.52],[x,y,3.52]],page,
+        poly([[x,y,-3.52],[nx,ny,-3.52],[nx,ny,3.52],[x,y,3.52]],styles.leafStock,
           [[j*.1,-3.52],[j*.1+.1,-3.52],[j*.1+.1,3.52],[j*.1,3.52]]);
         x=nx;y=ny;
         if(j===7){curlX=x-.8*Math.cos(moving);curlY=y-.8*Math.sin(moving);}
@@ -143,9 +143,9 @@
       const points=[[-width,base[1],base[2]],[width,base[1],base[2]],[width,tip[1],tip[2]],[-width,tip[1],tip[2]]];
       emit(points.map(setWorld),style,[[0,0],[2*width,0],[2*width,length],[0,length]],'flap',mechanism);
     }
-    function assembly(x,z,yaw,theta,fn,rotation=0,base=0) {
+    function assembly(x,z,yaw,theta,fn,rotation=0,base=0,opening=angle) {
       axes=linkage(theta);
-      base*=Math.sin(angle/2);
+      base*=Math.sin(opening/2);
       const c=Math.cos(yaw),s=Math.sin(yaw);
       setWorld=([u,h,d])=>{
         return leaf([x+c*u+s*d,base+h,z-s*u+c*d],rotation);
@@ -156,14 +156,15 @@
       mechanism=null;
     }
     // A cut return pivots about the upright crease, tucking sideways as the
-    // main strip closes. Its two basis vectors remain orthogonal unit vectors.
+    // main strip closes. Leave a small bevel below the roof even as both
+    // hinges approach parallel. The two basis vectors remain orthogonal.
     function wing(x,y,z,height,depth,side,style,pointed=false,tag='return') {
       depth=Math.min(depth,height*.72);
       const [rise,slide]=axes,hinge=fold([x,y,z],axes);
       const sideAxis=[side*slide,rise*slide,-rise*rise];
       const at=(d,h)=>setWorld(hinge.map((v,k)=>v+sideAxis[k]*d+[0,rise,slide][k]*h));
       const verts=pointed?[at(0,0),at(depth,0),at(depth*.77,height*.70),at(0,height)]:
-        [at(0,0),at(depth,0),at(depth,height-depth),at(0,height)];
+        [at(0,0),at(depth,0),at(depth,height-depth*1.025),at(0,height)];
       emit(verts,style,[[0,0],[depth,0],[depth,height],[0,height]],tag,mechanism);
     }
     function box(x,y,z,w,h,d,style) {
@@ -196,7 +197,7 @@
         // Each soffit slat pivots about its own chord of the outer arch.
         // At closure it lies radially on the arch face, clear of the aperture.
         const [rise,slide]=axes;
-        for(let j=0;i!==2 && i!==3 && i!==6 && j<14;j++){
+        for(let j=0;vaulted && j<14;j++){
           const a=PI*j/14,b=PI*(j+1)/14,m=(a+b)/2;
           const depth=Math.min(d,.8*(h-spring-r),(cell/2-r)*.82);
           const A=fold([mid+r*Math.cos(a),y+spring+r*Math.sin(a),z+d],axes);
@@ -258,20 +259,11 @@
           const cx=lx+w/2,cz=lz+d/2,ax=alongX?Math.sign(dx):0,az=alongX?0:Math.sign(dz);
           const active=j%3===Math.floor(beat)%3;
           const mark=(a,b)=>[cx+a*ax+b*az,h+.002,cz+a*az-b*ax];
-          poly(active?[mark(.078,0),mark(-.045,.043),mark(-.045,-.043)]:
-            [mark(.045,.009),mark(-.04,.009),mark(-.04,-.009),mark(.045,-.009)],active?red:ink);
+          poly([mark(.054,0),mark(-.036,.032),mark(-.036,-.032)],active?red:gold);
         }
       }
     }
-    const unfolding=i===0?0:i===1?smooth(p):i===6?1-smooth(p):i===7?0:1;
-    const travel=clamp(angle/PI);
-    const drive=(i===3 && state.theta==null?PI*(.58+.42*smooth(p/(.12-.065*(state.drop||0)))):
-      i>=3?PI*smooth((travel-.52)/.48):angle)*(1-(i===5?0:.009*kick*Math.sin(PI*p)));
-    // Left and right keep their glued pieces when the book closes.
-    function mount(x,z,yaw,fn,actuation=drive,turning=false) {
-      const rot=x<0?leftRot:turning?moving:0;
-      assembly(x,z,yaw,actuation,fn,rot,.05);
-    }
+
     // Two die-cut stair profiles are glued to opposite edges of each tread.
     // The arch is a continuous cut through both profiles below the raised walk.
     function stairPortal(mid,z){
@@ -292,20 +284,20 @@
         deck(mid+a,top,z,run,depth);
       }
     }
-    function spread(index,side,theta,rotation,back=false) {
+    function spread(index,side,theta,rotation) {
       const designs=[
         ()=>{arcade(-1.07,0,-.25,2.14,1.52,.46,2,peach);},
         ()=>{box(-.65,0,-.29,1.30,.72,.58,paper);obelisk(0,.72,.19,.96,2.15);},
         ()=>{arcade(-1.18,0,-.22,2.36,.91,.44,3,ochre);flight(-1.16,.255,.93,0,1.22,-.85,9,.39);},
         ()=>{arcade(-.80,0,-.28,1.60,1.72,.56,1,paper);box(-.56,1.72,-.20,1.12,.33,.40,peach);},
       ];
-      // On the verso the outward normal points through the back of the leaf.
-      // Reflect the local relief before rotating the whole leaf around its spine.
+      // A drawing on the back of a turning page is already in its
+      // left-page coordinates. Carry it around the spine without a flip.
       assembly(side*2.45,-.32,side*.19,theta*smooth(theta/PI),()=>{
         if(rotation!==0){
           const uncurled=setWorld;
           setWorld=([x,h,z])=>{
-            const v=uncurled([x,back?-h:h,z]);
+            const v=uncurled([x,h,z]);
             return [v[0]+curlX,v[1]+curlY,v[2]];
           };
         }
@@ -323,22 +315,28 @@
         box(margin-.27,0,-.8,.54,.39,.33,peach);
         if(index%2)arcade(margin-.32,.39,-.77,.64,.65,.25,1,paper);
         else obelisk(margin,.39,-.48,.46,1.22);
-      },rotation,(back?-1:1)*.025*Math.sin(theta/2));
+      },rotation,.025*Math.sin(theta/2));
     }
+    if(i===1 && p>.22)spread(0,-1,PI*smooth((p-.22)/.78),leftRot);
     if(i===2){
-      const theta=PI*flip;
-      spread(stage,-1,PI-theta,0);
-      spread(stage+1,1,theta,0);
-      if(flip>.0001 && flip<.9999){
-        spread(stage,1,PI-theta,moving);
-        spread(stage+1,1,theta,moving,true);
+      if(flip<.9999){
+        spread(stage,-1,PI-moving,0);
+        if(stage!==0)spread(stage,1,PI-moving,moving);
+      }
+      if(flip>.0001){
+        if(stage===3)insert(true,moving);
+        else{
+          spread(stage+1,1,moving,0);
+          spread(stage+1,-1,moving,moving-PI);
+        }
       }
     }
-    if(!state.exit && i<2){
+    const front=i===2 && stage===0 && flip<.9999;
+    if(!state.exit && (i<2 || front)){
       // A single card and an accordion stair share a fold. The crease at the
       // foot of the arch is also the top tread. As it lifts, each riser gains
       // exactly the horizontal travel lost by the preceding panel.
-      const rise=i===0?(state.lift??1):1-smooth((p-.64)/.36);
+      const rise=front?0:i===0?(state.lift??1):1-smooth((p-.64)/.36);
       const hinge=PI*rise;
       assembly(.33,-.11,PI/2,hinge,()=>{
         function portal(mid,r,spring,band,stock){
@@ -347,8 +345,9 @@
             const foot=a-(sign<0?band:0);
             wall(foot,0,0,band,spring,stock,'uncut');
             // Short tabs bridge the curved endpaper and the rigid stage.
-            const tab=(u,v)=>[.33,v,-.11-u];
-            const low=pageHeight(.33),high=mechanism[5];
+            const low=pageHeight(.33)*(i===0?1:rise),high=mechanism[5];
+            const footSlide=front?.078*Math.sin(moving/2):0;
+            const tab=(u,v)=>leaf([.33+(v===low?footSlide:0),v,-.11-u],front?moving:0);
             emit([tab(foot,low),tab(foot+band,low),tab(foot+band,high),tab(foot,high)],ochre,undefined,'uncut',mechanism);
             wall(a-(sign<0?.034:0),0,.003,.034,spring,gold);
             wall(a+(sign<0?-band-.025:-.025),spring-.056,.005,band+.05,.056,ochre);
@@ -376,15 +375,22 @@
           deck(-.424,h,a,.848,.209,j===0?red:paper);
           wall(-.424,h-.057,a+.209,.848,.057,j%4?peach:ochre);
         }
-      },0,.078);
+      },front?moving:0,.078,front?PI-moving:angle);
     }
-    mechanism=null;
-    if(i>=1 && i<7 && i!==2 && !state.exit){
-      const entire=i>=3;
-      if(!entire){
-        mount(-2.2,-.55,-.3,()=>arcade(-1,0,0,2,1.36,.40,2,peach),PI*unfolding);
+    // Each insert lives between two consecutive pages. It closes
+    // towards their common hinge. Turning the front leaf by the same
+    // amount keeps its left foot glued and exposes the next insert.
+    function insert(city,angle,roll=0) {
+      vaulted=!city;
+      const travel=clamp(angle/PI),leftRot=angle-PI;
+      const drive=PI*smooth((travel-.52)/.48)*(1-(i===5?0:.009*kick*Math.sin(PI*p)));
+      function attach(x,z,yaw,theta,fn,rotation=0,base=0){
+        assembly(x,z,yaw,theta,fn,rotation+roll,base,angle);
       }
-      if(i===3 || i===6){
+      function mount(x,z,yaw,fn,actuation=drive) {
+        attach(x,z,yaw,actuation,fn,x<0?leftRot:0,.05);
+      }
+      if(city){
         const relief=PI*smooth((travel-.34)/.66);
         const beta=1.09, length=1.66/Math.sin(beta);
         const hinge=gutterV(angle,beta,length,1.56,0);
@@ -395,9 +401,9 @@
             // spine keeps its angle to the glue ray constant throughout closure.
             const ray=hinge[side===1?1:3],ridge=hinge[2];
             const origin=back-direction*length*Math.cos(beta);
-            const at=(u,v,d=0)=>[u*ray[0]+v*ridge[0],u*ray[1]+v*ridge[1],
-              origin+direction*(u*ray[2]+v*ridge[2]-d)];
-            mechanism=[0,origin,0,angle,side<0?leftRot:0,0];
+            const at=(u,v,d=0)=>leaf([u*ray[0]+v*ridge[0],u*ray[1]+v*ridge[1],
+              origin+direction*(u*ray[2]+v*ridge[2]-d)],roll);
+            mechanism=[0,origin,0,angle,roll+(side<0?leftRot:0),0];
             for(let j=0;j<10;j++){
               const a=j/10,b=(j+1)/10,h=mix(direction===1?1.47:.56,.84,j/9);
               const stock=direction===-1?paper:ochre;
@@ -426,9 +432,9 @@
             flight(0,1.36,.78,0,1.66,-.75,9,.56);
           },relief);
         }
-      }else if(entire){
-        const tab=i===4?Math.sin(beat*PI/4)*.26+snare*.045:0;
-        const locations=[[-3.4,-1.25,-.53,1.62,2.0],[-2.08,-2.60,.07,1.38,1.63],[2.20,-2.70,-.06,1.68,2.44],[3.32,-1.68,-.48,1.14,1.64]];
+      }else{
+        const tab=i===4?(Math.sin(beat*PI/4)*.26+snare*.045)*smooth(p/.11)*smooth((1-p)/.11):0;
+        const locations=[[-3.4,-1.25,-.53,1.62,2.0],[-2.37,-2.60,.03,1.29,1.63],[2.20,-2.70,-.06,1.68,2.44],[3.32,-1.68,-.48,1.14,1.64]];
         for(let j=0;j<locations.length;j++){
           const [x,z,r,w,h]=locations[j], slide=j===3?tab:0;
           mount(x+slide,z,r,()=>{
@@ -470,7 +476,7 @@
         // belongs to its own leaf even when the book is completely closed.
         const insertTravel=.055*Math.cos(angle/2)+1.91*linkage(drive)[0]*Math.cos(angle/2)/Math.max(.00001,Math.sin(angle/2));
         for(const [x,h,z] of path){
-          assembly(Math.sign(x)*insertTravel,0,0,drive,()=>{
+          attach(Math.sign(x)*insertTravel,0,0,drive,()=>{
             deck(x-.19,h,z-.19,.38,.38);
             wall(x-.19,0,z+.19,.38,h,register);
             wing(x-.19,0,z+.19,h,.178,1,ochre);
@@ -485,19 +491,20 @@
           for(let k=1;k<stops.length;k++){
             const a=stops[k-1],b=stops[k],n=Math.max(1,Math.round((b-a)*7));
             const rotation=mix(x,xx,(a+b)/2)<0?leftRot:0;
-            assembly(Math.sign(mix(x,xx,(a+b)/2))*insertTravel,0,0,drive,()=>flight(mix(x,xx,a),mix(z,zz,a),mix(y,yy,a),
-              (xx-x)*(b-a),(zz-z)*(b-a),(yy-y)*(b-a),n,.38,i===5),rotation,.054);
+            attach(Math.sign(mix(x,xx,(a+b)/2))*insertTravel,0,0,drive,()=>flight(mix(x,xx,a),mix(z,zz,a),mix(y,yy,a),
+              (xx-x)*(b-a),(zz-z)*(b-a),(yy-y)*(b-a),n,.38,true),rotation,.054);
           }
         }
-        if(i===4){
+        {
           // The printed pull strip extends under the moving plinth; its
           // registration stripe passes behind the stationary keeper.
-          assembly(3.32+tab,-1.68,-.48,drive,()=>deck(-.18,0,-.19,1.56,.38,peach),0,.046);
+          attach(3.32+tab,-1.68,-.48,drive,()=>deck(-.18,0,-.19,1.56,.38,peach),0,.046);
           mount(4.10,-2.06,-.48,()=>arcade(-.20,0,-.03,.4,.19,.18,1,ochre));
         }
-        if(i===4 || i===5){
-          mount(4.10,2.78,-.12,()=>{
-            const r=.80,hub=.86,a=beat*PI/12;
+        {
+          // The dial folds towards the spine, inside the trimmed edge.
+          mount(4.16,3.31,PI-.095,()=>{
+            const r=.69,hub=.76,a=beat*PI/12;
             for(let n=0;n<36;n++){
               const b=a+2*PI*n/36,c=b+2*PI/36;
               poly([[0,hub,0],[r*Math.cos(b),hub+r*Math.sin(b),0],[r*Math.cos(c),hub+r*Math.sin(c),0]],dial,
@@ -518,6 +525,11 @@
         }
       }
     }
+    if(!state.exit && i>=3 && i<=6){
+      const city=i===3 || i===6;
+      if(flip<.9999)insert(city,angle-moving,moving);
+      if(flip>.0001)insert(!city,moving);
+    }
     if(i===7 || i===6){
       // Blind foil tooling on the outside board.
       place=v=>leaf([-v[0],-v[1],v[2]],leftRot);
@@ -533,8 +545,9 @@
     }
     place=v=>v;
     if(i===2 || i===4 || i===5){
-      const dust=(i===2?.66+1.25*Math.sin(turn*PI):i===3?.84:.40)*(1+.4*snare);
-      for(let n=0;n<(i===2?98:40);n++){
+      const show=i===2?smooth(p/.08)*smooth((1-p)/.08):i===4?smooth(p/.13):smooth((1-p)/.19);
+      const dust=(i===2?.50+.82*Math.sin(turn*PI):.32)*(1+.4*snare)*show;
+      for(let n=0;n<(i===2?54:24);n++){
         const f=(beat*.027+n*.618034)%1;
         const x=4.2*Math.sin(n*17.76)+.55*Math.sin(f*6+n),z=2.2*Math.cos(n*5.87)+.27*Math.cos(f*PI);
         const y=.18+3.95*f,h=(.023+(i===2?.14:.080)*wave(.09,n))*dust*Math.sin(PI*f)*(1+.4*(state.hat||0));
@@ -543,10 +556,10 @@
           poly([[x,y,z],crease,tip],paper);
           poly([[x+h*.16,y+h*.82,z-h*.30],tip,crease],ochre);
         }else{
-          const r=h*.24;
+          const r=h*.19;
           const dot=(k)=>[x+r*Math.cos(k*PI/3),y+r*Math.sin(k*PI/3),z];
-          poly([dot(0),dot(1),dot(2),dot(3)],n%5?ink:red);
-          poly([dot(3),dot(4),dot(5),dot(0)],n%5?ink:red);
+          poly([dot(0),dot(1),dot(2),dot(3)],n%5?gold:ochre);
+          poly([dot(3),dot(4),dot(5),dot(0)],n%5?gold:ochre);
         }
       }
     }
@@ -554,9 +567,9 @@
 
 
   const shots=[
-    [.94,.38,3.67,.67,1.18,0,.058],[.62,.45,4.67,.57,.99,0,.094],
-    [.36,.40,5.26,0,1.37,.68,.11],[0,.56,5.40,0,.85,0,.06],
-    [0,.56,5.40,0,.85,0,.06],[.99,.38,3.05,1.65,.91,.85,.14],
+    [.94,.38,3.67,.67,1.18,0,.058],[.62,.43,5.08,.57,1.24,0,.086],
+    [.36,.414,5.92,0,1.15,.42,.072],[0,.56,5.40,0,.85,0,.06],
+    [0,.49,6.11,0,1.18,0,.047],[.99,.38,3.05,1.65,.91,.85,.14],
     [.42,.28,5.8,0,1.45,0,.055],[.42,.28,5.8,0,1.45,0,.055],[.18,.79,4.96,2.4,.27,0,.09]
   ];
   // Face the upright leaf squarely. The folded page fills the frame and
@@ -579,17 +592,30 @@
     pose[3]-=1.28*bow;pose[4]+=.14*bow;
     return {pose,half,angle:PI*smooth(p/.34)};
   }
-  function camera(i,p,beat){
+  function camera(i,p,beat,aspect=16/9){
     const s=shots[i].map((v,n)=>mix(v,shots[i+1][n],smooth(p)));
-    if(i===6)return shots[6].slice();
+    // Ease back before a tall leaf rises, then approach the drawing
+    // again. The theatre entrance and the last chart stay registered.
+    const extra=Math.max(0,1.53/Math.max(.4,aspect)-1);
+    const wide=1+.85*extra*smooth(beat/40)*(1-smooth((beat-336)/24));
+    if(i===6){s[2]*=wide;return s;}
     if(i===3){
       const orbit=p<.47?Math.sin(PI*p/.47):-Math.sin(PI*(p-.47)/.53);
-      return [p===1 || p===.47?0:PI/6*orbit,...shots[3].slice(1)];
+      s[0]=p===1 || p===.47?0:PI/6*orbit;
+      const leaf=smooth((p-.51)/.32)*(1-smooth((p-.89)/.11));
+      s[2]=(s[2]+1.36*leaf+.36*orbit*orbit)*wide;
+      s[4]+=.21*leaf;
+      return s;
     }
     const swing=Math.sin(p*PI);
     s[0]+=(.17*Math.sin(beat*.087))*swing;
     s[1]+=.055*Math.sin(beat*.079)*swing;
     s[2]-=.18*Math.sin(beat*.081)*swing;
+    if(i===2){
+      const leaf=smooth((p-.54)/.30)*(1-smooth((p-.91)/.09));
+      s[2]+=1.29*leaf+.34*swing;
+      s[4]+=.37*leaf;
+    }
     if(i===4){
       const close=smooth(p/.26)*(1-smooth((p-.76)/.24));
       s[0]=mix(s[0],.18+.32*p,close);
@@ -598,9 +624,12 @@
       s[4]=mix(s[4],.90,close);s[5]=mix(s[5],1.26,close);
     }
     if(i===5){
-      const lock=smooth(p/.44)*(1-smooth((p-.58)/.42));
+      const lock=smooth(p/.44)*(1-smooth((p-.58)/.24));
+      const arch=smooth((p-.56)/.24)*(1-smooth((p-.89)/.11));
+      s[0]-=.186*arch;s[1]-=.056*arch;s[2]+=1.44*arch;
       [.56,.57,2.25,-.10,1.09,-.05,0].forEach((v,n)=>s[n]=mix(s[n],v,lock));
     }
+    s[2]*=wide;
     return s;
   }
   const VS=`#version 300 es
@@ -611,9 +640,9 @@ layout(location=3) in float kind;
 uniform vec3 right, up, eye, aim;
 uniform vec2 size;
 uniform float span,persp;
-out vec3 world; out vec2 st; out vec4 rim; flat out int material;
+out vec3 world; out vec2 surfaceUV; out vec4 rim; flat out int stock;
 void main(){
- world=point; st=uv; rim=cuts; material=int(kind+.5);
+ world=point; surfaceUV=uv; rim=cuts; stock=int(kind+.5);
  vec3 d=point-aim;
  gl_Position=vec4(dot(d,right)/span*size.y/size.x,dot(d,up)/span,-dot(d,eye)/50.,1.-persp*dot(d,eye));
 }`;
@@ -626,7 +655,7 @@ precision highp float; in float level;out vec4 outColor;
 void main(){float h=clamp(level,0.,1.)*255.;outColor=vec4(floor(h)/255.,fract(h),0.,1.);}`;
   const FS=`#version 300 es
 precision highp float;
-in vec3 world;in vec2 st;in vec4 rim;flat in int material;
+in vec3 world;in vec2 surfaceUV;in vec4 rim;flat in int stock;
 uniform sampler2D shadows,room;
 uniform vec3 tint;
 uniform float closingCard,energy,studio,bloom,night,arrival,lastPage,edition,mono,theatre,dawn;
@@ -654,6 +683,11 @@ float shadow(vec3 normal){
  }return cover/12.;
 }
 void main(){
+ // The moving sheet carries the right illustration on its face and
+ // the left one on its back. Neither is repainted when the leaf lands.
+ vec2 st=surfaceUV;
+ int material=stock==13?1:stock;
+ if(stock==13 && gl_FrontFacing)st.x=-st.x;
  vec3 N=normalize(cross(dFdx(world),dFdy(world)));
  float shade=shadow(N),tooth=hash(floor(st*370.)),grain=noise(st*vec2(68.,124.));
  float grain2=wash(st*1.1+edition),fibre=noise(st*vec2(7.,214.));
@@ -760,7 +794,7 @@ void main(){
  float vignette=1.-.13*dot(film-.5,film-.5)*2.;
  base*=vignette*(.96+.06*energy);
  base=mix(base,base*vec3(.47,.55,.72)+vec3(.034,.032,.066),night*.90);
- // The moving sheet carries the last lamp projection. Tin-gold radial
+ // The moving sheet carries the last shadow projection. Tin-gold radial
  // scoring and cold blue ink on the flyleaf stay behind the rising cuts.
  if(theatre>0. && material==1){
    float back=1.-smoothstep(-.105,.09,st.x);
@@ -815,8 +849,8 @@ void main(){
    vec3 projected=texture(room,clamp(tex,0.,1.)).rgb;
    float power=dot(projected,vec3(.24,.63,.13));
    float fold=material>=4?smoothstep(.11,.35,p):smoothstep(.12,.74,p);
-   // As the scattered light resolves into ink, retain the shadow of each
-   // lamp. The illuminated paper lifts first and casts a real shadow.
+   // Preserve the projected arches while the light resolves into ink.
+   // The illuminated paper lifts first and casts a real shadow.
    float light=smoothstep(.11,.78,power);
    vec3 dye=mix(.69*base,base+vec3(.19,.14,.088)*light,smoothstep(.075,.4,power));
    vec3 print=mix(projected,dye,fold);
@@ -965,7 +999,7 @@ void main(){
         const arriving=hand?.role==='in';
         const lift=arriving?smooth((hand.p-.135)/.60):1;
         count=0;scene({...s,kick,snare,hat,drop,lift},polygon);
-        let [yaw,elev,span,x,y,z,persp]=camera(s.i,s.p,s.beat);
+        let [yaw,elev,span,x,y,z,persp]=camera(s.i,s.p,s.beat,w/h);
         const entry=arriving?prologue(hand.p,w/h):null;
         if(entry)[yaw,elev,span,x,y,z,persp]=entry.pose;
         if(exit)[yaw,elev,span,x,y,z,persp]=exit.pose;

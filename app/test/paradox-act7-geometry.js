@@ -1,7 +1,7 @@
 /* Rigid cut panels, their hinges, and the swept V and parallel linkages. */
 'use strict';
 const assert=require('node:assert/strict');
-const {scene,linkage,fold,gutterV,gutterBox,camera,prologue}=require('../pages/visualizer/paradox-act7');
+const {bars,scene,linkage,fold,gutterV,gutterBox,camera,prologue}=require('../pages/visualizer/paradox-act7');
 const delta=(a,b)=>a.map((v,i)=>v-b[i]);
 const distance=(a,b)=>Math.hypot(...delta(a,b));
 const near=(a,b,context)=>assert.ok(Math.abs(a-b)<1e-7,context+' '+a+' != '+b);
@@ -51,7 +51,7 @@ function clear(panels,context){
 function panels(theta,i=4,p=.55,beat=158,impulse=0){
   const result=[];
   scene({i,p,beat,kick:impulse,snare:impulse,drop:impulse,theta},(points,style,uv,tag,mount)=>{
-    if(mount)result.push({points,mount,tag});
+    if(mount)result.push({points,mount,tag,style});
   });
   return result;
 }
@@ -163,6 +163,27 @@ for(let degrees=0;degrees<=30;degrees++){
     const [l,r,t,d]=a.bounds,[x,y,z,w]=b.bounds;
     if(l>=y || x>=r || t>=w || z>=d)continue;
     if(a.side===b.side && a.mount!==b.mount)assert.ok(!overlaps(a.face,b.face),'closure footprint '+degrees+' '+a.mount+' / '+b.mount);
+  }
+}
+// Every new spread must already be there at the end of the preceding
+// turn. An unobstructed camera alone cannot catch a swapped insert.
+for(const impulse of [0,1]){
+  for(let i=1;i<=5;i++){
+    const beat=bars[i+1]*4;
+    const before=panels(undefined,i,1,beat,impulse);
+    const after=panels(undefined,i+1,0,beat,impulse);
+    assert.equal(before.length,after.length,'leaf at beat '+beat);
+    before.forEach(({points,style},j)=>{
+      assert.equal(style,after[j].style);
+      assert.equal(points.length,after[j].points.length);
+      points.forEach((v,k)=>near(distance(v,after[j].points[k]),0,'insert '+j+' at beat '+beat));
+    });
+  }
+  for(const [i,start] of [[1,0],[3,.74],[5,.75]]){
+    for(let n=0;n<=32;n++){
+      const p=start+(1-start)*n/32,beat=4*(bars[i]+(bars[i+1]-bars[i])*p);
+      clear(panels(undefined,i,p,beat,impulse),'leaf at beat '+beat+' kick '+impulse);
+    }
   }
 }
 const turnReference=new Map();
