@@ -27,6 +27,27 @@
     target[2]+=.30*orbit;
     return {eye:add(target,back,zoom),right,up,back,zoom,tilt,lens};
   }
+  // Face-on chart embedded in the book. Hold registration through the
+  // switch of render targets, then travel to the exact opening camera.
+  function unroll(cam,aspect,p){
+    const half=Math.min(1.13,1.56/aspect),pull=ease((p-.61)/.39);
+    const start=[0,.49,0],aim=add(cam.eye,cam.back,-cam.zoom);
+    const yaw=Math.atan2(cam.back[0],-cam.back[1])*pull;
+    const tilt=Math.PI/2+(cam.tilt-Math.PI/2)*pull;
+    cam.back=[Math.sin(yaw)*Math.cos(tilt),-Math.cos(yaw)*Math.cos(tilt),Math.sin(tilt)];
+    cam.right=[Math.cos(yaw),Math.sin(yaw),0];cam.up=cross(cam.back,cam.right);
+    const sweep=ease((p-.35)/.48),write=ease((p-.83)/.17);
+    const rows=write;
+    const rail=2.57-3.57*sweep+ease((write-.94)/.06)/23;
+    const nib=-1.67*ease((p-.58)/.25)+3.34*write;
+    const follow=ease((p-.61)/.175)*(1-ease((p-.79)/.21));
+    const focus=add(start,add(aim,start,-1),pull);
+    focus[0]+=(nib*.77-focus[0])*follow;
+    focus[1]+=((rail+.135)-focus[1])*follow;
+    const range=half*2.65*(1-pull)+cam.zoom*pull;
+    cam.eye=add(focus,cam.back,range*(1-.39*follow));
+    return {half,rail,nib,rows};
+  }
   // Lay a print on the bed with a border on all sides. Its final view is
   // exactly one texel grid of the next act, for any window aspect ratio.
   function printBed(cam,aspect,p){
@@ -82,7 +103,7 @@ void main(){
 precision highp float;
 in vec3 world,local;
 uniform vec3 frameX,frameY,frameZ,accent,cutA,cutB,lockEye,lockRight,lockUp,lockBack;
-uniform float relief,kind,seed,rows,twist,density,rings,rail,nib,evening,wet,pencil,music,printing;
+uniform float relief,kind,seed,rows,twist,density,rings,rail,nib,evening,wet,pencil,music,printing,imprint,mono;
 out vec4 color;
 float noise(vec2 p){vec3 h=fract(vec3(p.xyx)*.1031);h+=dot(h,h.yzx+33.33);return fract((h.x+h.y)*h.z);}
 vec2 turn(vec2 p,vec2 c,float gain){
@@ -94,6 +115,54 @@ float stroke(float phase){
  return mix(1.-smoothstep(.45*w,1.4*w,d),.28,smoothstep(.22,.37,w));
 }
 vec3 ink(float phase){float unresolved=smoothstep(.22,.37,fwidth(phase));return mix(mod(floor(phase+.5),3.)<1.?accent:vec3(.055,.032,.022),(accent+2.*vec3(.055,.032,.022))/3.,unresolved);}
+// Copperplate astronomical chart on the loose tracing sheet. The sheet
+// curls around the carriage as it is lifted from the cotton underneath.
+float rule(float d,float w,float px){return 1.-smoothstep(w,w+px,abs(d));}
+vec3 planisphere(vec2 q,float px,float grain) {
+ vec2 d=q-vec2(0.,.49);
+ float r=length(d),a=atan(d.y,d.x+.00001);
+ float turn=a* .159154943;
+ vec3 midnight=vec3(.039,.098,.172),blue=vec3(.091,.204,.295);
+ vec3 leaf=mix(vec3(.74,.414,.118),vec3(1.,.839,.432),.53+.47*sin(a*2.7+r*5.));
+ vec3 parchment=vec3(.932,.838,.649);
+ vec3 col=mix(blue,midnight,smoothstep(.04,1.6,r))+.034*grain;
+ float axis=min(abs(d.x),abs(d.y));
+ float spokes=rule(sin(12.*a)*r*.083,.0003,px);
+ float grid=rule(min(abs(fract(d.x*4.+.5)-.5),abs(fract(d.y*4.+.5)-.5))*.25,.00042,px);
+ col=mix(col,parchment,.11*grid+.17*spokes+.15*rule(axis,.001,px));
+ vec2 cell=d*12.,ip=floor(cell);
+ float star=noise(ip+seed);
+ vec2 p=fract(cell)-.5-.56*(vec2(noise(ip+.1),noise(ip+.3))-.5);
+ float pin=rule(length(p),.005+.042*star,px*12.)*smoothstep(.66,.93,star);
+ col=mix(col,parchment,pin);
+ float arcs=max(rule(r-.676,.003,px),rule(r-.703,.001,px));
+ arcs=max(arcs,rule(r-.572,.0012,px));
+ float minor=abs(fract(turn*144.+.5)-.5);
+ float major=abs(fract(turn*24.+.5)-.5);
+ float compass=max(rule(major,.012,px*4.),rule(minor,.027,px*19.)*.65);
+ float tick=compass*rule(r-.64,mix(.009,.028,step(major,.04)),px);
+ col=mix(col,leaf,max(arcs,tick));
+ float sun=.228+.218*pow(abs(cos(a*8.)),12.)+.066*pow(abs(cos(a*16.)),4.);
+ if(r<sun)col=mix(vec3(.84,.392,.078),leaf,.22+.78*step(0.,sin(a*16.)));
+ col=mix(col,parchment,rule(r-.194,.002,px));
+ if(r<.174)col=mix(midnight,leaf,1.-smoothstep(.13,.135,length(d+vec2(.064,-.015))));
+ float orbit=0.;
+ for(int i=0;i<3;i++){
+   float b=.43+1.02*float(i),c=cos(b),s=sin(b);
+   vec2 local=mat2(c,s,-s,c)*d;
+   vec2 ellipse=vec2(1.35-.155*float(i),.441+.046*float(i));
+   float ring=length(local/ellipse);
+   orbit=max(orbit,rule(ring-1.,.0016,px*1.6));
+   float t=i==0?.62:i==1?3.58:2.43;
+   vec2 centre=ellipse*vec2(cos(t),sin(t));
+   float z=length(local-centre);
+   float planet=.030+.019*float(i);
+   col=mix(col,leaf,rule(z-planet-.021,.002,px));
+   if(z<planet)col=mix(vec3(.803,.269,.121),parchment,smoothstep(-.4,.74,(local.y-centre.y)/planet));
+ }
+ float reticle=rule(length(vec2(abs(d.x)-1.21,d.y))-.082,.002,px);
+ return mix(col,leaf,max(reticle,.91*orbit))+.018*grain;
+}
 void main(){
  vec2 q=world.xy;
  float grain=noise(floor(q*1950.)+seed)-.5;
@@ -111,13 +180,41 @@ void main(){
  uv.y+=relief*(.24*depression+.19*atan(7.*(uv.y+.26))*depression);
  paper*=1.-.32*relief*depression*depression;
  col=paper;
+ if(imprint>0.){
+   // A relief impression in the fibres is all the chart leaves behind.
+   // Paired lips catch the raking light on opposite sides of the die.
+   vec2 d=q-vec2(0.,.49);
+   float px=max(.0006,length(fwidth(q))*.52);
+   float r=length(d),a=atan(d.y,d.x+.00001);
+   float sun=.228+.218*pow(abs(cos(a*8.)),12.)+.066*pow(abs(cos(a*16.)),4.);
+   float rim=min(abs(r-sun),min(abs(r-.676),min(abs(r-.703),abs(r-.195))));
+   float globe=abs(length(d*vec2(.73,1.56))-1.);
+   float lat=abs(length(d*vec2(1.09,1.56))-1.);
+   float arc=min(min(globe,lat),rim);
+   float stepDown=abs(arc-.006);
+   float engraving=rule(arc,.0016,px);
+   float ridge=rule(stepDown,.001,px);
+   float web=rule(abs(fract(a*22.9183+.5)-.5),.016,px*28.)*rule(r-.64,.024,px);
+   float wash=(1.-smoothstep(.17,.18,r))*(.5+.5*cos(a+.5));
+   float die=.21*engraving-.09*ridge+.13*web+.105*wash;
+   col-=vec3(.69,.85,.85)*imprint*die;
+ }
  float row=(uv.y+1.00)*23.;
  float index=floor(row+.5);
  float travel=clamp((uv.x+1.67)/3.34,0.,1.);if(mod(index,2.)>0.)travel=1.-travel;
  float mark=step(0.,index)*step(index+travel,rows)*step(abs(uv.x),1.67);
  float endDist=length(vec2(abs(uv.x)-1.67,(row-index)/23.));
  float bead=(1.-smoothstep(.0012,.0038,endDist))*step(index+travel,rows)*step(0.,index);
- col=mix(col,ink(row),max(bead,stroke(row)*max(mark,pencil*.25)));
+ col=mix(col,ink(row),max(bead,stroke(row)*mark));
+ if(pencil>.5){
+   float px=max(.0007,length(fwidth(q))*.57);
+   float lift=rail-q.y;
+   if(lift>0.){
+     float bend=exp(-lift*25.);
+     vec3 vellum=planisphere(q+vec2(0.,.037*bend),px,grain);
+     col=vellum*(.96-.19*bend)+.15*vec3(.99,.74,.36)*exp(-abs(lift-.073)*52.);
+   }
+ }
  if(density>0.){
  float second=(uv.y+.18*uv.x+.94)*(16.5+density*6.);
  col=mix(col,ink(second+1.),stroke(second)*min(1.,density*4.));
@@ -131,12 +228,24 @@ void main(){
  if(distance<rings)col=mix(paper,ink(ring),stroke(ring)*smoothstep(-.005,.003,distance));
  }
  col*=1.-.16*smoothstep(0.,.6,rings)*exp(-dot((q-vec2(.23,.18))/vec2(.35,.16),(q-vec2(.23,.18))/vec2(.35,.16)))*(.65+.35*stroke(q.y*32.));
- col*=1.-.17*exp(-abs(q.y-rail-.043)*54.);
+ float barShadow=exp(-abs(q.y-rail+.071)*21.);
+ float boxShadow=length((q-vec2(nib+.042,rail-.086))*vec2(.76,.97));
+ col*=1.-.24*barShadow-.28*(1.-smoothstep(.042,.147,boxShadow));
  float pool=1.-smoothstep(.002,.006,length(q-vec2(nib,rail)));
  col=mix(col,mix(vec3(.10,.06,.04),vec3(.91,.70,.49),wet),pool);
  float edge=max(abs(q.x)-1.77,abs(q.y-.80)-1.83)+.002*grain;
- vec3 wood=vec3(.57,.376,.214)+.027*sin(q.y*201.+3.*sin(q.x*2.+q.y*18.))+.03*grain;
- col=mix(col,wood*(1.-.23*exp(-max(edge,0.)*38.)),smoothstep(-.001,.001,edge));
+ float grainLine=sin(q.y*201.+3.*sin(q.x*2.+q.y*18.));
+ float grainRing=sin(14.*q.y+1.07*grainLine+.25*sin(q.x*1.03));
+ vec3 wood=vec3(.278,.153,.104)+vec3(.12,.083,.05)*(.53+.33*grainRing+.14*grainLine)+.04*grain;
+ float gutter=abs(q.x)-1.77;
+ vec3 steel=vec3(.077,.090,.096)+.019*grain;
+ float groove=1.-smoothstep(.023,.026,abs(gutter-.064));
+ float stop=1.-smoothstep(.001,.007,abs(q.y-.80)-1.93);
+ wood=mix(wood,steel,groove*stop);
+ wood+=vec3(.58,.39,.19)*rule(abs(gutter-.064)-.026,.002,.003)*stop;
+ float guide=abs(fract(q.y*23.)-.5);
+ wood+=vec3(.54,.39,.19)*rule(guide,.025,.048)*rule(gutter-.121,.012,.003)*stop;
+ col=mix(col,wood*(1.-.37*exp(-max(edge,0.)*38.)),smoothstep(-.001,.001,edge));
  }else if(kind<1.5){
  vec3 ray=world-lockEye;
  vec2 read=2.65*vec2(dot(ray,lockRight),dot(ray,lockUp))/-dot(ray,lockBack);
@@ -154,11 +263,24 @@ void main(){
  vec2 border=(1.-abs(face))/max(fwidth(face),vec2(.0001));
  col=mix(vec3(.09,.052,.03),col,smoothstep(.35,1.5,min(min(border.x,border.y),min(seamPx.x,seamPx.y))));
  }else{
- float light=.48+.34*abs(dot(normal,normalize(vec3(-.5,-.4,.8))));
- col=(kind<2.5?vec3(.78,.78,.74):vec3(.26,.23,.20))*light;
+ float face=abs(dot(normal,normalize(vec3(-.5,-.4,.8))));
+ float band=abs(local.z)>.999?local.y:local.z;
+ float sheen=exp(-abs(band-.53)*6.)+.36*exp(-abs(band+.82)*13.);
+ float bevel=smoothstep(.845,.98,abs(band));
+ float score=sin(world.x*640.+world.z*76.)*.022+.067*grain;
+ vec3 metal=kind<2.5?vec3(.76,.441,.149):kind<3.5?vec3(.049,.086,.117):vec3(.65,.67,.65);
+ col=metal*(.69+.38*face+score-.20*bevel);
+ col+=vec3(1.,.89,.72)*((kind>2.5&&kind<3.5?.083:.43)*sheen+.09*bevel);
+ if(kind>2.5 && kind<3.5 && abs(local.z)>.999){
+   vec2 p=local.xy;
+   float stud=length(p*vec2(1.,.78));
+   float pin=min(length(abs(p)-vec2(.77,.68)),abs(stud-.47));
+   col=mix(col,vec3(.83,.58,.29),1.-smoothstep(.04,.095,pin));
+   col=mix(col,accent+.15*(p.y+.8),1.-smoothstep(.22,.31,stud));
+ }
  }
  // Coverage carries the real gantry into the composite in front of the ink.
- color=vec4(col,kind>.5?1.-printing:1.);
+ color=vec4(mix(col,vec3(dot(col,vec3(.27,.64,.09))),mono),kind>.5?1.-printing:1.);
 }`;
   function create(ctx){
     const drawLyrics=globalThis.DotVizParadoxLyrics?.create(ctx,8)||(()=>{});
@@ -172,7 +294,7 @@ void main(){
     const reviewLength=Number(new URLSearchParams(location.hash.slice(1)).get('acts'))||(ctx.mode==='home'?128:72);
     function init(){
       program=G.createProgram(vertex,fragment);
-      for(const k of 'eye right up back origin axisA axisB axisC lens aspect relief shoulder kind frameX frameY frameZ accent seed rows twist density rings rail nib evening wet pencil music printing cutA cutB lockEye lockRight lockUp lockBack'.split(' '))uniforms[k]=gl.getUniformLocation(program,k);
+      for(const k of 'eye right up back origin axisA axisB axisC lens aspect relief shoulder kind frameX frameY frameZ accent seed rows twist density rings rail nib evening wet pencil music printing imprint mono cutA cutB lockEye lockRight lockUp lockBack'.split(' '))uniforms[k]=gl.getUniformLocation(program,k);
       vao=G.createVertexArray();gl.bindVertexArray(vao);
       const n=({mini:64,tile:40,home:80})[ctx.quality]||192,points=[],faces=[];
       for(let y=0;y<=n;y++)for(let x=0;x<=n;x++){
@@ -221,13 +343,7 @@ void main(){color=texture(sheet,v_uv);}`);
         if(opts.handoff)s=cue(opts.handoff.role==='in'?0:360,360);
         const {i,p,b}=s,w=opts.outW||W,h=opts.outH||H,cam=camera(b+(posed?0:tail));
         const plate=opts.handoff?.role==='out'?printBed(cam,w/h,opts.handoff.p):null;
-        const pageDive=opts.handoff?.role==='in'?1-ease((opts.handoff.p-.72)/.28):0;
-        if(pageDive){
-          const yaw=-.32*(1-pageDive),elevation=cam.tilt+(1.54-cam.tilt)*pageDive;
-          cam.back=[Math.sin(yaw)*Math.cos(elevation),-Math.cos(yaw)*Math.cos(elevation),Math.sin(elevation)];
-          cam.right=unit(cross([0,0,1],cam.back));cam.up=cross(cam.back,cam.right);
-          cam.eye=add([0,-.57+.20*pageDive,.06*(1-pageDive)],cam.back,cam.zoom+(1.55-cam.zoom)*pageDive);
-        }
+        const sheet=opts.handoff?.role==='in'?unroll(cam,w/h,opts.handoff.p):null;
         const budget=({tile:115200,mini:360000,home:920000})[ctx.quality]||w*h;
         const scale=Math.min(1,Math.sqrt(budget/(w*h))),iw=Math.round(w*scale),ih=Math.round(h*scale);
         surface.resize(iw,ih);surface.bind();
@@ -245,7 +361,7 @@ void main(){color=texture(sheet,v_uv);}`);
         const active=ease((b-76)/24)*(1-ease((b-192)/16));
         const swirl=ease((b-144)/16)*(1-ease((b-207)/25));
         let rows=i===0?2+p:i===1?3+p*58:i===2?61+ease(p*2)*107:i===5?168-ease(p)*165:i===6?3:168;
-        rows*=.5;
+        rows=sheet?sheet.rows:rows*.5;
         if(posed||opts.handoff||i!==previousChapter)snareRow=0;
         previousChapter=i;
         if(i===1||i===5){
@@ -254,11 +370,11 @@ void main(){color=texture(sheet,v_uv);}`);
           if(snareRow)rows=direction*Math.max(direction*rows,snareRow);
         }
         const row=Math.floor(rows),fraction=rows-row;
-        const nib=plate?.nib??((row%2?1-fraction:fraction)*3.34-1.67);
-        const rail=plate?.rail??(i>1&&i<5?2.3:row/23-1.00);
+        const nib=sheet?.nib??plate?.nib??((row%2?1-fraction:fraction)*3.34-1.67);
+        const rail=sheet?.rail??plate?.rail??(i>1&&i<5?2.3:row/23-1.00);
         const params={lens:cam.lens,aspect:w/h,kind:0,seed,relief:active*(.78+.48*energy),shoulder:ease((b-105)/18),rows,
           twist:swirl*(.53+.84*energy),density:swirl*(.52+.48*energy),rings:2.4*ease((b-208)/21)*(1-ease((b-272)/16)),
-          rail,nib,printing:plate?1:0,music:energy,evening:ease((b-310)/50),wet:audio.hat?.hit?1:0,pencil:pageDive};
+          rail,nib,printing:plate?1:0,music:energy,mono:ctx.palette?.id==='mono'?1:0,evening:ease((b-310)/50),wet:audio.hat?.hit?1:0,pencil:sheet && opts.handoff.p<.83?1:0,imprint:1-ease((b-36)/42)};
         for(const [k,v] of Object.entries(params))scalar(k,v);
         vector('accent',ctx.palette?.id==='mono'?[.34,.31,.29]:[.67,.17,.074]);
         gl.drawElements(gl.TRIANGLES,indices,gl.UNSIGNED_SHORT,0);
@@ -276,10 +392,18 @@ void main(){color=texture(sheet,v_uv);}`);
             }
           }
         }
-        if((i<2||i>4) && pageDive<.999){
-          box(2,[-1.81,rail,.115],[1.81,rail,.115],.023,.024);
-          box(3,[nib-.048,rail,.12],[nib+.048,rail,.12],.048,.043);
-          box(2,[nib,rail-.042,.103],[nib+.001,rail,audio.kick?.hit ? .002 : .014],.009,.009);
+        if(i<2||i>4){
+          // Twin brass and steel rails carry an enamel slide. Its dark
+          // silhouette remains in front of both the chart and the print.
+          box(2,[-1.85,rail+.026,.093],[1.85,rail+.026,.093],.021,.025);
+          box(4,[-1.85,rail-.024,.098],[1.85,rail-.024,.098],.013,.018);
+          for(const side of [-1,1]){
+            const x=side*1.832;
+            box(2,[x-.044,rail,.063],[x+.044,rail,.063],.084,.062);
+          }
+          box(3,[nib-.086,rail,.13],[nib+.086,rail,.13],.067,.049);
+          box(2,[nib-.024,rail-.055,.114],[nib+.024,rail-.055,.114],.031,.039);
+          box(4,[nib,rail-.077,.116],[nib+.001,rail,audio.kick?.hit ? .002 : .014],.009,.009);
         }
         gl.bindVertexArray(null);gl.disable(gl.DEPTH_TEST);
         gl.bindFramebuffer(gl.FRAMEBUFFER,opts.outFbo||null);gl.viewport(0,0,w,h);
@@ -290,6 +414,6 @@ void main(){color=texture(sheet,v_uv);}`);
       },drawLyrics,dispose(){surface?.dispose();}
     };
   }
-  if(typeof module!=='undefined')module.exports={cue,cuts,chapters,camera,printBed,endpoint,vertex,fragment};
+  if(typeof module!=='undefined')module.exports={cue,cuts,chapters,camera,unroll,printBed,endpoint,vertex,fragment};
   if(typeof DotViz!=='undefined')DotViz._paradoxActs.act8={create};
 })();

@@ -1,5 +1,6 @@
 const assert=require('node:assert/strict');
-const {camera,printBed,endpoint,vertex,fragment}=require('../pages/visualizer/paradox-act8');
+const {epilogue}=require('../pages/visualizer/paradox-act7');
+const {camera,unroll,printBed,endpoint,vertex,fragment}=require('../pages/visualizer/paradox-act8');
 const dot=(a,b)=>a.reduce((n,x,i)=>n+x*b[i],0);
 function project(point,b){
   const c=camera(b),v=point.map((x,i)=>x-c.eye[i]);
@@ -50,6 +51,30 @@ for(const strength of [0,.53,.95,1.37])for(let x=-1.76;x<1.77;x+=.04)for(let y=-
     assert(Math.abs(r-l)<.001 && Math.abs(r-2*m+l)<.000001);
   }
 }
+// The last leaf must fill the lens at the moment we stop drawing it.
+for(const aspect of [.5625,1,1.6,16/9,21/9,32/9]){
+  const head=camera(0);
+  for(const p of [.59,.599,.60,.601,.61]){
+    const {half,pose:[yaw,elev,span,x,,z,persp]}=epilogue(p,aspect);
+    assert([yaw,z,persp,elev-Math.PI/2,x-2.5].every(n=>Math.abs(n)<1e-10));
+    assert(Math.abs(span/1.53-half)<1e-10);
+    assert(half*aspect<2.5 && half<3.6);
+    const c=camera(0),chart=unroll(c,aspect,p);
+    for(const [u,v] of [[0,0],[1,1],[0,.7],[.52,.62]]){
+      const xy=[(2*u-1)*chart.half*aspect,.49+(2*v-1)*chart.half,0];
+      const ray=xy.map((n,j)=>n-c.eye[j]);
+      const w=-dot(ray,c.back);
+      assert(Math.abs(2.65*dot(ray,c.right)/w/aspect-(2*u-1))<1e-10);
+      assert(Math.abs(2.65*dot(ray,c.up)/w-(2*v-1))<1e-10);
+    }
+  }
+  const last=camera(0),job=unroll(last,aspect,1);
+  for(const key of ['eye','right','up','back']){
+    assert(Math.hypot(...last[key].map((x,j)=>x-head[key][j]))<1e-10);
+  }
+  assert(Math.abs(job.rail+1-1/23)<1e-10 && job.nib===1.67 && job.rows===1);
+}
+console.log('Last leaf registered to the plotter at six aspect ratios');
 // Sample the laser head, corners and an interior mark as the gantry moves.
 // Project them with the vertex shader's camera, then recover the print
 // position with the exact homography used in the handover.

@@ -8,7 +8,7 @@
  *   4 -> 5  The watch wheel becomes a rose window as the lens pulls into the nave.
  *   5 -> 6  The inked nave is a shadow cast by pointed paper hoops.
  *   6 -> 7  The paper room opens into a miniature book.
- *   7 -> 8  The open last page carries the first two plotter strokes.
+ *   7 -> 8  The plotter lifts a star chart off the book’s last page.
  *   8 -> 1  A pen scan draws the tower under the eclipse.
  *
  * Outside an inter-act handover, only the active act renders directly to screen with zero extra overhead.
@@ -367,7 +367,8 @@ void main() {
         '7to8': HEAD + `
 uniform sampler2D uA,uB;uniform float uP;
 void main(){
- o=vec4(uP<.79?texture(uA,v_uv).rgb:texture(uB,v_uv).rgb,1.);
+ // The book and the incoming chart agree at every pixel from .59 to .61.
+ o=vec4(uP<.60?texture(uA,v_uv).rgb:texture(uB,v_uv).rgb,1.);
 }`,
         '8to1': HO_8TO1_FS,
       };
@@ -693,7 +694,7 @@ void main() { o = texture(uImage, v_uv); }`);
           const p = clamp(ho.p);
 
           resetGL(gl);
-          const passA = ho.kind === '2to3' ? p < .512 : ho.kind === '4to5' ? p < .52 : ho.kind === '5to6' ? p < .595 : ho.kind === '6to7' ? p < .84 : ho.kind !== '8to1' || p < .975;
+          const passA = ho.kind === '7to8' ? p < .60 : ho.kind === '2to3' ? p < .512 : ho.kind === '4to5' ? p < .52 : ho.kind === '5to6' ? p < .595 : ho.kind === '6to7' ? p < .84 : ho.kind !== '8to1' || p < .975;
           const passB = ho.kind === '4to5' ? p > .13 : ho.kind !== '8to1' || p >= .045;
           if(ho.kind==='7to8'){
             acts[ho.to].frame(audio,t,dt,{outFbo:hoB.fbo,outW:hoW,outH:hoH,journeyLyrics:true,handoff:{kind:ho.kind,role:'in',p}});

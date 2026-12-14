@@ -568,6 +568,17 @@
     const pose=start.map((v,n)=>mix(v,shots[0][n],smooth(p)));
     return {pose,print:[half,Math.sin(pitch),Math.cos(pitch),aim]};
   }
+  // Lay a registered chart inside the fore-edge of the last leaf. At
+  // .59 the camera is normal to the paper and the chart fills the frame.
+  function epilogue(p,aspect){
+    const half=Math.min(1.69,2.24/aspect);
+    const start=shots.at(-1),top=[0,PI/2,1.53*half,2.5,0,0,0];
+    const dive=smooth((p-.135)/.455),bow=Math.sin(PI*smooth(p/.59))**2;
+    const pose=start.map((v,n)=>mix(v,top[n],dive));
+    pose[0]-=.36*bow;pose[1]-=.097*bow;pose[2]+=.79*bow;
+    pose[3]-=1.28*bow;pose[4]+=.14*bow;
+    return {pose,half,angle:PI*smooth(p/.34)};
+  }
   function camera(i,p,beat){
     const s=shots[i].map((v,n)=>mix(v,shots[i+1][n],smooth(p)));
     if(i===6)return shots[6].slice();
@@ -812,13 +823,30 @@ void main(){
    float release=material>=4?smoothstep(.12,.44,p):smoothstep(.38,.83,p);
    base=mix(base,print,(1.-release)*mix(1.,mask,smoothstep(.0,.13,p)));
  }
- if(lastPage>0. && material==1 && st.x>0.){
-   vec2 registered=.5+.5*vec2((st.x-2.5)*size.y/size.x,-st.y)/.98;
-   float nib=smoothstep(.04,.40,lastPage);
-   vec3 cotton=vec3(.95,.91,.81)+.012*(grain-.5);
-   float ruled=abs(fract(registered.y*43.+.5)-.5);
-   cotton*=1.-.12*(1.-smoothstep(.012,.012+fwidth(registered.y)*43.,ruled));
-   base=mix(base,mix(cotton,texture(room,clamp(registered,0.,1.)).rgb,nib),smoothstep(.0,.30,lastPage));
+ if(lastPage>0. && material==1){
+   vec2 local=vec2(abs(st.x)-2.5,-st.y);
+   vec2 extent=plate.x*vec2(size.x/size.y,1.);
+   vec2 registered=.5+.5*local/extent;
+   vec2 b=abs(local)-extent;
+   float gap=max(b.x,b.y);
+   float lip=abs(gap-.043);
+   float relief=1.-smoothstep(.006,.014,lip);
+   float ribbon=1.-smoothstep(.002,.010,abs(gap-.087));
+   float r=length(local);
+   float a=atan(local.y,local.x+.00001);
+   float stars=abs(fract(a*7.63944)-.5);
+   float star=line(r-1.42,.006)+line(r-1.47,.012)+line(r-1.76,.006);
+   star+=line(stars,.022)*smoothstep(.42,.51,r)*(1.-smoothstep(1.4,1.5,r))*.62;
+   float cut=step(0.,st.x);
+   vec3 cotton=vec3(.961,.889,.758)+.027*(grain-.5)+.011*(tooth-.5);
+   vec3 gold=mix(vec3(.58,.30,.081),vec3(.92,.70,.31),grain2);
+   vec3 field=mix(vec3(.103,.14,.196),cotton,cut);
+   field=mix(field,gold,max((1.-cut)*min(1.,star),max(relief,ribbon)));
+   if(st.x>0. && gap<=0.) field=texture(room,registered).rgb;
+   float side=1.-smoothstep(.13,.60,lastPage);
+   vec3 light=vec3(1.)-side*(vec3(.05,.072,.10)+shade*vec3(.25,.33,.36));
+   // The page is already printed when the cover lifts.
+   base=field*light;
  }
  if(material==0)base=mix(base,mix(vec3(.245,.196,.183),vec3(.94,.862,.748),studio),
    smoothstep(7.,32.,length(world.xz)));
@@ -912,7 +940,9 @@ void main(){
           const i=Math.max(0,chapters.indexOf(posed.a)),p=clamp(posed.p??(posed.at==null?.5:posed.at/16));
           s={i,p,beat:mix(bars[i],bars[i+1],p)*4};
         }
-        if(hand)s=hand.role==='in'?{i:0,p:0,beat:0}:{i:6,p:1-smooth(hand.p/.36)*.94,beat:340,exit:true};
+        const w=opts.outW||W,h=opts.outH||H;
+        const exit=hand?.role==='out'?epilogue(hand.p,w/h):null;
+        if(hand)s=exit?{i:6,p:1-exit.angle/PI,theta:exit.angle,beat:340,exit:true}:{i:0,p:0,beat:0};
         if(!posed && !hand && s.i!==previous){
           history.push({t,end:t,kind:'book-cue',a:chapters[previous],b:chapters[s.i],held:false,beats:s.beat});
         }
@@ -927,18 +957,9 @@ void main(){
         const lift=arriving?smooth((hand.p-.135)/.60):1;
         count=0;scene({...s,kick,snare,hat,drop,lift},polygon);
         let [yaw,elev,span,x,y,z,persp]=camera(s.i,s.p,s.beat);
-        const w=opts.outW||W,h=opts.outH||H;
         const entry=arriving?prologue(hand.p,w/h):null;
         if(entry)[yaw,elev,span,x,y,z,persp]=entry.pose;
-        if(hand?.role==='out'){
-          const u=smooth(hand.p/.36),tail=shots.at(-1);
-          [yaw,elev,span,x,y,z,persp]=[yaw,elev,span,x,y,z,persp].map((v,n)=>mix(tail[n],v,u));
-        }
-        if(hand?.kind==='7to8' && hand.role==='out'){
-          const dive=smooth((hand.p-.27)/.51);
-          yaw=mix(yaw,0,dive);elev=mix(elev,PI*.49999,dive);
-          span=mix(span,.98*1.53,dive);x=mix(x,2.5,dive);z=mix(z,0,dive);persp*=1-dive;
-        }
+        if(exit)[yaw,elev,span,x,y,z,persp]=exit.pose;
         const eye=[Math.sin(yaw)*Math.cos(elev),Math.sin(elev),Math.cos(yaw)*Math.cos(elev)];
         const right=unit(cross([0,1,0],eye)),up=cross(eye,right);
         const fullBudget=w*h>3.2e6?1600000:2073600;
@@ -952,7 +973,7 @@ void main(){
         gl.useProgram(shadow.p);gl.drawArrays(gl.TRIANGLES,0,count/10);
         // Keep the last night exposure as the closed book starts to open.
         const opening=hand?.role==='out'?smooth(hand.p/.36):1;
-        const studio=s.i===0?smooth((s.p-.28)/.72):s.i===6?(1-.18*smooth(s.p))*opening:s.i===7?0:1;
+        const studio=s.i===0?smooth((s.p-.28)/.72):s.i===6?(exit?opening:1-smooth(s.p)):s.i===7?0:1;
         target.bind();gl.clearColor(mix(.245,.94,studio),mix(.196,.862,studio),mix(.183,.748,studio),1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
         gl.useProgram(lit.p);const u=lit.u;
         gl.uniform3fv(u.eye,eye);gl.uniform3fv(u.right,right);gl.uniform3fv(u.up,up);gl.uniform3fv(u.aim,[x,y,z]);
@@ -965,6 +986,7 @@ void main(){
         gl.uniform1f(u.bloom,hand?.role==='out'?.28*opening:bloom);gl.uniform1f(u.studio,studio);gl.uniform1f(u.night,darkness);gl.uniform1f(u.energy,energy);
         gl.uniform1f(u.lastPage,hand?.kind==='7to8'?hand.p:0);
         if(entry)gl.uniform4fv(u.plate,entry.print);
+        if(exit)gl.uniform4f(u.plate,exit.half,0,0,0);
         gl.uniform1f(u.theatre,s.i===0?1:s.i===1?1-smooth(s.p/.91):0);
         gl.uniform1f(u.dawn,entry?smooth((hand.p-.41)/.59)*.72:s.i===0?.72+.28*smooth(s.p):1);
         gl.uniform1f(u.arrival,entry && hand.source?1-hand.p:0);
@@ -979,6 +1001,6 @@ void main(){
       dispose(){target?.dispose();map?.dispose();}
     };
   }
-  if(typeof module!=='undefined' && module.exports)module.exports={chapters,bars,cue,camera,prologue,closing,linkage,fold,gutterV,gutterBox,scene};
+  if(typeof module!=='undefined' && module.exports)module.exports={chapters,bars,cue,camera,prologue,epilogue,closing,linkage,fold,gutterV,gutterBox,scene};
   if(typeof DotViz!=='undefined')(DotViz._paradoxActs=DotViz._paradoxActs||{}).act7={create};
 })();
