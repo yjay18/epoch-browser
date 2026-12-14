@@ -84,6 +84,19 @@
   const stairSide = [[7.71, 5.47, 8.68], [1.95, 2.66, 4.03], 1.39];
   const emitOn = [96, 288];
 
+  // Light the ink that is already on the wall. A new stroke travels
+  // over the hatching without clearing it when the bar arrives late.
+  function impression(at, duration) {
+    const age=at-emitOn[at<192?0:1];
+    // Keep at least 0.23 beats of rise even when the score is compressed.
+    const rise=Math.max(.4,84/duration);
+    const press=smooth(age/rise)*(1-smooth((age-rise)/2.6));
+    return {
+      flash:.62*press, draw:smooth(age/2.5), wet:1-.42*press,
+      register:smooth((at-92.5)/3.5)*(1-smooth((at-151)/5)),
+    };
+  }
+
   function scoreClock() {
     const fired = [null, null];
     return {
@@ -348,7 +361,7 @@
     };
   }
 
-  if (typeof module !== 'undefined') module.exports = { chapters, boundaries, cue, shot, screenEdge, printCamera, printRays, classicLamps, classicCenter, projectionBasis, scoreClock, cityDistance, cityPieces, drawingField, drawingPasses, fieldSize, polygonDistance, stairPieces, alongRay, stairLamp, lampStops };
+  if (typeof module !== 'undefined') module.exports = { chapters, boundaries, cue, shot, screenEdge, printCamera, printRays, classicLamps, classicCenter, projectionBasis, scoreClock, impression, cityDistance, cityPieces, drawingField, drawingPasses, fieldSize, polygonDistance, stairPieces, alongRay, stairLamp, lampStops };
   if (typeof DotViz === 'undefined') return;
 
   function stairDestination(index) {
@@ -1115,9 +1128,10 @@ vec3 paintedRoom(vec3 p,int wall,float aa) {
     if(city>.98 && exact) outside*=1.-smoothstep(.303,.365,d);
     float inkWeight=clamp(strength*1.45,0.,1.)*(i>=3?mix(.82,.22,uStage.y):1.)*(1.-.68*fragment);
     if(uStairRelease>.01 && i==0 && wall==0) inkWeight=max(inkWeight,.96*uStairRelease*(1.-uNight));
-    if(uSet.x>.95 && uSet.z>.99) {
-      bool main=uSet.y<.5?i==0&&wall==0:i==1&&wall==1;
-      inkWeight*=main?1.:.28+uSet.y*(1.-uSet.y)*1.25;
+    if(uSet.z>0.) {
+      float bridge=smoothstep(.26,.74,uSet.y);
+      float mainWall=i==0&&wall==0?1.-bridge:(i==1&&wall==1?bridge:0.);
+      inkWeight*=mix(1.,.28+uSet.y*(1.-uSet.y)*1.25,uSet.z*(1.-mainWall));
     }
     if(uNight>.01 && i==0) inkWeight=max(inkWeight,.86*uNight);
     if(uStairRelease>.01 && uNight<.90 && i>0) inkWeight*=1.-.84*smoothstep(.08,.98,uStairRelease);
@@ -1186,6 +1200,7 @@ vec3 paintedRoom(vec3 p,int wall,float aa) {
     float third=pen(q,1.66,18.3,pixel)*smoothstep(1.30,2.9,pattern)*.83;
     float overshoot=smoothstep(.55,.89,water)*contour*.14;
     float handwriting=1.-smoothstep(uDraw*9.4-.17,uDraw*9.4+.18,q.x+.24*q.y);
+    if(uSet.x>0. || uSet.w>0.) handwriting=1.+.42*uFlash*handwriting;
     float weight=(max(first,max(second,third))+overshoot*primary)*handwriting;
     weight*=mix(1.,1.24,smoothstep(.25,.9,uSet.x)*uMusic.x);
     float silhouette=contour*mix(.98,.62,back)*(1.-.51*uNight);
@@ -1730,7 +1745,10 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
           let night=smooth((at-329)/19);
           let peel=smooth((at-295)/12)*(1-smooth((at-329)/15));
           let light=.22+.78*smooth((at-2)/18);
-          let [eye,aim,lens]=shot(index,p);
+          // The paper can wait for a downbeat. Keep tracking around
+          // the sculpture while it waits, including at the short pace.
+          const cameraCue=posed||handoff?null:cue(beat,length);
+          let [eye,aim,lens]=cameraCue?shot(cameraCue.index,cameraCue.progress):shot(index,p);
           let nave=0, print=0, gather=0, reveal=1, back=eye[0]<0?1:0;
           let shatter=smooth((at-303)/17);
           const panel=handoff?0:smooth((at-185)/25)*(1-smooth((at-232)/12));
@@ -1738,8 +1756,8 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
           const swing=smooth((at-54)/6)*(1-smooth((at-91)/5));
           const dance=handoff?0:Math.pow(Math.sin(Math.PI*phase),2)*swing;
           const penFront=(age)=>smooth((age+.20)/1.72);
-          const flare=(cueBeat)=>Math.exp(-Math.max(0,at-cueBeat)*1.12)*smooth((at-cueBeat+.035)/.035);
-          const flash=handoff?0:Math.max(flare(96),flare(288));
+          const stamp=impression(at,length);
+          const flash=handoff?0:stamp.flash;
           if(handoff?.kind==='5to6') {
             ({eye,aim,lens,reveal,nave,print,gather,light}=printCamera(handoff.p,w/h));
             at=0; clock=0; morph=0; colour=0; night=0; peel=0; shatter=0; back=0;
@@ -1824,11 +1842,11 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
             gl.uniform4fv(u.uConeA,dyn.cone); gl.uniform4fv(u.uDual,dyn.dual); gl.uniform4fv(u.uDesign,dyn.designs); gl.uniform3fv(u.uCenter,dyn.center);
             gl.uniform2fv(u.uCut,dyn.cut);
             gl.uniform4f(u.uStage,morph,handoff?0:city,colour,light);
-            gl.uniform4f(u.uSet,handoff?0:city,bridge,loose<.0001?1:0,handoff?0:staircase);
+            gl.uniform4f(u.uSet,handoff?0:city,bridge,handoff?0:stamp.register,handoff?0:staircase);
             gl.uniform3fv(u.uBall,ball); gl.uniform1i(u.uMeshDepth,meshes?1:0);
             gl.uniform1f(u.uDance,dance); gl.uniform1f(u.uFlash,flash);
-            gl.uniform1f(u.uDraw,handoff?.kind==='5to6'?mix(penFront(0),1,nave):handoff?1:index===0?penFront(at):index===3?penFront(at-96):index===6&&at>=288?penFront(at-288):1);
-            gl.uniform1f(u.uWet,index===3?smooth((at-95.6)/4.):index===6&&at>=288?smooth((at-288)/4.):1);
+            gl.uniform1f(u.uDraw,handoff?.kind==='5to6'?mix(penFront(0),1,nave):handoff?1:index===0?penFront(at):(city>0||staircase>0)?stamp.draw:1);
+            gl.uniform1f(u.uWet,handoff?1:stamp.wet);
             gl.uniform1f(u.uStairRelease,handoff?0:paperPeel);
             bind(fieldTex,2,u.uCityField);
             gl.uniform4f(u.uMusic,kick*gain,snare*gain,hats*gain,energy*gain);

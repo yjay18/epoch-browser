@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const {
   boundaries, chapters, cue, shot, screenEdge, printCamera, printRays, classicLamps, classicCenter, projectionBasis, lampStops,
-  scoreClock, cityDistance, cityPieces, drawingField, drawingPasses, fieldSize, polygonDistance, stairPieces, alongRay, stairLamp,
+  scoreClock, impression, cityDistance, cityPieces, drawingField, drawingPasses, fieldSize, polygonDistance, stairPieces, alongRay, stairLamp,
 } = require('../pages/visualizer/paradox-act6');
 
 // The print and each cutout must start on the same stone pier. Project
@@ -183,6 +183,28 @@ for (let beat=0;beat<=480;beat+=.25) {
 }
 assert.deepEqual(reviewClock.fired,[{beat:20,trigger:'bar'},{beat:60,trigger:'bar'}]);
 assert.deepEqual(homeClock.fired,[{beat:127,trigger:'drop'},{beat:383,trigger:'drop'}]);
+
+// The score may wait just short of a bar. Neither that hold nor the
+// downbeat should remove the existing hatch or switch the light instantly.
+for (const length of [72, 180, 360, 480]) {
+  for (const centre of [96, 288]) {
+    const held = impression(centre - .005, length);
+    const on = impression(centre, length);
+    assert.equal(held.flash, 0);
+    assert.equal(on.flash, 0);
+    assert.equal(on.wet, 1);
+    assert.ok(Math.abs(held.register - on.register) < .001);
+    let last = held, peak = 0;
+    for (let frame = 0; frame <= 4 * length / 24; frame++) {
+      const current = impression(centre + frame * 24 / length, length);
+      assert.ok(Math.abs(current.flash - last.flash) < .28);
+      assert.ok(current.draw >= last.draw && current.wet >= .58);
+      peak = Math.max(peak, current.flash);
+      last = current;
+    }
+    assert.ok(peak >= .58 && last.flash < .01 && last.draw === 1);
+  }
+}
 
 const pieces=cityPieces();
 assert.ok(pieces.length>=300&&pieces.length<=600);
