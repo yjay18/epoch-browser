@@ -11,7 +11,7 @@
     devtools_console: 'Console', devtools_network: 'Network', devtools_inspect: 'Inspect', devtools_eval: 'Run code', devtools_cdp: 'DevTools',
     read_page: 'Reading the page', view_page: 'Looking at the page', screenshot: 'Taking a page snapshot',
     navigate: 'Opening the page', search: 'Searching the web', new_tab: 'Opening a background tab', open_tab: 'Opening a tab',
-    click: 'Clicking', type: 'Typing into', login: 'Signing in to', request_takeover: 'Waiting for you', use_background: 'Asking to work in background tabs',
+    click: 'Clicking', type: 'Typing into', hover: 'Pointing at', press: 'Pressing', scroll: 'Scrolling', wait: 'Waiting', login: 'Signing in to', request_takeover: 'Waiting for you', use_background: 'Asking to work in background tabs',
     install_extension: 'Adding an extension', change_look: 'Changing the appearance', dashboard: 'Opening a dashboard', settings: 'Opening Settings',
     list_tabs: 'Listing your tabs', close_tabs: 'Closing tabs', group_tabs: 'Grouping tabs', ungroup_tabs: 'Ungrouping tabs', close_group: 'Closing a tab group',
     use_skill: 'Learning how to help', skill_call: 'Working on your task', computed_widget: 'Building a calculated widget',

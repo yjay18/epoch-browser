@@ -183,7 +183,9 @@ function ghostTool(op, a) {
   if (op.startsWith('upload-')) {
     const stale = { ok:false, error:'the page changed' };
     const inputs = all(document, 'input[type=file]');
-    let hit = resolve(inputs, a.field, fieldNames, a.within);
+    // §420: no field on a page with one file input (often hidden behind an "add" button) means that one
+    let hit = clean(a.field) ? resolve(inputs, a.field, fieldNames, a.within)
+      : inputs.length === 1 ? { el:inputs[0] } : { ok:false, error:'Choose a file field', options:options(inputs, fieldNames) };
     if (hit.error === 'not-found') {
       hit = resolve(inputs, a.field, el => [scope(el, '')[2], el.previousElementSibling?.textContent], a.within);
     }
@@ -209,16 +211,94 @@ function ghostTool(op, a) {
     }
     return { ok:true };
   }
-  if (op === 'click') {
-    const els = all(document,'a,button,[role=button],input[type=submit],input[type=button],summary,label,[role=option],[role=menuitem],[role=menuitemradio],[role=menuitemcheckbox],[role=tab],[role=switch],[role=checkbox],input[type=checkbox],' + radio + ',' + picker)
-      .filter(el => ready(el) && !(el.control && ready(el.control) && el.control.matches(radio + ',input[type=checkbox]')));
-    const hit = resolve(els,a.target,clickNames,a.within);
+  // §420: synthetic pointer events only (never trusted input: Dot treats that as the owner). x, y are pixels of the
+  // agent's latest screenshot, a.shot wide; the page's CSS pixels differ by its zoom.
+  const CLICKABLE = 'a,button,[role=button],input[type=submit],input[type=button],summary,label,[role=option],[role=menuitem],[role=menuitemradio],[role=menuitemcheckbox],[role=tab],[role=switch],[role=checkbox],input[type=checkbox],' + radio + ',' + picker;
+  const k = a.shot > 0 ? innerWidth / a.shot : 1;
+  const label = el => (clickNames(el)[0] || el.getAttribute('aria-label') || el.tagName.toLowerCase()).slice(0, 80);
+  const send = (el, types, x, y, extra) => { for (const type of types) el.dispatchEvent(new (type.startsWith('pointer') ? PointerEvent : MouseEvent)(type,
+    { bubbles: !/enter|leave/.test(type), cancelable: !/enter|leave/.test(type), composed: true, view: window, clientX: x, clientY: y, button: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true, ...extra })); };
+  const chain = el => { const c = []; for (let n = el; n; n = n.parentElement) c.push(n); return c; };
+  function move(el, x, y) { // a real pointer leaves the last element and enters each new ancestor once
+    const prev = globalThis.dotPointer?.isConnected ? globalThis.dotPointer : null, was = prev ? chain(prev) : [], now = chain(el);
+    if (prev && prev !== el) { send(prev, ['pointerout', 'mouseout'], x, y); for (const n of was) if (!now.includes(n)) send(n, ['pointerleave', 'mouseleave'], x, y); }
+    if (prev !== el) { send(el, ['pointerover', 'mouseover'], x, y); for (const n of now) if (!was.includes(n)) send(n, ['pointerenter', 'mouseenter'], x, y); }
+    send(el, ['pointermove', 'mousemove'], x, y);
+    globalThis.dotPointer = el;
+  }
+  function target() {
+    if (Number.isFinite(a.x) && Number.isFinite(a.y)) {
+      const x = a.x * k, y = a.y * k, el = document.elementFromPoint(x, y);
+      if (!el) return { ok:false, error:'not-found', message:'nothing there · take a new screenshot' };
+      if (/^I?FRAME$/.test(el.tagName)) return { ok:false, error:'frame', message:'that point is inside a frame · use request_takeover' };
+      return { el, act:el.closest(CLICKABLE) || el, x, y };
+    }
+    const usable = el => !el.matches(':disabled,[aria-disabled=true]') && !(el.control && ready(el.control) && el.control.matches(radio + ',input[type=checkbox]'));
+    // controls a hover revealed (CSS :hover never applies to synthetic events, so they stay hidden) count in the hovered card
+    const card = globalThis.dotHover?.isConnected ? globalThis.dotHover : null;
+    let hit = card && resolve(all(card, CLICKABLE).filter(el => el.getClientRects().length && usable(el)), a.target, clickNames, a.within);
+    if (!hit?.el) hit = resolve(all(document, CLICKABLE).filter(el => shown(el) && usable(el)), a.target, clickNames, a.within);
     if (!hit.el) return hit;
-    const el = hit.el;
-    if (sensitive(el)) return REFUSED;
-    el.scrollIntoView({ block:'center' });
-    el.click();
-    return { ok:true, clicked:(clickNames(el)[0] || clean(a.target)).slice(0,80) };
+    hit.el.scrollIntoView({ block:'center' });
+    const r = hit.el.getBoundingClientRect();
+    return { el:hit.el, act:hit.el, x:r.left + r.width / 2, y:r.top + r.height / 2 };
+  }
+  if (op === 'click' || op === 'hover') {
+    const t = target();
+    if (!t.el) return t;
+    if (sensitive(t.act) || sensitive(t.el)) return REFUSED;
+    move(t.el, t.x, t.y);
+    if (op === 'hover') {
+      const others = n => all(n, CLICKABLE).filter(c => c !== t.act && !c.contains(t.el));
+      let card = t.el;
+      while (card.parentElement && card !== document.body && !others(card).length) card = card.parentElement;
+      globalThis.dotHover = card === document.body || card === document.documentElement ? null : card;
+      return { ok:true, hovered:label(t.act), controls:globalThis.dotHover ? others(card).filter(c => c.getClientRects().length).slice(0, 20)
+        .map(c => label(c) + (shown(c) ? '' : ' (shows on hover)')) : [] };
+    }
+    send(t.el, ['pointerdown', 'mousedown'], t.x, t.y, { buttons:1 });
+    const f = t.el.closest('input,textarea,select,button,a[href],[tabindex],[contenteditable=""],[contenteditable=true],[contenteditable=plaintext-only]');
+    if (f && f !== document.activeElement) f.focus({ preventScroll:true }); // so ghost_type with no field types where it clicked
+    send(t.el, ['pointerup', 'mouseup'], t.x, t.y);
+    send(t.el, ['click'], t.x, t.y, { detail:1 }); // links, labels, checkboxes and submit buttons act on it as on a real click
+    return { ok:true, clicked:a.target && t.act === t.el ? (clickNames(t.el)[0] || clean(a.target)).slice(0,80) : label(t.act) };
+  }
+  if (op === 'press') {
+    const KEYS = { enter:['Enter',13], escape:['Escape',27], esc:['Escape',27], tab:['Tab',9], backspace:['Backspace',8], delete:['Delete',46],
+      arrowup:['ArrowUp',38], arrowdown:['ArrowDown',40], arrowleft:['ArrowLeft',37], arrowright:['ArrowRight',39], home:['Home',36], end:['End',35],
+      pageup:['PageUp',33], pagedown:['PageDown',34], space:[' ',32,'Space'] };
+    const m = /^((?:(?:shift|ctrl|control|alt|option|meta|cmd|command)\+)*)(.+)$/i.exec(String(a.key || ''));
+    const name = m && m[2], mods = m ? m[1].toLowerCase() : '';
+    const def = name && (KEYS[name.toLowerCase()] || (name.length === 1 && [name, /[a-z0-9]/i.test(name) ? name.toUpperCase().charCodeAt(0) : 0,
+      /[a-z]/i.test(name) ? 'Key' + name.toUpperCase() : /\d/.test(name) ? 'Digit' + name : '']));
+    if (!def) return { ok:false, error:'bad-key', message:'use Enter, Escape, Tab, Backspace, Delete, an arrow, Home, End, PageUp, PageDown, Space or one character' };
+    const [key, keyCode, code = key] = def, el = document.activeElement && document.activeElement !== document.documentElement ? document.activeElement : document.body;
+    if (el !== document.body && sensitive(el)) return REFUSED;
+    const init = { key, code, keyCode, which:keyCode, bubbles:true, cancelable:true, composed:true, view:window,
+      shiftKey:/shift/.test(mods), ctrlKey:/ctrl|control/.test(mods), altKey:/alt|option/.test(mods), metaKey:/meta|cmd|command/.test(mods) };
+    const down = el.dispatchEvent(new KeyboardEvent('keydown', init));
+    if (down && (key === 'Enter' || key.length === 1)) el.dispatchEvent(new KeyboardEvent('keypress', { ...init, charCode:key === 'Enter' ? 13 : key.charCodeAt(0) }));
+    el.dispatchEvent(new KeyboardEvent('keyup', init));
+    // Enter in a form field submits its form, as a real key would; never a form with a payment, card or password control
+    if (down && key === 'Enter' && el.form && el.matches('input') && el.isConnected) {
+      if (Array.from(el.form.elements).some(sensitive)) return REFUSED;
+      el.form.requestSubmit();
+    }
+    return { ok:true, pressed:(mods ? m[1] : '') + (key === ' ' ? 'Space' : key) };
+  }
+  if (op === 'scroll') {
+    const at = Number.isFinite(a.x) && Number.isFinite(a.y) ? document.elementFromPoint(a.x * k, a.y * k) : document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+    const scrolls = el => /auto|scroll|overlay/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1;
+    let box = at;
+    while (box && box !== document.body && box !== document.documentElement && !scrolls(box)) box = box.parentElement;
+    if (!box || box === document.body || box === document.documentElement) box = document.scrollingElement || document.documentElement;
+    const top = box.scrollTop;
+    box.scrollBy({ top:a.screens * box.clientHeight * 0.85, behavior:'instant' });
+    return { ok:true, moved:box.scrollTop !== top, atTop:box.scrollTop <= 0, atEnd:box.scrollTop + box.clientHeight >= box.scrollHeight - 2 };
+  }
+  if (op === 'has') { // ghost_wait's check
+    const text = (document.body ? document.body.innerText : '').toLowerCase();
+    return { found:!!a.text && text.includes(a.text.toLowerCase()), gone:!!a.gone && !text.includes(a.gone.toLowerCase()) };
   }
   if (op === 'controls' || op === 'select') {
     const groups = new Map();
@@ -446,6 +526,8 @@ function handleOf(g) {
     return Promise.race([p, g.closed, new Promise((_, rej) => { timer = setTimeout(rej, WAIT_MS, codeErr('timeout', 'page did not respond')); })])
       .finally(() => clearTimeout(timer));
   };
+  // x, y from an agent are pixels of its latest screenshot; with none yet, of the one it would get now
+  const point = at => (at ? { x: at.x, y: at.y, shot: g.shotW || Math.min(SHOT_W, g.view.getBounds().width) } : {});
   const exec = async (code, guard) => { await g.handle.ready; alive(); require('./agent').assertAgentSite(wc.getURL(), g.profile); require('./safe-browsing').assertPage(wc); await require('./safe-browsing').agentCheck(wc.getURL(), g.profile, wc); guard?.(); const result = await bounded(wc.executeJavaScriptInIsolatedWorld(1001, [{ code: String(code) }], true)); if (g.externalRefusal) { const message = g.externalRefusal; g.externalRefusal = ''; throw Error(message); } return result; };
   return {
     id: g.id, owner: g.owner, ownerKind: g.ownerKind, isGhost: true,
@@ -510,8 +592,24 @@ function handleOf(g) {
     devtools: () => { alive(); return wc; },
     capture: () => { alive(); return require('./page-capture').capture(wc); },
     frameUrls: () => { alive(); return wc.mainFrame.framesInSubtree.map(f => f.url); }, // view_page refuses embedded sign-in and payment frames
-    /** Click the visible link/button whose label matches text. Refuses payment actions. */
-    click: (text, within) => exec(inPage('click', { target: clip(text, 200), within: clip(within || '', 200) })),
+    /** Click the visible link/button whose label matches text, or the point at {x, y} of the latest screenshot. Refuses payment actions. */
+    click: (text, within, at) => exec(inPage('click', { target: clip(text, 200), within: clip(within || '', 200), ...point(at) })),
+    /** Pointer over a control or point -> {hovered, controls}: what its card shows on hover (ghost_click finds those next). */
+    hover: (text, within, at) => exec(inPage('hover', { target: clip(text, 200), within: clip(within || '', 200), ...point(at) })),
+    /** A key in the focused element, e.g. Escape or Shift+Enter. Refuses password and payment fields. */
+    press: key => exec(inPage('press', { key: clip(key, 40) })),
+    scroll: (screens, at) => exec(inPage('scroll', { screens, ...point(at) })),
+    /** Until text shows or gone goes (neither: just ms), stop() says to give up early (a pause), or ms pass. */
+    async wait({ text = '', gone = '', ms = 30000, stop = () => false } = {}) {
+      const until = Date.now() + ms, q = { text: clip(text, 200), gone: clip(gone, 200) };
+      for (;;) {
+        const r = q.text || q.gone ? await exec(inPage('has', q)) : {};
+        if (r.found || r.gone) return { ok: true, ...(r.found ? { found: q.text } : { gone: q.gone }) };
+        if (stop()) return { ok: false, error: 'paused', message: 'stopped waiting · the owner has the wheel' };
+        if (Date.now() >= until) return q.text || q.gone ? { ok: false, error: 'timeout', message: `not yet after ${Math.round(ms / 1000)} s · call again to keep waiting` } : { ok: true, waited: Math.round(ms / 1000) };
+        await new Promise(r => setTimeout(r, Math.min(500, until - Date.now())));
+      }
+    },
     upload: (op, args, guard) => exec(inPage('upload-' + op, args), guard),
     select: (field, option, within) => exec(inPage('select', { field: clip(field,200), option:clip(option,200), within:clip(within || '',200) })),
     /** Type into the field whose label matches `into` (empty = the focused field). Refuses password/payment fields. */
@@ -527,6 +625,7 @@ function handleOf(g) {
       alive();
       if (!img || img.isEmpty()) return { ok: false, error: 'not-found', message: 'nothing painted yet' };
       const out = img.getSize().width > SHOT_W ? img.resize({ width: SHOT_W }) : img;
+      g.shotW = out.getSize().width; // toJPEG encodes 1x: this is the picture's pixel width, the space of an agent's x, y
       return { ok: true, mime: 'image/jpeg', data: out.toJPEG(80).toString('base64'), ...out.getSize() };
     },
     close: () => { if (kept.get(g.id) === g) release(g); else end(g, 'closed'); }

@@ -320,8 +320,7 @@ async function upload(conn, h, a, tk, reqId) {
     const document = h.document?.();
     const site = new URL(url).origin;
     if (!/^https?:/.test(site)) return toolError('Open a website first');
-    const args = { field:short(a.field, MAX_STR), within:short(a.within, MAX_STR), token:require('node:crypto').randomUUID() };
-    if (!args.field) return toolError('Choose a file field');
+    const args = { field:short(a.field, MAX_STR), within:short(a.within, MAX_STR), token:require('node:crypto').randomUUID() }; // no field: the page's one file input
     const reg = registry.of(P);
     const guard = () => {
       if (signal.aborted || conn.cancelled.has(reqId) || tk.state() !== 'running') throw Error('cancelled');
@@ -378,6 +377,9 @@ async function upload(conn, h, a, tk, reqId) {
   }
 }
 
+/** §420: x, y of the agent's latest screenshot, else null. */
+const pointOf = a => ([a.x, a.y].every(n => Number.isFinite(n) && n >= 0 && n <= 1e5) ? { x: a.x, y: a.y } : null);
+
 async function runTool(conn, name, a, tk, reqId) {
   const G = ghostsOf(conn.profile);
   if (name === 'routine_list') return text({ routines: require('./routines').catalog(conn.profile).map(r => ({ name: r.name, goal: r.description })) });
@@ -431,10 +433,24 @@ async function runTool(conn, name, a, tk, reqId) {
   if (name === 'ghost_upload') return upload(conn, h, a, tk, reqId);
   if (name === 'ghost_read') { h.report('read_page'); return text(await h.read()); }
   // click/type run ghost.js's in-page code, which refuses payment buttons, password and payment fields
-  if (name === 'ghost_click') {
-    const t = short(a.text, MAX_STR);
-    h.report(`click · ${short(t, 80)}`);
-    return pageResult(await h.click(t, short(a.within, MAX_STR)));
+  if (name === 'ghost_click' || name === 'ghost_hover') { // §420: by label, or a point of the latest screenshot
+    const t = short(a.text, MAX_STR), at = pointOf(a);
+    if (!t && !at) return toolError('give text, or x and y from your latest ghost_screenshot');
+    h.report(`${name.slice(6)} · ${short(t, 80) || `${Math.round(at.x)}, ${Math.round(at.y)}`}`);
+    return pageResult(await h[name.slice(6)](t, short(a.within, MAX_STR), t ? null : at));
+  }
+  if (name === 'ghost_press') {
+    h.report(`press · ${short(a.key, 40)}`);
+    return pageResult(await h.press(short(a.key, 40)));
+  }
+  if (name === 'ghost_scroll') {
+    h.report('scroll');
+    return pageResult(await h.scroll(Number.isFinite(a.screens) ? Math.max(-20, Math.min(20, a.screens)) : 1, pointOf(a)));
+  }
+  if (name === 'ghost_wait') { // ends early on a pause, so the owner never waits for it to take the wheel
+    const want = short(a.text, 200), gone = short(a.gone, 200), secs = Number.isFinite(a.seconds) ? Math.max(1, Math.min(50, a.seconds)) : 30;
+    h.report(`wait · ${short(want || gone, 80) || `${Math.round(secs)} s`}`);
+    return pageResult(await h.wait({ text: want, gone, ms: secs * 1000, stop: () => tk.state() !== 'running' || conn.closed || conn.cancelled.has(reqId) }));
   }
   if (name === 'ghost_select') {
     h.report(`select · ${short(a.field, 80)}`);
@@ -508,7 +524,7 @@ async function selfCheck() {
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-mcp-'));
   const PASSWORD = 'hunter2-never-leaves';
-  const log = { prompts: [], closed: [], ops: [], filled: [], surfaced: [], cards: [] };
+  const log = { prompts: [], closed: [], ops: [], filled: [], surfaced: [], cards: [], waits: [] };
   let answers = [];
   // fakes shaped like ghost.js: open -> handle {id, url, title, navigate, read, click, type, screenshot, report, close}; get(id) -> handle
   const live = new Map();
@@ -524,7 +540,16 @@ async function selfCheck() {
         navigate: async u => { g.url = u; g.title = 'Fixture'; return { ok: true, url: u }; },
         read: async () => ({ url: g.url, title: g.title, text: 'Fixture tangerine', clickables: ['Buy now', 'Details'] }),
         select: async (field, option, within) => ({ok:true, field, option, within}),
-        click: async t => { log.ops.push('click:' + t); return /buy/i.test(t) ? { ok: false, error: 'refused', message: 'outside agents never pay' } : /nope/.test(t) ? { ok: false, error: 'not-found', options: ['Details'] } : { ok: true, clicked: t }; },
+        click: async (t, _within, at) => { log.ops.push('click:' + (t || JSON.stringify(at))); return !t ? { ok: true, clicked: 'tile' } : /buy/i.test(t) ? { ok: false, error: 'refused', message: 'outside agents never pay' } : /nope/.test(t) ? { ok: false, error: 'not-found', options: ['Details'] } : { ok: true, clicked: t }; },
+        hover: async (t, _within, at) => ({ ok: true, hovered: t || JSON.stringify(at), controls: ['Download (shows on hover)'] }),
+        press: async key => (/^(Escape|Shift\+Enter)$/.test(key) ? { ok: true, pressed: key } : { ok: false, error: 'bad-key', message: 'use Enter, Escape, …' }),
+        scroll: async (screens, at) => ({ ok: true, moved: true, screens, at }),
+        wait: async o => { // text: found at once; none: waits (at most 2 s here) until stop() says the owner wants the wheel
+          log.waits.push(o);
+          if (o.text) return { ok: true, found: o.text };
+          for (let i = 0; i < 400 && !o.stop(); i++) await sleep(5);
+          return o.stop() ? { ok: false, error: 'paused', message: 'stopped waiting · the owner has the wheel' } : { ok: true, waited: o.ms / 1000 };
+        },
         type: async (into, t) => { log.ops.push('type:' + t); return /pass/i.test(into) ? { ok: false, error: 'refused', message: 'refused: password or payment field' } : { ok: true, field: into }; },
         screenshot: async () => ({ ok: true, mime: 'image/jpeg', data: 'AAAA', width: 1, height: 1 }),
         report: step => { g.step = step; }, setCost() {}, close: () => { live.delete(id); log.closed.push(id); } };
@@ -660,6 +685,21 @@ async function selfCheck() {
     r = await b.tool('ghost_type', { id, text: '4242 4242 4242 4242', into: 'Notes' });
     assert.ok(r.isError && /card/.test(body(r)) && !log.ops.includes('type:4242 4242 4242 4242'));
     assert.deepEqual(JSON.parse(body(await b.tool('ghost_type', { id, text: 'wool socks', into: 'Search' }))), { ok: true, field: 'Search' });
+    // §420: a point of the latest screenshot, hover, keys, scrolling and waiting
+    assert.deepEqual(JSON.parse(body(await b.tool('ghost_click', { id, x: 12.5, y: 40 }))), { ok: true, clicked: 'tile' });
+    assert.equal(log.ops.at(-1), 'click:{"x":12.5,"y":40}');
+    assert.equal(live.get(id).step, 'click · 13, 40');
+    for (const bad of [{}, { x: -1, y: 4 }, { x: 4 }, { x: 'a', y: 4 }]) assert.match(body(await b.tool('ghost_click', { id, ...bad })), /give text, or x and y/, JSON.stringify(bad));
+    assert.equal(JSON.parse(body(await b.tool('ghost_click', { id, text: 'Details', x: 1, y: 1 }))).clicked, 'Details', 'text wins over a point');
+    assert.deepEqual(JSON.parse(body(await b.tool('ghost_hover', { id, text: 'Clip' }))).controls, ['Download (shows on hover)']);
+    assert.equal(live.get(id).step, 'hover · Clip');
+    assert.equal(JSON.parse(body(await b.tool('ghost_press', { id, key: 'Escape' }))).pressed, 'Escape');
+    assert.ok((await b.tool('ghost_press', { id, key: 'F13' })).isError);
+    assert.equal(JSON.parse(body(await b.tool('ghost_scroll', { id, screens: 99 }))).screens, 20, 'at most 20 screens');
+    assert.deepEqual(JSON.parse(body(await b.tool('ghost_scroll', { id, x: 5, y: 6 }))), { ok: true, moved: true, screens: 1, at: { x: 5, y: 6 } });
+    assert.deepEqual(JSON.parse(body(await b.tool('ghost_wait', { id, text: 'Clip ready', seconds: 500 }))), { ok: true, found: 'Clip ready' });
+    assert.equal(log.waits[0].ms, 50000, 'at most 50 s a call');
+    assert.equal(live.get(id).step, 'wait · Clip ready');
     // each site an approved agent signs in to asks the owner once (one approval is not every saved login)
     const filled0 = log.filled.length;
     answers = ['deny'];
@@ -730,6 +770,13 @@ async function selfCheck() {
     r = await sc;
     assert.ok(r.isError && body(r) === 'stopped by the owner', JSON.stringify(r));
     assert.ok(!(await b.tool('ghost_list')).isError, 'the connection stays open');
+    // §420: a wait ends as soon as the owner asks for the wheel, so taking over never waits for it
+    const waiting = b.tool('ghost_wait', { id, seconds: 20 });
+    for (let i = 0; i < 100 && log.waits.length < 2; i++) await sleep(5);
+    takeover.pause(PROFILE, {});
+    r = await waiting;
+    assert.ok(r.isError && /stopped waiting/.test(body(r)), body(r));
+    await takeover.handBack(PROFILE, {});
     // its profile's window closed or locked: told so, nothing runs
     windowOpen = null;
     PROFILE.locked = true; assert.match(body(await b.tool('ghost_list')), /^Dot's "main" profile is locked · open it in Dot$/);
@@ -914,7 +961,16 @@ async function e2e() {
     <button role="combobox" aria-label="Changing" aria-controls="late" onclick="this.replaceWith(this.cloneNode()); late.hidden=false">Changing</button>
     <div role="listbox" id="late" hidden><div role="option" onclick="document.title='stale'">Old option</div></div>
     <fieldset><legend>Violence</legend><label><input type="radio" name="violence" onchange="document.title='violence'">None</label></fieldset>
-    <fieldset><legend>Language</legend><label><input type="radio" name="language" onchange="document.title='language'">None</label></fieldset>`); });
+    <fieldset><legend>Language</legend><label><input type="radio" name="language" onchange="document.title='language'">None</label></fieldset>
+    <div id="tile" style="position:fixed;right:8px;bottom:8px;width:120px;height:80px;background:#28f" onclick="document.title='tile'"></div>
+    <style>.card .dl{opacity:0}.card:hover .dl{opacity:1}</style>
+    <div class="card" id="card" style="position:fixed;right:8px;bottom:100px;width:120px;height:80px;background:#8a2" onmouseenter="this.dataset.in=1"><button class="dl" onclick="document.title=card.dataset.in?'download':'cold'">Download</button></div>
+    <div role="dialog" id="ov">Generating will use 20 credits</div>
+    <script>addEventListener('keydown', e => { if (e.key === 'Escape' && e.keyCode === 27) document.getElementById('ov')?.remove(); });</script>
+    <form onsubmit="document.title='searched:'+q.value; return false"><input id="q" aria-label="Query"></form>
+    <button onclick="setTimeout(() => document.body.append(Object.assign(document.createElement('p'), { textContent: 'Clip ready' })), 1200)">Generate</button>
+    <div id="feed" style="position:fixed;left:8px;bottom:8px;width:200px;height:100px;overflow:auto"><div style="height:2000px">feed</div></div>
+    <div style="height:3000px"></div>`); });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const BASE = `http://127.0.0.1:${server.address().port}/`;
   let child;
@@ -1018,6 +1074,8 @@ async function e2e() {
         await S('window.dot.prompt.reply(' + JSON.stringify(shown?.id) + ',"always")');
         check('upload installs the checked bytes',!(await pending).isError && (await page()).title === 'checked');
         check('approved folder skips card',!(await upload(first)).isError && (await page()).title === 'replacement');
+        fs.writeFileSync(first,'no field');
+        check('one file input needs no field',!(await upload(first,'')).isError && (await page()).title === 'no field');
         const old = upload(other);
         const oldCard = await card();
         await require('./ghost').get(id).navigate(BASE);
@@ -1041,6 +1099,34 @@ async function e2e() {
       check('visible payment label refused', (await click('Continue')).isError && (await page()).title === 'violence');
       check('payment click refused', (await tool('ghost_click', { id, text: 'Buy now' })).isError && !/paid/.test(JSON.parse(body(await tool('ghost_read', { id }))).title));
       check('ghost_click clicks', !(await tool('ghost_click', { id, text: 'Delete account' })).isError && JSON.parse(body(await tool('ghost_read', { id }))).title === 'deleted');
+      // §420: points of a screenshot through the page zoom, hover-only controls, keys, scrolling and waiting
+      const gh = require('./ghost').get(id), gwc = gh.devtools();
+      const centre = sel => gh.exec(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: innerWidth }; })()`);
+      gwc.setZoomFactor(1.5);
+      await new Promise(r => setTimeout(r, 300));
+      const zshot = await tool('ghost_screenshot', { id });
+      const W = require('electron').nativeImage.createFromBuffer(Buffer.from(zshot.content[0].data, 'base64')).getSize().width;
+      const tile = await centre('#tile'), kz = W / tile.w;
+      check('x, y click maps screenshot pixels through the page zoom', kz > 1.2 && !(await tool('ghost_click', { id, x: tile.x * kz, y: tile.y * kz })).isError && (await page()).title === 'tile', { W, tile });
+      gwc.setZoomFactor(1);
+      await new Promise(r => setTimeout(r, 300));
+      check('hover-only control is not clickable before a hover', (await click('Download')).isError);
+      const cardAt = await centre('#card'), k1 = W / cardAt.w;
+      const hv = JSON.parse(body(await tool('ghost_hover', { id, x: cardAt.x * k1, y: cardAt.y * k1 })) || '{}');
+      check('hover lists what shows on hover', hv.controls?.includes('Download (shows on hover)'), hv);
+      check('hover-revealed control clicks by name', !(await click('Download')).isError && (await page()).title === 'download');
+      check('Escape reaches a keyCode overlay', (await page()).text.includes('Generating will use') && !(await tool('ghost_press', { id, key: 'Escape' })).isError && !(await page()).text.includes('Generating will use'));
+      await tool('ghost_type', { id, into: 'Query', text: 'veo' });
+      check('Enter submits a search form', !(await tool('ghost_press', { id, key: 'Enter' })).isError && (await page()).title === 'searched:veo');
+      await gh.exec('document.querySelector("input[type=password]").focus()');
+      check('keys refused in a password field', /never pay or enter payment/.test(body(await tool('ghost_press', { id, key: 'Enter' }))));
+      check('unknown key refused', /use Enter/.test(body(await tool('ghost_press', { id, key: 'F13' }))));
+      check('ghost_scroll scrolls the page', JSON.parse(body(await tool('ghost_scroll', { id })) || '{}').moved && await gh.exec('scrollY') > 0);
+      const feed = await centre('#feed');
+      check('ghost_scroll scrolls the area under a point', !(await tool('ghost_scroll', { id, x: feed.x * W / feed.w, y: feed.y * W / feed.w })).isError && await gh.exec('document.getElementById("feed").scrollTop') > 0);
+      await click('Generate');
+      check('ghost_wait sees new text', !(await tool('ghost_wait', { id, text: 'Clip ready', seconds: 10 })).isError);
+      check('ghost_wait gives up after its seconds', /not yet after 1 s/.test(body(await tool('ghost_wait', { id, text: 'never there', seconds: 1 }))));
       const lg = tool('login', { id });
       // Phase C (48.1): with no grant the visible sign-in form goes to the owner first; Resume, then the once-per-site question
       const Pl = require('./profiles').lastUsed();

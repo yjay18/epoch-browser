@@ -401,7 +401,7 @@ Use `/history [words]` for visits across this profile. Bookmarks stay in the cur
 Both panels let you edit the search in place. Move through results with the arrows and open one with Enter.
 Use Page Up and Page Down or the buttons beside the count to see older results.
 
-## Use Dot from Claude Code (MCP)
+## Use Dot from Claude Code, Claude Desktop or Codex (MCP)
 
 Outside agents reach Dot through a small bridge program that talks to the running Dot over a private local socket.
 Add it to Claude Code once, for every project folder (`--scope user`):
@@ -419,8 +419,26 @@ asked again on the next call (it is not a "no"). After you allow it, the bridge 
 `~/.config/dot/mcp/claude-code.token`, and each site it signs in to with `login` asks you once more. A second Claude
 Code session under the same name gets its own approval and never locks out the first. Settings → outside agents lists
 approved agents and revokes them (a revoke cuts a live connection at once). Tools include `ghost_open`, `ghost_list`, `ghost_navigate`, `ghost_read`, `ghost_click`,
-`ghost_type`, `ghost_screenshot`, `ghost_close` and `login`. An outside agent never sees passwords, keys, the vault or
-your history, cannot type into password or card fields, and cannot press pay or buy buttons.
+`ghost_type`, `ghost_hover`, `ghost_press`, `ghost_scroll`, `ghost_wait`, `ghost_screenshot`, `ghost_close` and `login`.
+An agent can click a point in its own screenshot, so icons, images and videos work too. An outside agent never sees
+passwords, keys, the vault or your history, cannot type or press keys in password or card fields, and cannot press pay or
+buy buttons.
+
+Claude Desktop and Codex use the same bridge. Claude Desktop starts programs without your shell's `PATH`, so give the
+full path that `which node` prints. In Claude Desktop's `claude_desktop_config.json`:
+
+```json
+{ "mcpServers": { "dot": { "command": "/opt/homebrew/bin/node",
+  "args": ["/Applications/Dot.app/Contents/Resources/app.asar.unpacked/bin/dot-mcp.js", "--name", "claude-desktop"] } } }
+```
+
+```sh
+codex mcp add dot -- node "/Applications/Dot.app/Contents/Resources/app.asar.unpacked/bin/dot-mcp.js" --name codex
+```
+
+To make Google Flow videos from chat, sign in to Google in Dot first and ask, for example, "make an 8-second 16:9 Flow
+video of a paper boat in the rain". The agent works in a ghost tab you can watch, spends your Flow credits only on
+what you asked for, and each download asks you to save it to your Downloads folder.
 
 Select text on a web page and choose **Add to note** to keep it with its source. In Notes, paste or drop an image to add it to the document. **More** offers PDF and Markdown export; **Markdown with images** saves a folder containing the document and its images.
 

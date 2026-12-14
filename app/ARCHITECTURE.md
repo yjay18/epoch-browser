@@ -15544,3 +15544,17 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 - Keep the subject in view. Carry its shape and direction through a change in material without hiding a swap behind an expanding aperture, a flash or a full-frame dissolve. Changes of medium belong to the geometry.
 - For I → II, map visible pieces onto a single closed strand of the analytic knot and match their tangents. Use the same initial path on both arrivals. Allow the music to turn the camera after the light leaves its metal links. Check projection onto the three arms at six aspect ratios with `node test/paradox-act2-geometry.js`.
 - Inspect intermediate frames and the continuous journey at multiple rates. A good still at each end can conceal a travelling reflection, a step on a beat or a mismatched point in the middle.
+
+## 420. Let outside agents drive app-like sites such as Google Flow
+
+- The owner wants to make Google Flow videos from chat. App-like sites need more than labelled clicks and typing. Outside agents can now click a point of their latest ghost screenshot, move the pointer over an item (`ghost_hover`), press a key (`ghost_press`), scroll the page or the area under a point (`ghost_scroll`) and wait for text to appear or go (`ghost_wait`).
+- Every action is a synthetic DOM event in isolated world 1001. Agents still never get Electron's trusted input (`sendInputEvent`, `Input.dispatch*`): Dot treats trusted input as the owner's own (pause, autofill, shortcuts), and it would grant user activation. A click sends the pointer and mouse sequence, focuses the nearest focusable element and then clicks, so pointerdown menus and a following `ghost_type` with no field both work.
+- A screenshot point becomes CSS pixels through the latest screenshot's width and the page's `innerWidth`, so page zoom and the 1280-pixel cap never shift a click. `toJPEG` encodes at 1x, so that width is the picture's own.
+- CSS `:hover` never applies to synthetic events. After `ghost_hover`, controls in the hovered card that are laid out but transparent or hidden can be clicked by name. The hover reply lists them, marked "(shows on hover)".
+- Keys are refused in secret and payment fields. Enter in a form field submits its form, but never a form holding a payment, card or password control. Untrusted keys have no other default action.
+- `ghost_wait` checks every half second, for at most 50 seconds a call, because clients time tools out at about a minute. It ends as soon as the owner asks for the wheel, so a pause never waits on it.
+- `ghost_upload` may leave the field empty when the page has one file input, which is often hidden behind an add button.
+- The server instructions carry a short Google Flow recipe. Generations spend the owner's credits, so agents keep outputs at x1, make only what was asked and never retry a failure unasked. Downloads still go through the owner's save card.
+- The Claude in Chrome extension cannot run in Dot, which refuses native messaging (§31). Dot's MCP bridge is the connector for Claude Code, Claude Desktop and Codex instead.
+
+Checks: `node mcp-server.js`; the hidden `mcp` suite clicks a point through a 1.5× zoom and a hover-only control, closes a keyCode overlay with Escape, submits a search with Enter, refuses keys in a password field, scrolls the page and an inner area, waits for late text and uploads to a single unnamed file input.

@@ -16,6 +16,8 @@ Preserve fuses, VMP-before-signing, notarization and Team ID/update gates. MCP n
 
 ## Current rules
 
+§420. The MCP tool list adds ghost_hover, ghost_press, ghost_scroll and ghost_wait; ghost_click also takes x, y. ghost_wait stays under 50 seconds a call for client time-outs. The server instructions carry the Google Flow recipe; keep it short, because every client puts it in its prompt.
+
 §378. Distribution stamps clean Git commits in package.json via extraMetadata.dotRevision. Both release paths compare the compiled version and full commit with the checkout before signing. Test with node test/release.js.
 
 §377. Windows releases use build/verify-windows.js to compare the x64 app inside the final NSIS installer with win-unpacked before either early or regular signing, even on --no-build. Use the fake test/release.js runners to exercise the refusal paths.

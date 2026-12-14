@@ -42,6 +42,8 @@ Outside agents can open a ghost as a background tab in their own regular profile
 
 Outside agents attach checked local file snapshots to top-level file inputs. Settings → Outside agents lists removable folder grants for each agent. Files outside granted folders require owner approval.
 
+- §420. Outside agents click a point of their latest screenshot, hover, press keys, scroll and wait, all as synthetic events in isolated world 1001; never trusted input. Hover makes a card's hover-only controls clickable by name. Keys are refused in secret and payment fields, and Enter never submits a form with a payment, card or password control. A wait ends when the owner asks for the wheel.
+
 - Ghost reads include choice controls, their current choice and up to 50 options. Use ghost_select for native lists, radio groups and linked pickers. Open other pickers with ghost_click and click their option. Supply within for repeated labels. Payment and secret controls are refused.
 
 - Outside agents can read console messages, network requests and element styles, run code and send protocol commands on their own ghosts. The bridge remembers Yes and No per host until disconnect, and protocol overrides last until then. Run code is the bridge’s only script tool. For network details, pass the ghost in `id` and the request in `requestId`.

@@ -4870,6 +4870,13 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "420": {
+      "summary": "Let outside agents drive app-like sites such as Google Flow",
+      "areas": ["ghost-viewer", "build-install", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "324", "scope": "Clicks also take a screenshot point; hover-revealed controls click by name"}
+      ]
+    },
     "419": {
       "summary": "Follow the same material through each Paradox handover",
       "areas": ["voice-media", "tests"],
