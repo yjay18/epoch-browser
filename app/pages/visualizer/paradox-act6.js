@@ -499,8 +499,6 @@ out vec4 o;
 #define LAMPS 9
 uniform vec4 uLamp[LAMPS];
 uniform vec4 uAim[LAMPS];
-uniform vec3 uJoint[LAMPS], uAnchor[LAMPS];
-uniform float uFixture[LAMPS];
 uniform vec4 uConeA[3], uDual[3], uDesign[3];
 uniform vec3 uCenter;
 uniform vec4 uStage, uMusic;
@@ -1001,8 +999,11 @@ vec3 paintedRoom(vec3 p,int wall,float aa) {
     if(uStage.z>.001) beam=mix(beam,strength*smoothstep(.79,.987,angle),uStage.z);
     if(i==0) beam*=1.+.67*uNight+.36*uStairRelease;
     if(back>.5) {
-      float halo=length(p.zy-(uLamp[i].zy+vec2(0.,-.43)));
-      color+=vec3(.56,.44,.28)*(exp(-halo*halo*.96)*.29+exp(-halo*halo*18.)*.56+(1.-smoothstep(.103,.202,halo))*.82)*strength;
+      // Backlit paper scatters the light over the fibres. There should
+      // be no pinpoints or hard-edged bulbs behind the silhouette.
+      vec2 halo=(p.zy-uLamp[i].zy+vec2(0.,.43))*vec2(.86,1.14);
+      float scatter=exp(-dot(halo,halo)*.73);
+      color+=vec3(.57,.446,.275)*scatter*(.28+.17*water)*strength;
       beam=max(beam,strength*.19);
     }
     if(beam<.003 || (back>.5 && i!=0)) continue;
@@ -1303,121 +1304,6 @@ vec3 sculptureInk(vec3 p, float depth) {
   return mix(col,col*vec3(.55,.62,.83),uNight*.63);
 }
 
-// Analytic capsule for the pins and rods, capped cones for the hardware.
-vec2 rod(vec3 ro,vec3 rd,vec3 a,vec3 b,float r) {
-  vec3 ab=b-a, q=ro-a;
-  float vv=dot(ab,ab), vd=dot(ab,rd), vq=dot(ab,q), dq=dot(rd,q);
-  float s=clamp((vq-vd*dq)/max(.001,vv-vd*vd),0.,1.);
-  float t=dot(a+ab*s-ro,rd);
-  float d2=dot(q+rd*t-ab*s,q+rd*t-ab*s)/(r*r);
-  return vec2(t,d2);
-}
-float frustum(vec3 q,vec3 rd,vec3 f,float h,float base,float taper,float lim,out vec3 normal) {
-  float y=dot(q,f), dz=dot(rd,f);
-  vec3 v=q-f*y, d=rd-f*dz;
-  float rad=base+y*taper, slope=dz*taper;
-  float a=dot(d,d)-slope*slope,b=dot(v,d)-rad*slope,c=dot(v,v)-rad*rad;
-  float disc=b*b-a*c;
-  float best=lim;
-  if(disc>=0. && abs(a)>.00001) {
-    float sq=sqrt(disc);
-    vec2 t=vec2(-b-sq,-b+sq)/a;
-    for(int k=0;k<2;k++) {
-      float s=y+t[k]*dz;
-      if(t[k]>.02 && t[k]<best && s>-h && s<0.) {
-        best=t[k]; normal=normalize(normalize(v+best*d)-taper*f);
-      }
-    }
-  }
-  return best;
-}
-vec3 hardware(vec3 ro,vec3 rd,vec3 color,inout float depth) {
-  for(int i=0;i<LAMPS;i++) {
-    if(i>=uCount) break;
-    vec3 l=uLamp[i].xyz, f=uAim[i].xyz, joint=uJoint[i], end=uAnchor[i];
-    float gain=uLamp[i].w;
-    float cameraDist=length(l-ro);
-    float nearLimit=uPanel>.12?2.94:uSet.x>.06||uSet.w>.06?2.:uCut.y>.9&&uStage.x<.08?2.45:.61;
-    if(cameraDist<nearLimit || (uNave>.94 && uReveal<.58) ||
-      (gain<.003 && (uNight<.01 || i>=5))) continue;
-    float size=uFixture[i];
-    if(size<.14) continue;
-    vec3 brass=vec3(.61,.44,.227);
-    vec3 head=l-f*.53*size;
-    vec3 anchorLine=end-joint, alongArm=normalize(anchorLine);
-    vec3 pin=normalize(cross(head-joint,anchorLine));
-    vec2 a=rod(ro,rd,head,joint,.027*size);
-    vec2 b=rod(ro,rd,joint,end,.027*size);
-    vec3 offset=cross(pin,alongArm)*.057*size;
-    vec3 springStart=joint+offset+alongArm*.075, springEnd=springStart+alongArm*.205;
-    vec2 spring=rod(ro,rd,springStart,springEnd,.026*size);
-    for(int k=0;k<3;k++) {
-      vec2 m=k==0?a:k==1?b:spring;
-      if(m.x>.02 && m.x<depth && m.y<1.12) {
-        float glint=exp(-abs(sqrt(m.y)-.35)*5.);
-        vec3 metal=brass*(.64+.57*glint)*mix(1.,.54,uNight);
-        if(k==2) {
-          float coil=dot(ro+rd*m.x-springStart,alongArm);
-          metal*=.48+.65*smoothstep(-.36,.41,cos(coil*186.));
-        }
-        float stroke=smoothstep(.48,.92,m.y);
-        color=mix(color,mix(metal,INK,stroke),1.-smoothstep(.88,1.11,m.y));
-        if(m.y<.83) depth=m.x;
-      }
-    }
-    vec3 discNormal=pin*sign(-dot(rd,pin));
-    vec3 cap=joint+discNormal*.026*size;
-    float tPin=dot(cap-ro,discNormal)/min(-.0001,dot(rd,discNormal));
-    if(tPin>.02 && tPin<depth) {
-      float rr=length(ro+rd*tPin-cap)/size;
-      float alpha=1.-smoothstep(.067,.080,rr);
-      float rim=1.-smoothstep(.059,.069,rr);
-      float screw=1.-smoothstep(.012,.017,rr);
-      vec3 disc=mix(INK,brass*(.86+.44*rim)*mix(1.,.57,uNight),rim);
-      color=mix(color,mix(disc,INK,screw*.75),alpha);
-      if(rr<.068) depth=tPin;
-    }
-    vec3 rel=ro-l;
-    float along=-dot(rel,rd);
-    vec3 near=rel+along*rd;
-    if(along-.68>depth || along<.02 || dot(near,near)>.45*size*size) continue;
-    vec3 n=vec3(0,1,0);
-    float tz=frustum(rel,rd,f,.40*size,.263*size,.48,depth,n);
-    float y=dot(rel+tz*rd,f)/size;
-    if(tz<depth) {
-      float highlight=pow(max(0.,dot(n,normalize(vec3(.32,.68,.39)))),5.);
-      float rib=sin(atan(n.x+n.z,n.y)*165.);
-      float rim=exp(-abs(y+.015)*101.);
-      color=vec3(.079,.074,.068)+vec3(.20,.186,.154)*highlight+vec3(.009)*rib+vec3(.51,.32,.13)*rim;
-      color=mix(color,color*vec3(.63,.67,1.),uNight);
-      depth=tz;
-    }
-    tz=frustum(rel+f*.395*size,rd,f,.168*size,.084*size,.041,depth,n);
-    if(tz<depth) {
-      float gleam=pow(max(0.,dot(n,normalize(vec3(.50,.83,.3)))),4.);
-      color=brass*(.64+.79*gleam)*mix(1.,.57,uNight);
-      depth=tz;
-    }
-    float dn=dot(rd,f);
-    if(dn<-.00001) {
-      float t=-dot(rel,f)/dn;
-      if(t>0. && t<depth) {
-        float r=length(rel+t*rd)/size;
-        if(r<.267) {
-          float bulb=1.-smoothstep(.077,.110,r);
-          float glaze=exp(-r*r*16.);
-          float filament=1.-smoothstep(.005,.015,abs(r-.034));
-          vec3 enamel=mix(vec3(.082,.077,.090),vec3(.75,.56,.30)*lampTint(i),clamp(gain,0.,1.));
-          color=enamel*(.73+.30*glaze)+lampTint(i)*gain*(.82*bulb+.31*glaze+.23*filament);
-          color=mix(color,INK,smoothstep(.236,.265,r)*.92);
-          depth=t;
-        }
-      }
-    }
-  }
-  return color;
-}
-
 void main() {
   vec3 rd=ray();
   float depth; int wall;
@@ -1443,7 +1329,6 @@ void main() {
       color=mix(color,INK,outline*.87);
     }
     if(uNave>.005 && uReveal>.0001) color=liftRibs(rd,color,depth);
-    color=hardware(uEye,rd,color,depth);
   } else color=paintedRoom(p,wall,aa);
   if(uMeshDepth>0) gl_FragDepth=depth/55.;
   o=vec4(clamp(color,0.,1.),min(depth/20.,1.));
@@ -1468,16 +1353,17 @@ void main() {
     float core=1.-smoothstep(.06,1.10,r/max(.1,radius));
     float veil=wash(q.xy*3.4+q.z+uClock*.11)*.38+.63;
     float extent=smoothstep(.03,.41,axis)*(1.-smoothstep(4.0,8.0,axis));
-    float eyeT=clamp(-dot(v,rd),.02,depth+.26);
-    vec3 bulbQ=v+rd*eyeT;
-    float bulb=exp(-dot(bulbQ,bulbQ)*13.);
+    // Only scattered light reaches the camera. Broaden the falloff at
+    // the source so there is no floating bright dot where the beam starts.
+    float feather=smoothstep(.04,.77,axis);
+    float shaft=core*core*(.65+.35*veil);
     vec3 dustCell=(q+l)*vec3(43.,37.,41.)+vec3(uClock*.23,-uClock*.65,uClock*.54);
     float mote=step(.987,hash(floor(dustCell).xy+floor(dustCell.z)*17.5));
     mote*=1.-smoothstep(.16,.42,length(fract(dustCell)-.5));
     vec3 tint=lampTint(i);
     tint=mix(tint,tint*tint,uStage.z*.84);
     float litAir=(.30+.54*uStage.z+.53*uNight+.08*uMusic.w)*veil;
-    rgb+=tint*uLamp[i].w*(core*extent*(litAir+mote*.48)+bulb*.63);
+    rgb+=tint*uLamp[i].w*extent*feather*(core*(litAir+mote*.48)+.09*shaft);
   }
   o=vec4(rgb/(1.+max(max(rgb.r,rgb.g),rgb.b)*3.1),depth/20.);
 }`;
@@ -1521,21 +1407,10 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
     [5.76,3.24,2.01], [2.01,3.22,5.76], [4.36,5.15,1.64],
     [1.64,5.22,4.36], [5.92,2.06,3.11], [3.11,2.12,5.92],
   ];
-  const anchors = [
-    [8.52,4.57,.14], [.12,4.52,8.53], [3.30,8.24,2.62],
-    [8.32,3.28,1.31], [1.25,3.31,8.68], [5.82,7.88,1.2],
-    [1.1,7.93,5.74], [8.71,1.04,3.09], [3.07,1.09,8.81],
-  ];
   const sizeByQuality = { full: 1760, home: 825, mini: 340, tile: 192 };
   const atlasByQuality = { full: 272, home: 104, mini: 72, tile: 48 };
 
-  // Short drops from the ceiling let the cones cross without filling the
-  // drawing with rods. The three early fixtures keep their original rig.
-  const rail = [
-    [6.45,5.86,4.07],[4.07,5.90,6.45],[2.65,7.05,2.77],
-    [5.16,6.45,1.22],[1.29,6.48,5.33],[6.36,6.95,2.34],
-    [2.41,6.87,6.40],[3.56,6.51,1.06],[1.04,6.72,3.55],
-  ];
+  // Light positions for the suspended city and the paper screen.
   const fill = [
     cityLamp, bridgeLamp, [2.65,5.87,2.77], [5.30,5.12,1.29], [1.36,5.06,5.44],
     [6.46,5.73,2.41], [2.51,5.64,6.50], [3.69,5.28,1.17], [1.15,5.46,3.67],
@@ -1551,7 +1426,7 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
     for (let i=0;i<3;i++) center[i]=mix(center[i],[3.25,1.85,2.57][i],night);
     const cut=[smooth((at-39)/6),smooth((at-45)/6)];
     const count = at>=76?9:at>=39?3:1;
-    const src = [], axes = [], pins = [], arm = [], cone = [], designs=[];
+    const src = [], axes = [], cone = [], designs=[];
     const rig=Math.max(morph,colour,night,peel,nave);
     for (let i=0;i<9;i++) {
       const designed=i<3?blend(classicLamps[i],lamps[i],rig):lamps[i].slice();
@@ -1627,22 +1502,8 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
       const flash=blink*(.55+.37*Math.sin(clock*79.+i*17.));
       const strength=(Math.max(i===0?nave*.92:0,gain)+flash*.43)*Math.max(0,filament)*
         (.79+.23*kick+.47*env.flash)*(1.-night*(i===0?.26:0.));
-      const fixedAnchor=i<3?blend([[10.20,5.04,.22],[.22,5.01,10.20],[3.22,9.95,2.56]][i],anchors[i],rig):anchors[i];
-      let end=blend(fixedAnchor,rail[i],Math.max(env.rail,env.stair));
-      if(i===3||i===4) end=blend(end,[a[0]+.39,a[1]+1.7,a[2]-.28],colour);
-      if(i<stairWave.length) {
-        const rig=smooth((at-279)/9)*(1-smooth((at-331)/15));
-        end=blend(end,[a[0]+.39,a[1]+1.46,a[2]+.32*Math.cos(i)],rig);
-      }
-      end=blend(end,[a[0]+1.20,a[1]+1.43,a[2]+.14],night*(i===0?1:.80));
-      if(i===0) end=blend(end,[a[0]+1.65,a[1]+1.50,a[2]-.26],night);
-      const joint=blend(a,end,.56);
-      joint[1]+=(i===2?.37:.25)*(1-night*.43)*(1-.9*env.rail);
-      joint[0]+=.16*env.rail*Math.sin(1.7*i+.5);
       src.push(...a,strength);
       axes.push(...f,i===2?.76:i===0&&env.rail>.4?.83:.70);
-      pins.push(...joint);
-      arm.push(...end);
       if(i<3) {
         designs.push(...designed,0);
         const axis=[0,2,1][i], k=(designed[axis]-center[axis])/designed[axis];
@@ -1654,7 +1515,7 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
       }
     }
     const dual=projectionBasis(center,[designs.slice(0,3),designs.slice(4,7),designs.slice(8,11)]).flat();
-    return { center,count,src,axes,pins,arm,cone,dual,cut,designs };
+    return { center,count,src,axes,cone,dual,cut,designs };
   }
 
   (DotViz._paradoxActs = DotViz._paradoxActs || {}).act6 = {
@@ -1823,17 +1684,6 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
               dyn.src[i*4+3] *= 1 + colour * (.48*band + .22*ctx.response.voice - .12);
             }
           }
-          // Fit the whole shade whenever it is near the edge of the moving view.
-          const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
-          const fixtures=Array.from({length:9},(_,i)=>{
-            const lamp=dyn.src.slice(i*4,i*4+3), f=dyn.axes.slice(i*4,i*4+3);
-            const offset=minus(lamp.map((n,j)=>n-f[j]*.32),eye);
-            const z=dot(offset,forward);
-            if(z<.35) return 0;
-            const margin=.5-Math.max(Math.abs(dot(offset,right)*h/w),Math.abs(dot(offset,up)))*lens/z;
-            const size=city>.04||staircase>.04?.83:i>2?.94:1.09;
-            return size*smooth(margin/(.54*size*lens/z));
-          });
           const beatUnit=posed?at:beat;
           const stepAt=(beatUnit+20*Math.ceil(length/20))%20;
           const item=Math.floor(stepAt), hop=stepAt-item;
@@ -1880,7 +1730,6 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
             gl.useProgram(prog.p);
             const u=prog.u;
             gl.uniform4fv(u.uLamp,dyn.src); gl.uniform4fv(u.uAim,dyn.axes);
-            gl.uniform3fv(u.uJoint,dyn.pins); gl.uniform3fv(u.uAnchor,dyn.arm); gl.uniform1fv(u.uFixture,fixtures);
             gl.uniform4fv(u.uConeA,dyn.cone); gl.uniform4fv(u.uDual,dyn.dual); gl.uniform4fv(u.uDesign,dyn.designs); gl.uniform3fv(u.uCenter,dyn.center);
             gl.uniform2fv(u.uCut,dyn.cut);
             gl.uniform4f(u.uStage,morph,handoff?0:city,colour,light);
@@ -1900,7 +1749,7 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
           }
           // Uniforms pruned by one of the shared passes use WebGL's no-op null locations.
           for(const prog of [shadow,scene,haze]) for(const key of [
-            'uLamp','uAim','uJoint','uAnchor','uFixture','uConeA','uDual','uDesign','uCenter','uCut','uStage','uMusic','uClock','uNight','uPeel','uNave','uBack',
+            'uLamp','uAim','uConeA','uDual','uDesign','uCenter','uCut','uStage','uMusic','uClock','uNight','uPeel','uNave','uBack',
             'uSet','uBall','uMeshDepth','uDance','uFlash','uDraw','uWet','uStairRelease','uCityField',
             'uPanel','uShatter','uCount','uEye','uForward','uRight','uUp','uRes','uLens',
           ]) prog.u[key] ??= null;

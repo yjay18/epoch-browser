@@ -112,7 +112,7 @@ Act IV shares one layout with Act III’s projected patent plate. Its involute t
 
 §306 locks the paper city and staircase releases to eligible drops, or to the next bar when the window closes. Hundreds of paper pieces project the same city drawing at different depths and regroup for the other wall. The staircase's near and far landings align in the cast, and a ball takes one step per beat. The renderer shares the instanced fragments between the view and shadow atlas. Ceiling fixtures, lit paper pools and drifting haze carry the lamp wave into night.
 
-§307 gathers the city pieces around the fold before they lock. The opening shape combines a ring, arch and folded vane. The camera clears the city lamp's shade, and the stair lamps throw from staggered rail positions. Gel light colors the haze, and the last lamp casts across the blue room into the handover.
+§307 gathers the city pieces around the fold before they lock. The opening shape combines a ring, arch and folded vane. The light sources stay out of sight. Keep the beams, coloured haze and cast shadows, with no lamp hardware or hard points behind the paper. The last light casts across the blue room and into the book. Its desk also stays free of fixtures as the cover turns.
 
 §278: alignment clips are 20 s; `SCRIBE_LEAD` corrects Scribe's early word times; `/visualize` from Home pins the one playing tab; the overlay shows a lyric sync status; an open menu holds the fading controls and the design menu no longer moves.
 

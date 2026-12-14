@@ -532,24 +532,6 @@
       }
     }
     place=v=>v;
-    function rod(a,b,ra,rb,color,segments){
-      const axis=unit(sub(b,a)),side=unit(cross(axis,[0,0,1])),up=cross(axis,side);
-      const ring=(point,r,angle)=>point.map((v,k)=>v+r*(Math.cos(angle)*side[k]+Math.sin(angle)*up[k]));
-      for(let j=0;j<segments;j++){
-        const s=j*2*PI/segments,e=(j+1)*2*PI/segments;
-        poly([ring(a,ra,s),ring(a,ra,e),ring(b,rb,e),ring(b,rb,s)],color,undefined,'uncut');
-      }
-    }
-    if(i===0 || i===7 || state.exit){
-      const foot=[-3.63,-.46,-1.62],top=[-3.63,-.37,-1.62];
-      const knuckle=[-3.95,1.35,-1.67],collar=[-2.85,2.19,-1.51];
-      const shade=[-2.61,1.89,-1.42];
-      rod(foot,top,.51,.42,cloth,18);
-      rod(top,knuckle,.045,.045,ink,8);
-      rod(knuckle,collar,.039,.037,gold,8);
-      rod(collar,shade,.115,.33,cloth,20);
-      rod(shade,[-2.59,1.87,-1.41],.327,.318,gold,20);
-    }
     if(i===2 || i===4 || i===5){
       const dust=(i===2?.66+1.25*Math.sin(turn*PI):i===3?.84:.40)*(1+.4*snare);
       for(let n=0;n<(i===2?98:40);n++){
