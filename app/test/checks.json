@@ -16,6 +16,7 @@
   "node visualizer-lrc.js",
   "node visualizer-songid.js",
   "node test/visualizer-sync.js",
+  "node test/paradox-act2-geometry.js",
   "node test/paradox-act4-geometry.js",
   "node test/paradox-act5-score.js",
   "node test/paradox-act6-score.js",

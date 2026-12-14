@@ -1112,6 +1112,7 @@
         "test/visualizer-native-probe.js",
         "test/visualizer-shots.js",
         "test/visualizer-reader-shots.js",
+        "test/paradox-act2-geometry.js",
         "test/paradox-act4-geometry.js",
         "test/paradox-act5-score.js",
         "test/paradox-act6-score.js",
@@ -4867,6 +4868,13 @@
       "edges": [
         {"kind": "amends", "target": "285", "scope": "A sung word lights a star path or an orbital stream instead of drawing a second full line"},
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
+      ]
+    },
+    "419": {
+      "summary": "Follow the same material through each Paradox handover",
+      "areas": ["voice-media", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "418", "scope": "Follow moving pieces across the change in material"}
       ]
     },
     "418": {

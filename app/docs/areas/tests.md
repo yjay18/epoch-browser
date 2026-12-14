@@ -277,6 +277,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/onepassword-workers.js](../../test/onepassword-workers.js) — Node checks the served fixture contract and bisection/network policy; actual APIs run in Electron.
 - [test/overlay-panels.js](../../test/overlay-panels.js) — Phase 58: real renderer controller in a minimal DOM; no Electron, real profiles or timers.
 - [test/panel-resize.js](../../test/panel-resize.js) — Run the production divider controller against pointer events without Electron.
+- [test/paradox-act2-geometry.js](../../test/paradox-act2-geometry.js) — Check the analytic thread inside the last links of Act I.
 - [test/paradox-act4-geometry.js](../../test/paradox-act4-geometry.js) — Node-only geometry and kinematics checks for the Paradox watch movement.
 - [test/paradox-act5-score.js](../../test/paradox-act5-score.js) — Node-only checks for the cathedral score.
 - [test/paradox-act6-score.js](../../test/paradox-act6-score.js) — Node-only coverage of the eight Shadow play cues at live and review pace.

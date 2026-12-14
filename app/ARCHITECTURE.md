@@ -15538,3 +15538,9 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 - Pass the drawing, camera or physical parameters along with the outgoing frame. Use a single material coordinate system on both sides of a handover. Keep direct chapter selection, the audio clock and the continuous journey on the same rendering path.
 - For the return to Act I, intersect the view ray with the plotter bed. The roller leaves a print of the incoming geometry on that sheet. Preserve coverage for the carriage, then raise the actual stairs from the plate before handing back the orbit.
 - Keep the handover programs lazy. Check projected points throughout the move, at the end and at intermediate aspect ratios. Keep the hidden journey checks at several frame rates as well as deterministic stills.
+
+## 419. Follow the same material through each Paradox handover
+
+- Keep the subject in view. Carry its shape and direction through a change in material without hiding a swap behind an expanding aperture, a flash or a full-frame dissolve. Changes of medium belong to the geometry.
+- For I → II, map visible pieces onto a single closed strand of the analytic knot and match their tangents. Use the same initial path on both arrivals. Allow the music to turn the camera after the light leaves its metal links. Check projection onto the three arms at six aspect ratios with `node test/paradox-act2-geometry.js`.
+- Inspect intermediate frames and the continuous journey at multiple rates. A good still at each end can conceal a travelling reflection, a step on a beat or a mismatched point in the middle.

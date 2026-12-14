@@ -2,7 +2,7 @@
  * Paradox — one continuous eight-act journey (Act I: Impossible Architecture, Act II: Cosmic Light & Glass,
  * Act III: Living Sketchbook, Act IV: Impossible Clockwork, Act V: Fractal Cathedral, Act VI: Shadow play, Act VII: Pop-up book, Act VIII: Plotter lines) with eight
  * signature in-world handovers:
- *   1 -> 2  Dive into an architectural lantern whose refractive glass aperture opens into the cosmic light world.
+ *   1 -> 2  The architecture folds onto a continuously turning braid. Its enamel links draw out into light.
  *   2 -> 3  The sky gathers into the bead of ink on the sketchbook pen.
  *   3 -> 4  A compass-drawn technical gear study ignites along its ink lines into solid brushed brass clockwork.
  *   4 -> 5  The watch wheel becomes a rose window as the lens pulls into the nave.
@@ -23,45 +23,28 @@
 
   const HEAD = '#version 300 es\nprecision highp float;\nin vec2 v_uv;\nout vec4 o;\n';
 
-  // The actual instance array in I forms the blades. Put the refracting
-  // crystal just inside their inner edges, behind the travelling masonry.
+  // Composite the light inside the actual moving links. Alpha is
+  // coverage from Act I's depth-tested geometry, including the gaps in
+  // the chain. No screen-space shape decides which world is visible.
   const HO_1TO2_FS = HEAD + `
 uniform sampler2D uA, uB;
-uniform vec2 uRes;
-uniform float uP, uKick;
-uniform vec3 uGate, uPal0, uPal2;
+uniform float uP;
 void main(){
-  vec4 scene=texture(uA,v_uv);
-  if(uP<=.22||uGate.x==0.){o=vec4(scene.rgb,1.);return;}
-  if(uP>=.95){o=vec4(texture(uB,v_uv).rgb,1.);return;}
-  vec2 as=vec2(uRes.x/uRes.y,1.);
-  vec2 q=(v_uv-.5)*as;
-  float r=length(q),a=atan(q.y,q.x)-uGate.z;
-  float R=uGate.x*smoothstep(.22,.476,uP);
-  float aa=max(fwidth(r),.00065);
-  float edge=r-R;
-  float flange=max(aa,min(.134*R,.034*uGate.y/.095)*(1.-smoothstep(.76,.94,uP)));
-  float form=smoothstep(.22,.41,uP);
-  vec2 dir=q/max(r,.0001);
-  // Only the ground bevel bends the light. The braid shares the optical
-  // axis and apparent radius of this same opening.
-  float inside=1.-smoothstep(-aa,aa,edge);
-  float refract=exp(-abs(edge)*42.)*form;
-  vec3 glass=texture(uB,v_uv+dir*refract*.021/as).rgb;
-  float blade=cos(24.*a);
-  float shine=pow(max(0.,cos(a*3.+uGate.z*6.)),12.);
-  float mask=(1.-smoothstep(.68,1.+aa/.022,abs(edge)/max(aa,flange)))*form;
-  float bevel=smoothstep(-flange,flange,edge);
-  float engraving=1.-smoothstep(.1,.16,abs(fract(a*15.2788745)-.5));
-  vec3 bronze=mix(vec3(.047,.018,.024),mix(uPal0,uPal2,.56),.33+.31*cos(6.28*bevel)+.06*blade);
-  bronze+=vec3(.86,.62,.32)*(.64*shine+.075*engraving+.20*pow(.5+.5*blade,10.));
-  bronze+=vec3(.86,.73,.60)*exp(-abs(edge+.58*flange)/aa);
-  vec3 col=mix(scene.rgb,glass,inside);
-  col=mix(col,bronze,mask);
-  col+=vec3(.45,.24,.093)*form*exp(-abs(edge)*19.)*(.25+.75*shine+.17*uKick);
-  // Keep the bevel under the stones as they close around the opening.
-  col=mix(col,scene.rgb,scene.a*(1.-smoothstep(.37,.48,uP)));
-  o=vec4(col,1.);
+  if(uP>.71){o=vec4(texture(uB,v_uv).rgb,1.);return;}
+  vec4 metal=texture(uA,v_uv);
+  if(uP<.10){o=vec4(metal.rgb,1.);return;}
+  float height=1.-v_uv.y;
+  float dusk=smoothstep(.10,.368,uP-.049*height);
+  float night=smoothstep(.351,.595,uP);
+  vec3 silk=texture(uB,v_uv).rgb;
+  vec3 twilight=vec3(.029,.031,.072)*(1.-night);
+  vec3 air=metal.rgb*(1.-dusk)+twilight*dusk;
+  // Incandescence travels along hot filaments and their gilded cases.
+  vec3 hot=max(vec3(0.),silk-vec3(.163,.10,.10));
+  float charge=smoothstep(.249,.433,uP);
+  vec3 col=air+silk*night+hot*charge*(1.-night);
+  metal.rgb+=hot*charge*(.48+.38*smoothstep(.423,.673,uP));
+  o=vec4(mix(col,metal.rgb,metal.a),1.);
 }`;
 
   // Back away from II through the curved surface of the ink. Its entire
@@ -443,20 +426,16 @@ void main() { o = texture(uImage, v_uv); }`);
       // Palette colour helpers matching Act III's archival paper & India ink across palettes.
       const pal = {
         id: '',
-        p0: [1, 0.42, 0.1], p1: [1, 0.7, 0.42], p2: [0.95, 0.94, 0.91],
         paper: [0.91, 0.88, 0.82], ink: [0.09, 0.08, 0.07],
       };
       function syncPalette() {
         const p = ctx.palette;
         if (p.id === pal.id) return;
         pal.id = p.id;
-        const c0 = p.rgb[0].map((v) => v / 255);
-        const c1 = p.rgb[1].map((v) => v / 255);
         const c2 = p.rgb[2].map((v) => v / 255);
         const bg = p.bgRgb.map((v) => v / 255);
         const warmPaper = p.id === 'ice' ? [0.89, 0.91, 0.93] : p.id === 'mono' ? [0.89, 0.88, 0.86] : [0.92, 0.89, 0.83];
         for (let i = 0; i < 3; i++) {
-          pal.p0[i] = c0[i]; pal.p1[i] = c1[i]; pal.p2[i] = c2[i];
           pal.paper[i] = clamp(lerp(warmPaper[i], c2[i], 0.22), 0.78, 0.93);
           pal.ink[i] = clamp(bg[i] * 0.45 + 0.045, 0.04, 0.14);
         }
@@ -487,7 +466,6 @@ void main() { o = texture(uImage, v_uv); }`);
       let posed = false;       // true when locked by pose()
       let lastBarPhase = 0;
       let totalBeats = 0;
-      let kickE = 0;
       const handoffLog = [];
 
       // Use separate idle turns for the shader and the incoming act, well
@@ -549,13 +527,8 @@ void main() { o = texture(uImage, v_uv); }`);
         if (u.uTexel) gl.uniform2f(u.uTexel, 1 / hoW, 1 / hoH);
         gl.uniform1f(u.uP, clamp(p));
         gl.uniform1f(u.uTime, t % 1000);
-        gl.uniform1f(u.uKick, kickE);
         if (u.uWheelPhase) gl.uniform1f(u.uWheelPhase, outgoing ?? 0);
         if (u.uWheelRadius) gl.uniform1f(u.uWheelRadius, DotViz._paradoxMovement.escapeRadius);
-        if (u.uGate) gl.uniform3f(u.uGate, outgoing?.radius || 0, outgoing?.width || 0, outgoing?.turn || 0);
-        if (u.uPal0) gl.uniform3fv(u.uPal0, pal.p0);
-        if (u.uPal1) gl.uniform3fv(u.uPal1, pal.p1);
-        if (u.uPal2) gl.uniform3fv(u.uPal2, pal.p2);
         if (u.uSun) gl.uniform3fv(u.uSun, arrival || [.155, .70, .065]);
         if (u.uTip) gl.uniform3fv(u.uTip, arrival || [.5, .5, .008]);
         if (u.uBed && outgoing) {
@@ -686,9 +659,6 @@ void main() { o = texture(uImage, v_uv); }`);
             : Math.floor(totalBeats / 4) !== Math.floor((totalBeats - db) / 4);
           lastBarPhase = audio.barPhase;
 
-          if (audio.kick && audio.kick.hit) kickE = Math.max(kickE, 0.6 + 0.4 * audio.kick.strength);
-          kickE *= Math.exp(-dt * 7.5);
-
           const targetBeats = (fixedReview ? reviewBeats || (home ? 128 : 72) : home ? 480 : 360) / pace;
 
           // ---- inter-act journey scheduler (skipped when frozen by pose())
@@ -733,7 +703,7 @@ void main() { o = texture(uImage, v_uv); }`);
           const p = clamp(ho.p);
 
           resetGL(gl);
-          const passA = ho.kind === '3to4' ? p < .93 : ho.kind === '7to8' ? p < .60 : ho.kind === '2to3' ? p < .512 : ho.kind === '4to5' ? p < .52 : ho.kind === '5to6' ? p < .595 : ho.kind === '6to7' ? p < .84 : ho.kind !== '8to1' || p < .975;
+          const passA = ho.kind === '1to2' ? p <= .71 : ho.kind === '3to4' ? p < .93 : ho.kind === '7to8' ? p < .60 : ho.kind === '2to3' ? p < .512 : ho.kind === '4to5' ? p < .52 : ho.kind === '5to6' ? p < .595 : ho.kind === '6to7' ? p < .84 : ho.kind !== '8to1' || p < .975;
           const passB = ho.kind === '4to5' ? p > .13 : ho.kind !== '8to1' || p >= .045;
           if(ho.kind==='7to8'){
             acts[ho.to].frame(audio,t,dt,{outFbo:hoB.fbo,outW:hoW,outH:hoH,journeyLyrics:true,handoff:{kind:ho.kind,role:'in',p}});
@@ -748,7 +718,6 @@ void main() { o = texture(uImage, v_uv); }`);
           const arrival = passB && ho.kind!=='7to8' ? acts[ho.to].frame(audio, t, dt, {
             outFbo: hoB.fbo, outW: hoW, outH: hoH, journeyLyrics: true, suppressMorph: true,
             handoff: { kind: ho.kind, role: 'in', p, wheelPhase: ho.kind === '4to5' ? outgoing : undefined,
-              aperture: ho.kind === '1to2' ? outgoing?.radius : undefined,
               source: (ho.kind === '5to6' || ho.kind === '6to7') && passA ? hoA.texture : null },
           }) : undefined;
 

@@ -200,7 +200,7 @@ uniform vec3 uMat[16];
 uniform vec3 uSun, uSunCol, uSkyCol, uGndCol, uFogCol, uGlowCol;
 uniform vec3 uTarget, uFwd, uRip;
 uniform vec4 uFrame;
-uniform float uFogNear, uFogFar, uHFog, uRefl, uWater, uTime, uExpo, uRipple, uRipAmp, uDark, uWaterAmt, uIris;
+uniform float uFogNear, uFogFar, uHFog, uRefl, uWater, uTime, uExpo, uRipple, uRipAmp, uDark, uWaterAmt, uEnamel;
 ${DITHER}
 vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
 void main() {
@@ -240,8 +240,8 @@ void main() {
     col += (uSkyCol * 0.9 + uGlowCol * 0.24) * rim * (0.45 + 0.55 * sh);
   }
   col += base * vM.y * (2.4 + 0.95 * uDark) + uGlowCol * vM.w;
-  if (uIris > 0. && uWater < .5) {
-    // Brass leading around a sapphire lancet on each real blade. Its
+  if (uEnamel > 0. && uWater < .5) {
+    // Brass leading around a sapphire lancet on each link. Its
     // reflections turn with the instance, even at grazing incidence.
     vec2 p = vL.xy * 2.;
     float inset = min(1. - abs(p.x), 1. - abs(p.y));
@@ -250,7 +250,7 @@ void main() {
     float face = smoothstep(.5,.91,abs(vLN.z));
     float window = (1.-smoothstep(-aa,aa,arch))*face;
     float rim = (1.-smoothstep(.025,.038+aa,abs(arch)))*face;
-    float glint = pow(.5+.5*cos(p.x*3.1 + vM.w*13. + p.y*.77),8.);
+    float glint = pow(.5+.5*cos(p.x*3.1 + vM.w*13. + p.y*.77),12.);
     float edge = 1.-smoothstep(.01,.11,inset);
     vec3 metal = vec3(.49,.196,.054) * (.24+.96*edge+.42*abs(p.y)+.77*glint);
     metal += vec3(.87,.64,.27)*(rim+edge*glint)*.85;
@@ -259,7 +259,7 @@ void main() {
     glass += vec3(.014,.138,.26)*(.24+.67*glint+.2*vM.w)*(.53+.81*pane);
     glass += vec3(.56,.23,.041)*exp(-abs(p.x+.49)*4.3)*exp(-abs(p.y)*3.1);
     vec3 panel = mix(metal,glass,window*(1.-rim));
-    col = mix(col,panel*(.50+.32*sh+.22*vM.w+.10*ndl)*(1.-.52*uRefl),uIris);
+    col = mix(col,panel*(.50+.32*sh+.22*vM.w+.10*ndl)*(1.-.52*uRefl),uEnamel);
   }
   // A ring of light runs outward over the ground from each kick; the drop sends a big one.
   float dr = length(vW.xz - uRip.xy) / uRip.z;
@@ -2005,92 +2005,102 @@ void main() {
           }
         }
       }
-      // Sort once in the departing view. Neighbours in the building stay
-      // neighbours on the instrument, and no new pieces enter mid-flight.
-      let lantern = null;
-      function mountLantern() {
-        const sets = SA.map(s => ({n: s.n, d: s.d.slice(0, s.n * STR)}));
-        const {yaw, elev, tx, ty, tz} = cam, sin = Math.sin(yaw), cos = Math.cos(yaw);
-        const slots = Array.from({length: sets[0].n}, (_, i) => {
-          const d = sets[0].d, k = i * STR;
-          const x = d[k] - tx, y = d[k + 1] - ty, z = d[k + 2] - tz;
-          const u = cos * x - sin * z;
-          const v = Math.cos(elev) * y - Math.sin(elev) * (sin * x + cos * z);
-          // Some building chapters reserve invisible pieces for future
-          // floors. Do not assign those empty positions to a visible ring.
-          if (d[k + 13] < .01) return null;
-          return {dist: Math.hypot(u, v), a: Math.atan2(v, u)};
-        });
-        const sorted = slots.filter(Boolean).sort((a,b) => a.dist - b.dist);
-        const rows = Math.max(1, Math.min(7, Math.ceil(sorted.length / 52)));
-        for (let j = 0; j < rows; j++) {
-          const row = sorted.slice(Math.floor(j * sorted.length / rows), Math.floor((j + 1) * sorted.length / rows));
-          if (!row.length) continue;
-          row.sort((a,b) => a.a - b.a);
-          const step = TAU / row.length;
-          // Choose the least total rotation, allowing a full turn at the seam.
-          const phase = row.reduce((sum,s,k) => sum + s.a - k * step, 0) / row.length;
-          row.forEach((s,k) => {
-            s.angle = phase + step * k;
-            s.ring = j;
-            s.width = Math.tan(Math.min(.50, step * .5));
-            s.spoke = k % 4;
-          });
+      // Match the projected building to projected samples of one braid.
+      // Recursively split along its longer screen axis. Neighbours tend
+      // to travel together, without sorting by a cyclic angle or radius.
+      let loom = null;
+      const loomQ = new Float32Array(4);
+      function threadBuilding(aspect) {
+        const sets=SA.map(s=>({n:s.n,d:s.d.slice(0,s.n*STR)}));
+        const {yaw,elev,tx,ty,tz}=cam, sin=Math.sin(yaw),cos=Math.cos(yaw);
+        const slots=[], source=[], path=[];
+        const {braidFrame,threadAt}=DotViz._paradoxBraid;
+        const frame=braidFrame(.394,aspect);
+        const d=sets[0].d;
+        for(let i=0;i<sets[0].n;i++) {
+          const k=i*STR;
+          if(d[k+13]<.01) continue;
+          const x=d[k]-tx, y=d[k+1]-ty, z=d[k+2]-tz;
+          source.push({i,u:cos*x-sin*z,v:Math.cos(elev)*y-Math.sin(elev)*(sin*x+cos*z)});
         }
-        return {sets, slots, rows};
+        const arc=3*TAU/Math.max(1,source.length);
+        for(let i=0;i<source.length;i++) {
+          const a=(i+.5)*arc;
+          const [x,y,z]=threadAt(frame,a);
+          path.push({a,u:x/(frame.depth-z),v:y/(frame.depth-z)});
+        }
+        function pair(from,to) {
+          if(!from.length) return;
+          if(from.length===1) { slots[from[0].i]=to[0]; return; }
+          let l=Infinity,b=Infinity,r=-Infinity,t=-Infinity;
+          for(const pt of to) {
+            l=Math.min(l,pt.u); r=Math.max(r,pt.u);
+            b=Math.min(b,pt.v); t=Math.max(t,pt.v);
+          }
+          const by=r-l>t-b?(a,b)=>a.u-b.u:(a,b)=>a.v-b.v;
+          const half=from.length>>1;
+          from.sort(by); to.sort(by);
+          pair(from.slice(0,half),to.slice(0,half));
+          pair(from.slice(half),to.slice(half));
+        }
+        pair(source,path);
+        return {sets,slots,arc};
       }
-      const gateQ = new Float32Array(4);
-      function lanternFrame(p, aspect) {
-        lantern ||= mountLantern();
-        const wind = ease5(p / .48);
-        const travel = ease((p - .47) / .48);
-        const radius = .072 + .146 * ease((p - .17) / .38) + .57 * Math.hypot(aspect, 1) * travel * travel;
-        const width = .264 / (lantern.rows + .38);
-        const scale = 2 * cam.size * Math.max(1, 1.6 / aspect);
-        if (cam.wat) cam.ty += wind * Math.max(0, cam.wy + .48 * scale - cam.ty);
-        cam.twist *= 1 - wind;
-        qAxis(gateQ, 0, 1, 0, cam.yaw);
-        qMul(gateQ, gateQ, qAxis(Q1, 1, 0, 0, -cam.elev));
-        const turn = .13 * wind + .73 * p * p;
-        return {p, scale, radius, width, turn};
+      function weaveFrame(p,aspect) {
+        loom ||= threadBuilding(aspect);
+        const pose=DotViz._paradoxBraid.braidFrame(p,aspect);
+        const lift=ease5(p/.42);
+        const size=cam.size*Math.max(1,1.6/aspect);
+        if(cam.wat) {
+          // Carry the reflected skyline down with the water as the
+          // chain lifts. Its ghost architecture is a separate instance set.
+          cam.ty+=lift*Math.max(0,cam.wy+.52*size-cam.ty);
+          cam.wy-=size*3.4*ease5((p-.053)/.347);
+          cam.wat*=1-ease((p-.16)/.23);
+        }
+        cam.twist*=1-lift;
+        // Put both sets of vertices behind the same pinhole.
+        cam.persp=lerp(cam.persp,(2*Math.atan(1/pose.lens)-.012)/.988,ease5((p-.14)/.31));
+        qAxis(loomQ,0,1,0,cam.yaw);
+        qMul(loomQ,loomQ,qAxis(Q1,1,0,0,-clamp(cam.elev,-1.5,1.52)));
+        return {p,pose,scale:size*pose.lens/pose.depth};
       }
-      function seatPiece(slot, gate) {
-        const {p, scale, radius, width, turn} = gate;
-        const {ring, spoke, angle} = slot;
-        const progress = ease5((p - .048 * ring / lantern.rows) / .42);
-        const gather = ease5(p / .313);
-        const seat = ease5((p - .147) / .31);
-        const a = angle + (ring & 1 ? -turn * .7 : turn);
-        const inner = radius + ring * width;
-        const extent = width * (.972 - .038 * spoke);
-        const r = inner + width * .50;
-        const depth = (.008 + .004 * Math.cos(6 * a - turn)) * scale;
-        V1[0] = Math.cos(a) * r * scale;
-        V1[1] = Math.sin(a) * r * scale;
-        V1[2] = depth;
-        qVec(gateQ, V1);
-        o.x = lerp(o.x, cam.tx + V1[0], progress);
-        o.y = lerp(o.y, cam.ty + V1[1], progress);
-        o.z = lerp(o.z, cam.tz + V1[2], progress);
-        // Tuck the long beams before turning, then widen within the angular
-        // footprint of the slot. Adjacent vanes have a gap even at the hub.
-        const slender = scale * Math.min(.035, inner * slot.width * .86);
-        const radial = scale * extent, tangent = scale * inner * slot.width * 1.90;
-        o.sx = lerp(lerp(o.sx, .73 * radial, gather), radial, seat);
-        o.sy = lerp(lerp(o.sy, slender, gather), tangent, seat);
-        o.sz = lerp(lerp(o.sz, slender, gather), scale * (.024 + .012 * (3 - spoke)), seat);
-        qMul(Q2, gateQ, qAxis(Q1, 0, 0, 1, a));
-        qSlerp(o.q, o.q, Q2, progress);
-        o.sb = BOX; o.sf = gather;
-        o.vis = lerp(o.vis, 1, seat);
-        const sweep = .5 + .5 * Math.cos(3 * a - 13 * p);
-        o.tint = lerp(o.tint, .08 + .51 * sweep ** 5, seat);
-        o.em = lerp(o.em, .02 + (spoke ? .03 : .2) + .29 * sweep ** 4, seat);
+      function threadPiece(slot,frame) {
+        const {p,pose,scale}=frame, {a}=slot;
+        const {threadAt}=DotViz._paradoxBraid;
+        const lag=.06+.058*Math.sin(a*.666-.43);
+        const travel=ease5((p-lag)/.335);
+        const bind=ease5((p-lag-.067)/.21);
+        const melt=ease5((p-.436-lag)/.155);
+        const q=threadAt(pose,a),step=Math.min(.18,loom.arc*.5);
+        const prev=threadAt(pose,a-step),next=threadAt(pose,a+step);
+        const dx=next[0]-prev[0],dy=next[1]-prev[1],dz=next[2]-prev[2];
+        const length=Math.hypot(dx,dy,dz);
+        const breadth=Math.min(.287,.71*length+.065)*scale;
+        // The masonry becomes articulated gold links. They get narrow
+        // along their own tangents until the silk cores run free.
+        V1[0]=q[0]*scale; V1[1]=q[1]*scale; V1[2]=q[2]*scale;
+        qVec(loomQ,V1);
+        o.x=lerp(o.x,cam.tx+V1[0],travel);
+        o.y=lerp(o.y,cam.ty+V1[1],travel);
+        o.z=lerp(o.z,cam.tz+V1[2],travel);
+        o.sx=lerp(o.sx,.91*scale*length*(1.-melt*.94),bind);
+        o.sy=lerp(o.sy,breadth*(1.-melt),bind);
+        o.sz=lerp(o.sz,breadth*(.78-.78*melt),bind);
+        qAxis(Q1,0,0,1,Math.atan2(dy,dx));
+        qMul(Q1,Q1,qAxis(Q3,0,1,0,-Math.atan2(dz,Math.hypot(dx,dy))));
+        qMul(Q2,loomQ,Q1);
+        qSlerp(o.q,o.q,Q2,travel);
+        o.sb=BOX; o.sf=bind;
+        if(melt>.996) o.vis=0;
+        const spark=.5+.5*Math.cos(a*2.-p*16.);
+        o.tint=lerp(o.tint,.23+.56*spark**5,bind);
+        o.em=lerp(o.em,.05+spark**3*.47+melt*.92,bind);
       }
       function resolvePlain(flatAmt, gate) {
         WCX = cam.cx; WCZ = cam.cz; WGY = cam.gy; WR = cam.cr;
         const fl = flatAmt || 0;
-        const sets = gate ? lantern.sets : SA;
+        const sets = gate ? loom.sets : SA;
         for (let f = 0; f < 3; f++) {
           const S = sets[f];
           for (let i = 0; i < S.n; i++) {
@@ -2098,7 +2108,7 @@ void main() {
             o.x = pa.x; o.y = pa.y; o.z = pa.z; o.sx = pa.sx; o.sy = pa.sy; o.sz = pa.sz;
             o.sa = o.sb = pa.sh; o.sf = 0; o.ma = o.mb = pa.mat; o.mf = 0; o.em = pa.em; o.vis = pa.vis; o.tint = pa.tint; o.bias = pa.bias; o.flat = fl;
             if (f === 2) o.y = cam.wy; else { play(i + f * 4000, false); if (!f) clearLens(); }
-            if (gate && f < 2 && lantern.slots[i]) seatPiece(lantern.slots[i], gate);
+            if (gate && !f && loom.slots[i]) threadPiece(loom.slots[i], gate);
             push(f);
           }
         }
@@ -2662,12 +2672,11 @@ void main() {
         gl.uniform3f(s.uSky, LK.sx, horizon + LK.sy, horizon);
         gl.uniform1f(s.uSunR, LK.sr);
         if (gate) {
-          // Catch the nearest copy of the panoramic sun in the hub.
-          const x = (c.yaw + J.spin) * .6;
-          const offset = LK.sx - x - 3.77 * Math.round((LK.sx - x) / 3.77);
-          const align = ease5(gate.p / .39);
-          gl.uniform3f(s.uSky, x + offset * (1 - align), (horizon + LK.sy) * (1 - align), horizon);
-          gl.uniform1f(s.uSunR, lerp(LK.sr, gate.radius * .76, align));
+          // Let the sun set behind the building. Keep both the horizon
+          // and our viewing direction, even as the last beams lift.
+          const sunset=ease5(gate.p/.415);
+          gl.uniform1f(s.uSunR,LK.sr*(1.-ease((gate.p-.102)/.186))+.00001);
+          gl.uniform3f(s.uSky,LK.sx,horizon+LK.sy-sunset*(.72+LK.sy),horizon);
         }
         gl.uniform1f(s.uNight, dark);
         gl.uniform1f(s.uEcl, Math.max(dark, eclipse));
@@ -2702,7 +2711,7 @@ void main() {
           gl.uniform1f(u.uRipAmp, rippleAmp);
           gl.uniform1f(u.uDark, dark);
           gl.uniform1f(u.uWaterAmt, c.wat);
-          gl.uniform1f(u.uIris, gate ? ease((gate.p - .19) / .24) : 0);
+          gl.uniform1f(u.uEnamel, gate ? ease((gate.p - .112) / .237) : 0);
           gl.uniform2f(u.uShTexel, 1 / shadowSize, 1 / shadowSize);
           gl.uniform1i(u.uPcf, q === 'full' || q === 'home' ? 9 : 1);
           gl.activeTexture(gl.TEXTURE0);
@@ -2994,7 +3003,7 @@ void main() {
         resize(w, h) { W = w; H = h; sizeTargets(); },
         isMorphing() { return !!J.tr; },
         prepareHandoff(kind, role) {
-          lantern = null;
+          loom = null;
           if (kind === '8to1' && role === 'in') {
             J.a = makeChapter('stairs', createRng('paradox:stairs:1'), 14);
             shadowLanding(J.a);
@@ -3007,7 +3016,7 @@ void main() {
         // Screenshot hook: hold the journey on chapter `a` (local beat `at`), optionally part-way through morph
         // `tr` to chapter `b` at progress `p` (`held`: p is how far through a build the held morph is).
         pose(spec) {
-          lantern = null;
+          loom = null;
           if (!spec) { J.hold = false; return; }
           const rng = (id) => createRng('paradox:' + id + ':' + (spec.seed || 1));
           J.a = makeChapter(spec.a, rng(spec.a), spec.at);
@@ -3034,7 +3043,7 @@ void main() {
           const outW = (opts && opts.outW) || W, outH = (opts && opts.outH) || H;
           const ho = opts && opts.handoff ? opts.handoff : null;
           const arriving = ho?.kind === '8to1' && ho.role === 'in';
-          if (lantern && !ho) lantern = null;
+          if (loom && !ho) loom = null;
           const posedLanding = J.hold && landingBeat != null && arriving;
           // The sky stays eclipsed as the paper is inked. Start the dawn from
           // the last rendered landing, even if a morph follows on the next bar.
@@ -3207,7 +3216,7 @@ void main() {
             const base = arriving ? { ...cam } : null;
             travel(cam, K);
             if (ho && ho.kind === '1to2' && ho.role === 'out') {
-              gate = lanternFrame(clamp(ho.p), vrw / vrh);
+              gate = weaveFrame(clamp(ho.p), vrw / vrh);
             } else if (arriving) {
               const hp = clamp(ho.p);
               const settle = ease5(clamp((hp - .69) / .31));
