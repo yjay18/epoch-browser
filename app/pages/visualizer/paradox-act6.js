@@ -3,7 +3,7 @@
   'use strict';
 
   const chapters = ['lamp', 'three', 'morph', 'city', 'colour', 'screen', 'stairs', 'night'];
-  const boundaries = [0, 40, 64, 96, 160, 192, 232, 336, 360];
+  const boundaries = [0, 20, 64, 96, 160, 192, 232, 336, 360];
   const clamp = (x) => Math.max(0, Math.min(1, x));
   const mix = (a, b, t) => a + (b - a) * t;
   const smooth = (x) => { const t = clamp(x); return t * t * (3 - 2 * t); };
@@ -68,7 +68,7 @@
     return [eye,classicCenter,i===2?.66:.88];
   });
   const lampMarks=[firstLight,...lampViews,threeShadows];
-  const lampStops=[0,.21,.48,.68,1];
+  const lampStops=[0,.19,.52,.756,1];
   const screenPivot=[0,1.88,4.0];
   // The cutouts are authored in wall coordinates. Each piece moves on its own
   // lamp rays after the lock, so the city holds still while the object moves.
@@ -846,8 +846,8 @@ float pen(vec2 q,float angle,float density,float pixel) {
   vec2 a=rot(q,angle);
   float row=floor(a.y*density+.5);
   float seed=hash(vec2(row,angle*29.));
-  float boil=hash(vec2(row+angle*23.,floor(uClock*12.)));
-  float wobble=(seed-.5)*.084+(.031+.018*uMusic.y)*sin(a.x*6.4+seed*6.28)+(boil-.5)*.145;
+  float boil=sin(row*2.9+angle*23.+uClock*6.)*.5+.5;
+  float wobble=(seed-.5)*.084+(.031+.018*uMusic.y)*sin(a.x*6.4+seed*6.28)+(boil-.5)*.081;
   float width=.133*(.86+.25*seed+.13*sin(a.x*4.+seed*6.28));
   float rate=pixel*density;
   float aa=clamp(rate*.52,.024,.44);
@@ -968,7 +968,8 @@ vec3 paintedRoom(vec3 p,int wall,float aa) {
   float pixel=aa*uStrokeScale;
   float dusk=mix(.16,.27,uStage.w)*(1.-.24*uStage.z-.16*uStairRelease);
   float veil=exp(-length(q-vec2(3.2,2.1))*.24);
-  vec3 color=page*(dusk*(1.-.92*vignette)+.053*veil)*vec3(1.,.917,.841);
+  // Cool skylight in the penumbra, warm paper in the illuminated cones.
+  vec3 color=page*(dusk*(1.-.76*vignette)+.046*veil)*vec3(.62,.705,.93);
   float flood=wash(q*.23+9.3)+.19*wash(q*.79);
   vec3 blue=vec3(.185,.198,.348)*(.79+.31*flood+.059*(tooth-.5)-vignette*.77);
   blue=mix(blue,vec3(.112,.129,.297),smoothstep(.28,.65,vignette)*.72);
@@ -1094,8 +1095,8 @@ vec3 paintedRoom(vec3 p,int wall,float aa) {
   }
 
   float bright=1.-exp(-pools*1.28);
-  vec3 amber=vec3(.92,.73,.47);
-  vec3 chalk=vec3(.80,.66,.49)*(1.-.24*uStairRelease);
+  vec3 amber=vec3(1.043,.803,.49);
+  vec3 chalk=vec3(.873,.694,.476)*(1.-.24*uStairRelease);
   color+=page*mix(amber,chalk,uCut.x)*bright*(1.-back)*mix(1.,.48,uNight);
   color+=page*bright*(relief*.018+.022*exp(-lap*47.));
   color*=1.-.105*exp(-lap*110.)*(.54+.46*cloud);
@@ -1260,7 +1261,8 @@ vec3 sculptureInk(vec3 p, float depth) {
     if(i>=uCount) break;
     lighting+=max(0.,dot(n,normalize(uLamp[i].xyz-p)))*uLamp[i].w;
   }
-  float shade=.887+.113*smoothstep(.06,1.01,lighting+.35*max(0.,n.y));
+  float bounce=max(0.,dot(n,normalize(vec3(.58,.42,-.57))));
+  float shade=.68+.32*smoothstep(-.05,1.25,lighting+.27*bounce+.21*max(0.,n.y));
   float crease=0., faceInk=0.;
   if(!steps && uNave<.005 && uPanel<.1 && uShatter<.16 && uStage.z<.06) {
     vec3 d=form(p);
@@ -1300,11 +1302,13 @@ vec3 sculptureInk(vec3 p, float depth) {
     faceInk=.07*abs(n.z)+.72*(1.-max(0.,n.y))*pen(r.xy+vec2(r.z*.38,0.),.77,27.,depth/(uLens*1080.));
   }
   vec3 col=uPaper*vec3(1.025,.987,.933)*shade;
-  col*=mix(.75,1.,smoothstep(.0,.93,lighting+.20*max(0.,n.y)));
+  col*=mix(vec3(.52,.61,.80),vec3(.995,.99,.96),smoothstep(.0,1.07,lighting+.24*max(0.,n.y)));
+  float edge=pow(1.-clamp(dot(n,normalize(uEye-p)),0.,1.),4.);
+  col+=edge*vec3(.22,.15,.076)*(.43+.57*bounce);
   float px=depth/(uLens*1080.);
   // A fixed material direction stays continuous on the curved cylinder.
   float lines=pen(vec2(q.x*.25-q.z,q.y+q.x*.40),.61,36.,px);
-  col=mix(col,INK,lines*(1.-smoothstep(.872,.974,shade))*.63);
+  col=mix(col,INK,lines*(1.-smoothstep(.73,.923,shade))*.47);
   col=mix(col,INK,max(faceInk,crease*.98));
   return mix(col,col*vec3(.55,.62,.83),uNight*.63);
 }
@@ -1429,8 +1433,10 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
     const center = classicCenter.map((v,i)=>v+.035*Math.sin(clock*(.37+i*.08)+i*.4));
     center[1]-=.25*Math.max(morph,city,colour,peel,nave);
     for (let i=0;i<3;i++) center[i]=mix(center[i],[3.25,1.85,2.57][i],night);
-    const cut=[smooth((at-39)/6),smooth((at-45)/6)];
-    const count = at>=76?9:at>=39?3:1;
+    // Give each silhouette time to read on the wall before adding the
+    // next light. The short review clock visits the same three axes.
+    const cut=[smooth((at-28)/9),smooth((at-42)/8)];
+    const count = at>=76?9:at>=28?3:1;
     const src = [], axes = [], cone = [], designs=[];
     const rig=Math.max(morph,colour,night,peel,nave);
     for (let i=0;i<9;i++) {
@@ -1504,11 +1510,11 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
       const secondary=(.14+.43*surge+.19*smooth((at-301)/7));
       gain=mix(gain,wave*(i===0?1.19:secondary),waves);
       const blink=Math.sin(clamp(i===0?entry:i<3?cut[i-1]:wave)*Math.PI)+.20*Math.sin(cityWave*Math.PI)+.42*surge;
-      const flash=blink*(.55+.37*Math.sin(clock*79.+i*17.));
+      const flash=blink*(.41+.082*Math.sin(clock*13.+i*17.));
       const strength=(Math.max(i===0?nave*.92:0,gain)+flash*.43)*Math.max(0,filament)*
-        (.79+.23*kick+.47*env.flash)*(1.-night*(i===0?.26:0.));
+        (.79+.17*kick+.33*env.flash)*(1.-night*(i===0?.26:0.));
       src.push(...a,strength);
-      axes.push(...f,i===2?.76:i===0&&env.rail>.4?.83:.70);
+      axes.push(...f,i===2?.76:i===0?mix(.70,.83,smooth(env.rail)):.70);
       if(i<3) {
         designs.push(...designed,0);
         const axis=[0,2,1][i], k=(designed[axis]-center[axis])/designed[axis];
