@@ -54,6 +54,7 @@
     const c=Math.cos(rot),s=Math.sin(rot);
     return [x*c-y*s,y*c+x*s,z];
   }
+  const pageHeight=x=>-.142*Math.exp(-Math.abs(x)*3.1)+.047*Math.sin(Math.PI*Math.abs(x)/5)-.065*(Math.abs(x)/5)**5;
   const styles={desk:0,page:1,edge:2,cloth:3,paper:4,ochre:5,peach:6,violet:7,ink:8,red:9,gold:10,dial:11,register:12};
   const {desk,page,edge,cloth,paper,ochre,peach,violet,ink,red,gold,dial,register}=styles;
   // Each panel carries its own local UVs and distances to the cut perimeter.
@@ -87,8 +88,7 @@
       deck(Math.min(0,outer),-.385,-3.6,5,7.2,page);
       for(let n=0;n<18;n++){
         const a=side*5*(n/18)**1.5,b=side*5*((n+1)/18)**1.5;
-        const height=x=>-.142*Math.exp(-Math.abs(x)*3.1)+.047*Math.sin(Math.PI*Math.abs(x)/5)-.065*(Math.abs(x)/5)**5;
-        const ay=height(a),by=height(b);
+        const ay=pageHeight(a),by=pageHeight(b);
         poly([[a,ay,-3.6],[b,by,-3.6],[b,by,3.6],[a,ay,3.6]],page,[[a,-3.6],[b,-3.6],[b,3.6],[a,3.6]]);
         for(const z of [-3.6,3.6]){
           poly([[a,-.385,z],[b,-.385,z],[b,by,z],[a,ay,z]],edge,[[a,0],[b,0],[b,by+.385],[a,ay+.385]]);
@@ -335,23 +335,53 @@
       }
     }
     if(!state.exit && i<2){
-      place=v=>v;
-      mechanism=[0,0,0,angle,0,0];
-      const rear=-.50;
-      const hinge=gutterV(angle,.67,.91,1.04,rear);
-      poly([hinge[0],hinge[1],hinge[2]],paper);
-      poly([hinge[0],hinge[2],hinge[3]],ochre);
-      const box=gutterBox(angle,.57,.40,rear+.86);
-      for(const [a,b] of [[1,2],[2,3]]){
-        const away=v=>[v[0],v[1],v[2]+.32];
-        poly([box[a],box[b],away(box[b]),away(box[a])],peach);
-      }
+      // A single card and an accordion stair share a fold. The crease at the
+      // foot of the arch is also the top tread. As it lifts, each riser gains
+      // exactly the horizontal travel lost by the preceding panel.
+      const rise=i===0?(state.lift??1):1-smooth((p-.64)/.36);
+      const hinge=PI*rise;
+      assembly(.33,-.11,PI/2,hinge,()=>{
+        function portal(mid,r,spring,band,stock){
+          for(const sign of [-1,1]){
+            const a=mid+sign*r;
+            const foot=a-(sign<0?band:0);
+            wall(foot,0,0,band,spring,stock,'uncut');
+            // Short tabs bridge the curved endpaper and the rigid stage.
+            const tab=(u,v)=>[.33,v,-.11-u];
+            const low=pageHeight(.33),high=mechanism[5];
+            emit([tab(foot,low),tab(foot+band,low),tab(foot+band,high),tab(foot,high)],ochre,undefined,'uncut',mechanism);
+            wall(a-(sign<0?.034:0),0,.003,.034,spring,gold);
+            wall(a+(sign<0?-band-.025:-.025),spring-.056,.005,band+.05,.056,ochre);
+          }
+          for(let j=0;j<28;j++){
+            const start=j*PI/28,end=(j+1)*PI/28;
+            const at=(t,l,d)=>[mid+Math.cos(t)*l,spring+Math.sin(t)*l,d];
+            const arch=(a,b,d,colour)=>poly([at(start,a,d),at(end,a,d),at(end,b,d),at(start,b,d)],colour,undefined,'uncut');
+            arch(r,r+band,0,stock);
+            arch(r,r+.034,.003,gold);
+            arch(r+band-.029,r+band,.003,j%4?ochre:red);
+          }
+        }
+        portal(0,.51,1.31,.24,paper);
+        for(const sign of [-1,1]){
+          portal(sign*1.27,.258,.85,.132,peach);
+          portal(sign*1.95,.198,.56,.092,ochre);
+          const x=.75*sign;
+          const pt=(a,h)=>[x+sign*a,h,0];
+          poly([pt(0,0),pt(.065,0),pt(.065,1.68),pt(0,1.99)],ochre);
+          poly([pt(0,1.99),pt(.065,1.68),pt(.125,1.52)],red);
+        }
+        for(let j=0;j<11;j++){
+          const a=j*.209,h=.057*(11-j);
+          deck(-.424,h,a,.848,.209,j===0?red:paper);
+          wall(-.424,h-.057,a+.209,.848,.057,j%4?peach:ochre);
+        }
+      },0,.078);
     }
     mechanism=null;
     if(i>=1 && i<7 && i!==2 && !state.exit){
       const entire=i>=3;
       if(!entire){
-        mount(2.6,.9,.42,()=>flight(-.92,0,.10,1.84,0,1.12,12,.52),PI*unfolding);
         mount(-2.2,-.55,-.3,()=>arcade(-1,0,0,2,1.36,.40,2,peach),PI*unfolding);
       }
       if(i===3 || i===6){
@@ -542,11 +572,20 @@
 
 
   const shots=[
-    [.83,.34,4.0,0,.68,0,.07],[.46,.36,5.25,.25,.91,0,.12],
+    [.94,.38,3.67,.67,1.18,0,.058],[.62,.45,4.67,.57,.99,0,.094],
     [.36,.40,5.26,0,1.37,.68,.11],[0,.56,5.40,0,.85,0,.06],
     [0,.56,5.40,0,.85,0,.06],[.99,.38,3.05,1.65,.91,.85,.14],
     [.42,.28,5.8,0,1.45,0,.055],[.42,.28,5.8,0,1.45,0,.055],[.18,.79,4.96,2.4,.27,0,.09]
   ];
+  // Face the upright leaf squarely. The folded page fills the frame and
+  // its crease sits at the floor line of the outgoing room. Pull back around
+  // the pop-up from there, reaching the first live book pose exactly.
+  function prologue(p,aspect){
+    const half=Math.min(1.59,3.32/aspect),pitch=.34,aim=.30*half/Math.cos(pitch);
+    const start=[PI/2,pitch,half*1.53,0,aim,0,0];
+    const pose=start.map((v,n)=>mix(v,shots[0][n],smooth(p)));
+    return {pose,print:[half,Math.sin(pitch),Math.cos(pitch),aim]};
+  }
   function camera(i,p,beat){
     const s=shots[i].map((v,n)=>mix(v,shots[i+1][n],smooth(p)));
     if(i===6)return shots[6].slice();
@@ -597,7 +636,8 @@ precision highp float;
 in vec3 world;in vec2 st;in vec4 rim;flat in int material;
 uniform sampler2D shadows,room;
 uniform vec3 tint;
-uniform float closingCard,energy,studio,bloom,night,arrival,lastPage,edition,mono;
+uniform float closingCard,energy,studio,bloom,night,arrival,lastPage,edition,mono,theatre,dawn;
+uniform vec4 plate;
 uniform vec2 size;
 out vec4 color;
 float hash(vec2 p){vec3 a=fract(vec3(p.xyx)*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
@@ -727,21 +767,68 @@ void main(){
  float vignette=1.-.13*dot(film-.5,film-.5)*2.;
  base*=vignette*(.96+.06*energy);
  base=mix(base,base*vec3(.47,.55,.72)+vec3(.034,.032,.066),night*.90);
- if(arrival>0. && (material==1 || material==0 || material>=4)){
-  vec3 d=world-vec3(0,.68,0);
-  vec2 tex=.5+.5*vec2(dot(d,vec3(.31532,0,-.94898))*size.y/size.x,dot(d,vec3(-.2071,.9759,-.0688)))/(1.08/1.53);
-  float distanceToCrease=clamp((abs(st.x)+.16*abs(st.y))*.17,0.,1.);
-  float print=smoothstep(distanceToCrease-.08,distanceToCrease+.08,arrival*1.24-.12);
-  vec2 border=min(tex,1.-tex);
-  float margin=min(border.x,border.y);
-  float unroll=smoothstep(.04,.77,1.-arrival);
-  vec3 coldPaper=mix(vec3(.29,.29,.385),vec3(.53,.505,.57),grain2*.42+.45*max(N.y,0.));
-  float distance=length((tex-.5)*vec2(.86,1.));
-  float feather=smoothstep(.15,.80,distance+.15*(grain2-.5));
-  if(material==0)base=mix(base,vec3(.94,.88,.77),smoothstep(.04,.44,arrival));
-  base=mix(coldPaper,base,smoothstep(.08,1.0,unroll+.19*grain2));
-  print*=(1.-feather*unroll)*smoothstep(.020,.24+.17*unroll,margin+.011*(grain2-.5));
-  base=mix(base,texture(room,clamp(tex,0.,1.)).rgb,print*(1.-smoothstep(.18,.70,unroll)));
+ // The moving sheet carries the last lamp projection. Tin-gold radial
+ // scoring and cold blue ink on the flyleaf stay behind the rising cuts.
+ if(theatre>0. && material==1){
+   float back=1.-smoothstep(-.105,.09,st.x);
+   vec2 card=vec2(-st.y-.11,-st.x-1.10);
+   float r=length(card),a=atan(card.y,card.x);
+   vec3 blue=mix(vec3(.073,.092,.185),vec3(.39,.30,.34),.28*grain2+.69*exp(-r*.37));
+   float rays=line(sin(a*32.)*r*.03125,.0032)*smoothstep(.88,1.63,r);
+   float band=line(r-1.73,.014)+line(r-1.84,.005)+line(r-2.85,.004);
+   float ticks=line(sin(a*78.)*r/78.,.0035)*(1.-smoothstep(.037,.062,abs(r-1.64)));
+   vec2 cell=card*3.65,pt=floor(cell);
+   float stars=(1.-smoothstep(.009,.058,length(fract(cell)-.5)))*step(.80,hash(pt+edition))*smoothstep(1.75,2.,r);
+   float leaf=max(abs(st.x+2.5)-2.27,abs(st.y)-3.36);
+   float gilt=max(line(leaf,.008),line(leaf+.053,.004));
+   float foil=clamp(.19*rays+.72*band+.83*ticks+stars+.65*gilt,0.,1.);
+   blue=mix(blue,vec3(1.,.75,.37),foil*(.55+.45*grain2));
+   // A narrow slit in the projection opens into a foil sun on the
+   // upright page. The staircase and its arch mask the disc in depth.
+   vec2 polar=card-vec2(.13+.05*dawn,-.23+.40*dawn);
+   float radius=length(polar);
+   float disc=length(polar/vec2(.035+.179*dawn,.214));
+   float sun=1.-smoothstep(.97,1.+fwidth(disc),disc);
+   float reach=.093+.84*dawn;
+   blue+=vec3(1.,.51,.155)*exp(-radius*radius/reach)*(.58+.23*energy);
+   blue+=vec3(.91,.42,.09)*exp(-radius*3.1)*reach;
+   blue+=vec3(.68,.27,.078)*sun+vec3(.85,.51,.22)*line(radius-.278,.006)*dawn;
+   // Overlapping cut-paper ridges, picked out by the light behind them.
+   for(int j=0;j<3;j++){
+     float layer=float(j);
+     float y=card.y+.33+layer*.148-.083*sin(5.*card.x+layer)-.15*noise(vec2(7.*card.x,layer*4.));
+     vec3 mountain=mix(vec3(.78,.33,.15),vec3(.22,.15,.25),.47*layer);
+     float edge=1.-smoothstep(-.007,.007,y);
+     float field=(1.-smoothstep(.54,.91,abs(card.x-.13)))*smoothstep(-1.22,-.62,card.y);
+     blue=mix(blue,mountain+.09*grain2+.32*line(y,.006),edge*field*dawn);
+   }
+   float light=exp(-1.54*(st.y+.11)*(st.y+.11)-.18*abs(st.x-1.18));
+   vec3 floorInk=mix(vec3(.19,.168,.24),vec3(.89,.64,.41),light);
+   floorInk+=vec3(.15,.077,.037)*line(abs(st.y+.11)-.63,.012);
+   float path=1.-smoothstep(.47+.12*abs(st.x),.55+.18*abs(st.x),abs(st.y+.11));
+   floorInk+=vec3(.55,.38,.16)*path*dawn*exp(-abs(st.x)*.59);
+   base=mix(base,mix(floorInk,blue,back)*(.96+.12*grain2+.034*tooth)*(1.-.48*shade),theatre);
+ }else if(theatre>0. && material>=4){
+   vec3 through=world-vec3(.10,1.08,-.24);
+   float hot=exp(-.90*dot(through,through));
+   float rimLight=1.-smoothstep(.015,.05,min(min(rim.x,rim.y),min(rim.z,rim.w)));
+   base+=theatre*dawn*vec3(1.,.55,.16)*(.12+.46*hot+.12*rimLight);
+ }
+ if(arrival>0.){
+   float p=1.-arrival;
+   vec2 tex=.5+.5*vec2(-world.z*size.y/size.x,(world.y-plate.w)*plate.z-world.x*plate.y)/plate.x;
+   float border=.5-max(abs(tex.x-.5),abs(tex.y-.5));
+   float mask=smoothstep(-.004,.003+.108*smoothstep(.04,.31,p),border);
+   vec3 projected=texture(room,clamp(tex,0.,1.)).rgb;
+   float power=dot(projected,vec3(.24,.63,.13));
+   float fold=material>=4?smoothstep(.11,.35,p):smoothstep(.12,.74,p);
+   // As the scattered light resolves into ink, retain the shadow of each
+   // lamp. The illuminated paper lifts first and casts a real shadow.
+   float light=smoothstep(.11,.78,power);
+   vec3 dye=mix(.69*base,base+vec3(.19,.14,.088)*light,smoothstep(.075,.4,power));
+   vec3 print=mix(projected,dye,fold);
+   float release=material>=4?smoothstep(.12,.44,p):smoothstep(.38,.83,p);
+   base=mix(base,print,(1.-release)*mix(1.,mask,smoothstep(.0,.13,p)));
  }
  if(lastPage>0. && material==1 && st.x>0.){
    vec2 registered=.5+.5*vec2((st.x-2.5)*size.y/size.x,-st.y)/.98;
@@ -854,12 +941,13 @@ void main(){
         const amplitude=(audio.section==='drop'? .8:audio.section==='build'?.52:.16)+.20*(audio.bass||0);
         energy=posed?amplitude:mix(energy,amplitude,1-Math.exp(-dt*4));
         drop=audio.drop?1:drop*Math.exp(-dt*.95);
-        count=0;scene({...s,kick,snare,hat,drop},polygon);
+        const arriving=hand?.role==='in';
+        const lift=arriving?smooth((hand.p-.135)/.60):1;
+        count=0;scene({...s,kick,snare,hat,drop,lift},polygon);
         let [yaw,elev,span,x,y,z,persp]=camera(s.i,s.p,s.beat);
-        if(hand?.role==='in'){
-          const u=smooth(hand.p);
-          persp*=u;yaw=mix(1.25,yaw,u);elev=mix(.22,elev,u);span=mix(1.08,span,u);
-        }
+        const w=opts.outW||W,h=opts.outH||H;
+        const entry=arriving?prologue(hand.p,w/h):null;
+        if(entry)[yaw,elev,span,x,y,z,persp]=entry.pose;
         if(hand?.role==='out'){
           const u=smooth(hand.p/.36),tail=shots.at(-1);
           [yaw,elev,span,x,y,z,persp]=[yaw,elev,span,x,y,z,persp].map((v,n)=>mix(tail[n],v,u));
@@ -871,7 +959,6 @@ void main(){
         }
         const eye=[Math.sin(yaw)*Math.cos(elev),Math.sin(elev),Math.cos(yaw)*Math.cos(elev)];
         const right=unit(cross([0,1,0],eye)),up=cross(eye,right);
-        const w=opts.outW||W,h=opts.outH||H;
         const fullBudget=w*h>3.2e6?1600000:2073600;
         const budget={tile:90000,mini:190000,home:680000,full:fullBudget}[ctx.quality]||fullBudget;
         const scale=Math.min(1,Math.sqrt(budget/(w*h))),iw=Math.max(2,Math.round(w*scale)),ih=Math.max(2,Math.round(h*scale));
@@ -895,7 +982,10 @@ void main(){
           s.i===3?mix(.67,1,smooth(s.p/.14)):s.i===6?1-.18*smooth(s.p):s.i===7?0:1;
         gl.uniform1f(u.bloom,hand?.role==='out'?.28*opening:bloom);gl.uniform1f(u.studio,studio);gl.uniform1f(u.night,darkness);gl.uniform1f(u.energy,energy);
         gl.uniform1f(u.lastPage,hand?.kind==='7to8'?hand.p:0);
-        gl.uniform1f(u.arrival,hand?.source && hand.role==='in'?1-smooth(hand.p/.83):0);
+        if(entry)gl.uniform4fv(u.plate,entry.print);
+        gl.uniform1f(u.theatre,s.i===0?1:s.i===1?1-smooth(s.p/.91):0);
+        gl.uniform1f(u.dawn,entry?smooth((hand.p-.41)/.59)*.72:s.i===0?.72+.28*smooth(s.p):1);
+        gl.uniform1f(u.arrival,entry && hand.source?1-hand.p:0);
         gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,hand?.source||map.texture);gl.uniform1i(u.room,1);
         gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,map.texture);gl.uniform1i(u.shadows,0);
         gl.drawArrays(gl.TRIANGLES,0,count/10);
@@ -907,6 +997,6 @@ void main(){
       dispose(){target?.dispose();map?.dispose();}
     };
   }
-  if(typeof module!=='undefined' && module.exports)module.exports={chapters,bars,cue,camera,closing,linkage,fold,gutterV,gutterBox,scene};
+  if(typeof module!=='undefined' && module.exports)module.exports={chapters,bars,cue,camera,prologue,closing,linkage,fold,gutterV,gutterBox,scene};
   if(typeof DotViz!=='undefined')(DotViz._paradoxActs=DotViz._paradoxActs||{}).act7={create};
 })();

@@ -1,7 +1,7 @@
 /* Rigid cut panels, their hinges, and the swept V and parallel linkages. */
 'use strict';
 const assert=require('node:assert/strict');
-const {scene,linkage,fold,gutterV,gutterBox,camera}=require('../pages/visualizer/paradox-act7');
+const {scene,linkage,fold,gutterV,gutterBox,camera,prologue}=require('../pages/visualizer/paradox-act7');
 const delta=(a,b)=>a.map((v,i)=>v-b[i]);
 const distance=(a,b)=>Math.hypot(...delta(a,b));
 const near=(a,b,context)=>assert.ok(Math.abs(a-b)<1e-7,context+' '+a+' != '+b);
@@ -54,6 +54,27 @@ function panels(theta,i=4,p=.55,beat=158,impulse=0){
     if(mount)result.push({points,mount,tag});
   });
   return result;
+}
+// The last room and first spread share an orthographic projection. At
+// either extreme of the print a ray must still hit paper, never the desk.
+for(const aspect of [.6,1,16/9,2.4,3.8]){
+  const {pose,print:[half,s,c,y]}=prologue(0,aspect);
+  near(pose[0],Math.PI/2,'square to the open book');
+  near(pose[2]/1.53,half,'room print size');
+  assert.ok(half*aspect<3.6 && (half-y*c)/s<5 && half/c+y<5);
+  assert.deepEqual(prologue(1,aspect).pose.map(x=>+x.toFixed(7)),camera(0,0,0));
+}
+let printReference;
+for(let step=0;step<=48;step++){
+  const lifted=[];
+  scene({i:0,p:0,beat:0,kick:0,snare:0,lift:step/48},(points,style,uv,tag,mount)=>{
+    if(mount)lifted.push({points,mount});
+  });
+  assert.ok(lifted.length>100);
+  clear(lifted,'theatre '+step);
+  const lengths=lifted.map(p=>panelLengths(p.points));
+  printReference??=lengths;
+  lengths.forEach((v,n)=>v.forEach((length,k)=>near(length,printReference[n][k],'theatre panel '+n)));
 }
 const open=panels(Math.PI);
 const reference=open.map(p=>panelLengths(p.points));

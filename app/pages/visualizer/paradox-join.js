@@ -284,15 +284,10 @@ void main() {
   vec3 wall=texture(uB,v_uv).rgb;
   o=vec4(mix(page,wall,registration),1.);
 }`;
+  // Act VII reprojects VI's light on the flyleaf and the moving cuts.
   const HO_6TO7_FS = HEAD + `
-uniform sampler2D uA,uB;
-uniform vec2 uRes; uniform float uP;
-void main(){
-  vec2 q=v_uv-.5;
-  float front=length(q*vec2(.96,.74))+.024*sin(q.y*9.+q.x*3.)-.76*smoothstep(.03,.29,uP);
-  float aa=.035+1./uRes.y;
-  o=vec4(mix(texture(uB,v_uv).rgb,texture(uA,v_uv).rgb,smoothstep(-aa,aa,front)),1.);
-}`;
+uniform sampler2D uB;
+void main(){ o=texture(uB,v_uv); }`;
   const HO_8TO1_FS = PAPER_HANDOFF + `
 uniform mat3 uBed;
 uniform vec3 uPlate; // half height, centre, rail on the bed
