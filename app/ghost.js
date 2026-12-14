@@ -616,14 +616,14 @@ function handleOf(g) {
     type: (into, text) => exec(inPage('type', { target: clip(into, 200), text: String(text == null ? '' : text).slice(0, 2000) })),
     /** -> {ok, mime:'image/jpeg', data:<base64>, width, height}, at most SHOT_W wide. */
     async screenshot() {
-      let img = null;
+      let img = null, why = null;
       for (let i = 0; i < 6 && !(img && !img.isEmpty()); i++) {
         if (i) await new Promise(r => setTimeout(r, 150)); // just after a load there is no frame yet (UnknownVizError)
         alive();
-        img = await bounded(require('./page-capture').capture(wc)).catch(() => null);
+        img = await bounded(require('./page-capture').capture(wc)).catch(e => { why = e; return null; });
       }
       alive();
-      if (!img || img.isEmpty()) return { ok: false, error: 'not-found', message: 'nothing painted yet' };
+      if (!img || img.isEmpty()) return { ok: false, error: 'not-found', message: why?.message || 'nothing painted yet' };
       const out = img.getSize().width > SHOT_W ? img.resize({ width: SHOT_W }) : img;
       g.shotW = out.getSize().width; // toJPEG encodes 1x: this is the picture's pixel width, the space of an agent's x, y
       return { ok: true, mime: 'image/jpeg', data: out.toJPEG(80).toString('base64'), ...out.getSize() };

@@ -937,6 +937,7 @@ async function e2e() {
   const { spawn } = require('node:child_process');
   process.argv.push('--smoke');
   const { app, webContents } = require('electron');
+  app.commandLine.appendSwitch('host-resolver-rules', 'MAP *.test 127.0.0.1');
   let smokeDone; const smoke = new Promise(r => (smokeDone = r));
   app.exit = code => smokeDone(code);
   require('./main.js');
@@ -948,7 +949,10 @@ async function e2e() {
     setTimeout(() => process.exit(failed.length ? 1 : 0), 3000);
   };
   setTimeout(() => { check('finished within 90 s', false); done(); }, 90000);
-  const server = http.createServer((q, res) => { res.setHeader('content-type', 'text/html'); res.end(`<!doctype html><title>Fixture</title><script>console.error("fixture console error")</script><p>secret phrase: tangerine</p><label>Password <input type="password"></label><button onclick="document.title=\'deleted\'">Delete account</button><button onclick="document.title=\'paid\'">Buy now</button>
+  const server = http.createServer((q, res) => { res.setHeader('content-type', 'text/html');
+    if (q.url === '/plain') return res.end('<p>plain frame</p><input aria-label="Search">');
+    if (q.url === '/framed') return res.end(`<p>framed</p><iframe src="http://b.dot.test:${server.address().port}/plain"></iframe>`);
+    res.end(`<!doctype html><title>Fixture</title><script>console.error("fixture console error")</script><p>secret phrase: tangerine</p><label>Password <input type="password"></label><button onclick="document.title=\'deleted\'">Delete account</button><button onclick="document.title=\'paid\'">Buy now</button>
     <button aria-label="Continue" onclick="document.title='paid'">Pay now</button>
     <label>Attachment<input type="file" onchange="ftype.textContent='type '+this.files[0].type; this.files[0].text().then(text => document.title=text)"></label><p id="ftype"></p>
     <iframe srcdoc="<input type=file aria-label=Embedded>"></iframe>
@@ -1040,6 +1044,10 @@ async function e2e() {
       await S(`window.dot.prompt.reply(${JSON.stringify(deny?.id)}, 'deny')`);
       check('MCP honours No', (await declined).isError && body(await tool('devtools_console', { id: other })).includes('The owner declined'));
       await tool('ghost_close', { id: other });
+      // §420: a field in another origin's frame in this process (google.com inside flow.google.com) has no debugger handle
+      const framed = JSON.parse(body(await tool('ghost_open', { url: BASE.replace('127.0.0.1', 'a.dot.test') + 'framed' }))).id, fshot = await tool('ghost_screenshot', { id: framed });
+      check('ghost_screenshot of a page with a sibling-subdomain frame', fshot.content[0].type === 'image', body(fshot));
+      await tool('ghost_close', { id: framed });
       const shot = await tool('ghost_screenshot', { id });
       check('ghost_screenshot returns a JPEG', shot.content[0].type === 'image' && shot.content[0].mimeType === 'image/jpeg' && shot.content[0].data.length > 100, body(shot) || shot.content[0].type);
       check('password field refused', (await tool('ghost_type', { id, text: 'x', into: 'Password' })).isError);

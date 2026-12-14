@@ -15558,3 +15558,11 @@ Use the spectrum and onsets that already reach the renderer. Each view smooths t
 - The Claude in Chrome extension cannot run in Dot, which refuses native messaging (§31). Dot's MCP bridge is the connector for Claude Code, Claude Desktop and Codex instead.
 
 Checks: `node mcp-server.js`; the hidden `mcp` suite clicks a point through a 1.5× zoom and a hover-only control, closes a keyCode overlay with Escape, submits a search with Enter, refuses keys in a password field, scrolls the page and an inner area, waits for late text and uploads to a single unnamed file input.
+
+## 421. Screenshot pages whose sibling-subdomain frames hold fields
+
+- Google Flow's editor embeds a google.com frame holding a field. That frame is another origin but the same site, so it shares the page's process and Chromium's DOM search finds its field. Resolving that field in the page's capture world gives no handle, and every capture of the page failed: ghost screenshots, panel thumbnails and replays alike.
+- A field that resolves with no handle is treated like one inside a frame document (§50): every frame is masked and the capture goes ahead. Chromium refuses only wrappers for another origin's nodes, and only frame documents can hold those, so the frame mask covers the field.
+- `ghost_screenshot` now returns the capture's own reason (fields moved, no painted frame and so on) instead of "nothing painted yet".
+
+Checks: `node page-capture.js`; `node mcp-server.js`; the hidden `mcp` suite screenshots a page whose sibling-subdomain frame holds a field.

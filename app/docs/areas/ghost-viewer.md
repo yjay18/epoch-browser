@@ -54,7 +54,7 @@ Outside agents attach checked local file snapshots to top-level file inputs. Set
 
 §161 adds board pages to the chat viewer (`drawId`), hosted by the chat page itself like note pages: no web view, never saved with the chat's viewer addresses, promoted with Open as tab to the drawing's own tab. A docked chat has no viewer, so the board opens as a tab beside it.
 
-§140 masks every embedded frame during capture until its contents can be independently checked in an isolated world. Main-world frame enumeration cannot attest that sensitive fields are absent. Top-level and closed-shadow masks retain their existing isolated/debugger checks.
+§140 masks every embedded frame during capture until its contents can be independently checked in an isolated world. Main-world frame enumeration cannot attest that sensitive fields are absent. Top-level and closed-shadow masks retain their existing isolated/debugger checks. §421: a field the debugger finds but cannot hand over (another origin's frame in the same process) masks every frame instead of failing the capture.
 
 §221: `page-selection.attachFile` validates dropped/pasted pictures, UTF-8 text and PDFs in main. The current attachment stays in memory for at most one hour, bound to its exact profile and window; §226 replaces older attachments in that window. Dropped files permit only Ask and Remove. See [chat](chat-agent.md) for turn context and wire gating.
 

@@ -90,7 +90,9 @@ async function readClosedMasks(wc, filledOnly) {
     const { executionContextId } = await send('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: 'dot-capture' });
     const objects = [];
     for (const nodeId of ids) {
-      try { objects.push((await send('DOM.resolveNode', { nodeId, executionContextId, objectGroup })).object.objectId); } catch { out.frames = true; }
+      // A field of another origin's frame in this process (a google.com frame on flow.google.com) resolves with no handle.
+      const id = await send('DOM.resolveNode', { nodeId, executionContextId, objectGroup }).then(r => r.object?.objectId, () => null);
+      if (id) objects.push(id); else out.frames = true;
     }
     if (!objects.length) return out;
     const fields = filledOnly ? `function (...rest) {

@@ -4870,6 +4870,13 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "421": {
+      "summary": "Screenshot pages whose sibling-subdomain frames hold fields",
+      "areas": ["ghost-viewer", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "50", "scope": "A field with no debugger handle masks every frame instead of failing the capture"}
+      ]
+    },
     "420": {
       "summary": "Let outside agents drive app-like sites such as Google Flow",
       "areas": ["ghost-viewer", "build-install", "tests"],
