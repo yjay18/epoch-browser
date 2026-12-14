@@ -112,6 +112,11 @@ app.whenReady().then(async () => {
       await child.executeJavaScript(`(async () => {
         while (document.title !== 'ready') await new Promise(requestAnimationFrame);
         await new Promise(requestAnimationFrame);
+        // Home captures the composited iframe. Its fixed canvas can be ready
+        // while the page-entry animation is still changing opacity and position.
+        await Promise.all(document.body.getAnimations()
+          .filter(animation => animation.animationName === 'page-entry')
+          .map(animation => animation.finished));
         if (view.mode !== 'home' || !view.w || view.needsFallback) throw Error('Home visualizer did not initialize');
       })()`);
       const homeCheck = await homeWC.executeJavaScript(`(async () => {
@@ -124,6 +129,10 @@ app.whenReady().then(async () => {
         const clockBlock = document.querySelector('.dotted-clock-block');
         const clock = document.querySelector('.dotted-clock');
         const weather = document.querySelector('.dotted-weather');
+        // The weather text inherits its new foreground once the iframe is ready.
+        await Promise.all(main.getAnimations({ subtree: true })
+          .filter(animation => animation.transitionProperty === 'color')
+          .map(animation => animation.finished));
         return {
           stageVis: getComputedStyle(stage).visibility,
           frameOpacity: getComputedStyle(frame).opacity,
