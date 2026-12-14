@@ -169,36 +169,52 @@ void main() {
   const HO_4TO5_FS = HEAD + `
 uniform sampler2D uA, uB;
 uniform vec2 uRes;
-uniform float uP, uWheelPhase;
+uniform float uP, uWheelPhase, uWheelRadius;
 void main() {
   vec3 metal=texture(uA,v_uv).rgb;
   if(uP<=.13) { o=vec4(metal,1.); return; }
   vec3 cathedral=texture(uB,v_uv).rgb;
   if(uP>=.52) { o=vec4(cathedral,1.); return; }
-  vec2 q=(v_uv-.5)*vec2(uRes.x/uRes.y,1.)/.454;
+  vec2 aspect=vec2(uRes.x/uRes.y,1.);
+  vec2 q=(v_uv-.5)*aspect/uWheelRadius;
   float r=length(q);
-  float a=atan(q.y,q.x)-uWheelPhase-.18;
-  float spoke=abs(sin(a*2.));
-  float unfold=smoothstep(.13,.41,uP);
-  float surround=smoothstep(.30,.52,uP);
-  // The pane grows one foiled opening at a time inside the escapement.
-  float angle=abs(fract((a-.392699)/.785398+.5)-.5)*.785398;
-  vec2 leaf=r*vec2(cos(angle),sin(angle));
-  float cell=length((leaf-vec2(.58,0.))*vec2(.89,1.54));
-  float scallop=mix(.005,.253,unfold)-cell;
-  float branches=smoothstep(-.012,.013,scallop)*smoothstep(.18,.30,uP);
-  float hub=1.-smoothstep(-.014,.016,r-.338*smoothstep(.15,.32,uP));
-  float glaze=smoothstep(-.02,.024,1.13*smoothstep(.31,.43,uP)-r-.07*spoke);
-  float interior=max(max(branches,hub),glaze)*(1.-smoothstep(.82,.94,r));
-  float leadPhase=smoothstep(.17,.39,uP);
-  float leads=(1.-smoothstep(.018,.144,spoke))*smoothstep(.16,.26,r)
-    *(1.-smoothstep(.85,.94,r))*leadPhase;
-  float outer=r-mix(.85,2.52,surround);
-  float masonry=(1.-smoothstep(-.023,.033,outer))*smoothstep(0.,.16,surround);
-  float lap=exp(-abs(scallop)*63.)*sin(3.141593*unfold)*smoothstep(.2,.3,uP);
-  float lining=exp(-abs(outer)*44.)*sin(3.141593*surround);
-  vec3 color=mix(metal,cathedral,max(max(interior,leads),masonry));
-  color+=vec3(.112,.051,.011)*(lap+.41*lining);
+  const float sector=.7853981634;
+  float angle=uWheelPhase+.18;
+  float gear=smoothstep(.135,.470,uP);
+  float carved=smoothstep(.48,.97,gear);
+  // Clockwise movement of the metal and the glazing uses the same
+  // shortest arc as the live rose. The ruby stays at the exact centre.
+  float delta=mod(angle+sector,.7853981634)-.3926990817;
+  float spin=delta*carved;
+  vec2 m=mat2(cos(spin),sin(spin),-sin(spin),cos(spin))*q;
+  float a=atan(m.y,m.x+.000001)-angle;
+  float fold=abs(mod(a,sector)-.5*sector);
+  vec2 petal=vec2(cos(fold),sin(fold))*r;
+  float fill=smoothstep(.146,.402,uP);
+  float cell=length((petal-vec2(.686,0.))*vec2(1.,1.61-.61*fill));
+  float rim=cell-.253*fill;
+  float opening=1.-smoothstep(-.009,.010,rim);
+  float hub=1.-smoothstep(-.008,.009,r-.341*smoothstep(.146,.328,uP));
+  float activation=smoothstep(.146,.20,uP);
+  float arc=abs(sin(a*2.));
+  float bridge=smoothstep(.385,.466,uP);
+  float spoke=(1.-smoothstep(.049,.073,arc*r))*smoothstep(.10,.18,r)*(1.-smoothstep(.79,.896,r));
+  // Gold surrounds grow along the paths of the receding wheel teeth.
+  float petals=max(opening,hub)*activation;
+  float lead=1.-smoothstep(-.014,.016,r-.93*smoothstep(.28,.413,uP));
+  lead*=1.-spoke*(1.-bridge);
+  float sweep=smoothstep(.32,.517,uP);
+  float limit=.81+(length(aspect)*.5/uWheelRadius+.17-.81)*sweep;
+  float jamb=r+.076*cos(a*8.)-limit;
+  float stone=(1.-smoothstep(-.026,.018,jamb))*smoothstep(.32,.40,uP);
+  float gasket=exp(-abs(rim)*139.)*activation*(1.-bridge);
+  float bevel=exp(-abs(jamb)*54.)*sin(sweep*3.14159);
+  // Keep the outer casing square to the face until the stone takes it.
+  vec2 offset=mix(m,q,smoothstep(.84,1.10,r));
+  offset/=1.+.26*sweep*smoothstep(.79,1.08,r);
+  metal=texture(uA,.5+offset*uWheelRadius/aspect).rgb;
+  vec3 color=mix(metal,cathedral,max(petals,max(lead,stone)));
+  color+=vec3(.62,.313,.088)*(gasket+.74*bevel);
   o=vec4(clamp(color,0.,1.),1.);
 }`;
 
@@ -513,6 +529,7 @@ void main() { o = texture(uImage, v_uv); }`);
         gl.uniform1f(u.uTime, t % 1000);
         gl.uniform1f(u.uKick, kickE);
         if (u.uWheelPhase) gl.uniform1f(u.uWheelPhase, outgoing ?? 0);
+        if (u.uWheelRadius) gl.uniform1f(u.uWheelRadius, DotViz._paradoxMovement.escapeRadius);
         if (u.uGate) gl.uniform3f(u.uGate, outgoing?.radius || 0, outgoing?.width || 0, outgoing?.turn || 0);
         if (u.uPal0) gl.uniform3fv(u.uPal0, pal.p0);
         if (u.uPal1) gl.uniform3fv(u.uPal1, pal.p1);

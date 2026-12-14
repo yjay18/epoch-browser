@@ -4,9 +4,13 @@
 const assert = require('node:assert/strict');
 const {
   movementLayout, patentStudy, profiles, pitchRadius, toothAngle,
-  train, oddTrain, oddRear, escapeWheel, wheelAngle, wheelApproach, chapters,
+  train, oddTrain, oddRear, escapeWheel, escapeRadius, wheelAngle, wheelApproach, chapters,
 } = require('../pages/visualizer/paradox-act4');
 
+// The glass is aligned to the actual tip of the escape wheel at its
+// final orthographic half-span, independent of the number of teeth.
+const escapeTip = Math.max(...profiles.get(escapeWheel.n).map(([x,y])=>Math.hypot(x,y)));
+assert.ok(Math.abs(escapeTip / (2 * .59) - escapeRadius) < 1e-8);
 // Each speed starts from the actual tooth and arrives at the same locked
 // pose. An immediate jump may have no lead, a normal exit has up to a bar.
 for (const home of [true, false]) for (const lead of [0, 0.25, 3.98, 4]) {

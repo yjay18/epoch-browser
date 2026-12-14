@@ -144,6 +144,8 @@
   const cageCenter = [1.73, -1.16];
   const escapeCenter = [-0.29, -0.025];
   const escapeWheel = { n: 15, x: escapeCenter[0], y: escapeCenter[1], phase: 0.15, sign: -1 };
+  const escapeHalfSpan = .59;
+  const escapeRadius = (pitchRadius(escapeWheel.n) + MODULE) / (2 * escapeHalfSpan);
   const cageBalance = [0.29, 0.14];
   const orbitCenter = train[3];
   const orbitRadii = [1.06, 1.78, 2.45];
@@ -1419,11 +1421,11 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { movementLayout, patentStudy, profiles, pitchRadius, toothAngle, train, oddTrain, oddRear, escapeWheel, wheelAngle, wheelApproach, chapters };
+    module.exports = { movementLayout, patentStudy, profiles, pitchRadius, toothAngle, train, oddTrain, oddRear, escapeWheel, escapeRadius, wheelAngle, wheelApproach, chapters };
   }
   if (typeof DotViz === 'undefined') return;
 
-  DotViz._paradoxMovement = { patentStudy, profiles, pitchRadius, DRAFT_SIZE };
+  DotViz._paradoxMovement = { patentStudy, profiles, pitchRadius, escapeRadius, DRAFT_SIZE };
 
   (DotViz._paradoxActs = DotViz._paradoxActs || {}).act4 = {
     create(ctx) {
@@ -1536,6 +1538,31 @@
             center = mul3v(part.rotation, [radius * cos(angle), radius * sin(angle), center[2]]);
             center[2] += part.originZ;
             rot = mul3(part.rotation, rot);
+          }
+          if (stage.retract>0 && (id.startsWith('orrery-') || id.startsWith('planet-'))) {
+            // The planet carriers telescope back to their common hub while
+            // the lens is still approaching the much smaller escapement.
+            const factor=1-.76*stage.retract;
+            center[0]=mix(orbitCenter.x,center[0],factor);
+            center[1]=mix(orbitCenter.y,center[1],factor);
+            scale[0]*=factor; scale[1]*=factor;
+          } else if (stage.release > 0) {
+            // The concentric racks slide clear while the escape wheel
+            // remains on its own arbor. Move whole assemblies together.
+            const k = stage.release;
+            if (part.gimbal != null) {
+              const factor = 1 + .68 * k;
+              center[0] *= factor; center[1] *= factor;
+              scale[0] *= factor; scale[1] *= factor;
+            } else if (/^(cage-|balance-|tourbillon-|pallet-|hairspring)/.test(id)) {
+              const pivot = stage.pivot;
+              const factor = 1 + k * (id.startsWith('balance-') || id === 'hairspring' ? 1.15 : .69);
+              center[0] = mix(pivot.x, center[0], factor);
+              center[1] = mix(pivot.y, center[1], factor);
+              if (!id.startsWith('balance-') && id !== 'hairspring') {
+                scale[0] *= factor; scale[1] *= factor;
+              }
+            }
           }
           const [mat, colour, brush] = materials[material];
           const batch = batches.get(key + (material === 'glass' || material === 'crystal' ? ':glass' : ''));
@@ -1709,18 +1736,19 @@
           if (a === 'orrery' && !b && out45 < 0) camera.pitch += wind * 0.16;
 
           if (in34 >= 0) camera = cameraMix(draftCam, camera, ease5((in34 - 0.73) / 0.27));
-          let wheelBeat = lBeat;
+          let wheelBeat = lBeat, retract = 0;
           const prepare = opts.prepareExit === '4to5' && opts.remainingBeats <= 4 && !next && current === 'return' && !pose;
           if (prepare || out45 >= 0) {
             approach ??= { start: lBeat, lead: prepare ? opts.remainingBeats : 0 };
             const elapsed = approach.lead + (prepare ? -opts.remainingBeats : out45 * (home ? 16 : 12));
             const move = wheelApproach(approach.start, approach.lead, elapsed, home);
             wheelBeat = move.beat;
+            retract = ease((elapsed - .06) / (approach.lead + 1.96));
             const tick = move.stop * TAU / 4;
             const x = cageCenter[0] + escapeCenter[0] * cos(tick) - escapeCenter[1] * sin(tick);
             const y = cageCenter[1] + escapeCenter[0] * sin(tick) + escapeCenter[1] * cos(tick);
             const wheelView = { target: [x, y, -0.02], pitch: 0, yaw: 0,
-              size: 0.59 / draftHalfScale(asp), focus: 0.02 };
+              size: escapeHalfSpan / draftHalfScale(asp), focus: 0.02 };
             camera = cameraMix(camera, wheelView, move.progress);
           } else approach = null;
 
@@ -1746,6 +1774,8 @@
           const odd = a === 'odd-train' || b === 'odd-train';
           collect(layout, ed, camera, mini, crystal, {
             odd, watch: a !== 'odd-train' || Boolean(b),
+            retract, release: out45 > 0 ? ease((out45 - .04) / .31) : 0,
+            pivot: out45 > 0 ? layout.parts.find(part => part.id === 'escape-wheel') : null,
           });
 
           gl.disable(gl.BLEND);

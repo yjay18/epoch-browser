@@ -495,7 +495,8 @@ vec3 glass(vec3 p,float material, float t) {
     vec2 rose=p.xy-vec2(0.,uRoseLift);
     float turn=uRoseGear<0.?0.:repeat(uWheelPhase+.18+PI/8.,PI/4.)*(1.-smoothstep(.48,.97,uRoseGear));
     float cs=cos(turn), sn=sin(turn);
-    vec2 roseData=rosePattern(mat2(cs,-sn,sn,cs)*rose,uRoseRadius);
+    vec2 disk=mat2(cs,-sn,sn,cs)*rose/uRoseRadius;
+    vec2 roseData=rosePattern(disk*uRoseRadius,uRoseRadius);
     float field=smoothstep(-.022,.031+.023*footprint,roseData.x);
     float bevel=(1.-field)*exp(-abs(roseData.x+.019)*39.);
     float petal=roseData.y;
@@ -505,15 +506,41 @@ vec3 glass(vec3 p,float material, float t) {
     float spoke = fract(atan(rose.y,rose.x+1e-6)*.15915494+.5);
     float tone = uBands[min(11,int(spoke*12.))];
     float refractLight = smoothstep(.06,.57,radial) * (1.-smoothstep(.93,1.,radial));
-    vec3 inlay = mix(cobalt, mix(ruby,jade,h), smoothstep(.25,.96,petal));
-    jewel = mix(jewel, inlay, (.28+.44*tone) * refractLight);
-    jewel=mix(jewel,amber,.17+.39*(1.-smoothstep(.03,.83,petal)));
-    if(radial>.91) jewel=mix(jewel,cobalt,.43);
-    body*=(.73+.69*pow(max(0.,sin(petal*3.72)),.7))*(1.15+.77*uPower+uMusic.x*.32+uGrowth*.41);
-    body*=.89+.10*cos(rose.x*.91+rose.y*.15)+.10*noise(rose*2.);
-    body*=.80+.57*tone+.36*uVoice*refractLight;
-    vec3 ribs=vec3(.043,.017,.007)+vec3(.24,.100,.029)*bevel*(.63+.37*noise(rose*7.));
-    vec3 mosaic=mix(ribs,jewel*body*(1.-lead*.84),field) * mix(vec3(1),uGlassTint,.24);
+    // Each petal is a separate pane of coloured glass. Keep hue and
+    // value families together within the lead instead of random tiles.
+    vec2 bud=sector(disk,8.)-vec2(.686,0.);
+    float centre=1.-smoothstep(.325,.354,radial);
+    vec2 localGlass=mix(bud/.245,disk/.340,centre);
+    float d=length(localGlass);
+    float phase=atan(localGlass.y,localGlass.x+1.e-6);
+    float fold=cos(phase*8.);
+    float floret=smoothstep(.43,.61,d+.096*fold);
+    float edgeLight=exp(-abs(d-.83)*14.);
+    float radials=abs(sin(phase*(d>.43?8.:4.)))*d;
+    float seam=1.-smoothstep(.013,.052+.37*footprint,radials);
+    vec3 ultramarine=vec3(.014,.110,.56);
+    vec3 turquoise=vec3(.017,.46,.513);
+    vec3 carmine=vec3(.64,.022,.036);
+    vec3 gold=vec3(.99,.42,.055);
+    float quarter=.5+.5*cos(floor(atan(disk.y,disk.x+.00001)*1.27323954+.5)*PI);
+    vec3 outer=mix(ultramarine,turquoise,.24+.19*cos(phase*4.)+.24*quarter);
+    vec3 inner=mix(carmine,gold,smoothstep(.15,.43,d-.064*fold));
+    inner=mix(inner,mix(ultramarine,vec3(.62,.85,.96),.51+.45*fold),.84*(1.-centre)*smoothstep(.66,.93,quarter));
+    vec3 enamel=mix(inner,outer,floret);
+    enamel=mix(enamel,mix(carmine,gold,.78-.17*fold),smoothstep(.71,.81,d));
+    enamel=mix(enamel,ultramarine,smoothstep(.87,.94,d));
+    enamel=mix(enamel,mix(carmine,gold,edgeLight),centre*(1.-smoothstep(.39,.89,d))*.81);
+    float sparkle=pow(.5+.5*cos(phase*16.),3.)*edgeLight;
+    vec3 inlay=mix(vec3(.015,.039,.079),turquoise,(.27+.29*h)*smoothstep(.87,.96,radial));
+    float stone=smoothstep(.99,1.08,d);
+    jewel=mix(enamel,inlay,stone);
+    jewel+=vec3(.75,.49,.21)*sparkle*.44;
+    float bubbles=noise(rose*11.)+.30*noise(rose*27.);
+    float rays=.86+.23*sin(phase*6.+d*3.2)+.18*bubbles;
+    body=(.39+.32*tone+.21*uVoice*refractLight+.14*uPower+.09*uGrowth)*rays;
+    vec3 ribs=vec3(.006,.009,.014)+vec3(.18,.084,.026)*bevel*(.63+.37*noise(rose*7.));
+    float bars=max((1.-stone)*.84*seam,lead*.35);
+    vec3 mosaic=mix(ribs,jewel*body,field*(1.-bars)) * mix(vec3(1),uGlassTint,.24);
     if(uRoseGear>=0.) {
       vec2 wheel=rose/uRoseRadius;
       float phase=uWheelPhase+.18;
@@ -865,6 +892,11 @@ void main() {
     float streaming=.54+.46*sin(r*16.+uTime*1.35+a*2.+drop);
     float spoke=pow(.5+.5*cos(a*8.+.06*sin(r*9.)),7.);
     float fine=pow(.5+.5*cos(a*24.-r*.14),11.);
+    if(uRoseGear>=0.) {
+      // The window must read before the side shafts enter the nave.
+      float clear=smoothstep(.14,.61,size);
+      light*=mix(1.,.026,clear);
+    }
     float spill=exp(-r*1.9)*(.067+spoke*(.087+.28*drop)+fine*.11*build+drop*.090*streaming)
       *smoothstep(.025,.66,rd.z)*smoothstep(.58,.98,dot(rd,cone));
     vec3 spectral=.49+.47*cos(a*3.+vec3(.0,1.31,2.52));
@@ -873,7 +905,9 @@ void main() {
     spill+=fine*exp(-r*1.18)*smoothstep(.33,.96,dot(rd,cone))*(.16*band+.08*uVoice);
     float stops=1.-exp(-stop*.22);
     float retract=uRose<20. || uRoseGear>=0.?smoothstep(.7,3.6,uRoseRadius)*mix(.21,1.,smoothstep(.32,1.,uRoseGear)):1.;
-    light+=prism*spill*uPower*stops*retract;
+    float pane=1.-smoothstep(.79,1.13,r);
+    light+=prism*spill*uPower*stops*retract*(1.-.94*pane);
+    light*=1.-.59*pane*smoothstep(.20,.41,size);
   }
   if(uWorld==3) {
     vec3 crown=normalize(vec3(0.,17.65,36.)-origin);
@@ -902,7 +936,7 @@ void main() {
     vec3 sampleLight=texture(uScene,v_uv+d).rgb;
     halo+=max(sampleLight*sampleLight*4.-.48,0.);
   }
-  light+=halo*(.017+.012*build+.021*drop);
+  light+=halo*(.017+.012*build+.021*drop)*(uRoseGear>=0.?.37:1.);
   float spark=0.;
   for(int i=0;i<2;i++) {
     float plane=4.+float(i)*7.;
@@ -1088,7 +1122,7 @@ void main() { o=texture(uImage,v_uv); }`;
           let roseLift=index===3?4.38:8.67, roseRadius=4.02, roseGear=-1;
           const handoff=opts.handoff;
           if(handoff?.kind==='4to5' && handoff.role==='in') {
-            const p=handoff.p, pull=smooth((p-.43)/.57);
+            const p=handoff.p, pull=smooth((p-.455)/.545);
             index=3;
             const dawn=shot(0,0);
             const aim=dawn[1].map((v,i)=>lerp([0,8.67,12][i],v,pull));
@@ -1098,7 +1132,10 @@ void main() { o=texture(uImage,v_uv); }`;
             const riseOut=smooth((p-.74)/.23);
             // The doorway starts behind the camera. Keep it in the scene as
             // we pass through it so the arch enters at the viewport edges.
-            camera=[eye,aim,lerp(1.19,dawn[2],pull),0,0,0,lerp(12,108,riseOut),0,1,dawn[9]*pull];
+            // The front plane of the glass is .14 ahead of the rose
+            // wall. Match the watch's outer tooth, including that depth.
+            const lens=4.02/((12-.14-4.57)*DotViz._paradoxMovement.escapeRadius);
+            camera=[eye,aim,lerp(lens,dawn[2],pull),0,0,0,lerp(12,108,riseOut),0,1,dawn[9]*pull];
             roseLift=8.67+riseOut*7.8;
             roseRadius=lerp(4.02,.08,riseOut);
             roseGear=smooth((p-.135)/.335);
