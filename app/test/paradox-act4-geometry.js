@@ -4,7 +4,7 @@
 const assert = require('node:assert/strict');
 const {
   movementLayout, patentStudy, profiles, pitchRadius, toothAngle,
-  train, oddTrain, oddRear, escapeWheel, escapeRadius, wheelAngle, wheelApproach, chapters, strikeTime, platingSpan, platingEnd,
+  train, oddTrain, oddRear, escapeWheel, escapeRadius, wheelAngle, wheelApproach, seatWheel, chapters, strikeTime, platingSpan, platingEnd,
 } = require('../pages/visualizer/paradox-act4');
 
 // Every plate, post and tooth must be solid before the defocus channel
@@ -29,6 +29,24 @@ assert.ok(strikeTime('escape-wheel')<strikeTime('cage-upper'));
 // final orthographic half-span, independent of the number of teeth.
 const escapeTip = Math.max(...profiles.get(escapeWheel.n).map(([x,y])=>Math.hypot(x,y)));
 assert.ok(Math.abs(escapeTip / (2 * .59) - escapeRadius) < 1e-8);
+// Every possible stop of the cage must rotate to the nearest lead, in
+// one direction, and finish before the brass gives way to the glass.
+for (let angle = -60; angle < 60; angle += .071) {
+  const end = seatWheel(angle, .42), lead = (end + .18) / (Math.PI / 4) - .5;
+  assert.equal(seatWheel(angle, .175), angle);
+  assert.ok(Math.abs(lead - Math.round(lead)) < 1e-10);
+  assert.ok(Math.abs(end - angle) <= Math.PI / 8 + 1e-11);
+  for (const fps of [29, 60]) {
+    let remaining = Math.abs(end - angle);
+    for (let frame = fps; frame <= 2.5 * fps; frame++) {
+      const current = seatWheel(angle, frame / (fps * 6));
+      assert.ok(Math.abs(end - current) <= remaining + 1e-11);
+      assert.ok((end - current) * (end - angle) >= -1e-11);
+      remaining = Math.abs(end - current);
+    }
+    assert.ok(remaining < 1e-11);
+  }
+}
 // Each speed starts from the actual tooth and arrives at the same locked
 // pose. An immediate jump may have no lead, a normal exit has up to a bar.
 for (const home of [true, false]) for (const lead of [0, 0.25, 3.98, 4]) {

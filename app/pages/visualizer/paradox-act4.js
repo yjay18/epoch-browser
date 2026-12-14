@@ -407,6 +407,14 @@
         float r = length(p.xy);
         p.xy *= mix(aMaterial.z, 1.0, clamp((r - 0.5) * 2.0, 0.0, 1.0)) / max(r, 1e-4);
       }
+      // Outside the drawing phase w encodes the escape wheel's
+      // retreat. Fold the actual tip vertices back against its rim
+      // in both passes, retaining the shape of the four spokes.
+      if(aMaterial.w>=4.) {
+        float r=length(p.xy), settle=smoothstep(.191,.341,aMaterial.w-4.);
+        float seat=.432;
+        p.xy*=1.-settle*.98*max(0.,r-seat)/max(.001,r);
+      }
       return p;
     }`;
   const SHADOW_VS = `#version 300 es
@@ -546,7 +554,17 @@
       float NoL = max(dot(N, uKeyDir), 0.0);
       float shadow = evalShadow(N);
       float depthNorm = clamp((vViewZ - (uCamDist - 3.6)) / 7.2, 0.02, 0.98);
-      if (vMaterial.z>=0.) {
+      if (vMaterial.z>=4.) {
+        float t=vMaterial.z-4.;
+        float angle=atan(vLocal.y,vLocal.x)-.18;
+        // The tooth cuts recede before the spokes become lead. The
+        // eight divisions are machined in the wheel's own coordinates.
+        float groove=.021*cos(8.*angle)+.049*(.5-length(vLocal.xy));
+        float lead=smoothstep(.299,.343,t-groove);
+        depthNorm=.46+.5*lead;
+      } else if (vMaterial.z>=2.) {
+        depthNorm=.96-.5*(vMaterial.z-2.);
+      } else if (vMaterial.z>=0.) {
         // While the lens is locked square to the paper there is no
         // defocus. Reuse its channel for the surface deposit. Keep the
         // depth attachment in charge of occlusion, including small holes.
@@ -1448,6 +1466,14 @@
   const draftCam = { target: [0, 0, 0], pitch: 0, yaw: 0, size: DRAFT_SIZE, focus: 0 };
   const barrelCamera = actCameras.winding;
   const draftHalfScale = (asp) => max(1, 1.6 / asp);
+  // A spoke sits .18 radians ahead of the first tooth. Seat that
+  // spoke on the nearest of the eight leads, never more than 22.5°.
+  function seatWheel(angle, progress) {
+    const sector=PI/4, heading=angle+.18;
+    const offset=heading-sector*(Math.floor(heading/sector)+.5);
+    return angle-offset*ease5((progress-.175)/.213);
+  }
+
   // Integrate a linear brake. Aim at the final jewel position throughout
   // the push so the camera never chases the spinning cage.
   function wheelApproach(start, lead, elapsed, home) {
@@ -1461,7 +1487,7 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { movementLayout, patentStudy, profiles, pitchRadius, toothAngle, train, oddTrain, oddRear, escapeWheel, escapeRadius, wheelAngle, wheelApproach, chapters, strikeTime, platingSpan, platingEnd };
+    module.exports = { movementLayout, patentStudy, profiles, pitchRadius, toothAngle, train, oddTrain, oddRear, escapeWheel, escapeRadius, wheelAngle, wheelApproach, seatWheel, chapters, strikeTime, platingSpan, platingEnd };
   }
   if (typeof DotViz === 'undefined') return;
 
@@ -1564,7 +1590,8 @@
           let center, scale, rot, key;
           // The silhouettes lift along their existing arbors into the macro camera.
           center = [x, y, z];
-          rot = rot3(flip ? PI : 0, 0, angle);
+          const engaged = id==='escape-wheel' && stage.glass>=0;
+          rot = rot3(flip ? PI : 0, 0, engaged ? seatWheel(angle,stage.glass) : angle);
           key = part.screw ? 'screw' : shape === 'gear' ? 'gear' + part.n : shape;
           if (shape === 'gem') {
             center[2] = flip ? hi : lo;
@@ -1589,7 +1616,7 @@
           } else if (stage.release > 0) {
             // The concentric racks slide clear while the escape wheel
             // remains on its own arbor. Move whole assemblies together.
-            const k = stage.release;
+            const k=stage.release + 3.16*ease((stage.glass-.159)/.264);
             if (part.gimbal != null) {
               const factor = 1 + .68 * k;
               center[0] *= factor; center[1] *= factor;
@@ -1614,7 +1641,14 @@
           dst[offset + 18] = mat;
           dst[offset + 19] = material === 'crystal' ? crystal : part.brush || brush || 0;
           dst[offset + 20] = shape === 'ring' || shape === 'arc' ? part.ri / part.r : -1;
-          dst[offset + 21] = stage.plating ? clamp((stage.ink-strikeTime(id))/platingSpan) : -1;
+          let mark=stage.plating ? clamp((stage.ink-strikeTime(id))/platingSpan) : -1;
+          if (stage.glass>.12) {
+            if (id==='escape-wheel') mark=4+stage.glass;
+            else if (id==='escape-arbor') mark=3-ease((stage.glass-.158)/.163);
+            else if (id==='mainplate' || id==='cage-floor' || id==='cage-bed') mark=2;
+            else mark=3-ease((stage.glass-.347)/.112);
+          }
+          dst[offset+21]=mark;
         }
         for (const batch of batches.values()) {
           if (!batch.count) continue;
@@ -1816,7 +1850,7 @@
           const odd = a === 'odd-train' || b === 'odd-train';
           const plating = in34>=0 && in34<platingEnd;
           collect(layout, ed, camera, mini, crystal, {
-            ink: in34, plating,
+            ink: in34, plating, glass: out45,
             odd, watch: a !== 'odd-train' || Boolean(b),
             retract, release: out45 > 0 ? ease((out45 - .04) / .31) : 0,
             pivot: out45 > 0 ? layout.parts.find(part => part.id === 'escape-wheel') : null,
@@ -1912,8 +1946,8 @@
           gl.uniform1i(u.uBloom, 1);
           gl.uniform2f(u.uTexel, 1 / w, 1 / h);
           gl.uniform1f(u.uFocus, 0.5 - camera.focus / 7.2);
-          gl.uniform1f(u.uStamp, plating ? 2 : in34>=0 ? 1 : 0);
-          const focus = in34 < 0 ? 1 : ease((in34 - .712) / .288);
+          gl.uniform1f(u.uStamp, plating||out45>.12 ? 2 : in34>=0 ? 1 : 0);
+          const focus = out45>=0 ? 1.-ease(out45/.12) : in34<0 ? 1 : ease((in34-.712)/.288);
           gl.uniform1f(u.uDofStrength, mini ? 0 : focus * (camera.size < 2 ? 3.7 : 1.48));
           const backlight = out45 < 0 ? 0 : ease5((out45 - 0.05) / 0.33);
           gl.uniform1f(u.uExposure, 1.08 + 0.04 * kick + 0.35 * backlight);
@@ -1924,7 +1958,7 @@
           gl.activeTexture(gl.TEXTURE0);
           gl.bindTexture(gl.TEXTURE_2D, null);
           if (!opts?.journeyLyrics) drawLyrics(audio, t, outW, outH);
-          if (out45 >= 0) return wheelBeat * TAU / 4 + wheelAngle(escapeWheel, wheelBeat);
+          if (out45 >= 0) return seatWheel(wheelBeat*TAU/4+wheelAngle(escapeWheel,wheelBeat),out45);
         },
 
         dispose() {

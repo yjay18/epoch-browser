@@ -124,58 +124,30 @@ void main() {
   o=vec4(col,1.);
 }`;
 
-  // Act IV's face-on wheel and Act V's pane share the center and rim.
-  // Light separates the panes along the radial leads before the lens withdraws.
+  // Backlight the dark plate through the openings of the moving parts.
+  // Alpha here is the actual escapement, posts and cage. The underlying
+  // window has the same spokes in the same orientation as the wheel.
   const HO_4TO5_FS = HEAD + `
 uniform sampler2D uA, uB;
-uniform vec2 uRes;
-uniform float uP, uWheelPhase, uWheelRadius;
-void main() {
-  vec3 metal=texture(uA,v_uv).rgb;
-  if(uP<=.13) { o=vec4(metal,1.); return; }
-  vec3 cathedral=texture(uB,v_uv).rgb;
-  if(uP>=.52) { o=vec4(cathedral,1.); return; }
-  vec2 aspect=vec2(uRes.x/uRes.y,1.);
-  vec2 q=(v_uv-.5)*aspect/uWheelRadius;
-  float r=length(q);
-  const float sector=.7853981634;
-  float angle=uWheelPhase+.18;
-  float gear=smoothstep(.135,.470,uP);
-  float carved=smoothstep(.48,.97,gear);
-  // Clockwise movement of the metal and the glazing uses the same
-  // shortest arc as the live rose. The ruby stays at the exact centre.
-  float delta=mod(angle+sector,.7853981634)-.3926990817;
-  float spin=delta*carved;
-  vec2 m=mat2(cos(spin),sin(spin),-sin(spin),cos(spin))*q;
-  float a=atan(m.y,m.x+.000001)-angle;
-  float fold=abs(mod(a,sector)-.5*sector);
-  vec2 petal=vec2(cos(fold),sin(fold))*r;
-  float fill=smoothstep(.146,.402,uP);
-  float cell=length((petal-vec2(.686,0.))*vec2(1.,1.61-.61*fill));
-  float rim=cell-.253*fill;
-  float opening=1.-smoothstep(-.009,.010,rim);
-  float hub=1.-smoothstep(-.008,.009,r-.341*smoothstep(.146,.328,uP));
-  float activation=smoothstep(.146,.20,uP);
-  float arc=abs(sin(a*2.));
-  float bridge=smoothstep(.385,.466,uP);
-  float spoke=(1.-smoothstep(.049,.073,arc*r))*smoothstep(.10,.18,r)*(1.-smoothstep(.79,.896,r));
-  // Gold surrounds grow along the paths of the receding wheel teeth.
-  float petals=max(opening,hub)*activation;
-  float lead=1.-smoothstep(-.014,.016,r-.93*smoothstep(.28,.413,uP));
-  lead*=1.-spoke*(1.-bridge);
-  float sweep=smoothstep(.32,.517,uP);
-  float limit=.81+(length(aspect)*.5/uWheelRadius+.17-.81)*sweep;
-  float jamb=r+.076*cos(a*8.)-limit;
-  float stone=(1.-smoothstep(-.026,.018,jamb))*smoothstep(.32,.40,uP);
-  float gasket=exp(-abs(rim)*139.)*activation*(1.-bridge);
-  float bevel=exp(-abs(jamb)*54.)*sin(sweep*3.14159);
-  // Keep the outer casing square to the face until the stone takes it.
-  vec2 offset=mix(m,q,smoothstep(.84,1.10,r));
-  offset/=1.+.26*sweep*smoothstep(.79,1.08,r);
-  metal=texture(uA,.5+offset*uWheelRadius/aspect).rgb;
-  vec3 color=mix(metal,cathedral,max(petals,max(lead,stone)));
-  color+=vec3(.62,.313,.088)*(gasket+.74*bevel);
-  o=vec4(clamp(color,0.,1.),1.);
+uniform float uP;
+void main(){
+  vec4 plate=texture(uA,v_uv);
+  if(uP<=.13){o=vec4(plate.rgb,1.);return;}
+  vec3 glass=texture(uB,v_uv).rgb;
+  if(uP>=.52){o=vec4(glass,1.);return;}
+  vec3 light=glass*glass;
+  float brilliance=dot(light,vec3(.36,.51,.13));
+  // Coloured light catches the engraving first. The stone behind
+  // the plate receives the spill while the posts clear the view.
+  float lightUp=smoothstep(.13,.317,uP);
+  float polished=smoothstep(.153,.299,uP);
+  float pane=smoothstep(.008,.296,brilliance);
+  float spark=lightUp*(1.-smoothstep(.328,.508,uP));
+  vec3 enamel=plate.rgb*(1.-polished);
+  vec3 opening=glass*(.72*lightUp+.28*smoothstep(.255,.508,uP));
+  opening+=enamel+spark*light*(.066+.062*pane);
+  vec3 copper=plate.rgb+spark*(vec3(.118,.054,.014)+light*.21);
+  o=vec4(mix(opening,copper,plate.a),1.);
 }`;
 
   const PAPER_HANDOFF = HEAD + `
@@ -463,8 +435,6 @@ void main() { o = texture(uImage, v_uv); }`);
         gl.uniform2f(u.uRes, W, H);
         if (u.uTexel) gl.uniform2f(u.uTexel, 1 / hoW, 1 / hoH);
         gl.uniform1f(u.uP, clamp(p));
-        if (u.uWheelPhase) gl.uniform1f(u.uWheelPhase, outgoing ?? 0);
-        if (u.uWheelRadius) gl.uniform1f(u.uWheelRadius, DotViz._paradoxMovement.escapeRadius);
         if (u.uSun) gl.uniform3fv(u.uSun, arrival || [.155, .70, .065]);
         if (u.uTip) gl.uniform3fv(u.uTip, arrival || [.5, .5, .008]);
         if (u.uBed && outgoing) {

@@ -570,7 +570,7 @@ vec3 glass(vec3 p,float material, float t) {
   float body=.64+.24*noise(q*1.45)+.10*sin(q.x*4.+q.y*.7);
   if(material>4.5) {
     vec2 rose=p.xy-vec2(0.,uRoseLift);
-    float turn=uRoseGear<0.?0.:repeat(uWheelPhase+.18+PI/8.,PI/4.)*(1.-smoothstep(.48,.97,uRoseGear));
+    float turn=uRoseGear<0.?0.:repeat(uWheelPhase+.18+PI/8.,PI/4.)*(1.-smoothstep(.841,.99,uRoseGear));
     float cs=cos(turn), sn=sin(turn);
     vec2 disk=mat2(cs,-sn,sn,cs)*rose/uRoseRadius;
     vec2 roseData=rosePattern(disk*uRoseRadius,uRoseRadius);
@@ -624,12 +624,12 @@ vec3 glass(vec3 p,float material, float t) {
       float phaseCos=cos(phase), phaseSin=sin(phase);
       vec2 spoke=sector(mat2(phaseCos,-phaseSin,phaseSin,phaseCos)*wheel,4.);
       float angle=atan(wheel.y,wheel.x)-uWheelPhase;
-      float carved=smoothstep(.20,.94,uRoseGear);
-      float rim=1.-smoothstep(.043,.061,abs(radial-.830));
+      float carved=smoothstep(.48,.971,uRoseGear);
+      float rim=1.-smoothstep(.051,.076,abs(radial-.756));
       float tooth=smoothstep(.24,.56,cos(angle*15.))*smoothstep(.845,.910,radial);
-      float width=mix(.071,.030,carved);
+      float width=mix(.051+.062*radial,.017,carved);
       float rail=abs(spoke.y)-width-.017*sq(radial-.48);
-      float arm=(1.-smoothstep(-.009,.008,rail))*smoothstep(.155,.232,radial);
+      float arm=(1.-smoothstep(-.009,.008,rail))*smoothstep(.155,.232,radial)*(1.-smoothstep(.73,.858,radial));
       float lead=1.-smoothstep(.002,.027,abs(rail+.010));
       float features=max(max(rim,tooth*(1.-carved*.87)),arm);
       vec2 local=mat2(cs,-sn,sn,cs)*wheel;
@@ -644,7 +644,7 @@ vec3 glass(vec3 p,float material, float t) {
       vec3 brass=vec3(.39,.166,.057)*(.58+.42*turn)+vec3(.46,.238,.084)*lead*.58;
       vec3 limestone=vec3(.28,.136,.045)*(.71+.36*noise(wheel*36.));
       vec3 molding=mix(brass,limestone,carved);
-      molding+=vec3(.42,.21,.066)*(lead*arm+exp(-abs(radial-.851)*143.)*rim)*(.53+.33*turn);
+      molding+=vec3(.42,.21,.066)*(lead*arm+exp(-abs(radial-.811)*143.)*rim)*(.53+.33*turn);
       vec2 hot=wheel-vec2(-.026,.041);
       vec3 rubyHub=vec3(.99,.009,.023)*(.22+.89*exp(-dot(hot,hot)*490.));
       rubyHub+=vec3(.90,.32,.40)*exp(-dot(hot,hot)*1850.);
@@ -653,9 +653,9 @@ vec3 glass(vec3 p,float material, float t) {
       float glazing=smoothstep(.08,.47,uRoseGear+.10*cos(angle*8.)-.16*radial);
       vec3 inlays=mosaic*mix(.24,.77,carved);
       vec3 glasswork=mix(recess,inlays,glazing*(1.-features*.91));
-      glasswork=mix(glasswork,molding,features*(1.-smoothstep(.69,1.,uRoseGear)));
+      glasswork=mix(glasswork,molding,features*(1.-smoothstep(.72,.99,uRoseGear)));
       glasswork+=vec3(.53,.252,.078)*foliate*(1.-carved*.58);
-      mosaic=mix(glasswork,mosaic,smoothstep(.65,1.,uRoseGear));
+      mosaic=mix(glasswork,mosaic,smoothstep(.6,.953,uRoseGear));
       mosaic=mix(mosaic,rubyHub,bearing*(1.-smoothstep(.63,1.,uRoseGear)));
     }
     return mosaic;
@@ -917,7 +917,14 @@ float rayTube(vec3 origin,vec3 rd,float stop,float gate,float offset,float width
   float clip=smoothstep(-1.6,.70,close/sigma)*smoothstep(-1.50,.72,(stop-close)/sigma);
   vec3 p=origin+rd*nearT;
   float visible=smoothstep(-7.6,-5.7,p.x)*(1.-smoothstep(4.5,7.5,p.x));
-  return exp(-dot(a+v*nearT,a+v*nearT))*clip*sigma*exp(-nearT*.048)*visible;
+  vec2 section=a+v*nearT;
+  // Irregular mullions divide a shaft into grazing bands. They are
+  // measured in the window's cross-section, never lens coordinates.
+  float s=section.x-.19*section.y;
+  float bar=smoothstep(.04,.31,abs(sin(s*6.8+.28)));
+  float lead=smoothstep(.074,.41,abs(sin(s*14.3-1.6)));
+  float pane=mix(1.,.51+.29*bar+.19*lead,smoothstep(.0,.30,width)*uDoorFlag);
+  return exp(-dot(section,section))*clip*sigma*exp(-nearT*.048)*visible*pane;
 }
 void main() {
   vec3 rd=ray(v_uv), origin=uEye;
@@ -937,7 +944,7 @@ void main() {
   float drop=smoothstep(.72,1.,uGrowth);
   vec3 warm=mix(uSun*vec3(1.,.83,.56),vec3(.21,.48,1.),uNight)
     *(.24+.14*uMusic.x+.087*build)*uPower;
-  warm*=mix(1.,1.53,uDoorFlag);
+  warm*=mix(1.,1.31,uDoorFlag);
   warm*=1.+.79*uNight;
   bool submerged=origin.y<0.;
   vec3 nearOrigin=vec3(origin.x,abs(origin.y),origin.z);
@@ -996,8 +1003,8 @@ void main() {
     float fine=pow(.5+.5*cos(a*24.-r*.14),11.);
     if(uRoseGear>=0.) {
       // The window must read before the side shafts enter the nave.
-      float clear=smoothstep(.14,.61,size);
-      light*=mix(1.,.026,clear);
+      float clear=smoothstep(.098,.397,size);
+      light*=mix(.54+.46*uDoorFlag,.028,clear);
     }
     float spill=exp(-r*1.9)*(.067+spoke*(.087+.28*drop)+fine*.11*build+drop*.090*streaming)
       *smoothstep(.025,.66,rd.z)*smoothstep(.58,.98,dot(rd,cone));
@@ -1236,14 +1243,18 @@ void main() { o=texture(uImage,v_uv); }`;
           let roseLift=index===3||index===4?roseCenter:8.67, roseRadius=4.02, roseGear=-1;
           const handoff=opts.handoff;
           if(handoff?.kind==='4to5' && handoff.role==='in') {
-            const p=handoff.p, pull=smooth((p-.455)/.545);
+            const p=handoff.p, ride=smooth((p-.416)/.584);
+            // Equal ratios of subject distance occupy comparable screen
+            // distances. Ease past the arch before gathering speed.
+            const ratio=29/7.43;
+            const pull=lerp(ride,(Math.pow(ratio,ride)-1)/(ratio-1),.43);
             index=3;
             const dawn=shot(0,0);
             const aim=dawn[1].map((v,i)=>lerp([0,8.67,12][i],v,pull));
             const eye=dawn[0].map((v,i)=>lerp([0,8.67,4.57][i],v,pull));
             // Withdraw the tracery into the depth haze before the first
             // nave shot. A last-frame switch misses the cut at 30 Hz.
-            const riseOut=smooth((p-.74)/.23);
+            const riseOut=smooth((p-.781)/.218);
             // The doorway starts behind the camera. Keep it in the scene as
             // we pass through it so the arch enters at the viewport edges.
             // The front plane of the glass is .14 ahead of the rose
@@ -1251,7 +1262,7 @@ void main() { o=texture(uImage,v_uv); }`;
             const lens=4.02/((12-.14-4.57)*DotViz._paradoxMovement.escapeRadius);
             camera=[eye,aim,lerp(lens,dawn[2],pull),0,0,0,lerp(12,108,riseOut),0,1,dawn[9]*pull];
             roseLift=8.67+riseOut*7.8;
-            roseRadius=lerp(4.02,.08,riseOut);
+            roseRadius=lerp(4.02,.08,smooth((riseOut-.48)/.52));
             roseGear=smooth((p-.135)/.335);
             focus=0;
           }
@@ -1283,7 +1294,8 @@ void main() { o=texture(uImage,v_uv); }`;
           }
           const intensity=(ctx.intensity||1)*(ctx.mode==='home'?.7:1);
           const clock=posed ? (posed.at ?? 7)+t*.15 : t;
-          const doorway=handoff?.kind==='4to5'?smooth((handoff.p-.56)/.38):index===0?1:0;
+          const doorway=handoff?.kind==='4to5' ? smooth((handoff.p-.56)/.38)
+            : index===0 ? 1-smooth((progress-.64)/.36) : 0;
           const rise=handoff?0:index===3?smooth((progress-.52)/.74):index===4?smooth((.48+progress*1.3)/.74):0;
           const nest=index===4&&!handoff?progress:0;
           const power=lerp(index===0?.98:index===3?lerp(1.23,.98,doorway):index===4?lerp(1.23,1.18,smooth(nest)):index===5?lerp(1.18,1.01,approach):index===7?1.09:1.01,1.09,portal)
