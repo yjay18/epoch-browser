@@ -406,7 +406,7 @@ function watched(P) {
  * fails ("Current display surface not available for capture"); only the test modes' offscreen views ever painted. While
  * the ghost panel is the tab on screen, each ghost is shown at the very bottom of the window, under the panel's own
  * opaque view: it paints (and its page sees itself as visible) but the owner never sees it there. Replay also keeps
- * ghosts painting below a native opaque cover, even while the panel is closed.
+ * ghosts painting below an opaque web view cover (§423), even while the panel is closed.
  */
 function reveal(g, on) {
   if (g.embedded || g.shownAs != null || (peeking && peeking.id === g.id) || g.wc.isDestroyed() || !!g.revealed === on) return;
@@ -414,8 +414,12 @@ function reveal(g, on) {
   if (!win || win.isDestroyed()) return;
   g.revealed = on;
   if (on) {
-    // Native opaque cover: a recording ghost paints, but cannot show through transparent owner pages.
-    if (!g.shield) { g.shield = new (require('electron').View)(); g.shield.setBackgroundColor('#09090a'); }
+    // §423: the opaque cover is a web view. On macOS a plain View paints beneath every web view, so the ghost showed
+    // through a tab that had not drawn yet (a new tab, a sleeping tab waking). ponytail: one blank renderer per ghost.
+    if (!g.shield) {
+      g.shield = new (require('electron').WebContentsView)({ webPreferences: { javascript: false, sandbox: true, contextIsolation: true, nodeIntegration: false } });
+      g.shield.setBackgroundColor(require('./motion').color(g.profile)); g.shield.webContents.loadURL('about:blank').catch(() => {});
+    }
     g.view.setVisible(false);
     win.contentView.removeChildView(g.view); win.contentView.removeChildView(g.shield);
     g.shield.setBounds(area(g.profile)); win.contentView.addChildView(g.shield, 0); g.shieldWin=win;
@@ -669,7 +673,7 @@ function end(g, reason, destroy = true) {
   if (ghosts.get(g.id) !== g) return;
   ghosts.delete(g.id);
   g.replay?.end();
-  if (g.shield) { try { g.shield.setVisible(false); g.shieldWin?.contentView.removeChildView(g.shield); } catch {} g.shield=null; }
+  if (g.shield) { try { g.shield.setVisible(false); g.shieldWin?.contentView.removeChildView(g.shield); g.shield.webContents.close(); } catch {} g.shield=null; }
   if (g.shownAs != null) destroy = false; // the owner is using it: stopping the task leaves it as a normal tab
   if (peeking && peeking.id === g.id) unpeek();
   for (const [ev, fn] of g.listeners) g.wc.removeListener(ev, fn);

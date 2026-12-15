@@ -15576,3 +15576,12 @@ Checks: `node page-capture.js`; `node mcp-server.js`; the hidden `mcp` suite scr
 - Only the MCP bridge passes `real`. The chat agent and /do keep synthetic input. Agents use it when a normal click did nothing, and the Flow recipe uses it for Start generation.
 
 Checks: `node mcp-server.js`; the hidden `mcp` suite real-clicks a button that ignores synthetic clicks, at 1× and 1.5× zoom. It checks that the owner's input count stays unchanged (it fails without the filter), and that a covered control, a file field and a payment button are refused. The file-picker interception has no end-to-end test, because a failing one would open a Finder window during tests.
+
+## 423. Cover background ghosts with a web view
+
+- The owner saw an agent's ghost tab flash for about a second when opening a new tab or returning to an old one (2026-12-15, while an outside agent drove Google Flow). Replay is on by default, so every ghost stays revealed at the bottom of the window with §50's opaque cover above it.
+- That cover was a plain `View`. On macOS a plain View paints in the window's own layer, beneath every web view, so it never covered the ghost. Normally the owner's tab hides the ghost anyway; a tab that has not drawn its first frame does not, and a new tab or a sleeping tab waking is exactly that.
+- The cover is now a `WebContentsView` with scripts off, a blank page and the theme's background colour, so it sits in the same native stack as the ghost and the owner's tabs. It closes with its ghost.
+- It costs one small blank renderer per revealed ghost; sharing one cover per window would save that memory if many ghosts run at once.
+
+Checks: the hidden `pass6` suite checks that the cover is a blank web view without scripts, that it sits above the ghost and below the owner's tab, and that it closes with the ghost. Offscreen test windows cannot show macOS layering, so whether anything flashes is checked by eye in the installed app.

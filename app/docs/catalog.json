@@ -4870,6 +4870,13 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "423": {
+      "summary": "Cover background ghosts with a web view",
+      "areas": ["ghost-viewer", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "50", "scope": "The opaque cover over revealed ghosts is a blank web view, since a plain View paints beneath web views on macOS"}
+      ]
+    },
     "422": {
       "summary": "Real clicks for controls that ignore synthetic ones",
       "areas": ["ghost-viewer", "build-install", "tests"],

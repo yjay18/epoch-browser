@@ -272,11 +272,15 @@ module.exports = async h => {
     check('6 while the panel is on screen the ghost paints under it (shown, at the bottom of the window)', !!await until(() => { const v = view(); return v && v.revealed && v.view.getVisible() && Wr.win.contentView.children[0] === v.view; }));
     tabs.activate(web);
     check('6 recording keeps the ghost below an opaque native cover when the panel closes', !!await until(() => { const v = view(), children=Wr.win.contentView.children; return v && v.revealed && v.view.getVisible() && v.shield?.getVisible() && children.indexOf(v.shield)>children.indexOf(v.view) && children.indexOf(Wr.tabs.viewOf(Wr.tabs.activeId()))>children.indexOf(v.shield); }, 4000));
+    // §423: on macOS only another web view can cover a web view; a plain View paints beneath all of them
+    const shieldWc = view()?.shield?.webContents;
+    check('423 the cover is a blank web view without scripts', !!shieldWc && !shieldWc.isDestroyed() && !!await until(() => shieldWc.getURL() === 'about:blank') && shieldWc.getLastWebPreferences?.().javascript === false);
 
     release();
     await idle();
     rep = await lastReply();
     check('6 the task ends: its one background tab closes with a one-line note', !!await until(() => ghost.list().length === 0) && rep.note === 'Closed 1 background tab', rep);
+    check('423 the cover closes with its ghost', !!shieldWc && !!await until(() => shieldWc.isDestroyed()));
     check('341 matching chat receives the direction on its next model step', JSON.stringify(wire.at(-1).messages).includes('Owner, while you were working: Only the direct trains'));
     check('341 a closed ghost can no longer steer', (await h.invoke('ghosts:steer', GP, steering)).error==='not-found');
 
