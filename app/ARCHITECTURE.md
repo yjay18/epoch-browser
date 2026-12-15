@@ -15585,3 +15585,13 @@ Checks: `node mcp-server.js`; the hidden `mcp` suite real-clicks a button that i
 - It costs one small blank renderer per revealed ghost; sharing one cover per window would save that memory if many ghosts run at once.
 
 Checks: the hidden `pass6` suite checks that the cover is a blank web view without scripts, that it sits above the ghost and below the owner's tab, and that it closes with the ghost. Offscreen test windows cannot show macOS layering, so whether anything flashes is checked by eye in the installed app.
+
+## 424. Bring the existing macOS profile into Epoch Browser once
+
+The packaged Mac app takes the instance lock and runs `port-dot.js` synchronously before importing stores. Smoke, shot, e2e and development runs skip it. The marker records only a date and file count. Existing Epoch stores or an absent source settle the decision without a Keychain call. A live source lock, denied access or a copy error stops startup before profile creation. The dialog waits for readiness.
+
+The old app remains usable. The system utility reads the old safe storage item and receives the new item through interactive stdin, with the running bundle trusted. Verify the destination before copying. Keep command input, output and exceptions out of diagnostics. Clone regular files on APFS, omit caches, links, runtime sockets and discovery, and move the staged entries into place before the marker. Completed staging can resume after an interruption. Copy connector tokens only into a missing destination.
+
+Only relocate known path fields. Recompute the local-file proof only for an authenticated original. Resolve the encrypted backup folder when read. The usual restore and profile migration checks still run afterwards.
+
+Check with `node port-dot.js`, using disposable paths and a fake runner.

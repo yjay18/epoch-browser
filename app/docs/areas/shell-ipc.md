@@ -19,6 +19,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§424. Take the instance lock before the packaged Mac data port. A blocked launch shows one dialog after ready and exits without loading profile modules or running quit-time writers.
+
 §413. Model list reads (`ai:providers` including the Settings-only agent projection, and `ai:models`) are passive. Opening a catalogue in a second window must not move the destination of the next shortcut or approval.
 
 §395. Show one app-link action per request. Keep the site and link type clear and the default focus on Cancel in the consent sheet.

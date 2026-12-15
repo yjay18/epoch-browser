@@ -260,7 +260,16 @@ function register(ctx, { safeStorage } = {}) {
   for (const P of profiles.list()) if (P.dir && !P.incognito) try { pruneImports(P.dir); } catch {}
   const root = ctx.root, safe = () => safeStorage || require('electron').safeStorage, pending = new Map(); let busy = false;
   const configFile = P => path.join(P.dir, 'backup.bin');
-  async function config(P) { const r = await readSealed(configFile(P), safe(), 16384); if (r.state === 'locked') throw new Error('Backup password is locked'); return r.state === 'ok' && r.data && typeof r.data === 'object' && !Array.isArray(r.data) ? r.data : {}; }
+  async function config(P) {
+    const r = await readSealed(configFile(P), safe(), 16384);
+    if (r.state === 'locked') throw new Error('Backup password is locked');
+    const data = r.state === 'ok' && r.data && typeof r.data === 'object' && !Array.isArray(r.data) ? r.data : {};
+    // The folder is sealed. Resolve a ported path on read without opening or re-encrypting any secrets at startup.
+    if (data.folder && readJson(path.join(root, '.ported-from-dot'), 256)?.count > 0) {
+      data.folder = require('./port-dot').moved(data.folder, path.join(path.dirname(root), 'Dot'), root);
+    }
+    return data;
+  }
   const issues = new Map();
   function changed(P) { ctx.forProfile?.(P)?.sendToAll?.('settings', 'backup:changed', {}); }
   async function save(P,c) {

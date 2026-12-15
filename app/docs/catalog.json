@@ -711,6 +711,7 @@
         "importers/temp-copies.js",
         "launch-guard.js",
         "migrate.js",
+        "port-dot.js",
         "pages/import-samples.js",
         "pages/import.css",
         "pages/import.html",
@@ -4868,6 +4869,14 @@
       "edges": [
         {"kind": "amends", "target": "285", "scope": "A sung word lights a star path or an orbital stream instead of drawing a second full line"},
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
+      ]
+    },
+    "424": {
+      "summary": "Bring the existing macOS profile into Epoch Browser once",
+      "areas": ["storage-import-recovery", "shell-ipc", "profiles-spaces", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "17", "scope": "A synchronous packaged Mac port precedes normal profile migration"},
+        {"kind": "amends", "target": "342", "scope": "Only authenticated session grants follow a relocated profile"}
       ]
     },
     "423": {

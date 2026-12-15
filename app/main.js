@@ -6,6 +6,20 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { app, BaseWindow, WebContentsView, ipcMain, Menu, session, components } = require('electron');
+const SMOKE = process.argv.includes('--smoke');
+const SHOT_AT = process.argv.indexOf('--shot');
+const SHOT = SHOT_AT > -1;
+// Serialise first launch before loading any store. A refused port must never reach normal quit-time writers.
+const SOLE = SMOKE || SHOT || app.requestSingleInstanceLock();
+if (!SOLE) return app.quit();
+const portIssue = require('./port-dot').startup(app, SMOKE || SHOT || !!process.env.DOT_TEST_USER_DATA);
+if (portIssue) {
+  app.whenReady().then(() => {
+    try { require('electron').dialog.showMessageBoxSync({ type: 'warning', message: portIssue, buttons: ['Quit'] }); }
+    finally { app.exit(1); }
+  });
+  return;
+}
 if (process.platform === 'win32') require('./feedback').installErrorRing(app);
 const tabs = require('./tabs');
 const internalPages = require('./internal-pages');
@@ -65,9 +79,6 @@ require('electron').protocol.registerSchemesAsPrivileged([{ scheme:'dot-lab', pr
 const BAR_H = 81;                // row 1 (38) + row 2 (42) + hairline (1); must equal --bar-h in shell/shell.css
 const BOOKMARKS_H = 28;           // the optional bookmarks bar (row 3): --bar-h is 109px under :root.bmbar
 const DOCK_W = 400;               // the chat side panel (16.9), right of the tab area
-const SMOKE = process.argv.includes('--smoke');
-const SHOT_AT = process.argv.indexOf('--shot');
-const SHOT = SHOT_AT > -1;
 if (SMOKE || SHOT) Object.assign(require('electron').shell, { openExternal: async () => {}, showItemInFolder: () => {} });
 const SHOT_ARG = SHOT ? process.argv[SHOT_AT + 1] : undefined;
 const SHOT_DIR = SHOT_ARG && !SHOT_ARG.startsWith('-') ? path.resolve(process.cwd(), SHOT_ARG) : null;
@@ -166,8 +177,6 @@ app.on('open-file', (e, file) => {
   if (started) { const W = Wof(profiles.lastUsed()); if (W) openFiles(W, [file]); }
   else if (pendingFiles.length < 32) pendingFiles.push(file);
 });
-const SOLE = SMOKE || SHOT || app.requestSingleInstanceLock();
-if (!SOLE) app.quit();
 // §283: a second launch (on Windows, every clicked link or file) waits until startup can route it, instead of being dropped
 let secondInstance = null;
 const pendingInstances = [];
@@ -1624,7 +1633,6 @@ function reportMigration(W, mig) {
 app.whenReady().then(async () => {
   require('./http').install(); // main-process fetch goes through Chromium's network stack (55): proxies, VPNs, hardened runtime
   if ((SMOKE || SHOT) && app.dock) { try { app.dock.hide(); } catch {} } // test runs never show a Dock icon or take focus
-  if (!SOLE) return;
   importers.startup();
   if (SMOKE && process.argv.includes('--net-probe')) { // diagnose a packaged build's main-process networking: no key is sent
     const r = await fetch('https://api.anthropic.com/v1/models').then(x => ({ ok: true, status: x.status }), e => ({ ok: false, error: String(e && e.message), cause: String(e && e.cause && (e.cause.code || e.cause.message)) }));

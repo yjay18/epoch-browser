@@ -16,6 +16,8 @@ Never run importers on real browser profiles in tests. Stage and verify before s
 
 ## Current rules
 
+§424. On packaged macOS first launch, `port-dot.js` clones the previous profile and connector tokens before restore. Never overwrite Epoch stores or disclose Keychain input or output. A completed stage resumes before normal startup. Run `node port-dot.js` with its injected fake runner.
+
 §375. Keep verification mandatory on install. Discard missing or unverifiable candidates, free staging independently of update history and allow another check. Preserve a valid download on insufficient room for the Mac copy. A switch write must succeed before the channel changes. About tracks updates:changed across windows.
 
 §373. History retains dirty state through a failed write and retries from live data, at most four times. A synchronous save supersedes queued and in-flight data only on success. Never reapply an earlier snapshot at close. Confirm removal only after the history file commits.
@@ -90,6 +92,7 @@ Done closes the active Import tab from the completed report.
 - [pages/import.css](../../pages/import.css) — Styles for import.
 - [pages/import.html](../../pages/import.html) — Markup for Import.
 - [pages/import.js](../../pages/import.js) — Import controls mounted in the trusted shell. Source strings use textContent; secrets never reach this view.
+- [port-dot.js](../../port-dot.js) — One-time macOS port before any profiles, sessions or encrypted stores open. Node-only checks use an injected runner.
 - [recovery.js](../../recovery.js) — A per-profile dirty marker. Logs contain process reasons only, never page data, and are opt-in.
 - [shell/import-view.js](../../shell/import-view.js) — Import is painted in the trusted shell; its backing tab has no bridge.
 - [storage-use.js](../../storage-use.js) — §209: how much the profile&#39;s capped stores use, for Settings › Privacy › Storage: agent replays, the Recall index and space snapshots, each beside…

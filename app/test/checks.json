@@ -5,6 +5,7 @@
   "node test/motion-shell.js",
   "node test/motion-pages.js",
   "node store.js",
+  "node port-dot.js",
   "node http.js",
   "node tabs.js",
   "node session.js",
