@@ -1896,15 +1896,16 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       await required('Overlay design patch preserves the Settings palette', () =>
         settings.get('visualizer').design === 'orbit' && settings.get('visualizer').palette === 'ember');
       check('Visualizer localStorage and palette migrate from Dot to Epoch', await lane.screen.executeJavaScript(`(() => {
-        localStorage.removeItem('epochviz:settings:topography');
-        localStorage.setItem('dotviz:settings:topography', JSON.stringify({ palette: 'dot', testMigrated: 1 }));
-        EpochViz.getSettings(EpochViz.getDesign('topography'));
-        const migrated = localStorage.getItem('epochviz:settings:topography');
-        localStorage.removeItem('epochviz:settings:topography');
-        localStorage.removeItem('dotviz:settings:topography');
+        const key = 'topography-legacy-fixture';
+        localStorage.removeItem('epochviz:settings:' + key);
+        localStorage.setItem('dotviz:settings:' + key, JSON.stringify({ palette: 'dot', testMigrated: 1 }));
+        const vals = EpochViz.getSettings({ id: key, settings: [{ key: 'testMigrated', default: 0 }] });
+        const migrated = localStorage.getItem('epochviz:settings:' + key);
+        localStorage.removeItem('epochviz:settings:' + key);
+        localStorage.removeItem('dotviz:settings:' + key);
         const legacyPal = EpochViz.setPalette('dot').id;
         EpochViz.setPalette('ember');
-        return legacyPal === 'epoch' && JSON.parse(migrated || '{}').palette === 'epoch' && JSON.parse(migrated || '{}').testMigrated === 1;
+        return legacyPal === 'epoch' && vals.testMigrated === 1 && JSON.parse(migrated || '{}').palette === 'epoch' && JSON.parse(migrated || '{}').testMigrated === 1;
       })()`));
       await lane.screen.executeJavaScript("document.querySelector('#design').value = 'paradox'; document.querySelector('#design').onchange()");
       await required('Act menu shows only for Paradox', () => lane.screen.executeJavaScript("!document.querySelector('#act-popup').hidden"));
