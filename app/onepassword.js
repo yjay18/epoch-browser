@@ -762,7 +762,7 @@ async function exportCsv(P, win, opts = {}) {
     const { dialog } = require('electron');
     const dialogOpts = {
       title: 'Export logins for 1Password',
-      defaultPath: 'dot-logins-1password.csv',
+      defaultPath: 'epoch-logins-1password.csv',
       filters: [{ name: 'CSV', extensions: ['csv'] }]
     };
     const res = (win && !win.isDestroyed())

@@ -49,7 +49,7 @@ async function page(W, route, navigate) {
   const d=s.demo ||= {id:null,session:null,styles:new Set(),generation:0,route:null,phase:'plain',closed:false};
   if(!d.setup) d.setup=(async()=>{
     // No server or bearer token: this allowlist exists only in this disposable session.
-    d.base='http://127.0.0.1/dot-tour/'; d.url=d.base+'article.html';
+    d.base='http://127.0.0.1/epoch-tour/'; d.url=d.base+'article.html';
     d.session=require('./temp-tabs').session(W.profile);
     await d.session.protocol.handle('http',request=>response(d.base,request));
     await d.session.protocol.handle('https',()=>new Response('',{status:403}));

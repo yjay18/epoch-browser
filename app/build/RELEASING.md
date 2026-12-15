@@ -46,13 +46,13 @@ Releases are feed-only (§247–§248). Every command stops at the first failure
    npm run release -- --feed --early --arch arm64 --notes "Early tester build notes"
    ```
    Useful flags:
-   - `--no-build`: skip `npm run dist` (and the Apple notarization env check) while still running every bundle check (`dot-release.json`, `codesign`, `spctl`, `stapler` on bundle and DMG, and `ditto`) on the existing `app/dist` output. Use this for resuming a failed/aborted release and for dry runs.
+   - `--no-build`: skip `npm run dist` (and the Apple notarization env check) while still running every bundle check (`epoch-release.json` or legacy `dot-release.json`, `codesign`, `spctl`, `stapler` on bundle and DMG, and `ditto`) on the existing `app/dist` output. Use this for resuming a failed/aborted release and for dry runs.
    - `--replace`: allow overwriting an existing ZIP or DMG only when neither live channel references the release assets (prints that a CDN may serve the old bytes for up to 60 s).
 
    Steps executed in order:
    1. Verifies a clean git working tree on `main`, a version newer than the live feed manifest, and that neither live channel references the target assets. Existing ZIP or DMG URLs also require `--replace`.
    2. Refuses before building if owner config, signing key or required env vars are missing.
-   3. Builds through `npm run dist` (unless `--no-build`), verifies `codesign`, `spctl`, `stapler` (app and DMG) and all four fields in the built bundle's `dot-release.json`. The bundle version, update feed and update key must match the release inputs. The tool then archives `Epoch Browser-<version>-<arch>.zip`.
+   3. Builds through `npm run dist` (unless `--no-build`), verifies `codesign`, `spctl`, `stapler` (app and DMG) and all four fields in the built bundle's `epoch-release.json` (or legacy `dot-release.json`). The bundle version, update feed and update key must match the release inputs. The tool then archives `Epoch Browser-<version>-<arch>.zip`.
    4. Writes and signs `epoch-update-<arch>.json` (or `epoch-update-early-<arch>.json`) with `platform: "darwin"`, `channel`, `notes` (≤500, control characters stripped) and Ed25519 `sig`. Early builds also include a separately signed DMG digest.
    5. Uploads the zip and then the DMG via `VERCEL_BIN blob put --cache-control-max-age 60` using `BLOB_READ_WRITE_TOKEN` from env only, and prints download sizes plus Vercel Blob's free plan limit (~10 GB/month).
    6. On regular builds, updates `payload.json` `downloads['mac-<arch>']` (keeping legacy `download` equal to `mac-arm64`), seals the site vault in `EPOCH_SITE_DIR` with `SEAL_STARS` (read from `EPOCH_SECRET_DIR/constellation.txt`) and `SEAL_PAYLOAD` (absolute path to `payload.json`) in env only, shows `git diff --stat`, and asks `y/N` before committing and pushing the site. Answering `N` or any failure before the manifest aborts without uploading the manifest and prints the exact `--no-build` resume command.

@@ -475,7 +475,7 @@ function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, p
   if (pick.isolated) require('./google-signin').hook(ses, P);
   if (pick.isolated) require('./blocker').attachSession(ses, P);
   const hold = spaceSes && !twin ? ext.holdSession(spaceSes) : null;
-  // No IPC; only the web sessions' page preload, in every frame, told by --dot-ghost to turn DRM off (30). Test modes
+  // No IPC; only the web sessions' page preload, in every frame, told by --epoch-ghost to turn DRM off (30). Test modes
   // render offscreen so capturePage works without a window server.
   const view = new WebContentsView({ webPreferences: { ...(ctx.isTest ? { offscreen: true } : {}), session: ses, sandbox: true,
     contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, disableDialogs: true, nodeIntegrationInSubFrames: true, additionalArguments: require('./streaming').pageArgs(true, P?.incognito === true),

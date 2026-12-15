@@ -103,7 +103,7 @@ module.exports = async ({check,until,tabs,loaded,P0,mainExports,BASE}) => {
           check('quick trace records example creation, URL and activation',events.some(e=>e.type==='create'&&e.tour) && events.some(e=>e.type==='url'&&e.tour) && events.some(e=>e.type==='activate'&&e.tour));
           check('quick trace never creates or activates the example outside Shield',events.filter(e=>e.tour).every(e=>e.mode==='tour'&&e.route==='shield'));
           check('quick trace never inserts CSS in the example',!events.some(e=>e.type==='css'&&e.tour));
-          check('quick trace keeps example navigation at the bundled URL',events.filter(e=>e.tour&&e.url).every(e=>e.url==='http://127.0.0.1/dot-tour/article.html'));
+          check('quick trace keeps example navigation at the bundled URL',events.filter(e=>e.tour&&e.url).every(e=>e.url==='http://127.0.0.1/epoch-tour/article.html'));
         }
         // Skip and Escape must also remove the example, including a pending restyle.
         for(const how of ['Skip','Escape']) {

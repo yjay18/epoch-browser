@@ -294,7 +294,7 @@ function onNavigated(tabId, url, P = profiles.fallback()) {
   if (!nonces.has(wc)) {
     wc.once('destroyed', () => { ownerInputs.delete(wc); for (const t of captures.get(wc)?.timers || []) clearTimeout(t); captures.delete(wc); });
     captures.set(wc, { tabId, P, timers: new Set(), generation: 0 });
-    nonces.set(wc, 'dot-' + require('node:crypto').randomBytes(12).toString('hex'));
+    nonces.set(wc, 'epoch-' + require('node:crypto').randomBytes(12).toString('hex'));
     wc.on('did-start-navigation', (d, _u, inPlace, isMain) => { // Electron 45: details object; older: positional args
       const main = d && d.isMainFrame !== undefined ? d.isMainFrame : isMain;
       const same = d && d.isSameDocument !== undefined ? d.isSameDocument : inPlace;

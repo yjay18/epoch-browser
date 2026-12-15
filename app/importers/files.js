@@ -133,8 +133,8 @@ if (require.main === module) {
     assert.deepEqual(apple, [{ url: 'https://apple.test', username: 'auser', password: 'apw', totp: 'otpauth://totp/Shop?secret=JBSWY3DPEHPK3PXP' }]);
     const op = parsePasswordsCsv('Title,Url,Username,Password,OTPAuth,Favorite,Archived,Tags,Notes\nMail,https://op.test,ouser,opw,JBSWY3DPEHPK3PXP,false,false,,');
     assert.deepEqual(op, [{ url: 'https://op.test', username: 'ouser', password: 'opw', totp: 'JBSWY3DPEHPK3PXP' }]);
-    const dot = parsePasswordsCsv('Title,Website,Username,Password,OTPAuth,Notes\ndot.test,https://dot.test,duser,dpw,otpauth://totp/dot.test?secret=JBSWY3DPEHPK3PXP,');
-    assert.deepEqual(dot, [{ url: 'https://dot.test', username: 'duser', password: 'dpw', totp: 'otpauth://totp/dot.test?secret=JBSWY3DPEHPK3PXP' }]);
+    const epoch = parsePasswordsCsv('Title,Website,Username,Password,OTPAuth,Notes\nepoch.test,https://epoch.test,duser,dpw,otpauth://totp/epoch.test?secret=JBSWY3DPEHPK3PXP,');
+    assert.deepEqual(epoch, [{ url: 'https://epoch.test', username: 'duser', password: 'dpw', totp: 'otpauth://totp/epoch.test?secret=JBSWY3DPEHPK3PXP' }]);
     const bw = parsePasswordsCsv(
       'folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n' +
       ',,login,Multi,,,,"https://first.test/login, https://second.test/login",buser,bpw,JBSWY3DPEHPK3PXP\n' +

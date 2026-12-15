@@ -257,7 +257,7 @@ async function worker(layer, code, files = []) {
       check(SB.localAddress(address), 'local address blocked ' + address);
     for (const u of [
       'file:///etc/passwd',
-      'unix:///private/tmp/dot.sock',
+      'unix:///private/tmp/epoch.sock',
       'http://127.1',
       'http://0x7f000001',
       'http://2130706433',

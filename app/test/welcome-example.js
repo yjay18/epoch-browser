@@ -22,7 +22,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     require:n=>n==='./temp-tabs'?{session:()=>ses,wipe(){}}:n==='./settings-store'?{aiOn:()=>true}:require(n)
   });
   const demo=module.exports;
-  const base='http://127.0.0.1/dot-tour/';
+  const base='http://127.0.0.1/epoch-tour/';
   const fire=async ms=>{const entry=[...timers].find(([,t])=>t.ms===ms);assert(entry,'pending '+ms+' ms timer');timers.delete(entry[0]);await entry[1].fn();};
   const response=demo.response(base,{url:base+'article.html'});assert.equal(response.status,200);
   const html=await response.text();assert(html.includes('Built in example'));assert(!/<script|https?:\/\//.test(html));

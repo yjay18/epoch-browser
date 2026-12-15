@@ -403,7 +403,7 @@ module.exports = async h => {
     writeM({ ...smf, version: '1.0.1' }); const v2 = crx._pack(sdir, v1.privateKey);
     store = { [`/store/${SID}.crx`]: v1.crx, [`/update/${SID}`]: Buffer.from('<gupdate><app appid="none"/></gupdate>') };
     ext._setStore({ crx: id => at(`/store/${id}.crx`), update: id => at(`/update/${id}`) });
-    const STORE_URL = `https://chromewebstore.google.com/detail/dot-store-test/${SID}`;
+    const STORE_URL = `https://chromewebstore.google.com/detail/epoch-store-test/${SID}`;
     const SE = open(STORE_URL);
     // the bar hears of the error page on the tab's next update, a moment after the tab itself records it
     check('31 no Add to Epoch over the store\'s error page', !!await until(async () => !!tabs.list().tabs.find(t => t.id === SE)?.error && (await bar()).add === null, 8000), await bar());

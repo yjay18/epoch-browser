@@ -71,7 +71,7 @@ module.exports = async h => {
   const pk = crx._pack(sdir), SID = pk.id;
   pkgs[`/store/${SID}.crx`] = pk.crx;
   ext._setStore({ crx: id => at(`/store/${id}.crx`), update: id => at(`/update/${id}`) });
-  const URL0 = `https://chromewebstore.google.com/detail/dot-shim-test/${SID}`;
+  const URL0 = `https://chromewebstore.google.com/detail/epoch-shim-test/${SID}`;
   const opened = new Set(), open = url => { const id = tabs.create({ url, space: 'home' }); opened.add(id); return id; };
   // a click: a real mouse press sent to the tab (main sees it as input-event), then the button's click with the page's user
   // activation (the test window is hidden, so the hidden renderer drops the press itself before it reaches the button)

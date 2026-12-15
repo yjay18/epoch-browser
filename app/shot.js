@@ -361,7 +361,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
 
     // the optional bookmarks bar (row 3), with the setting on
     const bm = require('./bookmarks');
-    for (const [u, t] of [[url, TITLE], ['https://example.com/', 'Example'], ['https://dot.test/notes', 'Epoch notes']]) bm.add({ url: u, title: t, space: tabs.currentSpace() });
+    for (const [u, t] of [[url, TITLE], ['https://example.com/', 'Example'], ['https://epoch.test/notes', 'Epoch notes']]) bm.add({ url: u, title: t, space: tabs.currentSpace() });
     settings.set('bookmarks', { bar: true });
     tabs.activate(web);
     await until('the bookmarks bar', () => S(`!document.querySelector('#bookmarks').hidden && document.querySelectorAll('#bookmarks a, #bookmarks button').length >= 3`));

@@ -1902,7 +1902,7 @@ if (require.main === module) {
   const base = { win, barHeight: 81, raiseShell() {}, onActive() {}, onSlash() {} };
   {
     const seen = [], titles = [], M = createManager({ ...base, spaces: mkSpaces(['home'], 'tour-'), onChange() {}, onVisit:v=>seen.push(v), onTitle:v=>titles.push(v) });
-    const demo = M.create({url:'http://127.0.0.1/dot-tour/fixture/article.html',tour:true});
+    const demo = M.create({url:'http://127.0.0.1/epoch-tour/fixture/article.html',tour:true});
     assert.equal(M.pageFor(demo),null,'the agent cannot read or mutate a tour page');
     const wc = M.wcOf(demo); wc.emit('did-navigate',{},wc.getURL()); wc.emit('page-title-updated',{},'Bundled example',true);
     assert.equal(seen.length,0); assert.equal(titles.length,0,'the tour never records a visit or title');
@@ -1913,7 +1913,7 @@ if (require.main === module) {
     settings.of=P=>P===Pi?{get:key=>settings.DEFAULTS[key]}:originalOf(P);
     try {
       const privateTabs=createManager({...base,profile:Pi,spaces:mkSpaces(['home'],'private-tour-'),onChange(){}});
-      const privateDemo=privateTabs.create({url:'http://127.0.0.1/dot-tour/fixture/article.html',tour:true,temporary:privateSession,activate:false,lazy:true});
+      const privateDemo=privateTabs.create({url:'http://127.0.0.1/epoch-tour/fixture/article.html',tour:true,temporary:privateSession,activate:false,lazy:true});
       assert.equal(privateTabs.viewOf(privateDemo).prefs.session,privateSession,'private tours also use the offline session');
       const ordinary=privateTabs.create({url:'https://fixture.test/',temporary:privateSession,activate:false,lazy:true});
       assert.notEqual(privateTabs.viewOf(ordinary).prefs.session,privateSession,'ordinary private tab session rules are unchanged'); privateTabs.dispose();

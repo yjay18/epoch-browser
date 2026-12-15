@@ -7,7 +7,7 @@ const PNG='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAA
 function chromium(){
  const sessions=[],requests=[];let next=1;
  const api={session:{fromPartition(partition){const hooks={},ses={partition,hooks,webRequest:{},fetch:async()=>new Response('unguarded')};for(const name of ['onBeforeSendHeaders','onResponseStarted','onBeforeRedirect'])ses.webRequest[name]=fn=>hooks[name]=fn;sessions.push(ses);return ses;}},net:{request(opts){const q=new EventEmitter();Object.assign(q,{opts,id:next++,headers:{},aborted:false,setHeader(k,v){this.headers[k]=v;},write(){},abort(){this.aborted=true;},end(){requests.push(this);}});return q;}}};
- const bind=q=>{const d={id:q.id,url:q.opts.url,requestHeaders:q.headers};q.opts.session.hooks.onBeforeSendHeaders(d,r=>{a.ok(!r.cancel);q.wireHeaders=r.requestHeaders;});a.ok(!Object.keys(q.wireHeaders).some(k=>/dot-response-guard/i.test(k)),'nonce is stripped before the network');};
+ const bind=q=>{const d={id:q.id,url:q.opts.url,requestHeaders:q.headers};q.opts.session.hooks.onBeforeSendHeaders(d,r=>{a.ok(!r.cancel);q.wireHeaders=r.requestHeaders;});a.ok(!Object.keys(q.wireHeaders).some(k=>/epoch-response-guard/i.test(k)),'nonce is stripped before the network');};
  const ip=(q,address,event='onResponseStarted')=>q.opts.session.hooks[event]({id:q.id,url:q.opts.url,ip:address});
  const body=q=>{const r=new EventEmitter();r.statusCode=200;r.headers={};q.emit('response',r);r.emit('data',Buffer.from('safe body'));r.emit('end');};
  return {api,sessions,requests,bind,ip,body};
