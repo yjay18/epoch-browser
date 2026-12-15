@@ -123,7 +123,7 @@ The optional pre-commit hook setup is in [Testing](docs/testing.md).
 `npm run dist` packages the Mac app with the existing electron-builder configuration.
 It runs Electron-based icon tooling and is outside Node-only verification.
 A valid Developer ID signing identity is required by package configuration.
-Private release tooling additionally verifies VMP, signing, notarization and manifests.
+Private release tooling verifies signing, notarisation and manifests. Widevine is off. Only an explicit `DOT_VMP=1` requests VMP signing.
 Read [the release runbook](build/RELEASING.md) before any release action.
 
 Local checks do not authorize installation, upload or release.

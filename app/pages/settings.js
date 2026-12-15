@@ -1482,7 +1482,7 @@ function renderAbout(a) {
   const os = a.platform === 'win32' ? 'Windows' : a.platform === 'darwin' ? 'macOS' : a.platform;
   const cpu = a.platform === 'darwin' ? ({arm64:'Apple chip', x64:'Intel chip'})[a.arch] || a.arch : a.arch;
   const rows = [['Platform', [os, cpu].filter(Boolean).join(' · ')], ['Chromium', a.chrome],
-    ['Electron', a.electron], ['Node.js', a.node], ['Widevine', a.widevine]].filter(([,v]) => v);
+    ['Electron', a.electron], ['Node.js', a.node]].filter(([,v]) => v);
   const channel = $('aboutChannel');
   $('about').replaceChildren(...rows.flatMap(([k, v]) => [el('dt', null, k), el('dd', null, String(v))]),
     el('dt', null, 'Update channel'), channel);

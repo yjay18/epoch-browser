@@ -4871,6 +4871,16 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "425": {
+      "summary": "Disable component updates and make VMP signing optional",
+      "areas": ["voice-media", "shell-ipc", "build-install", "privacy-blocking", "storage-import-recovery", "tests"],
+      "edges": [
+        {"kind": "overrides", "target": "30", "scope": "Turn off Widevine downloads and make VMP opt-in"},
+        {"kind": "overrides", "target": "239", "scope": "Disable Chromium component updates in every mode"},
+        {"kind": "amends", "target": "378", "scope": "About omits the Widevine version"},
+        {"kind": "amends", "target": "52", "scope": "Remove VMP as a release and install requirement"}
+      ]
+    },
     "424": {
       "summary": "Bring the existing macOS profile into Epoch Browser once",
       "areas": ["storage-import-recovery", "shell-ipc", "profiles-spaces", "tests"],

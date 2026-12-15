@@ -12,9 +12,11 @@ Consumes bundled shell/pages/runtime and protected road assets read-only; MCP di
 
 ## Invariants and impact
 
-Preserve fuses, VMP-before-signing, notarization and Team ID/update gates. MCP names never substitute for authentication. Node docs commands must never import Electron or read user data. Changes affect the consumers above; include their boundary checks when selecting tests.
+Preserve fuses, notarization and Team ID/update gates. MCP names never substitute for authentication. Node docs commands must never import Electron or read user data. Changes affect the consumers above; include their boundary checks when selecting tests.
 
 ## Current rules
+
+§425. Only `DOT_VMP=1` opts into VMP signing. Preserve platform signing and notarisation checks. Release and updates require no VMP marker.
 
 §420. The MCP tool list adds ghost_hover, ghost_press, ghost_scroll and ghost_wait; ghost_click also takes x, y. ghost_wait stays under 50 seconds a call for client time-outs. The server instructions carry the Google Flow recipe; keep it short, because every client puts it in its prompt. §422: ghost_click takes `real` for controls that ignore synthetic clicks; the recipe uses it for Start generation.
 

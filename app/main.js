@@ -5,7 +5,8 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { app, BaseWindow, WebContentsView, ipcMain, Menu, session, components } = require('electron');
+const { app, BaseWindow, WebContentsView, ipcMain, Menu, session } = require('electron');
+app.commandLine.appendSwitch('disable-component-update');
 const SMOKE = process.argv.includes('--smoke');
 const SHOT_AT = process.argv.indexOf('--shot');
 const SHOT = SHOT_AT > -1;
@@ -68,7 +69,7 @@ const plugins = require('./plugins'), pluginHost = require('./plugin-host'), loo
 const incognito = require('./incognito'), pip = require('./pip'), split = require('./split'), print = require('./print');
 // the tab pass (ARCHITECTURE.md 27): the tab model's IPC (drag, groups, tab search) and the tab actions and menus
 const tabGroups = require('./tab-groups'), tabActions = require('./tab-actions');
-// pass Streaming (ARCHITECTURE.md 30): Widevine (castLabs' Electron) and Chrome's client hints on every web session
+// Chrome client hints and session policy remain active with component updates off.
 const streaming = require('./streaming');
 // Chrome extensions (ARCHITECTURE.md 31): per profile, in its space sessions; the bar's action buttons and the store's Add to Dot
 const extensions = require('./extensions');
@@ -1639,9 +1640,6 @@ app.whenReady().then(async () => {
     process.stdout.write(JSON.stringify(r) + '\n'); return app.exit(0);
   }
   if (SHOT && !SHOT_DIR) return report({ ok: false, error: 'usage: electron . --shot <dir>' });
-  // §239: let castLabs install/update Widevine at launch in every mode; the first window never waits for it.
-  const widevine = components ? components.whenReady().then(() => null, e => e) : Promise.resolve(new Error('not castLabs\' Electron: no Widevine'));
-  if (SMOKE || SHOT) widevine.then(e => process.stderr.write(`components: ${JSON.stringify(components ? components.status() : {})}${e ? ` (${e.message})` : ''}\n`));
   const userData = app.getPath('userData');
   const freshInstall = require('./minimal-start').isFreshInstall(userData);
   const restoreResult = require('./recovery').prepare(userData, SMOKE || SHOT ? null : app.getVersion());
@@ -1665,7 +1663,6 @@ app.whenReady().then(async () => {
   if (SMOKE || SHOT) require('./external-apps-test').install(require('electron').shell);
   if (SMOKE || SHOT) require('./https-only').setPortal(null); // §188: tests never ask Apple's check page
   ctx = { layout: W => layout(W), windowsOf, saveSessions: () => { for (const P of profiles.list()) saveSession(P); }, promptInWindow: (W, req, o) => prompt(W, req, o), homeCommands, homeCommand:(P,text)=>homeCommand(P,text,true), app, windows: () => [...allW], userData, root: userData, isTest: SMOKE || SHOT, handle, notify, profiles,
-    widevineVersion: () => streaming.componentVersion(components),
     extensionsChanged: (P, target) => {
       for (const W of windowsOf(P)) {
         if (target === 'bar') send(W, 'extensions:update', {});

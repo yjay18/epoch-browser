@@ -1,4 +1,4 @@
-// Streaming (ARCHITECTURE.md 30, 239): castLabs manages Widevine at launch without a window wait, and every web session
+// Streaming (ARCHITECTURE.md 30, 425): component updates are disabled. Every web session
 // presents Google Chrome's User-Agent Client Hints. OWNER: STREAMING. The only module that uses
 // ses.webRequest.onBeforeSendHeaders / onHeadersReceived (blocker.js keeps onBeforeRequest) and the web pages' preload.
 // Why headers plus a preload: Electron has no switch or API for the brand list (its brands are Chromium's, and it sends
@@ -102,23 +102,12 @@ function hook(ses, privateWindow = false, profile = null) {
   return ses;
 }
 
-// About can show an installed component version. It cannot infer whether a
-// particular service or title will play, and must never wait for an update.
-function componentVersion(components) {
-  try {
-    const item = Object.values(components.status()).find(c => /widevine/i.test(c?.title || ''));
-    if (item && ['new','updated','up-to-date'].includes(item.status) && typeof item.version === 'string' &&
-        /^\d{1,8}(?:\.\d{1,8}){1,4}$/.test(item.version)) return item.version;
-  } catch {}
-  return '';
-}
-
 function register() {
   require('./cloudflare').register();
   require('./spaces').onSession((ses, _id, P) => hook(ses, P?.incognito === true, P));
 }
 
-module.exports = { CHROME_FULL, chromeFull, pageArgs, brands, header, withHints, withoutDrm, asksFull, hook, forget, register, componentVersion, PRELOAD };
+module.exports = { CHROME_FULL, chromeFull, pageArgs, brands, header, withHints, withoutDrm, asksFull, hook, forget, register, PRELOAD };
 
 // `node streaming.js`: assert-based self-check (no Electron).
 if (require.main === module) {
@@ -156,10 +145,9 @@ if (require.main === module) {
     assert.ok(!r.responseHeaders['permissions-policy'][0].includes('get=(self)'));
     assert.ok(r.responseHeaders['permissions-policy'][0].includes('publickey-credentials-get=()') && r.responseHeaders['permissions-policy'][0].includes('publickey-credentials-create=()'));
   });
-  assert.equal(componentVersion(null), '');
-  const sample = (status, version) => componentVersion({status:() => ({wv:{title:'Widevine module', status, version}})});
-  assert.equal(sample('updated', '4.1.2.3'), '4.1.2.3');
-  assert.equal(sample('failed', '4.1.2.3'), '');
-  assert.equal(sample('new', 'file:///path'), '');
+  const main = require('node:fs').readFileSync(path.join(__dirname, 'main.js'), 'utf8');
+  const disabled = main.indexOf("app.commandLine.appendSwitch('disable-component-update')");
+  assert.ok(disabled >= 0 && disabled < main.indexOf('app.whenReady()'));
+  assert.ok(!main.includes('components.whenReady'));
   console.log('streaming self-check ok');
 }

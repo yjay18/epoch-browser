@@ -50,7 +50,7 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 §381. Remember is available only for a chosen catalogue record and an identified source with known duration. Profile storage maps source hashes to recording IDs, capped at 200. No lyric or local-file contents are saved. A failed remembered lookup does not arm a paid lookup or audio request. Use the reader to forget one choice and Settings to clear all.
 
-§378. About lists the installed Widevine version when the component reports it. Do not block launch, request playback, or infer service compatibility from the version.
+§425. Widevine is off. About shows engine and platform details without component status.
 
 §359. The sidebar and Find tabs › Audio target the observed player. Keep its element and source inside the isolated world. Unstarted previews are not a fallback. Only explicit Visualize opens a pinned presentation.
 
@@ -136,14 +136,14 @@ Act IV shares one layout with Act III’s projected patent plate. Its involute t
 
 §258 adds Visualize to the sidebar player for the current HTTP(S) tab source. The action pins that source in the full-screen overlay.
 
-§239 keeps castLabs components.whenReady() at launch in every mode, including smoke/shot status/error logging. The first window never waits for it. Dot never writes updatesEnabled and has no component-hold probe. The measured updater contacts Google's update service at about 0.7 seconds even without whenReady. A false flag still allowed pings every roughly 30–60 seconds, and enabling it plus whenReady after navigation left Widevine not-installed 60 seconds later without a download. Holding it breaks installation; castLabs manages Widevine independently of Dot's first-web-page gate. Dot's own background jobs remain gated. First-page DRM can still race installation; no automatic reload is added.
+§425. Disable component updates at startup in every mode. Keep web headers and ghost media policy active. The hidden stream suite uses Clear Key on loopback.
 
 §234 adds browser-wide AI features. Shared changes reach trusted views live; model calls refuse before network/spend and AI controls hide while off. Saved content stays. Node check: `node test/aioff.js`; hidden suite `aioff`; captures `passAiOff`.
 
 Main-process clipboard writes are awaited (Electron 45's clipboard is promise-based): Copy text from image shows Copied only
 after the write commits, otherwise Text could not be copied.
 
-§77 defines model roles and media budgets; §78 owns speech/realtime authority, §79 captions/notes and §80 image actions. §81 amends presentation, §84 requires honest media state. §30’s castLabs Widevine path remains; §25 owns PiP and print. §92 removes explanatory copy.
+§77 defines model roles and media budgets; §78 owns speech/realtime authority, §79 captions/notes and §80 image actions. §81 amends presentation, §84 requires honest media state. §25 owns PiP and print. §92 removes explanatory copy.
 
 §128 overrides chunk-only transcription in §77/§79 and §78 Standard voice input. Owner-started captions, notes, chat dictation, Standard voice and the command pill use transcription-only `gpt-live-transcribe` sessions with mono PCM16 at 24 kHz, interim/final reconciliation and bounded client VAD commits. Main owns keys, spend/cap reservations and profile/renderer binding; a disposable sandboxed Chromium WebSocket transport uses the Mac proxy path and no app bridge. Audio never persists. Socket failure switches once to the existing chunked path for that explicit session; caps stop capture without fallback. No reconnect or preference refresh starts capture.
 
@@ -262,7 +262,7 @@ Dot style for site captions defaults off and is separate from transcription. A s
 - [shell/wave5-image.css](../../shell/wave5-image.css) — imagePopover&#123;position:fixed;z-index:32;width:360px;max-width:calc&#40;100vw - 24px&#41;;max-height:calc&#40;100vh -…
 - [shell/wave5-image.js](../../shell/wave5-image.js) — Shell-only result card; page/model strings are text nodes and every action carries the main-owned token.
 - [site-captions.js](../../site-captions.js) — Site-owned text tracks only. No audio, speech recognition, model call or page bridge.
-- [streaming.js](../../streaming.js) — Streaming &#40;ARCHITECTURE.md 30, 239&#41;: castLabs manages Widevine at launch without a window wait, and every web session presents Google Chrome&#39;s…
+- [streaming.js](../../streaming.js) — Streaming &#40;ARCHITECTURE.md 30, 425&#41;: component updates are disabled. Every web session presents Google Chrome&#39;s User-Agent Client Hints.
 - [tab-audio-page.js](../../tab-audio-page.js) — Runs only in Dot&#39;s dedicated isolated world. There is no main-world bridge or page IPC.
 - [tab-audio.js](../../tab-audio.js) — Chosen-tab audio lifetime and isolated-world polling. No preload, page messages, disk or model calls.
 - [transcription-socket.js](../../transcription-socket.js) — Chromium WebSocket transport: follows macOS proxy/VPN settings like §55 HTTP and Realtime WebRTC. A disposable, sandboxed transport document…

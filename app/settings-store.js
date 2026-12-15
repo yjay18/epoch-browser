@@ -467,7 +467,6 @@ function register(ctx) {
     mcpBridge: path.join(__dirname, 'bin', 'dot-mcp.js').replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`), // system node cannot read app.asar; shown in "outside agents" so the owner can add it to Claude Code
     about: { app: require('./package.json').version, // app.getVersion() is Electron's when run as `electron e2e.js`
       revision: require('./release-config').revision(require('./package.json').dotRevision),
-      widevine: ctx.widevineVersion?.() || '',
       electron: process.versions.electron, chrome: process.versions.chrome,
       node: process.versions.node, platform: process.platform, arch: process.arch }
   }), 'settings');

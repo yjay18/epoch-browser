@@ -16,6 +16,8 @@ A page cannot grant itself a permission or edit another origin. Keep threat chec
 
 ## Current rules
 
+§425. Chromium component downloads are disabled from process startup, including smoke and shot. Keep the first-page gate for browser background jobs.
+
 §416. A private permission choice belongs to the current session. Refuse disk retries through both Settings and the site panel.
 
 §406. Never queue a failed Always allow grant for a later write. Apply a failed block or revocation this session and keep a retry visible, even for an origin whose last decision was removed.

@@ -1,13 +1,8 @@
-// Pass Streaming (ARCHITECTURE.md 30): Widevine from castLabs' Electron; DRM in normal and incognito tabs, never in an AI's
-// ghost tab (nor in any frame under it); Google Chrome's client hints in request headers and in navigator.userAgentData on
-// every kind of web session and in subframes. All hidden. The only network is the first run's Widevine download; when it
-// cannot happen here the Widevine checks are skipped with a note. The DRM switch itself is proved with Clear Key, which
-// Chromium always has, so it holds whether or not Widevine is installed.
+// Check Chrome client hints, disabled component updates and ghost media isolation with Chromium's built-in Clear Key.
 'use strict';
 const http = require('node:http');
 
-const KEYS = { widevine: ['com.widevine.alpha', [{ initDataTypes: ['cenc'], videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.42E01E"' }], audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"' }] }]],
-  clearkey: ['org.w3.clearkey', [{ initDataTypes: ['keyids'], videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.42E01E"' }] }]] };
+const KEYS = { clearkey: ['org.w3.clearkey', [{ initDataTypes: ['keyids'], videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.42E01E"' }] }]] };
 /** an expression: the key system's name when access (and MediaKeys) is granted in window `w`, else the error's name */
 const MKSA = (which, w = 'window') => `${w}.navigator.requestMediaKeySystemAccess(...${JSON.stringify(KEYS[which])}).then(async a => (await a.createMediaKeys()) && a.keySystem, e => e.name)`;
 const UAD = `(async () => typeof navigator.userAgentData === 'undefined' ? null : { brands: navigator.userAgentData.brands, json: navigator.userAgentData.toJSON().brands,
@@ -25,7 +20,7 @@ const FRAME = (url, allow = true) => `new Promise(r => { const x = document.crea
 
 module.exports = async h => {
   const { S, check, until, tabs, P0, mainExports } = h;
-  const { components, webContents } = require('electron');
+  const { app, webContents } = require('electron');
   const streaming = require('../streaming'), ghost = require('../ghost'), incognito = require('../incognito');
   const seen = []; // what the server got: { p, host, ch, full, platform, mobile }
   const server = http.createServer((req, res) => {
@@ -53,15 +48,7 @@ module.exports = async h => {
     check('ST package.json chromeStable is a Chrome Stable version of this Chromium\'s major, and Dot reports it',
       full === require('../package.json').chromeStable && parseInt(full, 10) === parseInt(process.versions.chrome, 10), { full, chromium: process.versions.chrome });
 
-    // ---- Widevine (castLabs' component updater): first run in this throwaway profile, so it downloads here ----
-    let why = '';
-    try { await Promise.race([components.whenReady(), new Promise((_, no) => setTimeout(() => no(new Error('no answer in 90 s')), 90000))]); } catch (e) { why = e.message; }
-    const wvOf = () => Object.values(components.status()).find(c => /widevine/i.test((c && c.title) || ''));
-    await until(() => !wvOf() || wvOf().status !== 'checking', 60000); // a fresh process may still be checking for an update after whenReady
-    const st = components.status(), wv = Object.values(st).find(c => /widevine/i.test((c && c.title) || ''));
-    const drm = !!(wv && wv.version);
-    if (drm) check('ST components.status() reports Widevine installed and ready', /^(new|updated|up-to-date)$/.test(wv.status), st);
-    else { process.stderr.write(`NOTE ST Widevine could not be installed in this environment (${why || JSON.stringify(st)}): the Widevine checks are skipped\n`); check('ST Widevine checks skipped: the CDM could not download here', true); }
+    check('ST component downloads are disabled', app.commandLine.hasSwitch('disable-component-update'));
 
     // ---- a normal tab: Chrome's brands in headers, in the page and in its frames; DRM works, frames included ----
     const id = tabs.create({ url: at('/st/page') }); opened.push(id);
@@ -81,7 +68,6 @@ module.exports = async h => {
     check('ST Clear Key works in a normal tab, its cross-origin frame (allow=encrypted-media) and an about:blank frame',
       await wc.executeJavaScript(MKSA('clearkey')) === 'org.w3.clearkey' && await inFrame(wc, '/st/inner', MKSA('clearkey')) === 'org.w3.clearkey'
       && await wc.executeJavaScript(MKSA('clearkey', 'document.body.appendChild(document.createElement("iframe")).contentWindow')) === 'org.w3.clearkey');
-    if (drm) check('ST requestMediaKeySystemAccess(Widevine) resolves in a normal tab', await wc.executeJavaScript(MKSA('widevine')) === 'com.widevine.alpha');
 
     // the full version list: only after the site asks (Accept-CH), only to that site under its own top document
     await load(wc, at('/st/opt-in')); await load(wc, at('/st/after'));
@@ -103,7 +89,6 @@ module.exports = async h => {
     const iwc = await until(() => { const w = IW.tabs.wcOf(IW.tabs.activeId()); return w && !w.isLoading() && w.getURL().endsWith('/st/incognito') && w; }, 10000);
     check('ST incognito: Chrome\'s hints in its headers and its pages', (await got('/st/incognito'))?.ch === want && !!iwc && fromPage(await iwc.executeJavaScript(UAD)));
     check('ST Clear Key works in an incognito tab', !!iwc && await iwc.executeJavaScript(MKSA('clearkey')) === 'org.w3.clearkey');
-    if (drm) check('ST requestMediaKeySystemAccess(Widevine) resolves in an incognito tab', !!iwc && await iwc.executeJavaScript(MKSA('widevine')) === 'com.widevine.alpha');
 
     // ---- ghost tabs (on the space's session, and an isolated one): Chrome's hints, but no DRM in any frame ----
     for (const isolated of [false, true]) {
@@ -121,7 +106,6 @@ module.exports = async h => {
         srcdoc: await gwc.executeJavaScript(`(async () => { const x = document.createElement('iframe'); x.srcdoc = '<p>x'; document.body.appendChild(x); await new Promise(r => x.onload = r); return ${MKSA('clearkey', 'x.contentWindow')}; })()`) };
       check(`ST DRM is refused in ${a} ghost tab: the page, a cross-origin frame allowed encrypted-media, an about:blank and a srcdoc frame`,
         r.top === 'NotSupportedError' && Object.values(r).every(v => v === 'NotSupportedError' || v === 'SecurityError'), r);
-      if (drm) check(`ST requestMediaKeySystemAccess(Widevine) is refused in ${a} ghost tab`, await gwc.executeJavaScript(MKSA('widevine')) === 'NotSupportedError');
     }
   } finally {
     for (const g of ghosts) { try { g.close(); } catch {} }

@@ -8,11 +8,11 @@ New installs show Welcome to Dot. Minimal turns AI features off and offers a qui
 With an available model, Continue starts a longer tour. If a checked key only offers paid models and the profile is in Free mode, Choose a paid model opens Settings → AI. Select a model, review its rates and press Use paid models to change the mode and set the Chat default. Saving a key alone leaves the mode unchanged. In Chat, a refreshed local model list is also available without a cloud key. Pick a model to use it.
 
 The tour points to Notes and drawing commands. Its shield and Restyle steps use a built in article with a premade look, without contacting a model or saving a site style. Restyle shows the plain article first, then a dark look with bigger text. The example tab closes when you leave its steps or end the tour and returns you to your original tab. Reopen the optional tour with `/tour`, Settings → About → Take the tour, or Help → Take the tour.
-Dot's filter lists, extension store checks, Safe Browsing refresh and automatic release checks wait for your first tab or site-app web page; ready-update restart offers remain available from launch. Widevine's component updater can contact Google at launch.
+Dot's filter lists, extension store checks, Safe Browsing refresh and automatic release checks wait for your first tab or site-app web page; ready-update restart offers remain available from launch. Chromium component updates are off. Epoch does not contact Google to download Widevine at startup.
 
 ## Checking for updates
 
-Open Settings → About for the version, build and update channels. **Copy details** copies the full commit ID on a release build, plus engine and platform information. The Widevine row shows the installed component version when available. Playback depends on the service and the build.
+Open Settings → About for the version, build and update channels. **Copy details** copies the full commit ID on a release build, plus engine and platform information.
 
 If Updates says **Manual**, use a new installer to update. With a configured feed, choose **Check for updates**. Early builds applies to all profiles. When a verified version is ready, choose **Install and restart** or **Later**. Finish running agent work first.
 

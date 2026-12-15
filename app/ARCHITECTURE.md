@@ -15595,3 +15595,11 @@ The old app remains usable. The system utility reads the old safe storage item a
 Only relocate known path fields. Recompute the local-file proof only for an authenticated original. Resolve the encrypted backup folder when read. The usual restore and profile migration checks still run afterwards.
 
 Check with `node port-dot.js`, using disposable paths and a fake runner.
+
+## 425. Disable component updates and make VMP signing optional
+
+Every launch passes Chromium's `disable-component-update` switch before ready. This prevents castLabs from fetching Widevine at startup. No window waits on component readiness and About makes no playback claim. Keep the existing web header listener, Clear Key tests and ghost media restrictions.
+
+Only `DOT_VMP=1` opts a build into castLabs VMP signing. Release, promotion and installation no longer depend on a VMP signature or marker. Keep fuses, platform identity, signing, notarisation, signed manifests, digest checks and rollback in place.
+
+Check with `node streaming.js`, `node build/after-pack.js`, `node test/release.js`, `node test/updatefeed.js` and the hidden stream and updatefeed suites.
