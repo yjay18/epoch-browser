@@ -1,10 +1,11 @@
 // Legacy fixture maker (ARCHITECTURE.md 17.5.6): runs an OLD commit's own app, in test mode, to write a realistic
 // pass-3 or pass-4 userData folder for migration tests. OWNER: PROFILES-CORE (pass 4.5).
+// The old app only knows its own names (dot.*, dotChat, DOT_TEST_USER_DATA), so they stay here after the Epoch rename.
 //
 //   node test/make-legacy.js <commit> <outDir>        e.g. 368ad51 (pass 3) or ecd500f (pass 4)
 //
 // outDir must be under os.tmpdir(). The commit is checked out in a temporary git worktree, its main.js is booted the
-// way e2e.js does (--smoke + EPOCH_TEST_USER_DATA=<outDir>, so it gets the throwaway folder, a throwaway downloads folder
+// way e2e.js does (--smoke + DOT_TEST_USER_DATA=<outDir>, so it gets the throwaway folder, a throwaway downloads folder
 // and the mock Keychain), a driver writes data through that tree's own modules (tabs in two spaces, a cookie in work,
 // settings, history, a zoom level, a site permission, a fake key; on pass 4 also paid mode, bookmarks, a vault login, a
 // chat answered by the local fake API and an MCP approval), closes the window the normal way so the session saves, and
@@ -60,7 +61,7 @@ smokeP.then(async code => {
   // a site permission, through the real card: notifications, "always allow"
   tabs.wcOf(h1).executeJavaScript('Notification.requestPermission()', true).catch(() => {});
   const ask = await until(() => asks.find(a => a.kind === 'permission'));
-  if (ask) { await sleep(600); await S('epoch.prompt.reply(' + JSON.stringify(ask.id) + ', "always")'); out.wrote.permission = 'notifications'; }
+  if (ask) { await sleep(600); await S('dot.prompt.reply(' + JSON.stringify(ask.id) + ', "always")'); out.wrote.permission = 'notifications'; }
   const w1 = tabs.create({ url: B + '/work-a', space: 'work' }); await loaded(w1);
   await tabs.wcOf(w1).executeJavaScript("document.cookie = 'legacy=work-cookie; max-age=8640000; path=/'; document.cookie");
   await spaces.sessionFor('work').cookies.flushStore();
@@ -79,13 +80,13 @@ smokeP.then(async code => {
     const { fakeServers } = M('test/real-keys');
     const fake = await fakeServers();
     M('providers')._setBase('anthropic', { baseUrl: fake.base + '/anthropic/v1' });
-    await S('epoch.chat.open()');
+    await S('dot.chat.open()');
     const dock = await until(() => webContents.getAllWebContents().find(w => w.getURL().includes('chat.html?dock=1') && !w.isLoading()));
-    await until(() => dock.executeJavaScript('typeof epochChat === "object"'));
-    const r2 = await dock.executeJavaScript("epochChat.send('hello from the legacy fixture', { provider: 'anthropic', model: 'claude-haiku-5-5' })");
+    await until(() => dock.executeJavaScript('typeof dotChat === "object"'));
+    const r2 = await dock.executeJavaScript("dotChat.send('hello from the legacy fixture', { provider: 'anthropic', model: 'claude-haiku-5-5' })");
     out.wrote.chat = !!(r2 && r2.ok);
     await until(() => fs.existsSync(path.join(userData, 'chats.bin')));
-    await S('epoch.chat.toggle()');
+    await S('dot.chat.toggle()');
   }
   tabs.activate(w1);
   await sleep(300);
@@ -125,7 +126,7 @@ function main() {
   catch (e) { return finish({ ok: false, error: 'git worktree add failed: ' + e.message }); }
   const oldApp = path.join(tree, 'app');
   fs.writeFileSync(path.join(oldApp, '.make-legacy-driver.js'), DRIVER);
-  const env = { ...process.env, EPOCH_TEST_USER_DATA: real };
+  const env = { ...process.env, DOT_TEST_USER_DATA: real };
   delete env.ELECTRON_RUN_AS_NODE;
   execFile(electron, ['.make-legacy-driver.js'], { cwd: oldApp, timeout: 120000, env },
     (err, stdout, stderr) => {
