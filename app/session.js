@@ -349,7 +349,7 @@ module.exports = { load, save, loadAll, saveAll, writePrivate, keepSpace, cleanS
 if (require.main === module) {
   const assert = require('node:assert/strict'), os = require('node:os');
   const { SETTINGS_URL, SETTINGS_LABEL } = require('./tabs');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-session-')), file = path.join(dir, FILE);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-session-')), file = path.join(dir, FILE);
   const put = data => fs.writeFileSync(file, typeof data === 'string' ? data : JSON.stringify(data));
   const rd = () => JSON.parse(fs.readFileSync(file, 'utf8'));
   const row = (url, active = false, extra = {}) => ({ url, active, ...extra });

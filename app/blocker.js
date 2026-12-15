@@ -57,8 +57,8 @@ const LISTS = Object.freeze([
   { id: 'easylist-newsletters', name: 'EasyList – Newsletter Notices', url: 'https://ublockorigin.github.io/uAssets/thirdparties/easylist-newsletters.txt' },
   { id: 'easylist-notifications', name: 'EasyList – Notifications', url: 'https://ublockorigin.github.io/uAssets/thirdparties/easylist-notifications.txt' },
 ]);
-const DOMAINS = Object.freeze({ id: 'dot-domains', name: 'Epoch tracker list' }); // data/blocklist.txt, folded in
-const nameOf = id => ([...LISTS, DOMAINS].find(l => l.id === id) || { name: id }).name;
+const DOMAINS = Object.freeze({ id: 'epoch-domains', name: 'Epoch tracker list' }); // data/blocklist.txt, folded in
+const nameOf = id => ([...LISTS, DOMAINS].find(l => l.id === id) || { name: id === 'dot-domains' ? DOMAINS.name : id }).name;
 
 // Sign-in, single sign-on, captcha and payment flows are never blocked (rule 3): requests to AUTH_HOSTS or AUTH_SITES,
 // and every request from a page on AUTH_SITES. 'host' covers its subdomains; 'host/path' only paths under it.
@@ -719,7 +719,7 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
   stored = { enabled: false, exceptions: [] }; cfgs.clear();
   assert.strictEqual(blockingFor(null, 'https://other.test/'), false);
   assert.deepStrictEqual(h['blocker:status']({}), { ok: true, source: 'domains', updatedAt: null, nextCheck: null, rules: list.size,
-    lists: [{ id: 'dot-domains', name: 'Epoch tracker list', rules: list.size }] }, 'no engine yet: the domain list');
+    lists: [{ id: 'epoch-domains', name: 'Epoch tracker list', rules: list.size }] }, 'no engine yet: the domain list');
 
   // ---- pass D1 (25.8): the engine, on the fixture lists ----
   const FIX = path.join(__dirname, 'adblock-lists', 'fixture'), CFG = { enabled: true, exceptions: [] };
@@ -777,7 +777,7 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
   const filterLines = t => t.split('\n').map(l => l.trim()).filter(l => l && l[0] !== '!' && l[0] !== '[').length;
   assert.strictEqual(built.rules.easylist, filterLines(fs.readFileSync(path.join(FIX, 'easylist.txt'), 'utf8')) - 5, 'five unsafe filters dropped (a generic scriptlet among them)');
   assert.strictEqual(built.rules.easyprivacy, 111);
-  assert.strictEqual(built.rules['dot-domains'], list.size);
+  assert.strictEqual(built.rules['epoch-domains'], list.size);
   const cos = (e, host, classes, more = {}) => {
     const { hostname, domain } = W.lib().Request.fromRawDetails({ url: `https://${host}/` });
     return e.getCosmeticsFilters({ url: `https://${host}/`, hostname, domain, classes, ids: [], hrefs: [], getBaseRules: true,
@@ -830,11 +830,12 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
   assert.strictEqual(S.source, 'shipped');
   assert.strictEqual(fs.statSync(bin).mode & 0o777, 0o600); assert.strictEqual(fs.statSync(lj).mode & 0o777, 0o600);
   const meta0 = JSON.parse(fs.readFileSync(lj, 'utf8'));
-  assert.deepStrictEqual([meta0.v, meta0.engineVersion, meta0.fetchedAt, Object.keys(meta0.lists)], [1, W.engineKey(), shippedAt, ['easylist', 'easyprivacy', 'dot-domains']]);
+  assert.deepStrictEqual([meta0.v, meta0.engineVersion, meta0.fetchedAt, Object.keys(meta0.lists)], [1, W.engineKey(), shippedAt, ['easylist', 'easyprivacy', 'epoch-domains']]);
   assert.strictEqual(meta0.lists.easylist.rules, built.rules.easylist);
   const st = status();
   assert.deepStrictEqual([st.ok, st.source, st.updatedAt, st.lists.map(l => l.name), st.rules],
     [true, 'shipped', shippedAt, ['EasyList', 'EasyPrivacy', 'Epoch tracker list'], built.rules.easylist + built.rules.easyprivacy + list.size]);
+  assert.strictEqual(nameOf('dot-domains'), 'Epoch tracker list');
   S.engine = null; S.trusted = null; await load();
   assert.strictEqual(S.source, 'cache');
   assert.ok(S.trusted instanceof Set && Array.isArray(meta0.trusted), 'the trusted rule ids come back with the cached engine');

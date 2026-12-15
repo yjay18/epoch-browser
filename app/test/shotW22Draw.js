@@ -55,8 +55,8 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     plugins.configure({ theme: 'dot-light' });
     fig = store.drawings.add(); store.drawings.save(fig.id, board.edit(core.scene({ v: 2, elements: [] }), { add: flow.add.filter(a => !['frame', 'sticky'].includes(a.type)) }, rand).scene, fig.updatedAt);
     const drawn = await open(fig.id); key(drawn.wc, 'a', ['meta']); key(drawn.wc, 'Right'); key(drawn.wc, 'Left');
-    await until('W22 note picture', () => /^dot-asset:/.test(store.drawings.get(fig.id).preview || ''), 15000); await drawn.wc.executeJavaScript('window.DotDocs.leave()');
-    note = store.add({ title: 'Checkout redesign', markdown: '## Flow\n\nThe signed-out path sends people to sign in before they can pay.\n\n![](dot-draw:' + fig.id + ')\n\nNext: test the guest path.\n' });
+    await until('W22 note picture', () => /^epoch-asset:/.test(store.drawings.get(fig.id).preview || ''), 15000); await drawn.wc.executeJavaScript('window.DotDocs.leave()');
+    note = store.add({ title: 'Checkout redesign', markdown: '## Flow\n\nThe signed-out path sends people to sign in before they can pay.\n\n![](epoch-draw:' + fig.id + ')\n\nNext: test the guest path.\n' });
     const noteTab = docs.open(W, note.id).tabId; opened.push(noteTab); await loaded(noteTab); const nwc = tabs.wcOf(noteTab); await fit(nwc, tabs.viewOf(noteTab).getBounds()); fitted.push(nwc); await looks.apply(nwc, profile, 'docs');
     await until('W22 note figure', () => nwc.executeJavaScript("document.documentElement.dataset.dotTheme === 'dot-light' && !!document.querySelector('.doc-drawing img')?.src.startsWith('data:image/png;base64,') && document.querySelector('.doc-drawing img').naturalWidth > 0"));
     await sleep(settle); await shoot(p + 'w22-draw-note-light');

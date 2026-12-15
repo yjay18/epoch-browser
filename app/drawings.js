@@ -3,10 +3,10 @@
 'use strict';
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto'), store = require('./store'), core = require('./pages/draw-core');
 const ID = /^[a-f0-9]{16}$/, MAIN = 'ca11ab1e00000000', BOARDS = 'b0a4d5b0a4d50000', /* §181 */ FRESH_MS = 60 * 60 * 1000, CHANGED = 'Drawing changed. Your edits are kept', LARGE = 'Drawing is too large', MISSING = 'Drawing not found';
-const PREVIEW = /^dot-asset:[a-f0-9]{32}\.png$/, MEMORY_PREVIEW = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
-const reference = id => 'dot-draw:' + id;
-/** Drawing ids named in Markdown (`![](dot-draw:<id>)`). */
-const refs = markdown => [...new Set([...String(markdown).matchAll(/dot-draw:([a-f0-9]{16})\b/g)].map(m => m[1]))];
+const PREVIEW = /^(?:epoch|dot)-asset:[a-f0-9]{32}\.png$/, MEMORY_PREVIEW = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
+const reference = id => 'epoch-draw:' + id;
+/** Drawing ids named in Markdown (`![](epoch-draw:<id>)` or legacy `![](dot-draw:<id>)`). */
+const refs = markdown => [...new Set([...String(markdown).matchAll(/(?:epoch|dot)-draw:([a-f0-9]{16})\b/g)].map(m => m[1]))];
 const idOK = id => typeof id === 'string' && ID.test(id);
 const stamp = v => Number.isSafeInteger(v) && v >= 0;
 function validate(d, memory = false) {
@@ -30,7 +30,7 @@ function create(dir) {
   const raw = id => { const d = idOK(id) && all.get(id); if (!d) throw Error(MISSING); return d; };
   let library; // undefined: not read yet
   const readLibrary = () => { if (!folder) return null; const j = store.readJson(path.join(folder, 'library.json'), core.LIMITS.bytes + 1024); try { return j?.v === 1 && Array.isArray(j.items) ? j.items.slice(0, 60).map(it => ({ name: String(it.name).slice(0, 60), elements: core.scene({ v: 2, elements: it.elements }).elements })).filter(it => it.elements.length) : null; } catch { return null; } };
-  const assetText = d => [d.preview, ...core.assets(d.scene)].filter(r => r && r.startsWith('dot-asset:')).join('\n');
+  const assetText = d => [d.preview, ...core.assets(d.scene)].filter(r => r && /^(?:epoch|dot)-asset:/.test(r)).join('\n');
   return {
     complete: () => complete,
     list: () => [...all.values()].sort((a,b)=>b.updatedAt-a.updatedAt).map(({id,preview,scene})=>({id,preview,paper:scene.paper})),
@@ -76,11 +76,11 @@ module.exports = { create, validate, refs, reference, idOK, MAIN, BOARDS, CHANGE
 
 if (require.main === module) {
   const assert = require('node:assert/strict'), os = require('node:os');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-drawings-')), el = (id, extra = {}) => ({ id, type: 'rect', x: 0, y: 0, w: 10, h: 10, stroke: 'ink', width: 2, rough: 1, seed: 7, ...extra });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-drawings-')), el = (id, extra = {}) => ({ id, type: 'rect', x: 0, y: 0, w: 10, h: 10, stroke: 'ink', width: 2, rough: 1, seed: 7, ...extra });
   try {
     const s = create(dir), d = s.add();
     assert.equal(fs.statSync(path.join(dir, 'drawings', d.id + '.json')).mode & 0o777, 0o600);
-    const saved = s.save(d.id, { v: 1, elements: [el('aaaaaaaa'), el('bbbbbbbb', { type: 'image', ref: 'dot-asset:' + 'a'.repeat(32) + '.png', junk: 1 })] }, d.updatedAt, 'dot-asset:' + 'b'.repeat(32) + '.png');
+    const saved = s.save(d.id, { v: 1, elements: [el('aaaaaaaa'), el('bbbbbbbb', { type: 'image', ref: 'epoch-asset:' + 'a'.repeat(32) + '.png', junk: 1 })] }, d.updatedAt, 'epoch-asset:' + 'b'.repeat(32) + '.png');
     assert.ok(saved.updatedAt > d.updatedAt); assert.equal('junk' in saved.scene.elements[1], false, 'unknown fields never reach disk');
     assert.throws(() => s.save(d.id, saved.scene, d.updatedAt), /Drawing changed/, 'a stale save is refused');
     // caps and shapes
@@ -92,8 +92,12 @@ if (require.main === module) {
     assert.throws(() => s.save(d.id, big, saved.updatedAt), /too large/);
     assert.equal(s.get(d.id).updatedAt, saved.updatedAt, 'a refused save changes nothing');
     assert.throws(() => s.save(d.id, saved.scene, saved.updatedAt, 'data:image/png;base64,AAAA'), /Invalid drawing/, 'only a private profile keeps a preview in memory');
-    assert.deepEqual(refs('a ![](dot-draw:' + d.id + ') b ![](dot-draw:nothex)'), [d.id]);
+    assert.deepEqual(refs('a ![](epoch-draw:' + d.id + ') b ![](dot-draw:' + 'c'.repeat(16) + ') c ![](epoch-draw:nothex)'), [d.id, 'c'.repeat(16)]);
     assert.ok(s.assetText().includes('a'.repeat(32)) && s.assetText().includes('b'.repeat(32)));
+    const leg = s.add();
+    const legSaved = s.save(leg.id, { v: 1, elements: [el('dddddddd', { type: 'image', ref: 'dot-asset:' + 'd'.repeat(32) + '.png' })] }, leg.updatedAt, 'dot-asset:' + 'e'.repeat(32) + '.png');
+    assert.ok(legSaved.preview.startsWith('dot-asset:') && s.assetText().includes('d'.repeat(32)) && s.assetText().includes('e'.repeat(32)), 'legacy dot-asset refs resolve');
+    s.remove(leg.id);
     // reload from disk; a damaged file is kept and marks the inventory incomplete
     fs.writeFileSync(path.join(dir, 'drawings', 'f'.repeat(16) + '.json'), '{"id":"x"}');
     const again = create(dir); assert.equal(again.get(d.id).scene.elements.length, 2); assert.equal(again.complete(), false); assert.ok(fs.existsSync(path.join(dir, 'drawings', 'f'.repeat(16) + '.json')));

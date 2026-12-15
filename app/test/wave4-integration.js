@@ -27,7 +27,7 @@ const doc={createElement:t=>new Node(t),createElementNS:(_,t)=>new Node(t)},all=
  store.ownerLayout(board.id,{add:kinds.map(type=>({type,grid:{x:0,y:0,w:4,h:1}}))},store.state.revision);
  a.equal(require('../settings-store').of(P).get('siteTime').enabled,true,'saving the gallery sites widget enables tracking');
  a.ok(kinds.every(kind=>store.get(board.id).widgets.some(w=>w.type===kind||w.source?.data===kind)));
- const siteTable=store.add(board.id,{type:'table',source:{kind:'dot',data:'sites'}}),siteSnapshot=D.view(P,board.id).dashboards.find(d=>d.id===board.id).widgets.find(w=>w.id===siteTable.id);
+ const siteTable=store.add(board.id,{type:'table',source:{kind:'epoch',data:'sites'}}),siteSnapshot=D.view(P,board.id).dashboards.find(d=>d.id===board.id).widgets.find(w=>w.id===siteTable.id);
  a.equal(all(K.render(siteSnapshot,doc)).filter(n=>n.className==='site-table-row').length,2);
  const filtered=require('../dashboard-linked').keyed(siteTable,{data:siteSnapshot.data,local:siteSnapshot.local},{key:'b.test',label:'b.test'});a.deepEqual(filtered.data.rows,[['b.test','10 min']]);a.deepEqual(filtered.local.rows,[['b.test',600]]);
  // Production packages source supplies statuses; local owner controls establish a persisted alert baseline.

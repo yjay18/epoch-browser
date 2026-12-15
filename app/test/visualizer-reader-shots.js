@@ -8,7 +8,7 @@ const lrc = require('../visualizer-lrc');
 const output = process.argv[2];
 if (process.type !== 'browser' || !output || !isAbsolute(output)) throw Error('Provide an absolute screenshot directory');
 require('../internal-pages').register(ipcMain);
-const data = mkdtempSync(join(tmpdir(), 'dot-reader-shots-'));
+const data = mkdtempSync(join(tmpdir(), 'epoch-reader-shots-'));
 app.setPath('userData', data);
 app.commandLine.appendSwitch('use-mock-keychain');
 app.commandLine.appendSwitch('disable-gpu-shader-disk-cache'); // the profile is deleted as the GPU process exits
@@ -42,10 +42,10 @@ async function renderTiles() {
   const context = tiles.getContext('2d', { alpha: false });
   context.imageSmoothingQuality = 'high';
   const looks = {
-    constellation: ['ice', 'build'], 'glyph-rain': ['neon', 'build'], ink: ['dot', 'drop'],
-    kaleidoscope: ['neon', 'drop'], 'liquid-metal': ['ice', 'build'], orbit: ['dot', 'build'],
-    paradox: ['dot', 'calm', { act: 1, a: 'triangle', at: 9 }], topography: ['ember', 'build'],
-    tunnel: ['neon', 'drop'], vinyl: ['dot', 'build']
+    constellation: ['ice', 'build'], 'glyph-rain': ['neon', 'build'], ink: ['epoch', 'drop'],
+    kaleidoscope: ['neon', 'drop'], 'liquid-metal': ['ice', 'build'], orbit: ['epoch', 'build'],
+    paradox: ['epoch', 'calm', { act: 1, a: 'triangle', at: 9 }], topography: ['ember', 'build'],
+    tunnel: ['neon', 'drop'], vinyl: ['epoch', 'build']
   };
   const poses = [
     { a: 'stairs', at: 13, shadow: true }, { a: 'knot', k: 0, f: .35 },
@@ -53,7 +53,7 @@ async function renderTiles() {
     { a: 'rose', p: .54 }, { a: 'colour', p: .54 }, { a: 'city', p: .66 }, { a: 'relief', p: .58 }
   ];
   const list = [...DotViz.designs.map(d => [d.id, ...looks[d.id]]),
-    ...poses.map((pose, i) => ['paradox', 'dot', 'calm', { act: i + 1, ...pose }])];
+    ...poses.map((pose, i) => ['paradox', 'epoch', 'calm', { act: i + 1, ...pose }])];
   if (list.length !== 18 || poses.length !== act.length) throw Error('Update the gallery for the new designs');
   for (const [index, [id, paletteId, section, pose]] of list.entries()) {
     DotViz.setPalette(paletteId);
@@ -126,7 +126,7 @@ app.whenReady().then(async () => {
       const { data } = await contents.debugger.sendCommand('Page.captureScreenshot', { format: 'png', fromSurface: true });
       writeFileSync(join(output, name + '.png'), Buffer.from(data, 'base64'));
     }
-    await scene('orbit', 'dot', 1280, 800);
+    await scene('orbit', 'epoch', 1280, 800);
     await capture('song');
     await run('browse.click()');
     await capture('designs');
@@ -154,9 +154,9 @@ app.whenReady().then(async () => {
         });
     })()`);
     if (!toolbar) throw Error('A compact control overlaps or cannot be clicked');
-    await scene('vinyl', 'dot', 360, 760, 'We chase the echo of a distant light');
+    await scene('vinyl', 'epoch', 360, 760, 'We chase the echo of a distant light');
     await capture('record');
-    await scene('vinyl', 'dot', 360, 520, 'Every garden window gathers starlight while the midnight trains cross the river');
+    await scene('vinyl', 'epoch', 360, 520, 'Every garden window gathers starlight while the midnight trains cross the river');
     await capture('lyrics-long');
     const onScreen = await run(`(() => {
       const row = document.querySelector('#lyric-script.long:not([hidden])');
@@ -202,9 +202,9 @@ app.whenReady().then(async () => {
       'visible: document.getElementById("sheet-title-only").getBoundingClientRect().width > 0 })');
     if (!lookup.open || !lookup.visible) throw Error('Title-only search missing ' + JSON.stringify(lookup));
     for (const width of [1280, 360]) {
-      await scene('orbit', 'dot', width, width > 400 ? 800 : 700);
+      await scene('orbit', 'epoch', width, width > 400 ? 800 : 700);
       await run('configure({mode:"full",quality:"full",lyricsAvailable:true,canFind:true,pipAvailable:true,' +
-        'settings:{palette:"dot",design:"orbit",intensity:1,lyrics:false}}); packet.lyrics=null; showControls(); receive(packet);true');
+        'settings:{palette:"epoch",design:"orbit",intensity:1,lyrics:false}}); packet.lyrics=null; showControls(); receive(packet);true');
       await capture('find-' + width);
       await run('sheet.launch().then(() => { packet.lyrics={revision:3,once:true,state:"ready",track:"After the rain",artist:"Night Signals"}; return true; })');
       await capture('once-' + width);

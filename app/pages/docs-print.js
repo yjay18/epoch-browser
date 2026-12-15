@@ -14,7 +14,7 @@ window.renderNote = async ({ title, markdown, images }) => {
   const flush = trailing => { if (blocks.length) body.append(window.DotChatMarkdown.render(window.DotDocsBlocks.serialize({ blocks, trailing }), { notesSyntax: window.DotNotesSyntax })); blocks = []; };
   body.replaceChildren();
   for (const b of model.blocks) {
-    const id = b.type === 'image' && b.text.slice(10);
+    const id = b.type === 'image' && /^(?:epoch|dot)-asset:/.test(b.text) && b.text.replace(/^(?:epoch|dot)-asset:/, '');
     if (id && images[id]) {
       flush(b.before || '');
       const img = document.createElement('img'); img.alt = ''; img.src = images[id]; body.append(img); pending.push(img.decode().catch(() => {}));

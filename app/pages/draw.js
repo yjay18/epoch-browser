@@ -37,7 +37,8 @@ async function mount(root, api, id, { page = false } = {}) {
   const history = C.History(first.drawing.scene.elements), images = new Map(), cache = new WeakMap(), widths = new Map();
   let elements = history.state, synced = elements, updatedAt = first.drawing.updatedAt, selected = new Set(), tool = 'select';
   let paper = first.drawing.scene.paper, grid = first.drawing.scene.grid === true, hand = first.drawing.scene.hand === true, cover = first.drawing.scene.cover || null;
-  let toolLock = false; try { toolLock = localStorage.getItem('dot-draw-tool-lock-v2') === '1'; } catch {}
+  const migrateKey = (next, prev) => { try { const v = localStorage.getItem(next); if (v !== null) return v; const old = localStorage.getItem(prev); if (old !== null) localStorage.setItem(next, old); return old; } catch { return null; } };
+  let toolLock = migrateKey('epoch-draw-tool-lock-v2', 'dot-draw-tool-lock-v2') === '1';
   // A board beside the chat frames the whole drawing and never moves the canvas's own saved view.
   let kept = first.drawing.scene.camera, cam = page && kept || null, W = 1, H = 1, home = !cam; // home: no view to return to, so the first layout frames the drawing
   let style = { stroke: 'ink', width: 2, rough: 1, fill: null, fillStyle: 'hachure', round: true, op: 1, font: null, align: null, dash: null, route: null, ha: null, hb: null, size: 16 };
@@ -445,7 +446,7 @@ async function mount(root, api, id, { page = false } = {}) {
   button(zoomBox, 'draw-plus', 'Zoom in', () => zoomAt(undefined, undefined, 1.5, true));
   function toggleLock() {
     toolLock = !toolLock;
-    try { localStorage.setItem('dot-draw-tool-lock-v2', toolLock ? '1' : '0'); } catch {}
+    try { localStorage.setItem('epoch-draw-tool-lock-v2', toolLock ? '1' : '0'); } catch {}
     paintBar();
   }
   /** A popover of rows or glyphs above (or below) its anchor or at a screen coordinate {x, y}. */
@@ -474,23 +475,23 @@ async function mount(root, api, id, { page = false } = {}) {
       menu.append(b);
     }
   });
-  let recent = []; try { recent = JSON.parse(localStorage.getItem('dot-draw-shapes') || '[]').filter(n => MORE.some(m => m[0] === n)); } catch {}
+  let recent = []; try { recent = JSON.parse(migrateKey('epoch-draw-shapes', 'dot-draw-shapes') || '[]').filter(n => MORE.some(m => m[0] === n)); } catch {}
   function openShapes() {
     const order = [...recent, ...MORE.map(m => m[0]).filter(n => !recent.includes(n))];
     popup(shapes, 'draw-shapes', menu => { for (const name of order) button(menu, 'draw-' + name, C.NAMES[name], () => { menu.hidePopover(); setTool(name); }, MORE.find(m => m[0] === name)[1]).setAttribute('role', 'menuitem'); });
   }
 
   // ---- library: pieces to reuse, one click from the canvas (§169, §310) ----
-  const LIB_KEY = 'dot-draw-library';
+  const LIB_KEY = 'epoch-draw-library', LEGACY_LIB_KEY = 'dot-draw-library';
   let library = null, remote = null, fetched = !api.library;
   const libraryReady = fetched ? Promise.resolve() : api.library().then(r => { if (r?.ok) remote = r.library; }, () => {}).finally(() => { fetched = true; });
   function loadLibrary() {
     if (library) return library;
     let saved = remote, moved = false;
-    if (!Array.isArray(saved)) { try { saved = JSON.parse(localStorage.getItem(LIB_KEY)); moved = !!api.saveLibrary && Array.isArray(saved); } catch {} }
+    if (!Array.isArray(saved)) { try { saved = JSON.parse(migrateKey(LIB_KEY, LEGACY_LIB_KEY)); moved = !!api.saveLibrary && Array.isArray(saved); } catch {} }
     library = Array.isArray(saved) ? saved.flatMap(it => { try { const list = C.scene({ v: 2, elements: it.elements }).elements; return list.length ? [{ name: String(it.name || 'Piece').slice(0, 60), elements: list }] : []; } catch { return []; } }).slice(0, 60)
       : [];
-    if (moved) Promise.resolve(api.saveLibrary(library)).then(r => { if (r?.ok) try { localStorage.removeItem(LIB_KEY); } catch {} }, () => {});
+    if (moved) Promise.resolve(api.saveLibrary(library)).then(r => { if (r?.ok) try { localStorage.removeItem(LIB_KEY); localStorage.removeItem(LEGACY_LIB_KEY); } catch {} }, () => {});
     return library;
   }
   const saveLibrary = () => { if (api.saveLibrary) { Promise.resolve(api.saveLibrary(library)).catch(() => {}); return; } try { localStorage.setItem(LIB_KEY, JSON.stringify(library)); } catch {} };
@@ -529,8 +530,8 @@ async function mount(root, api, id, { page = false } = {}) {
   const expanded = {Stickers:true};
   let savedScroll = 0;
   try {
-    Object.assign(expanded,JSON.parse(localStorage.getItem(LIB_KEY+'-sections')));
-    shelf.classList.toggle('folded',localStorage.getItem(LIB_KEY+'-folded')==='1');
+    Object.assign(expanded,JSON.parse(migrateKey(LIB_KEY+'-sections',LEGACY_LIB_KEY+'-sections')));
+    shelf.classList.toggle('folded',migrateKey(LIB_KEY+'-folded',LEGACY_LIB_KEY+'-folded')==='1');
   } catch {}
   function setFolded(folded) {
     if (folded) savedScroll = shelf.scrollTop;
@@ -596,7 +597,7 @@ async function mount(root, api, id, { page = false } = {}) {
         b.onclick=()=>placePiece(item);
         b.ondragstart=e=>{
           draggedPiece=item; e.dataTransfer.effectAllowed='copy';
-          e.dataTransfer.setData('application/x-dot-library','piece');
+          e.dataTransfer.setData('application/x-epoch-library','piece');
           if (img.complete && img.naturalWidth) e.dataTransfer.setDragImage(img,img.clientWidth/2,img.clientHeight/2);
         };
         b.ondragend=()=>{draggedPiece=null;};
@@ -619,7 +620,7 @@ async function mount(root, api, id, { page = false } = {}) {
     placePiece(draggedPiece,{x:wx(e.clientX-box.left),y:wy(e.clientY-box.top)});
     draggedPiece=null;
   });
-  try { if (localStorage.getItem(LIB_KEY + '-open') && page) { shelf.hidden = false; libraryBtn.setAttribute('aria-pressed', 'true'); queueMicrotask(paintLibrary); } } catch {}
+  try { if (migrateKey(LIB_KEY + '-open', LEGACY_LIB_KEY + '-open') && page) { shelf.hidden = false; libraryBtn.setAttribute('aria-pressed', 'true'); queueMicrotask(paintLibrary); } } catch {}
   const exporting = list => [['Export…', () => openExport(list !== elements)]];
   function openExport(selection = false) {
     if (!elements.length) return;
@@ -757,7 +758,7 @@ async function mount(root, api, id, { page = false } = {}) {
         if(item.preview) {
           slot.style.background=item.paper==='white'?'#fff':'var(--bg)';
           const img=el('img');img.alt='';img.onload=()=>slot.replaceChildren(img);
-          if(item.preview.startsWith('dot-asset:')) api.imageRead(item.preview).then(r=>{if(r.ok) img.src=r.url;}); else img.src=item.preview;
+          if(/^(?:epoch|dot)-asset:/.test(item.preview)) api.imageRead(item.preview).then(r=>{if(r.ok) img.src=r.url;}); else img.src=item.preview;
         }
         const at=list.children.length;
         row.onpointerenter=row.onfocus=()=>highlight(at);
@@ -775,7 +776,7 @@ async function mount(root, api, id, { page = false } = {}) {
   }
   const mini=el('canvas','draw-minimap');mini.width=180;mini.height=116;mini.setAttribute('aria-label','Drawing minimap');root.append(mini);
   let miniOn=false, mapView, draggingMap=false;
-  try {miniOn=localStorage.getItem('dot-draw-minimap')==='1';} catch {}
+  miniOn = migrateKey('epoch-draw-minimap', 'dot-draw-minimap') === '1';
   function drawMini() {
     mini.hidden=!miniOn || !!present || !elements.length || (!page && W<640);
     if(mini.hidden) return;
@@ -792,7 +793,7 @@ async function mount(root, api, id, { page = false } = {}) {
   mini.onpointermove=e=>{if(draggingMap)panMap(e);};mini.onlostpointercapture=()=>{draggingMap=false;draw();};
   function openMore() {
     const frames = framesOrdered();
-    rows(more, [page && ['Open drawing…',switcher], ['Minimap',()=>{miniOn=!miniOn;try{localStorage.setItem('dot-draw-minimap',miniOn?'1':'0');}catch{} draw();},miniOn], ['Find', openFind], ['Grid', () => { grid = !grid; viewDirty = true; draw(); }, grid], ['Hand-drawn font', () => { hand = !hand; repaper(); changed(); }, hand], ['White paper', () => { paper = paper === 'white' ? 'look' : 'white'; repaper(); changed(); }, paper === 'white'],
+    rows(more, [page && ['Open drawing…',switcher], ['Minimap',()=>{miniOn=!miniOn;try{localStorage.setItem('epoch-draw-minimap',miniOn?'1':'0');}catch{} draw();},miniOn], ['Find', openFind], ['Grid', () => { grid = !grid; viewDirty = true; draw(); }, grid], ['Hand-drawn font', () => { hand = !hand; repaper(); changed(); }, hand], ['White paper', () => { paper = paper === 'white' ? 'look' : 'white'; repaper(); changed(); }, paper === 'white'],
       '-',
       ['Insert Mermaid…', openMermaidModal],
       ['Import .excalidraw…', () => fileIn.click()],
@@ -811,7 +812,7 @@ async function mount(root, api, id, { page = false } = {}) {
   function setTool(name) {
     commitEditor(); poly = null; draft = null; tool = name;
     canvas.dataset.tool = ['select', 'eraser', 'hand', 'text'].includes(name) ? name : 'draw';
-    if (MORE.some(m => m[0] === name)) { recent = [name, ...recent.filter(n => n !== name)].slice(0, 5); try { localStorage.setItem('dot-draw-shapes', JSON.stringify(recent)); } catch {} }
+    if (MORE.some(m => m[0] === name)) { recent = [name, ...recent.filter(n => n !== name)].slice(0, 5); try { localStorage.setItem('epoch-draw-shapes', JSON.stringify(recent)); } catch {} }
     if (name !== 'select') select([]);
     paintBar(); paintInspector(); draw();
   }
@@ -2183,8 +2184,8 @@ async function mount(root, api, id, { page = false } = {}) {
 
   // ---- clipboard: elements travel as their own data, so they paste into any drawing; text can become a diagram ----
   const typing = e => !here(e) || !!e.target.closest?.('input,textarea,[contenteditable]');
-  listen(document, 'copy', e => { const list = chosen(); if (typing(e) || !list.length) return; e.preventDefault(); memClip = list; e.clipboardData.setData('application/x-dot-draw', JSON.stringify(list)); e.clipboardData.setData('text/plain', list.map(x => x.text).filter(Boolean).join('\n')); });
-  listen(document, 'cut', e => { const list = chosen(); if (typing(e) || !list.length) return; e.preventDefault(); memClip = list; e.clipboardData.setData('application/x-dot-draw', JSON.stringify(list)); e.clipboardData.setData('text/plain', list.map(x => x.text).filter(Boolean).join('\n')); remove(); });
+  listen(document, 'copy', e => { const list = chosen(); if (typing(e) || !list.length) return; e.preventDefault(); memClip = list; e.clipboardData.setData('application/x-epoch-draw', JSON.stringify(list)); e.clipboardData.setData('text/plain', list.map(x => x.text).filter(Boolean).join('\n')); });
+  listen(document, 'cut', e => { const list = chosen(); if (typing(e) || !list.length) return; e.preventDefault(); memClip = list; e.clipboardData.setData('application/x-epoch-draw', JSON.stringify(list)); e.clipboardData.setData('text/plain', list.map(x => x.text).filter(Boolean).join('\n')); remove(); });
   const middle = () => ({ x: cam.x, y: cam.y });
   async function addImageFile(file, at) {
     const r = await api.imageAdd(id, new Uint8Array(await file.arrayBuffer())).catch(() => null);
@@ -2194,7 +2195,7 @@ async function mount(root, api, id, { page = false } = {}) {
   }
   listen(document, 'paste', async e => {
     if (typing(e)) return;
-    const data = e.clipboardData, file = [...data?.files || []].find(f => /^image\//.test(f.type)), own = data?.getData('application/x-dot-draw'), text = data?.getData('text/plain');
+    const data = e.clipboardData, file = [...data?.files || []].find(f => /^image\//.test(f.type)), own = data?.getData('application/x-epoch-draw') || data?.getData('application/x-dot-draw'), text = data?.getData('text/plain');
     if (!file && !own && !text) return; e.preventDefault();
     if (file) { await addImageFile(file); return; }
     if (own) { try { pasteElements(JSON.parse(own)); } catch {} return; }

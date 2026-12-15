@@ -5,7 +5,7 @@ const docs = require('../docs'), assets = require('../docs-assets'), output = re
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4+uH5fwAJdgPM0sM4DwAAAABJRU5ErkJggg==', 'base64');
 function assetSweepRegression(nativeImage) {
   for (const retry of ['load', 'purge', 'delete']) {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-asset-sweep-')), P = { dir }; let s;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-asset-sweep-')), P = { dir }; let s;
     try {
       s = docs.create(P);
       const old = new Date(Date.now() - 2 * 3600e3), md = ref => '![](' + ref + ')';
@@ -124,7 +124,9 @@ async function previewRegression() {
     const ref = assets.put(P, png, nativeImage); a.equal(encodes, 1); a.deepEqual(assets.read(P, ref).bytes, png); a.match(assets.dataURL(P, ref), /^data:image\/png;base64,/);
     a.equal(fs.statSync(path.join(dir, 'docs/assets', assets.idOf(ref))).mode & 0o777, 0o600);
     a.throws(() => assets.put(privateP, png, nativeImage)); a.throws(() => assets.read(Q, ref)); a.throws(() => assets.read(privateP, ref));
-    for (const bad of ['dot-asset:../notes.json', 'dot-asset:%2e%2e/x', 'file:///tmp/a', ref + '?x', ref + '/x']) a.throws(() => assets.read(P, bad));
+    const legacyRef = ref.replace(/^epoch-asset:/, 'dot-asset:');
+    a.equal(assets.idOf(legacyRef), assets.idOf(ref)); a.deepEqual([...assets.refs('![](' + legacyRef + ')')], [assets.idOf(ref)]); a.deepEqual(assets.read(P, legacyRef), assets.read(P, ref));
+    for (const bad of ['epoch-asset:../notes.json', 'dot-asset:../notes.json', 'epoch-asset:%2e%2e/x', 'file:///tmp/a', ref + '?x', ref + '/x']) a.throws(() => assets.read(P, bad));
     for (const input of [Buffer.from('<svg/>'), Buffer.alloc(assets.MAX_BYTES + 1), new Uint8Array(), [], 'png']) a.throws(() => assets.put(P, input, nativeImage));
     const gifFrame = Buffer.from([0x2c,0,0,0,0,1,0,1,0,0,2,2,0x44,1,0]);
     const gifHeader = Buffer.from('47494638396101000100800000000000ffffff', 'hex');
@@ -139,7 +141,7 @@ async function previewRegression() {
     a.equal(M.parse('![remote](https://image.test/x)').blocks[0].type, 'paragraph');
     s.update(note.id, { markdown: imageMD });
     const exported = output.bundle(P, note.title, imageMD, dir), md = fs.readFileSync(path.join(exported, 'Field _ notes.md'), 'utf8');
-    a.match(md, /Field%20_%20notes%20assets\//); a.ok(!md.includes('dot-asset:')); a.deepEqual(fs.readFileSync(path.join(exported, 'Field _ notes assets', assets.idOf(ref))), png);
+    a.match(md, /Field%20_%20notes%20assets\//); a.ok(!md.includes('epoch-asset:') && !md.includes('dot-asset:')); a.deepEqual(fs.readFileSync(path.join(exported, 'Field _ notes assets', assets.idOf(ref))), png);
     a.notEqual(output.bundle(P, note.title, imageMD, dir), exported); a.equal(output.filename('../bad:*'), '.._bad__'); a.equal(output.filename('..'), 'Untitled'); a.ok(Buffer.byteLength(output.filename('界'.repeat(200))) <= 180); a.ok(!output.filename('😀'.repeat(200)).includes('\ufffd'));
     const special = output.bundle(P, "A#B(idea)", imageMD, dir); a.match(fs.readFileSync(path.join(special, 'A#B(idea).md'), 'utf8'), /A%23B%28idea%29%20assets/);
     // A partial ENOSPC write or failed replace must leave the owner's previous export intact.
@@ -179,7 +181,7 @@ async function previewRegression() {
     const handlers = new Map(); docs.register({ windows: () => [], handle: (name, fn, from) => handlers.set(name, { fn, from }) });
     const sender = { once() {}, on() {} }, meta = { profile: P, sender };
     for (const name of ['image-add', 'image-read', 'export']) { a.deepEqual(handlers.get('docs:' + name).from, ['docs', 'notes-panel']); a.equal((await handlers.get('docs:' + name).fn({ surprise: true }, meta)).ok, false); }
-    for (const payload of [{ reference: '../x' }, { reference: 1 }, { reference: 'dot-asset:abc' }]) a.equal((await handlers.get('docs:image-read').fn(payload, meta)).ok, false);
+    for (const payload of [{ reference: '../x' }, { reference: 1 }, { reference: 'epoch-asset:abc' }, { reference: 'dot-asset:abc' }]) a.equal((await handlers.get('docs:image-read').fn(payload, meta)).ok, false);
     for (const payload of [{ id: undoNote.id, bytes: 'bad' }, { id: '../x', bytes: png }]) a.equal((await handlers.get('docs:image-add').fn(payload, meta)).ok, false);
     for (const payload of [{ id: undoNote.id, title: 'T', markdown: '', format: 'html', folder: false }, { id: undoNote.id, title: 'T', markdown: '', format: 'pdf', folder: true }]) a.equal((await handlers.get('docs:export').fn(payload, meta)).ok, false);
     // Trash retains current and revision assets; every permanent-delete IPC shares cleanup.

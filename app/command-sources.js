@@ -1,5 +1,5 @@
 // Where the bar's commands come from, and whether each source's commands show in the bar, per profile. Epoch's own
-// commands (source 'dot') always show; any other source (the start page now, plugins in pass 5) shows only while its
+// commands (source 'epoch') always show; any other source (the start page now, plugins in pass 5) shows only while its
 // "Show in bar" is on for that profile. The model can discover/run hidden commands through the same sources.
 // Main process, no Electron. OWNER: BAR builder (pass 4.5; written complete by the architect). Contract: ARCHITECTURE.md 17.8.1.
 'use strict';
@@ -13,7 +13,7 @@ const sources = new Map(); // id -> { id, label, hint, showInBar(P), setShowInBa
 
 /** A source registers itself once (start-page.js; pass 5's plugin host per plugin). Re-adding an id replaces it. */
 function add({ id, label, hint = '', showInBar, setShowInBar, commands, run } = {}) {
-  if (typeof id !== 'string' || !ID.test(id) || id === 'dot') throw new Error('bad command source id');
+  if (typeof id !== 'string' || !ID.test(id) || id === 'epoch' || id === 'dot') throw new Error('bad command source id');
   if (typeof showInBar !== 'function' || typeof setShowInBar !== 'function')
     throw new Error('a source needs showInBar and setShowInBar');
   sources.set(id, {
@@ -46,9 +46,9 @@ function list(P) {
     showInBar: shown(s, P)
   }));
 }
-/** @returns {boolean} whether this source's commands show in P's bar ('dot' always does) */
+/** @returns {boolean} whether this source's commands show in P's bar ('epoch' always does) */
 function showInBar(P, id) {
-  if (id === 'dot') return true;
+  if (id === 'epoch' || id === 'dot') return true;
   const s = sources.get(id);
   return !!s && shown(s, P);
 }
@@ -67,7 +67,7 @@ function setCore(provider) {
 async function index(P) {
   const rows = core ? await core.commands(P) : [];
   if (require('./settings-store').aiOn() && P?.dir && !P.incognito) rows.push(...require('./routines').catalog(P).map(r => ({ c: '/run ' + r.name, d: r.description, secret: true })));
-  const result = rows.map(row => ({ ...row, source: 'dot' }));
+  const result = rows.map(row => ({ ...row, source: 'epoch' }));
   for (const source of sources.values())
     if (source.commands) {
       for (const row of await source.commands(P)) result.push({ ...row, source: source.id });
@@ -97,8 +97,9 @@ async function run(P, input, state = {}) {
   const norm = value => value.toLowerCase().replace(/\s+/g, ' ');
   const q = norm(text);
   if (require('./command-list').some(row => row.secret && (q === row.c || q.startsWith(row.c + ' '))) || /^\/(?:reading|zoom)(?:\s|$)/.test(q)) throw new Error('this command is owner-only');
+  const requestedSource = input.source === 'dot' ? 'epoch' : input.source;
   const row = (await index(P))
-    .filter(row => !input.source || row.source === input.source)
+    .filter(row => !requestedSource || row.source === requestedSource)
     .sort((a, b) => b.c.length - a.c.length)
     .find(row => norm(row.c) === q || ((row.arg || row.opt) && q.startsWith(norm(row.c) + ' ')));
   if (!row) throw new Error('unknown command');
@@ -112,11 +113,11 @@ async function run(P, input, state = {}) {
   // the window the task started in, even when the owner has moved to another window of the profile since (27.3)
   const home = () => !state.window || !context?.useWindow || context.useWindow(P, state.window);
   if (!home()) return { ok: false, error: 'no-window', message: 'the window this task started in is closed' };
-  if (row.source === 'dot' && typeof state.ownerMessage === 'string' && state.tabCommand && /^\/(?:group(?: |$)|ungroup(?: |$)|close (?:others|right)$)/i.test(text)) return state.tabCommand(text);
+  if (row.source === 'epoch' && typeof state.ownerMessage === 'string' && state.tabCommand && /^\/(?:group(?: |$)|ungroup(?: |$)|close (?:others|right)$)/i.test(text)) return state.tabCommand(text);
   // §154: a model starting another agent run, Lab included, is the owner's call every time; no card surface means no
-  if (row.changes || (row.source === 'dot' && /^\/(?:ask|do|lab|tldr)(?:\s|$)/i.test(text))) {
+  if (row.changes || (row.source === 'epoch' && /^\/(?:ask|do|lab|tldr)(?:\s|$)/i.test(text))) {
     // Outside an owner chat turn, a tab command says how many tabs it closes, and asks nothing when none would (27.10)
-    const pv = row.source === 'dot' && core?.preview ? core.preview(P, text) : null;
+    const pv = row.source === 'epoch' && core?.preview ? core.preview(P, text) : null;
     if (pv && pv.result) return pv.result;
     const prompt = state.prompt || context?.forProfile(P).prompt;
     const answer = await prompt?.(
@@ -139,7 +140,7 @@ async function run(P, input, state = {}) {
   }
   if (state.signal?.aborted) throw new Error('stopped');
   if (!home()) return { ok: false, error: 'no-window', message: 'the window this task started in is closed' };
-  const provider = row.source === 'dot' ? core : sources.get(row.source);
+  const provider = row.source === 'epoch' ? core : sources.get(row.source);
   if (!provider?.run) throw new Error('command source is unavailable');
   return provider.run(P, text, row);
 }
@@ -236,12 +237,13 @@ if (require.main === module) {
     showInBar: P => flags.get(P.id) === true,
     setShowInBar: (P, on) => flags.set(P.id, on)
   });
+  assert.throws(() => add({ id: 'epoch', showInBar() {}, setShowInBar() {} }), /bad command source id/);
   assert.throws(() => add({ id: 'dot', showInBar() {}, setShowInBar() {} }), /bad command source id/);
   assert.throws(() => add({ id: 'x' }), /needs showInBar/);
   assert.deepEqual(list(A), [
     { id: 'start-page', label: 'Start page', hint: 'turn it on', showInBar: false }
   ]);
-  assert.ok(showInBar(A, 'dot') && !showInBar(A, 'start-page') && !showInBar(A, 'nope'));
+  assert.ok(showInBar(A, 'epoch') && showInBar(A, 'dot') && !showInBar(A, 'start-page') && !showInBar(A, 'nope'));
   assert.equal(set(A, 'start-page', true).ok, true);
   assert.ok(showInBar(A, 'start-page') && !showInBar(B, 'start-page'), 'per profile');
   for (const [id, on] of [
@@ -302,6 +304,8 @@ if (require.main === module) {
     add({ id: 'plugin:shadow', showInBar: () => true, setShowInBar() {}, commands: () => [{ c: '/incognito' }, { c: '/print' }, { c: '/move window' }], run: () => { shadowed++; return { ok: true }; } });
     for (const cmd of ['/incognito', '/print', '/move window']) await assert.rejects(run(A, { command: cmd, source: 'plugin:shadow' }, { window: W1 }), /owner-only/, cmd + ' cannot be shadowed');
     assert.equal(shadowed, 0);
+    assert.deepEqual(await run(A, { command: '/pin', source: 'epoch' }, { window: W1 }), { ok: true });
+    assert.deepEqual(await run(A, { command: '/pin', source: 'dot' }, { window: W1 }), { ok: true });
     remove('plugin:shadow');
     console.log('command-sources self-check ok');
   })().catch(e => { console.error(e); process.exit(1); });

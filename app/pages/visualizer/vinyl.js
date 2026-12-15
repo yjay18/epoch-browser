@@ -636,7 +636,7 @@ void main() {
         setRgb(c0, pal.rgb[0]);
         setRgb(prism, pal.rgb[4]);
         setRgb(c1, pal.rgb[1]);
-        setRgb(c2, pal.id === 'dot' ? [255, 236, 214] : pal.rgb[2]);
+        setRgb(c2, pal.id === 'epoch' ? [255, 236, 214] : pal.rgb[2]);
         setRgb(cbg, pal.bgRgb);
         drawLabel(labelCv, pal);
         if (labelTex) labelTex.update(labelCv);

@@ -3,7 +3,7 @@
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto'), store = require('./store'), folders = require('./docs-folders');
 const syntax = require('./pages/notes-syntax'), templateStore = require('./docs-templates'), drawingStore = require('./drawings');
 // 159: a listed drawing is a note of kind 'drawing' whose whole body is its one drawing reference.
-const DRAWING = /^!\[\]\(dot-draw:([a-f0-9]{16})\)$/;
+const DRAWING = /^!\[\]\((?:epoch|dot)-draw:([a-f0-9]{16})\)$/;
 const TRASH_AGE = 30 * 24 * 60 * 60 * 1000, hardDeleteHooks = new Set();
 const MAX_DOCS = 1000, MAX_MARKDOWN = 1024 * 1024, MAX_TITLE = 200, MAX_REVISIONS = 30;
 const ID = /^[a-f0-9]{16}$/, FULL = 'Docs storage is full', EDITING = 'The owner is editing this doc';
@@ -275,7 +275,7 @@ async function cardFor(W, kind, ref) {
   }
   if (kind === 'note') { const d = idOK(ref) && s.has(ref) && s.get(ref); if (!d || d.kind) throw Error('Doc not found'); return { kind: 'note', id: d.id, title: d.title || 'Untitled', sub: excerpt(d.markdown) }; }
   if (kind === 'draw') {
-    const d = s.drawings.get(ref), doc = s.drawingDoc(ref), shot = typeof d.preview === 'string' && d.preview.startsWith('dot-asset:') ? d.preview : undefined;
+    const d = s.drawings.get(ref), doc = s.drawingDoc(ref), shot = typeof d.preview === 'string' && /^(?:epoch|dot)-asset:/.test(d.preview) ? d.preview : undefined;
     return { kind: 'draw', id: d.id, title: ref === drawingStore.MAIN ? 'Canvas' : doc?.title || 'Drawing', sub: 'Drawing', ...(shot ? { shot } : {}) };
   }
   throw Error('Invalid drawing');
@@ -415,7 +415,7 @@ function register(c) {
     s.get(p.id);
     if (!titleOK(p.title) || !markdownOK(p.markdown) || !['pdf', 'markdown'].includes(p.format) || typeof p.folder !== 'boolean' || p.format === 'pdf' && p.folder) throw Error('Invalid doc');
     // 159: a PDF or bundle carries each drawing as its saved picture; a plain Markdown file keeps the reference
-    const markdown = p.format === 'pdf' || p.folder ? p.markdown.replace(/!\[\]\(dot-draw:([a-f0-9]{16})\)/g, (all, id) => { const preview = s.drawings.has(id) && s.drawings.get(id).preview; return preview?.startsWith('dot-asset:') ? '![](' + preview + ')' : ''; }) : p.markdown;
+    const markdown = p.format === 'pdf' || p.folder ? p.markdown.replace(/!\[\]\((?:epoch|dot)-draw:([a-f0-9]{16})\)/g, (all, id) => { const preview = s.drawings.has(id) && s.drawings.get(id).preview; return /^(?:epoch|dot)-asset:/.test(preview) ? '![](' + preview + ')' : ''; }) : p.markdown;
     return require('./docs-output').run(m, { ...p, markdown }, p.format, p.folder);
   }, ['docs']);
   H('list', ['query'], (p, m, s) => ({ ok: true, docs: s.list(p.query) }));

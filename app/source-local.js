@@ -100,7 +100,7 @@ function menuItems(tabId,p,P){
   if(same())capturePage(P,tabId,value);
  }catch{context?.forProfile(P).notify({title:'Epoch · Capture',body:'Could not capture · Add an inbox or drop the image into it'});}}}];
 }
-function register(c){context=c;for(const kind of ['focus','owner','dot'])D.registerSource(kind,{snapshot});require('./widget-alerts').register(c);
+function register(c){context=c;for(const kind of ['focus','owner','epoch'])D.registerSource(kind,{snapshot});require('./widget-alerts').register(c);
  c.handle('local-widget:interact',({id,action,value},{profile:P})=>interact(P,id,K.str(action,40),value),['dashboard']);
  c.handle('capture:page',(_,{profile:P,W})=>capturePage(P,W.tabs.activeId()),['shell']);
  if(c.app){const timer=setInterval(()=>{for(const P of profiles.list())if(profiles.isUnlocked(P)&&profiles.windowOf(P)&&!P.incognito){const s=D.of(P);for(const d of s.state.dashboards)if(!s.draftOf(d.id))for(const w of d.widgets){if(w.source?.data==='sites')require('./site-time').activate(P);if(w.alert)D.refresh(P,w.id).catch(()=>{});}}},30000);timer.unref();c.app.on('before-quit',()=>clearInterval(timer));}

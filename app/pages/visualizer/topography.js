@@ -507,7 +507,7 @@ void main() {
         const pal = ctx.palette;
         if (pal.id === palId) return;
         palId = pal.id;
-        setRgb(cMinor, pal.id === 'dot' ? [236, 228, 218] : pal.rgb[2], 1);
+        setRgb(cMinor, pal.id === 'epoch' ? [236, 228, 218] : pal.rgb[2], 1);
         setRgb(cIndex, pal.rgb[0], 1);
         setRgb(cSweep, pal.id === 'mono' ? pal.rgb[2] : pal.rgb[1], 1);
         setRgb(cLow, pal.rgb[4], 1);

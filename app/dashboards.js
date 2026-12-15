@@ -30,7 +30,7 @@ function create(c){const file=path.join(c.userData,'dashboards.json');let state=
   const drafts=new Map();
   const saved=()=>({...state,layoutVersion:1,dashboards:state.dashboards.flatMap(d=>{const x=drafts.get(d.id);return !x?[d]:x.base?[x.base]:[];})});
   function emit(){require('./plugin-host').refresh(c.profile);c.send?.('dashboards:update',{});c.sendTo?.('dashboard','dashboards:update',{});c.sendTo?.('settings','dashboards:update',{});}
-  function write(){let json=JSON.stringify(saved());while(Buffer.byteLength(json)>12*1024*1024&&state.versions.length){state.versions.shift();json=JSON.stringify(saved());}if(Buffer.byteLength(json)>12*1024*1024)K.bad('dashboard storage is full (12 MB)');writePrivate(file,json);if(c.profile?.dir&&!c.profile.incognito)for(const id of Object.values(require('./dashboard-defaults').of(c.profile).list()))if(!state.dashboards.some(d=>d.id===id))try{require('./dashboard-defaults').of(c.profile).clearDashboard(id);}catch{}if(c.profile?.dir&&!c.profile.incognito&&saved().dashboards.some(d=>d.widgets.some(w=>w.source?.kind==='dot'&&w.source.data==='sites')))require('./site-time').activate(c.profile);emit();}
+  function write(){let json=JSON.stringify(saved());while(Buffer.byteLength(json)>12*1024*1024&&state.versions.length){state.versions.shift();json=JSON.stringify(saved());}if(Buffer.byteLength(json)>12*1024*1024)K.bad('dashboard storage is full (12 MB)');writePrivate(file,json);if(c.profile?.dir&&!c.profile.incognito)for(const id of Object.values(require('./dashboard-defaults').of(c.profile).list()))if(!state.dashboards.some(d=>d.id===id))try{require('./dashboard-defaults').of(c.profile).clearDashboard(id);}catch{}if(c.profile?.dir&&!c.profile.incognito&&saved().dashboards.some(d=>d.widgets.some(w=>(w.source?.kind==='epoch'||w.source?.kind==='dot')&&w.source.data==='sites')))require('./site-time').activate(c.profile);emit();}
   function mutate(fn,version=true){const before=clone(state),kept=clone(saved());try{fn();if(version){state.versions.push({at:Date.now(),dashboards:kept.dashboards,prefs:kept.prefs});state.versions=state.versions.slice(-10);}state.revision++;write();}catch(e){state=before;throw e;}}
   const get=id=>state.dashboards.find(d=>d.id===id||d.slug===id);
   // Starts or continues the draft for dashboard id (base: its state before this chat change), then runs fn without an Undo version.
@@ -150,7 +150,7 @@ function ownerEdit(base,current,action,value){
   else K.interact(base,action,{...value,index});
 }
 function starters(){
-  const specs=[['clock','Local time',{kind:'live',data:'clock'}],['weather','Weather',{kind:'live',data:'weather'}],['list','Recent history',{kind:'dot',data:'history'}],['links','Bookmarks',{kind:'dot',data:'bookmarks'}],['stat',"Today's spend",{kind:'dot',data:'spend'}]];
+  const specs=[['clock','Local time',{kind:'live',data:'clock'}],['weather','Weather',{kind:'live',data:'weather'}],['list','Recent history',{kind:'epoch',data:'history'}],['links','Bookmarks',{kind:'epoch',data:'bookmarks'}],['stat',"Today's spend",{kind:'epoch',data:'spend'}]];
   return K.layout(specs.map(([type,title,source],i)=>fullWidget({id:crypto.randomUUID(),type,title,source,data:type==='clock'?{zones:[Intl.DateTimeFormat().resolvedOptions().timeZone]}:K.defaults(type),grid:{x:i%3*4,y:Math.floor(i/3)*3,w:4,h:1}})));
 }
 function snapshotMeta(value){if(!value)return null;if(!K.plain(value))K.bad('invalid freshness');return {label:K.str(value.label,80),updatedAt:Math.max(0,K.number(value.updatedAt)),staleAfter:Math.max(0,K.number(value.staleAfter)),...(value.error?{error:K.str(value.error,300)}:{}),...(value.retry===true?{retry:true}:{})};}
@@ -164,23 +164,23 @@ function view(P,id=profiles.windowOf(P)?.dashboardId,{filters,wait=false,readOnl
   // Existing definitions are private memory data; only new parent-backed sources must stop before snapshot handlers.
   if(P.incognito&&(!['owner','live','recipe','watch','computed','focus'].includes(w.source?.kind)||['habit','capture'].includes(w.type))){w.data=K.defaults(w.type);w.local={incognito:true};w.runtime={status:'unavailable',error:'Not available in a private window'};continue;}
   const tested=of(P).draftOf(d.id)&&require('./w6-widget').preview(P,w);if(tested){Object.assign(w,tested,{testData:true});continue;}
-  w.meta=require('./dashboard-sources').meta(w);const handler=sourceRegistry.get(w.source?.kind);if(!handler)continue;
+  w.meta=require('./dashboard-sources').meta(w);const kind=w.source?.kind==='dot'?'epoch':w.source?.kind,handler=sourceRegistry.get(kind);if(!handler)continue;
   const apply=value=>{applySnapshot(w,value,filter);if(!P.incognito&&!readOnly&&!filter&&!of(P).draftOf(d.id))require('./widget-alerts').check(P,w);},filter=w.follows?selected[w.follows]:null;
   const failed=()=>{w.meta={...(w.meta||{label:'Source',updatedAt:0,staleAfter:60000}),updatedAt:0,error:'Source unavailable',retry:true};};
-  try{const value=require('./dashboard-linked').snapshot(handler,P,w,{force:false,filter,readOnly,...(w.source.kind==='dot' && {tabs})});if(value?.then){require('./w6-memory').refresh(P,1);const done=Promise.resolve(value).finally(()=>require('./w6-memory').refresh(P,-1));if(wait)pending.push(done.then(apply).catch(failed));else done.catch(()=>{});}else apply(value);}catch{failed();}
+  try{const value=require('./dashboard-linked').snapshot(handler,P,w,{force:false,filter,readOnly,...(kind==='epoch' && {tabs})});if(value?.then){require('./w6-memory').refresh(P,1);const done=Promise.resolve(value).finally(()=>require('./w6-memory').refresh(P,-1));if(wait)pending.push(done.then(apply).catch(failed));else done.catch(()=>{});}else apply(value);}catch{failed();}
  }
  const finish=()=>({...r,revision:of(P).state.revision,glyphs:require('./data/widget-glyphs.json'),viewGlyphs:require('./data/widget-view-symbols.json')});return wait?Promise.all(pending).then(finish):finish();
 }
 function galleryPreview(P,type){
  const spec=G.defaultWidget(K.str(type,20),sourceRegistry,require('./tabs').of(P).currentSpace());if(!spec)K.bad('configure this widget with chat');const w={...spec,id:crypto.randomUUID()};w.meta=require('./dashboard-sources').meta(w);
- if(!['owner','dot','live','focus'].includes(w.source.kind))return {ok:true,widget:w};
- const handler=sourceRegistry.get(w.source.kind),finish=value=>{applySnapshot(w,value);if(w.meta)delete w.meta.retry;return {ok:true,widget:w};},failed=()=>({ok:true,widget:{...w,meta:{label:w.meta?.label||'Source',updatedAt:0,staleAfter:60000,error:'Source unavailable'}}});
+ const kind=w.source.kind==='dot'?'epoch':w.source.kind;if(!['owner','epoch','live','focus'].includes(kind))return {ok:true,widget:w};
+ const handler=sourceRegistry.get(kind),finish=value=>{applySnapshot(w,value);if(w.meta)delete w.meta.retry;return {ok:true,widget:w};},failed=()=>({ok:true,widget:{...w,meta:{label:w.meta?.label||'Source',updatedAt:0,staleAfter:60000,error:'Source unavailable'}}});
  try{const value=handler.snapshot(P,w,{force:false,readOnly:true});return value?.then?value.then(finish).catch(failed):finish(value);}catch{return failed();}
 }
 async function refresh(P,widgetId,{test=false,signal,candidate}={}){
  if(P.incognito)K.bad('not in an incognito window');const s=of(P),found=s.find(K.str(widgetId,80));if(!found)K.bad('widget not found');if(!test&&s.draftOf(found.dashboard.id))K.bad('accept or discard the chat changes first');
  let times=refreshTimes.get(P);if(!times){times=new Map();refreshTimes.set(P,times);}const now=Date.now();if(times.has(widgetId)&&now-times.get(widgetId)<10000){if(!test)return {ok:false,error:'busy',message:'Try again in a few seconds'};await require('node:timers/promises').setTimeout(10000-(now-times.get(widgetId)),undefined,{signal});return refresh(P,widgetId,{test,signal,candidate});}if(signal?.aborted)K.bad('widgets stopped');times.set(widgetId,now);
- const w=found.widget,handler=sourceRegistry.get(w.source?.kind);if(!handler)K.bad('source unavailable');
+ const w=found.widget,handler=sourceRegistry.get(w.source?.kind==='dot'?'epoch':w.source?.kind);if(!handler)K.bad('source unavailable');
  require('./w6-memory').refresh(P,1);
  try{if(candidate){if(!test||!w.recipe||candidate.id!==w.id||candidate.type!==w.type)K.bad('invalid widget test');return await require('./widget-service').preview(P,candidate,signal);}const result=handler.refresh?await handler.refresh(P,w,{force:true,test,signal}):null;if(result&&result.ok!==true)return result;const widget=clone(s.find(widgetId).widget),value=await handler.snapshot(P,widget,{force:true});applySnapshot(widget,value);if(!test)require('./widget-alerts').check(P,widget);return {...result,...(value?.fetches?{fetches:value.fetches}:{}),ok:true,widget};}catch{return {ok:false,error:'unavailable',message:'Source unavailable'};}finally{require('./w6-memory').refresh(P,-1);}
 }

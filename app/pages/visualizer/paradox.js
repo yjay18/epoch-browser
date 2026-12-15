@@ -552,7 +552,7 @@ void main() {
     cube: { t0: 16, free: 0.7 }, islands: { t0: 16, free: 1 }, moire: { t0: 16, free: 1 }, lattice: { t0: 16, free: 0.32 },
     spiral: { t0: 16, free: 0.16, view: 1 }, eclipse: { t0: 16, free: 1 }, abyss: { t0: 16, free: 0.5 }, cathedral: { t0: 16, free: 1, view: 1 },
   };
-  const DOT_LITE = [255, 236, 218];
+  const EPOCH_LITE = [255, 236, 218];
 
   DotViz._paradoxActs = DotViz._paradoxActs || {};
   DotViz._paradoxActs.act1 = {
@@ -665,7 +665,7 @@ void main() {
         pal.id = p.id;
         for (let i = 0; i < 5; i++) toLin(p.rgb[i], pal.slot[i]);
         toLin(p.bgRgb, pal.bg);
-        toLin(p.id === 'dot' ? DOT_LITE : p.rgb[2], pal.lite);
+        toLin(p.id === 'epoch' ? EPOCH_LITE : p.rgb[2], pal.lite);
       }
       const mix3 = (o, k, a, b, t, s = 1) => { for (let i = 0; i < 3; i++) o[k + i] = (a[i] + (b[i] - a[i]) * t) * s; };
       // mats: 0 stone, 1-3,5 pastel (or obsidian in dark chapters) accents, 4 deep, 6 glow, 7 water
@@ -2920,7 +2920,7 @@ void main() {
         return out;
       }
       function lyricsDraw(t) {
-        const p = ctx.palette, lite = p.id === 'dot' ? DOT_LITE : p.rgb[2];
+        const p = ctx.palette, lite = p.id === 'epoch' ? EPOCH_LITE : p.rgb[2];
         srgb(lite, 0.94, C.paint);
         srgb(lite, 1, C.lit, [255, 255, 255], 0.3);
         srgb(p.rgb[0], 0.9, C.side);

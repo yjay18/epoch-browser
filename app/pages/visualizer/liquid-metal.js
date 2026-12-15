@@ -10,7 +10,7 @@
   'use strict';
   const { clamp } = DotViz.util;
 
-  const DOT_LITE = [255, 240, 225];
+  const EPOCH_LITE = [255, 240, 225];
   const MAXB = 14; // 8 body blobs + 6 droplets
   const NBODY = 8;
 
@@ -1176,7 +1176,7 @@ void main() {
           // --- palette ---
           linRgb(pal.rgb[0], acc);
           linRgb(pal.rgb[1], sec);
-          linRgb(pal.id === 'dot' ? DOT_LITE : pal.rgb[2], lite);
+          linRgb(pal.id === 'epoch' ? EPOCH_LITE : pal.rgb[2], lite);
           linRgb(pal.rgb[3], con);
           linRgb(pal.rgb[4], rim);
           linRgb(pal.bgRgb, bgc);

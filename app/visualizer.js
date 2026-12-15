@@ -836,7 +836,8 @@ function register(ctx) {
     }
     const patch = {};
     if (preferences.DESIGNS.includes(value?.design)) patch.design = value.design;
-    if (preferences.PALETTES.includes(value?.palette)) patch.palette = value.palette;
+    const pal = value?.palette === 'dot' ? 'epoch' : value?.palette;
+    if (preferences.PALETTES.includes(pal)) patch.palette = pal;
     if (typeof value?.lyrics === 'boolean' && !s.panel && lyrics.controlsAvailable(s)) patch.lyrics = value.lyrics;
     if (Object.keys(patch).length !== 1) return;
     if (s.mic && typeof patch.lyrics === 'boolean') s.micLyrics = patch.lyrics;

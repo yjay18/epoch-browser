@@ -399,7 +399,7 @@ assert.equal(response().bands[4], 0);
     const gpu = stub({ gl, createPingPong: () => stub({ write: stub({}), read: {} }),
       createTarget: (width, height) => stub({ width, height }) });
     const ctx = { gl: gpu, mode:'full', quality:'full', intensity: 1, settings: {}, rand:() => .66,
-      palette: { id:'dot', rgb: Array(5).fill([220, 200, 40]), bgRgb: [9, 9, 10] },
+      palette: { id:'epoch', rgb: Array(5).fill([220, 200, 40]), bgRgb: [9, 9, 10] },
       response: { bands: new Float32Array(12), voice: 0 } };
     const screen = design.create(ctx);
     screen.resize(1280, 720);
@@ -460,7 +460,7 @@ assert.equal(response().bands[4], 0);
     DotViz: { _paradoxActs: acts, register(d) { design = d; }, util: { ...window.DotViz.util, lerp: (a, b, t) => a + (b - a) * t, createRng: () => () => 0 } } };
   vm.runInNewContext(fs.readFileSync(require.resolve('../pages/visualizer/paradox-join.js'), 'utf8'), sandbox);
   const context = { rand: () => 0, mode: 'full', settings: { pace: 1 },
-    palette: { id: 'dot', rgb: Array(3).fill([55, 33, 99]), bgRgb: [5, 6, 8] },
+    palette: { id: 'epoch', rgb: Array(3).fill([55, 33, 99]), bgRgb: [5, 6, 8] },
     gl: { gl: { isContextLost: () => false, getProgramParameter: () => 0 }, createFullscreenProgram: () => ++programs } };
   const journey = design.create(context);
   const step = dt => journey.frame({ bpm: 120, barPhase: 0.1 }, 0, dt);

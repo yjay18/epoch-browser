@@ -399,7 +399,7 @@ const isOpenCode = e => !!e && (e.id === 'opencode' || e.preset === 'opencode' |
 /** A stable UUID for a conversation id (the same id always gives the same UUID; nothing to store). Pure. */
 function sessionUuid(id) {
   if (typeof id !== 'string' || !id) return require('node:crypto').randomUUID();
-  const h = require('node:crypto').createHash('sha256').update('dot-session:' + id).digest('hex');
+  const h = require('node:crypto').createHash('sha256').update('epoch-session:' + id).digest('hex');
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${'89ab'[parseInt(h[16], 16) & 3]}${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 /** Extra request headers for one call: x-opencode-session for OpenCode only (session: the chat / task / lookup id). */

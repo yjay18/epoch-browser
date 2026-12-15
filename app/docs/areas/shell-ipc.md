@@ -165,7 +165,7 @@ Settings → Outside agents lists the folders approved for each agent. Remove wi
 <!-- generated:files:start -->
 - [command-list.js](../../command-list.js) — Shared names and help for the bar and the model&#39;s command index.
 - [command-menu.js](../../command-menu.js) — Shared grouping for the owner&#39;s compact command menu. Unknown sources retain their own category.
-- [command-sources.js](../../command-sources.js) — Where the bar&#39;s commands come from, and whether each source&#39;s commands show in the bar, per profile. Epoch&#39;s own commands &#40;source &#39;dot&#39;&#41; always…
+- [command-sources.js](../../command-sources.js) — Where the bar&#39;s commands come from, and whether each source&#39;s commands show in the bar, per profile. Epoch&#39;s own commands &#40;source &#39;epoch&#39;&#41; always…
 - [external-apps.js](../../external-apps.js) — External protocols are owner actions, bound to the initiating site&#39;s current document.
 - [feedback.js](../../feedback.js) — Owner feedback capture, payload construction and cookie-less submission &#40;ARCHITECTURE.md §245, §253–§256, §365&#41;.
 - [first-web-page.js](../../first-web-page.js) — Session-wide quiet-launch gate. Owner tabs and site-app pages report navigation starts; no URLs are retained.

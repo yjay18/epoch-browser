@@ -184,7 +184,7 @@
 
   // Palettes: 5 colours + background each
   const RAW_PALETTES = [
-    { id: 'dot', name: 'Epoch', bg: '#0b0b0c', colors: ['#ff6a1a', '#ffb36b', '#f2efe9', '#e8366d', '#7b5cff'] },
+    { id: 'epoch', name: 'Epoch', bg: '#0b0b0c', colors: ['#ff6a1a', '#ffb36b', '#f2efe9', '#e8366d', '#7b5cff'] },
     { id: 'mono', name: 'Mono', bg: '#09090a', colors: ['#f2f0ec', '#b8b4ad', '#ffffff', '#8a8680', '#5a5854'] },
     { id: 'ember', name: 'Ember', bg: '#0c0807', colors: ['#ff4518', '#ff9e3d', '#ffe8d1', '#c9184a', '#ffbe0b'] },
     { id: 'ice', name: 'Ice', bg: '#070a0f', colors: ['#38bdf8', '#a5f3fc', '#eef7ff', '#818cf8', '#2dd4bf'] },
@@ -208,8 +208,8 @@
     if (!sharedVignette) sharedVignette = makeVignetteSprite();
     let s = spriteCache.get(pal.id);
     if (!s) {
-      // For 'dot', keep exact v1 light glow warmth (255,238,222)
-      const lightRgb = pal.id === 'dot' ? [255, 238, 222] : pal.rgb[2];
+      // For 'epoch', keep exact v1 light glow warmth (255,238,222)
+      const lightRgb = pal.id === 'epoch' ? [255, 238, 222] : pal.rgb[2];
       s = {
         accent: makeGlowSprite(pal.rgb[0]),
         secondary: makeGlowSprite(pal.rgb[1]),
@@ -222,7 +222,7 @@
   }
 
   // Global host state
-  let activePalette = PALETTE_MAP.dot;
+  let activePalette = PALETTE_MAP.epoch;
   let intensityMultiplier = 1.0; // 0.3..1.7
   const paletteListeners = [];
 
@@ -231,7 +231,7 @@
   }
 
   function setPalette(id) {
-    const p = PALETTE_MAP[id];
+    const p = PALETTE_MAP[id === 'dot' ? 'epoch' : id];
     if (!p) return activePalette;
     activePalette = p;
     for (const fn of paletteListeners) fn(p);
@@ -252,12 +252,24 @@
 
   // Settings persistence per design
   const settingsStore = new Map();
-  const STORAGE_PREFIX = 'dotviz:settings:';
+  const STORAGE_PREFIX = 'epochviz:settings:';
+  const LEGACY_STORAGE_PREFIX = 'dotviz:settings:';
 
   function loadSaved(id) {
     try {
-      const raw = root.localStorage && root.localStorage.getItem(STORAGE_PREFIX + id);
-      return raw ? JSON.parse(raw) : {};
+      const storage = root.localStorage;
+      if (!storage) return {};
+      let raw = storage.getItem(STORAGE_PREFIX + id);
+      if (raw === null) {
+        raw = storage.getItem(LEGACY_STORAGE_PREFIX + id);
+        if (raw !== null) try { storage.setItem(STORAGE_PREFIX + id, raw); } catch (_) {}
+      }
+      const parsed = raw ? JSON.parse(raw) : {};
+      if (parsed && parsed.palette === 'dot') {
+        parsed.palette = 'epoch';
+        try { storage.setItem(STORAGE_PREFIX + id, JSON.stringify(parsed)); } catch (_) {}
+      }
+      return parsed;
     } catch (_) {
       return {};
     }

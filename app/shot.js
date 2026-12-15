@@ -1625,8 +1625,8 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       H.of=P=>P===profile?{...oldHistory(P),search:()=>[{title:'github.com',url:'https://github.com/dot',last:Date.now()-120000},{title:'Design notes',url:'https://example.test/design',last:Date.now()-300000}]}:oldHistory(P);
       BM.of=P=>P===profile?{...oldBookmarks(P),list:()=>[{title:'Epoch repository',url:'https://github.com/dot'},{title:'Reading list',url:'https://example.test/reading'}]}:oldBookmarks(P);
       const d=store.create('A clear afternoon'),now=Date.now();
-      const leader=store.add(d.id,{type:'list',title:'Recent history',source:{kind:'dot',data:'history'},grid:{x:0,y:0,w:4,h:2}});
-      const follower=store.add(d.id,{type:'links',title:'Saved for later',source:{kind:'dot',data:'bookmarks'},grid:{x:4,y:0,w:4,h:2}});
+      const leader=store.add(d.id,{type:'list',title:'Recent history',source:{kind:'epoch',data:'history'},grid:{x:0,y:0,w:4,h:2}});
+      const follower=store.add(d.id,{type:'links',title:'Saved for later',source:{kind:'epoch',data:'bookmarks'},grid:{x:4,y:0,w:4,h:2}});
       store.add(d.id,{type:'clock',title:'Local time',source:{kind:'live',data:'clock'},data:{zones:['Europe/Lisbon']},grid:{x:8,y:0,w:4,h:2}});
       for(const [i,title,runtime]of [[0,'Weekly reading',{hasValue:true,checkedAt:now-7200000}],[1,'Project updates',{hasValue:true,checkedAt:now-180000,error:'Source unavailable'}]])store.add(d.id,{type:'stat',title,data:{value:i?'12':'8',label:i?'Open items':'Articles saved'},recipe:{urls:[url],instructions:'Read fixture count',shape:'{value:string,label:string}'},schedule:0,runtime,grid:{x:i*4,y:2,w:4,h:2}});
       store.add(d.id,{type:'note',title:'Next up',source:{kind:'owner'},data:{text:'**A little room to think**\n- Finish the layout\n- Take a walk'},grid:{x:8,y:2,w:4,h:2}});

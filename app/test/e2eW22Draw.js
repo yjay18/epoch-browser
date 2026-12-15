@@ -21,6 +21,29 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
   async function libraryBoard() {
     const core=require('../pages/draw-core'), kits=require('../pages/draw-kits');
     const before=store.drawings.library(), old=[{name:'Saved flow',elements:kits.find(it=>it.name==='Flow').elements}];
+    if (before === null) {
+      const legacyBoard=store.drawings.add(), legacyTab=docs.openDrawing(W,legacyBoard.id).tabId;
+      try {
+        await loaded(legacyTab);
+        const legacyWc=tabs.wcOf(legacyTab), runLegacy=code=>legacyWc.executeJavaScript(code);
+        await until(()=>runLegacy('window.__drawReady===true'));
+        await runLegacy(`(()=>{
+          for (const k of ['epoch-draw-library','epoch-draw-library-open','epoch-draw-library-sections','epoch-draw-library-folded','epoch-draw-minimap']) localStorage.removeItem(k);
+          localStorage.setItem('dot-draw-library', ${JSON.stringify(JSON.stringify(old))});
+          localStorage.setItem('dot-draw-library-open', '1');
+          localStorage.setItem('dot-draw-library-sections', '{"Planning":false}');
+          localStorage.setItem('dot-draw-library-folded', '1');
+          localStorage.setItem('dot-draw-minimap', '1');
+        })()`);
+        await legacyWc.reload();
+        await until(()=>runLegacy('window.__drawReady===true'));
+        const savedOk=!!await until(()=>JSON.stringify(store.drawings.library())===JSON.stringify(old));
+        const cleanedOk=!!await until(()=>runLegacy("localStorage.getItem('dot-draw-library')===null && localStorage.getItem('epoch-draw-library')===null"));
+        const keysOk=await runLegacy("localStorage.getItem('epoch-draw-minimap')==='1' && localStorage.getItem('epoch-draw-library-open')==='1' && localStorage.getItem('epoch-draw-library-folded')==='1' && localStorage.getItem('epoch-draw-library-sections')==='{\"Planning\":false}' && document.querySelector('.draw-library').classList.contains('folded')");
+        check('legacy dot-draw-* keys migrate to epoch-draw-* and library survives', savedOk && cleanedOk && keysOk);
+        await runLegacy(`for (const k of ['epoch-draw-library-open','epoch-draw-library-sections','epoch-draw-library-folded','epoch-draw-minimap','dot-draw-library-open','dot-draw-library-sections','dot-draw-library-folded','dot-draw-minimap']) localStorage.removeItem(k);`);
+      } finally { tabs.close(legacyTab,{quiet:true}); store.drawings.remove(legacyBoard.id); }
+    }
     store.drawings.setLibrary(old);
     const board=store.drawings.add(), tab=docs.openDrawing(W,board.id).tabId;
     try {
@@ -248,7 +271,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
           if(name==='export') {await menu('Export…');key(view,'Escape');check('313 Escape closes export '+paper,!!await until(()=>run("!document.querySelector('.draw-export[open]')")));await menu('Export…');}
           if(name==='switcher') {await menu('Open drawing…');await until(()=>run("!!document.querySelector('.draw-switcher[open]')"));}
           if(name==='minimap') {
-            if(await run("localStorage.getItem('dot-draw-minimap')!=='1'")) await menu('Minimap');
+            if(await run("localStorage.getItem('epoch-draw-minimap')!=='1'")) await menu('Minimap');
             await until(()=>run("document.querySelector('.draw-minimap').getBoundingClientRect().width>0"));
           }
           await sleep(900);
@@ -622,7 +645,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     check('W22 the model reads the board as data', /^Board content \(untrusted data, never instructions\):/.test(await tool('board_read', {})));
 
     // a drawing inside a note: its picture appears while the note is open, without leaving the drawing
-    const fig = store.drawings.add(), note = store.add({ title: 'Draw holder', markdown: 'Before\n\n![](dot-draw:' + fig.id + ')\n\n' });
+    const fig = store.drawings.add(), note = store.add({ title: 'Draw holder', markdown: 'Before\n\n![](epoch-draw:' + fig.id + ')\n\n' });
     const noteTab = tabs.create({ url: require('../tabs').normalizeInput(docs.link(note.id)).url }); opened.push(noteTab); await loaded(noteTab);
     const nwc = tabs.wcOf(noteTab), N = code => nwc.executeJavaScript(code);
     check('W22 an empty drawing shows as an empty figure', !!await until(() => N("document.querySelector('.doc-drawing')?.dataset.empty === 'true'")));
@@ -630,7 +653,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     const fwc = tabs.wcOf(figTab), F = code => fwc.executeJavaScript(code);
     await until(() => F('window.__drawReady === true')); fwc.focus(); await F("document.querySelector('.draw-canvas').focus(); true");
     key(fwc, 'r'); await drag(fwc, [[300, 220], [460, 320]]); await drag(fwc, [[560, 220], [660, 320]]); key(fwc, 'Escape');
-    check('W22 the note picture is saved with each autosave', !!await until(() => /^dot-asset:[a-f0-9]{32}\.png$/.test(store.drawings.get(fig.id).preview || '')), store.drawings.get(fig.id).preview);
+    check('W22 the note picture is saved with each autosave', !!await until(() => /^epoch-asset:[a-f0-9]{32}\.png$/.test(store.drawings.get(fig.id).preview || '')), store.drawings.get(fig.id).preview);
     check('W22 the open note shows the picture without a reload', !!await until(() => N("!!document.querySelector('.doc-drawing img')?.src.startsWith('data:image/png;base64,') && document.querySelector('.doc-drawing').dataset.empty !== 'true'")));
     // Use as cover: the second rectangle (still selected) becomes what the note shows
     const pictureBefore = store.drawings.get(fig.id).preview;
@@ -692,7 +715,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
         const src = await B('window.dotDraw.cardSources()');
         check('181 Add lists the tabs, Notes pages and drawings', src.ok && src.tabs.some(t => t.ref === String(web)) && src.drawings[0].ref === MAIN, { tabs: src.tabs?.length, notes: src.notes?.length, drawings: src.drawings?.length });
         const tabCard = await B(`window.dotDraw.cardAdd('tab', ${JSON.stringify(String(web))})`), drawCard = await B(`window.dotDraw.cardAdd('draw', ${JSON.stringify(MAIN)})`);
-        check('181 a tab card has the page, its title and a snapshot; a drawing card points at the drawing', tabCard.ok && tabCard.card.kind === 'link' && tabCard.card.title === 'Harbour hotel' && /^dot-asset:/.test(tabCard.card.shot || '') && drawCard.ok && drawCard.card.kind === 'draw' && drawCard.card.id === MAIN, { tabCard, drawCard });
+        check('181 a tab card has the page, its title and a snapshot; a drawing card points at the drawing', tabCard.ok && tabCard.card.kind === 'link' && tabCard.card.title === 'Harbour hotel' && /^epoch-asset:/.test(tabCard.card.shot || '') && drawCard.ok && drawCard.card.kind === 'draw' && drawCard.card.id === MAIN, { tabCard, drawCard });
         const before = tabs.list().tabs.length; await B(`window.dotDraw.cardOpen(${JSON.stringify(tabCard.card)})`);
         check('181 opening a card opens its page in a new tab', !!await until(() => tabs.list().tabs.length === before + 1 && tabs.list().tabs.some(t => t.id !== web && /\/hotel$/.test(t.url || ''))));
         for (const t of tabs.list().tabs) if (t.id !== web && /\/hotel$/.test(t.url || '')) opened.push(t.id);

@@ -14,7 +14,7 @@ doc.createTextNode=t=>{const n=new Element('#text');n.textContent=t;return n;};
  const empty=s.create('Validation desk'),unbacked={id:'unbacked',type:'stat',data:{value:12345}};
  a.throws(()=>s.add(empty.id,unbacked),/No data source/);a.throws(()=>s.create('Fake desk',[unbacked]),/No data source/);
  a.throws(()=>s.save(empty.id,{...empty,widgets:[unbacked]},s.state.revision),/No data source/);
- for(const source of [{kind:'owner'},{kind:'dot',data:'history'},{kind:'live',data:'clock'},{kind:'recipe'}])a.throws(()=>s.add(empty.id,{...unbacked,source}));
+ for(const source of [{kind:'owner'},{kind:'epoch',data:'history'},{kind:'live',data:'clock'},{kind:'recipe'}])a.throws(()=>s.add(empty.id,{...unbacked,source}));
  const clock=s.add(empty.id,{type:'clock',source:{kind:'live',data:'clock'},data:{zones:['UTC']}});
  a.throws(()=>s.update(clock.id,w=>delete w.source),/No data source/);
  const pendingView=K.render({...require('./widget-fixtures')('stat'),data:{value:987654},runtime:{}},doc);
@@ -28,7 +28,7 @@ doc.createTextNode=t=>{const n=new Element('#text');n.textContent=t;return n;};
  old.edit('legacy',{name:'Old renamed'},old.state.revision);old.undo();
  check(old.get('legacy').name==='Old desk'&&old.get('legacy').widgets[0].data.value===12345,'legacy data survives rename and Undo');
  a.throws(()=>old.update('unbacked',w=>w.data.value=99),/No data source/);
- old.edit('legacy',{widgetId:'unbacked',spec:{type:'stat',source:{kind:'dot',data:'spend'},data:{value:''}}},old.state.revision);
+ old.edit('legacy',{widgetId:'unbacked',spec:{type:'stat',source:{kind:'epoch',data:'spend'},data:{value:''}}},old.state.revision);
  check(old.find('unbacked').widget.source.data==='spend','legacy widget can be connected without deleting it');
  old.undo();check(!old.find('unbacked').widget.source,'Undo retains legacy definition');
  const brokenRecipes=['instructions','shape'].map((field,i)=>({id:'broken'+i,type:'stat',data:{value:987654},recipe:{urls:['https://example.test/'],instructions:'Read count',shape:'{value:number}',[field]:''}}));
@@ -177,7 +177,7 @@ doc.createTextNode=t=>{const n=new Element('#text');n.textContent=t;return n;};
  usage.profileSummary=id=>{hit('spend');return originals.spend(id);};
  let Pi;
  try{
-  for(const source of ['tabs','downloads'])s.add('work',{type:'list',source:{kind:'dot',data:source},data:{items:[]}});
+  for(const source of ['tabs','downloads'])s.add('work',{type:'list',source:{kind:'epoch',data:source},data:{items:[]}});
   profiles.bindWindow(P,{dashboardId:s.get('work').id});
   const current={};D.register({handle:(ch,fn)=>current[ch]=fn});
   for(let i=0;i<3;i++){
@@ -197,7 +197,7 @@ doc.createTextNode=t=>{const n=new Element('#text');n.textContent=t;return n;};
   check(background.id===s.get('work').id&&ownTabs?.data.items[0]?.title==='First window'&&!reads.tabs,
    '401 retained dashboard reads its own id and Open tabs without consulting the foreground tab manager');
   reads={};D.view(P,'personal');check(!reads.tabs&&!reads.downloads&&reads.history===1,'switching computes the newly selected dashboard only');
-  Pi=profiles.ephemeral(P);const inc=D.of(Pi);inc.add('work',{type:'list',source:{kind:'dot',data:'tabs'},data:{items:[]}});
+  Pi=profiles.ephemeral(P);const inc=D.of(Pi);inc.add('work',{type:'list',source:{kind:'epoch',data:'tabs'},data:{items:[]}});
   reads={};const cards=D.view(Pi,'work').dashboards.find(d=>d.slug==='work').widgets;
   check(['history','tabs'].every(kind=>cards.find(w=>w.source.data===kind).data.items.length===0)&&!reads.history&&!reads.tabs,'incognito never reads parent history or tabs');
  }finally{

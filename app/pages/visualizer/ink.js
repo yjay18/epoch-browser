@@ -27,7 +27,7 @@
   const { clamp, lerp } = DotViz.util;
 
   const MAXS = 16;
-  const DOT_SMOKE = [236, 230, 222];
+  const EPOCH_SMOKE = [236, 230, 222];
   const HEAD = `#version 300 es
 precision highp float;
 in vec2 v_uv;
@@ -842,8 +842,8 @@ void main() {
           }
 
           // --- display ---
-          const isDot = pal.id === 'dot';
-          lin(isDot ? DOT_SMOKE : pal.rgb[2], smoke, 0.85);
+          const isEpoch = pal.id === 'epoch';
+          lin(isEpoch ? EPOCH_SMOKE : pal.rgb[2], smoke, 0.85);
           lin(pal.rgb[0], acc, 1);
           lin(pal.rgb[3], con, 1);
           lin(pal.bgRgb, bgc, 1);
@@ -881,7 +881,7 @@ void main() {
           const hookA = lyrOn && ha >= 0 && ha < 2.6 ? Math.min(1, ha * 8) * Math.min(1, (2.6 - ha) / 0.65) : 0;
           gl.uniform4f(D.u.uLA, curA, prevA, cur ? clamp((t - cur.born - wait) / 0.195, 0, 1.2) : 0, hookA);
           if (curA + prevA + hookA > 0) {
-            lin(isDot ? DOT_SMOKE : pal.rgb[2], inkC, 1.05);
+            lin(isEpoch ? EPOCH_SMOKE : pal.rgb[2], inkC, 1.05);
             gl.uniform3fv(D.u.uInk, inkC);
             gl.uniform4fv(D.u.uLR, lineRect);
             gl.uniform4fv(D.u.uHR, hookRect);

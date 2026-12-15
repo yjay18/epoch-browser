@@ -9,7 +9,7 @@ async function call(P,state,input){
  if(!state.dashboardId||typeof state.ownerMessage!=='string'||!state.ownerMessage.trim())K.bad('attach a dashboard in an owner chat first');
  const D=require('./dashboards'),s=D.of(P),d=s.get(state.dashboardId),matches=d?.widgets.filter(w=>w.id===input.widget||w.title===input.widget)||[];
  if(matches.length!==1)K.bad('choose one widget on the attached dashboard');const w=matches[0],display=M.display(w,input.display);
- if(require('./dashboard-context').external(w)||w.source?.kind==='dot')state.viewTainted=state.tabTainted=state.dashboardTainted=true;
+ if(require('./dashboard-context').external(w)||w.source?.kind==='epoch'||w.source?.kind==='dot')state.viewTainted=state.tabTainted=state.dashboardTainted=true;
  s.edit(d.id,{widgetId:w.id,display},s.state.revision,{draft:require('./skills').dashboardDraft(state)});
  return {ok:true,widget:w.id,display,draft:true,revision:s.state.revision};
 }

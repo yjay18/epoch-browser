@@ -1162,7 +1162,7 @@ void main() {
           gl.uniform3fv(u.uPal, palLin);
           gl.uniform3f(u.uBg, Math.pow(pal.bgRgb[0] / 255, 2.2), Math.pow(pal.bgRgb[1] / 255, 2.2), Math.pow(pal.bgRgb[2] / 255, 2.2));
           gl.uniform1f(u.uHat,hEnv*(home ? .55 : ctx.intensity));
-          gl.uniform1f(u.uGrade,pal.id==='dot' ? 0 : pal.id==='mono' ? 1 : .68);
+          gl.uniform1f(u.uGrade,pal.id==='epoch' ? 0 : pal.id==='mono' ? 1 : .68);
           gl.uniform4f(u.uMood, energy, tension, shockR, shockS * I);
           const sl = Math.max(.001,Math.hypot(...knotP.map((x,i)=>x-ro[i])));
           gl.uniform4f(u.uSun,(knotP[0]-ro[0])/sl,(knotP[1]-ro[1])/sl,(knotP[2]-ro[2])/sl,far*(1.-away)*homeDim*(1.-drying));

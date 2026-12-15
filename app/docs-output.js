@@ -12,7 +12,7 @@ function bundle(P, title, markdown, parent) {
     const ids = assets.refs(markdown), assetName = name + ' assets';
     // A new directory owns both outputs, so no existing file or symlink can be overwritten.
     fs.mkdirSync(path.join(folder, assetName), { mode: 0o700 });
-    for (const id of ids) { const { bytes } = assets.read(P, assets.reference(id)); fs.writeFileSync(path.join(folder, assetName, id), bytes, { flag: 'wx', mode: 0o600 }); markdown = markdown.split(assets.reference(id)).join(encodeURIComponent(assetName).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase()) + '/' + id); }
+    for (const id of ids) { const { bytes } = assets.read(P, assets.reference(id)), target = encodeURIComponent(assetName).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase()) + '/' + id; fs.writeFileSync(path.join(folder, assetName, id), bytes, { flag: 'wx', mode: 0o600 }); markdown = markdown.split(assets.reference(id)).join(target).split('dot-asset:' + id).join(target); }
     fs.writeFileSync(path.join(folder, name + '.md'), markdown, { flag: 'wx', mode: 0o600 }); return folder;
   } catch (e) { fs.rmSync(folder, { recursive: true, force: true }); throw e; }
 }

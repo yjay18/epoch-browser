@@ -17,7 +17,7 @@ async function call(P,state,name,input){
  if(input.look!==undefined){if(!K.plain(input.look))K.bad('invalid look');const value={...input.look};if(Object.hasOwn(value,'colour')){if(Object.hasOwn(value,'color'))K.bad('choose color or colour');value.color=value.colour;delete value.colour;}patch.style=K.style(value,w.style);}
  if(input.template!==undefined||input.css!==undefined)patch.design=design;
  if(!Object.hasOwn(patch,'style')&&!Object.hasOwn(patch,'design'))K.bad('choose a design change');
- if((kind==='widget'?[w]:w.widgets).some(x=>require('./dashboard-context').external(x)||x.source?.kind==='dot'))state.viewTainted=state.tabTainted=state.dashboardTainted=true;
+ if((kind==='widget'?[w]:w.widgets).some(x=>require('./dashboard-context').external(x)||x.source?.kind==='epoch'||x.source?.kind==='dot'))state.viewTainted=state.tabTainted=state.dashboardTainted=true;
  s.edit(d.id,patch,input.revision,{draft:require('./skills').dashboardDraft(state)});
  return {ok:true,[kind]:w.id,revision:s.state.revision,draft:true,dropped};
 }

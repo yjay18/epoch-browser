@@ -52,7 +52,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     await until(() => tabs.wcOf(home).executeJavaScript("document.documentElement.dataset.dotAi === 'off'"));
     check('AI off Home has no visible AI controls', await tabs.wcOf(home).executeJavaScript("[...document.querySelectorAll('[data-dot-ai-only]')].every(e=>!e.getClientRects().length)"));
     check('AI off fixed Home attribute is off', await tabs.wcOf(home).executeJavaScript("document.documentElement.dataset.dotAi === 'off'"));
-    fixture = boards.create('AI off fixture', [{ id: 'ai-off-plan', type: 'table', title: 'Plan usage', source: { kind: 'dot', data: 'plans' } }]);
+    fixture = boards.create('AI off fixture', [{ id: 'ai-off-plan', type: 'table', title: 'Plan usage', source: { kind: 'epoch', data: 'plans' } }]);
     dashboardTab = require('../dashboards').open(P0, fixture.id).tabId; await loaded(dashboardTab);
     check('AI off dashboard uses the fixed Home', dashboardTab === home);
     const D = code => tabs.wcOf(dashboardTab).executeJavaScript(code);

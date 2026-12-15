@@ -2,8 +2,8 @@
 // bar/home/mini: null follows the system (on, off under Reduce motion); true/false is the owner's own choice.
 'use strict';
 const DESIGNS = Object.freeze(['constellation', 'glyph-rain', 'ink', 'kaleidoscope', 'liquid-metal', 'orbit', 'paradox', 'topography', 'tunnel', 'vinyl']);
-const PALETTES = Object.freeze(['dot', 'mono', 'ember', 'ice', 'neon']);
-const DEFAULTS = Object.freeze({ design: 'orbit', palette: 'dot', intensity: 1, bar: null, home: null, mini: null, options: Object.freeze({}), lyrics: false, lyricOffsets: Object.freeze({}), lyricAligns: Object.freeze({}), lyricRecordings: Object.freeze({}), songLookup: 'cheapest' });
+const PALETTES = Object.freeze(['epoch', 'mono', 'ember', 'ice', 'neon']);
+const DEFAULTS = Object.freeze({ design: 'orbit', palette: 'epoch', intensity: 1, bar: null, home: null, mini: null, options: Object.freeze({}), lyrics: false, lyricOffsets: Object.freeze({}), lyricAligns: Object.freeze({}), lyricRecordings: Object.freeze({}), songLookup: 'cheapest' });
 const MAX_OPTIONS = 16, MAX_TEXT = 40, MAX_OFFSETS = 200, MAX_OFFSET = 2, MAX_ALIGN = 3600;
 const roundOffset = value => Math.round(Math.min(MAX_OFFSET, Math.max(-MAX_OFFSET, value)) * 20) / 20;
 
@@ -36,7 +36,7 @@ function validate(value) {
   const v = obj(value) || {};
   const out = { ...DEFAULTS, options: {}, lyricOffsets: {}, lyricAligns: {} };
   if (v.design !== undefined) { if (!DESIGNS.includes(v.design)) fail('Choose a visualizer design'); out.design = v.design; }
-  if (v.palette !== undefined) { if (!PALETTES.includes(v.palette)) fail('Choose a visualizer palette'); out.palette = v.palette; }
+  if (v.palette !== undefined) { const pal = v.palette === 'dot' ? 'epoch' : v.palette; if (!PALETTES.includes(pal)) fail('Choose a visualizer palette'); out.palette = pal; }
   if (v.intensity !== undefined) {
     if (typeof v.intensity !== 'number' || !Number.isFinite(v.intensity)) fail('Choose a visualizer intensity');
     out.intensity = Math.min(1.7, Math.max(0.3, v.intensity));
@@ -235,5 +235,7 @@ if (require.main === module) {
   assert.equal(placementOn(validate({}), 'home', true), false);
   assert.equal(placementOn(validate({ home: true }), 'home', true), true);
   assert.equal(placementOn(validate({ mini: false }), 'mini', false), false);
+  assert.equal(validate({ palette: 'dot' }).palette, 'epoch');
+  assert.equal(validate({ palette: 'epoch' }).palette, 'epoch');
   console.log('visualizer-settings self-check ok');
 }

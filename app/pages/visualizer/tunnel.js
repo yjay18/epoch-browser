@@ -303,7 +303,7 @@ void main() {
   const STEPS = { full: 72, home: 56, mini: 48, tile: 40 };
   const TAPS = { full: 16, home: 8, mini: 10, tile: 6 };
   const SHAPES = { hexagon: [6, 0.0], circle: [0, 0.0], square: [4, 0.0], 'twisted prism': [3, 0.16] };
-  const DOT_LITE = [255, 236, 218];
+  const EPOCH_LITE = [255, 236, 218];
 
   DotViz.register({
     id: 'tunnel',
@@ -465,7 +465,7 @@ void main() {
           }
           lin(pal.rgb[0], acc, 1);
           lin(pal.rgb[1], sec, 1);
-          lin(pal.id === 'dot' ? DOT_LITE : pal.rgb[2], lite, 1);
+          lin(pal.id === 'epoch' ? EPOCH_LITE : pal.rgb[2], lite, 1);
           lin(pal.rgb[3], con, 1);
           lin(pal.rgb[4], cool, 1);
           lin(pal.bgRgb, bgc, 1);
@@ -513,7 +513,7 @@ void main() {
           if (lyr.cur) nW = placeWords(lyr.cur, t, 0, nW);
           gl.uniform1i(u.uWN, nW);
           if (nW) {
-            const light = pal.id === 'dot' ? DOT_LITE : pal.rgb[2];
+            const light = pal.id === 'epoch' ? EPOCH_LITE : pal.rgb[2];
             lin(light, onC, 1.5); lin(light, dimC, 0.42); lin(pal.rgb[0], glowC, 1.3);
             gl.uniform4fv(u.uWBox, wBox); gl.uniform4fv(u.uWA, wA);
             gl.uniform1fv(u.uWZ, wZ); gl.uniform1fv(u.uWSpan, wSpan);
@@ -553,7 +553,7 @@ void main() {
           G.drawFullscreen();
           // the readable copy stays sharp below the warp
           if (lyr.cur || lyr.prev) {
-            const light = pal.id === 'dot' ? DOT_LITE : pal.rgb[2];
+            const light = pal.id === 'epoch' ? EPOCH_LITE : pal.rgb[2];
             for (let j = 0; j < 3; j++) { onD[j] = light[j] / 255; dimD[j] = onD[j] * 0.69; glowD[j] = pal.rgb[0][j] / 255; }
             capOpts.W = W; capOpts.H = H; capOpts.flash = Math.min(1, K);
             if (lyr.prev) drawCaption(lyr.prev, t);

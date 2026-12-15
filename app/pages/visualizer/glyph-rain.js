@@ -626,7 +626,7 @@ void main(){
         if (pal.id === lastPal) return;
         lastPal = pal.id;
         for (let i = 0; i < 5; i++) {
-          const c = pal.id === 'dot' && i === 2 ? [255, 242, 230] : pal.rgb[i];
+          const c = pal.id === 'epoch' && i === 2 ? [255, 242, 230] : pal.rgb[i];
           for (let j = 0; j < 3; j++) cols[i * 3 + j] = Math.pow(c[j] / 255, 2.2);
         }
       }

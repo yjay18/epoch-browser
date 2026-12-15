@@ -61,7 +61,7 @@ const flush=()=>new Promise(setImmediate);
   {id:'clock',type:'clock',title:'Lisbon',data:K.data('clock',{zones:['Lisbon']}),source:{kind:'live',data:'clock'}},
   {id:'local',type:'clock',title:'Local',data:K.data('clock',{zones:[]}),source:{kind:'live',data:'clock'}},
   {id:'until',type:'time-until',title:'Work ends',data:{until:'17:30',from:'09:00'},source:{kind:'live',data:'time-until'}},
-  {id:'empty',type:'list',data:{items:[]},source:{kind:'dot',data:'history'}},
+  {id:'empty',type:'list',data:{items:[]},source:{kind:'epoch',data:'history'}},
   {id:'error',type:'stat',data:{value:123},recipe:{},runtime:{error:'Fetch failed'}},
   {id:'long',type:'note',data:{text:'Long text '.repeat(80)},source:{kind:'owner'}},
   {id:'broken',type:'stat',data:{value:123},source:{kind:'bad'}},

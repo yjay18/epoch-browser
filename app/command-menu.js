@@ -29,7 +29,7 @@
     '/chat': 'assistant conversation messages steer', '/tldr': 'summary summarise', '/resume': 'restore windows past sessions interrupted recover crash',
     '/screenshot page': 'screenshots capture', '/tasks': 'memory performance', '/schedules': 'scheduled automation'
   };
-  const builtin = row => !row.source || row.source === 'dot';
+  const builtin = row => !row.source || row.source === 'epoch' || row.source === 'dot';
   function quick(rows) {
     const buttons = [];
     for (const [c, label, icon] of places) {
@@ -44,7 +44,7 @@
   }
   function category(row) {
     if (row.category) return row.category;
-    if (row.source && row.source !== 'dot') return row.source === 'start-page' ? 'Start page' : 'Plugins';
+    if (!builtin(row)) return row.source === 'start-page' ? 'Start page' : 'Plugins';
     if (row.c === '/new doc') return 'Notes & drawing';
     return section.get(row.c.split(' ', 1)[0]) || 'Other';
   }
@@ -72,7 +72,7 @@
     const groups = [...out].map(([name, rows]) => ({ name, rows }));
     const position = name => order.includes(name) ? order.indexOf(name) : order.length;
     if (!q) groups.sort((a, b) => position(a.name) - position(b.name));
-    const recents = recent.map(key => rows.find(row => row.c === key.c && (row.source || 'dot') === key.source)).filter(Boolean);
+    const recents = recent.map(key => rows.find(row => row.c === key.c && (row.source || 'epoch') === (key.source === 'dot' ? 'epoch' : key.source))).filter(Boolean);
     if (!q && recents.length) groups.unshift({ name: 'Recent', rows: recents });
     return groups;
   }

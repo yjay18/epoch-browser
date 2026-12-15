@@ -35,7 +35,7 @@ document.documentElement.classList.toggle('windows', windows);
 const shortcutText = text => window.DotShortcuts.display(text, dot.platform);
 if (windows) for (const node of document.querySelectorAll('[title]')) node.title = shortcutText(node.title);
 
-let routineCmds = [], pluginCmds = [], dashboardCmds = ['/work','/personal','/studio'].map(c=>({c,d:'Open dashboard',category:'Dashboards',source:'dot',run:()=>dot.dashboards.open(c.slice(1))}));
+let routineCmds = [], pluginCmds = [], dashboardCmds = ['/work','/personal','/studio'].map(c=>({c,d:'Open dashboard',category:'Dashboards',source:'epoch',run:()=>dot.dashboards.open(c.slice(1))}));
 let menuCommand = null;
 let tabs = [], activeId = 0, space = 'home', spaceLabel = '', spaces = [], homeCmds = [], homeLoading = null;
 let tasks = [], paused = [];   // this profile's takeover tasks (TaskView[]) and the paused ones among them
@@ -1467,7 +1467,7 @@ function modeHint() { echo(MODE_HINT.d, 4000); return openSettings('ai'); }
 // Command sources (17.8): every command has one. Epoch's own (no source, or 'dot') always show; any other source's
 // commands show and run from the bar only while its Show in bar is on for this profile (sources:list / sources:update).
 const srcs = new Map();   // source id -> { on, hint }
-const shownCmd = x => !x.source || x.source === 'dot' || srcs.get(x.source)?.on === true;
+const shownCmd = x => !x.source || x.source === 'epoch' || srcs.get(x.source)?.on === true;
 const hintOf = x => srcs.get(x.source)?.hint || SP_HINT;
 const hiddenFor = q => (q.length > 1 ? homeCmds.find(x => !shownCmd(x) && x.c.startsWith(q)) : null);   // typed in full or in part
 function setSources(list) {
@@ -1483,7 +1483,7 @@ const CORE_HOME = ['/work', '/personal', '/studio', '/home'];
 const noPrivateCommand = new Set(['/import','/extensions','/resume','/recall','/key','/key clear','/lab','/files','/reading list','/reading save','/listen','/bookmark','/sidebar','/send to phone','/collect','/tile','/capture','/teach','/run','/schedules','/space delete','/space rename','/space new','/look','/art','/describe images']);
 function commandVisible(row) {
   if (row.feedback && !feedbackAvailable) return false;
-  if (incog.on && (noPrivateCommand.has(row.c) || row.source && row.source !== 'dot')) return false;
+  if (incog.on && (noPrivateCommand.has(row.c) || row.source && row.source !== 'epoch')) return false;
   const ai = document.documentElement.dataset.dotAi !== 'off' && (!incog.on || incog.ai);
   return ai || !(row.ai || row.category === 'AI' || DotCommands.some(c => c.ai && (row.c === c.c || row.c.startsWith(c.c + ' '))));
 }
@@ -3300,7 +3300,7 @@ let hideRailTimer;
 document.addEventListener('mouseenter',()=>{clearTimeout(hideRailTimer);if(railHides())dot.ui.revealRail(true);});
 document.addEventListener('mouseleave',()=>{if(railHides())hideRailTimer=setTimeout(()=>{if(railHides())dot.ui.revealRail(false);},500);});
 
-async function loadDashboards(){const r=await call(dot.dashboards.list());if(r.ok){dashboardCmds=r.dashboards.map(d=>({c:'/'+d.slug,d:'Open '+d.name+' dashboard',category:'Dashboards',source:'dot',run:()=>dot.dashboards.open(d.id)}));if(!menu.hidden)renderMenu();}}
+async function loadDashboards(){const r=await call(dot.dashboards.list());if(r.ok){dashboardCmds=r.dashboards.map(d=>({c:'/'+d.slug,d:'Open '+d.name+' dashboard',category:'Dashboards',source:'epoch',run:()=>dot.dashboards.open(d.id)}));if(!menu.hidden)renderMenu();}}
 dot.on('dashboards:update',loadDashboards);dot.on('watch:picked',r=>echo(r.ok?'✓ watch added to your dashboard':r.message||'Could not save the watch',4000));loadDashboards();
 
 // Main selects a checked registry entry; the normal bar path keeps its validation and cards.
@@ -3389,7 +3389,7 @@ function chooseCommand(row, quick = false) {
   if (commandPop.hidden || !commandRows.includes(row) || !commandVisible(row)) return;
   rememberCommand(row);
   closeCommands(); closeMenu();
-  if (row.source && row.source !== 'dot') {
+  if (row.source && row.source !== 'epoch') {
     if (row.arg) { menuCommand = row; return focusCmd(row.c + ' '); }
     return call(dot.sources.run(row.source, row.c)).then(r => { if (!r.ok) echo(errText(r)); });
   }
@@ -3439,8 +3439,8 @@ $('#commandButton').onclick = async () => {
   const [feedback, r] = await Promise.all([call(dot.feedback.status()), call(dot.sources.commands())]);
   if (commandPop.hidden || visit !== commandVisit) return;
   feedbackAvailable = feedback.ok && feedback.configured;
-  const all = [...dashboardCmds, ...routineCmds.map(row => ({ ...row, source: 'dot', category: 'AI' })),
-    ...DotCommands.available(document.documentElement.dataset.dotAi !== 'off', feedbackAvailable).map(row => ({ ...row, source: 'dot' })),
+  const all = [...dashboardCmds, ...routineCmds.map(row => ({ ...row, source: 'epoch', category: 'AI' })),
+    ...DotCommands.available(document.documentElement.dataset.dotAi !== 'off', feedbackAvailable).map(row => ({ ...row, source: 'epoch' })),
     ...(r.ok ? r.commands : [])];
   const held = document.activeElement;
   const hadPlace = commandPlaces.contains(held), parent = held.closest('details')?.querySelector('summary')?.textContent;

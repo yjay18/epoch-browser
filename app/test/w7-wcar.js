@@ -27,7 +27,7 @@ class Node{
 const doc={createElement:t=>new Node(t),createElementNS:(_ns,t)=>new Node(t),activeElement:null};
 const walk=n=>[n,...n.children.flatMap(x=>typeof x==='object'?walk(x):[])],events=[];
 globalThis.dotWidgetGlyphs=require('../data/widget-glyphs.json');
-const w={type:'carousel',title:'Releases',source:{kind:'dot',data:'bookmarks'},data:{items:[...sample.items,{title:'<img src=x onerror=bad()>',date:'2027-01-11'}]}};
+const w={type:'carousel',title:'Releases',source:{kind:'epoch',data:'bookmarks'},data:{items:[...sample.items,{title:'<img src=x onerror=bad()>',date:'2027-01-11'}]}};
 const body=K.render(w,doc,(...args)=>events.push(args),now),all=walk(body),track=all.find(n=>n.className==='carousel-track'),cards=all.filter(n=>n.className==='carousel-open');
 a.ok(walk(K.render({...w,display:'table'},doc)).some(n=>n.tagName==='table'));a.equal(cards.length,2);a.ok(all.some(n=>n.className==='carousel-title'&&n.textContent.includes('<img')));const img=all.find(n=>n.tagName==='img');a.equal(img.referrerPolicy,'no-referrer');a.equal(img.loading,'lazy');a.equal(img.alt,'');img.onload();a.equal(img.parentElement.dataset.state,'loaded');img.onerror();a.equal(img.parentElement.dataset.state,'error');a.ok(img.hidden);
 cards[0].onclick();a.deepEqual(events.pop(),['open',sample.items[0].url]);all.find(n=>n.className==='carousel-play').onclick();a.deepEqual(events.pop(),['video',sample.items[0].video]);
@@ -70,7 +70,7 @@ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dot-w7-wcar-')),fetch=globalThis
  await a.rejects(()=>Display.call({...P,incognito:true},state,{widget:original.id,display:'carousel'}),/incognito/);await a.rejects(()=>Display.call(P,{dashboardId:d.id},{widget:original.id,display:'carousel'}),/owner chat/);
  let mediaRead=false,calls=0;service._setDeps({isOpen:()=>true,open:()=>({setGate(){},navigate:async url=>({ok:true,url,httpStatus:200}),exec:async script=>{if(script===R.script()){mediaRead=true;return [{image:sample.items[0].image}];}return [{text:'BrokenLore'}];},close(){}}),call:async request=>{calls++;a.ok(request.system.includes('UNTRUSTED DATA'));a.ok(JSON.parse(request.prompt).untrustedPages[0].media);return {ok:true,text:JSON.stringify(sample),usd:0};}});
  const recipe=s.add(d.id,{...R.releaseCalendar(),schedule:0});const r=await service.refresh(P,recipe.id,{test:true});a.ok(r.ok);a.ok(mediaRead);a.equal(calls,1);a.deepEqual(s.find(recipe.id).widget.data,sample);
- for(const source of ['history','bookmarks','downloads','reading-list'])a.equal(K.widget({id:'fixed',type:'carousel',source:{kind:'dot',data:source}}).source.data,source);
+ for(const source of ['history','bookmarks','downloads','reading-list'])a.equal(K.widget({id:'fixed',type:'carousel',source:{kind:'epoch',data:source}}).source.data,source);
  const saved=JSON.parse(fs.readFileSync(path.join(P.dir,'dashboards.json')));a.equal(saved.dashboards.find(x=>x.id===d.id).widgets.find(x=>x.id===original.id).display,'table');
  console.log('w7-wcar self-check ok · bounded data, mapping, dates, dot covers, grouping, input, draft switching and recipe media');
  }finally{service._setDeps({});globalThis.fetch=fetch;delete globalThis.dotWidgetGlyphs;fs.rmSync(tmp,{recursive:true,force:true});}})().catch(e=>{console.error(e);process.exitCode=1;});

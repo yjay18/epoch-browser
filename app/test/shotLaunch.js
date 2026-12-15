@@ -554,7 +554,7 @@ module.exports = async ({ profile, win, shellView, tabs, layout, loaded, until, 
     for (const [k, m] of [['a', ['meta']], ['Right', []], ['Left', []]]) {
       for (const type of ['keyDown', 'keyUp']) figWC.sendInputEvent({ type, keyCode: k, modifiers: m });
     }
-    await until('note drawing preview saved', () => /^dot-asset:/.test(docStore.drawings.get(fig.id).preview || ''), 15000);
+    await until('note drawing preview saved', () => /^epoch-asset:/.test(docStore.drawings.get(fig.id).preview || ''), 15000);
     await figWC.executeJavaScript('window.DotDocs.leave()');
     await closeTabQuiet(figTab);
 
@@ -566,7 +566,7 @@ module.exports = async ({ profile, win, shellView, tabs, layout, loaded, until, 
     const mainNote = addNote(
       'West Highland weekend',
       scotlandFolder.id,
-      '#scotland/rail #autumn\n\nTaking the early train north from Queen Street gives us four quiet hours on the Loch Shiel ridge before continuing to the harbour. Check [[Mallaig ferry times]] if Saturday’s wind shifts south-west.\n\nKeep waterproofs and the OS sheet in the top pocket of the rucksack so we can step straight onto the viaduct path at 11:20.\n\n## Before Friday\n\n- [x] Hold two loch-side seats on the 07:42\n- [x] Confirm two nights at the Pierhouse Inn\n- [ ] Pack OS Landranger sheet 40 and headtorches\n- [ ] Pick up oatcakes and cheddar for the ridge\n\n## Route leg timing\n\n![](dot-draw:' + fig.id + ')\n'
+      '#scotland/rail #autumn\n\nTaking the early train north from Queen Street gives us four quiet hours on the Loch Shiel ridge before continuing to the harbour. Check [[Mallaig ferry times]] if Saturday’s wind shifts south-west.\n\nKeep waterproofs and the OS sheet in the top pocket of the rucksack so we can step straight onto the viaduct path at 11:20.\n\n## Before Friday\n\n- [x] Hold two loch-side seats on the 07:42\n- [x] Confirm two nights at the Pierhouse Inn\n- [ ] Pack OS Landranger sheet 40 and headtorches\n- [ ] Pick up oatcakes and cheddar for the ridge\n\n## Route leg timing\n\n![](epoch-draw:' + fig.id + ')\n'
     );
     docStore.pin(mainNote.id, true);
     addNote('Mallaig ferry times', scotlandFolder.id, 'Afternoon crossings connect cleanly with [[West Highland weekend]]. #scotland/rail');

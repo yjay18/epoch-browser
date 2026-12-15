@@ -3,9 +3,9 @@
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
 const MAX_BYTES = 10 * 1024 * 1024;
 const ID = /^[a-f0-9]{32}\.(?:png|jpg|gif|webp)$/;
-const reference = id => 'dot-asset:' + id;
-function idOf(ref) { if (typeof ref !== 'string' || !ref.startsWith('dot-asset:') || !ID.test(ref.slice(10))) throw Error('Invalid image'); return ref.slice(10); }
-function refs(markdown) { return [...new Set([...String(markdown).matchAll(/dot-asset:([a-f0-9]{32}\.(?:png|jpg|gif|webp))\b/g)].map(m => m[1]))]; }
+const reference = id => 'epoch-asset:' + id;
+function idOf(ref) { const m = typeof ref === 'string' && /^(?:epoch|dot)-asset:(.+)$/.exec(ref); if (!m || !ID.test(m[1])) throw Error('Invalid image'); return m[1]; }
+function refs(markdown) { return [...new Set([...String(markdown).matchAll(/(?:epoch|dot)-asset:([a-f0-9]{32}\.(?:png|jpg|gif|webp))\b/g)].map(m => m[1]))]; }
 function directory(P) {
   if (!P || P.incognito || !P.dir) throw Error('Images unavailable');
   const dir = path.join(P.dir, 'docs', 'assets');

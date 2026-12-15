@@ -106,11 +106,11 @@
     if (!s) return null;
     if (!plain(s)) bad('invalid widget source');
     if (s.kind === 'live' && ['clock','timer','countdown','time-until','weather'].includes(s.data) && w.type === s.data) return {kind:'live',data:s.data};
-    if (s.kind === 'dot' && ['history','bookmarks','downloads','spend','tabs','reading-list'].includes(s.data) && (s.data === 'spend' ? w.type === 'stat' : ['list','feed','links','carousel'].includes(w.type))) return {kind:'dot',data:s.data,space:str(s.space || 'home',80)};
+    if ((s.kind === 'epoch' || s.kind === 'dot') && ['history','bookmarks','downloads','spend','tabs','reading-list'].includes(s.data) && (s.data === 'spend' ? w.type === 'stat' : ['list','feed','links','carousel'].includes(w.type))) return {kind:'epoch',data:s.data,space:str(s.space || 'home',80)};
     if (s.kind === 'captured' && w.type === 'checklist' && s.provenance?.from === 'meeting-notes') return {kind:'captured',provenance:{from:'meeting-notes'}};
     if (s.kind === 'owner' && ['note','checklist','habit','capture'].includes(w.type)) return {kind:'owner'};
     if(s.kind==='focus'&&w.type==='focus')return {kind:'focus'};
-    if(s.kind==='dot'&&({panels:['list'],sites:['chart','table'],budget:['stat'],plans:['table'],routines:['table','list']}[s.data]||[]).includes(w.type))return {kind:'dot',data:s.data};
+    if((s.kind==='epoch'||s.kind==='dot')&&({panels:['list'],sites:['chart','table'],budget:['stat'],plans:['table'],routines:['table','list']}[s.data]||[]).includes(w.type))return {kind:'epoch',data:s.data};
     const account=connected?.source({array,str,bad,plain},w);if(account)return account;
     bad('connect a real source for this widget');
   }
@@ -299,6 +299,7 @@ if(typeof module!=='undefined' && require.main === module){
  a.deepEqual(K.style({color:null,radius:4},{color:'#fff',font:'mono'}),{font:'mono',radius:4});
  for(const bad of [{color:'red'},{color:'#fff;background:url(x)'},{background:'url(https://evil.test/x.png)'},{border:'1px solid red'},{font:'Comic Sans'},{font:"x'}*{"},{radius:33},{radius:2.5},{radius:'4px'},{size:'99px'},{position:'fixed'},{css:'*{}'},['#fff']])a.throws(()=>K.style(bad),/bad-input|style|colour|font|radius|size/,JSON.stringify(bad));
  a.equal(K.widget({id:'s',type:'note',data:{text:'x'},source:{kind:'owner'},style:{font:'dot'}}).style.font,'dot');
+ a.equal(K.widget({id:'leg',type:'stat',source:{kind:'dot',data:'spend'}}).source.kind,'epoch');
  for(const preset of K.templates.DESIGNS)a.equal(K.style({preset}).preset,preset);for(const preset of ['Glass','frosted','glass;x:y',1,null+''])a.throws(()=>K.style({preset}),/design is one of/);
  a.deepEqual(['1,204','€12.50','-4','42%','3.2k','2026-11-14','12:18','PS5',''].map(K.numeric),[true,true,true,true,true,false,false,false,false]);
  a.throws(()=>K.widget({id:'s',type:'note',data:{text:'x'},source:{kind:'owner'},style:{color:'expression(alert(1))'}}),/hex colour/);

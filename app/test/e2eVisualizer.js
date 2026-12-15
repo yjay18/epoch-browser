@@ -850,6 +850,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     try {
       settings.set('aiFeatures', { enabled: true });
       check('Visualizer settings reject an invalid palette', !(await set({ palette: 'invalid' })).ok);
+      check('Legacy visualizer palette "dot" normalises to "epoch"', (await set({ palette: 'dot' })).ok && settings.get('visualizer').palette === 'epoch');
       check('Visualizer preferences save through Settings IPC', (await set({
         design: 'glyph-rain', palette: 'ice', intensity: 1.4, home: false,
         options: { 'glyph-rain': { word: 'night' } }, lyrics: true
@@ -1894,6 +1895,17 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       await lane.screen.executeJavaScript("document.querySelector('#design').value = 'orbit'; document.querySelector('#design').onchange()");
       await required('Overlay design patch preserves the Settings palette', () =>
         settings.get('visualizer').design === 'orbit' && settings.get('visualizer').palette === 'ember');
+      check('Visualizer localStorage and palette migrate from Dot to Epoch', await lane.screen.executeJavaScript(`(() => {
+        localStorage.removeItem('epochviz:settings:topography');
+        localStorage.setItem('dotviz:settings:topography', JSON.stringify({ palette: 'dot', testMigrated: 1 }));
+        DotViz.getSettings(DotViz.getDesign('topography'));
+        const migrated = localStorage.getItem('epochviz:settings:topography');
+        localStorage.removeItem('epochviz:settings:topography');
+        localStorage.removeItem('dotviz:settings:topography');
+        const legacyPal = DotViz.setPalette('dot').id;
+        DotViz.setPalette('ember');
+        return legacyPal === 'epoch' && JSON.parse(migrated || '{}').palette === 'epoch' && JSON.parse(migrated || '{}').testMigrated === 1;
+      })()`));
       await lane.screen.executeJavaScript("document.querySelector('#design').value = 'paradox'; document.querySelector('#design').onchange()");
       await required('Act menu shows only for Paradox', () => lane.screen.executeJavaScript("!document.querySelector('#act-popup').hidden"));
       await required('Act menu jumps straight to the cathedral', () => lane.screen.executeJavaScript(`(() => {

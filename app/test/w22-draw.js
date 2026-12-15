@@ -97,7 +97,7 @@ const el = (type, x, y, w, h, extra = {}) => ({ id: C.id(), type, x, y, w, h, st
   a.deepEqual(lines({ ...box, rough: 0 })[0].pts, [0, 0, 100, 0, 100, 60, 0, 60]); a.equal(lines({ ...box, rough: 2 }).length, 8, 'sketchy draws each edge twice');
   a.equal(lines({ ...line, type: 'arrow', rough: 0 }).length, 2, 'an arrow has a head'); a.deepEqual(lines(word), []);
   { // §181: a board card validates what it points at, lists its snapshot as an asset and draws from the shared parts
-    const shot = 'dot-asset:' + 'c'.repeat(32) + '.png', card = { ...el('card', 0, 0, 240, 200), card: { kind: 'link', url: 'https://trip.test/hotel', title: 'Harbour hotel', sub: 'trip.test', shot } };
+    const shot = 'epoch-asset:' + 'c'.repeat(32) + '.png', card = { ...el('card', 0, 0, 240, 200), card: { kind: 'link', url: 'https://trip.test/hotel', title: 'Harbour hotel', sub: 'trip.test', shot } };
     a.deepEqual(C.element(card).card, card.card);
     for (const bad of [{ kind: 'link', url: 'javascript:alert(1)', title: 'x' }, { kind: 'note', id: 'nope', title: 'x' }, { kind: 'tab', title: 'x' }, { kind: 'draw', id: 'a'.repeat(16), title: 'x', shot: 'https://x.test/a.png' }]) a.throws(() => C.element({ ...card, card: bad }), JSON.stringify(bad));
     a.deepEqual(C.assets({ elements: [card] }), [shot], 'a snapshot is kept with the drawing and its backups');
@@ -148,11 +148,13 @@ const el = (type, x, y, w, h, extra = {}) => ({ id: C.id(), type, x, y, w, h, st
   const h = C.History(['a']); h.record(['a', 'b']); h.record(['a', 'b', 'c'], 'nudge'); h.record(['a', 'b', 'd'], 'nudge'); a.equal(h.canRedo, false);
   a.deepEqual(h.undo(), ['a', 'b'], 'a run of nudges is one step'); a.deepEqual(h.undo(), ['a']); a.equal(h.undo(), null); a.equal(h.canUndo, false); a.deepEqual(h.redo(), ['a', 'b']); h.record(['x']); a.equal(h.redo(), null, 'a new change drops redo');
   // ---- the note block: an image block whose reference is the drawing ----
-  const id = 'ab'.repeat(8), note = 'Before\n\n![](dot-draw:' + id + ')\n\nAfter\n', model = M.parse(note);
-  a.equal(model.blocks[1].type, 'image'); a.equal(model.blocks[1].text, 'dot-draw:' + id); a.equal(M.serialize(model), note, 'the block round-trips');
-  for (const bad of ['![](dot-draw:nothex)', '![](dot-draw:' + id + 'ff)', '![x](dot-draw:' + id + ')', '![](dot-draw:' + id + ') tail']) a.notEqual(M.parse(bad).blocks[0].type, 'image', bad);
+  const id = 'ab'.repeat(8), note = 'Before\n\n![](epoch-draw:' + id + ')\n\nAfter\n', model = M.parse(note);
+  a.equal(model.blocks[1].type, 'image'); a.equal(model.blocks[1].text, 'epoch-draw:' + id); a.equal(M.serialize(model), note, 'the block round-trips');
+  const legacyNote = 'Before\n\n![](dot-draw:' + id + ')\n\n![](dot-asset:' + 'c'.repeat(32) + '.png)\n';
+  a.equal(M.parse(legacyNote).blocks[1].text, 'dot-draw:' + id); a.equal(M.parse(legacyNote).blocks[2].text, 'dot-asset:' + 'c'.repeat(32) + '.png');
+  for (const bad of ['![](epoch-draw:nothex)', '![](epoch-draw:' + id + 'ff)', '![x](epoch-draw:' + id + ')', '![](epoch-draw:' + id + ') tail']) a.notEqual(M.parse(bad).blocks[0].type, 'image', bad);
   // ---- Notes store: a listed drawing is a note; a drawing lives while Markdown names it ----
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w22-draw-')), P = { id: 'w22-draw', dir };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-w22-draw-')), P = { id: 'w22-draw', dir };
   try {
     let s = docs.create(P);
     const made = s.addDrawing({ title: 'Sketch' }), listed = s.list().find(d => d.id === made.doc.id);
@@ -205,7 +207,7 @@ const el = (type, x, y, w, h, extra = {}) => ({ id: C.id(), type, x, y, w, h, st
   for (const [name, h] of draw) a.deepEqual(h.from, ['draw:new', 'draw:boards'].includes(name) ? 'shell' : ['draw:ai-action', 'draw:fresh', 'draw:library', 'draw:library-save', 'draw:card-sources', 'draw:card-add', 'draw:card-open', 'draw:sketch-dashboard'].includes(name) ? 'draw' : ['draw', 'chat'], name); // board cards: §181 // 161: the chat's viewer shows boards, but never opens tabs
   a.deepEqual(handlers.get('docs:drawing-new').from, ['docs', 'notes-panel']);
   for (const name of ['docs:drawing-create', 'docs:drawing-open', 'docs:drawing-preview']) a.deepEqual(handlers.get(name).from, ['docs', 'chat', 'notes-panel'], name); // 161: the note editor inside chat
-  const { EventEmitter } = require('node:events'), privateP = { id: 'w22-ipc', dir: path.join(os.tmpdir(), 'dot-w22-must-not-exist'), incognito: true }, meta = { profile: privateP, sender: new EventEmitter() };
+  const { EventEmitter } = require('node:events'), privateP = { id: 'w22-ipc', dir: path.join(os.tmpdir(), 'epoch-w22-must-not-exist'), incognito: true }, meta = { profile: privateP, sender: new EventEmitter() };
   for (const [name, h] of draw) a.equal((await h.fn({ unknown: true }, meta)).ok, false, name + ' rejects unknown fields');
   const created = await handlers.get('docs:drawing-create').fn({}, meta); a.equal(created.ok, true);
   const got = await handlers.get('draw:get').fn({ id: created.id }, meta); a.equal(got.ok, true); a.equal(got.private, true); a.equal(got.title, undefined, 'a drawing made inside a note has no listed name'); a.ok(got.symbols['draw-pen']);

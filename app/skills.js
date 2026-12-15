@@ -158,7 +158,7 @@ function session(P, { dispatch, doDevtools = false, lab = false, signal, goal = 
       return require('./routines').run(P, row.id, { parameters: input.input, signal: state.signal });
     }
     const result = await core(P, action.api, input.input, state);
-    if(hasText(result)){state.viewTainted=state.dashboardTainted=true;if(!require('./tab-actions').CHAT_TOOLS.includes(action.api)&&!(action.api==='commands.index'&&Array.isArray(result)&&result.every(r=>r.source==='dot'))&&!(action.api==='commands.run'&&state.tabCommand&&/^\/(?:group(?: |$)|ungroup(?: |$)|close (?:others|right)$)/i.test(input.input.command||'')))state.tabTainted=true;} // Tool text can contain page titles, recipe output or other untrusted data.
+    if(hasText(result)){state.viewTainted=state.dashboardTainted=true;if(!require('./tab-actions').CHAT_TOOLS.includes(action.api)&&!(action.api==='commands.index'&&Array.isArray(result)&&result.every(r=>r.source==='epoch'))&&!(action.api==='commands.run'&&state.tabCommand&&/^\/(?:group(?: |$)|ungroup(?: |$)|close (?:others|right)$)/i.test(input.input.command||'')))state.tabTainted=true;} // Tool text can contain page titles, recipe output or other untrusted data.
     return result;
   }
   return { get system() { return system + (state.memoryPrompt !== undefined ? state.memoryPrompt : P?.dir && !P.incognito ? require('./memories').of(P).prompt() : '') + require('./prompt-cache').today(); }, tools: TOOLS, call, state, loaded };
@@ -236,7 +236,7 @@ async function core(P, api, input, state) {
       if(input.patch.spec.template){if(input.patch.spec.computed||input.patch.spec.watch||input.patch.spec.recipe||input.patch.spec.source)S.bad('saved types take template and inputs only');input.patch.spec=await require('./widget-types').of(P).instantiate(input.patch.spec,state);}
       const nativeWatch=input.patch.spec.template&&input.patch.spec.watch;input.patch.spec=require('./widget-kit').widget({...input.patch.spec,id:input.patch.widgetId,space:space(),schedule:input.patch.spec.schedule??s.state.prefs.aiSchedule});
       if(nativeWatch)input.patch.spec.watch=D.watch(nativeWatch);
-      if(input.patch.spec.source?.kind==='dot')input.patch.spec.source.space=space();
+      if(input.patch.spec.source?.kind==='epoch'||input.patch.spec.source?.kind==='dot')input.patch.spec.source.space=space();
       D.checkOwnerContent(input.patch.spec,state.ownerContent||state.goal);require('./source-accounts').validate(P,input.patch.spec);
     }
     const dashboard=s.edit(id,input.patch,input.revision,{draft:dashboardDraft(state,input.patch.spec?[input.patch.spec]:[])});
@@ -273,7 +273,7 @@ async function core(P, api, input, state) {
         schedule: spec.schedule ?? s.state.prefs.aiSchedule
       });
       if(spec.template&&spec.watch)w.watch=D.watch(spec.watch);
-      if(w.source?.kind==='dot')w.source.space=space();
+      if(w.source?.kind==='epoch'||w.source?.kind==='dot')w.source.space=space();
       D.checkOwnerContent(w,state.ownerContent||state.goal);require('./source-accounts').validate(P,w);
       return w;
     };

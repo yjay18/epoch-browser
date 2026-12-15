@@ -166,7 +166,7 @@ module.exports = async h => {
     if (part('ads')) {
       const ready = await until(() => blocker.status().source !== 'domains' && blocker.status(), 60000);
       check('the shipped filter lists become the engine without delaying startup', !!ready && ['shipped', 'cache'].includes(ready.source) && ready.rules > 100000
-        && ['easylist', 'easyprivacy', 'ublock-filters', 'ublock-privacy', 'ublock-unbreak', 'ublock-quick-fixes', 'dot-domains'].every(id => ready.lists.some(l => l.id === id)), ready && { ...ready, lists: ready.lists.map(l => l.id) });
+        && ['easylist', 'easyprivacy', 'ublock-filters', 'ublock-privacy', 'ublock-unbreak', 'ublock-quick-fixes', 'epoch-domains'].every(id => ready.lists.some(l => l.id === id)), ready && { ...ready, lists: ready.lists.map(l => l.id) });
       r = await S(`dot.blocker.status()`);
       check('blocker:status reaches the bar', r.ok && r.rules === blocker.status().rules, r.source);
       const fetched = [], realFetch = globalThis.fetch;
@@ -183,7 +183,7 @@ module.exports = async h => {
           && fetched.every(u => new URL(u).hostname === '127.0.0.1') && fetched.some(u => u.endsWith('/more.txt')), { r, fetched });
         const s = blocker.status(), meta = JSON.parse(fs.readFileSync(path.join(cache, 'lists.json'), 'utf8'));
         check('the new engine is cached for the install, owner-only', s.source === 'cache' && s.updatedAt === later && mode('engine.bin') === 0o600 && mode('lists.json') === 0o600
-          && meta.fetchedAt === later && Object.keys(meta.lists).join() === 'easylist,easyprivacy,dot-domains', { s: s.source, lists: Object.keys(meta.lists) });
+          && meta.fetchedAt === later && Object.keys(meta.lists).join() === 'easylist,easyprivacy,epoch-domains', { s: s.source, lists: Object.keys(meta.lists) });
         // Settings › Blocking: the filter lists row and Update now (dotInternal.blocker.update)
         const SET = tabs.openSettings(); opened.add(SET); const swc = W(SET), I = js => swc.executeJavaScript(js);
         await until(() => !swc.isLoading() && I(`document.querySelectorAll('#filterLists li').length >= 2`), 8000);

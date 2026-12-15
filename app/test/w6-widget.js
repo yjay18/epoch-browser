@@ -28,7 +28,7 @@ globalThis.fetch=()=>{throw Error('Network forbidden');};
  a.equal(usage.totals({by:'feature',id:'widget'}).calls,4,'every started test has a widget meter entry, including 404');
  for(const data of [{value:''},{text:'   '}])a.equal(W.result({type:'stat',source:{kind:'recipe'},data},{ok:true}).status,'empty');
  const bounded=W.result({type:'table',source:{kind:'recipe'},data:{columns:['Game'],rows:Array.from({length:10},()=>['x'.repeat(1500)])}},{ok:true});a.equal(bounded.count,10);a.ok(bounded.rows.length<=5);a.ok(JSON.stringify(bounded.rows).length<=2000);
- a.equal(W.result({type:'list',source:{kind:'dot',data:'history'},data:{items:[{title:'Untrusted page title'}]}},{ok:true}).untrusted,true);
+ a.equal(W.result({type:'list',source:{kind:'epoch',data:'history'},data:{items:[{title:'Untrusted page title'}]}},{ok:true}).untrusted,true);
  const mail=W.result({type:'mail',source:{kind:'mail'},data:{count:3,messages:[{subject:'private subject',preview:'secret'}]}},{ok:true});a.equal(mail.count,3);a.deepEqual(mail.rows,[]);a.ok(!JSON.stringify(mail).includes('subject'));a.equal(mail.untrusted,true);
  const acceptedRecipe=store.add(d.id,{type:'table',recipe:{urls:['https://fixture.test/accepted'],instructions:'Read rows',shape:'table'}});answer='{"columns":["Game"],"rows":[["Accepted result"]]}';const acceptedTest=await W.session(P,state)('test_widget',{widget:acceptedRecipe.id});a.equal(acceptedTest.status,'ok');a.equal(JSON.parse(fs.readFileSync(path.join(P.dir,'dashboards.json'))).dashboards.find(x=>x.id===d.id).widgets.find(w=>w.id===acceptedRecipe.id).data.rows[0][0],'Accepted result');
  // Fixed sources and connected accounts use the real handlers and wait for their existing due sync.

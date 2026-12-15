@@ -171,7 +171,7 @@ module.exports = async h => {
     await invoke('tabs:all', bar); // this window is the current one when the task starts
     const s = skills.session(PF, { goal: 'tidy my tabs' });
     await s.call('use_skill', { name: 'commands' });
-    const runCmd = command => s.call('skill_call', { skill: 'commands', action: 'run', input: { command, source: 'dot' } });
+    const runCmd = command => s.call('skill_call', { skill: 'commands', action: 'run', input: { command, source: 'epoch' } });
     const prompts0 = W1.prompts.size;
     r = await runCmd('/close right');
     check('/close right with nothing to its right answers at once, with no card', r && r.ok && W1.prompts.size === prompts0 && ids().includes(A3), r);

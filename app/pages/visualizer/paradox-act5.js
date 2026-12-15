@@ -1327,8 +1327,8 @@ void main() { o=texture(uImage,v_uv); }`;
           if(upsample) image.resize(resolveW,resolveH);
           const {forward,rx,ux,projection}=basis(camera);
           const palette=ctx.palette;
-          const tint=palette.id==='dot'?[1,1,1]:palette.rgb[2].map((v)=>.64+.47*v/255);
-          const glassTint=palette.id==='dot'?[1,1,1]:palette.rgb[1].map((v)=>.56+.67*v/255);
+          const tint=palette.id==='epoch'?[1,1,1]:palette.rgb[2].map((v)=>.64+.47*v/255);
+          const glassTint=palette.id==='epoch'?[1,1,1]:palette.rgb[1].map((v)=>.56+.67*v/255);
 
           gl.disable(gl.DEPTH_TEST);
           gl.disable(gl.BLEND);

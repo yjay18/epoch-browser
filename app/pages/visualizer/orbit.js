@@ -287,7 +287,7 @@ void main(){
     tile: { n: 6500, bloom2: false, minPx: 1.2 },
   };
   const MAXC = 18, CS = 44; // comets, samples per comet
-  const DOT_CREAM = [255, 236, 220];
+  const EPOCH_CREAM = [255, 236, 220];
 
   DotViz.register({
     id: 'orbit',
@@ -477,7 +477,7 @@ void main(){
         if (pal.id === lastPal) return;
         lastPal = pal.id;
         for (let i = 0; i < 5; i++) {
-          const c = pal.id === 'dot' && i === 2 ? DOT_CREAM : pal.rgb[i];
+          const c = pal.id === 'epoch' && i === 2 ? EPOCH_CREAM : pal.rgb[i];
           // sRGB -> approx linear so additive mixing behaves
           for (let j = 0; j < 3; j++) cols[i * 3 + j] = Math.pow(c[j] / 255, 2.2);
         }
@@ -720,7 +720,7 @@ void main(){
           // the readable copy of the line, under the disc
           if (lyr.cur || lyr.prev) {
             const pal = ctx.palette;
-            const light = pal.id === 'dot' ? DOT_CREAM : pal.rgb[2];
+            const light = pal.id === 'epoch' ? EPOCH_CREAM : pal.rgb[2];
             for (let j = 0; j < 3; j++) { onC[j] = light[j] / 255; dimC[j] = onC[j] * 0.69; glowC[j] = pal.rgb[0][j] / 255 * 0.9; }
             capOpts.W = W; capOpts.H = H; capOpts.flash = Math.min(1, ctx.intensity);
             if (lyr.prev) drawCaption(lyr.prev, t);

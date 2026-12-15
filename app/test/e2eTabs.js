@@ -490,15 +490,15 @@ module.exports = async h => {
     check('outside owner chat the commands skill retains the close confirmation flags', ['/tabs', '/pin', '/unpin', '/mute', '/unmute', '/duplicate', '/group', '/ungroup'].every(c => idx.some(x => x.c === c) && !flags(c).changes)
       && ['/close others', '/close right', '/move window'].every(c => flags(c).changes === true), idx.filter(x => /tab|pin|mute|dup|group|close|window/.test(x.c)).map(x => [x.c, x.changes]));
     const prompts0 = WT.prompts.size;
-    r = await s.call('skill_call', { skill: 'commands', action: 'run', input: { command: '/group youtube', source: 'dot' } });
+    r = await s.call('skill_call', { skill: 'commands', action: 'run', input: { command: '/group youtube', source: 'epoch' } });
     const YG = st(Y1).group;
     check('"group my youtube tabs" → /group youtube: both tabs, matched by address, in a group named youtube, with no card', r && r.ok && YG != null && st(Y2).group === YG
       && m.groupOf(YG).name === 'youtube' && WT.prompts.size === prompts0 && !await T(`!document.getElementById('prompt').hidden`), r);
     m.activate(Y1);
-    r = await s.call('skill_call', { skill: 'commands', action: 'run', input: { command: '/pin', source: 'dot' } });
+    r = await s.call('skill_call', { skill: 'commands', action: 'run', input: { command: '/pin', source: 'epoch' } });
     check('"pin this tab" → /pin pins the current tab', r && r.ok && !!await until(() => st(Y1).pinned === true), r);
     const count = ids().length;
-    const closing = s.call('skill_call', { skill: 'commands', action: 'run', input: { command: '/close others', source: 'dot' } });
+    const closing = s.call('skill_call', { skill: 'commands', action: 'run', input: { command: '/close others', source: 'epoch' } });
     const cardP = await until(() => [...WT.prompts.values()].find(p => p.ask.kind === 'command'));
     check('/close others outside owner chat asks first (a card in this window)', !!cardP && !!await until(() => T(`!document.getElementById('prompt').hidden`)), cardP && cardP.ask);
     if (cardP) await invoke('prompt:reply', bar, { id: cardP.ask.id, choice: 'no' });

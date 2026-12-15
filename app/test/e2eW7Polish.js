@@ -12,11 +12,11 @@ module.exports = async ({ check, until, P0, mainExports }) => {
   try {
     await wc.loadFile(path.join(__dirname, '../pages/dashboard.html'));
     const widgets = ['sans', 'mono', 'dot'].flatMap((font, i) => [
-      K.widget({ id: 'number-' + i, type: 'stat', title: 'Number', data: { value: 12345678, label: 'Total' }, source: { kind: 'dot', data: 'spend' }, style: { font }, grid: { x: i * 4, y: 0, w: 4, h: 1 } }),
+      K.widget({ id: 'number-' + i, type: 'stat', title: 'Number', data: { value: 12345678, label: 'Total' }, source: { kind: 'epoch', data: 'spend' }, style: { font }, grid: { x: i * 4, y: 0, w: 4, h: 1 } }),
       K.widget({ id: 'clock-' + i, type: 'clock', title: 'Clock', data: { zones: ['Europe/Lisbon'] }, source: { kind: 'live', data: 'clock' }, style: { font, size: 'small' }, grid: { x: i * 4, y: 1, w: 4, h: 1 } })
     ]);
     widgets.push(...['timer', 'countdown', 'time-until'].map((type, i) => K.widget({ id: type, type, title: type, data: type==='time-until'?{until:'17:30',label:'Work'}:{seconds:3599}, source: {kind:'live',data:type}, grid: {x:i*4,y:2,w:4,h:1} })));
-    widgets.push({ ...K.widget({ id: 'panels', type: 'list', title: 'Panels', data: {items:[]}, source: {kind:'dot',data:'panels'}, grid: {x:0,y:3,w:4,h:1} }), local: {panels:[{id:'fixture',name:'Inbox',unread:12345678}]} });
+    widgets.push({ ...K.widget({ id: 'panels', type: 'list', title: 'Panels', data: {items:[]}, source: {kind:'epoch',data:'panels'}, grid: {x:0,y:3,w:4,h:1} }), local: {panels:[{id:'fixture',name:'Inbox',unread:12345678}]} });
     await D(`window.inspectDashboard(${JSON.stringify({ revision: 1, dashboards: [{ id: 'polish', name: 'Display fixture', widgets }] })},'polish')`);
     check('W7 Doto loads from the packaged local face', await D("document.fonts.load('700 28px Doto','0123456789').then(f=>f.some(n=>n.family==='Doto'&&n.status==='loaded'))"));
     for (const [width, height] of [[1280, 800], [1440, 900], [1024, 700]]) {

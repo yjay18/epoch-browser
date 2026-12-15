@@ -290,7 +290,7 @@ module.exports = async h => {
             { name: 'skill_call', input: { skill: 'commands', action: 'index', input: {} } },
             {
               name: 'skill_call',
-              input: { skill: 'commands', action: 'run', input: { command: '/work', source: 'dot' } }
+              input: { skill: 'commands', action: 'run', input: { command: '/work', source: 'epoch' } }
             },
             { name: 'use_skill', input: { name: 'browsing' } },
             { name: 'skill_call', input: { skill: 'browsing', action: 'read_page', input: {} } }
@@ -443,7 +443,7 @@ module.exports = async h => {
     r = await commandSession.call('skill_call', {
       skill: 'commands',
       action: 'run',
-      input: { command: '/downloads', source: 'dot' }
+      input: { command: '/downloads', source: 'epoch' }
     });
     check(
       '5c model command uses the normal Downloads panel',
