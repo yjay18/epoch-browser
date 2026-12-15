@@ -1,4 +1,4 @@
-// Portable local archives. Only Dot-owned stores enter; browser partitions, credentials and symlinks never do.
+// Portable local archives. Only Epoch-owned stores enter; browser partitions, credentials and symlinks never do.
 'use strict';
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
 const { promisify } = require('node:util');
@@ -103,10 +103,10 @@ async function collect(root, safe, secrets = false) {
   }
   await walk(root); return { v: 1, at: Date.now(), files };
 }
-async function writeArchive(root, folder, password, safe, secrets, prefix = 'Dot-backup-') {
+async function writeArchive(root, folder, password, safe, secrets, prefix = 'Epoch-backup-') {
   if (!folder || !fs.statSync(folder,{throwIfNoEntry:false})?.isDirectory()) throw Object.assign(new Error('Choose an available backup folder'), { code:'ENOENT' });
   const archive = await encrypt(await collect(root, safe, secrets), password);
-  const file = path.join(folder, prefix + Date.now() + '-' + crypto.randomBytes(3).toString('hex') + '.dotbackup');
+  const file = path.join(folder, prefix + Date.now() + '-' + crypto.randomBytes(3).toString('hex') + '.epochbackup');
   if (writePrivate(file, archive) === false) throw new Error('Could not write the backup');
   return file;
 }
@@ -254,7 +254,7 @@ function publicStatus(c) {
   return { ok:true, folder:c.folder || '', weekly:!!c.weekly, secrets:c.secrets === true, last,
     next:c.weekly && last ? last + WEEK : null, problem, detail:problem ? PROBLEMS[problem] : '' };
 }
-const ownArchives = c => Array.isArray(c.recent) ? c.recent.filter(n => typeof n === 'string' && /^Dot-weekly-\d+-[a-f0-9]{6}\.dotbackup$/.test(n)).slice(0,4) : [];
+const ownArchives = c => Array.isArray(c.recent) ? c.recent.filter(n => typeof n === 'string' && /^Epoch-weekly-\d+-[a-f0-9]{6}\.epochbackup$/.test(n)).slice(0,4) : [];
 function register(ctx, { safeStorage } = {}) {
   const profiles = ctx.profiles || require('./profiles');
   for (const P of profiles.list()) if (P.dir && !P.incognito) try { pruneImports(P.dir); } catch {}
@@ -332,7 +332,7 @@ function register(ctx, { safeStorage } = {}) {
   }), 'settings');
   ctx.handle('backup:preview', ({ password }, { profile, ctx: pc }) => exclusive(async () => {
     pending.delete(profile.id);
-    const r = await pick(pc, { properties: ['openFile'], filters: [{ name: 'Dot backup', extensions: ['dotbackup'] }] }); if (r.canceled) return { ok: false, error: 'cancelled' };
+    const r = await pick(pc, { properties: ['openFile'], filters: [{ name: 'Epoch backup', extensions: ['epochbackup', 'dotbackup'] }] }); if (r.canceled) return { ok: false, error: 'cancelled' };
     if (fs.statSync(r.filePaths[0]).size > MAX * 2) throw new Error('Archive is too large');
     const data = await decrypt(fs.readFileSync(r.filePaths[0], 'utf8'), password), id = crypto.randomBytes(16).toString('hex');
     checkDrawingReviews(root,data);
@@ -343,13 +343,13 @@ function register(ctx, { safeStorage } = {}) {
   ctx.handle('backup:restore', ({ id }, { profile }) => exclusive(async () => {
     const p = pending.get(profile.id); if (!p || p.id !== id || Date.now() - p.at > 10 * 60000) throw new Error('Preview the archive again');
     await flush(); const c = await config(profile); if (!c.folder) throw new Error('Choose a safety backup folder first');
-    const safety = await writeArchive(root, c.folder, p.password, safe(), true, 'Dot-safety-');
+    const safety = await writeArchive(root, c.folder, p.password, safe(), true, 'Epoch-safety-');
     await stage(root, p.data, safe()); pending.delete(profile.id);
     if (!ctx.isTest) {
       ctx.app.relaunch(); ctx.app.quit();
       // §211: still running a minute later means the quit was cancelled (an unsaved page said no). Unstage the restore so
       // it never lands days later over newer data; the owner restores again when ready.
-      setTimeout(() => { try { fs.rmSync(path.join(root, '.restore'), { recursive: true, force: true }); process.stderr.write('restore cancelled: Dot did not quit\n'); } catch {} }, 60000).unref?.();
+      setTimeout(() => { try { fs.rmSync(path.join(root, '.restore'), { recursive: true, force: true }); process.stderr.write('restore cancelled: Epoch did not quit\n'); } catch {} }, 60000).unref?.();
     }
     return { ok: true, safety };
   }), 'settings');
@@ -366,12 +366,12 @@ function register(ctx, { safeStorage } = {}) {
     if (!c.password || !c.folder) problem = c.folder ? 'password' : 'folder';
     else try {
       await flush();
-      file = await writeArchive(root, c.folder, c.password, safe(), c.secrets, 'Dot-weekly-');
+      file = await writeArchive(root, c.folder, c.password, safe(), c.secrets, 'Epoch-weekly-');
     } catch (e) { problem = problemOf(e); }
     if (problem) {
       if (c.problem !== problem) {
         await save(P,{...c,problem});
-        if (!['tasks','profiles','editors'].includes(problem)) ctx.notify?.({ title:'Dot · weekly backup', body:PROBLEMS[problem] });
+        if (!['tasks','profiles','editors'].includes(problem)) ctx.notify?.({ title:'Epoch · weekly backup', body:PROBLEMS[problem] });
       }
       return;
     }
@@ -395,7 +395,7 @@ function register(ctx, { safeStorage } = {}) {
           if (issues.has(P.id)) continue;
           issues.set(P.id,'config');
           changed(P);
-          ctx.notify?.({title:'Dot · weekly backup', body:'Check backup settings in Dot'});
+          ctx.notify?.({title:'Epoch · weekly backup', body:'Check backup settings in Epoch'});
         }
       }
     });

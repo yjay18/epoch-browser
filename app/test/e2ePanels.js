@@ -12,7 +12,7 @@ module.exports = async ({ S, check, until, sleep, tabs, loaded, P0, mainExports,
   const url = `http://127.0.0.1:${server.address().port}/`, ids = [];
   const exec = (view, code) => view.webContents.executeJavaScript(code);
   // The hidden test window delivers no synthetic input to a tab's DOM (sendInputEvent and CDP alike, checked during the
-  // round-4 integration), so a page click is checked where it passes through Dot: before-mouse-event sees the mouseDown
+  // round-4 integration), so a page click is checked where it passes through Epoch: before-mouse-event sees the mouseDown
   // and no listener prevents it, so the page receives it in a real window.
   let downs = 0, prevented = 0;
   const pageClick = async wc => {

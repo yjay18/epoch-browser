@@ -1,6 +1,6 @@
 # extensions-plugins
 
-Owns verified Chrome extensions and local Dot look/skill/art plugin packages.
+Owns verified Chrome extensions and local Epoch look/skill/art plugin packages.
 
 ## Entry points
 
@@ -8,13 +8,15 @@ Owns verified Chrome extensions and local Dot look/skill/art plugin packages.
 
 ## Dependencies and consumers
 
-Consumes profile sessions, settings and approved skill APIs; shell/internal pages consume validated styles and plugin snapshots. Keep Chrome extension and Dot plugin trust separate.
+Consumes profile sessions, settings and approved skill APIs; shell/internal pages consume validated styles and plugin snapshots. Keep Chrome extension and Epoch plugin trust separate.
 
 ## Invariants and impact
 
 Validate packages and permissions before activation. Local plugin art receives no page content or secret bridge. Updates invalidate affected skill approvals. Private windows refuse extension installation. Changes affect the consumers above; include their boundary checks when selecting tests.
 
 ## Current rules
+
+§426. Show the bundled Epoch labels for exact matches to previous starter themes. Keep local edits, unpacked folders and pending versions intact.
 
 §394. Settings lists each extension’s declared access, distinct from effective support. Enter on a row opens details. Pin, enable and removal commit the profile record before changing live state. Developer tools groups the separate extension and plugin folder pickers. `extensions:browse` accepts only an empty Settings request and opens the store home in the same window.
 
@@ -69,17 +71,17 @@ close a newer preview or prevent Apply. The lane regression simulates a delayed 
 - [pages/plugins-settings.js](../../pages/plugins-settings.js) — Settings-only controls. Package/model text always becomes text nodes, never HTML.
 - [plugin-format.js](../../plugin-format.js) — Untrusted plugin packages and AI patches meet the same small, deliberately restrictive grammar.
 - [plugin-host.js](../../plugin-host.js) — No plugin preload, IPC, default session or browsing partition. The only bridge is browser postMessage.
-- [plugin-starters/dot-dark/dot-plugin.json](../../plugin-starters/dot-dark/dot-plugin.json) — Bundled plugin manifest: Dot dark.
+- [plugin-starters/dot-dark/dot-plugin.json](../../plugin-starters/dot-dark/dot-plugin.json) — Bundled plugin manifest: Epoch dark.
 - [plugin-starters/dot-dark/tokens.json](../../plugin-starters/dot-dark/tokens.json) — Theme color and typography tokens for dot-dark.
-- [plugin-starters/dot-dissolve/dot-plugin.json](../../plugin-starters/dot-dissolve/dot-plugin.json) — Bundled plugin manifest: Dot dissolve.
+- [plugin-starters/dot-dissolve/dot-plugin.json](../../plugin-starters/dot-dissolve/dot-plugin.json) — Bundled plugin manifest: Epoch dissolve.
 - [plugin-starters/dot-dissolve/transition.css](../../plugin-starters/dot-dissolve/transition.css) — Styles for transition in the dot-dissolve plugin.
-- [plugin-starters/dot-dissolve/transition.html](../../plugin-starters/dot-dissolve/transition.html) — Markup for Dot dissolve in the dot-dissolve plugin.
+- [plugin-starters/dot-dissolve/transition.html](../../plugin-starters/dot-dissolve/transition.html) — Markup for Epoch dissolve in the dot-dissolve plugin.
 - [plugin-starters/dot-dissolve/transition.js](../../plugin-starters/dot-dissolve/transition.js) — Only the two space names become dots. No page picture or page text enters this sandbox.
 - [plugin-starters/dot-ink/dot-plugin.json](../../plugin-starters/dot-ink/dot-plugin.json) — Bundled plugin manifest: Ink.
 - [plugin-starters/dot-ink/tokens.json](../../plugin-starters/dot-ink/tokens.json) — Theme color, typography and material tokens for dot-ink.
 - [plugin-starters/dot-instrument/dot-plugin.json](../../plugin-starters/dot-instrument/dot-plugin.json) — Bundled plugin manifest: Instrument.
 - [plugin-starters/dot-instrument/tokens.json](../../plugin-starters/dot-instrument/tokens.json) — Theme color, typography and material tokens for dot-instrument.
-- [plugin-starters/dot-light/dot-plugin.json](../../plugin-starters/dot-light/dot-plugin.json) — Bundled plugin manifest: Dot light.
+- [plugin-starters/dot-light/dot-plugin.json](../../plugin-starters/dot-light/dot-plugin.json) — Bundled plugin manifest: Epoch light.
 - [plugin-starters/dot-light/tokens.json](../../plugin-starters/dot-light/tokens.json) — Theme color and typography tokens for dot-light.
 - [plugin-starters/dot-phosphor/dot-plugin.json](../../plugin-starters/dot-phosphor/dot-plugin.json) — Bundled plugin manifest: Phosphor.
 - [plugin-starters/dot-phosphor/tokens.json](../../plugin-starters/dot-phosphor/tokens.json) — Theme color, typography and material tokens for dot-phosphor.

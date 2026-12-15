@@ -155,7 +155,7 @@ const tests = {
   },
   R6() {
     const M = require('../pages/docs-blocks'); let visits = 0;
-    M.pasteHTML('<ol><li>'.repeat(12) + '<a href="dot://docs/aaaaaaaaaaaaaaaa">x</a>' + '</li></ol>'.repeat(12), () => { visits++; return true; }); a.equal(visits, 1, 'each subtree is converted once');
+    M.pasteHTML('<ol><li>'.repeat(12) + '<a href="epoch://docs/aaaaaaaaaaaaaaaa">x</a>' + '</li></ol>'.repeat(12), () => { visits++; return true; }); a.equal(visits, 1, 'each subtree is converted once');
     a.ok(M.pasteHTML('<ol><li>'.repeat(24) + 'x' + '</li></ol>'.repeat(24)).includes('x'));
   },
   R7() {

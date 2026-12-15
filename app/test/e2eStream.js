@@ -44,8 +44,8 @@ module.exports = async h => {
   const opened = [], ghosts = [];
   let IW = null;
   try {
-    // ---- the version Dot reports: Chrome Stable's for this Chromium's major, never castLabs' pre-branch snapshot ----
-    check('ST package.json chromeStable is a Chrome Stable version of this Chromium\'s major, and Dot reports it',
+    // ---- the version Epoch reports: Chrome Stable's for this Chromium's major, never castLabs' pre-branch snapshot ----
+    check('ST package.json chromeStable is a Chrome Stable version of this Chromium\'s major, and Epoch reports it',
       full === require('../package.json').chromeStable && parseInt(full, 10) === parseInt(process.versions.chrome, 10), { full, chromium: process.versions.chrome });
 
     check('ST component downloads are disabled', app.commandLine.hasSwitch('disable-component-update'));

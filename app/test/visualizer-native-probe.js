@@ -1,4 +1,4 @@
-// Hidden Electron permission and playback probe through Dot's real tab-capture path.
+// Hidden Electron permission and playback probe through Epoch's real tab-capture path.
 'use strict';
 module.exports = async ({ W, wc, native, check, required }) => {
   const viz = require('../visualizer');
@@ -34,7 +34,7 @@ module.exports = async ({ W, wc, native, check, required }) => {
     const s = state(W);
     await required('Native tab capture carries the quiet fixture signal', () =>
       s.testAudio?.waveform.some(value => Math.abs(value) > 0.00003));
-    check('Native tab capture passes through Dot’s permission handler', detailsSeen.length === 1, JSON.stringify(detailsSeen));
+    check('Native tab capture passes through Epoch’s permission handler', detailsSeen.length === 1, JSON.stringify(detailsSeen));
     const helper = s.helper;
     const read = code => helper.executeJavaScript(code);
     await required('Mute between config and live keeps restored playback muted', () => read("!!document.querySelector('audio') && !document.querySelector('audio').paused && document.querySelector('audio').muted"));

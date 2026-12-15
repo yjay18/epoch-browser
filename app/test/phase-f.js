@@ -47,15 +47,15 @@ async function resume() {
       homeTab: options => { assert.equal(options.create, true); return 99; },
       spaces: { create: name => name, list: () => [] }, create: options => { made.push(options); return next++; }, activate: id => { active = id; }, close: id => closed.push(id),
       pin: id => pins.push(id), group: (ids, g) => { assert.ok(closed.includes(1), 'replacement releases old groups before restoring'); groups.push([ids, g]); }, split: (...args) => splits.push(args) };
-    const row = { at: now, state: { tabs: [{ url: 'dot://home', pinned: true }, { url: 'https://one.test/', group: 0 }, { url: 'https://two.test/', group: 0, active: true }], groups: [{ name: 'Saved', color: '#ff6a2b' }], splits: [{ a: 1, b: 2, ratio: 0.4 }] } };
+    const row = { at: now, state: { tabs: [{ url: 'epoch://home', pinned: true }, { url: 'https://one.test/', group: 0 }, { url: 'https://two.test/', group: 0, active: true }], groups: [{ name: 'Saved', color: '#ff6a2b' }], splits: [{ a: 1, b: 2, ratio: 0.4 }] } };
     assert.ok(R.apply(manager, row, { mode: 'replace' }).ok); assert.equal(made.length, 2); assert.equal(pins.length, 0); assert.equal(groups.length, 1); assert.equal(splits.length, 1); assert.equal(active, 101);
     made.length = 0; assert.ok(R.apply(manager, row, { mode: 'selected', selected: [1] }).ok); assert.equal(made.length, 1); assert.equal(made[0].url, 'https://two.test/');
     assert.throws(() => R.apply(manager, row, { mode: 'selected', selected: [99] }));
-    const homeRow = { at: now, state: { tabs: [{ url: 'dot://home', active: true }, { url: 'https://background.test/' }] } };
+    const homeRow = { at: now, state: { tabs: [{ url: 'epoch://home', active: true }, { url: 'https://background.test/' }] } };
     for (const mode of ['replace', 'new']) { made.length = 0; R.apply(manager, homeRow, { mode }); assert.equal(active, 99); assert.equal(made.length, 1); assert.equal(made[0].activate, false); }
     made.length = 0; R.apply(manager, homeRow, { mode: 'selected', selected: [0] }); assert.equal(active, next - 1);
     const captured = R.create({ profile: P, userData: root });
-    captured.capture({ spaces: { home: { tabs: [{ id: 10, homeItem: true, url: 'dot://home' }, { id: 11, url: 'https://captured.test/' }], activeId: 10 } } }, now + 2);
+    captured.capture({ spaces: { home: { tabs: [{ id: 10, homeItem: true, url: 'epoch://home' }, { id: 11, url: 'https://captured.test/' }], activeId: 10 } } }, now + 2);
     const savedHome = captured.list().find(r => r.state.tabs.some(t => t.url === 'https://captured.test/'));
     assert(savedHome && savedHome.state.tabs.every(t => !t.active));
     for (const mode of ['replace', 'new']) { R.apply(manager, savedHome, { mode }); assert.equal(active, 99); }
@@ -124,7 +124,7 @@ async function recentTabs() {
     const saved=archive.add({title:'Timetables',url:'https://trains.invalid/',space:'home'});
     nav.onClosed({id:3,at:1,space:'home',url:saved.url,archivedId:saved.id},P);
     const special = [
-      {url:'file:///tmp/fixture.html'}, {url:'dot://chat'}, {url:'https://temporary.invalid/',temporary:true},
+      {url:'file:///tmp/fixture.html'}, {url:'epoch://chat'}, {url:'https://temporary.invalid/',temporary:true},
       {url:'https://user:pass@hidden.invalid/'}, {url:'https://special.invalid/',fileRoots:[root]}
     ];
     nav.onClosedBatch(special.map((t,i)=>({...t,id:10+i,at:i,space:'home'})), P);
@@ -330,8 +330,8 @@ async function weeklyBackups(B) {
       fs.mkdirSync(P.dir,{recursive:true});
       fs.writeFileSync(path.join(P.dir,'settings.json'),'{"v":1}');
     }
-    const tracked=[4,3,2,1].map(n=>'Dot-weekly-'+n+'-a001af.dotbackup');
-    const independent=['Dot-weekly-0-000000.dotbackup','Dot-backup-0-aaaaaa.dotbackup','Dot-safety-0-aaaaaa.dotbackup'];
+    const tracked=[4,3,2,1].map(n=>'Epoch-weekly-'+n+'-a001af.epochbackup');
+    const independent=['Epoch-weekly-0-000000.epochbackup','Epoch-backup-0-aaaaaa.epochbackup','Epoch-safety-0-aaaaaa.epochbackup'];
     for (const name of [...tracked,...independent]) fs.writeFileSync(path.join(folder,name),'untouched');
     await save(a,{password,folder:missing,weekly:true,secrets:true,last:11});
     await save(b,{password,folder,weekly:true,secrets:false,last:22,recent:tracked});
@@ -513,24 +513,25 @@ async function updates() {
   function zip(name, localName = name) {
     const local = Buffer.alloc(30), central = Buffer.alloc(46), end = Buffer.alloc(22), n = Buffer.from(name), l = Buffer.from(localName); local.writeUInt32LE(0x04034b50); local.writeUInt16LE(l.length, 26); central.writeUInt32LE(0x02014b50); central.writeUInt16LE(n.length, 28); end.writeUInt32LE(0x06054b50); end.writeUInt16LE(1, 10); end.writeUInt32LE(local.length + l.length, 16); return Buffer.concat([local, l, central, n, end]);
   }
-  assert.equal(U.zipEntries(zip('Dot.app/Contents/Info.plist')).length, 1);
-  assert.throws(() => U.zipEntries(zip('Dot.app/../escape'))); assert.throws(() => U.zipEntries(zip('Dot.app/Contents/Info.plist', '../escape')));
-  const root = temp(); try { const a = path.join(root, 'Dot.app'), b = path.join(root, 'New.app'); fs.mkdirSync(path.join(b, 'Contents/Resources'), { recursive: true }); fs.writeFileSync(path.join(b, 'Contents/Resources/dot-vmp.json'), '{"vmp":true}');
-    const run = async (cmd, args) => cmd.endsWith('codesign') && args[0] === '-d' ? { stdout: '', stderr: 'TeamIdentifier=OWNER\nIdentifier=com.yuuv.dotbrowser\n' } : { stdout: cmd.endsWith('PlistBuddy') ? '1.0.0\n' : '', stderr: '' };
+  assert.equal(U.zipEntries(zip('Epoch Browser.app/Contents/Info.plist')).length, 1);
+  assert.throws(() => U.zipEntries(zip('Epoch Browser.app/../escape'))); assert.throws(() => U.zipEntries(zip('Epoch Browser.app/Contents/Info.plist', '../escape')));
+  const root = temp(); try { const a = path.join(root, 'Epoch Browser.app'), b = path.join(root, 'New.app'); fs.mkdirSync(path.join(b, 'Contents/Resources'), { recursive: true });
+    const run = async (cmd, args) => cmd.endsWith('codesign') && args[0] === '-d' ? { stdout: '', stderr: 'TeamIdentifier=OWNER\nIdentifier=com.yuuv.epochbrowser\n' } : { stdout: cmd.endsWith('PlistBuddy') ? '1.0.0\n' : '', stderr: '' };
     await U.verify(b, a, '1.0.0', run); await assert.rejects(U.verify(b, a, '2.0.0', run));
-    await assert.rejects(U.verify(b, a, '1.0.0', async (cmd, args) => cmd.endsWith('codesign') && args.at(-1) === b && args[0] === '-d' ? { stdout: 'TeamIdentifier=ATTACKER\nIdentifier=com.yuuv.dotbrowser', stderr: '' } : run(cmd, args)));
-    fs.writeFileSync(path.join(b, 'Contents/Resources/dot-vmp.json'), '{"vmp":false}'); await assert.rejects(U.verify(b, a, '1.0.0', run));
+    await assert.rejects(U.verify(b, a, '1.0.0', async (cmd, args) => cmd.endsWith('codesign') && args.at(-1) === b && args[0] === '-d' ? { stdout: 'TeamIdentifier=ATTACKER\nIdentifier=com.yuuv.epochbrowser', stderr: '' } : run(cmd, args)));
+    await assert.rejects(U.verify(b, a, '1.0.0', async (cmd, args) => cmd.endsWith('codesign') && args.at(-1) === b && args[0] === '-d' ? { stdout: 'TeamIdentifier=OWNER\nIdentifier=com.yuuv.dotbrowser', stderr: '' } : run(cmd, args)));
+    fs.writeFileSync(path.join(b, 'Contents/Resources/dot-vmp.json'), '{"vmp":false}'); await U.verify(b, a, '1.0.0', run);
     // 155: only a week-old leftover of an update is removed; a fresh one, the app and other names stay
-    const left = path.join(root, '.Dot-update-0123456789abcdef.app.old'), manual = path.join(root, '.Dot-update-manual-1794529767.app.old'); fs.mkdirSync(left); fs.mkdirSync(manual); fs.mkdirSync(path.join(root, '.Dot-update-nope.app.old'));
+    const left = path.join(root, '.Epoch-update-0123456789abcdef.app.old'), manual = path.join(root, '.Epoch-update-manual-1794529767.app.old'); fs.mkdirSync(left); fs.mkdirSync(manual); fs.mkdirSync(path.join(root, '.Epoch-update-nope.app.old'));
     await U.sweepOld(root); assert.ok(fs.existsSync(left) && fs.existsSync(manual), 'under a week old');
-    await U.sweepOld(root, Date.now() + 8 * 86400000); assert.ok(!fs.existsSync(left) && !fs.existsSync(manual) && fs.existsSync(b) && fs.existsSync(path.join(root, '.Dot-update-nope.app.old')), 'week-old updater and hand-install copies go (§177)');
+    await U.sweepOld(root, Date.now() + 8 * 86400000); assert.ok(!fs.existsSync(left) && !fs.existsSync(manual) && fs.existsSync(b) && fs.existsSync(path.join(root, '.Epoch-update-nope.app.old')), 'week-old updater and hand-install copies go (§177)');
     { // §208: the swap keeps the previous app; a new one that never says it started is set aside and the previous comes back
       const { execFileSync } = require('node:child_process'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
       const run = (started) => {
-        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-swap-')), app = path.join(dir, 'Dot.app'), next = path.join(dir, '.Dot-update-x.app'), old = next + '.old', mark = path.join(dir, 'update-launched'), opened = path.join(dir, 'opened');
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-swap-')), app = path.join(dir, 'Epoch Browser.app'), next = path.join(dir, '.Epoch-update-x.app'), old = next + '.old', mark = path.join(dir, 'update-launched'), opened = path.join(dir, 'opened');
         fs.mkdirSync(app); fs.writeFileSync(path.join(app, 'v'), 'old'); fs.mkdirSync(next); fs.writeFileSync(path.join(next, 'v'), 'new');
         const opener = path.join(dir, 'open.sh'); fs.writeFileSync(opener, `#!/bin/sh\necho "$1" >> "${opened}"\n${started ? `touch "${mark}"` : ''}\n`, { mode: 0o755 });
-        execFileSync('/bin/sh', ['-c', U.SWAP, 'dot-update', '999999', app, next, old, mark, '2', opener]);
+        execFileSync('/bin/sh', ['-c', U.SWAP, 'epoch-update', '999999', app, next, old, mark, '2', opener]);
         const out = { v: fs.readFileSync(path.join(app, 'v'), 'utf8'), kept: fs.existsSync(old), failed: fs.existsSync(old + '.failed'), opens: fs.readFileSync(opened, 'utf8').trim().split('\n').length };
         fs.rmSync(dir, { recursive: true, force: true }); return out;
       };

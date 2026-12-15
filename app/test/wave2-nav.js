@@ -120,7 +120,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     assert.equal(JSON.stringify(nav.externalUrls(['--url=https://route.test', 'https://route.test', 'file:///secret'])), '["https://route.test"]');
     { // §185: macOS lists a default browser only when it opens both web links and web pages
       const mac = require('../package.json').build.mac, types = mac.extendInfo.CFBundleDocumentTypes.flatMap(t => t.LSItemContentTypes);
-      assert.ok(require('../package.json').build.protocols[0].schemes.join() === 'http,https' && types.includes('public.html') && types.includes('public.xhtml'), 'Dot can be chosen as the default browser');
+      assert.ok(require('../package.json').build.protocols[0].schemes.join() === 'http,https' && types.includes('public.html') && types.includes('public.xhtml'), 'Epoch can be chosen as the default browser');
       assert.ok(require('node:fs').readFileSync(require('node:path').join(__dirname, '../main.js'), 'utf8').includes("app.on('open-file'"), 'a web page from Finder opens in a tab');
     }
     S.set('links', { rules: [] });

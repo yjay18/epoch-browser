@@ -10,7 +10,7 @@ let sessionHook;
 electron.exports = { ipcMain: { on: (name, fn) => { ipc[name] = fn; } } };
 spaces.onSession = fn => { sessionHook = fn; };
 assert.throws(() => G._setTestHosts(['127.0.0.1']));
-G.register({ isTest: true, app: { userAgentFallback: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) dot-browser/0.1 Chrome/156.0.8077.0 Electron/45 Safari/537.36' }, handle: (ch, fn, from) => { assert.equal(from, 'shell'); handlers[ch] = fn; } });
+G.register({ isTest: true, app: { userAgentFallback: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) epoch-browser/0.1 Chrome/156.0.8077.0 Electron/45 Safari/537.36' }, handle: (ch, fn, from) => { assert.equal(from, 'shell'); handlers[ch] = fn; } });
 const fakeNavigator = `globalThis.Function = Function; globalThis.Object = Object; globalThis.JSON = JSON; // a browser window exposes its builtins; a vm sandbox only what it is given
     class NavigatorUAData { get brands() { return [{brand:'Chromium',version:'156'},{brand:'Not:A-Brand',version:'8'}]; }
       async getHighEntropyValues(hints) { return { brands: this.brands, fullVersionList: this.brands, uaFullVersion: '156.0.8077.0' }; }
@@ -84,7 +84,7 @@ function review7() {
     const sign = G.headers('https://accounts.google.com/', input), cr = G.headers('https://mail.google.com/', input), off = G.headers('https://accounts.google.com/', input, false);
     const delegated = G.headers('https://www.gstatic.com/x.js', input, true, false, 'https://accounts.google.com');
     // Sign-in claims the Chrome it is: the old Firefox UA sat beside Chrome hints on the same page's gstatic/play requests.
-    for (const h of [sign, cr, off, delegated]) { assert.equal(h['User-Agent'], sign['User-Agent']); assert.match(h['User-Agent'], /Chrome\/156\.0\.0\.0/); assert.ok(!/Electron|dot-browser/.test(h['User-Agent'])); assert.match(h['sec-ch-ua'], /Google Chrome/); assert.equal(h.Accept, '*/*'); }
+    for (const h of [sign, cr, off, delegated]) { assert.equal(h['User-Agent'], sign['User-Agent']); assert.match(h['User-Agent'], /Chrome\/156\.0\.0\.0/); assert.ok(!/Electron|epoch-browser/.test(h['User-Agent'])); assert.match(h['sec-ch-ua'], /Google Chrome/); assert.equal(h.Accept, '*/*'); }
     const high = ['sec-ch-ua-arch', 'sec-ch-ua-bitness', 'sec-ch-ua-full-version', 'sec-ch-ua-full-version-list', 'sec-ch-ua-model', 'sec-ch-ua-platform-version', 'sec-ch-ua-wow64', 'sec-ch-ua-form-factors'];
     for (const h of [sign, delegated]) assert.deepEqual(high.filter(k => !(k in h)), [], 'accounts asks for these in Accept-CH');
     assert.equal(sign['sec-ch-ua-arch'], process.arch === 'arm64' ? '"arm"' : '"x86"'); assert.equal(sign['sec-ch-ua-wow64'], '?0'); assert.equal(sign['sec-ch-ua-full-version'], `"${G.identity('https://accounts.google.com/').version}"`);

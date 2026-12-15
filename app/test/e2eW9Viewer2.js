@@ -94,7 +94,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     await sendIn(F, 'What do you think of these sites');
     const message = await answer(chatId, false);
     check('W9 Viewer2 an unasked owner tab waits on a Yes card and No keeps it', !!message && /show 1 tab/i.test(message.consentCards[0].question) && !!await idle(F) && tabs.has(stray) && session.state().pages.length === 6, message?.consentCards);
-    // 6. A Dot split beside a page becomes one pane: the page beside joins as a viewer tab, reads go to the viewer page.
+    // 6. An Epoch split beside a page becomes one pane: the page beside joins as a viewer tab, reads go to the viewer page.
     const beside = tabs.create({ url: url('/beside') }); made.add(beside); await loaded(beside);
     tabs.activate(full); const pair = tabs.split(full, beside);
     const o5 = tabs.create({ url: url('/o5'), activate: false }); made.add(o5); await loaded(o5); tabs.activate(full);
@@ -110,7 +110,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     check('W9 Viewer2 consent includes the implicit split partner', /Show 2 tabs/.test(splitCard?.consentCards[0].question || '') && splitCard.consentCards[0].detail.includes('/beside') && splitCard.consentCards[0].detail.includes('/o5'));
     check('W9 Viewer2 show_tabs turn beside a page finishes', !!pair?.ok && !!await idle(F));
     const rows = session.state().pages.map(p => p.url);
-    check('W9 Viewer2 a Dot split beside the chat dissolves into viewer tabs', tabs.splitOf(full) === null && !tabs.has(beside) && !tabs.has(o5) && rows.includes(url('/beside')) && rows.at(-1) === url('/o5') && tabs.activeId() === full, { rows, split: tabs.splitOf(full) });
+    check('W9 Viewer2 an Epoch split beside the chat dissolves into viewer tabs', tabs.splitOf(full) === null && !tabs.has(beside) && !tabs.has(o5) && rows.includes(url('/beside')) && rows.at(-1) === url('/o5') && tabs.activeId() === full, { rows, split: tabs.splitOf(full) });
     queue.push({ name: 'read_page', input: {} });
     const readFrom = toolResults.length;
     await sendIn(F, 'What does this page say?'); await idle(F);

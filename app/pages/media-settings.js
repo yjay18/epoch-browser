@@ -39,7 +39,7 @@
     $('mediaAddKey').hidden = !!capabilities?.stt;
     render();
   }
-  const sample = 'Hello. I’m Dot. This is how I sound.';
+  const sample = 'Hello. I’m Epoch. This is how I sound.';
   function stop() { generation++; player?.stop(); if (speaking) window.speechSynthesis?.cancel(); speaking = false; $('mediaSample').disabled = false; media.stop(); }
   $('mediaSample').onclick = async () => {
     stop(); const turn = generation; $('mediaSample').disabled = true; status('');

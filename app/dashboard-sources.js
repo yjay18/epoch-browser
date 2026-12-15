@@ -17,7 +17,7 @@ function dot(P,w,{filter,tabs}={}){
 function meta(w,now=Date.now()){
  const kind=w.source?.kind;if(!kind)return null;if(kind==='live'&&w.type!=='weather')return null;
  const updated=w.watch?(w.watch.updatedAt??w.watch.checkedAt):(w.runtime?.updatedAt??w.runtime?.checkedAt??0),error=w.runtime?.status==='paused'?'Paused at spending cap':w.runtime?.status==='refreshing'?'Refreshing…':w.runtime?.error;
- return {label:kind==='dot'?labels[w.source.data]||'Dot':kind==='live'?'Weather':kind==='owner'?'Your content':kind==='recipe'?'Recipe':kind==='computed'?'Lab':kind==='watch'?'Page watch':({calendar:'Calendar',github:'GitHub',linear:'Linear',mail:'Mail',packages:'Packages'}[kind]||K.LABELS[w.type]||'Source'),updatedAt:['dot','owner'].includes(kind)?now:updated,staleAfter:kind==='dot'?60000:Math.max(60000,(w.watch?.interval||w.schedule||30)*60000),...(error?{error:K.str(error,300),...(w.runtime?.status!=='refreshing'?{retry:true}:{})}:{})};
+ return {label:kind==='dot'?labels[w.source.data]||'Epoch':kind==='live'?'Weather':kind==='owner'?'Your content':kind==='recipe'?'Recipe':kind==='computed'?'Lab':kind==='watch'?'Page watch':({calendar:'Calendar',github:'GitHub',linear:'Linear',mail:'Mail',packages:'Packages'}[kind]||K.LABELS[w.type]||'Source'),updatedAt:['dot','owner'].includes(kind)?now:updated,staleAfter:kind==='dot'?60000:Math.max(60000,(w.watch?.interval||w.schedule||30)*60000),...(error?{error:K.str(error,300),...(w.runtime?.status!=='refreshing'?{retry:true}:{})}:{})};
 }
 function install(registerSource){
  registerSource('dot',{snapshot:(P,w,options)=>({...dot(P,w,options),meta:meta(w)})});

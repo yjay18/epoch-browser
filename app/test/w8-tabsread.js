@@ -6,7 +6,7 @@ const { turn } = require('../chat-consent'), { redactPage } = require('../tab-re
 const tick = () => new Promise(r => setImmediate(r));
 function fixture(ownerText = '', extra = {}) {
   const rows = [
-    { id: 1, url: 'dot://dashboard/personal', title: 'Personal', internal: 'dashboard' },
+    { id: 1, url: 'epoch://dashboard/personal', title: 'Personal', internal: 'dashboard' },
     { id: 2, url: 'https://platform.claude.com/usage', title: 'Dashboard | Claude', group: 7 },
     { id: 3, url: 'https://platform.openai.com/api-keys', title: 'API keys – OpenAI', group: 7 },
     { id: 4, url: 'https://opencode.ai/go', title: 'Go | OpenCode', group: 7 },

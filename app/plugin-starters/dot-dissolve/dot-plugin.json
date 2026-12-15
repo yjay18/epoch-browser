@@ -1,9 +1,9 @@
 {
   "id": "dot-dissolve",
-  "name": "Dot dissolve",
+  "name": "Epoch dissolve",
   "version": "1.0.0",
-  "author": "Dot",
-  "description": "Dot dissolve · calm local starter",
+  "author": "Epoch",
+  "description": "Epoch dissolve · calm local starter",
   "provides": [
     "transition"
   ],

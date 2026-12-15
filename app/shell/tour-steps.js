@@ -12,7 +12,7 @@
   ];
   const ai = [
     step('ask', 'Ask mode', 'Switch to Ask in the bar to send a question to Chat. Addresses and commands still work.', true),
-    step('chat', 'Chat', 'Open Chat for a conversation. Dot stores keys on this device. Requests go to the provider you chose.', true),
+    step('chat', 'Chat', 'Open Chat for a conversation. Epoch stores keys on this device. Requests go to the provider you chose.', true),
     step('ghosts', 'Ghost tabs', 'Agents work in background tabs. You approve steps that need consent, including sensitive access and irreversible actions.', true),
     step('commands', '/do and page tools', 'Use /do for browser tasks. Screenshot and ask lets you ask about an image of the page.', true),
     step('ai-settings', 'Settings › AI', 'Choose providers and models in Settings › AI. Set spending limits in Settings › Usage › Spending.', true, 'ai', 'right')

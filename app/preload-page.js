@@ -88,7 +88,7 @@ else if (!['chrome-extension:', 'file:'].includes(location.protocol)) {
       if (ok) store = (op, arg) => (op !== 'install' && op !== 'uninstall') || navigator.userActivation.isActive
         ? ipcRenderer.invoke('dot:store-call', String(op), { id: String(arg && arg.id) })
         : Promise.resolve({ ok: false, error: 'user_gesture_required', message: 'Needs a click on the page' });
-      // installs and removals anywhere in Dot, told by main (it checks this page again first): onInstalled / onUninstalled
+      // installs and removals anywhere in Epoch, told by main (it checks this page again first): onInstalled / onUninstalled
       if (ok) listen = cb => { ipcRenderer.on('dot:store-event', (_e, d) => { try { cb(d); } catch {} }); };
     }
     // 68/84: top-frame media actions answer booleans; state answers three bounded flags.
@@ -476,7 +476,7 @@ function inPage(opts) {
   /**
    * The Chrome Web Store's own Add to Chrome / Remove from Chrome (ARCHITECTURE.md 41): the part of chrome.webstorePrivate
    * and chrome.management its item page calls, over `call` (the preload's, to main). Requests only: just an op and an id
-   * go out, never the page's manifest, name or icon; main downloads, verifies and asks the owner in Dot's card.
+   * go out, never the page's manifest, name or icon; main downloads, verifies and asks the owner in Epoch's card.
    */
   function webStore(kit, call, chromeFull, listen) {
     const { apply, then } = kit, chrome = pinGlobals();
@@ -488,7 +488,7 @@ function inPage(opts) {
       if (err) rt.lastError = { message: String(err) };
       try { apply(cb, undefined, args); } finally { if (err) delete rt.lastError; }
     };
-    const ask = (op, id, done) => apply(then, call(op, { id: typeof id === 'string' ? id : '' }), [done, () => done({ ok: false, error: 'unknown_error', message: 'Dot did not answer' })]);
+    const ask = (op, id, done) => apply(then, call(op, { id: typeof id === 'string' ? id : '' }), [done, () => done({ ok: false, error: 'unknown_error', message: 'Epoch did not answer' })]);
     const event = ls => ({ addListener(f) { if (typeof f === 'function' && !ls.includes(f)) ls.push(f); }, removeListener(f) { const i = ls.indexOf(f); if (i >= 0) ls.splice(i, 1); },
       hasListener(f) { return ls.includes(f); } });
     const fire = (ls, arg) => { for (const f of ls.slice()) try { apply(f, undefined, [arg]); } catch (e) {} };
@@ -500,7 +500,7 @@ function inPage(opts) {
       getExtensionStatus(id, manifest, cb) { ask('status', id, r => back(cb, r.ok ? null : r.message, r.ok ? r.status : undefined)); },
       isInIncognitoMode(cb) { back(cb, null, false); }, // the shim never runs in incognito
       getFullChromeVersion(cb) { back(cb, null, { version_number: String(chromeFull || '') }); },
-      // Chrome asks here and installs in completeInstall; Dot downloads, verifies and installs here, after the owner's Add
+      // Chrome asks here and installs in completeInstall; Epoch downloads, verifies and installs here, after the owner's Add
       beginInstallWithManifest3(details, cb) { ask('install', details && typeof details === 'object' ? details.id : '', r => back(cb, r.ok ? null : r.message, r.ok ? '' : r.error)); },
       completeInstall(id, cb) { list((items, err) => back(cb, err || (items.some(x => x.id === id) ? null : 'Not installed'))); } // onInstalled comes from main
     });
@@ -765,7 +765,7 @@ function inPage(opts) {
           if (d === 'emptyArr') return '[]';
           const m = U.exec(/^length:(\d+)(?:-(\d+))?$/, d);
           if (m) { const lo = Math.min(+m[1], 500000), hi = Math.min(m[2] ? +m[2] : lo, 500000); return K.rand(lo + Math.floor(rand() * Math.max(0, hi - lo + 1))); }
-          return ''; // emptyStr, war:… (no resources in Dot) and anything else
+          return ''; // emptyStr, war:… (no resources in Epoch) and anything else
         },
         // the keys a path step walks: [] and [-] an array's indexes, * and {-} an object's own keys
         stepKeys(o, k) {
@@ -1330,7 +1330,7 @@ if (typeof window !== 'undefined' && window === window.top && !['chrome-extensio
   const { ipcRenderer, webUtils } = require('electron');
   // §211: after the page's own handlers (bubble phase), and only when the page left it: its editors and upload zones decide first
   addEventListener('dragover', e => { if (e.isTrusted && !e.defaultPrevented && Array.from(e.dataTransfer?.types || []).includes('Files')) e.preventDefault(); }, false);
-  // 156: a web page goes first, so its own upload zone keeps the drop; Dot opens the files only when the page left the
+  // 156: a web page goes first, so its own upload zone keeps the drop; Epoch opens the files only when the page left the
   // drop unhandled (the tab guard refuses Chromium's own file navigation). A local document has no such zone to protect.
   const web = location.protocol !== 'file:';
   addEventListener('drop', e => {

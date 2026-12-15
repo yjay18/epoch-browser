@@ -1,4 +1,4 @@
-/* 70: dot://recall. The settings page's language: calm rows, one orange highlight. */
+/* 70: epoch://recall. The settings page's language: calm rows, one orange highlight. */
 #recallForm { margin: 26px 0 8px; }
 #recallQuery { height: 38px; font-size: 15px; }
 #recallOff { display: flex; align-items: center; gap: 14px; margin: 18px 0; color: var(--soft); }

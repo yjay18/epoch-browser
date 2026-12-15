@@ -29,7 +29,7 @@ module.exports = async ({ verify } = {}) => {
   const categories = require('../importers/chromium').CATEGORIES, count = Object.fromEntries(categories.map(c => [c, 1]));
   const report = { ok: true, backup: '/tmp/synthetic/import-backups/1', imported: count, updated: {}, skipped: {}, failed: {}, trashFileId: 7 };
   const b = { id: 'brave', name: 'Brave', profiles: ['Default'], profileNames: { Default: 'Personal display name' } };
-  const api = { detect: async () => ({ ok: true, browsers: [b], profiles: [{ id: 'target', name: 'Dot profile', current: true }], files: [] }),
+  const api = { detect: async () => ({ ok: true, browsers: [b], profiles: [{ id: 'target', name: 'Epoch profile', current: true }], files: [] }),
     preview: async arg => { requests.push(arg); return { ok: true, source: { name: 'Brave', profile: arg.sourceProfile }, counts: count, samples: { cards: arg.includeCardLast4 ? [{ last4: '4242', expMonth: 12, expYear: 2030 }] : [], extensions: [{ id: 'a'.repeat(32), name: '<script>inert</script>', enabled: false }, { id: 'c'.repeat(32), name: 'On fixture', enabled: true }], searchEngines: [{ keyword: 'docs', template: 'https://docs.test/%s' }], bookmarks: [{ title: 'Docs', url: 'https://docs.test/private/path', folder: 'Bookmarks bar' }], history: [{ title: 'News', url: 'https://news.test/' }, { title: 'News', url: 'https://news.test/page' }, { title: 'Other', url: 'https://other.test/' }] } }; },
     apply: async p => {
       applied.push(p);

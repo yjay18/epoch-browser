@@ -2,7 +2,7 @@
 'use strict';
 const crypto=require('node:crypto'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),http=require('node:http');
 const updates=require('../updates');
-function makeZip(name='Dot.app/Contents/Info.plist'){
+function makeZip(name='Epoch Browser.app/Contents/Info.plist'){
   const n=Buffer.from(name),local=Buffer.alloc(30),central=Buffer.alloc(46),end=Buffer.alloc(22);
   local.writeUInt32LE(0x04034b50);local.writeUInt16LE(n.length,26);
   central.writeUInt32LE(0x02014b50);central.writeUInt16LE(n.length,28);
@@ -16,10 +16,10 @@ module.exports=async()=>{
   let zip=makeZip();
   const sign=fields=>{
     const sha512=crypto.createHash('sha512').update(zip).digest('hex');
-    const m={platform:'darwin',arch:process.arch,channel:'regular',version:'99.0.0',file:`Dot-99.0.0-${process.arch}.zip`,sha512,vmp:true,notes:'',...fields};
+    const m={platform:'darwin',arch:process.arch,channel:'regular',version:'99.0.0',file:`Epoch Browser-99.0.0-${process.arch}.zip`,sha512,vmp:false,notes:'',...fields};
     return {...m,sig:updates.signManifest(m,privateKey)};
   };
-  const posts=[],gets=[];let manifest={version:'99.0.0',arch:'wrong',file:'../bad.zip',vmp:true,sha512:'a'.repeat(128)},earlyManifest=null,failure=false;
+  const posts=[],gets=[];let manifest={version:'99.0.0',arch:'wrong',file:'../bad.zip',vmp:false,sha512:'a'.repeat(128)},earlyManifest=null,failure=false;
   const server=http.createServer((req,res)=>{
     if(req.method==='POST'&&req.url==='/feedback'){
       const parts=[];let size=0;
@@ -28,7 +28,7 @@ module.exports=async()=>{
     }
     gets.push(req.url);
     if(req.url.startsWith('/feed/')&&(req.url.endsWith('.zip')||req.url.endsWith('-setup.exe'))){res.setHeader('content-type','application/octet-stream');res.end(zip);return;}
-    if(req.url.startsWith('/feed/dot-update-early-')){
+    if(req.url.startsWith('/feed/epoch-update-early-')){
       if(!earlyManifest){res.writeHead(404);res.end();return;}
       res.setHeader('content-type','application/json');res.end(JSON.stringify(earlyManifest));return;
     }

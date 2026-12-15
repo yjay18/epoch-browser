@@ -1,6 +1,6 @@
 // Pass FS (ARCHITECTURE.md 28): a page's full screen and macOS full screen. Every window stays hidden: macOS full screen is
 // never reached in a test (main fakes the window's enter/leave-full-screen events and its windows are not fullscreenable),
-// so these checks assert Dot's layout and state around Chromium's real enter/leave-html-full-screen events. A hidden window
+// so these checks assert Epoch's layout and state around Chromium's real enter/leave-html-full-screen events. A hidden window
 // draws no frames, and a page waits for one to finish leaving full screen; so the main player tab is an offscreen view (as a
 // surfaced ghost tab is in test modes), whose document enters and leaves full screen for real.
 'use strict';
@@ -57,7 +57,7 @@ module.exports = async h => {
     check('FS View › Enter full screen is in the menu with macOS\'s own shortcut', menuItem()?.label === 'Enter full screen' && ['Ctrl+Cmd+F', 'CmdOrCtrl+Ctrl+F'].includes(menuItem()?.accelerator), menuItem() && [menuItem().label, menuItem().accelerator]);
     check('FS a test window can never go full screen for real', win.isFullScreenable() === false && win.isFullScreen() === false);
 
-    // ---- 1. a page's full screen: Dot goes away and the page fills the window; Esc brings everything back ----
+    // ---- 1. a page's full screen: Epoch goes away and the page fills the window; Esc brings everything back ----
     const V = openDrawn(at('127.0.0.1', '/fs/video')); await loaded(V); await until(() => W(V).executeJavaScript('Array.isArray(window.seen)'));
     await W(V).executeJavaScript('scrollTo(0, 1200); true');
     const before = { shell: box(Wr.shellView), tab: box(view(V)) };
@@ -66,11 +66,11 @@ module.exports = async h => {
     check('FS no bar at all: the shell is hidden', Wr.shellView.getVisible() === false);
     check('FS the window goes full screen for it (faked in tests)', !!await until(() => Wr.winFs && Wr.fsOwned) && menuItem()?.label === 'Exit full screen', [Wr.winFs, Wr.fsOwned]);
     esc(V);
-    check('FS Esc goes to the page and ends its full screen (Dot never takes that key; Chromium does, as in Chrome)', !!await left()
+    check('FS Esc goes to the page and ends its full screen (Epoch never takes that key; Chromium does, as in Chrome)', !!await left()
       && !!await until(() => W(V).executeJavaScript(`!document.fullscreenElement && seen.join() === 'fs,out'`)), await W(V).executeJavaScript('seen'));
     check('FS …the page is where it was scrolled to', !!await until(() => W(V).executeJavaScript('scrollY === 1200')), await W(V).executeJavaScript('scrollY'));
     await settled();
-    check('FS leaving restores the bar and the page where they were, and leaves the full screen Dot entered for it',
+    check('FS leaving restores the bar and the page where they were, and leaves the full screen Epoch entered for it',
       Wr.shellView.getVisible() && box(Wr.shellView) === before.shell && box(view(V)) === before.tab && !Wr.winFs && !Wr.fsOwned && menuItem()?.label === 'Enter full screen',
       { now: [box(Wr.shellView), box(view(V))], before, winFs: Wr.winFs });
 
@@ -127,7 +127,7 @@ module.exports = async h => {
     check('FS a page full screen hides both the bar and vertical tabs', await enter(V) && full(V) && !Wr.shellView.getVisible() && !Wr.tabRail.getVisible());
     esc(V); await left(); await settled();
     check('FS leaving page full screen restores the bar and rail in window full screen', Wr.winFs && Wr.shellView.getVisible() && railVisible());
-    const tk = takeover.task({ profile: P0, owner: 'Dot chat', label: 'Find a lighthouse documentary', tabs: () => [tabs.pageFor(V)] });
+    const tk = takeover.task({ profile: P0, owner: 'Epoch chat', label: 'Find a lighthouse documentary', tabs: () => [tabs.pageFor(V)] });
     tk.step('Reading 127.0.0.1');
     check('FS an agent working in window full screen shows its working line in the visible bar', Wr.shellView.getBounds().height === Wr.barH && !!await until(() => visible('#working')));
     tk.end();
@@ -167,19 +167,19 @@ module.exports = async h => {
 
     // ---- 5. cards: an urgent one ends the full screen first; any other waits behind it ----
     await fresh(V); await enter(V);
-    let waiting = mainExports.promptIn(P0, { kind: 'data', origin: 'Dot', text: 'a note that can wait', choices: [{ id: 'ok', label: 'OK' }], safe: 'ok' });
+    let waiting = mainExports.promptIn(P0, { kind: 'data', origin: 'Epoch', text: 'a note that can wait', choices: [{ id: 'ok', label: 'OK' }], safe: 'ok' });
     await sleep(500);
     check('FS a card that can wait stays behind the page in full screen', fsId() === V && !Wr.shellView.getVisible());
     esc(V); await left();
     check('FS …and shows once the page leaves it', !!await until(() => visible('#prompt')));
     await S(`document.querySelector('#prompt button[data-choice=ok]')?.click(); true`); await waiting;
     await fresh(V); await enter(V);
-    waiting = mainExports.promptIn(P0, { kind: 'takeover', origin: 'Dot agent', text: 'needs you to sign in to example.test', choices: [{ id: 'later', label: 'later' }], safe: 'later' }, { timeoutMs: 0 });
+    waiting = mainExports.promptIn(P0, { kind: 'takeover', origin: 'Epoch agent', text: 'needs you to sign in to example.test', choices: [{ id: 'later', label: 'later' }], safe: 'later' }, { timeoutMs: 0 });
     check('FS a takeover request ends the page\'s full screen first, then shows', fsId() == null && Wr.shellView.getVisible() && !!await until(() => visible('#prompt')));
     await sleep(600); await S(`document.querySelector('#prompt button[data-choice=later]')?.click(); true`); await waiting;
     for (const kind of ['cap', 'action']) {
       await fresh(V); await enter(V);
-      waiting = mainExports.promptIn(P0, { kind, origin: 'Dot agent', text: 'paused', choices: [{ id: 'no', label: 'No' }], safe: 'no' });
+      waiting = mainExports.promptIn(P0, { kind, origin: 'Epoch agent', text: 'paused', choices: [{ id: 'no', label: 'No' }], safe: 'no' });
       check(`FS a ${kind === 'cap' ? 'spending cap' : 'confirm'} card ends it first too`, fsId() == null && Wr.shellView.getVisible() && !!await until(() => visible('#prompt')));
       await sleep(600); await S(`document.querySelector('#prompt button[data-choice=no]')?.click(); true`); await waiting;
     }
@@ -209,7 +209,7 @@ module.exports = async h => {
 
     // ---- 7. page/agent full screen is not owner input; the native page click remains the pause boundary ----
     await fresh(V);
-    const tv = takeover.task({ profile: P0, owner: 'Dot chat', label: 'Play the trailer', tabs: () => [tabs.pageFor(V)] });
+    const tv = takeover.task({ profile: P0, owner: 'Epoch chat', label: 'Play the trailer', tabs: () => [tabs.pageFor(V)] });
     tv.step('Opening 127.0.0.1');
     await enter(V);
     check('FS a page entering full screen does not claim the owner took over', tv.state() === 'running');

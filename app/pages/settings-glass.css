@@ -1,4 +1,4 @@
-/* dot://settings glass (§317). Loaded only by settings.html, after every other sheet; settings.css stays the shared row grammar for other pages.
+/* epoch://settings glass (§317). Loaded only by settings.html, after every other sheet; settings.css stays the shared row grammar for other pages.
    Smoked glass panels over a painted dot field, grouped islands, lit-dot state. The accent marks only focus, the current page, things that are on and one primary action. */
 :root {
   --gap: 14px; --nav-w: 238px; --content-w: 700px; --panel-r: 22px; --island-r: 14px;

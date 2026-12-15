@@ -32,7 +32,7 @@ ipcMain.handle('viz:lyrics', (_event, value) => value.op === 'find'
   : value.op === 'open' || value.op === 'read' ? song : value.op === 'search'
   ? { status: 'found', choices: { id: 1, items: choices } } : true);
 
-// --tiles samples Dot's own renderers into one small static image. No audio,
+// --tiles samples Epoch's own renderers into one small static image. No audio,
 // artwork or lyrics from a user's session, and no extra GL contexts at runtime.
 async function renderTiles() {
   while (document.title !== 'ready') await new Promise(requestAnimationFrame);

@@ -210,14 +210,14 @@ function contrast(sheets) {
     assert.ok(ratio(track, rgb(tokens.bg)) >= 3 && ratio(track, rgb(tokens.fg)) >= 3, name + ' download track contrasts with chrome and progress');
   }
   for (const { selector } of rules(shell)) for (const item of selectors(selector)) {
-    if (item.includes('[data-dot-theme="dot-light"]')) assert.ok(item.includes('[data-dot-theme="dot-light"][data-dot-material="classic"]'), 'Dot light corrections exclude named materials');
+    if (item.includes('[data-dot-theme="dot-light"]')) assert.ok(item.includes('[data-dot-theme="dot-light"][data-dot-material="classic"]'), 'Epoch light corrections exclude named materials');
   }
   const lead = declaration(shell, ':root[data-dot-theme="dot-light"][data-dot-material="classic"] :is(.btn.lead,#panelEditor #panelEditorSave,#aiPopover #aiAccept)');
   assert.equal(lead, 'var(--bg)', 'primary label follows the theme background');
   const accentText = declaration(shell, ':root[data-dot-theme="dot-light"][data-dot-material="classic"] :is(.agent-head .q,.log .tool)::before');
   assert.equal(accentText, 'color-mix(in srgb, var(--accent) 72%, var(--fg))');
   const text = mix(rgb(light.accent), rgb(light.fg), .72);
-  for (const fill of [light.bg, light.panel, '#fff']) assert.ok(ratio(text, rgb(fill)) >= 4.5, 'Dot light accent labels');
+  for (const fill of [light.bg, light.panel, '#fff']) assert.ok(ratio(text, rgb(fill)) >= 4.5, 'Epoch light accent labels');
   assert.equal(declaration(shell, ':root[data-dot-theme="dot-light"][data-dot-material="classic"] :is(.btn.lead,#panelEditor #panelEditorSave,#aiPopover #aiAccept)', 'background'), accentText);
   result.lightAccent = ratio(text, rgb(light.bg)).toFixed(2) + ':1';
   return result;
@@ -288,7 +288,7 @@ async function shots(fail = false) {
       return true;
     }, send: (channel, data) => { if (channel === 'ui:focus' || channel === 'agent:confirm' && !data.settled) height = 800; },
     sendInputEvent: () => { height = 81; }, insertText: async () => { height = 800; } };
-  const tabs = { openSettings: () => { urls.set(++active, 'dot://settings'); return active; }, create: ({ url }) => { urls.set(++active, url || 'fixture-home'); if (!url) assert.equal(material, 'dark', 'Home loads before the live switches'); return active; }, wcOf: id => ({ ...wc, getURL: () => urls.get(id) }), activate: id => { active = id; }, viewOf: () => ({ getBounds: () => ({ width: 1280, height: 719 }) }) };
+  const tabs = { openSettings: () => { urls.set(++active, 'epoch://settings'); return active; }, create: ({ url }) => { urls.set(++active, url || 'fixture-home'); if (!url) assert.equal(material, 'dark', 'Home loads before the live switches'); return active; }, wcOf: id => ({ ...wc, getURL: () => urls.get(id) }), activate: id => { active = id; }, viewOf: () => ({ getBounds: () => ({ width: 1280, height: 719 }) }) };
   const owner = { profile, shellReady: Promise.resolve(), tabs, win: { setContentSize: (w, h) => assert.deepEqual([w, h], [1280, 800]), emit() {}, isDestroyed: () => false, close: () => { closed = true; } }, shellView: { webContents: wc, getBounds: () => ({ width: 1280, height }) } };
   const plugins = { data: { theme: 'dot-dark', mode: 'system', colors: { 'dot-ink': { main: '#112233' } }, layout: {} }, configure: patch => { patches.push(patch); if (patch.theme) material = patch.theme.slice(4); if (patch.mode) mode = patch.mode; } };
   const server = { listen: (_port, host, cb) => { assert.equal(host, '127.0.0.1'); cb(); }, address: () => ({ port: 1234 }), close: cb => { serverClosed = true; cb(); } };

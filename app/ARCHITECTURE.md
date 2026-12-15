@@ -15603,3 +15603,11 @@ Every launch passes Chromium's `disable-component-update` switch before ready. T
 Only `DOT_VMP=1` opts a build into castLabs VMP signing. Release, promotion and installation no longer depend on a VMP signature or marker. Keep fuses, platform identity, signing, notarisation, signed manifests, digest checks and rollback in place.
 
 Check with `node streaming.js`, `node build/after-pack.js`, `node test/release.js`, `node test/updatefeed.js` and the hidden stream and updatefeed suites.
+
+## 426. Rename the product, internal links and outside agent connector
+
+Use Epoch Browser in system surfaces and release files, Epoch in sentences and for the assistant, and `epoch-browser` for development. The packaged ID is `com.yuuv.epochbrowser`. Site apps use the same prefix under Epoch Apps. The signed update feed has its own epoch-update manifests. The `epoch` connector uses `bin/epoch-mcp.js`, its unpacked tools and per-profile tokens under `~/.config/epoch/mcp`.
+
+Show `epoch://` in the address bar and accept existing `dot://` links, including saved Docs and drawing targets. Keep the existing private asset schemes, stored identifiers, archive authentication data and developer variables stable. New archives use the epochbackup extension. The picker also accepts previous archives.
+
+Check the Node gate, then run hidden navigation, settings, chat, outside-agent, launcher and update tests separately.

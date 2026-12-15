@@ -14,7 +14,7 @@ async function updateRetries(root) {
   const P = { id: 'ready', dir: root }, other = { id: 'idle', dir: root };
   let busy = true, clock = Date.now();
   const zip = (() => {
-    const name = Buffer.from('Dot.app/Contents/Info.plist');
+    const name = Buffer.from('Epoch Browser.app/Contents/Info.plist');
     const local = Buffer.alloc(30), central = Buffer.alloc(46), end = Buffer.alloc(22);
     local.writeUInt32LE(0x04034b50); local.writeUInt16LE(name.length, 26);
     central.writeUInt32LE(0x02014b50); central.writeUInt16LE(name.length, 28);
@@ -23,7 +23,7 @@ async function updateRetries(root) {
   })();
   const hash = crypto.createHash('sha512').update(zip).digest('hex');
   const makeManifest = (version, channel = 'regular') => {
-    const m = { platform: 'darwin', arch: 'arm64', channel, version, file: `Dot-${version}-arm64.zip`, sha512: hash, vmp: true, notes: 'Quiet launch note' };
+    const m = { platform: 'darwin', arch: 'arm64', channel, version, file: `Epoch Browser-${version}-arm64.zip`, sha512: hash, vmp: false, notes: 'Quiet launch note' };
     return { ...m, sig: U.signManifest(m, privateKey) };
   };
   let manifestReply = makeManifest('0.2.0');
@@ -40,7 +40,7 @@ async function updateRetries(root) {
   vm.runInNewContext(source, {
     module: mod, exports: mod.exports, require: requireFake, Buffer, URL, AbortSignal, AbortController,
     Date: Object.assign(function (...a) { return new Date(...a); }, { now: () => clock }),
-    process: { platform: 'darwin', arch: 'arm64', execPath: '/fixture/Dot.app/Contents/MacOS/Dot', env: {}, argv: [] },
+    process: { platform: 'darwin', arch: 'arm64', execPath: '/fixture/Epoch Browser.app/Contents/MacOS/Epoch Browser', env: {}, argv: [] },
     setInterval: (run, ms) => { timers.push({ run, ms, interval: true }); return { unref() {} }; },
     setTimeout: (run, ms) => { timers.push({ run, ms }); return { unref() {} }; },
     fetch: async url => {
@@ -73,12 +73,12 @@ async function updateRetries(root) {
   gate.observe('https://fixture.test/', true); await gate.ready;
   timers[0].run(); await new Promise(setImmediate);
   assert.equal(requests.length, 1, 'automatic network check runs once for the app after the gate');
-  assert.equal(requests[0], feed + 'dot-update-arm64.json');
+  assert.equal(requests[0], feed + 'epoch-update-arm64.json');
 }
 async function run() {
   const gate = create(); let calls = 0;
   gate.ready.then(() => { calls++; });
-  for (const url of ['dot://home', 'dot://settings', 'dot-plugin://home/start.html', 'file:///fixture/start.html', 'about:blank', 'data:text/html,fixture', '', null, 'https:////']) {
+  for (const url of ['epoch://home', 'epoch://settings', 'dot-plugin://home/start.html', 'file:///fixture/start.html', 'about:blank', 'data:text/html,fixture', '', null, 'https:////']) {
     assert.equal(gate.observe(url, true), false);
   }
   assert.equal(gate.observe('https://fixture.test/', false), false, 'subframes do not start the session');

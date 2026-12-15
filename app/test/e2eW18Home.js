@@ -34,8 +34,8 @@ module.exports = async ({ S, check, until, mainExports, invoke, BASE, child }) =
     const dir = path.join(root, 'Profiles', 'default'); fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'spaces.json'), JSON.stringify({ v: 1, spaces: [{ id: 'home', name: 'Home' }, { id: 'work', name: 'Work' }] }));
     fs.writeFileSync(path.join(dir, 'session.json'), JSON.stringify({ v: 2, current: 'home', spaces: {
-      home: { tabs: [{ url: 'dot://home', active: true }, { url: BASE + '/?w18=saved' }, { url: model.HOME_URL }] },
-      work: { tabs: [{ url: model.HOME_URL }, { url: 'dot://home' }, { url: BASE + '/?w18=work', active: true }] }
+      home: { tabs: [{ url: 'epoch://home', active: true }, { url: BASE + '/?w18=saved' }, { url: model.HOME_URL }] },
+      work: { tabs: [{ url: model.HOME_URL }, { url: 'epoch://home' }, { url: BASE + '/?w18=work', active: true }] }
     } }));
     const launch = async () => {
       const r = await child(['e2e.js', '--relaunch-probe', '--w18-home-probe', '--profile=default'], { DOT_TEST_USER_DATA: root }, 90000);
@@ -45,7 +45,7 @@ module.exports = async ({ S, check, until, mainExports, invoke, BASE, child }) =
     check('W18 legacy duplicate Homes collapse on launch without extra regular tabs', first.code === 0 && first.launch?.home.tabs.length === 2 && first.launch.home.tabs[0].homeItem && first.launch.home.activeId === first.launch.home.tabs[0].id && first.launch.work.tabs.length === 1 && !first.launch.work.tabs[0].homeItem, first);
     check('W18 visiting each saved space creates exactly one distinct Home', first.visited && Object.values(first.visited).every(s => s.tabs.filter(t => t.homeItem).length === 1 && s.tabs.length === 2) && first.visited.home.tabs[0].id !== first.visited.work.tabs[0].id, first.visited);
     const saved = JSON.parse(fs.readFileSync(path.join(dir, 'session.json'), 'utf8'));
-    check('W18 session save omits every Home entry', Object.values(saved.spaces).every(s => s.tabs.length === 1 && s.tabs.every(t => t.url !== 'dot://home' && !model.isHomeUrl(t.url))), saved);
+    check('W18 session save omits every Home entry', Object.values(saved.spaces).every(s => s.tabs.length === 1 && s.tabs.every(t => t.url !== 'epoch://home' && !model.isHomeUrl(t.url))), saved);
     const second = await launch();
     check('W18 save and relaunch retain the same regular tabs and one implicit Home', second.code === 0 && second.launch?.home.tabs.length === 2 && second.launch.home.tabs[0].homeItem && second.visited?.work.tabs.length === 2 && second.visited.work.tabs.filter(t => t.homeItem).length === 1, second);
 

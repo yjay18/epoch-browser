@@ -181,8 +181,8 @@ async function worker(layer, code, files = []) {
       /approved/
     );
     const workspace = W.folder(P, 'main');
-    W.write(workspace, 'data.csv', 'Name,Value\nDot,42');
-    check(W.read(workspace, 'data.csv').toString().includes('Dot,42'), 'workspace read/write');
+    W.write(workspace, 'data.csv', 'Name,Value\nEpoch,42');
+    check(W.read(workspace, 'data.csv').toString().includes('Epoch,42'), 'workspace read/write');
     check(W.list(workspace).length === 1, 'Files list');
     for (const n of [
       '../outside',

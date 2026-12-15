@@ -37,7 +37,7 @@ async function runFixtures(root) {
   fs.writeFileSync(config, '{'); assert.deepEqual(C.load({ packaged: false, env: { DOT_RELEASE_CONFIG: config } }), {});
 
   // §248 after-pack: DOT_RELEASE_LOCAL precedence + writes dot-release.json BEFORE darwin early return
-  const bundle = path.join(root, 'Dot.app');
+  const bundle = path.join(root, 'Epoch Browser.app');
   assert.throws(() => A.writeReleaseConfig(bundle, { localFile: config, env: {} }), /^Error: Invalid release configuration JSON$/);
   fs.writeFileSync(config, JSON.stringify(fullCfg));
   assert.deepEqual(A.writeReleaseConfig(bundle, { env: { DOT_RELEASE_LOCAL: config, DOT_FEEDBACK_KEY: 'ignored' } }), fullCfg);
@@ -49,22 +49,23 @@ async function runFixtures(root) {
   // Non-darwin platforms also receive resources/dot-release.json before the darwin-only early return
   const hook = { exports: {} }, calls = [];
   const hookSource = fs.readFileSync(require.resolve('../build/after-pack'), 'utf8');
-  vm.runInNewContext(hookSource, { exports: hook.exports, module: hook, require: Object.assign(id => id === '../release-config' ? C : require(id), { main: null }), __dirname: root, process: { env: { DOT_SKIP_VMP: '1' } }, console: { warn: () => {}, log: () => {} } });
+  vm.runInNewContext(hookSource, { exports: hook.exports, module: hook, require: Object.assign(id => id === '../release-config' ? C : require(id), { main: null }), __dirname: root, process: { env: {} }, console: { warn: () => {}, log: () => {} } });
   fs.writeFileSync(path.join(root, 'release.local.json'), JSON.stringify(fullCfg));
   const winOut = path.join(root, 'win-out'), macOut = path.join(root, 'mac-out');
-  await hook.exports.default({ electronPlatformName: 'win32', appOutDir: winOut, packager: { appInfo: { productFilename: 'Dot' }, generateFuseConfig: async f => f, addElectronFuses: async (_c, f) => calls.push(['win32', f]) } });
+  await hook.exports.default({ electronPlatformName: 'win32', appOutDir: winOut, packager: { appInfo: { productFilename: 'Epoch Browser' }, generateFuseConfig: async f => f, addElectronFuses: async (_c, f) => calls.push(['win32', f]) } });
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(winOut, 'resources', C.FILE), 'utf8')), fullCfg, 'non-darwin writes resources/dot-release.json');
-  await hook.exports.default({ electronPlatformName: 'darwin', appOutDir: macOut, packager: { appInfo: { productFilename: 'Dot' }, generateFuseConfig: async f => f, addElectronFuses: async (_c, f) => calls.push(['darwin', f]) } });
+  await hook.exports.default({ electronPlatformName: 'darwin', appOutDir: macOut, packager: { appInfo: { productFilename: 'Epoch Browser' }, generateFuseConfig: async f => f, addElectronFuses: async (_c, f) => calls.push(['darwin', f]) } });
   assert.equal(calls[1][1].grantFileProtocolExtraPrivileges, true);
   assert.equal(calls[1][1].enableCookieEncryption, true);
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(macOut, 'Dot.app/Contents/Resources', C.FILE), 'utf8')), fullCfg);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(macOut, 'Epoch Browser.app/Contents/Resources', C.FILE), 'utf8')), fullCfg);
+  assert(!fs.existsSync(path.join(macOut, 'Epoch Browser.app/Contents/Resources/dot-vmp.json')));
 
   // §243 dist.js DMG notarisation checks
-  const dmgs = [path.join(root, 'Dot-1.2.3-arm64.dmg'), path.join(root, 'Dot-1.2.3-x64.dmg')], commands = [];
+  const dmgs = [path.join(root, 'Epoch Browser-1.2.3-arm64.dmg'), path.join(root, 'Epoch Browser-1.2.3-x64.dmg')], commands = [];
   D.notariseDmgs(dmgs, 'fixture', (cmd, args) => { commands.push([cmd, args]); });
   assert.deepEqual(commands, dmgs.flatMap(d => [['/usr/bin/xcrun', ['notarytool', 'submit', d, '--keychain-profile', 'fixture', '--wait']], ['/usr/bin/xcrun', ['stapler', 'staple', d]], ['/usr/bin/xcrun', ['stapler', 'validate', d]]]));
   for (let fail = 0; fail < 3; fail++) { let n = 0; assert.throws(() => D.notariseDmgs(dmgs, 'fixture', () => ({ status: n++ === fail ? 1 : 0 })), /dist:.*failed/); assert.equal(n, fail + 1); }
-  fs.writeFileSync(dmgs[1], 'old'); fs.writeFileSync(path.join(root, 'Dot-0.1.0-arm64.dmg'), 'stale');
+  fs.writeFileSync(dmgs[1], 'old'); fs.writeFileSync(path.join(root, 'Epoch Browser-0.1.0-arm64.dmg'), 'stale');
   let builderArgs, steps = [];
   // §282: each CPU's run gets its own castLabs Electron; the installed Apple-chip copy needs no override.
   const electronDist = arch => arch === 'arm64' ? path.join(root, 'node_modules/electron/dist') : path.join(root, 'cache', arch);
@@ -98,8 +99,8 @@ async function runFixtures(root) {
   assert.deepEqual([...ico.subarray(0, 6)], [0, 0, 1, 0, 7, 0]);
   assert.deepEqual(Array.from({ length: 7 }, (_, i) => ico[6 + i * 16] || 256), [16, 24, 32, 48, 64, 128, 256]);
   const nsh = fs.readFileSync(path.join(__dirname, '../build/installer.nsh'), 'utf8');
-  assert.match(nsh, /WriteRegStr HKCU "Software\\RegisteredApplications"/);
-  assert.equal((nsh.match(/Dot\.exe\$\\" -- \$\\"%1\$\\"/g) || []).length, 2, 'link and file commands fence %1 behind -- (§283)');
+  assert.match(nsh, /WriteRegStr HKCU "Software\\RegisteredApplications" "Epoch Browser"/);
+  assert.equal((nsh.match(/Epoch Browser\.exe\$\\" -- \$\\"%1\$\\"/g) || []).length, 2, 'link and file commands fence %1 behind -- (§283)');
 
   // §248 keygen: 0600, refuse overwrite, prints ONLY public key
   const keyFile = path.join(root, 'keys/update.pem');
@@ -159,13 +160,13 @@ async function runFixtures(root) {
     const ran = [], logs = [];
     let pollHits = 0, uploadedManifest = null;
     const seedDist = (arch = 'arm64') => {
-      const resDir = path.join(appDir, 'dist', arch === 'arm64' ? 'mac-arm64' : 'mac', 'Dot.app/Contents/Resources');
+      const resDir = path.join(appDir, 'dist', arch === 'arm64' ? 'mac-arm64' : 'mac', 'Epoch Browser.app/Contents/Resources');
       fs.mkdirSync(resDir, { recursive: true });
-      fs.writeFileSync(path.join(resDir, 'dot-vmp.json'), JSON.stringify({ vmp: opts.vmp !== false }));
+      if (opts.vmp === true) fs.writeFileSync(path.join(resDir, 'dot-vmp.json'), JSON.stringify({ vmp: true }));
       raw.copyFileSync(path.join(root, (opts.old ? 'old' : opts.version || '0.2.0') + '.asar'), path.join(resDir, 'app.asar'));
       const baked = opts.bakedCfg === undefined ? fullCfg : opts.bakedCfg;
       if (baked) fs.writeFileSync(path.join(resDir, C.FILE), JSON.stringify(baked));
-      fs.writeFileSync(path.join(appDir, 'dist', `Dot-${opts.version || '0.2.0'}-${arch}.dmg`), Buffer.from('FAKE-DMG-BYTES'));
+      fs.writeFileSync(path.join(appDir, 'dist', `Epoch Browser-${opts.version || '0.2.0'}-${arch}.dmg`), Buffer.from('FAKE-DMG-BYTES'));
     };
     if (opts.prebuildArch) seedDist(opts.prebuildArch);
     const run = (cmd, args, runOpts = {}) => {
@@ -223,20 +224,18 @@ async function runFixtures(root) {
     const bundle = path.join(e.appDir, 'dist/win-unpacked');
     const resources = path.join(bundle, 'resources');
     fs.mkdirSync(resources, { recursive: true });
-    fs.writeFileSync(path.join(resources, 'dot-vmp.json'), '{"vmp":true}');
     fs.writeFileSync(path.join(resources, C.FILE), JSON.stringify(fullCfg));
-    fs.writeFileSync(path.join(bundle, 'Dot.exe.sig'), 'fixture');
     const source = path.join(e.appDir, 'fixture-source');
     fs.mkdirSync(source);
     fs.writeFileSync(path.join(source, 'package.json'), JSON.stringify({version:'0.2.0', dotRevision:sourceId}));
     await require('@electron/asar').createPackage(source, path.join(resources, 'app.asar'));
-    const file = 'Dot-0.2.0-x64-setup.exe';
+    const file = 'Epoch Browser-0.2.0-x64-setup.exe';
     const uploaded = 'MZ fixture';
     const dest = path.join(e.appDir, 'dist', file);
     fs.writeFileSync(dest, uploaded);
     const exe = Buffer.alloc(144);
     exe.write('MZ'); exe.writeUInt32LE(128, 60); exe.write('PE', 128);
-    const dot = path.join(bundle, 'Dot.exe');
+    const dot = path.join(bundle, 'Epoch Browser.exe');
     fs.writeFileSync(dot, exe);
     const member = 'Path = $PLUGINSDIR/app-64.7z\nSize = 4\nMethod = Copy\n\n';
     const summary = hex => 'Files: 5\nSize: 412\nSHA256 for data and names:    ' + hex.repeat(64) + '-00000002\n';
@@ -282,15 +281,16 @@ async function runFixtures(root) {
       await assert.rejects(runWin(fail), reason);
       assert.ok(staged && !fs.existsSync(staged));
       assert.ok(!e.ran.some(r => r.cmd === '/fake/vercel'));
-      assert.ok(!fs.readdirSync(path.dirname(dest)).some(n => n.startsWith('dot-update-')));
+      assert.ok(!fs.readdirSync(path.dirname(dest)).some(n => n.startsWith('epoch-update-')));
     }
     const meta = await runWin();
     assert.equal(fs.existsSync(staged), false);
     assert.equal(meta.sha512, crypto.createHash('sha512').update(uploaded).digest('hex'));
     assert.equal(meta.platform, 'win32');
+    assert.equal(meta.vmp, false);
     assert.equal(meta.file, file);
     const puts = e.ran.filter(r => r.cmd === '/fake/vercel').map(r => path.basename(r.args[2]));
-    assert.deepEqual(puts, [file, early ? 'dot-update-early-win-x64.json' : 'dot-update-win-x64.json']);
+    assert.deepEqual(puts, [file, early ? 'epoch-update-early-win-x64.json' : 'epoch-update-win-x64.json']);
     assert.equal(e.ran.some(r => r.cmd === 'npm' && r.args.at(-1) === '--win'), !early);
   }
 
@@ -342,22 +342,22 @@ async function runFixtures(root) {
       env: e.env, appDir: e.appDir, run: e.run, fetch: e.fetchImpl,
       log: s => e.logs.push(s), ask: async () => 'y', sleep: async () => {}, pollIntervalMs: 1
     });
-    assert.equal(meta.platform, 'darwin'); assert.equal(meta.channel, 'regular'); assert.equal(meta.notes, 'Faster tabs');
+    assert.equal(meta.platform, 'darwin'); assert.equal(meta.channel, 'regular'); assert.equal(meta.vmp, false); assert.equal(meta.notes, 'Faster tabs');
     U.verifyManifestSignature(meta, pubKey);
     // All three uploads pass --cache-control-max-age 60
     const vercelCalls = e.ran.filter(c => c.cmd === '/fake/vercel');
-    assert.deepEqual(vercelCalls.map(c => c.args[c.args.indexOf('--pathname') + 1]), ['feed/Dot-0.2.0-arm64.zip', 'feed/Dot-0.2.0-arm64.dmg', 'feed/dot-update-arm64.json']);
+    assert.deepEqual(vercelCalls.map(c => c.args[c.args.indexOf('--pathname') + 1]), ['feed/Epoch Browser-0.2.0-arm64.zip', 'feed/Epoch Browser-0.2.0-arm64.dmg', 'feed/epoch-update-arm64.json']);
     for (const vc of vercelCalls) {
       const idx = vc.args.indexOf('--cache-control-max-age');
       assert(idx >= 0 && vc.args[idx + 1] === '60', 'zip, DMG and manifest all use --cache-control-max-age 60');
     }
     // Exact order: zip < DMG < seal < git commit < git push < manifest
-    const idxZip = e.ran.findIndex(c => c.cmd === '/fake/vercel' && c.args.includes('feed/Dot-0.2.0-arm64.zip'));
-    const idxDmg = e.ran.findIndex(c => c.cmd === '/fake/vercel' && c.args.includes('feed/Dot-0.2.0-arm64.dmg'));
+    const idxZip = e.ran.findIndex(c => c.cmd === '/fake/vercel' && c.args.includes('feed/Epoch Browser-0.2.0-arm64.zip'));
+    const idxDmg = e.ran.findIndex(c => c.cmd === '/fake/vercel' && c.args.includes('feed/Epoch Browser-0.2.0-arm64.dmg'));
     const idxSeal = e.ran.findIndex(c => c.args.includes('tools/seal.mjs'));
     const idxCommit = e.ran.findIndex(c => c.cmd === 'git' && c.args[0] === 'commit' && c.cwd === e.siteDir);
     const idxPush = e.ran.findIndex(c => c.cmd === 'git' && c.args[0] === 'push' && c.cwd === e.siteDir);
-    const idxManifest = e.ran.findIndex(c => c.cmd === '/fake/vercel' && c.args.includes('feed/dot-update-arm64.json'));
+    const idxManifest = e.ran.findIndex(c => c.cmd === '/fake/vercel' && c.args.includes('feed/epoch-update-arm64.json'));
     assert(idxZip < idxDmg && idxDmg < idxSeal && idxSeal < idxCommit && idxCommit < idxPush && idxPush < idxManifest, 'manifest uploads strictly last after site commit & push');
     // No gh anywhere
     assert(!e.ran.some(c => c.cmd === 'gh'), 'GitHub upload retired');
@@ -365,7 +365,7 @@ async function runFixtures(root) {
     const payload = JSON.parse(fs.readFileSync(path.join(e.secretDir, 'payload.json'), 'utf8'));
     assert.equal(payload.downloads['mac-arm64'].version, '0.2.0');
     assert.equal(payload.downloads['mac-arm64'].notarised, true);
-    assert.equal(payload.downloads['mac-arm64'].url, feed + 'Dot-0.2.0-arm64.dmg');
+    assert.equal(payload.downloads['mac-arm64'].url, feed + 'Epoch%20Browser-0.2.0-arm64.dmg');
     assert.deepEqual(payload.download, payload.downloads['mac-arm64']);
     // seal.mjs ran in DOT_SITE_DIR with SEAL_STARS and absolute SEAL_PAYLOAD in env, never argv
     const seal = e.ran[idxSeal];
@@ -387,7 +387,7 @@ async function runFixtures(root) {
 
   // 6) Answering 'n' aborts BEFORE manifest upload and prints exact resume command; x64 keeps legacy download === mac-arm64
   {
-    const armEntry = { url: feed + 'Dot-0.2.0-arm64.dmg', version: '0.2.0', bytes: 10, sha256: 'a'.repeat(64), notarised: true };
+    const armEntry = { url: feed + 'Epoch%20Browser-0.2.0-arm64.dmg', version: '0.2.0', bytes: 10, sha256: 'a'.repeat(64), notarised: true };
     const e = makeReleaseEnv('abort-n-x64', { version: '0.2.0', payload: { download: armEntry, downloads: { 'mac-arm64': armEntry } } });
     await assert.rejects(R.runRelease({
       argv: ['--feed', '--arch', 'x64', '--notes', 'Intel build'],
@@ -428,13 +428,21 @@ async function runFixtures(root) {
     assert(e.ran.some(c => c.cmd === '/usr/sbin/spctl'), '--no-build still runs spctl');
     assert.equal(e.ran.filter(c => c.cmd === '/usr/bin/xcrun' && c.args[0] === 'stapler').length, 2, '--no-build still staples-validates bundle and DMG');
 
-    // --no-build still rejects bad bundle in dist
-    const eBad = makeReleaseEnv('no-build-bad', { version: '0.2.0', prebuildArch: 'arm64', noNotaryEnv: true, vmp: false });
+    // --no-build succeeds without VMP marker or DOT_SKIP_VMP error, and still rejects bad bundle in dist
+    const eNoVmp = makeReleaseEnv('no-build-skip-vmp', { version: '0.2.0', prebuildArch: 'arm64', noNotaryEnv: true, extraEnv: { DOT_SKIP_VMP: '1' } });
+    const skipVmpMeta = await R.runRelease({
+      argv: ['--feed', '--no-build', '--arch', 'arm64'],
+      env: eNoVmp.env, appDir: eNoVmp.appDir, run: eNoVmp.run, fetch: eNoVmp.fetchImpl,
+      log: () => {}, ask: async () => 'y', sleep: async () => {}, pollIntervalMs: 1
+    });
+    assert.equal(skipVmpMeta.vmp, false);
+
+    const eBad = makeReleaseEnv('no-build-bad', { version: '0.2.0', prebuildArch: 'arm64', noNotaryEnv: true, bakedCfg: null });
     await assert.rejects(R.runRelease({
       argv: ['--feed', '--no-build', '--arch', 'arm64'],
       env: eBad.env, appDir: eBad.appDir, run: eBad.run, fetch: eBad.fetchImpl,
       log: () => {}, ask: async () => 'y', sleep: async () => {}
-    }), /VMP marker/);
+    }), /missing dot-release\.json/);
   }
 
   // 6d) Existing zip URL refused unless --replace; with --replace prints 60 s CDN warning
@@ -464,7 +472,7 @@ async function runFixtures(root) {
       argv: ['--feed', '--early', '--arch', 'arm64', '--notes', 'Early feature'],
       env: early.env, appDir: early.appDir, run: early.run, fetch: early.fetchImpl, sleep: async () => {}, log: () => {}
     });
-    const legacyBytes = Buffer.from(JSON.stringify(['darwin', 'arm64', 'early', '0.3.0', earlyMeta.file, earlyMeta.sha512, true, 'Early feature']));
+    const legacyBytes = Buffer.from(JSON.stringify(['darwin', 'arm64', 'early', '0.3.0', earlyMeta.file, earlyMeta.sha512, false, 'Early feature']));
     assert(crypto.verify(null, legacyBytes, publicKey, Buffer.from(earlyMeta.sig, 'base64')));
     const dmgBytes = Buffer.from('FAKE-DMG-BYTES');
     const ran = [];

@@ -2,7 +2,7 @@
   "id": "skill-settings",
   "name": "Settings",
   "version": "1.0.0",
-  "author": "Dot",
+  "author": "Epoch",
   "description": "Read and change browser settings",
   "provides": [
     "skill"

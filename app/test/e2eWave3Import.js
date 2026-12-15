@@ -1,4 +1,4 @@
-// Hidden native coverage: only synthetic browser profiles and the e2e harness's throwaway Dot sessions.
+// Hidden native coverage: only synthetic browser profiles and the e2e harness's throwaway Epoch sessions.
 'use strict';
 module.exports = async ({ S, check, until, tabs, W, loaded, P0, PB, mainExports, invoke }) => {
   const fx = require('../importers/fixture').fixture(), importer = require('../importers');
@@ -46,7 +46,7 @@ module.exports = async ({ S, check, until, tabs, W, loaded, P0, PB, mainExports,
     tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-import-root-'));
     const owned = c => path.join(tempRoot, `dot-import-owned-v1-${process.getuid()}-999999-${c.repeat(32)}`), stale = owned('a'), foreign = owned('b');
     for (const d of [stale, foreign]) { fs.mkdirSync(d); fs.chmodSync(d, 0o700); }
-    fs.writeFileSync(path.join(stale, '.owner'), 'Dot import copies v1\n', { mode: 0o600 }); fs.writeFileSync(path.join(stale, 'Cookies'), 'left by a crash');
+    fs.writeFileSync(path.join(stale, '.owner'), 'Epoch import copies v1\n', { mode: 0o600 }); fs.writeFileSync(path.join(stale, 'Cookies'), 'left by a crash');
     importer.startup({ tempRoot });
     check('W3 startup removes a dead import\'s marked copy and keeps unmarked folders', !fs.existsSync(stale) && fs.existsSync(foreign));
     const during = [], installs = [], copiesNow = () => fs.readdirSync(tempRoot).filter(n => n.startsWith('dot-import-owned') && path.join(tempRoot, n) !== foreign);

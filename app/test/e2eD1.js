@@ -31,7 +31,7 @@ module.exports = async h => {
   const pip = require('../pip'), incognito = require('../incognito'), split = require('../split'), print = require('../print'), blocker = require('../blocker');
   const tabsMod = require('../tabs'), settings = require('../settings-store').of(P0), navExtras = require('../nav-extras'), history = require('../history');
   const plugins = require('../plugins'), profiles = require('../profiles');
-  const Wr = mainExports.windowOf(P0), dl = app.getPath('downloads'), FIX = path.join(__dirname, '..', 'adblock-lists', 'fixture'), pdf = makePdf('Dot fixture PDF');
+  const Wr = mainExports.windowOf(P0), dl = app.getPath('downloads'), FIX = path.join(__dirname, '..', 'adblock-lists', 'fixture'), pdf = makePdf('Epoch fixture PDF');
   const hits = []; // { host, path, cookie }
   // the owner's own click, in the page margin (never on a frame): a real input event, which an agent's scripted step is not
   const ownerClick = async wc => { for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, x: 4, y: 4, button: 'left', clickCount: 1 }); await sleep(150); };
@@ -249,8 +249,8 @@ module.exports = async h => {
       check('a normal window is not incognito', r.ok && r.incognito === false && r.parent === null, r);
       await S(`run('/incognito')`);
       const Pi = await until(() => incognito.childOf(P0)), IW = Pi && mainExports.windowOf(Pi);
-      check('/incognito opens the profile\'s incognito window, hidden in tests, titled dot · incognito', !!IW && Pi.incognito && Pi.parent === P0 && !IW.win.isVisible()
-        && IW.win.getTitle() === 'dot · incognito', Pi && { id: Pi.id, title: IW && IW.win.getTitle() });
+      check('/incognito opens the profile\'s incognito window, hidden in tests, titled Epoch Browser · incognito', !!IW && Pi.incognito && Pi.parent === P0 && !IW.win.isVisible()
+        && IW.win.getTitle() === 'Epoch Browser · incognito', Pi && { id: Pi.id, title: IW && IW.win.getTitle() });
       r = await S(`dot.incognito.open()`);
       check('one incognito window per profile: asking again focuses it', r.ok && incognito.childOf(P0) === Pi && mainExports.windowOf(Pi) === IW);
       await IW.shellReady;

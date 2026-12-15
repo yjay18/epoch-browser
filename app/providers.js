@@ -32,7 +32,7 @@ const PRESETS = Object.freeze([
   { id: 'deepseek', keysUrl: 'https://platform.deepseek.com/api_keys', label: 'DeepSeek', kind: 'openai-compatible', baseUrl: 'https://api.deepseek.com/v1', free: false, needsKey: true,
     pricingUrl: 'https://api-docs.deepseek.com/quick_start/pricing' },
   // OpenCode (key from opencode.ai/auth). Its docs now list /inference/... endpoints (Go and Zen); older sources say
-  // /zen/go/v1 or /zen/v1. On key entry Dot probes each candidate's /models and keeps the first that answers.
+  // /zen/go/v1 or /zen/v1. On key entry Epoch probes each candidate's /models and keeps the first that answers.
   // Claude models go to the Anthropic /messages endpoint, everything else to /chat/completions.
   { id: 'opencode', keysUrl: 'https://opencode.ai/auth', label: 'OpenCode', kind: 'mixed', baseUrl: `${OC}/inference/go/openai/v1`, modelsUrl: `${OC}/inference/go/v1/models`,
     messagesUrl: `${OC}/inference/go/anthropic/v1/messages`, free: false, needsKey: true,
@@ -315,7 +315,7 @@ function modelsFor(id, m = mode(), P) {
   const rec = require('./ai-settings').recommended(id, P);
   const e = store()[id];
   let rows = e ? e.models.map(r => ({ ...r })) : (RECOMMENDED[id] || []).map(mid => ({ ...priceOf(id, mid) }));
-  // free: only "free" is ever shown, never a price (pass 4.6); est: a paid model's price is Dot's estimate
+  // free: only "free" is ever shown, never a price (pass 4.6); est: a paid model's price is Epoch's estimate
   rows = rows.map(r => {
     const free = freeModel(r);
     return { ...r, free, ...(free ? { inPrice: 0, outPrice: 0 } : {}), freeEligible: freeEligible(p, r),
@@ -347,7 +347,7 @@ function costOf({ provider, model, inTokens = 0, outTokens = 0, cacheReadTokens 
   const reads = Math.min(Math.max(0, cacheReadTokens), Math.max(0, inTokens));
   const writes = Math.min(Math.max(0, cacheWriteTokens), Math.max(0, inTokens) - reads);
   const hour = Math.min(Math.max(0, cacheWrite1hTokens), writes);
-  // Messages input excludes writes/reads; Dot's inTokens includes both. OpenAI prompt tokens already include reads.
+  // Messages input excludes writes/reads; Epoch's inTokens includes both. OpenAI prompt tokens already include reads.
   const anth = routeFor(model, provider) === 'anthropic';
   const readPrice = p.cacheReadPrice ?? (anth ? (/claude-(?:opus-5-5|sonnet-5-5)(?:$|[-:])/.test(model) ? 0.20
     : /(?:claude-)?fable-5-1(?:$|[-:])/.test(model) ? 0.25 : p.inPrice * 0.1) : p.inPrice);
@@ -374,7 +374,7 @@ function reportedCost(u) {
  * them (the higher of its list cost and its charge), else the price table (or est.). Only an OpenCode endpoint's report
  * counts (any other server could send the same fields), and a reported 0 never makes a paid model free: it is counted
  * at its table price. plan: OpenCode billed nothing because a subscription covered it (cost 0 with a billing source like
- * "go"); free: a free model, Free mode or this machine; est: priced at Dot's estimate (no known price).
+ * "go"); free: a free model, Free mode or this machine; est: priced at Epoch's estimate (no known price).
  * @param {{provider:string, model:string, inTokens:number, outTokens:number, local?:boolean, mode?:'free'|'paid', reported?:object, host?:string}} q
  * @returns {{usd:number, free:boolean, plan:boolean, est?:true, charged?:number, list?:number, allowance?:number, billing?:string}}
  */
@@ -586,7 +586,7 @@ function scanExpiry(now = Date.now()) {
       const host = hostOfSlot(k.slot);
       const when = k.days < 0 ? `expired on ${k.expires}` : k.days === 0 ? 'expires today' : `expires in ${k.days} day${k.days === 1 ? '' : 's'} (${k.expires})`;
       const ev = { slot: k.slot, expires: k.expires, host, days: k.days };
-      if (!warned.has('note|' + day)) { warned.add('note|' + day); ctx.notify({ title: 'Dot · API key', body: `Your ${host} key ${when}` }); }
+      if (!warned.has('note|' + day)) { warned.add('note|' + day); ctx.notify({ title: 'Epoch · API key', body: `Your ${host} key ${when}` }); }
       c.send('key:expiring', ev);
       if (c.sendTo) c.sendTo('settings', 'key:expiring', ev);
       Promise.resolve(c.prompt({ kind: 'key', origin: host, text: `API key ${when} · replace it in settings`,
@@ -608,7 +608,7 @@ function isKeyRejection(status, message) {
     && !/\b(model|plan|region|country|quota|tier|subscription|not included|not available)\b/i.test(m);
 }
 // Providers can echo arbitrary input, including a prompt or a private address. Details
-// inform local compatibility checks only. Show Dot's own text and the HTTP status.
+// inform local compatibility checks only. Show Epoch's own text and the HTTP status.
 function providerProblem(status, detail = '', catalog = false) {
   const code = Number.isInteger(status) && status >= 400 && status <= 599 ? ' (' + status + ')' : '';
   let message;
@@ -642,7 +642,7 @@ function keyRejected(slot, host, message, P, inline = false) {
   if (!ctx || inline) return;
   const ev = { slot, host: host || hostOfSlot(slot), message: msg };
   everyWindow(c => { c.send('key:rejected', ev); if (c.sendTo) c.sendTo('settings', 'key:rejected', ev); });
-  if (!warned.has('rejected|' + slot)) { warned.add('rejected|' + slot); ctx.notify({ title: 'Dot · API key', body: `${ev.host} rejected your key. Check Settings › AI.` }); }
+  if (!warned.has('rejected|' + slot)) { warned.add('rejected|' + slot); ctx.notify({ title: 'Epoch · API key', body: `${ev.host} rejected your key. Check Settings › AI.` }); }
 }
 
 // ---- IPC ----
@@ -982,7 +982,7 @@ if (require.main === module) {
       const wp = worth({ provider: 'opencode', model: 'deepseek-flash', inTokens: 35, outTokens: 13, mode: 'paid', reported: reportedCost(oc) });
       assert.deepEqual(wp, { usd: 0.00001305, free: false, plan: true, charged: 0, list: 0.00001305, allowance: 0.00000979, billing: 'go' });
       const wt = worth({ provider: 'anthropic', model: 'claude-haiku-5-5', inTokens: 1e6, outTokens: 0, mode: 'paid' });
-      assert.deepEqual(wt, { usd: 0.1, free: false, plan: false, est: true }, 'no report: the price table (Dot\'s, so marked est)');
+      assert.deepEqual(wt, { usd: 0.1, free: false, plan: false, est: true }, 'no report: the price table (Epoch\'s, so marked est)');
       // pass 4.6 review: only OpenCode's own report counts; never below what it charged; a reported 0 is not "free"
       const orTable = costOf({ provider: 'openrouter', model: 'openai/gpt-5', inTokens: 2e5, outTokens: 2e4, mode: 'paid' });
       for (const rp of [{ charged: 0, list: 0, billing: 'free' }, { charged: 0.0001 }]) assert.equal(worth({ provider: 'openrouter', model: 'openai/gpt-5', inTokens: 2e5, outTokens: 2e4, mode: 'paid', reported: rp }).usd, orTable, 'not OpenCode: its numbers are ignored');

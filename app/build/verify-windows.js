@@ -12,7 +12,7 @@ function checkX64(filename) {
     if (fs.readSync(fd, header, 0, 64, 0) !== 64 || header.readUInt16LE(0) !== 0x5a4d ||
         fs.readSync(fd, header, 0, 6, header.readUInt32LE(60)) !== 6 ||
         header.readUInt32LE(0) !== 0x4550 || header.readUInt16LE(4) !== 0x8664)
-      throw new Error('Unpacked Dot.exe is not Windows x64');
+      throw new Error('Unpacked Epoch Browser.exe is not Windows x64');
   } finally { fs.closeSync(fd); }
 }
 
@@ -39,9 +39,9 @@ function treeDigest(output) {
 }
 
 async function withVerifiedInstaller(bundle, filename, bytes, publish, tools = {}) {
-  if (!/^Dot-\d+\.\d+\.\d+-x64-setup\.exe$/.test(filename) || bytes[0] !== 0x4d || bytes[1] !== 0x5a)
+  if (!/^Epoch Browser-\d+\.\d+\.\d+-x64-setup\.exe$/.test(filename) || bytes[0] !== 0x4d || bytes[1] !== 0x5a)
     throw new Error('Invalid installer PE header or filename');
-  checkX64(path.join(bundle, 'Dot.exe'));
+  checkX64(path.join(bundle, 'Epoch Browser.exe'));
   const zip = tools.sevenZip || await require('app-builder-lib/out/toolsets/7zip').getPath7za();
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-win-check-'));
   const setup = path.join(temp, filename), archive = path.join(temp, 'app.7z');

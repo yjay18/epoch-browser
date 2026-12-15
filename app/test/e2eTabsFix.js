@@ -46,7 +46,7 @@ module.exports = async h => {
     const F = await open('/fav?t=Fav');
     const fav = await until(() => T(`(i => i && { drag: i.draggable, css: getComputedStyle(i).webkitUserDrag })(document.querySelector('.tab:not(.leaving)[data-id="${F}"] .ico img'))`), 8000);
     const blocked = await T(`(e => (document.querySelector('.tab:not(.leaving)[data-id="${F}"] .ico img').dispatchEvent(e), e.defaultPrevented))(new DragEvent('dragstart', { bubbles: true, cancelable: true }))`).catch(() => null);
-    check('a tab\'s favicon is not draggable and a drag start in the strip is cancelled (nothing is dragged out of Dot)', !!fav && fav.drag === false && fav.css === 'none' && blocked === true, { fav, blocked });
+    check('a tab\'s favicon is not draggable and a drag start in the strip is cancelled (nothing is dragged out of Epoch)', !!fav && fav.drag === false && fav.css === 'none' && blocked === true, { fav, blocked });
 
     // ---------- security 3: a muted tab stays muted across a trip to the start page and back ----------
     const V = await open('/v?t=Video');
@@ -235,23 +235,23 @@ module.exports = async h => {
     r = await invoke('groups:update', bar, { group: GR, name: 'Work ‮gnikn‬' });
     check('a group name with bidi controls or line separators is refused', r.error === 'bad-input' && m.groupOf(GR).name === 'Research', r);
 
-    // ---------- §311: multi-tab drag, multi-Dot launching, cross-window tab tear-off & window melding ----------
+    // ---------- §311: multi-tab drag, multi-Epoch launching, cross-window tab tear-off & window melding ----------
     {
       // Close W2 from earlier test so we start cleanly with 1 window on PF
       for (const X of mainExports.windowsOf(PF).slice(1)) {
         const closed = new Promise(res => X.win.once('closed', res)); X.win.close(); await closed;
       }
-      // 1. File -> New window (⌘N), /new window, and second-instance --new-window launch multiple Dot windows
+      // 1. File -> New window (⌘N), /new window, and second-instance --new-window launch multiple Epoch windows
       const fileMenu = require('electron').Menu.getApplicationMenu()?.items.find(i => i.label === 'File')?.submenu.items || [];
       const newWinItem = fileMenu.find(i => i.label === 'New window');
       check('311 File -> New window exists with CmdOrCtrl+N shortcut', !!newWinItem && newWinItem.accelerator === 'CmdOrCtrl+N', newWinItem?.accelerator);
       const nwRes = await T(`dot.windows.new()`);
       const NW1 = await until(() => mainExports.windowsOf(PF)[1]);
-      check('311 dot.windows.new opens a second Dot window for the profile', nwRes.ok && !!NW1 && mainExports.windowsOf(PF).length === 2, { nwRes, count: mainExports.windowsOf(PF).length });
+      check('311 dot.windows.new opens a second Epoch window for the profile', nwRes.ok && !!NW1 && mainExports.windowsOf(PF).length === 2, { nwRes, count: mainExports.windowsOf(PF).length });
       if (NW1) await NW1.shellReady;
       require('electron').app.emit('second-instance', {}, [process.execPath, '--profile=' + PF.id, '--new-window'], process.cwd());
       const NW2 = await until(() => mainExports.windowsOf(PF)[2]);
-      check('311 second-instance --new-window launches another Dot window', !!NW2 && mainExports.windowsOf(PF).length === 3, mainExports.windowsOf(PF).length);
+      check('311 second-instance --new-window launches another Epoch window', !!NW2 && mainExports.windowsOf(PF).length === 3, mainExports.windowsOf(PF).length);
       for (const X of [NW2, NW1].filter(Boolean)) {
         const closed = new Promise(res => X.win.once('closed', res)); X.win.close(); await closed;
       }
@@ -265,10 +265,10 @@ module.exports = async h => {
       const orderAfter = [M1, M2, M3, M4].map(id => ids().indexOf(id));
       check('311 tabs:move-many gathers and moves multi-selected tabs together', mvRes.ok && orderAfter[1] < orderAfter[0] && orderAfter[0] + 1 === orderAfter[2], { mvRes, orderAfter });
 
-      // 3. Cross-window tab tear-off (drag out -> new Dot window) preserves live DOM & JS state
+      // 3. Cross-window tab tear-off (drag out -> new Epoch window) preserves live DOM & JS state
       await m.wcOf(M1).executeJavaScript(`window.__dotKeep = 'alive-311'; true`);
       const wb1 = W1.win.getBounds();
-      // Pick screen point well outside W1 and P0's window so tear-off spawns a new Dot window
+      // Pick screen point well outside W1 and P0's window so tear-off spawns a new Epoch window
       const tearX = wb1.x + wb1.width + 260, tearY = wb1.y + 180;
       const captureDir = path.resolve(__dirname, '../../.render/tabdrag-312');
       fs.mkdirSync(captureDir, { recursive: true });
@@ -309,7 +309,7 @@ module.exports = async h => {
       const wtTabs = WT ? WT.tabs.list().tabs.filter(t => !t.homeItem) : [];
       const keptM1 = wtTabs.find(t => t.url.includes('/m1'));
       const jsState = keptM1 ? await WT.tabs.wcOf(keptM1.id).executeJavaScript('window.__dotKeep') : null;
-      check('311 dragging picked tabs out tears them off into a new Dot window preserving live JS state',
+      check('311 dragging picked tabs out tears them off into a new Epoch window preserving live JS state',
         tearRes.ok && tearRes.mode === 'detach' && !!WT && wtTabs.length === 2 && !m.has(M1) && !m.has(M3) && jsState === 'alive-311',
         { tearRes, wtLen: wtTabs.length, jsState });
 
@@ -332,7 +332,7 @@ module.exports = async h => {
         // Hover preview activates .meld-target and visible #dropIndicator on W1
         const hoverRes = await WTJ(`dot.tabs.dragMove({ ids: [${keptM1.id}], screenX: ${dropX}, screenY: ${dropY} })`);
         const previewShown = await until(() => T(`document.getElementById('tabs').classList.contains('meld-target') && !document.getElementById('dropIndicator').hidden`), 3000);
-        check('311 dragging a tab over another Dot window shows live meld drop indicator', hoverRes.ok && hoverRes.mode === 'meld' && !!previewShown, hoverRes);
+        check('311 dragging a tab over another Epoch window shows live meld drop indicator', hoverRes.ok && hoverRes.mode === 'meld' && !!previewShown, hoverRes);
 
         const pill = mainExports.testDragGhost();
         await pill.ready;
@@ -356,7 +356,7 @@ module.exports = async h => {
         const meldedM1 = await until(() => m.list().tabs.find(t => t.url.includes('/m1')));
         const keptAlive = meldedM1 ? await m.wcOf(meldedM1.id).executeJavaScript('window.__dotKeep') : null;
         const previewCleared = await until(() => T(`!document.getElementById('tabs').classList.contains('meld-target') && document.getElementById('dropIndicator').hidden`), 3000);
-        check('311 dropping a tab into another Dot window melds its live view at the slot and clears indicator',
+        check('311 dropping a tab into another Epoch window melds its live view at the slot and clears indicator',
           meld1.ok && meld1.mode === 'meld' && !!meldedM1 && keptAlive === 'alive-311' && !!previewCleared && mainExports.windowsOf(PF).length === 2,
           { meld1, keptAlive, wins: mainExports.windowsOf(PF).length });
 
@@ -371,14 +371,14 @@ module.exports = async h => {
         // Drop last remaining tab (M3) from WT into W1 -> melds M3 AND closes the emptied WT window!
         const wtClosed = new Promise(res => WT.win.once('closed', res));
         // The successful drop destroys WT's renderer. Observe the reply at the IPC handler so
-        // it cannot race with disposal of the frame we just asked Dot to close.
+        // it cannot race with disposal of the frame we just asked Epoch to close.
         const meld2 = await invoke('tabs:drag-end', WT.shellView.webContents, { ids: [keptM3.id], x: dropX, y: dropY });
         await wtClosed;
-        check('311 melding the last tab of a window into another Dot window closes the emptied source window',
+        check('311 melding the last tab of a window into another Epoch window closes the emptied source window',
           meld2.ok && meld2.mode === 'meld' && meld2.closedSource === true && mainExports.windowsOf(PF).length === 1 && m.list().tabs.some(t => t.url.includes('/m3')),
           { meld2, wins: mainExports.windowsOf(PF).length });
 
-        // 5. Real pointer pull-down drag past the strip threshold tears a tab off into a brand-new Dot window!
+        // 5. Real pointer pull-down drag past the strip threshold tears a tab off into a brand-new Epoch window!
         m.activate(M4); await drawn();
         await T(`document.querySelector('.tab[data-id="${M4}"]')?.scrollIntoView({ behavior: 'instant', inline: 'center' }); true`);
         await sleep(60);
@@ -429,7 +429,7 @@ module.exports = async h => {
         }
         bar.sendInputEvent({ type: 'mouseUp', x: m4Rect.x + 12, y: m4Rect.y + 120, button: 'left', clickCount: 1 });
         const WP = await until(() => mainExports.windowsOf(PF)[1], 5000);
-        check('311 real pointer drag below the tab strip tears the tab off into a new Dot window', !!WP && WP.win.isClosable() && WP.win.isFocusable() && !m.has(M4) && WP.tabs.list().tabs.some(t => t.url.includes('/m4')), { wins: mainExports.windowsOf(PF).length, hasM4: m.has(M4), m4Rect, moved: WP?.tabs.list().tabs.map(t => t.url.split('/').pop()) });
+        check('311 real pointer drag below the tab strip tears the tab off into a new Epoch window', !!WP && WP.win.isClosable() && WP.win.isFocusable() && !m.has(M4) && WP.tabs.list().tabs.some(t => t.url.includes('/m4')), { wins: mainExports.windowsOf(PF).length, hasM4: m.has(M4), m4Rect, moved: WP?.tabs.list().tabs.map(t => t.url.split('/').pop()) });
       }
     }
 

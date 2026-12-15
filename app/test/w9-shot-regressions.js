@@ -8,17 +8,17 @@ function omnibox() {
   const cmd = node(), document = { activeElement: null };
   const context = vm.createContext({ $, cmd, document, window: {}, URL, el: node, term: node(), urlView: node(),
     shortcutText: text => require("../shortcuts").display(text, "darwin"),
-    active: () => context.tab, tab: { id: 1, url: 'dot://chat' }, reloadBtn: node(), bar: node(), spaceBtn: node(), spaceHome: node(),
+    active: () => context.tab, tab: { id: 1, url: 'epoch://chat' }, reloadBtn: node(), bar: node(), spaceBtn: node(), spaceHome: node(),
     blockedBtn: node(), pipBtn: node(), zoomBtn: node(), spaceLabel: 'Home', space: 'home', labelOf: s => s,
     shieldTab: null, shieldMenu: { hidden: true }, closeShield() {}, closeSuggest() { context.suggestionsClosed++; }, closeMenu() {}, suggestionsClosed: 0 });
   const source = read('../shell/shell');
   vm.runInContext(source.slice(source.indexOf('let shown ='), source.indexOf("$('#back').onclick")), context);
   const render = () => vm.runInContext('renderNav()', context);
-  render(); assert.equal(cmd.value, 'dot://chat');
+  render(); assert.equal(cmd.value, 'epoch://chat');
   document.activeElement = cmd;
   cmd.value = 'unfinished edit'; context.tab.loading = true; render();
   assert.equal(cmd.value, 'unfinished edit', 'loading the same tab must not clobber an edit');
-  for (const tab of [{ id: 2, url: 'dot://docs/1234567890abcdef' }, { id: 3, url: 'https://research.test/desk' }, { id: 1, url: 'dot://chat' }, { id: 4, url: 'dot://home', isHome: true }]) {
+  for (const tab of [{ id: 2, url: 'epoch://docs/1234567890abcdef' }, { id: 3, url: 'https://research.test/desk' }, { id: 1, url: 'epoch://chat' }, { id: 4, url: 'epoch://home', isHome: true }]) {
     cmd.value = 'another tab’s address'; context.tab = tab; render();
     assert.equal(cmd.value, tab.isHome ? '' : tab.url, 'switching tabs updates the bar even while it retains focus');
   }

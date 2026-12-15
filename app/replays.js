@@ -176,7 +176,7 @@ if (require.main === module) {
     const safe = { isAsyncEncryptionAvailable: async () => true, encryptStringAsync: async s => Buffer.from('SEALED:' + Buffer.from(s).toString('base64')), decryptStringAsync: async b => ({ result: Buffer.from(b.toString().slice(7), 'base64').toString() }) };
     const opts = { safe: () => safe, now: () => time, prefs: () => ({ replay: retention }), runCap: 3000, totalCap: 7000 };
     try {
-      const P = { id: 'A', dir: tmp }, s = create(P, opts), id = await s.start('Dot agent');
+      const P = { id: 'A', dir: tmp }, s = create(P, opts), id = await s.start('Epoch agent');
       stores.set(P.id, s);
       const result = {}, link = { replayId: async () => id };
       await associate(P, result, link);

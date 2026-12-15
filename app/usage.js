@@ -3,7 +3,7 @@
 // at the top level. OWNER: AI builder (pass 4); PROFILES-STORES in pass 4.5. Contract: ARCHITECTURE.md 16.2 and 17.9.
 // ONE shared store for the whole browser (at the userData root): every row names the profile that spent it, so the
 // views break spend down per profile while the caps (browser, month) cover every profile together.
-// None of this is secret, so it is plain JSON (store.js), not encrypted. Counters are Dot's own: no provider usage API.
+// None of this is secret, so it is plain JSON (store.js), not encrypted. Counters are Epoch's own: no provider usage API.
 // Self-check (temp dir, fake ctx): node usage.js
 'use strict';
 
@@ -29,19 +29,19 @@ const MAX_CAP = 100000;     // USD
  *  usd: what the call is WORTH (the provider's list cost when it reports one, else the price table): counters and caps count it.
  *  pass 4.6, only when the provider reports them: charged (what it billed), list (its list cost), allowance (what it took
  *  from a subscription's allowance), billing (its billing source, e.g. "go"); plan: billed nothing, a plan covered it;
- *  free: a free model, Free mode or this machine; est: priced at Dot's estimate (no known price). Older rows simply lack them. */
+ *  free: a free model, Free mode or this machine; est: priced at Epoch's estimate (no known price). Older rows simply lack them. */
 const LEGACY_PROFILE = 'default';
 const PROFILE_ID = /^[a-z0-9]{1,32}$/;
 
-const DEFAULT_CAPS = Object.freeze({ task: 0.25, month: 0, browser: 20 }); // USD; 0 = no cap. task: Dot's own agents. browser 20: §154, a fresh install only
-// month: this month's spend on the provider in use. browser: this month's spend across every provider (all of Dot).
+const DEFAULT_CAPS = Object.freeze({ task: 0.25, month: 0, browser: 20 }); // USD; 0 = no cap. task: Epoch's own agents. browser 20: §154, a fresh install only
+// month: this month's spend on the provider in use. browser: this month's spend across every provider (all of Epoch).
 // Owner's prefilled plan allowances, editable in settings (Plans & usage).
 const DEFAULT_PLANS = Object.freeze({
   commandcode: Object.freeze({ allowance: 80, currency: 'EUR', reset: 'monthly', warnAt: 0.8 }), // €10 plan
   opencode: Object.freeze({ allowance: 60, currency: 'EUR', reset: 'monthly', warnAt: 0.8 }),    // Go, €10 plan
   anthropic: Object.freeze({ allowance: 200, currency: 'USD', reset: 'none', warnAt: 0.8 })      // prepaid balance
 });
-const USD_EUR = 0.92; // owner-editable; remaining = allowance − Dot's tracked spend, converted
+const USD_EUR = 0.92; // owner-editable; remaining = allowance − Epoch's tracked spend, converted
 const RESETS = ['monthly', 'weekly', 'none'];
 const CURRENCIES = ['USD', 'EUR'];
 
@@ -162,7 +162,7 @@ const saveSoon = () => { dirty = true; if (file && !saveTimer) { saveTimer = set
 
 // ---- counters ----
 // planUsd: the part of usd a subscription covered (shown "· plan"); freeCalls: calls on free models (all free = "free");
-// estCalls: calls priced at Dot's estimate (shown "≈")
+// estCalls: calls priced at Epoch's estimate (shown "≈")
 const sum = rows => {
   const t = { cacheSavings: 0, usd: 0, inTokens: 0, outTokens: 0, calls: rows.length, planUsd: 0, freeCalls: 0, estCalls: 0 };
   let audioSeconds = 0;
@@ -175,7 +175,7 @@ const sum = rows => {
 /**
  * The words every counter, card and usage view uses for a spend (pages/spend-words.js, shared with the renderers): "free"
  * when every call was on a free model, "$0.011 · plan" when a subscription covered it, "$0.04 + $0.011 plan" when only
- * part was, "≈" when Dot estimated any of it, else the amount. Pure.
+ * part was, "≈" when Epoch estimated any of it, else the amount. Pure.
  * @param {{usd?:number, planUsd?:number, calls?:number, freeCalls?:number, estCalls?:number}} t
  */
 const spendTag = (t = {}) => words.spendTag(t);
@@ -252,7 +252,7 @@ function updateSoon() {
 // ---- plans ----
 /**
  * What a plan has used, in USD: a row the provider reported an allowance for counts that allowance (what it took from the
- * subscription, pass 4.6); any other row counts what it is worth (Dot's own count). reported: some rows were the provider's.
+ * subscription, pass 4.6); any other row counts what it is worth (Epoch's own count). reported: some rows were the provider's.
  */
 function planSpentUsd(id, reset, now) {
   const from = reset === 'none' ? -Infinity : reset === 'weekly' ? now - 7 * DAY : startOfMonth(now);
@@ -281,7 +281,7 @@ function planWarn(id) {
   state.warned[id] = period;
   saveSoon();
   const cur = p.currency === 'EUR' ? '€' : '$';
-  ctx.notify({ title: 'Dot · plan usage', body: `${id}: ${Math.round(p.used * 100)}% of the ${cur}${p.allowance} allowance used (Dot's own count)` });
+  ctx.notify({ title: 'Epoch · plan usage', body: `${id}: ${Math.round(p.used * 100)}% of the ${cur}${p.allowance} allowance used (Epoch's own count)` });
 }
 
 // ---- caps ----
@@ -295,7 +295,7 @@ function limitFor(cap, taskId, now = Date.now()) {
 
 /**
  * Would spending `usd` more cross a cap? Returns the cap to pause on, else null.
- * kind 'agent' checks the per-task cap (Dot's own agents), then month and browser; 'chat' and others check month and
+ * kind 'agent' checks the per-task cap (Epoch's own agents), then month and browser; 'chat' and others check month and
  * browser. usd is the caller's estimate of the next call (0 = "is it already over?").
  * @returns {{cap:'task'|'month'|'browser', limit:number, spent:number, provider?:string}|null}
  */
@@ -332,8 +332,8 @@ async function capGate(q) {
   if (!pc) return 'stop';
   const what = hit.cap === 'task' ? `the next step would pass this task's ${money(hit.limit)} spending cap`
     : hit.cap === 'month' ? `the next step would pass ${hit.provider}'s ${money(hit.limit)} cap for this month`
-      : `the next step would pass Dot's ${money(hit.limit)} spending cap for this month`;
-  pc.notify({ title: 'Dot paused', body: what[0].toUpperCase() + what.slice(1) });
+      : `the next step would pass Epoch's ${money(hit.limit)} spending cap for this month`;
+  pc.notify({ title: 'Epoch paused', body: what[0].toUpperCase() + what.slice(1) });
   const choices = [{ id: 'continue', label: 'continue (raise cap)' }];
   if (q.kind === 'agent') choices.push({ id: 'takeover', label: 'take over' });
   choices.push({ id: 'stop', label: 'stop' });
@@ -342,7 +342,7 @@ async function capGate(q) {
   let choice;
   const scope = hit.cap === 'task' ? totals({ by: 'task', id: q.taskId }) : hit.cap === 'month' ? totals({ by: 'provider', id: hit.provider }) : totals({ by: 'month' });
   const spent = spendTag(scope); // a plan-covered spend says so; an estimate says "≈"
-  do choice = await pc.prompt({ kind: 'cap', origin: q.origin || q.provider || 'Dot', text: `paused · ${what} · ${spent} spent`, choices, safe: 'later' }, { signal: q.signal });
+  do choice = await pc.prompt({ kind: 'cap', origin: q.origin || q.provider || 'Epoch', text: `paused · ${what} · ${spent} spent`, choices, safe: 'later' }, { signal: q.signal });
   while (choice === 'later' && !(q.signal && q.signal.aborted));
   if (choice === 'continue') { raise({ ...hit, taskId: q.taskId }, q.usd || 0); return 'continue'; }
   return choice === 'takeover' && q.kind === 'agent' ? 'takeover' : 'stop';
@@ -361,7 +361,7 @@ function report(P) {
   };
 }
 
-/** usage:get, usage:caps, usage:plans (shell and settings). The numbers are Dot's own counters. */
+/** usage:get, usage:caps, usage:plans (shell and settings). The numbers are Epoch's own counters. */
 function register(c) {
   ctx = c;
   init(c.userData);

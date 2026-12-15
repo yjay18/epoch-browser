@@ -161,5 +161,5 @@ module.exports = async ({ P, check }) => {
   state.askMode = true;
   state.echo('Done');
   expiry();
-  check(state.cmd.placeholder === 'Ask Dot…' && state.askMode, 'feedback expiry preserves sticky Ask mode');
+  check(state.cmd.placeholder === 'Ask Epoch…' && state.askMode, 'feedback expiry preserves sticky Ask mode');
 };

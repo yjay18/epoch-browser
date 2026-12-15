@@ -1,13 +1,13 @@
 {
   "manifest_version": 3,
-  "name": "Dot test extension",
+  "name": "Epoch test extension",
   "version": "1.0.0",
-  "description": "A tiny fixture for Dot's extension checks.",
+  "description": "A tiny fixture for Epoch's extension checks.",
   "icons": {
     "32": "icon.png"
   },
   "action": {
-    "default_title": "Dot test",
+    "default_title": "Epoch test",
     "default_popup": "popup.html",
     "default_icon": {
       "32": "icon.png"

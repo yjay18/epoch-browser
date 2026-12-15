@@ -16,7 +16,7 @@ module.exports = async (source = fs.readFileSync(require.resolve('../pages/chat'
   const reply = source.slice(source.indexOf('function fillReply('), source.indexOf('const replyNode ='));
   const ui = vm.runInNewContext(inventory + '\n' + reply + '\n({refreshDocs,fillReply})', context);
   const chip = () => node.children[0].children.find(n => n.className === 'doc-chip');
-  await ui.refreshDocs(); a.equal(chip().tagName, 'A'); chip().onclick({ preventDefault() {} }); a.deepEqual(opened, [['dot://docs/' + d.id, S.chatId]]);
+  await ui.refreshDocs(); a.equal(chip().tagName, 'A'); chip().onclick({ preventDefault() {} }); a.deepEqual(opened, [['epoch://docs/' + d.id, S.chatId]]);
   s.update(d.id, { title: '<Renamed & current>' }); await changed({ id: d.id });
   const failures = [];
   try { a.equal(chip().textContent, '▤ <Renamed & current>', 'live rename uses current inventory title'); a.equal(m.docs[0].title, 'Saved title', 'message metadata stays intact'); }

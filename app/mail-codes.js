@@ -1,4 +1,4 @@
-// §174: one-time sign-in codes from the owner's connected mail, found by pattern inside Dot (never sent to a model).
+// §174: one-time sign-in codes from the owner's connected mail, found by pattern inside Epoch (never sent to a model).
 // Offered only in owner-fill's trusted list after a real click in a code field; nothing is filled without the owner's pick.
 'use strict';
 const FRESH = 10 * 60000, CACHE = 15000;

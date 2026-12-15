@@ -88,7 +88,7 @@ function compactSteps(messages) {
   const notes = [];
   while (messages.length > 5 && over() && kept() <= HISTORY_CHARS) {
     const [a, u] = messages.splice(1, 2);
-    // the owner's notes those steps carried: only from Dot's own hand-back words (a text block, or request_takeover's result)
+    // the owner's notes those steps carried: only from Epoch's own hand-back words (a text block, or request_takeover's result)
     const asked = new Set((Array.isArray(a.content) ? a.content : []).filter(b => b && b.type === 'tool_use' && b.name === 'request_takeover').map(b => b.id));
     for (const b of Array.isArray(u.content) ? u.content : []) {
       const t = b && b.type === 'text' ? b.text : b && b.type === 'tool_result' && asked.has(b.tool_use_id) ? b.content : null;

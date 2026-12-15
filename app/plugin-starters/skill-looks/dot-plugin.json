@@ -2,7 +2,7 @@
   "id": "skill-looks",
   "name": "Looks",
   "version": "1.0.0",
-  "author": "Dot",
+  "author": "Epoch",
   "description": "Change themes, skins and art",
   "provides": [
     "skill"

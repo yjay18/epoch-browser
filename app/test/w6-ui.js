@@ -23,9 +23,9 @@ const chromium = require('../importers/chromium'), samples = require('../pages/i
       assert.equal((await chromium.preview({ browserId: 'chrome', profilePath: fx.profile })).samples.extensions[0].enabled, enabled);
     }
   } finally { fx.cleanup(); }
-  assert.deepEqual(consent.permissions('add to Dot? It can read and change everything on every site, including your sign-in cookies'), ['Read and change everything on every site', 'Read your sign-in cookies']);
-  assert.deepEqual(consent.permissions('add to Dot? It can read and change a.test, b.test, including their sign-in cookies'), ['Read and change a.test, b.test', 'Read their sign-in cookies']);
-  assert.deepEqual(consent.permissions('add to Dot? It needs no access to sites'), ['Needs no access to sites']);
+  assert.deepEqual(consent.permissions('add to Epoch? It can read and change everything on every site, including your sign-in cookies'), ['Read and change everything on every site', 'Read your sign-in cookies']);
+  assert.deepEqual(consent.permissions('add to Epoch? It can read and change a.test, b.test, including their sign-in cookies'), ['Read and change a.test, b.test', 'Read their sign-in cookies']);
+  assert.deepEqual(consent.permissions('add to Epoch? It needs no access to sites'), ['Needs no access to sites']);
   assert.equal(consent.needsSheet({ kind: 'extension', choices: [{ id: 'add' }] }, 10, 400), true);
   assert.equal(consent.needsSheet({ kind: 'permission' }, 401, 400), true);
   assert.equal(consent.needsSheet({ kind: 'permission' }, 400, 400), false);
@@ -34,7 +34,7 @@ const chromium = require('../importers/chromium'), samples = require('../pages/i
   await require('./wave3-ui')({ verify: ({ cat }) => {
     assert.equal(cat('history').querySelector('.samples').children.length, 2);
     assert.deepEqual(cat('extensions').querySelectorAll('.sample-badge').map(n => n.textContent), ['Off', 'On']);
-    assert.ok(!cat('extensions').textContent.includes('On in Dot after you approve'));
+    assert.ok(!cat('extensions').textContent.includes('On in Epoch after you approve'));
     assert.equal(cat('bookmarks').querySelector('.sample-title').textContent, 'Docs');
     assert.equal(cat('bookmarks').querySelector('.sample-detail').textContent, 'Bookmarks bar · docs.test');
     for (const name of ['bookmarks', 'history', 'searchEngines']) assert.ok(!cat(name).querySelector('.samples').textContent.includes('https://'));

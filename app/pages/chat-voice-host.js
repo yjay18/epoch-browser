@@ -76,7 +76,7 @@
         const armed = await media.armMic(transcribeToken); if (g !== epoch) return; if (!armed.ok) { status(armed.message, true); stop(); return; }
         if (caps.isTest) {
           testTransport = { sent: [], send(event) { this.sent.push(event); }, close() {}, emit(event) { return client?.event(event); } };
-          transport = testTransport; offer = 'v=0\r\ns=Dot fixture\r\n';
+          transport = testTransport; offer = 'v=0\r\ns=Epoch fixture\r\n';
         } else {
           pc = new RTCPeerConnection();
           remote = document.createElement('audio'); remote.autoplay = true; document.body.append(remote);

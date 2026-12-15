@@ -159,7 +159,7 @@ module.exports = async h => {
     );
     await until(() => L(`document.querySelector('#files').textContent.includes('result.json')`));
     await L(`open('result.json')`);
-    check('5c Files opens JSON inside Dot', await L(`document.getElementById('text').value.includes('42')`));
+    check('5c Files opens JSON inside Epoch', await L(`document.getElementById('text').value.includes('42')`));
     const file = 'trash-me.txt';
     LW.write(root, file, 'Fixture');
     r = await invoke('lab:trash', page, { workspace: 'native', path: file });
@@ -371,7 +371,7 @@ module.exports = async h => {
     check(
       '5c Ask icon and placeholder show the sticky mode',
       await S(
-        `askMode&&document.getElementById('barMode').getAttribute('aria-pressed')==='true'&&document.getElementById('cmd').placeholder==='Ask Dot…'`
+        `askMode&&document.getElementById('barMode').getAttribute('aria-pressed')==='true'&&document.getElementById('cmd').placeholder==='Ask Epoch…'`
       )
     );
     check(

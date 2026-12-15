@@ -1,7 +1,7 @@
 // One row per OS process; view owners and idle lifetimes stay in main.
 'use strict';
 const DELAYS = { panel: 600000, chat: 600000, home: 60000, dashboard: 300000 };
-const GROUPS = ['Tabs', 'Dot', 'Panels', 'Extensions'];
+const GROUPS = ['Tabs', 'Epoch', 'Panels', 'Extensions'];
 let ctx, timer, running = false, delays = { ...DELAYS }, testProfile = null, testRelease = false; // test runs release nothing unless a suite opts in with _setDelays
 const clocks = new WeakMap(), activity = new WeakMap(), refreshing = new WeakMap(), closing = new WeakSet();
 function createClock(now = Date.now) {
@@ -122,12 +122,12 @@ async function tick() {
 }
 function owners(P, windows, managers, contents) {
   const rows = [], seen = new Set();
-  const add = (wc, title, group = 'Dot', action, end, id) => { if (!wc || wc.isDestroyed() || seen.has(wc.id)) return; seen.add(wc.id); rows.push({ wc, id: id || 'contents:' + wc.id, title, group, kind: ({ Tabs: 'Tab', Panels: 'Panel', Extensions: 'Extension' })[group] || 'Dot', action, end }); };
+  const add = (wc, title, group = 'Epoch', action, end, id) => { if (!wc || wc.isDestroyed() || seen.has(wc.id)) return; seen.add(wc.id); rows.push({ wc, id: id || 'contents:' + wc.id, title, group, kind: ({ Tabs: 'Tab', Panels: 'Panel', Extensions: 'Extension' })[group] || 'Epoch', action, end }); };
   for (const W of windows) {
     const mine = W.profile === P;
     for (const [key, name] of Object.entries({ shellView: 'Bar', dock: 'Chat', tabRail: 'Tab rail', ghostView: 'Overlay: Ghosts', sidebarView: 'Overlay: Sidebar', panelBar: 'Overlay: Panel header', panelDivider: 'Overlay: Panel resize', panelFrame: 'Overlay: Panel frame', performanceView: 'Overlay: Performance', notesView: 'Overlay: Notes', navigationView: 'Overlay: Navigation', readAloudView: 'Overlay: Read aloud' })) {
       const sleep = W[key] && key === 'dock' && !W.dockOpen && !chatBusy(W) ? () => sleepChat(W) : key === 'ghostView' && !W.ghostsOpen ? () => release(W, key) : null;
-      add(W[key]?.webContents, name, 'Dot', mine && sleep ? 'Sleep' : null, mine ? sleep : null);
+      add(W[key]?.webContents, name, 'Epoch', mine && sleep ? 'Sleep' : null, mine ? sleep : null);
     }
     const panels = require('./settings-store').of(W.profile).get('sidebar').panels;
     for (const [id, v] of W.panels || []) { const p = panels.find(p => p.id === id); add(v.webContents, 'Side panel: ' + (mine ? p?.name || 'Panel' : 'Other profile'), 'Panels', mine && W.panelId !== id && !p?.keepRunning && p?.showUnread === false ? 'Sleep' : null, mine ? () => sleepPanel(W, id) : null, 'panel:' + W.win.id + ':' + id); }
@@ -135,14 +135,14 @@ function owners(P, windows, managers, contents) {
     add(listen?.view?.webContents, 'Overlay: ' + (listen?.mode === 'notes' ? 'Notes' : 'Captions')); add(listen?.menuView?.webContents, 'Overlay: Caption menu');
     add(require('./page-selection').pending.get(W)?.view?.webContents, 'Overlay: Selection');
     add(require('./dashboards').backgrounds.get(W.profile.id)?.view?.webContents, 'Dashboard');
-    for (const g of require('./ghost')._views(W.profile)) add(g.view.webContents, 'Overlay: Ghost', 'Dot', null, null, 'ghost:' + g.id);
+    for (const g of require('./ghost')._views(W.profile)) add(g.view.webContents, 'Overlay: Ghost', 'Epoch', null, null, 'ghost:' + g.id);
     for (const [registry, label] of [[require('./plugin-host').transitions, 'Transition'], [require('./plugin-host').previews, 'Look preview']]) add(registry.get(W.profile.id)?.view?.webContents, 'Overlay: ' + label);
   }
   for (const m of managers) for (const t of m.resourceTabs()) {
     const mine = m.profile === P;
     const sleep = t.internal === 'dashboard' && safe(t) && !protectedContents(t.wc) && !refreshing.get(m.profile) && !require('./widget-service').active.has(m.profile.id);
     const action = !mine || t.homeItem ? null : t.internal === 'dashboard' ? sleep ? 'Sleep' : null : 'Close tab';
-    add(t.wc, t.internal === 'dashboard' ? 'Dashboard' : t.internal === 'chat' ? 'Chat' : 'Tab: ' + (mine ? t.title : 'Other profile'), t.internal || t.isHome ? 'Dot' : 'Tabs', action, action ? () => sleep ? sleepSurface(m, t.id) : m.close(t.id) : null, 'tab:' + t.id);
+    add(t.wc, t.internal === 'dashboard' ? 'Dashboard' : t.internal === 'chat' ? 'Chat' : 'Tab: ' + (mine ? t.title : 'Other profile'), t.internal || t.isHome ? 'Epoch' : 'Tabs', action, action ? () => sleep ? sleepSurface(m, t.id) : m.close(t.id) : null, 'tab:' + t.id);
   }
   const profiles = require('./profiles'), extSessions = require('./extensions')._sessions();
   for (const wc of contents) if (!seen.has(wc.id) && !wc.isDestroyed()) {
@@ -152,7 +152,7 @@ function owners(P, windows, managers, contents) {
       const ext = mine ? wc.session?.extensions?.getExtension(match[1]) : null;
       add(wc, 'Extension: ' + (mine ? String(ext?.name || 'Background').slice(0, 500) : 'Other profile'), 'Extensions');
     } else {
-      let title = 'Overlay: Other', group = 'Dot';
+      let title = 'Overlay: Other', group = 'Epoch';
       try {
         const url = new URL(wc.getURL());
         if (/^https?:$/.test(url.protocol)) { title = 'Tab: ' + (owner === P ? wc.getTitle().slice(0, 500) : 'Other profile'); group = 'Tabs'; }
@@ -172,14 +172,14 @@ function processes(metrics, rows) {
   }
   return [...new Map(metrics.map(m => [m.pid, m])).values()].map(m => {
     const owners = byPid.get(m.pid) || [], only = owners.length === 1 && m.type === 'Tab' ? owners[0] : null;
-    const title = m.type === 'Browser' ? 'Dot' : m.type === 'GPU' ? 'Graphics' : /network/i.test(m.name || m.serviceName || '') ? 'Network' : owners.length ? owners.map(o => o.title).join(' · ') : m.name || m.serviceName || (m.type === 'Tab' ? 'Renderer' : m.type) || 'Utility';
-    return { id: only?.id || 'process:' + m.pid, pid: m.pid, title, kind: owners[0]?.kind || owners[0]?.group || 'Dot', group: owners.every(o => o.group === owners[0]?.group) ? owners[0]?.group || 'Dot' : 'Dot', shared: owners.length > 1,
+    const title = m.type === 'Browser' ? 'Epoch' : m.type === 'GPU' ? 'Graphics' : /network/i.test(m.name || m.serviceName || '') ? 'Network' : owners.length ? owners.map(o => o.title).join(' · ') : m.name || m.serviceName || (m.type === 'Tab' ? 'Renderer' : m.type) || 'Utility';
+    return { id: only?.id || 'process:' + m.pid, pid: m.pid, title, kind: owners[0]?.kind || owners[0]?.group || 'Epoch', group: owners.every(o => o.group === owners[0]?.group) ? owners[0]?.group || 'Epoch' : 'Epoch', shared: owners.length > 1,
       memory: (m.memory?.workingSetSize || 0) / 1024, cpu: m.cpu?.percentCPUUsage || 0, canEnd: !!only?.end && !!only.action, canSleep: !!only?.end && only.action === 'Sleep', action: only?.end ? only.action : null };
   });
 }
 function summarize(items) {
   const breakdown = Object.fromEntries(GROUPS.map(g => [g, 0]));
-  for (const r of items) breakdown[r.group || 'Dot'] += r.memory;
+  for (const r of items) breakdown[r.group || 'Epoch'] += r.memory;
   return { total: items.reduce((n, r) => n + r.memory, 0), breakdown, groups: GROUPS.map(name => ({ name, memory: breakdown[name], items: items.filter(r => r.group === name) })) };
 }
 function snapshot(P, context = ctx, metrics = context.app.getAppMetrics()) {

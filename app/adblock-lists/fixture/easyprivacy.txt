@@ -1,6 +1,6 @@
 [Adblock Plus 1.1]
-! Title: Dot fixture privacy (test data; not packaged)
-! License: CC0, written for Dot
+! Title: Epoch fixture privacy (test data; not packaged)
+! License: CC0, written for Epoch
 ||pixel.test^$third-party
 ||pixel-001.example^$third-party
 ||pixel-002.example^$third-party

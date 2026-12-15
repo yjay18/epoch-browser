@@ -1,9 +1,9 @@
-// Only marked, private Dot import directories are recovered; source paths never enter this registry.
+// Only marked, private Epoch import directories are recovered; source paths never enter this registry.
 'use strict';
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), crypto = require('node:crypto');
 const { AsyncLocalStorage } = require('node:async_hooks');
 const context = new AsyncLocalStorage(), active = new Set();
-const uid = process.getuid?.() ?? 0, prefix = `dot-import-owned-v1-${uid}-`, marker = 'Dot import copies v1\n';
+const uid = process.getuid?.() ?? 0, prefix = `dot-import-owned-v1-${uid}-`, marker = 'Epoch import copies v1\n';
 let tempRoot = os.tmpdir(), stopping = false;
 const cancelled = () => Object.assign(new Error('Import cancelled'), { code: 'cancelled' });
 function check() { if (stopping || context.getStore()?.controller.signal.aborted) throw cancelled(); }

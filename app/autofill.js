@@ -424,7 +424,7 @@ function sameUsername(item, username) {
 }
 
 async function saveInOnePassword(op, profile, pc, login, existing) {
-  const notify = body => pc.notify?.({ title: 'Dot · 1Password', body });
+  const notify = body => pc.notify?.({ title: 'Epoch · 1Password', body });
   const failed = (result, message) => {
     notify(result.message || message);
     return result.error === 'choose-account' ? 'choose-account' : 'failed';
@@ -478,11 +478,11 @@ async function offerSave({ tabId, origin, username = '', password, profile = pro
       if (username && presaved.username !== username) { known = await vault.save({ id: presaved.id, origin, username, password }) || { ...presaved, username }; changed = true; }
       else known = presaved;
     } catch (e) {
-      if (e && e.code === 'locked' && pc.notify) pc.notify({ title: 'Dot · login vault', body: 'Login not saved · vault unavailable' });
+      if (e && e.code === 'locked' && pc.notify) pc.notify({ title: 'Epoch · login vault', body: 'Login not saved · vault unavailable' });
       return 'failed';
     }
     if (!(await op.available(profile))) return changed ? 'updated' : 'same';
-  } else if (!spare && known && (await vault.secret(known.id)) === password) return 'same'; // e.g. Dot's own fill just submitted it
+  } else if (!spare && known && (await vault.secret(known.id)) === password) return 'same'; // e.g. Epoch's own fill just submitted it
   offering.add(tabId);
   try {
     const who = username ? username.slice(0, 80) : 'this site';
@@ -497,14 +497,14 @@ async function offerSave({ tabId, origin, username = '', password, profile = pro
       text: opMatch ? `open the saved login for ${who} in 1Password?` : `save the password for ${who} in 1Password?`,
       choices: [
         opMatch ? { id: 'op-open', label: 'open in 1Password' } : { id: 'op-save', label: 'save to 1Password' },
-        { id: 'save', label: known ? 'update in Dot' : 'save in Dot' },
+        { id: 'save', label: known ? 'update in Epoch' : 'save in Epoch' },
         { id: 'not-now', label: 'not now' }
       ],
       safe: 'not-now'
     } : {
       kind: 'login',
       origin: site,
-      text: known ? `update the saved password for ${who}?` : `save the password for ${who} in Dot?`,
+      text: known ? `update the saved password for ${who}?` : `save the password for ${who} in Epoch?`,
       choices: [{ id: 'save', label: known ? 'update' : 'save' }, { id: 'not-now', label: 'not now' }],
       safe: 'not-now'
     };
@@ -525,7 +525,7 @@ async function offerSave({ tabId, origin, username = '', password, profile = pro
     if (spare) await vault.remove(spare.id);
     return known ? 'updated' : 'saved';
   } catch (e) { // no Keychain, vault full: nothing saved, nothing logged
-    if (e && e.code === 'locked' && pc.notify) pc.notify({ title: 'Dot · login vault', body: 'Login not saved · vault unavailable' });
+    if (e && e.code === 'locked' && pc.notify) pc.notify({ title: 'Epoch · login vault', body: 'Login not saved · vault unavailable' });
     return 'failed';
   }
   finally { offering.delete(tabId); }
@@ -545,7 +545,7 @@ async function credentialFor(site, username, P, vaultOnly = false) {
 }
 
 /**
- * AI / MCP sign-in tool: Dot itself fills the vault credential (or 1Password's, when enabled) for `site` into the page's
+ * AI / MCP sign-in tool: Epoch itself fills the vault credential (or 1Password's, when enabled) for `site` into the page's
  * fields and submits. The model gets back only "signed in as <username>" or a failure reason, never a password.
  * Refuses: another site than the page's, a non-https page, any form with payment fields.
  * @param {{ site:string, page:{url:()=>string, exec:(code:string)=>Promise<any>}, username?:string, profile?:object }} req
@@ -566,7 +566,7 @@ async function login({ site, page, username, profile = profiles.fallback(), unat
   const key = vault.siteKeyOf(page.url());
   if (!key || key !== asked) return no('refused', `this page is not on ${asked} · open its sign-in page first`);
   const onSite = () => vault.siteKeyOf(page.url()) === key && secure(page.url());
-  if (!secure(page.url())) return no('refused', 'Dot fills passwords only on https pages');
+  if (!secure(page.url())) return no('refused', 'Epoch fills passwords only on https pages');
   const run = async (op, a) => { try {
     if (op === 'fill' && (requireGrant || unattended) && !await require('./trusted-signin').granted(profile, page.url(), { unattended })) return { ok: false, error: 'grant-revoked' };
     if (op === 'fill') {
@@ -574,7 +574,7 @@ async function login({ site, page, username, profile = profiles.fallback(), unat
     }
     return await page.exec(src(op, { site: key, ...a })); } catch { return null; } }; // no page error text
   const why = r => (!r ? no('timeout', 'the page did not respond')
-    : r.error === 'payment' ? no('refused', 'this form asks for payment details · Dot never fills those')
+    : r.error === 'payment' ? no('refused', 'this form asks for payment details · Epoch never fills those')
     : r.error === 'off-site' ? no('refused', `the page left ${key}`)
     : no('not-found', 'no sign-in form on this page'));
 
@@ -607,7 +607,7 @@ async function login({ site, page, username, profile = profiles.fallback(), unat
   return { ok: true, username: cred.username, message: f.submitted ? `signed in as ${as}` : `filled the sign-in form as ${as} · press its sign-in button` };
 }
 
-/** Native page input only; a synthetic submit or Dot's own fill cannot attest to the owner's sign-in. */
+/** Native page input only; a synthetic submit or Epoch's own fill cannot attest to the owner's sign-in. */
 function onOwnerInput(tabId, input, P) {
   if (P?.incognito || input?.trusted !== true || input?.visible !== true || !['mouseDown', 'keyDown', 'rawKeyDown'].includes(input.type)) return;
   const wc = tabsOf(P)?.wcOf(tabId);
@@ -695,7 +695,7 @@ if (require.main === module) {
     assert.equal((await loginA({ site: '', page: pg })).error, 'bad-input');
     // a payment form: refused, and the password never left main
     pg = fakePage('https://example.com/pay', { probe: { ok: true, password: true, username: true, payment: true } });
-    assert.deepEqual(await loginA({ site: 'example.com', page: pg }), { ok: false, error: 'refused', message: 'this form asks for payment details · Dot never fills those' });
+    assert.deepEqual(await loginA({ site: 'example.com', page: pg }), { ok: false, error: 'refused', message: 'this form asks for payment details · Epoch never fills those' });
     assert.ok(pg.sent.every(s => !s.code.includes(PW)));
     // one-step: probe (no secret), then one fill; the result never carries the password
     pg = fakePage('https://example.com/login', { probe: { ok: true, password: true, username: true, payment: false }, fill: { ok: true, submitted: true } });
@@ -795,7 +795,7 @@ if (require.main === module) {
       assert.equal(await offerSave({ profile: PA, tabId: 4, origin: 'https://op.test', username: 'ann', password: 'op-secret' }), 'same-op');
       assert.equal(asked.length, beforeAsk);
 
-      // Save to 1Password primary, Dot secondary, Not now safe
+      // Save to 1Password primary, Epoch secondary, Not now safe
       answer = 'op-save';
       assert.equal(await offerSave({ profile: PA, tabId: 4, origin: 'https://op.test', username: 'newu', password: 'pw-hidden-1' }), 'saved-op');
       assert.deepEqual(asked.at(-1).choices.map(c => c.id), ['op-save', 'save', 'not-now']);
@@ -803,7 +803,7 @@ if (require.main === module) {
       assert.ok(!JSON.stringify(asked.at(-1)).includes('pw-hidden-1'));
       assert.equal(opCreated.length, 1);
 
-      // Fallback choice saves in Dot vault
+      // Fallback choice saves in Epoch vault
       answer = 'save';
       assert.equal(await offerSave({ profile: PA, tabId: 4, origin: 'https://op2.test', username: 'fallbacku', password: 'pw-hidden-2' }), 'saved');
       assert.equal(saved.at(-1).username, 'fallbacku');
@@ -877,7 +877,7 @@ if (require.main === module) {
           assert.deepEqual([preStore.get(old.id).password, preStore.has(spare.id)], [genPw, false], 'accepting replaces the login and drops the presaved copy');
           answer = was;
 
-          // With 1Password on: username still updates in Dot and the 1Password save card is still offered.
+          // With 1Password on: username still updates in Epoch and the 1Password save card is still offered.
           op.available = async () => true;
           op.listMatches = async () => ({ ok: true, items: [] });
           warmOp = null;

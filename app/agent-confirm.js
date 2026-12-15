@@ -15,7 +15,7 @@ function question({ win, Notification, body, focus, settle, timeoutMs = 60000, s
   if (timeoutMs > 0) timer = setTimeout(abort, timeoutMs);
   const show = (blurred = false) => { try {
     if (!done && !notice && (force || blurred || !win.isFocused() || win.isMinimized() || !win.isVisible()) && Notification?.isSupported()) {
-      notice = new Notification({ title: 'Dot needs your OK', body, actions: [{ type: 'button', text: 'Yes' }, ...(buttons ? [{ type: 'button', text: 'No' }] : [])], closeButtonText: 'No', hasReply: false });
+      notice = new Notification({ title: 'Epoch needs your OK', body, actions: [{ type: 'button', text: 'Yes' }, ...(buttons ? [{ type: 'button', text: 'No' }] : [])], closeButtonText: 'No', hasReply: false });
       notice.on('action', (event, index) => { if ((event?.actionIndex ?? index) === 0) answer(true); else if (buttons && (event?.actionIndex ?? index) === 1) answer(false); });
       notice.on('click', () => { if (!done) focus(); });
       // macOS exposes the same close event for the No button and a swipe; ambiguous dismissals must keep waiting.
@@ -54,7 +54,7 @@ if (require.main === module) {
     q = ask(false);
     let n = notices.at(-1);
     assert.equal(n.shown, true, 'unfocused: card and notification');
-    assert.deepEqual(n.options, { title: 'Dot needs your OK', body: 'Fill the sign-up form on example.com?', actions: [{ type: 'button', text: 'Yes' }], closeButtonText: 'No', hasReply: false });
+    assert.deepEqual(n.options, { title: 'Epoch needs your OK', body: 'Fill the sign-up form on example.com?', actions: [{ type: 'button', text: 'Yes' }], closeButtonText: 'No', hasReply: false });
     n.emit('close', {}); n.emit('close', { reason: 'timedOut' });
     assert.equal(answers.length, 1, 'dismissal does not answer');
     n.emit('action', { actionIndex: 9 }); assert.equal(answers.length, 1, 'only the Yes action can approve');

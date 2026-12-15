@@ -1,4 +1,4 @@
-// Dot's scriptlets: the table of names, aliases and trust for `##+js(name, args…)` filters, and their self-check.
+// Epoch's scriptlets: the table of names, aliases and trust for `##+js(name, args…)` filters, and their self-check.
 // OWNER: ADBLOCK. Contract: ARCHITECTURE.md 33. The functions themselves run in pages and live in preload-page.js
 // (`scriptlets` part of inPage); they were written clean-room from uBlock's wiki "Resources Library" page (provenance in
 // 33.4), never from uBlock's, AdGuard's or Brave's code. Main sends a frame only names from this table and strings.
@@ -38,7 +38,7 @@ const LIB = Object.freeze({
   'prevent-innerHTML': { aliases: [] },
   'refresh-defuser': { aliases: ['prevent-refresh'] },
   'disable-newtab-links': { aliases: [] },
-  'media-ad-skip': { aliases: [] }, // Dot's own (167): main adds it for YouTube hosts
+  'media-ad-skip': { aliases: [] }, // Epoch's own (167): main adds it for YouTube hosts
 });
 const NAMES = new Map();
 for (const [n, s] of Object.entries(LIB)) for (const a of [n, ...s.aliases]) NAMES.set(a, n);
@@ -52,7 +52,7 @@ const trusted = name => { const c = canonical(name); return !!c && !!LIB[c].trus
 
 /**
  * Ghostery's Resources, by name only: lets the engine match `#@#+js(…)` exceptions written with an alias. The bodies stay
- * empty: Dot never runs Ghostery's assembled script strings (its arguments are pasted into a template literal unescaped).
+ * empty: Epoch never runs Ghostery's assembled script strings (its arguments are pasted into a template literal unescaped).
  */
 const resources = () => Object.entries(LIB).map(([n, s]) => ({ name: n + '.js', aliases: s.aliases.map(a => a + '.js'), body: '', dependencies: [] }));
 
@@ -333,7 +333,7 @@ if (require.main === module) (async () => {
     ok(String(g.timers[0].f).replace(/\s/g, '') === 'function(){}', 'captured natives: a patched RegExp.prototype.test does not stop nostif');
     ok(ev(g, 'Function.prototype.toString.call(setTimeout)') === 'function setTimeout() { [native code] }', 'a wrapped function reads as native, by name'); }
 
-  // ---- coverage of the shipped lists: `##+js(...)` calls whose name (or alias) Dot runs ----
+  // ---- coverage of the shipped lists: `##+js(...)` calls whose name (or alias) Epoch runs ----
   const dir = path.join(__dirname, 'adblock-lists'), by = new Map();
   let total = 0, covered = 0;
   for (const f of fs.readdirSync(dir).filter(f => f.endsWith('.txt'))) for (const l of fs.readFileSync(path.join(dir, f), 'utf8').split('\n')) {

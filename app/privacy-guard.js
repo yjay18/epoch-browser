@@ -2,7 +2,7 @@
 // per frame, synchronously, through `dot:privacy`; main answers only from its own facts (the frame's and its top frame's
 // URL, the WebContents' profile and that profile's settings), never from anything the page sends. The noise seed is an
 // HMAC of a per-run secret, the profile and the top page's site: stable within a site, different across sites, profiles
-// and restarts. Dot's own pages are file: URLs and never get either. Self-check (plain Node): node test/wave3-guard.js
+// and restarts. Epoch's own pages are file: URLs and never get either. Self-check (plain Node): node test/wave3-guard.js
 'use strict';
 const crypto = require('node:crypto');
 const { siteOf } = require('./agent'); // pure

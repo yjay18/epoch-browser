@@ -14,7 +14,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     plugins.configure({ theme: 'dot-dark' }); await until('W9 Docs dark', () => wc.executeJavaScript("document.documentElement.dataset.dotTheme==='dot-dark'"));
     await fit(wc, tabs.viewOf(tab).getBounds());
     if (!await wc.executeJavaScript(`openChat('${chatId}')`)) throw Error('W9 Docs chat bind failed');
-    const opened = await wc.executeJavaScript(`dotChat.openLink('dot://docs/${doc.id}', '${chatId}')`);
+    const opened = await wc.executeJavaScript(`dotChat.openLink('epoch://docs/${doc.id}', '${chatId}')`);
     if (!opened.ok) throw Error('W9 Docs link failed: ' + (opened.error || opened.message));
     await until('W9 Docs pane ready', () => wc.executeJavaScript("document.body.classList.contains('viewer-open')&&!!document.querySelector('#viewerContent .doc-markdown table')&&!!document.querySelector('.doc-chip')"));
     await sleep(settle);

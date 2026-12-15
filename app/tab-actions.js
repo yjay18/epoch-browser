@@ -65,7 +65,7 @@ function refuseMove(P, m, ids, total, kind, { allowAll = false } = {}) {
 
 /**
  * §27.3 / §311: Move ids (expanded to whole split units, strip order, excluding homeItem/tour) from m into n.
- * Live web pages move with their WebContentsView (page, history, scroll, sound, mute, PiP); start & Dot pages reopen by URL.
+ * Live web pages move with their WebContentsView (page, history, scroll, sound, mute, PiP); start & Epoch pages reopen by URL.
  * opts: { group?, index?, joinGroup?, targetSpace?, focusId? }
  */
 function transferTabs(m, n, ids, opts = {}) {
@@ -133,7 +133,7 @@ function transferTabs(m, n, ids, opts = {}) {
 
 /**
  * ids (whole units, strip order) go to a new window of P (27.3): a live web page moves with its view (page, history,
- * sound, mute, picture in picture), including dormant/restoring tabs; start and Dot pages reopen by URL. Pins and split
+ * sound, mute, picture in picture), including dormant/restoring tabs; start and Epoch pages reopen by URL. Pins and split
  * pairs stay; g (a group) makes them one group there, expanded. The moved tab that was active (else the first) is active.
  */
 function moveOut(P, m, ids, ctx, g = null, opts = {}) {
@@ -229,7 +229,7 @@ const RUN = {
 
   // right after the unit, same pin and group, its history restored; the start page gives a new home tab
   duplicate(P, m, id, { s, space }) {
-    if (s.internal) return { ok: false, error: 'bad-input', message: 'a Dot page opens once per space' };
+    if (s.internal) return { ok: false, error: 'bad-input', message: 'an Epoch page opens once per space' };
     let url, history;
     if (!s.isHome) {
       const u = m.normalizeInput(s.url), wc = m.wcOf(id), h = wc && wc.getURL() ? wc.navigationHistory : null;
@@ -555,7 +555,7 @@ function menuItems(m, id, P, { split = [], W } = {}) {
       ...(web(s) ? [s.muted ? { label: 'Unmute tab', click: run('unmute') } : { label: 'Mute tab', click: run('mute') }] : [])
     ],
     web(s) && W ? [
-      ...(require('./site-captions').has(W.tabs.wcOf(id)) ? [{ label: 'Dot captions', type: 'checkbox', checked: !!require('./captions').states.get(W)?.site && require('./captions').states.get(W)?.tab.id === id, click: live(() => require('./captions').beginSite(W, { tabId: id }).then(r => { if (!r.ok) W.shellView.webContents.send('listen:error', r); })) }] : []),
+      ...(require('./site-captions').has(W.tabs.wcOf(id)) ? [{ label: 'Epoch captions', type: 'checkbox', checked: !!require('./captions').states.get(W)?.site && require('./captions').states.get(W)?.tab.id === id, click: live(() => require('./captions').beginSite(W, { tabId: id }).then(r => { if (!r.ok) W.shellView.webContents.send('listen:error', r); })) }] : []),
       { label: 'Live captions', visible: require('./settings-store').aiOn(), click: live(() => require('./captions').begin(W, 'captions', { tabId: id }).then(r => { if (!r.ok) W.shellView.webContents.send('listen:error', r); })) },
       { label: 'Take meeting notes', visible: require('./settings-store').aiOn(), click: live(() => require('./captions').begin(W, 'sheet', { tabId: id }).then(r => { if (!r.ok) W.shellView.webContents.send('listen:error', r); })) }
     ] : [],
@@ -700,17 +700,17 @@ if (require.main === module) {
     const rec = (...a) => { f.log.push(a); calls.push(a); };
     const T = id => f.tabs.find(t => t.id === id);
     const strip = sp => f.tabs.filter(t => t.space === sp);
-    const state = t => { const { live, entries, index, ...s } = t; return { ...s, ...(t.url === 'dot://home' ? { isHome: true } : {}) }; };
+    const state = t => { const { live, entries, index, ...s } = t; return { ...s, ...(t.url === 'epoch://home' ? { isHome: true } : {}) }; };
     const groupsIn = sp => [...new Set(strip(sp).map(t => t.group).filter(g => g != null))].map(id => ({ id, ...f.gs.get(id) }));
     Object.assign(f, {
       currentSpace: () => 'home', isOwnerTyping: id => !!T(id)?.typing,
       has: id => !!T(id), activeId: () => f.active, spaceOf: id => (T(id) ? T(id).space : null),
       activate: id => { rec('activate', id); if (T(id)) f.active = id; return !!T(id); },
       listAll: () => ({ current: 'home', spaces: Object.fromEntries(['home', 'work'].map(sp => [sp, { tabs: strip(sp).map(state), groups: groupsIn(sp) }])) }),
-      wcOf: id => { const t = T(id); return t && { getURL: () => (t.live === false || t.url === 'dot://home' ? '' : t.url),
+      wcOf: id => { const t = T(id); return t && { getURL: () => (t.live === false || t.url === 'epoch://home' ? '' : t.url),
         navigationHistory: { getAllEntries: () => t.entries || [{ url: t.url, title: t.title }], getActiveIndex: () => t.index ?? (t.entries || [0]).length - 1 } }; },
-      normalizeInput: u => (u === 'dot://home' ? { ok: true, url: HOME, home: true } : /^dot:\/\//.test(u) ? { ok: true, url: 'file:///' + u.slice(6) + '.html' } : /^https?:/.test(u) ? { ok: true, url: u } : { ok: false, error: 'blocked-url' }),
-      create: o => { rec('create', o); const id = ++made, url = o.view ? o.view.url : !o.url || o.url === HOME ? 'dot://home' : o.url;
+      normalizeInput: u => (u === 'epoch://home' ? { ok: true, url: HOME, home: true } : /^epoch:\/\//.test(u) ? { ok: true, url: 'file:///' + u.slice('epoch://'.length) + '.html' } : /^https?:/.test(u) ? { ok: true, url: u } : { ok: false, error: 'blocked-url' }),
+      create: o => { rec('create', o); const id = ++made, url = o.view ? o.view.url : !o.url || o.url === HOME ? 'epoch://home' : o.url;
         f.tabs.push({ id, space: o.space || 'home', title: 'New', url, ...(o.history ? { entries: o.history.entries, index: o.history.index } : {}), ...(o.view ? { muted: o.view.muted } : {}) }); if (o.activate !== false || f.active == null) f.active = id; return id; },
       close: (id, o) => { rec('close', id, ...(o ? [o] : [])); if (!T(id)) return false; f.tabs = f.tabs.filter(t => t.id !== id); if (f.pair && [f.pair.left, f.pair.right].includes(id)) f.pair = null; if (f.active === id) f.active = f.tabs.length ? f.tabs[0].id : null; return true; },
       detach: id => { rec('detach', id); const t = T(id); if (!t || t.internal) return null; f.close(id); f.log.pop(); calls.pop(); return { url: t.url, muted: t.muted, from: id }; },
@@ -723,7 +723,7 @@ if (require.main === module) {
       dissolveGroup: gid => { rec('dissolveGroup', gid); for (const t of f.tabs) if (t.group === gid) delete t.group; return f.gs.delete(gid); },
       updateGroup: (gid, p) => { rec('updateGroup', gid, p); Object.assign(f.gs.get(gid), p); return { id: gid, ...f.gs.get(gid) }; },
       groupOf: gid => { const tabs = f.tabs.filter(t => t.group === gid).map(t => t.id); return f.gs.has(gid) && tabs.length ? { id: gid, ...f.gs.get(gid), space: T(tabs[0]).space, tabs } : null; },
-      setMuted: (id, on) => { rec('setMuted', id, on); const t = T(id); if (!t || t.internal || t.url === 'dot://home') return false; t.muted = on || undefined; return true; },
+      setMuted: (id, on) => { rec('setMuted', id, on); const t = T(id); if (!t || t.internal || t.url === 'epoch://home') return false; t.muted = on || undefined; return true; },
       move: (id, index, o = {}) => { rec('move', id, index, o); const t = T(id), rest = f.tabs.filter(x => x !== t), sp = rest.filter(x => x.space === t.space);
         rest.splice(sp[index] ? rest.indexOf(sp[index]) : rest.length, 0, t); f.tabs = rest; if (o.group !== undefined) { if (o.group == null) delete t.group; else t.group = o.group; } return true; },
       canMove: (id, dir) => { const sp = strip(T(id).space), i = sp.indexOf(T(id)); return dir < 0 ? i > 0 : i < sp.length - 1; },
@@ -762,18 +762,18 @@ if (require.main === module) {
     assert.equal(M.log.length, 0);
 
     // pin, unpin, reload, mute: the active tab when id is omitted
-    M = fake([{ id: 1 }, { id: 2 }, { id: 3, url: 'dot://home' }, { id: 4, url: 'dot://settings', internal: 'settings' }]);
+    M = fake([{ id: 1 }, { id: 2 }, { id: 3, url: 'epoch://home' }, { id: 4, url: 'epoch://settings', internal: 'settings' }]);
     assert.deepEqual(await call({ op: 'pin' }), { ok: true }); assert.deepEqual(M.log.at(-1), ['pin', 1, true]);
     assert.deepEqual(await call({ op: 'unpin', id: 1 }), { ok: true }); assert.deepEqual(M.log.at(-1), ['pin', 1, false]);
     assert.deepEqual(await call({ op: 'reload', id: 2 }), { ok: true }); assert.deepEqual(M.log.at(-1), ['reload', 2]);
     assert.deepEqual(await call({ op: 'mute', id: 2 }), { ok: true, muted: true });
     assert.deepEqual(await call({ op: 'unmute', id: 2 }), { ok: true, muted: false });
-    for (const id of [3, 4]) assert.equal((await call({ op: 'mute', id })).error, 'no-page', 'the start page and Dot pages are not muted');
+    for (const id of [3, 4]) assert.equal((await call({ op: 'mute', id })).error, 'no-page', 'the start page and Epoch pages are not muted');
     assert.equal(names(M.log).filter(n => n === 'setMuted').length, 2, 'never asked for a page that is not a web tab');
 
     // duplicate: right after the unit, same pin and group, history (at most 100 entries around the current one), active
     const entries = Array.from({ length: 150 }, (_, k) => ({ url: `https://t2.example/${k}`, title: 'p' + k }));
-    M = fake([{ id: 1, pinned: true }, { id: 2, group: 7, entries }, { id: 3, group: 7 }, { id: 5 }, { id: 6, url: 'dot://home', homeItem: true, pinned: true }, { id: 8, url: 'dot://chat', internal: 'chat' }, { id: 9, live: false }], [{ id: 7, color: G }]);
+    M = fake([{ id: 1, pinned: true }, { id: 2, group: 7, entries }, { id: 3, group: 7 }, { id: 5 }, { id: 6, url: 'epoch://home', homeItem: true, pinned: true }, { id: 8, url: 'epoch://chat', internal: 'chat' }, { id: 9, live: false }], [{ id: 7, color: G }]);
     let r = await call({ op: 'duplicate', id: 2 });
     assert.ok(r.ok && Number.isInteger(r.id));
     const cr = M.log.find(c => c[0] === 'create')[1];
@@ -795,7 +795,7 @@ if (require.main === module) {
     M.log.length = 0; r = await call({ op: 'duplicate', id: 9 });
     assert.ok(r.ok && M.log[0][1].url === 'https://t9.example/' && !M.log[0][1].history, 'a tab never loaded: its address, no history');
     M.log.length = 0;
-    assert.equal((await call({ op: 'duplicate', id: 8 })).error, 'bad-input', 'one of each Dot page per space'); assert.equal(M.log.length, 0);
+    assert.equal((await call({ op: 'duplicate', id: 8 })).error, 'bad-input', 'one of each Epoch page per space'); assert.equal(M.log.length, 0);
 
     // close others / to the right: never pinned tabs, never the unit, other spaces untouched; the tab ends up active
     const strip6 = () => fake([{ id: 1, pinned: true }, { id: 2 }, { id: 3, group: 7 }, { id: 4, group: 7 }, { id: 5 }, { id: 6, pinned: true }, { id: 10, space: 'work' }], [{ id: 7 }]);
@@ -882,7 +882,7 @@ if (require.main === module) {
     assert.equal((await call({ op: 'move-window', id: 2 })).message, 'a profile has at most 8 windows'); refuseWindow = null;
     assert.equal(M.log.length, 0, 'nothing moved');
     assert.equal(wins.length, 0);
-    M = fake([{ id: 1 }, { id: 2, pinned: true, muted: true }, { id: 3, url: 'dot://home' }, { id: 4, live: false }, { id: 5 }]);
+    M = fake([{ id: 1 }, { id: 2, pinned: true, muted: true }, { id: 3, url: 'epoch://home' }, { id: 4, live: false }, { id: 5 }]);
     M.pair = { left: 2, right: 3, ratio: 0.3 }; M.active = 3;
     assert.deepEqual(await call({ op: 'move-window', id: 2 }), { ok: true });
     let n = wins.at(-1);
@@ -959,7 +959,7 @@ if (require.main === module) {
 
     // the tab menu: items only when they apply, in 27.7's order; split.js's rows in the middle
     const SPLIT = [{ label: 'Split with…', submenu: [] }];
-    M = fake([{ id: 1, pinned: true }, { id: 2 }, { id: 3, group: 7 }, { id: 4, url: 'dot://home' }, { id: 5, url: 'dot://settings', internal: 'settings' }], [{ id: 7, name: '<b>Research</b> & more, a long name over forty' }]);
+    M = fake([{ id: 1, pinned: true }, { id: 2 }, { id: 3, group: 7 }, { id: 4, url: 'epoch://home' }, { id: 5, url: 'epoch://settings', internal: 'settings' }], [{ id: 7, name: '<b>Research</b> & more, a long name over forty' }]);
     let t = menuItems(M, 2, P, { split: SPLIT });
     assert.deepEqual(labels(t), ['Reload', 'Add to sidebar…', 'Install as app…', 'Duplicate', 'Snooze', 'Pin tab', 'Mute tab', '-', 'Add to new group', 'Add to group', '-', 'Split with…', '-',
       'Move left', 'Move right', 'Move to new window', '-', 'Close tab', 'Close other tabs', 'Close tabs to the right']);
@@ -976,7 +976,7 @@ if (require.main === module) {
     t = menuItems(M, 4, P, { split: SPLIT });
     assert.ok(!labels(t).includes('Mute tab') && !labels(t).includes('Unmute tab'), 'the start page has no mute');
     t = menuItems(M, 5, P, { split: SPLIT });
-    assert.equal(t.find(i => i.label === 'Duplicate').enabled, false, 'a Dot page');
+    assert.equal(t.find(i => i.label === 'Duplicate').enabled, false, 'an Epoch page');
     assert.equal(t.find(i => i.label === 'Close tabs to the right').enabled, false);
     assert.ok(labels(menuItems(M, 2, INC, { split: SPLIT })).every(l => l !== 'Move to new window'), 'never in incognito');
     M.tabs.find(t => t.id === 2).muted = true;
@@ -1128,8 +1128,8 @@ if (require.main === module) {
     assert.equal(conflict.undo().ok, false, 'Undo preserves later owner edits');
     // §311: moveToWindow (melding live views, closing emptied source window, index insertion, cross-profile & incognito refusals)
     {
-      const srcM = fake([{ id: 1, url: 'dot://home', homeItem: true, pinned: true }, { id: 2, url: 'https://a.example/', muted: true }, { id: 3, url: 'https://b.example/' }]);
-      const dstM = fake([{ id: 10, url: 'dot://home', homeItem: true, pinned: true }, { id: 11, url: 'https://x.example/' }, { id: 12, url: 'https://y.example/' }]);
+      const srcM = fake([{ id: 1, url: 'epoch://home', homeItem: true, pinned: true }, { id: 2, url: 'https://a.example/', muted: true }, { id: 3, url: 'https://b.example/' }]);
+      const dstM = fake([{ id: 10, url: 'epoch://home', homeItem: true, pinned: true }, { id: 11, url: 'https://x.example/' }, { id: 12, url: 'https://y.example/' }]);
       let closedSrc = false, focusedDst = null;
       const srcW = { profile: P, tabs: srcM, win: { isDestroyed: () => closedSrc, close: () => { closedSrc = true; } } };
       const dstW = { profile: P, tabs: dstM, win: { isDestroyed: () => false } };

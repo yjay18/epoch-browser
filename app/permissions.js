@@ -183,7 +183,7 @@ async function request(ctx, st, { origin, names, wc, sources }) {
       grantOnce(wc, origin, names);
       ctx.notice?.('Couldn’t save access · Allowed in this tab only');
     }
-    if (choice === 'deny' && !st.remember(origin, names, 'deny')) ctx.notice?.('Blocked until Dot quits · Retry saving in Settings');
+    if (choice === 'deny' && !st.remember(origin, names, 'deny')) ctx.notice?.('Blocked until Epoch quits · Retry saving in Settings');
     if (choice === 'once' && !screen && !wc.isDestroyed()) grantOnce(wc, origin, names);
     if (screen && /^src:\d+$/.test(choice)) return Number(choice.slice(4));
     return choice === 'once' || (choice === 'always' && !screen);
@@ -199,13 +199,13 @@ async function request(ctx, st, { origin, names, wc, sources }) {
 // Internal media is separate from website grants. An arm belongs to one current main document, never an origin.
 const micArms = new WeakMap(), micEpoch = new WeakMap();
 let mediaContext = { isTest: true, isInternal: () => false };
-const MIC_HELP = 'Allow Dot in System Settings › Privacy & Security › Microphone';
+const MIC_HELP = 'Allow Epoch in System Settings › Privacy & Security › Microphone';
 const media = {
   configure(context) { mediaContext = context; },
   isInternal(wc) { return !!mediaContext.isInternal(wc); },
   disarmMic(wc) { micArms.delete(wc); micEpoch.set(wc, (micEpoch.get(wc) || 0) + 1); },
   async armMic(wc, ms = 5000) {
-    if (!media.isInternal(wc)) return { ok: false, error: 'bad-input', message: 'Open a Dot page first' };
+    if (!media.isInternal(wc)) return { ok: false, error: 'bad-input', message: 'Open an Epoch page first' };
     if (mediaContext.isTest) return { ok: true, fake: true }; // never ask macOS or grant real audio in a test
     const url = wc.getURL(), epoch = micEpoch.get(wc) || 0;
     try {
@@ -356,7 +356,7 @@ function clearOnce(P, origin, names) {
   }
 }
 function unsaved() {
-  return { ok:false, error:'save', pending:true, message:'Changes apply until Dot quits. Retry saving.' };
+  return { ok:false, error:'save', pending:true, message:'Changes apply until Epoch quits. Retry saving.' };
 }
 function retry(P, origin) {
   if (P?.incognito) return { ok:false, error:'incognito' }; // the private session has no permission file

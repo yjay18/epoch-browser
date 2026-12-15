@@ -6,7 +6,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 const image = { getSize: () => ({ width: 800, height: 600 }), toJPEG: () => Buffer.from('masked picture') };
 function fixture(options = {}, ownerSignal = false) { // ownerSignal: pages report owner clicks, keys and bar navigations, as tabs.js does
   let active = 1, next = 3, taints = 0, captures = 0;
-  const rows = [{ id: 1, url: 'dot://dashboard/personal', title: 'Personal', internal: 'dashboard', space: 'home' },
+  const rows = [{ id: 1, url: 'epoch://dashboard/personal', title: 'Personal', internal: 'dashboard', space: 'home' },
     { id: 2, url: 'https://existing.test/', title: 'Existing', space: 'home' }];
   const pages = new Map();
   const add = (id, url) => {

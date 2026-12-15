@@ -80,7 +80,7 @@ function spaceFor(T) {
   return require('../spaces').of(T).defaultId();
 }
 
-/** The Dot profile an import writes into: `id` (any profile, chosen on the page), else the sender's. -> {T} | {err} */
+/** The Epoch profile an import writes into: `id` (any profile, chosen on the page), else the sender's. -> {T} | {err} */
 async function target(id, sender) {
   if (id == null) return { T: sender };
   const T = typeof id === 'string' ? profiles.get(id) : null;

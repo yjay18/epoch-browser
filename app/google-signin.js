@@ -189,7 +189,7 @@ if (typeof process !== 'undefined' && ['renderer', 'service-worker'].includes(pr
     try {
       const choice = await ctx.promptInWindow(W, {
         kind:'signin-import', origin:'Chrome · Default profile',
-        text:'Import Google, Gmail and YouTube sign-ins?\nApplies to all spaces in the Dot profile “' + name + '”.',
+        text:'Import Google, Gmail and YouTube sign-ins?\nApplies to all spaces in the Epoch profile “' + name + '”.',
         choices:[{id:'cancel',label:'Cancel'},{id:'import',label:'Import'}], safe:'cancel'
       }, {signal:controller.signal});
       return choice === 'import' && !controller.signal.aborted;

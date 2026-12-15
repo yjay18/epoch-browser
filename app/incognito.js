@@ -71,7 +71,7 @@ async function open(B) {
   const pr = profiles();
   if (!B || B.incognito || pr.get(B.id) !== B) return { ok: false, error: 'bad-input', message: 'an incognito window needs a saved profile' };
   if (!pr.isUnlocked(B)) return { ok: false, error: 'locked', message: `the "${B.name}" profile is locked` };
-  if (!opener) return { ok: false, error: 'no-window', message: 'Dot cannot open another window yet' };
+  if (!opener) return { ok: false, error: 'no-window', message: 'Epoch cannot open another window yet' };
   let Pi = open_.get(B.id);
   if (!Pi) {
     try { fs.rmSync(path.join(B.dir, STAGING), { recursive: true, force: true }); } catch {} // leftovers of a run that ended mid-download

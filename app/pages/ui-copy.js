@@ -4,7 +4,7 @@
   function sentence(text){
     if(typeof text!=='string')return text;
     const [,prefix,body]=/^(\s*(?:✓\s*)?)([\s\S]*)$/.exec(text);
-    if(/^(?:https?:\/\/|dot(?:-plugin)?:\/\/|[/@]|[a-z0-9]+[-_./:@][a-z0-9_./:@-]+(?:\s|$))/i.test(body))return text;
+    if(/^(?:https?:\/\/|(?:epoch|dot(?:-plugin)?):\/\/|[/@]|[a-z0-9]+[-_./:@][a-z0-9_./:@-]+(?:\s|$))/i.test(body))return text;
     return prefix+body.replace(/^[a-z]/,letter=>letter.toUpperCase());
   }
   const toolWords = {

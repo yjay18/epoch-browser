@@ -24,9 +24,9 @@ const RECOVERY_BYTES = 2 * SESSION_BYTES; // bounded headroom for older writers 
 
 const { writePrivate, readJson } = require('./store'); // re-exported below for keys.js (pass 2 import path)
 
-// dot://home or a web/project URL; never the settings page (it is never restored, 14.4).
+// epoch://home or a web/project URL; never the settings page (it is never restored, 14.4).
 const restorable = url => typeof url === 'string' && url.length <= MAX_URL &&
-  (url === HOME_LABEL || (isAllowedUrl(url, { owner: true }) && !isSettingsUrl(url)));
+  (url === HOME_LABEL || url === 'dot://home' || (isAllowedUrl(url, { owner: true }) && !isSettingsUrl(url)));
 
 /**
  * One saved tab list -> normalized regular tabs; Home is implicit, with no regular active when Home was saved active; [] if not an array or over MAX_TABS entries (13.4).
@@ -261,7 +261,7 @@ function save(dir, list) {
 }
 
 // ---- pass 3 (14.6): per-space restore. main.js calls only loadAll / saveAll. ----
-// File v2: {"v":2,"current":"work","spaces":{"home":{"tabs":[{"url":"dot://home","active":false}]},"work":{…}}}
+// File v2: {"v":2,"current":"work","spaces":{"home":{"tabs":[{"url":"epoch://home","active":false}]},"work":{…}}}
 // Pass D1: a space may add "splits":[{"a":0,"b":1,"ratio":0.5}] (indices into its tabs as written); older builds ignore it.
 
 /** The profile's space ids (spaces.of(P).ids()); pass 3's four when omitted. Home first when it is one of them. */
@@ -274,7 +274,7 @@ function readWindow(w, names) {
   for (const name of names) { // never walks the parsed object's own keys
     const s = Object.hasOwn(w.spaces, name) ? w.spaces[name] : null;
     if (!s || !Array.isArray(s.tabs) || s.tabs.length > MAX_TABS) continue;
-    if (!s.tabs.length || s.tabs.every(t => t?.url === HOME_LABEL || isHomeUrl(t?.url))) { spaces[name] = []; continue; }
+    if (!s.tabs.length || s.tabs.every(t => t?.url === HOME_LABEL || t?.url === 'dot://home' || isHomeUrl(t?.url))) { spaces[name] = []; continue; }
     const c = cleanSpace(s);
     if (!c) continue;
     spaces[name] = c.list;
@@ -391,7 +391,7 @@ if (require.main === module) {
     put({ v: 2, current: 'work', spaces: { work: { tabs: [row(HOME_LABEL, true), row(web), row(HOME_URL)] } } });
     assert.deepEqual(loadAll(dir).spaces.work, [row(web)], 'duplicate legacy Homes are not regular tabs');
     // A dashboard hosted by Home is implicit even though its current URL is not Home.
-    assert.deepEqual(keepSpace({ activeId: 1, tabs: [{ id: 1, homeItem: true, url: 'dot://dashboard' }, { id: 2, url: web }] }).tabs, [row(web)]);
+    assert.deepEqual(keepSpace({ activeId: 1, tabs: [{ id: 1, homeItem: true, url: 'epoch://dashboard' }, { id: 2, url: web }] }).tabs, [row(web)]);
     put(`{"v":2,"current":"evil","spaces":{"evil":{"tabs":[{"url":"${web}"}]},"__proto__":{"tabs":[{"url":"${web}"}]},"work":{"tabs":${JSON.stringify(Array(MAX_TABS + 1).fill(row(web)))}},"studio":{"tabs":[{"url":"${web}","active":true}]}}}`);
     assert.deepEqual(loadAll(dir), { current: 'home', spaces: { studio: [row(web, true)] } });
     put({ v: 2, current: ['work'], spaces: { home: { tabs: [] }, work: null, personal: { tabs: 'x' }, studio: { tabs: [...badTabs, row(web)] } } });

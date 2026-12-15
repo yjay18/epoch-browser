@@ -55,7 +55,7 @@ module.exports=async({check,until,tabs,W,loaded,P0,mainExports,invoke,shell,base
   r=await local(consoleWidget.id,'routine-run',{id:routine.id});check('Local routine Run now waits for scheduled Yes/No confirmation',observed&&r.error==='skipped');question();question=null;
   const watched=store.add(d.id,{type:'stat',source:{kind:'dot',data:'budget'},data:{value:0},alert:{kind:'above',threshold:10,previous:'0'}}),off=mainExports.notified.length;
   for(const value of [11,12,13,9,11])store.update(watched.id,w=>w.data.value=value);
-  check('Local alert fires once per crossing and re-arms',mainExports.notified.slice(off).filter(n=>n.title==='Dot · '+watched.title).length===2&&!!store.find(watched.id).widget.alert.lastAt);
+  check('Local alert fires once per crossing and re-arms',mainExports.notified.slice(off).filter(n=>n.title==='Epoch · '+watched.title).length===2&&!!store.find(watched.id).widget.alert.lastAt);
   check('Local stat alert renders its rule and fired timestamp',!!await until(()=>B(`document.querySelector('[data-id="${watched.id}"] .widget-last-alert')?.textContent.includes('Alert above 10 · fired ')&&!!document.querySelector('[data-id="${watched.id}"] .widget-last-alert time[title]')&&!!document.querySelector('[data-id="${watched.id}"] .local-alert')`)));
   const page=tabs.create({url:base+'/'});await loaded(page);check('Local web page cannot call owner widget actions',!(await invoke('local-widget:interact',W(page),{id:capture.id,action:'capture-add',value:{text:'Untrusted'}})).ok);tabs.close(page);
   const Pi=profiles.ephemeral(P0);try{check('Local private snapshots never read parent local data',[capture,habit,budget,consoleWidget].every(w=>S.snapshot(Pi,w).local.incognito));}finally{profiles.dropEphemeral(Pi);}

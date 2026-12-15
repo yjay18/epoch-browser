@@ -213,7 +213,7 @@ async function collapse(P, W, chatId, source) {
 }
 /**
  * show_tabs: owner tabs (ids, already checked and approved by tab-actions) move into the viewer of the full chat tab source.
- * A Dot split beside a web page becomes one pane: that page goes in first. @returns {{ok, shown}}
+ * An Epoch split beside a web page becomes one pane: that page goes in first. @returns {{ok, shown}}
  */
 function showTargets(W, source, ids) {
   if (!fullSender(W, source)) throw Error('show_tabs works in the full chat tab');
@@ -259,8 +259,8 @@ function wake(r, p, tabId) {
   if (p.pg) return p.pg;
   const ghost = require('./ghost'), onEnd = () => { if (p.pg === pg && records.has(r)) closePage(r, p); };
   const origin = { manager: r.W.tabs, window: r.W.win };
-  const pg = tabId == null ? ghost.of(r.P).open({ owner: 'Dot chat', ownerKind: 'agent', space: r.space, isolated: false, embedded: true, onEnd, ...origin })
-    : ghost.of(r.P).adopt(tabId, { owner: 'Dot chat', onEnd, ...origin }); // an owner's tab moving in keeps its page and history
+  const pg = tabId == null ? ghost.of(r.P).open({ owner: 'Epoch chat', ownerKind: 'agent', space: r.space, isolated: false, embedded: true, onEnd, ...origin })
+    : ghost.of(r.P).adopt(tabId, { owner: 'Epoch chat', onEnd, ...origin }); // an owner's tab moving in keeps its page and history
   if (!pg) return null;
   const { view, wc } = ghost.contents(pg.id, r.P);
   Object.assign(p, { pg, view, wc });
@@ -339,7 +339,7 @@ function session(P, chatId, W, source, saved = []) {
       current();
       const store = require('./docs').of(P); store.drawings.get(id);
       let p = r.pages.find(p => p.drawId === id);
-      if (!p) { if (r.pages.filter(p => !p.returning).length >= CAP) evict(r); p = { id: --seq, drawId: id, url: 'dot://draw/' + id, title: store.drawingDoc(id)?.title || 'Canvas' }; r.pages.push(p); }
+      if (!p) { if (r.pages.filter(p => !p.returning).length >= CAP) evict(r); p = { id: --seq, drawId: id, url: 'epoch://draw/' + id, title: store.drawingDoc(id)?.title || 'Canvas' }; r.pages.push(p); }
       r.active = p.id; r.open = true; emit(r); layout(W);
     },
     hasBoard: id => r.pages.some(p => p.drawId === id),

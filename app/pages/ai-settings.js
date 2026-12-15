@@ -342,7 +342,7 @@ window.DotAISettings = (() => {
     root.dataset.provider = p.id; root.open = env.S.open.has(p.id);
     root.addEventListener('toggle', () => { if (root.open) env.S.open.add(p.id); else env.S.open.delete(p.id); });
     input.type = 'search'; input.placeholder = 'Search models'; input.setAttribute('aria-label', `Search ${p.label} models`);
-    const reset = button("Reset to Dot's picks", async () => {
+    const reset = button("Reset to Epoch's picks", async () => {
       const r = await env.call(env.api.ai.resetRecommended(p.id)); if (!r.ok) env.fail('prov', r); else { await env.loadProviders(); document.querySelector(`[data-reset="${p.id}"]`)?.focus(); }
     }); reset.dataset.reset = p.id;
     const draw = () => {

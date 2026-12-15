@@ -5,7 +5,7 @@ const records = new Map(), drafts = new Map(); let context;
 function safeUrl(raw) { const u = new URL(raw); if (!/^https?:$/.test(u.protocol)) S.bad('open a web page first'); u.username = u.password = u.search = u.hash = ''; return u.href; }
 function refusal(P, raw) {
   if (P.incognito) return "Recording isn't available in incognito";
-  if (!require('./settings-store').of(P).get('teaching').recording) return 'Turn on Teach Dot recording in quick settings first';
+  if (!require('./settings-store').of(P).get('teaching').recording) return 'Turn on Teach Epoch recording in quick settings first';
   let u;
   try { u = new URL(raw); } catch { return 'Open a web page to record'; }
   if (!/^https?:$/.test(u.protocol)) return 'Open an http or https page to record';

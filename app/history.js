@@ -123,7 +123,7 @@ function create(c = {}) {
   function warnOnce() {
     if (warned || disposed || !P || P.incognito) return;
     warned = true;
-    c.notify?.({ title: 'Dot · History', body: 'Recent visits could not be saved. Check free space and folder access.' });
+    c.notify?.({ title: 'Epoch · History', body: 'Recent visits could not be saved. Check free space and folder access.' });
   }
   function saved() {
     clearTimeout(timer); timer = null;
@@ -210,7 +210,7 @@ function create(c = {}) {
   }
 
   /**
-   * Import visits from another browser: their own last-visit time and count (as link visits). A page already in Dot's
+   * Import visits from another browser: their own last-visit time and count (as link visits). A page already in Epoch's
    * history keeps the larger count, the later time and the larger frecency (importing twice changes nothing).
    * @returns {{added:number, merged:number, skipped:number}}
    */
@@ -409,7 +409,7 @@ function create(c = {}) {
       const probe = 'dot search probe', searchUrl = tabs.normalizeInput(probe).url.replace(encodeURIComponent(probe), () => encodeURIComponent(s));
       const { HOME_LABEL } = require('./tabs');
       if (n.home) push({ kind: 'url', title: HOME_LABEL, url: HOME_LABEL });
-      else if (n.internal) { const label = s.toLowerCase().startsWith('dot://') ? s.toLowerCase() : 'dot://' + n.internal; push({ kind: 'url', title: label, url: label }); }
+      else if (n.internal) { const label = /^(epoch|dot):\/\//i.test(s) ? s.toLowerCase().replace(/^dot:/, 'epoch:') : 'epoch://' + n.internal; push({ kind: 'url', title: label, url: label }); }
       else if (n.url === searchUrl) push({ kind: 'search', title: `Search “${s}”`, url: n.url });
       else push({ kind: 'url', title: n.url, url: n.url });
     }
@@ -583,11 +583,12 @@ if (require.main === module) {
     assert.strictEqual(suggest('kumquat', { space: 'home' })[0].kind, 'search');
     assert.equal(suggest('example.com/work', { space: 'home' })[0].url, 'https://example.com/work');
     assert.strictEqual(suggest('www.example.com/a', { space: 'home' }).length, 1); // the url item and the history entry are the same URL
-    assert.strictEqual(suggest('dot://home', {})[0].url, 'dot://home');
-    assert.strictEqual(suggest('dot://settings', {})[0].url, 'dot://settings');
-    assert.strictEqual(suggest('dot://downloads', {})[0].url, 'dot://downloads');
-    assert.strictEqual(suggest('DOT://TASKS', {})[0].url, 'dot://tasks');
-    assert.strictEqual(suggest('dot://docs/0123456789abcdef', {})[0].url, 'dot://docs/0123456789abcdef');
+    assert.strictEqual(suggest('epoch://home', {})[0].url, 'epoch://home');
+    assert.strictEqual(suggest('epoch://settings', {})[0].url, 'epoch://settings');
+    assert.strictEqual(suggest('epoch://downloads', {})[0].url, 'epoch://downloads');
+    assert.strictEqual(suggest('dot://tasks', {})[0].url, 'epoch://tasks');
+    assert.strictEqual(suggest('EPOCH://TASKS', {})[0].url, 'epoch://tasks');
+    assert.strictEqual(suggest('epoch://docs/0123456789abcdef', {})[0].url, 'epoch://docs/0123456789abcdef');
     assert.ok(tabsMod.setSearchTemplate('https://kagi.com/search?q=%s'));
     assert.strictEqual(suggest('$& x', {})[0].url, 'https://kagi.com/search?q=' + encodeURIComponent('$& x'));
     assert.ok(tabsMod.setSearchTemplate(tabsMod.SEARCH_URL + '%s'));

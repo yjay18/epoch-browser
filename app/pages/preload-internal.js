@@ -21,7 +21,7 @@ if (page) {
   const tour = () => call('tour:open', {});
 
   const api = page === 'import' ? {
-    // dot://import (IMPORT builder's page): detect browsers, preview, apply ticked items, dropped files.
+    // epoch://import (IMPORT builder's page): detect browsers, preview, apply ticked items, dropped files.
     profiles: { list: profilesList }
   } : {
     tour,

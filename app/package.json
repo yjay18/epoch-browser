@@ -1,5 +1,5 @@
 {
-  "name": "dot-browser",
+  "name": "epoch-browser",
   "version": "0.1.4",
   "private": true,
   "description": "A design-led desktop browser with local pluggable looks and art.",
@@ -34,13 +34,13 @@
     }
   },
   "build": {
-    "appId": "com.yuuv.dotbrowser",
-    "productName": "Dot",
+    "appId": "com.yuuv.epochbrowser",
+    "productName": "Epoch Browser",
     "electronDist": "node_modules/electron/dist",
     "afterPack": "build/after-pack.js",
     "afterSign": "build/after-sign.js",
     "extraMetadata": {
-      "productName": "Dot"
+      "productName": "Epoch Browser"
     },
     "directories": {
       "output": "dist",
@@ -65,7 +65,8 @@
       "!adblock-lists/fixture/**"
     ],
     "asarUnpack": [
-      "bin/**"
+      "bin/epoch-mcp.js",
+      "bin/mcp-tools.js"
     ],
     "extraResources": [
       {
@@ -96,9 +97,9 @@
       "extendInfo": {
         "NSUserActivityTypes": ["NSUserActivityTypeBrowsingWeb"],
         "CFBundleDocumentTypes": [{ "CFBundleTypeName": "Web page", "CFBundleTypeRole": "Viewer", "LSHandlerRank": "Alternate", "LSItemContentTypes": ["public.html", "public.xhtml"] }],
-        "NSCameraUsageDescription": "A website you allow in Dot can use your camera.",
-        "NSMicrophoneUsageDescription": "Dot uses your microphone when you talk to it. Websites you allow can use it too.",
-        "NSLocationWhenInUseUsageDescription": "A website you allow in Dot can use your location."
+        "NSCameraUsageDescription": "A website you allow in Epoch can use your camera.",
+        "NSMicrophoneUsageDescription": "Epoch uses your microphone when you talk to it. Websites you allow can use it too.",
+        "NSLocationWhenInUseUsageDescription": "A website you allow in Epoch can use your location."
       },
       "notarize": true,
       "entitlements": "build/entitlements.mac.plist",

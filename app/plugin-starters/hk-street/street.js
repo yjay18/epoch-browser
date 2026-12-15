@@ -12,7 +12,7 @@ const N = 14;                               // longest name a sign shows; longer
 const END = 2.8;                            // seconds: the whole flight, near sign or far
 const TW = [1.6, .95, 2.15, 1.8, 1, 1.95];  // seconds: the run down the street eases out by 1.6, the turn eases from .95 to 2.15, the push from 1.8 to the end; the pan from 1 to 1.95
 const RM = { down: .25, up: .5, out: [.8, 1], end: 1 }; // reduced motion, seconds: a fade to the shop with the name, then into the dashboard
-const PV = window.hkPreview || null;        // set only by preview.html (frozen time or live play outside Dot)
+const PV = window.hkPreview || null;        // set only by preview.html (frozen time or live play outside Epoch)
 const REDUCE = matchMedia('(prefers-reduced-motion: reduce)').matches || !!(PV && PV.reduce);
 const DEG = Math.PI / 180;
 const clamp = (n, a = 0, b = 1) => Math.max(a, Math.min(b, n)), lerp = (a, b, t) => a + (b - a) * t;
@@ -318,7 +318,7 @@ for (const side of [-1, 1]) for (let z = 18; z > ZEND + 4; z -= R(3.2, 6.4)) { /
   if (!SLOTS.some(q => q.side === side && Math.abs(q.z - z) < 4.2 && Math.abs(q.y - s.y) < (q.h + H) / 2 + 2.5 || hides(s, q))) SIGNS.push(s); // dashboard signs hang here, in plain view
 }
 // two vertical signs frame each door's shop in the final shot; now and then one flickers gently
-for (const d of DOORS) for (const f of [1, -1]) SIGNS.push({ kind: 'proj', side: d.side, z: d.z + f * 4.2, x: d.side * (XF - .9), w: 1.1, h: 2, y: 5.6, text: pick(['OPEN', 'DOT', 'TEA', 'BAR', 'JADE']), vert: true, scheme: f > 0 ? [6, 5, 5] : [3, 1, 1], fl: f < 0 && rnd() < .5 ? 7 : 0 });
+for (const d of DOORS) for (const f of [1, -1]) SIGNS.push({ kind: 'proj', side: d.side, z: d.z + f * 4.2, x: d.side * (XF - .9), w: 1.1, h: 2, y: 5.6, text: pick(['OPEN', 'EPOCH', 'TEA', 'BAR', 'JADE']), vert: true, scheme: f > 0 ? [6, 5, 5] : [3, 1, 1], fl: f < 0 && rnd() < .5 ? 7 : 0 });
 for (const s of SIGNS) light(s.kind === 'face' ? s.x - s.side * .8 : s.x, s.y, s.z, Math.max(s.w, s.h) * .55 + 1.5, typeof s.scheme === 'string' ? .34 : .3, typeof s.scheme === 'string' ? (s.scheme === 'box' ? 2 : 5) : s.scheme[1]);
 for (const d of DOORS) light(d.side * (XF - .9), 4.05, d.z, 3.2, .4, 1); // a door sign's own spill (the destination's sign is drawn once its name is known)
 for (const s of SLOTS) light(s.x, s.y, s.z, s.w * .55 + 1.5, .34, s.scheme[1]);
@@ -593,11 +593,11 @@ function doorShop(d, dest) { // a door's shop: display windows, a glass double d
 
 // ---------- names and the live signs ----------
 function cleanName(raw) {
-  const cut = [...String(raw || '').trim()].slice(0, N).join('').trim() || 'Dot';
+  const cut = [...String(raw || '').trim()].slice(0, N).join('').trim() || 'Epoch';
   const plain = cut.normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
   return [...plain].every(c => c === ' ' || FONT[c]) ? { text: plain, font: true } : { text: cut, font: false };
 }
-console.assert(cleanName('Daily rhythm planner').text === 'DAILY RHYTHM P' && cleanName('  ').text === 'DOT' && cleanName('Café').text === 'CAFE' && !cleanName('日常').font, 'shop sign name rules');
+console.assert(cleanName('Daily rhythm planner').text === 'DAILY RHYTHM P' && cleanName('  ').text === 'EPOCH' && cleanName('Café').text === 'CAFE' && !cleanName('日常').font, 'shop sign name rules');
 const signText = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().split('').filter(c => c === ' ' || FONT[c]).join('').replace(/\s+/g, ' ').trim().slice(0, 18);
 const COND = { 'partly cloudy': 'CLOUDY' }; // the sign keeps to one short word
 function infoText(key, c) {
@@ -996,7 +996,7 @@ function cover() { // home, or a space: a dark cover that fades to show what is 
   requestAnimationFrame(() => requestAnimationFrame(go)); setTimeout(go, 250); TR.timer = setTimeout(finish, 1000);
 }
 
-// ---------- Dot glue ----------
+// ---------- Epoch glue ----------
 let started = false;
 function begin(c) {
   ctx = c || {};

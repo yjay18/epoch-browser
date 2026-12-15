@@ -23,7 +23,7 @@ html body :is(.dot-floating,.media-page,#s-media,#noteView,#noteList) button { f
 :is(#voiceClose,#imageClose,#readClose).dot-close:hover { background:var(--hover); color:var(--fg); }
 .dot-close:focus:not(:focus-visible) { outline:none; }
 .dot-close:focus-visible { outline:2px solid var(--accent); outline-offset:-1px; }
-/* Dot's select: the same dotted chevron as Settings. */
+/* Epoch's select: the same dotted chevron as Settings. */
 :is(.dot-floating,.media-page,#s-media) select {
   appearance:none; height:36px; min-width:0; max-width:100%; padding:0 30px 0 10px; border:1px solid var(--line);
   border-radius:8px; color:var(--fg); background-color:var(--surface-raised); font:13px var(--mono);

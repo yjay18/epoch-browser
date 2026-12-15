@@ -1,7 +1,7 @@
 // Shared process totals and the task page use the existing shell theme and controls.
 'use strict';
 (() => {
-  const groups = ['Tabs', 'Dot', 'Panels', 'Extensions'];
+  const groups = ['Tabs', 'Epoch', 'Panels', 'Extensions'];
   const node = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
   const css = node('link'); css.rel = 'stylesheet'; css.href = 'w6-memory.css'; document.head.append(css);
   function breakdown(value) {

@@ -1,5 +1,5 @@
-// Optional 1Password bridge: when the `op` CLI is installed and the owner enables it in settings, Dot can fill logins
-// and 2FA codes on pages, save post-sign-in logins via stdin JSON, transfer Dot logins into 1Password (copy by
+// Optional 1Password bridge: when the `op` CLI is installed and the owner enables it in settings, Epoch can fill logins
+// and 2FA codes on pages, save post-sign-in logins via stdin JSON, transfer Epoch logins into 1Password (copy by
 // default), and export 1Password-compatible CSV. Passwords/OTP reach MAIN and isolated autofill world only, never a
 // renderer, prompt card, cache, argv, or log. In tests a fake `op` shim is injected; the real `op` is never run here.
 // Self-check: node onepassword.js
@@ -611,7 +611,7 @@ async function status(P, { fetchVaults = false } = {}) {
   return { ok: true, installed: inst, canConfirm: require('./vault').canConfirm(), accounts, enabled: en, vaultId, unlocked: warm, vaults, locked, message, transferredCount };
 }
 
-/** Copy Dot logins (+ TOTP) into 1Password (Touch-ID gated, dedups exact site+username, preserves Dot entries by default). */
+/** Copy Epoch logins (+ TOTP) into 1Password (Touch-ID gated, dedups exact site+username, preserves Epoch entries by default). */
 async function transferFromVault(P, opts = {}) {
   const key = profileKey(P);
   if (transfers.has(key)) return { ok: false, error: 'busy', message: 'A copy is already running.' };
@@ -629,14 +629,14 @@ async function copyLogins(P, { vaultId, onProgress }, progress) {
   const account = await resolveAccount(progress.account);
   if (!account.ok) return account;
 
-  if (!await vaultMod.confirmOwner('transfer saved Dot logins to 1Password').catch(() => false)) {
-    return { ok: false, error: 'refused', message: 'Touch ID must confirm before Dot can transfer saved Dot logins to 1Password.' };
+  if (!await vaultMod.confirmOwner('transfer saved Epoch logins to 1Password').catch(() => false)) {
+    return { ok: false, error: 'refused', message: 'Touch ID must confirm before Epoch can transfer saved Epoch logins to 1Password.' };
   }
   let logins;
   try { logins = await vaultMod.of(P).exportAll(); }
   catch (e) {
-    if (e && e.code === 'locked') return { ok: false, error: 'locked', message: 'Dot’s login vault could not be unlocked.' };
-    return { ok: false, error: 'internal', message: 'Could not read Dot’s saved logins.' };
+    if (e && e.code === 'locked') return { ok: false, error: 'locked', message: 'Epoch’s login vault could not be unlocked.' };
+    return { ok: false, error: 'internal', message: 'Could not read Epoch’s saved logins.' };
   }
   const targetVault = vaultId ? String(vaultId) : vaultIdOf(P);
   if (!logins.length) {
@@ -706,21 +706,21 @@ async function copyLogins(P, { vaultId, onProgress }, progress) {
   };
 }
 
-/** Delete ONLY Dot logins verified transferred to 1Password in this session, gated on Touch ID. */
+/** Delete ONLY Epoch logins verified transferred to 1Password in this session, gated on Touch ID. */
 async function clearTransferred(P) {
   if (P && P.incognito) return { ok: false, error: 'refused', message: 'Not available in a Private window.' };
   const vaultMod = require('./vault');
   const v = vaultMod.of(P);
   await v.ready;
   if (!v.transferredIds().length) return { ok: true, removed: 0, transferredCount: 0 };
-  if (!await vaultMod.confirmOwner('remove transferred logins from Dot').catch(() => false)) {
-    return { ok: false, error: 'refused', message: 'Touch ID must confirm before Dot can remove transferred logins from Dot.' };
+  if (!await vaultMod.confirmOwner('remove transferred logins from Epoch').catch(() => false)) {
+    return { ok: false, error: 'refused', message: 'Touch ID must confirm before Epoch can remove transferred logins from Epoch.' };
   }
   let removed = 0;
   try { removed = await v.removeTransferred(); }
   catch (e) {
-    if (e && e.code === 'locked') return { ok: false, error: 'locked', message: 'Dot’s login vault could not be unlocked.' };
-    return { ok: false, error: 'internal', message: 'Could not update Dot’s login vault.' };
+    if (e && e.code === 'locked') return { ok: false, error: 'locked', message: 'Epoch’s login vault could not be unlocked.' };
+    return { ok: false, error: 'internal', message: 'Could not update Epoch’s login vault.' };
   }
   return { ok: true, removed, transferredCount: 0 };
 }
@@ -730,7 +730,7 @@ function csvCell(v) {
   return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 
-/** Format Dot logins into 1Password-compatible CSV (`Title,Website,Username,Password,OTPAuth,Notes`). */
+/** Format Epoch logins into 1Password-compatible CSV (`Title,Website,Username,Password,OTPAuth,Notes`). */
 function formatCsv(rows) {
   const { totpUri, siteKeyOf } = require('./vault');
   const lines = ['Title,Website,Username,Password,OTPAuth,Notes'];
@@ -748,14 +748,14 @@ function formatCsv(rows) {
 async function exportCsv(P, win, opts = {}) {
   if (P && P.incognito) return { ok: false, error: 'refused', message: 'Not available in a Private window.' };
   const vaultMod = require('./vault');
-  if (!await vaultMod.confirmOwner('export saved Dot logins to CSV').catch(() => false)) {
-    return { ok: false, error: 'refused', message: 'Touch ID must confirm before Dot can export saved Dot logins to CSV.' };
+  if (!await vaultMod.confirmOwner('export saved Epoch logins to CSV').catch(() => false)) {
+    return { ok: false, error: 'refused', message: 'Touch ID must confirm before Epoch can export saved Epoch logins to CSV.' };
   }
   let rows;
   try { rows = await vaultMod.of(P).exportAll(); }
   catch (e) {
-    if (e && e.code === 'locked') return { ok: false, error: 'locked', message: 'Dot’s login vault could not be unlocked.' };
-    return { ok: false, error: 'internal', message: 'Could not read Dot’s saved logins.' };
+    if (e && e.code === 'locked') return { ok: false, error: 'locked', message: 'Epoch’s login vault could not be unlocked.' };
+    return { ok: false, error: 'internal', message: 'Could not read Epoch’s saved logins.' };
   }
   let outPath = opts && typeof opts.filePath === 'string' ? opts.filePath : '';
   if (!outPath) {
@@ -1197,7 +1197,7 @@ else process.exit(1);
         assert.equal(tr.created, 2);
         assert.equal(tr.skipped, 1);
         assert.equal(tr.transferredCount, 2);
-        assert.equal(V.listFor().length, 3, 'copy by default retains all Dot logins');
+        assert.equal(V.listFor().length, 3, 'copy by default retains all Epoch logins');
 
         const csvPath = path.join(tmp, 'export.csv');
         fs.writeFileSync(csvPath, 'old-public', { mode: 0o644 });
@@ -1225,7 +1225,7 @@ else process.exit(1);
         const clr = await clearTransferred(P);
         assert.equal(clr.ok, true);
         assert.equal(clr.removed, 2);
-        assert.equal(V.listFor().length, 1, 'untransferred duplicate remains in Dot');
+        assert.equal(V.listFor().length, 1, 'untransferred duplicate remains in Epoch');
 
         const handlers = {};
         register({ handle: (name, fn) => { handlers[name] = fn; } });

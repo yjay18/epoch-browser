@@ -33,7 +33,7 @@ const FIXTURE = `<!doctype html><html lang="en"><meta charset="utf-8"><title>${T
 label{display:block;margin:28px 0 6px;font-size:14px;color:#555}input{font:inherit;width:100%;box-sizing:border-box;
 padding:9px 12px;border:1px solid #ccc;border-radius:8px}button{font:inherit;margin-top:28px;padding:9px 16px;border:0;
 border-radius:8px;background:#c9302c;color:#fff}</style>
-<h1>Account settings</h1><p>A small fixture page for the dot browser screenshot run. Nothing here is real.</p>
+<h1>Account settings</h1><p>A small fixture page for the Epoch Browser screenshot run. Nothing here is real.</p>
 <label for="q">Search</label><input id="q" name="q" type="search" placeholder="Search settings">
 <button type="button">Delete account</button>`;
 
@@ -312,9 +312,9 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     await unfit(cwc);
     tabs.close(chatTab);
 
-    // ghost panel: Dot's agent and an outside agent, each in its own ghost on the fixture page
+    // ghost panel: Epoch's agent and an outside agent, each in its own ghost on the fixture page
     tabs.activate(web);
-    const g1 = ghost.open({ owner: 'Dot agent', ownerKind: 'agent', taskCount: 0 }), g2 = ghost.open({ owner: 'claude-code', ownerKind: 'mcp', isolated: true });
+    const g1 = ghost.open({ owner: 'Epoch agent', ownerKind: 'agent', taskCount: 0 }), g2 = ghost.open({ owner: 'claude-code', ownerKind: 'mcp', isolated: true });
     await Promise.all([g1.navigate(url), g2.navigate(url + '?account')]);
     g1.report('Looking for the delete button.'); g1.setCost(0.0123);
     g2.report('read_page'); g2.setCost(0);
@@ -337,7 +337,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     for (const [name, req] of [
       ['16-cap-card', { kind: 'cap', origin: 'Anthropic', text: 'paused · this task reached its $0.25 spending cap · $0.25 spent',
         choices: [{ id: 'continue', label: 'continue (raise cap)' }, { id: 'takeover', label: 'take over' }, { id: 'stop', label: 'stop' }], safe: 'stop' }],
-      ['17-login-card', { kind: 'login', origin: '127.0.0.1', text: 'save the password for ann@example.com in Dot?',
+      ['17-login-card', { kind: 'login', origin: '127.0.0.1', text: 'save the password for ann@example.com in Epoch?',
         choices: [{ id: 'save', label: 'save' }, { id: 'not-now', label: 'not now' }], safe: 'not-now' }]]) {
       const done = prompt(req);
       await until(name, () => visible('#prompt'));
@@ -361,7 +361,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
 
     // the optional bookmarks bar (row 3), with the setting on
     const bm = require('./bookmarks');
-    for (const [u, t] of [[url, TITLE], ['https://example.com/', 'Example'], ['https://dot.test/notes', 'Dot notes']]) bm.add({ url: u, title: t, space: tabs.currentSpace() });
+    for (const [u, t] of [[url, TITLE], ['https://example.com/', 'Example'], ['https://dot.test/notes', 'Epoch notes']]) bm.add({ url: u, title: t, space: tabs.currentSpace() });
     settings.set('bookmarks', { bar: true });
     tabs.activate(web);
     await until('the bookmarks bar', () => S(`!document.querySelector('#bookmarks').hidden && document.querySelectorAll('#bookmarks a, #bookmarks button').length >= 3`));
@@ -381,9 +381,9 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     const providers = require('./providers'), usage = require('./usage'), keys = require('./keys');
     tabs.activate(web);
     for (const [name, req] of [
-      ['27-step-card', { kind: 'steps', origin: 'Dot agent', text: 'paused · this task reached its 100-step cap · $0.42 so far',
+      ['27-step-card', { kind: 'steps', origin: 'Epoch agent', text: 'paused · this task reached its 100-step cap · $0.42 so far',
         choices: [{ id: 'continue', label: 'continue (+50 steps)' }, { id: 'takeover', label: 'take over' }, { id: 'stop', label: 'stop' }], safe: 'later' }],
-      ['28-checkin-card', { kind: 'checkin', origin: 'Dot agent', text: 'has taken 30 steps on “compare the three kettles” · $0.011 · plan so far · still working',
+      ['28-checkin-card', { kind: 'checkin', origin: 'Epoch agent', text: 'has taken 30 steps on “compare the three kettles” · $0.011 · plan so far · still working',
         choices: [{ id: 'continue', label: 'continue' }, { id: 'takeover', label: 'take over' }, { id: 'stop', label: 'stop' }], safe: 'continue' }]]) {
       const done = prompt(req);
       await until(name, () => visible('#prompt'));
@@ -482,7 +482,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await sleep(600);
       await shoot(p + '24-paused-strip');
       // the takeover-request card (the agent's own request_takeover)
-      const done = prompt({ kind: 'takeover', origin: 'Dot agent', text: 'needs you to sign in to example.com (no saved login)',
+      const done = prompt({ kind: 'takeover', origin: 'Epoch agent', text: 'needs you to sign in to example.com (no saved login)',
         choices: [{ id: 'takeover', label: 'take over' }, { id: 'later', label: 'later' }], safe: 'later' }, { timeoutMs: 0 });
       await until('the request card', () => visible('#prompt'));
       await sleep(SETTLE_MS);
@@ -541,7 +541,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       else if(type!=='watch'){extras.recipe={urls:[url],instructions:'Read screenshot fixture '+type,shape:'Kit '+type+' data'};extras.schedule=0;extras.runtime={hasValue:true,status:'idle',checkedAt:now};}
       if(type==='stat')data={value:128,label:'Saved ideas',previous:116};
       if(type==='chart')data={style:'bar',values:[4,7,5,8,6,10,9],labels:['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],xLabel:'Day',unit:'Ideas'};
-      if(type==='table')data={columns:['Project','State'],rows:[['Dot','Building'],['Studio','Ready']]};
+      if(type==='table')data={columns:['Project','State'],rows:[['Epoch','Building'],['Studio','Ready']]};
       if(['list','feed','links'].includes(type))data={items:[{title:'The morning read',url:url,meta:'Reading list'},{title:'Studio notes',url:url,meta:'Updated today'}]};
       if(type==='note')data={text:'**Sprint notes**\nReview layouts.\nFinish export.'};
       if(type==='ai'){data={text:'Three launch tasks.\nReview copy. Check layout. Export.'};extras.recipe={urls:[url],instructions:'Summarize ideas',shape:'{text:string}'};extras.schedule=120;extras.runtime={costs:[.0012],checkedAt:now,status:'idle'};}
@@ -650,7 +650,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       { url: 'https://design.dot.test/', title: 'Design notes', count: 14, last: now - 3600e3 },
       { url: 'https://design.dot.test/tokens', title: 'Colour and type tokens', count: 6, last: now - DAY },
       { url: 'https://design.dot.test/motion', title: 'Motion guidelines', count: 3, last: now - 4 * DAY },
-      { url: 'https://developer.dot.test/guide/plugins', title: 'Writing a Dot plugin', count: 4, last: now - 2 * DAY },
+      { url: 'https://developer.dot.test/guide/plugins', title: 'Writing an Epoch plugin', count: 4, last: now - 2 * DAY },
       { url: 'https://news.dot.test/2026/10/dense-desktops', title: 'In defence of dense desktops', count: 1, last: now - 6 * DAY }
     ], space);
     const mark = B.add({ url: 'https://design.dot.test/grid', title: 'Grid system', space });
@@ -963,8 +963,8 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await S(`openShield();true`);
       await until('the shield grant', () => S(`!document.getElementById('shieldGrant').hidden`));
       await sleep(SETTLE_MS); await shoot(p + '99-shield-signin'); await S('closeShield();true');
-      g = require('./ghost').of(profile).open({ owner: 'Dot agent', ownerKind: 'agent', taskCount: 0 });
-      await g.navigate(url); tk = takeover.task({ profile, owner: 'Dot agent', label: 'Sign in to your account', tabs: () => [g] });
+      g = require('./ghost').of(profile).open({ owner: 'Epoch agent', ownerKind: 'agent', taskCount: 0 });
+      await g.navigate(url); tk = takeover.task({ profile, owner: 'Epoch agent', label: 'Sign in to your account', tabs: () => [g] });
       const waiting = tk.handoff(g, 'one-time code', async () => ({ kind: 'one-time code', submittable: true }));
       await until('Needs you bar', () => S(`document.getElementById('takeoverText').textContent.includes('Needs you')`).catch(() => S(`document.getElementById('takeover').textContent.includes('Needs you')`)));
       await sleep(SETTLE_MS); await shoot(p + '100-needs-you-bar');
@@ -1101,7 +1101,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await sleep(SETTLE_MS); await shoot(p + name);
     }
     const dialog = require('electron').dialog, originalPick = dialog.showOpenDialog;
-    const archive = path.join(profile.dir, 'restore-fixture.dotbackup');
+    const archive = path.join(profile.dir, 'restore-fixture.epochbackup');
     fs.writeFileSync(archive, await require('./backup').encrypt({ v: 1, files: [{ name: 'Profiles/' + profile.id + '/settings.json', data: Buffer.from('{"v":1}').toString('base64'), sealed: false }] }, 'fixture backup password'));
     try {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [archive] });
@@ -1125,9 +1125,9 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     await until('saved memory line', () => cwc.executeJavaScript('document.getElementById("log").textContent.includes("Saved to memory")')); await sleep(SETTLE_MS); await shoot(p + '95-memory-undo'); await unfit(cwc);
     await chat.remove(id); await memory.remove(item.id); tabs.activate(web);
     for (const [name, req] of [
-      ['96-recovery', { kind: 'recovery', origin: 'Dot', text: 'Dot quit unexpectedly', choices: [{ id: 'restore', label: 'Restore tabs' }, { id: 'skip', label: 'Not now' }], safe: 'skip' }],
-      ['99-update-ready', { kind: 'update', origin: 'Dot', text: 'Version 0.2.0 is ready · Faster tab switching and signed updates', choices: [{ id: 'later', label: 'Later' }, { id: 'install', label: 'Install and restart' }], safe: 'later' }],
-      ['97-hung', { kind: 'hung', origin: 'Dot', text: 'This tab is not responding', choices: [{ id: 'wait', label: 'Wait' }, { id: 'reload', label: 'Reload' }], safe: 'wait' }]
+      ['96-recovery', { kind: 'recovery', origin: 'Epoch', text: 'Epoch quit unexpectedly', choices: [{ id: 'restore', label: 'Restore tabs' }, { id: 'skip', label: 'Not now' }], safe: 'skip' }],
+      ['99-update-ready', { kind: 'update', origin: 'Epoch', text: 'Version 0.2.0 is ready · Faster tab switching and signed updates', choices: [{ id: 'later', label: 'Later' }, { id: 'install', label: 'Install and restart' }], safe: 'later' }],
+      ['97-hung', { kind: 'hung', origin: 'Epoch', text: 'This tab is not responding', choices: [{ id: 'wait', label: 'Wait' }, { id: 'reload', label: 'Reload' }], safe: 'wait' }]
     ]) {
       const done = prompt(req); await until('phase F prompt', () => visible('#prompt')); await sleep(SETTLE_MS); await shoot(p + name); press('Escape'); await done; await gone('#prompt');
     }
@@ -1146,7 +1146,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     await until('the chat panel', () => !dwc.isLoading() && D(`typeof dotChat === 'object' && typeof paintLive === 'function'`));
     await fit(dwc, dockView().getBounds()); await fit(tabs.wcOf(web), tabs.viewOf(web).getBounds());
     const page = tabs.pageFor(web);
-    let tk = takeover.task({ profile, owner: 'Dot chat', label: 'Find three niche documentaries about lighthouses', tabs: () => [page] });
+    let tk = takeover.task({ profile, owner: 'Epoch chat', label: 'Find three niche documentaries about lighthouses', tabs: () => [page] });
     const stage = (text, step) => { if (step) tk.step(step); return D(`(() => { newChat();
       S.messages = [{ id: 'u6', role: 'user', text: 'Find three niche documentaries about lighthouses', at: Date.now() },
         { id: 'r6', role: 'assistant', text: ${JSON.stringify(text)}, at: Date.now(), model: 'dot-demo', streaming: true, taskId: ${JSON.stringify(tk.id)},
@@ -1181,9 +1181,9 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       press('Escape'); await gone('#takeOverMenu'); await overlay(false);
       tk.end();
       // a task with Background on: the bar's Watch, and the ghost panel's card with its live thumbnail
-      const g = ghost.open({ owner: 'Dot chat', ownerKind: 'agent', taskCount: 0 });
+      const g = ghost.open({ owner: 'Epoch chat', ownerKind: 'agent', taskCount: 0 });
       await g.navigate(url + '?documentaries');
-      tk = takeover.task({ profile, owner: 'Dot chat', label: 'Compare five lighthouse documentaries', tabs: () => [g] });
+      tk = takeover.task({ profile, owner: 'Epoch chat', label: 'Compare five lighthouse documentaries', tabs: () => [g] });
       tk.step('Opening 127.0.0.1 in a background tab'); g.report('Opening 127.0.0.1 in a background tab'); g.setCost(0.0042);
       setDock(false);
       setGhosts(true); const gv = ghostView(), gwc = gv.webContents;
@@ -1197,9 +1197,9 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       // the agent asks first: "Work in background tabs?" in the bar and in the chat
       tabs.activate(web); setDock(true);
       await until('the chat panel again', () => D(`typeof paintLive === 'function'`));
-      tk = takeover.task({ profile, owner: 'Dot chat', label: 'Compare five lighthouse documentaries', tabs: () => [page] });
+      tk = takeover.task({ profile, owner: 'Epoch chat', label: 'Compare five lighthouse documentaries', tabs: () => [page] });
       await stage('Five lists to compare. I can open them side by side.', 'Asking to work in background tabs');
-      const done = prompt({ kind: 'background', origin: 'Dot chat', text: 'Work in background tabs? Comparing five documentary lists at once',
+      const done = prompt({ kind: 'background', origin: 'Epoch chat', text: 'Work in background tabs? Comparing five documentary lists at once',
         choices: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }], safe: 'no' });
       await until('the card', async () => await visible('#prompt') && await D(`!!document.querySelector('.prompt-card')`));
       await sleep(SETTLE_MS);
@@ -1211,7 +1211,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       V = tabs.create({ url: url + 'd1/video' });
       await until('a playing video', () => tabs.list().tabs.find(t => t.id === V)?.video === true, 15000);
       tabs.split(web, V, { focus: 'right' });
-      tk = takeover.task({ profile, owner: 'Dot chat', label: 'Find the trailer of a lighthouse documentary', tabs: () => [tabs.pageFor(V)] });
+      tk = takeover.task({ profile, owner: 'Epoch chat', label: 'Find the trailer of a lighthouse documentary', tabs: () => [tabs.pageFor(V)] });
       tk.step('Reading 127.0.0.1');
       const sv = () => win.contentView.children.find(v => { try { return v.webContents.getURL().includes('index.html?split=1'); } catch { return false; } });
       await until('the divider', () => !!sv() && !sv().webContents.isLoading() && sv().getBounds().width === 6);
@@ -1474,7 +1474,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       );
       await swc.executeJavaScript(`setAskMode(true);document.getElementById('cmd').focus();true`); // focused in Ask: the empty prompt
       await until('Ask mode placeholder', () =>
-        S(`askMode&&document.getElementById('cmd').placeholder==='Ask Dot…'`)
+        S(`askMode&&document.getElementById('cmd').placeholder==='Ask Epoch…'`)
       );
       await sleep(SETTLE_MS);
       await shoot(p + '51-ask-bar', [dock]);
@@ -1553,7 +1553,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await wr.performanceView.webContents.executeJavaScript(`
         clearInterval(performanceTimer); performanceTimer = null; ++performanceRequest;
         performanceLimits.update({totalGB:16,ramMB:3.3*1024,limiter:{ramGB:2,cpu:2,sleepMinutes:0}});
-        document.getElementById('ramUsage').textContent='Dot uses 3.3 of 16 GB';
+        document.getElementById('ramUsage').textContent='Epoch uses 3.3 of 16 GB';
         document.getElementById('ramGauge').innerHTML=dotPerformance.dial('ramDial',3.3/16);
         true`);
       for (const v of [wr.performanceView, wr.panelFrame, wr.panelBar, wr.panelDivider]) await fitView(v);
@@ -1623,7 +1623,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     try {
       setDock(false);
       H.of=P=>P===profile?{...oldHistory(P),search:()=>[{title:'github.com',url:'https://github.com/dot',last:Date.now()-120000},{title:'Design notes',url:'https://example.test/design',last:Date.now()-300000}]}:oldHistory(P);
-      BM.of=P=>P===profile?{...oldBookmarks(P),list:()=>[{title:'Dot repository',url:'https://github.com/dot'},{title:'Reading list',url:'https://example.test/reading'}]}:oldBookmarks(P);
+      BM.of=P=>P===profile?{...oldBookmarks(P),list:()=>[{title:'Epoch repository',url:'https://github.com/dot'},{title:'Reading list',url:'https://example.test/reading'}]}:oldBookmarks(P);
       const d=store.create('A clear afternoon'),now=Date.now();
       const leader=store.add(d.id,{type:'list',title:'Recent history',source:{kind:'dot',data:'history'},grid:{x:0,y:0,w:4,h:2}});
       const follower=store.add(d.id,{type:'links',title:'Saved for later',source:{kind:'dot',data:'bookmarks'},grid:{x:4,y:0,w:4,h:2}});
@@ -1938,7 +1938,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await shoot(p+'control-backup-'+name);
     };
     const show=async data=>{
-      const c={folder:'/Volumes/Studio archive/Dot backups', weekly:true, last:Date.now()-3*86400000,...data};
+      const c={folder:'/Volumes/Studio archive/Epoch backups', weekly:true, last:Date.now()-3*86400000,...data};
       fs.writeFileSync(file,await require('electron').safeStorage.encryptStringAsync(JSON.stringify(c)));
       wc.send('backup:changed',{});
       await until('backup state',()=>run('backupWeekly.checked && backupIssue.hidden==='+!data.problem));
@@ -2334,7 +2334,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
   async function passW26Settings(p) {
     await require('./test/shotW26Settings')({ p, profile, tabs, loaded, until, fit, unfit, shoot, sleep, settle: SETTLE_MS });
   }
-  /** §318: the typed `/` menu, the `/` button's command list and the site shield, in Dot dark, Dot light and Smoked. */
+  /** §318: the typed `/` menu, the `/` button's command list and the site shield, in Epoch dark, Epoch light and Smoked. */
   async function passDrawLibrary(p) {
     const docs=require('./docs'), store=docs.of(profile).drawings, plugins=require('./plugins').of(profile);
     const core=require('./pages/draw-core'), kits=require('./pages/draw-kits');
@@ -2615,7 +2615,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     }
   }
 
-  /** Wave 3 (70): Settings › Recall, dot://recall, the bar's Recall rows, and the AI card for rewrite, space and video. */
+  /** Wave 3 (70): Settings › Recall, epoch://recall, the bar's Recall rows, and the AI card for rewrite, space and video. */
   async function passWave3Ai(p) {
     const store = require('./settings-store').of(profile), chat = require('./chat-store').of(profile), recall = require('./recall').of(profile);
     const saved = { ai: store.get('ai'), recall: store.get('recall'), pick: chat.catalog().pick }, made = [], fitted = new Set();

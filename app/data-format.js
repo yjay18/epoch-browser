@@ -1,4 +1,4 @@
-// §361. Check the version of Dot's profile stores before migration, restore or
+// §361. Check the version of Epoch's profile stores before migration, restore or
 // normal startup can rewrite them. Never open a Chromium partition or follow a
 // path taken from a saved profile to do this.
 'use strict';
@@ -13,7 +13,7 @@ function isNewer(name, data) {
   return (typeof v==='string' || typeof v==='number') && Number(v)>versions[name];
 }
 function assertReadable(name, data) {
-  if (isNewer(name,data)) throw Object.assign(new Error('This data needs a newer version of Dot'), {code:'NEWER_DATA'});
+  if (isNewer(name,data)) throw Object.assign(new Error('This data needs a newer version of Epoch'), {code:'NEWER_DATA'});
 }
 // A secondary check in the individual store also protects direct readers,
 // imports and data replaced since launch. Match Settings' no-overwrite rule.

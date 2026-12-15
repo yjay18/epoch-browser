@@ -146,7 +146,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
           for(const type of ['mouseDown','mouseUp']) view.sendInputEvent({type,x:hit.x,y:hit.y,button:'left',clickCount:1});
           check('314 Glyph opens saved URL '+paper,!!await until(()=>openedUrl===link),{hit,openedUrl,status:await run("document.querySelector('.draw-status').textContent")});
         } finally {W.tabs.create=oldCreate;}
-        const address='dot://draw/'+board.id+'#'+nodes[2].id;
+        const address='epoch://draw/'+board.id+'#'+nodes[2].id;
         await run(canvas+'.focus();true');await press('k',['meta']);
         await run(`document.querySelector('input[aria-label=Link]').value=${JSON.stringify(address)};true`);await press('Return');
         const origin=els(board.id).find(e=>e.link===link) || nodes[0];
@@ -278,7 +278,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
             const target=store.drawings.list().find(d=>store.drawingDoc(d.id)?.title==='Customer orders');
             await run("(()=>{const input=document.querySelector('.draw-switcher input');input.focus();input.value='Customer orders';input.dispatchEvent(new Event('input'));return true;})()");
             key(view,'Return');
-            check('313 Switch drawing in same tab '+paper,!!target && !!await until(()=>tabs.list().tabs.find(row=>row.id===t)?.url==='dot://draw/'+target.id));
+            check('313 Switch drawing in same tab '+paper,!!target && !!await until(()=>tabs.list().tabs.find(row=>row.id===t)?.url==='epoch://draw/'+target.id));
           }
           if(name==='minimap') {
             const before=await run('window.DotDraw.state().camera.x');
@@ -340,10 +340,10 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     check('W22 Draw windows stay hidden', !W.win.isVisible());
     const r = await S("run('/draw')"), tab = r?.tabId; opened.push(tab); await loaded(tab);
     const url = () => tabs.list().tabs.find(t => t.id === tab)?.url || '';
-    check('W22 /draw opens the one canvas', url() === 'dot://draw/' + MAIN, url());
+    check('W22 /draw opens the one canvas', url() === 'epoch://draw/' + MAIN, url());
     check('W22 the canvas is not a note of its own', !store.list().some(d => d.drawing === MAIN) && store.drawingDoc(MAIN) === null);
     const again = await S("run('/draw')");
-    check('W22 /draw again returns to the same tab', again?.tabId === tab && tabs.list().tabs.filter(t => t.url.startsWith('dot://draw')).length === 1, again);
+    check('W22 /draw again returns to the same tab', again?.tabId === tab && tabs.list().tabs.filter(t => t.url.startsWith('epoch://draw')).length === 1, again);
     let wc = tabs.wcOf(tab); const D = code => wc.executeJavaScript(code), state = () => D('window.DotDraw.state()');
     check('W22 the page is ready with one short tool row', !!await until(() => D("window.__drawReady === true && document.querySelectorAll('.draw-bar .draw-tool').length === 15 && document.querySelector('[aria-label=\"Select\"]').getAttribute('aria-pressed') === 'true'")), await D("document.querySelectorAll('.draw-bar .draw-tool').length"));
     check('W22 the paper is white and the zoom reads 100%', await D("document.querySelector('.draw-page').dataset.paper === 'white' && document.querySelector('.draw-zoom-value').textContent === '100%' && getComputedStyle(document.querySelector('.draw-page')).backgroundColor === 'rgb(255, 255, 255)'"));
@@ -643,7 +643,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     await N("[...document.querySelectorAll('.doc-slash button')].find(b => b.textContent === 'Drawing').click(); true");
     const second = await until(() => { const other = drawings.refs(store.get(note.id).markdown).find(x => x !== fig.id); return other && store.drawings.has(other) && other; }, 12000);
     check('W22 the block is saved in the note and its drawing exists', !!second, store.get(note.id).markdown);
-    const secondTab = await until(() => tabs.list().tabs.find(t => t.url === 'dot://draw/' + second)); if (secondTab) opened.push(secondTab.id);
+    const secondTab = await until(() => tabs.list().tabs.find(t => t.url === 'epoch://draw/' + second)); if (secondTab) opened.push(secondTab.id);
     check('W22 the new drawing opens in its own tab on white paper', !!secondTab && scene(second).paper === 'white');
 
     // chat: a scripted model asks to draw; the owner answers one card; the board opens beside the chat with Keep and Undo
@@ -688,7 +688,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
         check('314 Add on Canvas places a tab card',!!await until(()=>els(MAIN).some(e=>e.card?.title==='Harbour hotel')));
         const b = await S("run('/boards')"), bt = b?.tabId; opened.push(bt); await loaded(bt);
         const bwc = tabs.wcOf(bt), B = code => bwc.executeJavaScript(code);
-        check('181 /boards opens the Boards canvas with Add', tabs.list().tabs.find(t => t.id === bt)?.url === 'dot://draw/' + BOARDS && !!await until(() => B("window.__drawReady === true && document.title === 'Boards' && !!document.querySelector('.draw-bar [aria-label=\"Add\"]')")));
+        check('181 /boards opens the Boards canvas with Add', tabs.list().tabs.find(t => t.id === bt)?.url === 'epoch://draw/' + BOARDS && !!await until(() => B("window.__drawReady === true && document.title === 'Boards' && !!document.querySelector('.draw-bar [aria-label=\"Add\"]')")));
         const src = await B('window.dotDraw.cardSources()');
         check('181 Add lists the tabs, Notes pages and drawings', src.ok && src.tabs.some(t => t.ref === String(web)) && src.drawings[0].ref === MAIN, { tabs: src.tabs?.length, notes: src.notes?.length, drawings: src.drawings?.length });
         const tabCard = await B(`window.dotDraw.cardAdd('tab', ${JSON.stringify(String(web))})`), drawCard = await B(`window.dotDraw.cardAdd('draw', ${JSON.stringify(MAIN)})`);

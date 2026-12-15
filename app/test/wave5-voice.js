@@ -93,7 +93,7 @@ async function chatReplyDelivery() {
 async function voiceLoop() {
   const time = timerFixture(), states = [], errors = []; let events, spoken, speechResolve, cancelled = 0, sent = 0, mic = 0;
   const voice = require('../pages/chat-voice').createAudio({ ...time,
-    openMic: async opts => { mic++; events = opts; return { close() {} }; }, transcribe: async () => ({ ok: true, text: 'Hello Dot' }),
+    openMic: async opts => { mic++; events = opts; return { close() {} }; }, transcribe: async () => ({ ok: true, text: 'Hello Epoch' }),
     send: async () => { sent++; return 'Hello owner.'; }, speak: text => { spoken = text; return new Promise(r => { speechResolve = r; }); },
     cancelSpeech: () => { cancelled++; speechResolve?.(false); }, cancelSend() {}, stopMedia() {}, state: (on, phase) => states.push([on, phase]), error: e => errors.push(e) });
   await voice.start(); assert.equal(mic, 1); events.onSpeechStart(); const first = events.onSpeechEnd(new Blob(['fake'])); await flush();
@@ -125,7 +125,7 @@ async function realtimeWire() {
   const server = await require('./media-fake').create(), d = dependencies();
   media._setDeps(d.value); media._setBase(server.base);
   try {
-    const offer = 'v=0\r\ns=Dot fake offer\r\n';
+    const offer = 'v=0\r\ns=Epoch fake offer\r\n';
     let r = await media.realtimeConnect(P, { sdp: offer, feature: 'voice' }); assert(r.ok); assert(!JSON.stringify(r).includes('synthetic-private-key'));
     const req = server.requests.at(-1); assert.deepEqual(req.fields.map(f => f.name), ['sdp', 'session']); assert.equal(req.session.type, 'realtime'); assert.equal(req.session.model, 'gpt-realtime'); assert.equal(req.session.audio.output.voice, 'marin'); assert.equal(req.session.audio.input.turn_detection.type, 'semantic_vad'); assert.equal(req.session.tools.length, 3);
     const u = { audioIn: 1000, audioOut: 2000, textIn: 100, textOut: 200, cachedAudioIn: 500 };

@@ -436,7 +436,7 @@ void main() {
         palId = pal.id;
         for (let i = 0; i < 5; i++) {
           let c = pal.rgb[i];
-          // Dot: swap the cream slot for a deep teal so the jewel set has a cool counterpoint
+          // Epoch: swap the cream slot for a deep teal so the jewel set has a cool counterpoint
           if (pal.id === 'dot' && i === 2) c = [40, 190, 176];
           palArr[i * 3] = c[0] / 255;
           palArr[i * 3 + 1] = c[1] / 255;

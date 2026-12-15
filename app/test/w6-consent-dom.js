@@ -38,7 +38,7 @@ module.exports = () => {
   const add = el('button'), cancel = el('button'); add.dataset.choice = 'add'; cancel.dataset.choice = 'cancel'; promptChoices.append(add, cancel);
   promptText.scrollWidth = 500; sync(short); assert.equal(promptEl.parentNode, document.body); assert.equal(window.dotConsent.open(), true);
   promptText.scrollWidth = 100; sync(short); assert.equal(promptEl.parentNode, term, 'a resized card returns to the bar when its text fits');
-  const extension = { kind: 'extension', choices: [{ id: 'add' }, { id: 'cancel' }], origin: '<script>inert</script>', text: 'add to Dot? It can read and change everything on every site, including your sign-in cookies', safe: 'cancel', symbols: require('../data/consent-symbols.json') };
+  const extension = { kind: 'extension', choices: [{ id: 'add' }, { id: 'cancel' }], origin: '<script>inert</script>', text: 'add to Epoch? It can read and change everything on every site, including your sign-in cookies', safe: 'cancel', symbols: require('../data/consent-symbols.json') };
   sync(extension); assert.equal(promptEl.parentNode, document.body); assert.equal(promptEl.attrs['aria-describedby'], 'promptText');
   assert.ok(promptEl.textContent.includes('<script>inert</script>')); assert.ok(promptEl.textContent.includes('Read your sign-in cookies'));
   assert.equal(promptChoices.children[0], add, 'the original guarded reply buttons are reused');

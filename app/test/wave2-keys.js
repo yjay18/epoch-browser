@@ -111,7 +111,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-wave2-'));
       try {
         assert.ok(await tabKeys.copy(W)); assert.equal(copied[0], raw); assert.equal(echoes[0][1].text, '✓ Copied link');
         raw = 'file:///tmp/owner-fixture.txt'; assert.ok(await tabKeys.copy({ ...W, profile: { incognito: true } }));
-        for (const address of ['about:blank', require('../tabs').HOME_URL, require('../tabs').SETTINGS_URL, 'dot://home', 'javascript:alert(1)']) { raw = address; assert.equal(await tabKeys.copy(W), false); }
+        for (const address of ['about:blank', require('../tabs').HOME_URL, require('../tabs').SETTINGS_URL, 'epoch://home', 'javascript:alert(1)']) { raw = address; assert.equal(await tabKeys.copy(W), false); }
         const { pathToFileURL } = require('node:url'), appDir = require('../paths').APP_DIR, beforeRefusal = copied.length;
         raw = pathToFileURL(path.join(appDir, 'pages/dangerous.html')).href + '?url=https%3A%2F%2Ffixture.test&token=fixture-only';
         warning = { token: 'fixture-only' }; assert.equal(await tabKeys.copy(W), false, 'warning tokens never reach the clipboard');

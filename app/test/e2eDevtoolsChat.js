@@ -46,7 +46,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
         } });
         const run = S("run('/do read the console on this page')");
         await until(() => S("!document.querySelector('#confirm').hidden"), 10000);
-        check('/do shows developer tools card', await S("document.querySelector('#confirmWhat').textContent") === 'Let Dot use developer tools on ' + host + '?');
+        check('/do shows developer tools card', await S("document.querySelector('#confirmWhat').textContent") === 'Let Epoch use developer tools on ' + host + '?');
         if (allow) await until(() => S('performance.now() - pendingAt >= 400'));
         await S(`document.querySelector('#${allow ? 'allow' : 'deny'}').click()`);
         await run;
@@ -81,7 +81,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
       { name: 'devtools_cdp', input: { method: 'Emulation.setDeviceMetricsOverride', params: { width: 400, height: 300, deviceScaleFactor: 1, mobile: false } } },
       { name: 'devtools_eval', input: { expression: 'innerWidth' } });
     await begin('Inspect this page');
-    check('Developer tools ask for the fixture host', await C("document.querySelector('.chat-consent-question').textContent") === 'Let Dot use developer tools on ' + host + '?');
+    check('Developer tools ask for the fixture host', await C("document.querySelector('.chat-consent-question').textContent") === 'Let Epoch use developer tools on ' + host + '?');
     await click('.consent-yes');
     await until(() => C('!S.busy&&!S.live'), 30000);
     const outputs = () => requests.at(-1).filter(m => m.role === 'tool').map(m => m.content);

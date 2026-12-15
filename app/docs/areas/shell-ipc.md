@@ -73,7 +73,7 @@ Settings → Outside agents lists the folders approved for each agent. Remove wi
 
 §318 gives the typed slash menu, omnibox suggestions, the `/` catalog and the site shield the Settings glass look under every theme and material (`shell/glass-menus.css`, loaded after the material sheets; doubled ids, three for the shield switches). The page is another view, so these panels are opaque, never blurred. Every `role=switch` row in the shield draws the Settings switch at its right; ids, text, order and handlers stay as they were.
 
-§325 gives the /do panel’s Yes/No card the chat card’s look (§322): no box or accent bar, an orange dot while Dot waits, and one No | Yes capsule with Yes in the text colour under every theme and material (`shell/confirm-card.css`, loaded last; doubled ids and `!important` beat the forced orange of `.primary` and the material lead buttons).
+§325 gives the /do panel’s Yes/No card the chat card’s look (§322): no box or accent bar, an orange dot while Epoch waits, and one No | Yes capsule with Yes in the text colour under every theme and material (`shell/confirm-card.css`, loaded last; doubled ids and `!important` beat the forced orange of `.primary` and the material lead buttons).
 
 §283 uses a native Windows title bar overlay, auto-hidden app menu, Ctrl shortcuts, argv links and local startup diagnostics.
 
@@ -91,7 +91,7 @@ Settings → Outside agents lists the folders approved for each agent. Remove wi
 
 §258 uses shell-only `tabs:menu` and `media:action` requests for pinned Visualize controls. Main checks the target HTTP(S) tab in the sender’s window.
 
-§249 calls `updates.onLaunch(first)` after startup window creation on packaged macOS builds so first launch outside `/Applications` shows one Dot prompt card (`Move Dot to Applications?`, `Not now` / `Move`).
+§249 calls `updates.onLaunch(first)` after startup window creation on packaged macOS builds so first launch outside `/Applications` shows one Epoch prompt card (`Move Epoch to Applications?`, `Not now` / `Move`).
 
 §256 amends §254: each error-ring line is tagged with its `profileId` (`null` for app-wide exceptions/rejections/child exits) and `incognito` flag (mapping `render-process-gone` `webContents` via `session` / `spaces.onSession`, falling back to `profiles.ofWebContents`), reports include only app-wide and sending-profile lines and never private-window lines, `replyTo` rejects `,`, `;`, `<`, `>`, `"`, whitespace and control characters in both main and shell, and `installErrorRing`'s `unhandledRejection` listener also writes the sanitized line to `console.error`.
 
@@ -109,9 +109,9 @@ Settings → Outside agents lists the folders approved for each agent. Remove wi
 
 §241 pauses both window capture shortcuts and main shortcut/menu/native routes while welcome is modal. Modal entry closes Peek and exits page fullscreen; the shell remains above native views. Captures close without restoring address focus, which can reopen suggestions independently of welcome. Sheets and tours clear old bar echoes. Choice descriptions are explicitly requested by the owner; provider rows still have no helper subtext.
 
-§237 registers `/copy link` (CmdOrCtrl+Shift+C), `/previous tab` (Ctrl+Tab) and `/next tab` (Ctrl+Shift+Tab) in the shared, rebindable command table, menu, Settings and shortcut sheet. Their defaults yield to saved owner assignments on the same physical key; only the conflicting new command becomes unbound, without rewriting or discarding the saved table. Menu accelerators, labels, matching and validation use the same effective binding. Clearing the collision restores the default. `tab-keys.js` handles matching before page/bar input; the existing exact-window route also handles key-up after focus moves. Shortcut recording suppresses these actions and native menus until cancelled, navigation or destruction. Copy reads the active tab's real HTTP(S)/owner-file URL, refuses Home, internal/error pages, active Safe Browsing warnings and every file address within Dot's own app directory, works in private windows and echoes “✓ Copied link” after clipboard success. Captions retains CmdOrCtrl+Alt+Shift+C. Rebindings without Control perform a single MRU step; held Control uses the tab manager's snapshot. Node regressions in `test/wave2-keys.js` cover legacy shortcut reload, collisions and copy refusals, with an in-memory clipboard. No new IPC grant or renderer bundle is added. §235 suggestions mark explicit site searches so Ask-mode bang queries resolve in main.
+§237 registers `/copy link` (CmdOrCtrl+Shift+C), `/previous tab` (Ctrl+Tab) and `/next tab` (Ctrl+Shift+Tab) in the shared, rebindable command table, menu, Settings and shortcut sheet. Their defaults yield to saved owner assignments on the same physical key; only the conflicting new command becomes unbound, without rewriting or discarding the saved table. Menu accelerators, labels, matching and validation use the same effective binding. Clearing the collision restores the default. `tab-keys.js` handles matching before page/bar input; the existing exact-window route also handles key-up after focus moves. Shortcut recording suppresses these actions and native menus until cancelled, navigation or destruction. Copy reads the active tab's real HTTP(S)/owner-file URL, refuses Home, internal/error pages, active Safe Browsing warnings and every file address within Epoch's own app directory, works in private windows and echoes “✓ Copied link” after clipboard success. Captions retains CmdOrCtrl+Alt+Shift+C. Rebindings without Control perform a single MRU step; held Control uses the tab manager's snapshot. Node regressions in `test/wave2-keys.js` cover legacy shortcut reload, collisions and copy refusals, with an in-memory clipboard. No new IPC grant or renderer bundle is added. §235 suggestions mark explicit site searches so Ask-mode bang queries resolve in main.
 
-§240 replaces the §238 bar card with Welcome to Dot, a trusted modal sheet over the page area. The pre-migration fresh/legacy detector is unchanged, and smoke/shot still require main's showMinimalStart test hook. Minimal explicitly switches shared AI features off and offers the quick tour; With AI enables them and opens provider setup. Closing leaves the switch alone. The optional tour uses stable data-tour hooks, contained keyboard focus, an inert shell backdrop, viewport fitting and centered fallback. It only navigates and points. Settings › AI uses a measured page route; §241.1 adds bundled example routes; main measures its fixed installed hook without reading fields. The shared tour.seen flag remembers dismissal/completion and suppresses auto offers only; /tour, Settings › About and Help › Take the tour always reopen. Node: test/welcome.js. Hidden: welcome. Captures remain in passAiOff. §239 gates Dot's own background jobs through one first-web-page promise when an owner tab or site-app page starts an HTTP(S) main-frame navigation in any window/profile. Home, internal/file pages, subframes and same-document changes do not release it. §425 turns off Chromium component updates in every mode.
+§240 replaces the §238 bar card with Welcome to Epoch, a trusted modal sheet over the page area. The pre-migration fresh/legacy detector is unchanged, and smoke/shot still require main's showMinimalStart test hook. Minimal explicitly switches shared AI features off and offers the quick tour; With AI enables them and opens provider setup. Closing leaves the switch alone. The optional tour uses stable data-tour hooks, contained keyboard focus, an inert shell backdrop, viewport fitting and centered fallback. It only navigates and points. Settings › AI uses a measured page route; §241.1 adds bundled example routes; main measures its fixed installed hook without reading fields. The shared tour.seen flag remembers dismissal/completion and suppresses auto offers only; /tour, Settings › About and Help › Take the tour always reopen. Node: test/welcome.js. Hidden: welcome. Captures remain in passAiOff. §239 gates Epoch's own background jobs through one first-web-page promise when an owner tab or site-app page starts an HTTP(S) main-frame navigation in any window/profile. Home, internal/file pages, subframes and same-document changes do not release it. §425 turns off Chromium component updates in every mode.
 
 §234 amendment: The AI-off IPC check remains after exact-sender admission and before UI mutations. It covers singular dashboard chat/generation, Looks changes, watch re-finding and model image-card actions; manual image actions, local widget refresh and local Recall remain available.
 
@@ -119,7 +119,7 @@ Settings → Outside agents lists the folders approved for each agent. Remove wi
 
 §233 stamps final `data-dot-scheme` beside material. Scheme-scoped opposite treatments add milky light Smoked, brushed dark Instrument with a recessed address display, light halftone Ink on night paper and cream/red Phosphor print without glow/spill. Phosphor light cards/popovers have a 1px inset 25% accent ring and soft neutral shadow; non-lead buttons have an 8% accent fill. Hard-coded ink and native surface endpoints follow tokens; material rules still change no content geometry or theme tokens. Owner-colour keys get a contrasting label; Ink owner-colour fields use its paper. Native material shots pin their mode; Classic without overrides is unchanged. Settings shows Mode, Main colour and Second colour only for themes with modes, and Reset colours only with overrides. See [format, options and renewal](extensions-plugins.md).
 
-§232 scopes contrast corrections to Ink, Instrument and Dot light: quiet text keeps full opacity, structural separators use muted ink, disabled navigation retains 65% opacity, sleeping tab labels stay readable, and downloads counts/rings keep contrasting paint. Instrument uses dark idle LEDs and a dark ring around orange lamps while its address controls stay light on dark fields. Classic Dot light uses accent/foreground-mixed text and primary fills with background-coloured primary labels; its corrections exclude themes naming another material. Classic dark and Smoked paint stay unchanged.
+§232 scopes contrast corrections to Ink, Instrument and Epoch light: quiet text keeps full opacity, structural separators use muted ink, disabled navigation retains 65% opacity, sleeping tab labels stay readable, and downloads counts/rings keep contrasting paint. Instrument uses dark idle LEDs and a dark ring around orange lamps while its address controls stay light on dark fields. Classic Epoch light uses accent/foreground-mixed text and primary fills with background-coloured primary labels; its corrections exclude themes naming another material. Classic dark and Smoked paint stay unchanged.
 
 §229–§231 share the four-material selector mapping in `materials/base.css`; each material owns its values and unique artwork. Instrument uses opaque metal, pressed wells, raised keys and dark fields with light controls; Ink uses paper/ink inverse rows and outermost-only halftone shadows anchored outside scroll clips; Phosphor uses red mono chrome and static glow with neutral sans reading bodies. Their popover/row/field radii are 10/6/6, 4/2/3 and 6/3/3 px. No content geometry or theme tokens are redefined. Smoked keeps its §228 paint declarations, checked by fingerprint. Fields show focus through their surface, code-focused cards get no ring, and other controls retain quiet keyboard rings. ID-qualified inverse rows exclude submenus; primary keys override shared media paint, selected pins retain material fills and readable media indicators, Instrument button children keep light field labels, and swipe strokes follow each material. Ink extension badges use ink text. Native rendering and Ink shadow precedence remain separate verification.
 
@@ -143,14 +143,14 @@ Settings → Outside agents lists the folders approved for each agent. Remove wi
 
 §150 lets native Find hand off to the focused installed Docs/chat document host or owning Notes panel before normal page find. Only a fixed renderer entry point is executed; it returns whether an open editor handled Find. This adds no IPC channel or sender grant.
 
-§185: Dot declares web pages (`public.html`, `public.xhtml`) as well as web links, so macOS offers it as the default browser; `open-file` opens such a page in a tab.
+§185: Epoch declares web pages (`public.html`, `public.xhtml`) as well as web links, so macOS offers it as the default browser; `open-file` opens such a page in a tab.
 
 §187: `app.on('login')` asks in the bar (`http-auth` card with user name and password, shell replies only); the values go to Chromium and are never kept.
 
 §191: under auto-hide the vertical tab rail is a 4 px edge revealed over the page (`ui:rail-reveal`).
 §308: the rail's bottom arrow collapses it from 184 px to a 48 px column of icons (`ui:rail-collapse`); each profile keeps the choice in settings `tabRail.collapsed`.
 
-§199: presentation mode (sharing from Dot, or `/present`) hides other tabs' titles and the bookmarks row, holds notifications and blurs sensitive pages.
+§199: presentation mode (sharing from Epoch, or `/present`) hides other tabs' titles and the bookmarks row, holds notifications and blurs sensitive pages.
 
 §336: Settings always open in the parent profile's window, from a Private window's bar, menu or card alike (`openSettingsFor`). A Private window's chat dock uses the memory-only session.
 
@@ -163,7 +163,7 @@ Settings → Outside agents lists the folders approved for each agent. Remove wi
 <!-- generated:files:start -->
 - [command-list.js](../../command-list.js) — Shared names and help for the bar and the model&#39;s command index.
 - [command-menu.js](../../command-menu.js) — Shared grouping for the owner&#39;s compact command menu. Unknown sources retain their own category.
-- [command-sources.js](../../command-sources.js) — Where the bar&#39;s commands come from, and whether each source&#39;s commands show in the bar, per profile. Dot&#39;s own commands &#40;source &#39;dot&#39;&#41; always…
+- [command-sources.js](../../command-sources.js) — Where the bar&#39;s commands come from, and whether each source&#39;s commands show in the bar, per profile. Epoch&#39;s own commands &#40;source &#39;dot&#39;&#41; always…
 - [external-apps.js](../../external-apps.js) — External protocols are owner actions, bound to the initiating site&#39;s current document.
 - [feedback.js](../../feedback.js) — Owner feedback capture, payload construction and cookie-less submission &#40;ARCHITECTURE.md §245, §253–§256, §365&#41;.
 - [first-web-page.js](../../first-web-page.js) — Session-wide quiet-launch gate. Owner tabs and site-app pages report navigation starts; no URLs are retained.
@@ -184,13 +184,13 @@ Settings → Outside agents lists the folders approved for each agent. Remove wi
 - [pages/phase-f.css](../../pages/phase-f.css) — Styles for phase f.
 - [pages/settings-controls.js](../../pages/settings-controls.js) — Enhance native settings controls while retaining their existing event handlers.
 - [pages/settings-field.js](../../pages/settings-field.js) — Static halftone field behind Settings.
-- [pages/settings-glass.css](../../pages/settings-glass.css) — dot://settings glass &#40;§317&#41;. Loaded only by settings.html, after every other sheet; settings.css stays the shared row grammar for other pages.…
+- [pages/settings-glass.css](../../pages/settings-glass.css) — epoch://settings glass &#40;§317&#41;. Loaded only by settings.html, after every other sheet; settings.css stays the shared row grammar for other pages.…
 - [pages/settings-glyphs.js](../../pages/settings-glyphs.js) — Dot-matrix glyphs for the Settings pages &#40;317&#41;: 5×5 patterns drawn as SVG dots.
 - [pages/settings-groups.js](../../pages/settings-groups.js) — Section selection stays in the window, never in profile storage. Section descriptions are search words only &#40;163&#41;.
 - [pages/settings-preview.js](../../pages/settings-preview.js) — The same trusted design factories and GPU helpers used by Home.
-- [pages/settings.css](../../pages/settings.css) — dot://settings.
+- [pages/settings.css](../../pages/settings.css) — epoch://settings.
 - [pages/settings.html](../../pages/settings.html) — Markup for Settings.
-- [pages/settings.js](../../pages/settings.js) — dot://settings. Talks to main only through window.dotInternal &#40;preload-internal.js&#41;; main checks the sender too.
+- [pages/settings.js](../../pages/settings.js) — epoch://settings. Talks to main only through window.dotInternal &#40;preload-internal.js&#41;; main checks the sender too.
 - [pages/tour-example/article.html](../../pages/tour-example/article.html) — No leading header comment &#40;html&#41;.
 - [pages/tour-example/plain.css](../../pages/tour-example/plain.css) — No leading header comment &#40;css&#41;.
 - [pages/tour-example/restyled.css](../../pages/tour-example/restyled.css) — User origin important rules beat the linked plain sheet without altering saved site styles.
@@ -198,19 +198,19 @@ Settings → Outside agents lists the folders approved for each agent. Remove wi
 - [pages/wave2-settings.js](../../pages/wave2-settings.js) — The existing settings writer validates the complete keyword/shortcut table before persisting it.
 - [pages/wave2.css](../../pages/wave2.css) — Styles for wave2.
 - [paths.js](../../paths.js) — Where things live, in development and inside the packaged app. No Electron import &#40;node tabs.js uses it&#41;.
-- [phone.js](../../phone.js) — Handoff is app-wide: only the focused Dot window may publish its active web tab.
+- [phone.js](../../phone.js) — Handoff is app-wide: only the focused Epoch window may publish its active web tab.
 - [preload-shell.js](../../preload-shell.js) — Preload for the shell view &#40;the top bar&#41; only. Web tabs get no preload; the settings page has its own &#40;pages/&#41;. This file is the shell&#60;-&#62;main…
-- [presentation.js](../../presentation.js) — §199: presentation mode. On while a page in Dot shares the screen &#40;from the screen card&#39;s Share until that tab goes to another page or closes&#41; or…
+- [presentation.js](../../presentation.js) — §199: presentation mode. On while a page in Epoch shares the screen &#40;from the screen card&#39;s Share until that tab goes to another page or closes&#41;…
 - [qr.js](../../qr.js) — Byte-mode QR, error correction M, versions 1–15. No renderer or network dependencies.
 - [settings-store.js](../../settings-store.js) — Typed settings with defaults and validation, shared by every main-process module. No Electron at the top level.
 - [shell/agent-panel.css](../../shell/agent-panel.css) — One request, its activity and one live input. The history gives way to a decision.
-- [shell/confirm-card.css](../../shell/confirm-card.css) — §325: the /do agent&#39;s Yes/No card reads like the chat&#39;s &#40;§322&#41;: no box or accent bar, an orange dot while Dot waits, one No &#124; Yes capsule. Loaded…
+- [shell/confirm-card.css](../../shell/confirm-card.css) — §325: the /do agent&#39;s Yes/No card reads like the chat&#39;s &#40;§322&#41;: no box or accent bar, an orange dot while Epoch waits, one No &#124; Yes capsule.…
 - [shell/external-apps.css](../../shell/external-apps.css) — externalAppSheet &#123; position:fixed; z-index:135; top:calc&#40;var&#40;--bar-h&#41; + 10px&#41;; width:min&#40;420px,calc&#40;100vw - 24px&#41;&#41;; max-height:calc&#40;100vh -…
 - [shell/external-apps.js](../../shell/external-apps.js) — App links wait here for an owner action; a chip never expands or launches itself.
-- [shell/feedback.css](../../shell/feedback.css) — Send feedback sheet sharing Dot&#39;s current look and material tokens.
+- [shell/feedback.css](../../shell/feedback.css) — Send feedback sheet sharing Epoch&#39;s current look and material tokens.
 - [shell/feedback.js](../../shell/feedback.js) — Trusted shell sheet for Send feedback &#40;ARCHITECTURE.md §245, §253–§256, §365&#41;.
-- [shell/glass-menus.css](../../shell/glass-menus.css) — Glass menus &#40;§318&#41;: the typed slash menu, omnibox suggestions, the / button&#39;s catalog and the site shield in dot://settings&#39; look &#40;§317&#41;. Loaded…
-- [shell/index.html](../../shell/index.html) — Markup for Dot.
+- [shell/glass-menus.css](../../shell/glass-menus.css) — Glass menus &#40;§318&#41;: the typed slash menu, omnibox suggestions, the / button&#39;s catalog and the site shield in epoch://settings&#39; look &#40;§317&#41;. Loaded…
+- [shell/index.html](../../shell/index.html) — Markup for Epoch.
 - [shell/materials/base.css](../../shell/materials/base.css) — Shared material element mapping; values live in each material, never theme tokens.
 - [shell/materials/ink.css](../../shell/materials/ink.css) — Ink: core material values and its distinctive surface treatment.
 - [shell/materials/instrument.css](../../shell/materials/instrument.css) — Instrument: core material values and its distinctive surface treatment.
@@ -236,7 +236,7 @@ Settings → Outside agents lists the folders approved for each agent. Remove wi
 - [shell/wave2.js](../../shell/wave2.js) — These pages are painted by the shell. Their backing tabs have no preload, page adapter or IPC.
 - [shell/wave3-ai.css](../../shell/wave3-ai.css) — 70: the AI card and the bar&#39;s Recall rows. Look tokens only, so every look and the light theme carry over.
 - [shell/wave3-ai.js](../../shell/wave3-ai.js) — 70: the AI card &#40;rewrite, ask about this space, video summary&#41; and the bar&#39;s Recall rows. Model and page text are always text nodes; main keeps…
-- [shell/welcome.css](../../shell/welcome.css) — Welcome sheets and the inert spotlight share Dot&#39;s current look tokens.
+- [shell/welcome.css](../../shell/welcome.css) — Welcome sheets and the inert spotlight share Epoch&#39;s current look tokens.
 - [shell/welcome.js](../../shell/welcome.js) — Trusted welcome sheets and optional spotlight. The tour only navigates and points.
 - [shortcuts.js](../../shortcuts.js) — One command table drives menu accelerators, recording and the shell&#39;s shortcut hints.
 - [sidebar.js](../../sidebar.js) — Owner-only web panels, outside the tab/agent registry. Panels share the profile session.

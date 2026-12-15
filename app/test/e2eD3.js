@@ -365,7 +365,7 @@ module.exports = async h => {
     check('an agent reading the checkout learns no card value', !read.includes(full) && !read.includes('4242'), read.slice(0, 300));
     browser.close();
 
-    // ---------------- §332: Dot & 1Password login autofill, OTP, Save to 1Password, Settings transfer ----------------
+    // ---------------- §332: Epoch & 1Password login autofill, OTP, Save to 1Password, Settings transfer ----------------
     const settingsStore = require('../settings-store'), onepassword = require('../onepassword');
     const vStore = vault.of(P0);
     await vStore.ready;
@@ -433,9 +433,9 @@ else process.exit(1);
       const lo1 = await open(at('127.0.0.1', '/d3/login')), L1 = tabs.wcOf(lo1);
       const postsBeforeLoginFill = posts.length;
       await ownerClick(L1, '[name=email]');
-      check('dot login field shows saved Dot vault entry', !!await shown() && (await popText()).includes('dot@x.test'));
+      check('dot login field shows saved Epoch vault entry', !!await shown() && (await popText()).includes('dot@x.test'));
       key(L1, 'Down'); key(L1, 'Return');
-      check('picking Dot login fills username and password without submitting', !!await until(async () => await val(L1, '[name=email]') === 'dot@x.test'
+      check('picking Epoch login fills username and password without submitting', !!await until(async () => await val(L1, '[name=email]') === 'dot@x.test'
         && await val(L1, '[name=password]') === 'dot-password-1') && posts.length === postsBeforeLoginFill);
       const evLogin = await evs(L1);
       check('login fill emits input and change events', ['input:email', 'change:email', 'input:password', 'change:password'].every(e => evLogin.includes(e)), evLogin);
@@ -546,7 +546,7 @@ else process.exit(1);
       check('the initiating Settings page gets only item numbers and total', counts[0]?.done === 1 && counts.at(-1)?.done === counts[0].total &&
         counts.every((p, i) => Object.keys(p).sort().join() === 'done,total' && Number.isInteger(p.total) && p.total === counts[0].total &&
           Number.isInteger(p.done) && (!i || counts[i - 1].done < p.done)));
-      check('transfer copies Dot login+TOTP to 1Password and skips duplicate', copied
+      check('transfer copies Epoch login+TOTP to 1Password and skips duplicate', copied
         && vStore.listFor(`127.0.0.1:${PORT}`).length === 2
         && JSON.parse(fs.readFileSync(opStateFile, 'utf8')).items.some(it => it.additional_information === 'dot@x.test' && it.fields.some(f => f.type === 'OTP' && f.value.includes('JBSWY3DPEHPK3PXP')))
         && JSON.parse(fs.readFileSync(opStateFile, 'utf8')).items.filter(it => it.additional_information === 'op@x.test').length === 1,
@@ -556,11 +556,11 @@ else process.exit(1);
       check('first clear click arms confirmation without deleting', !!await until(() => I(`document.getElementById('opClearTransferred').textContent.includes('Confirm removal')`))
         && vStore.listFor(`127.0.0.1:${PORT}`).length === 2);
       await I(`document.getElementById('opClearTransferred').click(); true`);
-      check('second clear click removes only verified transferred login from Dot', !!await until(() => I(`document.getElementById('opClearTransferred').hidden`), 6000)
+      check('second clear click removes only verified transferred login from Epoch', !!await until(() => I(`document.getElementById('opClearTransferred').hidden`), 6000)
         && vStore.listFor(`127.0.0.1:${PORT}`).map(x => x.username).join(',') === 'op@x.test');
 
       const allOpCalls = fs.readFileSync(opCallsFile, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse);
-      check('Dot never edits an existing item', allOpCalls.every(c => c.args[0] !== 'item' || c.args[1] !== 'edit'));
+      check('Epoch never edits an existing item', allOpCalls.every(c => c.args[0] !== 'item' || c.args[1] !== 'edit'));
       check('1Password passwords never appear in op argv', allOpCalls.every(c => !JSON.stringify(c.args).includes('NewTopSecret!99')
         && !JSON.stringify(c.args).includes('dot-password-1') && !JSON.stringify(c.args).includes('dup-password')));
     } finally {
@@ -586,7 +586,7 @@ else process.exit(1);
       check('picking Use strong password fills both password fields', !!await until(async () => await val(SU, '[name=password]') === genPw
         && await val(SU, '[name=confirm]') === genPw, 4000));
       const preRows = await until(() => { const rows = vStore.listFor(`127.0.0.1:${PORT}`); return rows.length ? rows : null; }, 4000) || [];
-      check('generated password is presaved to Dot vault at pick time', preRows.length === 1 && preRows[0].username === ''
+      check('generated password is presaved to Epoch vault at pick time', preRows.length === 1 && preRows[0].username === ''
         && (await vStore.secret(preRows[0].id)) === genPw, preRows);
       const postsBeforeSignup = posts.length;
       await SU.executeJavaScript(`document.querySelector('[name=email]').value = 'gen@x.test'; document.querySelector('form').requestSubmit(); true`);

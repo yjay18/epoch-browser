@@ -1,4 +1,4 @@
-// §205: sources that jump. /ask and Ask about this space tell the model to cite each claim as [n "exact words"]; Dot keeps
+// §205: sources that jump. /ask and Ask about this space tell the model to cite each claim as [n "exact words"]; Epoch keeps
 // a quote only when those words are on that page (else the citation stays a plain [n]), and the bar draws each kept one
 // as a link: it opens that page's tab and selects the words there, scrolled into view, or opens the page at them.
 'use strict';

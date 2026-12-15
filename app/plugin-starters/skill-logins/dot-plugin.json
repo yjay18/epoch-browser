@@ -2,7 +2,7 @@
   "id": "skill-logins",
   "name": "Logins",
   "version": "1.0.0",
-  "author": "Dot",
+  "author": "Epoch",
   "description": "Fill a saved login without revealing it",
   "provides": [
     "skill"

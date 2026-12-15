@@ -27,8 +27,8 @@ function validate(d) {
   const revisions = d.revisions.map(r => { content(r); if (!Number.isSafeInteger(r.at) || r.at < 0) throw Error('Invalid revision'); return { title: r.title, markdown: r.markdown, at: r.at, by: r.by }; });
   return { pinned: d.pinned ?? false, ...(d.deletedAt !== undefined ? { deletedAt: d.deletedAt } : {}), ...(d.kind ? { kind: d.kind } : {}), id: d.id, title: d.title, markdown: d.markdown, by: d.by, createdAt: d.createdAt, updatedAt: d.updatedAt, ...(d.chatId ? { chatId: d.chatId } : {}), folderId: d.folderId ?? null, placementVersion: d.placementVersion ?? 0, ...(d.folderSuggestion ? { folderSuggestion: folders.pathParts(d.folderSuggestion).join('/') } : {}), order: d.order ?? 0, revisions };
 }
-const link = id => 'dot://docs/' + id;
-const linkId = url => typeof url === 'string' && /^dot:\/\/docs\/[a-f0-9]{16}$/.test(url) ? url.slice(11) : null;
+const link = id => 'epoch://docs/' + id;
+const linkId = url => typeof url === 'string' && /^(?:epoch|dot):\/\/docs\/[a-f0-9]{16}$/.test(url) ? url.slice(-16) : null;
 const clone = x => x && structuredClone(x);
 function create(P) {
   const dir = !P?.incognito && P?.dir ? path.join(P.dir, 'docs') : null, docs = new Map(), locks = new Map(), listeners = new Set(), undos = new Map();
@@ -216,15 +216,15 @@ const of = P => { if (!instances.has(P)) instances.set(P, create(P)); return ins
 of.drop = id => { for (const [P, s] of instances) if (P.id === id) { s.dispose(); instances.delete(P); } for (const k of drafts.keys()) if (k.startsWith(id + ':')) drafts.delete(k); };
 function open(W, id) {
   const s = of(W.profile); if (id !== undefined && !s.has(id)) throw Error('Doc not found');
-  const url = id ? link(id) : 'dot://docs', t = W.tabs.list().tabs.find(t => t.url === url);
+  const url = id ? link(id) : 'epoch://docs', t = W.tabs.list().tabs.find(t => t.url === url);
   return { ok: true, tabId: t ? (W.tabs.activate(t.id), t.id) : W.tabs.create({ url: require('./tabs').normalizeInput(url).url }) };
 }
-function workspace(W) { const t = W.tabs.list().tabs.find(t => t.url === 'dot://docs') || W.tabs.list().tabs.find(t => t.url?.startsWith('dot://docs/')); if (t) { W.tabs.activate(t.id); return { ok: true, tabId: t.id }; } return open(W); }
+function workspace(W) { const t = W.tabs.list().tabs.find(t => t.url === 'epoch://docs') || W.tabs.list().tabs.find(t => t.url?.startsWith('epoch://docs/')); if (t) { W.tabs.activate(t.id); return { ok: true, tabId: t.id }; } return open(W); }
 function newDoc(W) {
   try { return open(W, of(W.profile).add({ title: 'Untitled', markdown: '' }).id); } catch (e) { return { ok: false, error: 'bad-input', message: e.message === FULL ? FULL : 'Doc could not be saved' }; }
 }
 function openDrawing(W, id) {
-  const url = 'dot://draw/' + id, t = W.tabs.list().tabs.find(t => t.url === url);
+  const url = 'epoch://draw/' + id, t = W.tabs.list().tabs.find(t => t.url === url);
   return { ok: true, id, tabId: t ? (W.tabs.activate(t.id), t.id) : W.tabs.create({ url: require('./tabs').normalizeInput(url).url }) };
 }
 // 161: /draw and the Notes menu open the profile's one canvas; a drawing listed as a note of its own (§159) still opens from its row.
@@ -284,7 +284,7 @@ async function cardFor(W, kind, ref) {
 function cardOpen(W, c) {
   if (typeof c === 'string') {
     if (!require('./pages/draw-core').validLink(c)) throw Error('Invalid link');
-    const item = /^dot:\/\/(docs|draw)\/([a-f0-9]{16})$/.exec(c);
+    const item = /^(?:epoch|dot):\/\/(docs|draw)\/([a-f0-9]{16})$/.exec(c);
     if (item) return item[1] === 'docs' ? open(W, item[2]) : openDrawing(W, item[2]);
     return { ok: true, id: W.tabs.create({ url: require('./tabs').normalizeInput(c).url, newItem: true }) };
   }
@@ -396,7 +396,7 @@ function register(c) {
     const s = of(m.profile);
     if (!subscribed.has(s)) { subscribed.add(s);
       // 155: a note file that is present but not a valid note is never hidden without a word; said once per profile and run
-      if (s.unreadable()) c.forProfile?.(m.profile)?.notify?.({ title: 'Dot · notes', body: (s.unreadable() === 1 ? '1 note' : s.unreadable() + ' notes') + ' could not be opened · the files were kept' });
+      if (s.unreadable()) c.forProfile?.(m.profile)?.notify?.({ title: 'Epoch · notes', body: (s.unreadable() === 1 ? '1 note' : s.unreadable() + ' notes') + ' could not be opened · the files were kept' });
       s.onChange((id, event) => { if (id) require('./chat-viewer').docChanged(m.profile, id); for (const W of c.windows()) if (W.profile === m.profile) for (const wc of [...W.tabs.internalContents('docs'), ...W.tabs.internalContents('chat'), ...[W.notesView?.webContents].filter(Boolean)]) if (!wc.isDestroyed()) wc.send('docs:changed', { id, ...event }); }); }
     if (!sources.has(m.sender)) {
       sources.add(m.sender);
@@ -484,7 +484,7 @@ function register(c) {
       if (!s.drawings.has(p.open)) throw Error('Invalid drawing');
       const tab = W.tabs.idOf(sender);
       if (tab == null) throw Error('Drawing unavailable');
-      const url = require('./tabs').normalizeInput('dot://draw/'+p.open).url;
+      const url = require('./tabs').normalizeInput('epoch://draw/'+p.open).url;
       setImmediate(() => { if (!sender.isDestroyed() && W.tabs.wcOf(tab) === sender) sender.loadURL(url).catch(()=>{}); });
       return {ok:true};
     }
@@ -528,7 +528,7 @@ function register(c) {
   D('image-read', ['reference'], ({ reference }, { profile }) => ({ ok: true, url: assets.dataURL(profile, reference) }));
   D('library', [], (p, m, s) => ({ ok: true, library: s.drawings.library() }), 'draw');
   D('library-save', ['library'], ({ library }, m, s) => { s.drawings.setLibrary(library); return { ok: true }; }, 'draw');
-  D('copy', ['data'], async ({ data }) => { const { clipboard, nativeImage } = require('electron'); if (require('./pages/draw-core').validLink(data) && data.startsWith('dot://draw/') && data.includes('#')) { await clipboard.writeText(data); return { ok: true }; } await clipboard.writeImage(nativeImage.createFromBuffer(pngBytes(data, 48 * 1024 * 1024))); return { ok: true }; });
+  D('copy', ['data'], async ({ data }) => { const { clipboard, nativeImage } = require('electron'); if (require('./pages/draw-core').validLink(data) && data.startsWith('epoch://draw/') && data.includes('#')) { await clipboard.writeText(data); return { ok: true }; } await clipboard.writeImage(nativeImage.createFromBuffer(pngBytes(data, 48 * 1024 * 1024))); return { ok: true }; });
   // ids: only those elements (a selection or a frame's contents); clear: no paper behind them
   D('export', ['id', 'format', 'data', 'ids', 'clear', 'paper', 'scale', 'copy'], async ({ id, format, data, ids, clear, paper, scale, copy }, { W, profile }, s) => {
     if (!['png','svg','pdf','excalidraw','mermaid'].includes(format) || (paper !== undefined && !['dark','white'].includes(paper)) || (scale !== undefined && ![1,2,3].includes(scale)) || (copy !== undefined && (typeof copy !== 'boolean' || (copy && !['svg','mermaid'].includes(format))))) throw Error('Invalid drawing');

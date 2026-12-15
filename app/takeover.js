@@ -1,4 +1,4 @@
-// Agent takeover: the owner pauses an AI task (Dot's /do or an outside MCP agent), drives, and hands back. Snapshots
+// Agent takeover: the owner pauses an AI task (Epoch's /do or an outside MCP agent), drives, and hands back. Snapshots
 // (before/after outlines, never field values), the local text diff, the See-mode recorder (isolated world 1004, masked)
 // and the hand-back message. Main process; Electron is required inside functions.
 // OWNER: TAKEOVER builder (pass 4.5). Contract: ARCHITECTURE.md 17.6. Self-check: node takeover.js
@@ -7,7 +7,7 @@
 const NOT_RUN = 'not run: the owner took over before this step — see hand-back';
 const CORRECTED = 'not run: the owner sent a correction before this action. Reconsider the plan using their latest instruction.';
 const MODES = Object.freeze(['pause', 'see']);
-const WHYS = ['owner', 'request', 'cap', 'steps']; // steps: Dot's agent reached its step cap (pass 4.6)
+const WHYS = ['owner', 'request', 'cap', 'steps']; // steps: Epoch's agent reached its step cap (pass 4.6)
 const SEE_WORLD = 1004; // 1001 agent, 1002 favicons, 1003 autofill capture
 const LIMITS = Object.freeze({ tabs: 4, snapshotChars: 1500, diffChars: 6000, logChars: 4000, logLines: 200, noteChars: 1000,
   perDocEvents: 500, shotWidth: 768, shotQuality: 60, totalChars: 24000 });
@@ -48,7 +48,7 @@ const pctx = P => (ctx && P && typeof ctx.forProfile === 'function' ? ctx.forPro
 
 /**
  * One pausable task. tabs() -> the Page handles it used (ghost handles or tabs.pageFor pages, a visible one carrying
- * tabId), current first; images() -> whether its model takes pictures. onStop (optional): the owner stopped it from Dot.
+ * tabId), current first; images() -> whether its model takes pictures. onStop (optional): the owner stopped it from Epoch.
  */
 function task({ profile, owner = '', ownerKind = 'agent', label = '', tabs = () => [], images = () => false, onStop, onSteer, workspaceSnapshot } = {}) {
   const T = { id: 't' + (++seq), profile, owner: clip(owner, 80), ownerKind: ownerKind === 'mcp' ? 'mcp' : 'agent', label: clip(label, 200),
@@ -194,7 +194,7 @@ function pause(P, { taskId, ghostId, mode = 'pause', why = 'owner', reason } = {
   if (!MODES.includes(mode)) return BAD;
   const hit = pick(P, { taskId, ghostId }, mode === 'see' ? ['running', 'pausing', 'paused'] : ['running']);
   if (!hit.length) return NOTHING;
-  // several at once (/pause, the bar): only one tab comes to the front, Dot's own run first, else the one that acted last;
+  // several at once (/pause, the bar): only one tab comes to the front, Epoch's own run first, else the one that acted last;
   // the others stay where they are ("go to its tab" shows them)
   const lead = hit.find(T => T.ownerKind === 'agent') || hit.slice().sort((a, b) => b.lastBusy - a.lastBusy)[0];
   for (const T of hit) wantPause(T, { mode, why, reason, focus: ghostId != null ? ghostId : null, ...(hit.length > 1 && T !== lead ? { front: false } : {}) });
@@ -222,8 +222,8 @@ function request(T, reason) {
   wantPause(T, { mode: 'pause', why: 'request', reason: why, now: true });
   const c = pctx(T.profile);
   if (c && typeof c.prompt === 'function' && T.why === 'request') {
-    // the card has no timeout and may sit in a window the owner is not looking at: say so once outside Dot too
-    try { if (typeof c.notify === 'function') c.notify({ title: 'Dot · the agent needs you', body: `${T.owner || 'an agent'}: ${why}` }); } catch {}
+    // the card has no timeout and may sit in a window the owner is not looking at: say so once outside Epoch too
+    try { if (typeof c.notify === 'function') c.notify({ title: 'Epoch · the agent needs you', body: `${T.owner || 'an agent'}: ${why}` }); } catch {}
     const ctrl = new AbortController();
     T.card = ctrl;
     Promise.resolve(c.prompt({ kind: 'takeover', origin: T.owner || 'agent', text: needsText(why),
@@ -255,7 +255,7 @@ function handoff(T, page, kind, probe) {
     if (Notification?.isSupported() && T.verificationNotice !== key) {
       T.verificationNotice = key;
       const reply = kind === 'one-time code'; // the reply goes only to this page's code field on this host, never to the model
-      notice = new Notification({ title: `Dot needs you on ${host}: ${kind}`, body: reply ? 'Reply with the code, or open Dot' : 'Open Dot to continue', hasReply: reply, ...(reply ? { replyPlaceholder: 'Code' } : {}) });
+      notice = new Notification({ title: `Epoch needs you on ${host}: ${kind}`, body: reply ? 'Reply with the code, or open Epoch' : 'Open Epoch to continue', hasReply: reply, ...(reply ? { replyPlaceholder: 'Code' } : {}) });
       notice.on('click', () => { if (T.verification) { bringFront(T); const w = c?.win?.(); w?.show(); w?.focus(); } });
       if (reply) notice.on('reply', (_e, text) => { if (T.verification === verification) require('./autofill').replyCode(page, url, text).catch(() => {}); });
       notice.show();
@@ -361,7 +361,7 @@ function halt(T) {
 const one = (P, taskId) => (typeof taskId === 'string' ? pick(P, { taskId })[0] || null : null);
 /** Stop: the task ends; a held call is told "stopped by the owner". */
 function stop(P, taskId) { const T = one(P, taskId); if (!T) return NOTHING; halt(T); return { ok: true }; }
-/** P's window is closing: each of its tasks stops (a held call is told so; Dot's agent ends 'stopped'). */
+/** P's window is closing: each of its tasks stops (a held call is told so; Epoch's agent ends 'stopped'). */
 function endProfile(P) { for (const T of [...tasks.values()]) if (sameProfile(T, P)) halt(T); }
 /** Keep this tab, end task: the current tab stays as a normal tab and the task ends (pass 4's take over). */
 function keepAndEnd(P, taskId) {
@@ -378,7 +378,7 @@ function keepAndEnd(P, taskId) {
 // Only the tab's native input hook can attest to a visible page click/key; DOM focus/scroll never pauses a task.
 const OWNER_INPUT = new Set(['mouseDown', 'rawKeyDown', 'keyDown']);
 /**
- * tabs' input hook (main): a running Dot task (chat, Ask, /do) that works in visible tab tabId pauses itself, exactly as
+ * tabs' input hook (main): a running Epoch task (chat, Ask, /do) that works in visible tab tabId pauses itself, exactly as
  * Pause does (the action in flight finishes first), and the bar and the chat offer Hand back.
  */
 function onOwnerInput(tabId, input, P, manager) {
@@ -426,7 +426,7 @@ function show(P, taskId) {
   return tabId == null ? NOTHING : { ok: true, tabId };
 }
 
-// A correction belongs to a specific *running* Dot turn and one of its
+// A correction belongs to a specific *running* Epoch turn and one of its
 // current ghost pages. Unlike Hand back this never changes task state.
 const interactive = T => !!T.onSteer && !T.stopped && !T.verification && !T.waiting && T.state === 'running';
 const steerable = T => interactive(T) && !T.review;
@@ -477,7 +477,7 @@ function cleanUrl(u) {
   const s = String(u == null ? '' : u);
   let x;
   try { x = new URL(s); } catch { return clip(s, 300); }
-  if (x.protocol === 'file:') { try { return require('./tabs').isHomeUrl(s) ? 'dot://home' : '(a Dot page)'; } catch { return '(a Dot page)'; } }
+  if (x.protocol === 'file:') { try { return require('./tabs').isHomeUrl(s) ? 'epoch://home' : '(an Epoch page)'; } catch { return '(an Epoch page)'; } }
   if (!/^https?:$/.test(x.protocol)) return clip(x.protocol + '…', 300);
   const q = [...x.searchParams].map(([k, v]) => encodeURIComponent(k) + '=' + (SECRET_KEY.test(k) ? '…' : encodeURIComponent(v))).join('&');
   return clip(x.origin + x.pathname + (q ? '?' + q : ''), 300);
@@ -539,7 +539,7 @@ function outline(a) {
   }
   const loose = all(FIELDS).filter(el => !el.form && !(el.parentElement && el.parentElement.isContentEditable));
   if (loose.length && forms.length < 6) forms.push(formOf('(no form)', loose));
-  // frames: a same-site one is searched for payment fields too; one Dot cannot look into (another site's, as hosted card
+  // frames: a same-site one is searched for payment fields too; one Epoch cannot look into (another site's, as hosted card
   // fields are) makes the page unsafe to photograph. Tiny frames (trackers) cannot show a card number.
   let framePay = false, opaque = false;
   for (const f of all('iframe, frame, embed, object')) {
@@ -674,7 +674,7 @@ function diff(before, after) {
   return { text: text.replace(/\n$/, ''), lines: count, ambiguous, shown };
 }
 
-/** Never photograph a page that had a payment field, a frame Dot could not look into, or that could not be read at all. */
+/** Never photograph a page that had a payment field, a frame Epoch could not look into, or that could not be read at all. */
 const unsafeShot = s => sessionTabs(s).some(t => t.snap.payment || t.snap.opaque || (t.snap.unreadable && !t.snap.gone));
 const keyOf = (pg, i) => (pg.isGhost ? 'g' + pg.id : pg.tabId != null ? 't' + pg.tabId : 'p' + i);
 const labelOf = (pg, i) => `tab ${i + 1} · ${pg.isGhost ? 'ghost' : 'visible'}`;
@@ -961,7 +961,7 @@ function buildHandBack({ task: t, before, after, log = null, note = '', images =
   parts.push(`<after>\n${esc([tabsText(after), ...extras(after)].join('\n'))}\n</after>`);
   const d = diff(before, after);
   parts.push(`<changes>\n${esc(d.text || 'no changes found in the page outlines')}\n</changes>`);
-  if (typeof log === 'string') parts.push(`<owner-actions note="recorded by Dot while the owner drove; passwords and payment fields are masked">\n${esc(log)}\n</owner-actions>`);
+  if (typeof log === 'string') parts.push(`<owner-actions note="recorded by Epoch while the owner drove; passwords and payment fields are masked">\n${esc(log)}\n</owner-actions>`);
   let text = parts.join('\n');
   if (text.length > LIMITS.totalChars) text = text.slice(0, LIMITS.totalChars - 20) + '\n[… cut]';
   const pics = arr(images, 2).filter(i => i && i.mime === 'image/jpeg' && typeof i.data === 'string' && i.data.length);
@@ -1050,7 +1050,7 @@ if (require.main === module) {
     // 1. running: checkpoint is null at once; a pause mid-action is "pausing" until it settles, then "paused"
     let headings = OUT.headings;
     const g = fakePage(7, url => ({ ...OUT, url, title: 'Cart', headings }));
-    const tk = task({ profile: P, owner: 'Dot agent', ownerKind: 'agent', label: 'buy socks', tabs: () => [g], images: () => true });
+    const tk = task({ profile: P, owner: 'Epoch agent', ownerKind: 'agent', label: 'buy socks', tabs: () => [g], images: () => true });
     assert.equal(tk.state(), 'running'); assert.equal(await tk.checkpoint(), null);
     assert.equal(sent.at(-1)[0], 'takeover:update'); assert.equal(sent.at(-1)[1].tasks[0].state, 'running');
     let settle;
@@ -1093,7 +1093,7 @@ if (require.main === module) {
     await handBack(P, { taskId: tk.id }); await c2;
     assert.equal(hb2.images.length, 2); assert.match(hb2.text, /no changes found in the page outlines/);
     const pay = fakePage(9, url => ({ ...OUT, url, payment: true }));
-    const tp = task({ profile: P, owner: 'Dot agent', tabs: () => [pay], images: () => true });
+    const tp = task({ profile: P, owner: 'Epoch agent', tabs: () => [pay], images: () => true });
     pause(P, { taskId: tp.id }); await tick0(5);
     let hb3; const c3 = tp.checkpoint().then(x => { hb3 = x; });
     await handBack(P, { taskId: tp.id }); await c3;
@@ -1114,12 +1114,12 @@ if (require.main === module) {
     assert.ok(gated.every(p => p.gateOf() === null), 'no used page keeps a gate that blocks the owner'); stop(P, gatedTask.id);
     // 4. request: pauses at once (its own call is in flight), a no-timeout card, the tab only comes forward on "take over"
     surfaced.length = 0;
-    const tr = task({ profile: P, owner: 'Dot agent', tabs: () => [fakePage(12, u => ({ ...OUT, url: u }))] });
+    const tr = task({ profile: P, owner: 'Epoch agent', tabs: () => [fakePage(12, u => ({ ...OUT, url: u }))] });
     let rq; const rP = tr.busy(tr.request('sign in to x.test: no saved login').then(x => { rq = x; }));
     await tick0(5);
     assert.equal(tr.state(), 'paused'); assert.equal(tr.why(), 'request'); assert.deepEqual(surfaced, [], 'the agent asking never yanks the screen');
     const [req, opt] = prompts.at(-1);
-    assert.deepEqual([req.kind, req.origin, req.text, req.safe, opt.timeoutMs], ['takeover', 'Dot agent', 'needs you to sign in to x.test (no saved login)', 'later', 0]);
+    assert.deepEqual([req.kind, req.origin, req.text, req.safe, opt.timeoutMs], ['takeover', 'Epoch agent', 'needs you to sign in to x.test (no saved login)', 'later', 0]);
     assert.deepEqual(req.choices.map(c => c.id), ['takeover', 'later']);
     assert.equal(list(P).find(x => x.id === tr.id).reason, 'sign in to x.test: no saved login');
     assert.equal(list(P).find(x => x.id === tr.id).needs, 'needs you to sign in to x.test (no saved login)', 'the bar and the panel say it the same way');
@@ -1132,7 +1132,7 @@ if (require.main === module) {
     assert.ok(opt.signal.aborted, 'the card goes away at hand back');
     // 5. keep this tab: hand back with keepTab keeps the surfaced ghost as a tab; keepAndEnd ends the task
     kept.length = 0;
-    const tkp = task({ profile: P, owner: 'Dot agent', tabs: () => [fakePage(13, u => ({ ...OUT, url: u }))] });
+    const tkp = task({ profile: P, owner: 'Epoch agent', tabs: () => [fakePage(13, u => ({ ...OUT, url: u }))] });
     pause(P, { ghostId: 13 }); await tick0(5);
     let hk; const ck = tkp.checkpoint().then(x => { hk = x; });
     await handBack(P, { ghostId: 13, keepTab: true }); await ck;
@@ -1299,14 +1299,14 @@ if (require.main === module) {
     pause(P, { taskId: tb.id }); await tick0(5);
     let hbb; const cb = tb.checkpoint().then(x => { hbb = x; });
     await handBack(P, { taskId: tb.id }); await cb;
-    assert.deepEqual(hbb.images, [], 'no screenshot of a page Dot could not read'); tb.end();
+    assert.deepEqual(hbb.images, [], 'no screenshot of a page Epoch could not read'); tb.end();
     assert.equal(normalizeSnap({ opaque: true }).opaque, true);
     // only the task's tab and tabs opened from it reach the hand-back; the owner's bank tab in another space does not
     const strip = new Map([[1, { id: 1, url: 'https://shop.test/cart', title: 'Cart', opener: null }]]);
     _setEnv({ tabsOf: () => ({ listAll: () => ({ spaces: { home: { tabs: [...strip.values()].filter(t => t.id !== 3) }, work: { tabs: [...strip.values()].filter(t => t.id === 3) } } }),
       openerOf: id => (strip.get(id) || {}).opener ?? null, activate() {}, wcOf: () => null }) });
     const vis = { tabId: 1, isGhost: false, isHome: false, url: () => 'https://shop.test/cart', title: () => 'Cart', exec: async () => ({ ...OUT, url: 'https://shop.test/cart' }) };
-    const tv = task({ profile: P, owner: 'Dot agent', tabs: () => [vis] });
+    const tv = task({ profile: P, owner: 'Epoch agent', tabs: () => [vis] });
     pause(P, { taskId: tv.id }); await tick0(5);
     strip.set(2, { id: 2, url: 'https://pay.test/popup', title: 'Pay', opener: 1 });
     strip.set(4, { id: 4, url: 'https://pay.test/next', title: 'Next', opener: 2 });
@@ -1326,8 +1326,8 @@ if (require.main === module) {
     // /see while paused switches the mode
     assert.equal(pause(P, { mode: 'see' }).ok, true); assert.equal(tm.mode(), 'see');
     await handBack(P, { taskId: tm.id }); tm.end();
-    // the agent asking: one notification outside Dot; the surfaced flag says when its ghost is out as a tab
-    const tn = task({ profile: P, owner: 'Dot agent', tabs: () => [fakePage(22, u => ({ ...OUT, url: u }))] });
+    // the agent asking: one notification outside Epoch; the surfaced flag says when its ghost is out as a tab
+    const tn = task({ profile: P, owner: 'Epoch agent', tabs: () => [fakePage(22, u => ({ ...OUT, url: u }))] });
     _setEnv({ ghostOf: () => ({ surface: () => ({ ok: true, tabId: 99 }), submerge: () => ({ ok: true }), keep: () => ({ ok: true }) }) });
     const rn = tn.busy(tn.request('two-step code')).catch(() => {});
     await tick0(5);
@@ -1335,20 +1335,20 @@ if (require.main === module) {
     assert.equal(list(P).find(x => x.id === tn.id).surfaced, false, 'a request never yanks the screen');
     show(P, tn.id); assert.equal(list(P).find(x => x.id === tn.id).surfaced, true, '"go to its tab" brings it out');
     await handBack(P, { taskId: tn.id }); await rn; tn.end();
-    // several tasks paused at once: only Dot's own run comes to the front; the outside agent's ghost waits for "go to its tab"
+    // several tasks paused at once: only Epoch's own run comes to the front; the outside agent's ghost waits for "go to its tab"
     const out9 = [];
     _setEnv({ ghostOf: () => ({ surface: id => { out9.push(id); return { ok: true, tabId: 200 + id }; }, submerge: () => ({ ok: true }), keep: () => ({ ok: true }) }) });
-    const ta = task({ profile: P, owner: 'Dot agent', tabs: () => [fakePage(30, u => ({ ...OUT, url: u }))] });
+    const ta = task({ profile: P, owner: 'Epoch agent', tabs: () => [fakePage(30, u => ({ ...OUT, url: u }))] });
     const tx = task({ profile: P, owner: 'busy-agent', ownerKind: 'mcp', tabs: () => [fakePage(31, u => ({ ...OUT, url: u }))] });
     await tx.busy(Promise.resolve());
     assert.equal(pause(P, {}).ok, true); await tick0(10);
     assert.deepEqual([ta.state(), tx.state(), out9], ['paused', 'paused', [30]]);
     assert.equal(list(P).find(x => x.id === tx.id).surfaced, false);
     await handBack(P, {}); ta.end(); tx.end();
-    // front screen: the owner's click, scroll or typing in the visible tab a Dot task works in pauses it at once (no
+    // front screen: the owner's click, scroll or typing in the visible tab an Epoch task works in pauses it at once (no
     // tab switch); a mouse move, a ⌘ shortcut, another tab, another profile or an outside agent's ghost never does
     const front = { tabId: 41, isHome: false, url: () => 'https://a.test/', title: () => 'A', exec: async () => ({ ...OUT, url: 'https://a.test/' }) };
-    const tf = task({ profile: P, owner: 'Dot chat', tabs: () => [front] });
+    const tf = task({ profile: P, owner: 'Epoch chat', tabs: () => [front] });
     tf.step('Opening a.test');
     assert.equal(list(P).find(x => x.id === tf.id).step, 'Opening a.test', 'the live step line');
     for (const i of [{ type: 'mouseMove' }, { type: 'keyDown', modifiers: ['meta'], trusted: true, visible: true }, { type: 'mouseUp' }]) assert.equal(onOwnerInput(41, i, P), false, i.type);
@@ -1374,7 +1374,7 @@ if (require.main === module) {
     assert.deepEqual(watch(P, tf.id, true).error, 'not-found', 'a front-screen task has nothing to watch');
     const peeks = [];
     _setEnv({ ghostOf: () => ({ peek: (id, on) => { peeks.push([id, on]); return { ok: true, peek: on ? id : null }; } }) });
-    const tg = task({ profile: P, owner: 'Dot chat', tabs: () => [fakePage(60, u => ({ ...OUT, url: u }))] });
+    const tg = task({ profile: P, owner: 'Epoch chat', tabs: () => [fakePage(60, u => ({ ...OUT, url: u }))] });
     assert.deepEqual(watch(P, tg.id, true), { ok: true, watching: 60 });
     assert.equal(tg.state(), 'running', 'watching never pauses');
     assert.deepEqual(watch(P, null, false), { ok: true, watching: null });

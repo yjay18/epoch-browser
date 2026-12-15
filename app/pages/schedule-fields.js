@@ -20,7 +20,7 @@
     if (r.paused || paused) return 'Paused';
     const times = (r.clocks || []).map(c => c.next).filter(Number.isFinite), at = times.length ? Math.min(...times) : null;
     if (at !== null) { const minutes = Math.ceil((at - now) / 60000); return minutes <= 0 ? 'Due now' : minutes < 60 ? 'in ' + minutes + ' min' : minutes < 1440 ? 'in ' + Math.ceil(minutes / 60) + ' h' : 'in ' + Math.ceil(minutes / 1440) + ' d'; }
-    return r.triggers?.some(t => t.kind === 'open') ? 'When Dot opens' : r.triggers?.some(t => t.kind === 'change') ? 'Watching for changes' : 'No trigger';
+    return r.triggers?.some(t => t.kind === 'open') ? 'When Epoch opens' : r.triggers?.some(t => t.kind === 'change') ? 'Watching for changes' : 'No trigger';
   }
   // A name derived from the goal when the owner leaves Name empty; unique among the other schedules.
   function name(goal, taken = []) {

@@ -85,7 +85,7 @@ module.exports = async function pass46(h) {
     check('settings says so: "as the provider reports", spend tagged plan', /OpenCode[\s\S]*as the provider reports/.test(r.plan) && /plan/.test(r.spend), r);
     // /do on OpenCode: one session for the whole task (several calls), the agent panel shows the plan tag
     agent.setProvider(null);
-    agent.setGhost(null); // Dot's /do works in a ghost tab
+    agent.setGhost(null); // Epoch's /do works in a ghost tab
     r = await I(`dotInternal.ai.setModel('opencode', 'plain-model')`);
     const n1 = ocReqs().length;
     const d1 = await S(`agent('do', 'find the copper kettle')`);
@@ -123,10 +123,10 @@ module.exports = async function pass46(h) {
     check('a step cap under 10 is refused', r.ok === false && r.error === 'bad-input', r);
     // pass 4.6 review: a check-in never sits in front of a card that asks (the spend cap, a confirm, a takeover request)
     const kindNow = () => S(`document.querySelector('#prompt').hidden ? '' : document.querySelector('#prompt').dataset.kind`);
-    const ciP = mainExports.promptIn(P0, { kind: 'checkin', origin: 'Dot agent', text: 'has taken 30 steps · still working', choices: [{ id: 'continue', label: 'continue' }, { id: 'stop', label: 'stop' }], safe: 'continue' });
+    const ciP = mainExports.promptIn(P0, { kind: 'checkin', origin: 'Epoch agent', text: 'has taken 30 steps · still working', choices: [{ id: 'continue', label: 'continue' }, { id: 'stop', label: 'stop' }], safe: 'continue' });
     await until(async () => (await kindNow()) === 'checkin', 4000);
     const capAc = new AbortController();
-    const capP = mainExports.promptIn(P0, { kind: 'cap', origin: 'Dot agent', text: 'paused · the next step would pass this task\'s $0.25 spending cap · $0.23 spent',
+    const capP = mainExports.promptIn(P0, { kind: 'cap', origin: 'Epoch agent', text: 'paused · the next step would pass this task\'s $0.25 spending cap · $0.23 spent',
       choices: [{ id: 'continue', label: 'continue (raise cap)' }, { id: 'stop', label: 'stop' }], safe: 'later' }, { signal: capAc.signal });
     check('pass 4.6 review: a waiting check-in gives way at once to a card that asks', await ciP === 'continue' && !!await until(async () => (await kindNow()) === 'cap', 4000)
       && await S(`document.querySelector('#promptMore').textContent`) === '', await kindNow());
@@ -138,13 +138,13 @@ module.exports = async function pass46(h) {
     const nOff = mainExports.notified.length;
     const run = S(`dot.agent.do('read the page again and again', false, true)`); // Background on: the ghost panel shows it
     const ci = await until(async () => (await kindNow()) === 'checkin' && card(), 8000);
-    check('a check-in card every 5 steps: continue / take over / stop', !!ci && /^Check-in\s+Dot agent Has taken (5|10) steps on “read the page again and again” · .+ so far · still working$/.test(ci.text)
+    check('a check-in card every 5 steps: continue / take over / stop', !!ci && /^Check-in\s+Epoch agent Has taken (5|10) steps on “read the page again and again” · .+ so far · still working$/.test(ci.text)
       && JSON.stringify(ci.choices.map(x => x.split(':')[0])) === '["continue","takeover","stop"]', ci);
-    check('…and a notification: the agent has taken 5 steps on <task> · $X so far', mainExports.notified.slice(nOff).some(n => n.title === 'Dot · agent check-in'
+    check('…and a notification: the agent has taken 5 steps on <task> · $X so far', mainExports.notified.slice(nOff).some(n => n.title === 'Epoch · agent check-in'
       && /^the agent has taken 5 steps on “read the page again and again” · .+ so far$/.test(n.body)), mainExports.notified.slice(nOff));
     const sc = await until(async () => (await kindNow()) === 'steps' && card(), 8000);
     check('a check-in never pauses: the agent went on to the step cap unanswered', !!sc && calls === 12, { calls });
-    check('the step cap pauses on a card: continue (+50 steps) / take over / stop', !!sc && /^Step cap\s+Dot agent Paused · this task reached its 12-step cap · .+ so far$/.test(sc.text)
+    check('the step cap pauses on a card: continue (+50 steps) / take over / stop', !!sc && /^Step cap\s+Epoch agent Paused · this task reached its 12-step cap · .+ so far$/.test(sc.text)
       && /^continue:Continue \(\+50 steps\)/.test(sc.choices[0]) && JSON.stringify(sc.choices.map(x => x.split(':')[0])) === '["continue","takeover","stop"]', sc);
     await sleep(1200); // kept: proves nothing runs while the card waits
     check('while the card waits, nothing runs', calls === 12, { calls });
@@ -166,7 +166,7 @@ module.exports = async function pass46(h) {
       step: li.querySelector('.step').textContent, hand: li.querySelector('[data-act=hand]').hidden ? '' : li.querySelector('[data-act=hand]').textContent,
       modes: [...li.querySelectorAll('[data-mode]')].map(b => b.dataset.mode + ':' + b.getAttribute('aria-pressed')), ends: [...li.querySelectorAll('.ends button')].map(b => b.textContent),
       note: li.querySelector('.hand input').placeholder, take: li.querySelector('[data-act=take]').hidden } : null)(document.querySelector('#list li'))`), 8000);
-    check('ghost panel while paused: the owner once, "paused · you’re driving", hand back first, a pause | see switch, the end actions grouped', !!gcard && gcard.kind === '' && gcard.owner === 'Dot agent'
+    check('ghost panel while paused: the owner once, "paused · you’re driving", hand back first, a pause | see switch, the end actions grouped', !!gcard && gcard.kind === '' && gcard.owner === 'Epoch agent'
       && gcard.step === 'Paused · you’re driving' && gcard.hand === 'Hand back · +50 steps' && gcard.take === true && JSON.stringify(gcard.modes) === '["pause:true","see:false"]'
       && JSON.stringify(gcard.ends) === '["Keep tab, end task","Stop"]', gcard);
 

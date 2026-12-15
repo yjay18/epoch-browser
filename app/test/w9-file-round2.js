@@ -265,7 +265,7 @@ async function reopenAndDuplicate() {
 }
 async function senderGuards() {
   const W = manager(), m = W.tabs, handlers = {}, trust = require('../internal-pages');
-  const docs = m.create({ url: tabs.normalizeInput('dot://docs').url }), chat = m.create({ url: tabs.CHAT_URL });
+  const docs = m.create({ url: tabs.normalizeInput('epoch://docs').url }), chat = m.create({ url: tabs.CHAT_URL });
   const dock = new View().webContents; dock.mainFrame.url = tabs.CHAT_URL + '?dock=1'; m.dockView('chat', dock);
   const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
   const sandbox = { settings: require('../settings-store'), ipcMain: { handle: (ch, fn) => handlers[ch] = fn }, profiles: { ofSender: () => P, isUnlocked: () => true },

@@ -22,7 +22,7 @@ vm.runInContext('let sidebarState, resourceState, performanceTimer, performanceR
   vm.runInContext(`renderSidebar(${JSON.stringify(state(false))})`, context); assert.equal(polls, 0);
   vm.runInContext(`renderSidebar(${JSON.stringify(state(true))})`, context); assert.equal(polls, 1); assert.equal(intervals.size, 1);
   pending(status); await new Promise(setImmediate);
-  assert.equal($('#ramUsage').textContent, 'Dot uses 3.1 of 16 GB'); assert.equal($('#cpuUsage').textContent, '24.0%');
+  assert.equal($('#ramUsage').textContent, 'Epoch uses 3.1 of 16 GB'); assert.equal($('#cpuUsage').textContent, '24.0%');
   assert.equal($('#ramEnabled').checked, true); assert.equal($('#cpuEnabled').checked, true); assert.equal($('#ramLimit').attrs['aria-disabled'], 'false');
   const top = $('#performanceTabs').children;
   assert.deepEqual(top[0].children.map(n => n.textContent), ['<private page title>', 'Close'], 'shared memory and unavailable Sleep are omitted; titles stay text');
@@ -41,7 +41,7 @@ vm.runInContext('let sidebarState, resourceState, performanceTimer, performanceR
   [...intervals.values()][0](); assert.equal(polls, 3);
   vm.runInContext(`renderSidebar(${JSON.stringify(state(false))})`, context); assert.equal(intervals.size, 0);
   pending({ ...status, ramMB: 9999 }); await new Promise(setImmediate);
-  assert.equal($('#ramUsage').textContent, 'Dot uses 3.1 of 16 GB', 'a closed panel ignores late metrics');
+  assert.equal($('#ramUsage').textContent, 'Epoch uses 3.1 of 16 GB', 'a closed panel ignores late metrics');
   vm.runInContext(`renderSidebar(${JSON.stringify(state(true))})`, context); assert.equal(polls, 4);
   pending(status); await new Promise(setImmediate);
   vm.runInContext(`renderSidebar(${JSON.stringify({ ...state(true), active: 'another' })})`, context); assert.equal(intervals.size, 0);

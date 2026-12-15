@@ -2,7 +2,7 @@
 'use strict';
 (() => {
   function permissions(text) {
-    const reach = text.replace(/^add to Dot\?\s*/i, '').replace(/^it can /i, '').replace(/^it needs /i, 'Needs ');
+    const reach = text.replace(/^add to Epoch\?\s*/i, '').replace(/^it can /i, '').replace(/^it needs /i, 'Needs ');
     const [sites, cookies] = reach.split(/, including /i);
     return [sites && sites[0].toUpperCase() + sites.slice(1), cookies && 'Read ' + cookies].filter(Boolean);
   }
@@ -57,7 +57,7 @@
         const img = el('img'); img.alt = ''; img.width = img.height = 32;
         img.onload = () => glyph.replaceChildren(img); img.src = p.icon;
       }
-      const name = el('strong', null, p.origin), question = el('span', null, 'Add to Dot?');
+      const name = el('strong', null, p.origin), question = el('span', null, 'Add to Epoch?');
       title.id = 'consentHeading'; title.append(name, question); head.append(glyph, title);
       const list = el('ul', 'consent-permissions');
       for (const text of permissions(p.text)) list.append(el('li', null, text));

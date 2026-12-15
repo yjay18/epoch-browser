@@ -71,7 +71,7 @@
   "node importers/files.js",
   "node importers/index.js",
   "node agents-registry.js",
-  "node bin/dot-mcp.js --selftest",
+  "node bin/epoch-mcp.js --selftest",
   "node mcp-server.js",
   "node profiles.js",
   "node migrate.js",

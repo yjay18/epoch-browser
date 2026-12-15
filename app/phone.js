@@ -1,4 +1,4 @@
-// Handoff is app-wide: only the focused Dot window may publish its active web tab.
+// Handoff is app-wide: only the focused Epoch window may publish its active web tab.
 'use strict';
 const { webUrl } = require('./site-apps');
 let ctx, activity, current = null, published = '';

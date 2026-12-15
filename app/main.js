@@ -71,7 +71,7 @@ const incognito = require('./incognito'), pip = require('./pip'), split = requir
 const tabGroups = require('./tab-groups'), tabActions = require('./tab-actions');
 // Chrome client hints and session policy remain active with component updates off.
 const streaming = require('./streaming');
-// Chrome extensions (ARCHITECTURE.md 31): per profile, in its space sessions; the bar's action buttons and the store's Add to Dot
+// Chrome extensions (ARCHITECTURE.md 31): per profile, in its space sessions; the bar's action buttons and the store's Add to Epoch
 const extensions = require('./extensions');
 // pass D3 (ARCHITECTURE.md 42): the owner's saved addresses and cards, and the suggestion list that fills them
 const wallet = require('./wallet'), ownerFill = require('./owner-fill');
@@ -84,7 +84,7 @@ if (SMOKE || SHOT) Object.assign(require('electron').shell, { openExternal: asyn
 const SHOT_ARG = SHOT ? process.argv[SHOT_AT + 1] : undefined;
 const SHOT_DIR = SHOT_ARG && !SHOT_ARG.startsWith('-') ? path.resolve(process.cwd(), SHOT_ARG) : null;
 /** --profile=<id>: open that profile's window (17.3.3; tests use it). */
-// §283: Dot's own flags come before a `--`; after it (Windows link and file associations) every argument is a link or a file.
+// §283: Epoch's own flags come before a `--`; after it (Windows link and file associations) every argument is a link or a file.
 const flagArgs = argv => { const i = argv.indexOf('--'); return i < 0 ? argv : argv.slice(0, i); };
 const profileArg = argv => (flagArgs(argv).find(a => typeof a === 'string' && a.startsWith('--profile=')) || '').slice('--profile='.length) || null;
 const PROFILE_ARG = profileArg(process.argv);
@@ -151,7 +151,7 @@ if (SMOKE || SHOT) {
   });
 }
 
-// One Dot per userData (17.3.3): a second launch hands its --profile to the running app, which opens or focuses it.
+// One Epoch per userData (17.3.3): a second launch hands its --profile to the running app, which opens or focuses it.
 // Test modes skip the lock: e2e's relaunch child reuses the folder of a harness that is still running.
 const pendingLinks = [];
 let started = false; // startup has opened its first window or site app: links go straight to the router
@@ -161,7 +161,7 @@ app.on('open-url', (e, url) => {
   if (started) navigation.external(profiles.lastUsed(), url).catch(() => {});
   else if (pendingLinks.length < 32) pendingLinks.push(url);
 });
-// §185: macOS lists Dot as a possible default browser only because it also opens web pages; one opened from Finder lands in a tab
+// §185: macOS lists Epoch as a possible default browser only because it also opens web pages; one opened from Finder lands in a tab
 const pendingFiles = [];
 const WINDOWS = process.platform === 'win32';
 const windowsFiles = (argv, cwd = process.cwd()) => WINDOWS ? argv.slice(1)
@@ -255,7 +255,7 @@ function newWindow(P, fill, opts = {}) {
   if (!SMOKE && !SHOT) W.win.focus();
   return { ok: true };
 }
-/** §311: Open a fresh Dot window for P (or its base profile when invoked from incognito). */
+/** §311: Open a fresh Epoch window for P (or its base profile when invoked from incognito). */
 function openNewWindow(P) {
   const target = P?.incognito ? profiles.base(P) : P;
   if (!target) return { ok: false, error: 'no-window', message: 'open a profile first' };
@@ -267,7 +267,7 @@ function openNewWindow(P) {
 function createWindow(P, { fill, body, bounds } = {}) {
   const W = { profile: P, win: null, shellView: null, tabs: null, dock: null, dockOpen: false, ghostView: null, ghostsOpen: false, overlayOpen: false, barH: BAR_H,
     memory: require('./w6-memory'), viewPrefs: OFFSCREEN, barRevealed: false, railRevealed: false, prompts: new Map(), shellReady: null, saveTimer: null, live: new Set(), pending: new Map(),
-    agentTabs: new Set(), winFs: false, fsTarget: null, fsOwned: false }; // pass FS (28): macOS full screen now, what Dot asked for, entered for a page; per window
+    agentTabs: new Set(), winFs: false, fsTarget: null, fsOwned: false }; // pass FS (28): macOS full screen now, what Epoch asked for, entered for a page; per window
   const firstOfP = !windowsOf(P).length;
   const crashed = firstOfP && require('./recovery').begin(P);
   W.safeMode = firstOfP && require('./launch-guard').safe(); // §207: two launches in a row never finished starting
@@ -295,11 +295,11 @@ function createWindow(P, { fill, body, bounds } = {}) {
   looks.attach(swc, P, 'shell'); // 17.3.2: every IPC resolves its profile from the sender
   win.on('blur', () => require('./phone').invalidate(W));
   win.on('focus', () => { require('./phone').update(W, true); if (allW.has(W) && W.tabs) setCurrent(W); bumpOrder(W); profiles.setLast(P); syncMenu(); });
-  // pass FS: macOS full screen (the green button, View › Enter full screen, ⌃⌘F, or Dot for a page's full screen)
+  // pass FS: macOS full screen (the green button, View › Enter full screen, ⌃⌘F, or Epoch for a page's full screen)
   win.on('enter-full-screen', () => { W.winFs = true; if (W.fsTarget === true) W.fsTarget = null; layout(W); syncMenu(); });
   win.on('leave-full-screen', () => {
     W.winFs = false;
-    if (W.fsTarget !== true) { // (true: Dot asked to enter again meanwhile, and macOS runs that next)
+    if (W.fsTarget !== true) { // (true: Epoch asked to enter again meanwhile, and macOS runs that next)
       const asked = W.fsTarget === false;
       W.fsTarget = null; W.fsOwned = false;
       if (!asked) endPageFs(W); // the owner left full screen during a page's full screen: the page leaves it too
@@ -377,7 +377,7 @@ function createWindow(P, { fill, body, bounds } = {}) {
     onDashboard: (from, to) => pluginHost.startTransition(P, from, to), // 17.8.3: the profile's start-page prefs on every home load
     onContextMenu: (id, params) => { navExtras.onContextMenu(id, params, P).catch(() => {}); },
     onCrashed: d => require('./recovery').log(P, d.reason, d.exitCode),
-    onHung: async id => { const choice = await prompt(W, { kind: 'hung', origin: 'Dot', text: 'This tab is not responding', choices: [{ id: 'wait', label: 'Wait' }, { id: 'reload', label: 'Reload' }], safe: 'wait' }); if (choice === 'reload') m.reload(id); },
+    onHung: async id => { const choice = await prompt(W, { kind: 'hung', origin: 'Epoch', text: 'This tab is not responding', choices: [{ id: 'wait', label: 'Wait' }, { id: 'reload', label: 'Reload' }], safe: 'wait' }); if (choice === 'reload') m.reload(id); },
     onClosed: c => { if (c?.id != null) require('./trail').forget(P, c.id); navExtras.onClosed(c, P); }
   });
   require('./home-themes').bindWindow(P, win);
@@ -444,7 +444,7 @@ async function offerRecovery(W, saved) {
   if (!alive(W)) return;
   const bodies = [saved, ...(saved.windows || [])];
   const count = bodies.reduce((n, b) => n + Object.values(b.spaces || {}).reduce((k, a) => k + a.length, 0), 0);
-  const title = W.safeMode ? 'Safe mode · Extensions off' : 'Dot quit unexpectedly';
+  const title = W.safeMode ? 'Safe mode · Extensions off' : 'Epoch quit unexpectedly';
   if (!count) {
     W.recoveryPending = false;
     if (W.safeMode) send(W, 'ui:echo', { text: title });
@@ -549,7 +549,7 @@ function closeWindow(W) {
   // pass D1 (25.4): an incognito window's session and memory stores are wiped; a locked parent takes its incognito window along
   try { if (P.incognito) { pctxs.delete(P.id); incognito.closed(P); } else incognito.parentClosed(P); } catch (e) { process.stderr.write(`incognito close: ${e.message}\n`); }
 }
-const titleOf = P => (P.incognito ? 'dot · incognito' : 'dot · ' + P.name);
+const titleOf = P => (P.incognito ? 'Epoch Browser · incognito' : 'Epoch Browser · ' + P.name);
 
 // Tabs are saved shortly after every change, not only on close, so a crash or a force quit keeps them.
 const SAVE_MS = 1500;
@@ -606,7 +606,7 @@ function layout(W) {
   const [width, height] = W.win.getContentSize();
   let options; try { options = plugins.of(W.profile).data.layout; } catch { options = { position: 'top' }; }
   W.barH = wantBarH(W.profile);
-  // A page's full screen hides Dot; macOS window full screen keeps the bar and tabs in their normal layout.
+  // A page's full screen hides Epoch; macOS window full screen keeps the bar and tabs in their normal layout.
   const page = W.tabs.fullscreenId() != null, autoHide = !WINDOWS && !!options.autoHide && !W.winFs;
   const shown = W.barRevealed || W.overlayOpen || W.ghostsOpen || W.prompts.size > 0 || W.live.size > 0;
   const visibleH = autoHide && !shown ? 4 : W.barH, top = visibleH;
@@ -788,7 +788,7 @@ function pageFullscreen(W, id, on) {
   }
   layout(W);
 }
-/** Dot ends a page's full screen (a tab switch, an urgent card, ⌘L, macOS leaving full screen): the layout comes back at once,
+/** Epoch ends a page's full screen (a tab switch, an urgent card, ⌘L, macOS leaving full screen): the layout comes back at once,
  *  then the page hears it through a constant snippet (Esc does the same through Chromium). */
 function endPageFs(W) {
   const id = alive(W) && W.tabs ? W.tabs.fullscreenId() : null;
@@ -895,7 +895,7 @@ async function importFromFlag(W, file) {
   if (r.error === 'cancelled' || r.error === 'no-window') return r;
   const text = r.ok ? `✓ keys saved for ${andList(r.imported)}${r.skipped.length ? ` · skipped ${andList(r.skipped)}` : ''} · the file was left as it was`
     : `keys not imported · ${r.message || r.error}`;
-  prompt(W, { kind: 'key', origin: 'Dot', text, choices: [{ id: 'ok', label: 'OK' }], safe: 'ok' }).catch(() => {});
+  prompt(W, { kind: 'key', origin: 'Epoch', text, choices: [{ id: 'ok', label: 'OK' }], safe: 'ok' }).catch(() => {});
   return r;
 }
 
@@ -903,8 +903,8 @@ async function importFromFlag(W, file) {
 const notified = [];
 function notify({ title, body } = {}) {
   if (require('./presentation').anyOn()) return; // §199: nothing pops up while the screen is shown to others
-  if (SMOKE || SHOT) { notified.push({ title: String(title || 'Dot'), body: String(body || '') }); return; }
-  try { const { Notification } = require('electron'); if (Notification.isSupported()) new Notification({ title: String(title || 'Dot'), body: String(body || '') }).show(); }
+  if (SMOKE || SHOT) { notified.push({ title: String(title || 'Epoch'), body: String(body || '') }); return; }
+  try { const { Notification } = require('electron'); if (Notification.isSupported()) new Notification({ title: String(title || 'Epoch'), body: String(body || '') }).show(); }
   catch (e) { process.stderr.write(`notify failed: ${e.message}\n`); }
 }
 
@@ -1099,7 +1099,7 @@ async function agentCall(W, P, fn, args, turn) {
     else if (m[1] === 'login') receipt.signedIn.add(String(m[2]).slice(0, 80));
   };
   const log = e => { note(e); send(W, 'agent:log', { runId, at: Date.now(), kind: e.kind, text: String(e.text ?? '') }); };
-  const runTab = receipt && args.prior?.length && m.has(W.panelTab) ? W.panelTab : agent.frontId(m); // the run stays bound to the tab active at the start (a split's page beside a Dot page), even if the user switches
+  const runTab = receipt && args.prior?.length && m.has(W.panelTab) ? W.panelTab : agent.frontId(m); // the run stays bound to the tab active at the start (a split's page beside an Epoch page), even if the user switches
   const focusRun = () => {
     if (!alive(W) || W.feedbackModal || W.welcomeModal || W.prompts.size || W.panelRun !== panelRun ||
         W.shellView.webContents.isDestroyed() || W.shellView.webContents.isCrashed()) return false;
@@ -1412,7 +1412,7 @@ function registerIpc() {
     return { ok: true, id };
   }, ['shell', 'chat']);
   // pass 4 (16.9): /chat and the bar's chat icon open the side panel beside the page; its "expand" (chat:expand) opens
-  // the full dot://chat tab, which then replaces the panel.
+  // the full epoch://chat tab, which then replaces the panel.
   handle('chat:open', (_p, meta) => ({ ok: true, open: setDock(Wof(meta.profile), true) }));
   handle('dashboard:chat', async ({id,kind}, {profile}) => {
     if(typeof id!=='string'||id.length>80)return BAD;
@@ -1519,7 +1519,7 @@ function buildMenu(target = focusedW()) {
         { label: 'Actual size', ...binding('/zoom reset'), click: on((W, P) => sidebar.focused(W) ? sidebar.action(W, 'reset') : navExtras.zoom('reset', P)) },
         { type: 'separator' },
         // pass D1 (25.6): ⌘P is the one new shortcut (the standard macOS print)
-        // through the bar's own /print and /pdf, so a refusal (the start page, a Dot page) shows there too
+        // through the bar's own /print and /pdf, so a refusal (the start page, an Epoch page) shows there too
         { label: 'Print…', ...binding('/print'), click: on(W => { W.shellView.webContents.executeJavaScript('printPage(false)').catch(() => {}); }) },
         { label: 'Save as PDF…', click: on(W => { W.shellView.webContents.executeJavaScript('printPage(true)').catch(() => {}); }) },
         { type: 'separator' },
@@ -1538,7 +1538,7 @@ function buildMenu(target = focusedW()) {
         { label: 'Notes', click: on(W => require('./docs').workspace(W)) },
         { label: 'New doc', click: on(W => { const r = require('./docs').newDoc(W); if (!r.ok) prompt(W, { kind: 'docs', origin: 'Notes', text: r.message, choices: [{ id: 'ok', label: 'OK' }], safe: 'ok' }); }) },
         { label: 'Take meeting notes', ...binding('/meeting notes'), click: on(W => { require('./captions').begin(W, 'sheet').then(r => { if (!r.ok) send(W, 'listen:error', r); }); }) },
-        { label: 'Talk to Dot', visible: settings.aiOn(), id: 'shortcut:/talk', click: on(W => send(W, 'voice:push', { toggle: true })) },
+        { label: 'Talk to Epoch', visible: settings.aiOn(), id: 'shortcut:/talk', click: on(W => send(W, 'voice:push', { toggle: true })) },
         { label: 'Read aloud', ...binding('/read aloud'), click: on(W => require('./read-aloud').start(W).catch(() => {})) },
         { label: 'Downloads', ...binding('/downloads'), click: on(W => focusShell(W, 'downloads')) }
       ]
@@ -1608,8 +1608,8 @@ function reportDamaged(W) {
   if (!lost.length) return;
   const names = lost.length > 1 ? `${lost.slice(0, -1).join(', ')} and ${lost.at(-1)}` : lost[0];
   const what = `your saved ${names} could not be read, so ${lost.length > 1 ? 'they' : 'it'} started fresh · a copy was kept as .bad · check settings`;
-  notify({ title: 'Dot · saved data', body: what[0].toUpperCase() + what.slice(1) });
-  W.shellReady.then(() => prompt(W, { kind: 'data', origin: 'Dot', text: what,
+  notify({ title: 'Epoch · saved data', body: what[0].toUpperCase() + what.slice(1) });
+  W.shellReady.then(() => prompt(W, { kind: 'data', origin: 'Epoch', text: what,
     choices: [{ id: 'settings', label: 'open settings' }, { id: 'dismiss', label: 'dismiss' }], safe: 'dismiss' }))
     .then(c => { if (c === 'settings' && alive(W)) return openSettingsFor(W.profile); }).catch(() => {});
 }
@@ -1620,15 +1620,15 @@ function reportMigration(W, mig) {
   if (!n || typeof n !== 'object') return;
   const names = a => { const l = (Array.isArray(a) ? a : []).map(f => DATA_NAMES[f] || String(f)); return l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0] || ''; };
   const bits = [];
-  if (n.late) bits.push(`an older Dot saved ${names(n.late)} here after the update · kept in the ${n.lateDir} folder in Dot's data folder, not merged`);
-  if (n.conflict) bits.push(`your ${names(n.conflict)} changed in both versions · this one is kept, the older Dot's copy is in the backup folder`);
-  if (n.adopted) bits.push(`your ${names(n.adopted)} from an older Dot were carried over`);
-  if (n.unreadable) bits.push(`your saved ${names(n.unreadable)} could not be read (file permissions), so ${n.unreadable.length > 1 ? 'they' : 'it'} started fresh · the old file is still in Dot's data folder`);
+  if (n.late) bits.push(`an older Epoch saved ${names(n.late)} here after the update · kept in the ${n.lateDir} folder in Epoch's data folder, not merged`);
+  if (n.conflict) bits.push(`your ${names(n.conflict)} changed in both versions · this one is kept, the older Epoch's copy is in the backup folder`);
+  if (n.adopted) bits.push(`your ${names(n.adopted)} from an older Epoch were carried over`);
+  if (n.unreadable) bits.push(`your saved ${names(n.unreadable)} could not be read (file permissions), so ${n.unreadable.length > 1 ? 'they' : 'it'} started fresh · the old file is still in Epoch's data folder`);
   for (const k of ['pending', 'shared', 'registry', 'error']) if (n[k]) process.stderr.write(`migration: ${k} ${JSON.stringify(n[k]).slice(0, 300)}\n`); // retried at the next launch
   if (!bits.length) return;
   const what = bits.join(' · ');
-  notify({ title: 'Dot · saved data', body: what[0].toUpperCase() + what.slice(1) });
-  W.shellReady.then(() => prompt(W, { kind: 'data', origin: 'Dot', text: what, choices: [{ id: 'dismiss', label: 'dismiss' }], safe: 'dismiss' })).catch(() => {});
+  notify({ title: 'Epoch · saved data', body: what[0].toUpperCase() + what.slice(1) });
+  W.shellReady.then(() => prompt(W, { kind: 'data', origin: 'Epoch', text: what, choices: [{ id: 'dismiss', label: 'dismiss' }], safe: 'dismiss' })).catch(() => {});
 }
 
 app.whenReady().then(async () => {
@@ -1649,7 +1649,7 @@ app.whenReady().then(async () => {
   if (!mig || mig.ok !== true) {
     const why = `migration: ${(mig && (mig.error || mig.message)) || 'failed'}`;
     if (SMOKE || SHOT) return report({ ok: false, error: why });
-    require('electron').dialog.showErrorBox('Dot could not update its saved data', `Nothing was changed. Dot will quit; try again, and if it keeps failing keep this message: ${why}`);
+    require('electron').dialog.showErrorBox('Epoch could not update its saved data', `Nothing was changed. Epoch will quit; try again, and if it keeps failing keep this message: ${why}`);
     return app.exit(1);
   }
   // The default session holds only the shells and internal pages: nothing is allowed, nothing downloads.
@@ -1837,7 +1837,7 @@ app.whenReady().then(async () => {
   reportDamaged(first);
   reportMigration(first, mig);
   if (restoreResult?.rolledBack) first.shellReady.then(() => prompt(first, {
-    kind:'data', origin:'Dot', text:'The restore didn’t finish. Your previous data is still in place.',
+    kind:'data', origin:'Epoch', text:'The restore didn’t finish. Your previous data is still in place.',
     choices:[{id:'dismiss',label:'Dismiss'}], safe:'dismiss'
   })).catch(()=>{});
   require('./updates').onLaunch(first);
@@ -1847,14 +1847,14 @@ app.whenReady().then(async () => {
 }).catch(error => {
   const issue = require('./recovery').startupMessage(error);
   if (SMOKE || SHOT) return report({ok:false,error:issue.error});
-  process.stderr.write('Dot startup: ' + issue.error + '\n');
+  process.stderr.write('Epoch startup: ' + issue.error + '\n');
   require('electron').dialog.showErrorBox(issue.title,issue.body + '\n\n' + app.getPath('userData'));
   app.exit(1); // never run normal quit-time writers against a partial launch
 });
 
 // A site asking for a client (identity) certificate never gets one: Electron's default would send the first match.
 // §217: a site asking for a client certificate (work and government sign-ins) asks in its tab's window which one to send, or
-// none. Only the certificates' names reach the bar; Chromium remembers the answer for that site until Dot quits.
+// none. Only the certificates' names reach the bar; Chromium remembers the answer for that site until Epoch quits.
 app.on('select-client-certificate', (e, wc, url, list, callback) => {
   e.preventDefault();
   const answer = cert => { try { callback(cert); } catch {} };
@@ -1874,7 +1874,7 @@ app.on('select-client-certificate', (e, wc, url, list, callback) => {
 });
 // §187: a site or proxy asking for HTTP authentication (basic or digest) asks in the bar of its tab's window. The user
 // name and password go from that card to Chromium only: never stored, logged, or shown to chat or agents. Pages outside
-// the owner's tabs (ghosts, Dot's own views) are refused, as before.
+// the owner's tabs (ghosts, Epoch's own views) are refused, as before.
 app.on('login', (e, wc, details, info, callback) => {
   e.preventDefault();
   if (!wc || wc.isDestroyed()) return callback();
@@ -1975,18 +1975,18 @@ function drawingDrop(W, ids, x, y) {
       const r = v.getBounds();
       return v.getVisible() && px>=r.x && py>=r.y && px<r.x+r.width && py<r.y+r.height;
     });
-    const target = peer.tabs.list().tabs.find(t => peer.tabs.viewOf(t.id) === view && /^dot:\/\/draw\/[a-f0-9]{16}$/.test(t.url));
+    const target = peer.tabs.list().tabs.find(t => peer.tabs.viewOf(t.id) === view && /^epoch:\/\/draw\/[a-f0-9]{16}$/.test(t.url));
     if (!target) return null;
     const refs = [];
     for (const tid of new Set(ids)) {
       const t = rows.find(row => row.id === tid);
       if (!t || t.url === target.url) continue;
-      const item = /^dot:\/\/(docs|draw)\/([a-f0-9]{16})$/.exec(t.url);
+      const item = /^epoch:\/\/(docs|draw)\/([a-f0-9]{16})$/.exec(t.url);
       if (item) refs.push([item[1] === 'docs' ? 'note' : 'draw', item[2]]);
       else if (/^https?:\/\//i.test(t.url)) refs.push(['tab', String(tid)]);
     }
     const r = view.getBounds();
-    return refs.length ? { wc: view.webContents, id: target.url.slice(11), refs, x:px-r.x, y:py-r.y } : null;
+    return refs.length ? { wc: view.webContents, id: target.url.slice(-16), refs, x:px-r.x, y:py-r.y } : null;
   }
   return null;
 }
@@ -2146,7 +2146,7 @@ app.on('before-quit', e => {
   importers.shutdown().catch(() => process.stderr.write('Import cleanup failed\n')).then(() => { importsStopped = true; app.quit(); }); // a failed cleanup must not block quitting; startup removes stale copies
 }); // 27.3: each profile's windows are saved once, all of them, as they close
 app.on('window-all-closed', () => app.quit());
-// 68: Dot launched as a site app has no browser window yet; the Dock icon opens one
+// 68: Epoch launched as a site app has no browser window yet; the Dock icon opens one
 app.on('activate', () => { if (started && !allW.size && profiles.lastUsed()) profiles.open(profiles.lastUsed().id).catch(() => {}); });
 
 // for e2e and shot; nothing else imports main.js

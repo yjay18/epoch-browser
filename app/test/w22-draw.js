@@ -35,7 +35,7 @@ const el = (type, x, y, w, h, extra = {}) => ({ id: C.id(), type, x, y, w, h, st
     a.ok(C.paint(item).some(op=>op.t==='stroke' && op.alpha===.55));
     a.ok(C.toSVG([item],C.WHITE).includes('<a href="'+link+'">'));
     a.equal((C.toSVG([{...item,link}],C.WHITE).match(/<a href=/g)||[]).length,1);
-    a.ok(!C.toSVG([{...item,rich:C.fromMarkdown('[East](dot://docs/0123456789abcdef)')}],C.WHITE).includes('<a href='));
+    a.ok(!C.toSVG([{...item,rich:C.fromMarkdown('[East](epoch://docs/0123456789abcdef)')}],C.WHITE).includes('<a href='));
     const board=require('../board-tools');
     const added=board.edit({v:2,elements:[]},{add:[{type:'text',x:0,y:0,markdown:md}]}).scene;
     a.equal(board.view('board',added).elements[0].markdown,C.toMarkdown(blocks));
@@ -48,8 +48,8 @@ const el = (type, x, y, w, h, extra = {}) => ({ id: C.id(), type, x, y, w, h, st
   }
   {
     const link='https://example.test/?a=1&b=2', node=el('diamond',0,0,100,60,{text:'A "quote"; arrow -->',size:16,link});
-    for (const value of [link,'dot://docs/0123456789abcdef','dot://draw/0123456789abcdef#abcd1234']) a.equal(C.element({...node,link:value}).link,value);
-    for (const value of ['javascript:alert(1)','file:///tmp/x','dot://docs/0123456789abcdef#abcd1234','https://','https://example.test/'+ 'x'.repeat(2048)]) a.equal(C.element({...node,link:value}).link,undefined);
+    for (const value of [link,'epoch://docs/0123456789abcdef','epoch://draw/0123456789abcdef#abcd1234']) a.equal(C.element({...node,link:value}).link,value);
+    for (const value of ['javascript:alert(1)','file:///tmp/x','epoch://docs/0123456789abcdef#abcd1234','https://','https://example.test/'+ 'x'.repeat(2048)]) a.equal(C.element({...node,link:value}).link,undefined);
     a.match(C.toSVG([node],C.WHITE,{}),/<a href="https:\/\/example.test\/\?a=1&amp;b=2">/);
     const ex=C.toExcalidraw({elements:[node]});
     a.ok(ex.elements.some(e=>e.link===link));
@@ -381,8 +381,8 @@ const el = (type, x, y, w, h, extra = {}) => ({ id: C.id(), type, x, y, w, h, st
     a.deepEqual(parsed.nodes.map(n => n.type), ['pill', 'diamond', 'cylinder', 'rect']);
     a.equal(parsed.edges[1].label, 'yes'); a.equal(parsed.edges[2].dash, 'dashed');
     const mEls = C.mermaidElements(parsed, { stroke: 'ink', width: 2, rough: 1 }, 1, { x: 0, y: 0 });
-    a.equal(mEls.filter(e => e.type === 'frame').length, 1, 'Mermaid subgraph becomes a Dot frame');
-    a.equal(mEls.filter(e => e.type === 'arrow').length, 3, 'Mermaid edges become bound Dot arrows');
+    a.equal(mEls.filter(e => e.type === 'frame').length, 1, 'Mermaid subgraph becomes an Epoch frame');
+    a.equal(mEls.filter(e => e.type === 'arrow').length, 3, 'Mermaid edges become bound Epoch arrows');
     a.equal(C.mermaid('not a diagram at all'), null);
 
     // lossless .excalidraw v2 round-trip (including bound labels, multi-point curves, bindings, hachure/cross-hatch)

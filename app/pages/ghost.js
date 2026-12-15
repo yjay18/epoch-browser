@@ -1,4 +1,4 @@
-// The ghost panel (dot://ghosts): one card per ghost tab with a live thumbnail, who owns it, its current step and cost,
+// The ghost panel (epoch://ghosts): one card per ghost tab with a live thumbnail, who owns it, its current step and cost,
 // and Watch (pass 6: the old Peek, shows it live without pausing) / Take over (pause, optionally Show what I do) / Keep this tab, end task / Stop. While its task is paused the card says so
 // and Take over turns into Hand back with an optional note. OWNER: PAGES builder (pass 4.5). Contract: ../ARCHITECTURE.md
 // 16.4 and 17.6.4. Every string here (owner names, steps, URLs, titles, reasons) can come from a model or a page:
@@ -11,7 +11,7 @@ const api = window.dotGhost;
 // panel directly into a group of recordings, even on a cold load.
 let panelOpen = false;
 const $ = id => document.getElementById(id);
-const KIND = { agent: 'Dot agent', plugin: 'Plugin', mcp: 'Outside agent' };
+const KIND = { agent: 'Epoch agent', plugin: 'Plugin', mcp: 'Outside agent' };
 const cards = new Map(); // stable nodes, draft and pending operation per ghost id
 const replayLinks = new Map(); // ephemeral ghost id to a run in this profile
 let ghosts = [], tasks = [], peekId = null, sayTimer = null, filtering = false;
@@ -168,7 +168,7 @@ function card(g) {
   if (c.steer.hidden && !c.reviewId) compose(c, false);
   else reviewPosition(c);
   const kind = KIND[g.ownerKind] || g.ownerKind;
-  c.kind.textContent = String(g.owner).toLowerCase() === String(kind).toLowerCase() || (g.ownerKind === 'agent' && /^dot\b/i.test(g.owner)) ? '' : kind; // "Dot agent" once, not "dot agent Dot agent"
+  c.kind.textContent = String(g.owner).toLowerCase() === String(kind).toLowerCase() || (g.ownerKind === 'agent' && /^epoch\b/i.test(g.owner)) ? '' : kind; // "Epoch agent" once, not "dot agent Epoch agent"
   c.owner.textContent = g.owner;
   c.url.textContent = where(g.url);
   c.url.title = g.title || g.url || '';
@@ -314,7 +314,7 @@ async function perform(what, id, c) {
 }
 
 if (!api) {
-  $('empty').textContent = 'Open in Dot';
+  $('empty').textContent = 'Open in Epoch';
 } else {
   api.on('ghosts:update', render);
   api.on('takeover:update', d => setTasks(d && d.tasks));

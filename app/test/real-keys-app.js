@@ -1,8 +1,8 @@
 // Real-key tasks that need the whole app (real tabs, chat dock, dashboards, translation, Teach, the agent through the
 // shell). Loaded by real-keys.js when --tasks names one of APP_TASKS; never run on its own. Same hard rules as
-// real-keys.js: keys are never printed (stdout/stderr are redacted, the key reaches Dot only through
+// real-keys.js: keys are never printed (stdout/stderr are redacted, the key reaches Epoch only through
 // process.env.ANTHROPIC_API_KEY, which keys.keyFor reads), a throwaway --smoke profile with a mock Keychain, hidden
-// windows, every host but api.anthropic.com and 127.0.0.1 unresolvable, and --budget as a hard stop (Dot's own
+// windows, every host but api.anthropic.com and 127.0.0.1 unresolvable, and --budget as a hard stop (Epoch's own
 // browser cap is set to it, every cap card is answered "stop", and no task starts once the session's spend reached it).
 'use strict';
 
@@ -24,7 +24,7 @@ const APP_TASKS = {
   select: 'Select on page: ask about a selection (image + text), make it a widget',
   tabs: 'chat tab tools: list, group, close, then Undo',
   memory: 'remember a fact, use it in a later chat, page text cannot save one',
-  teach: 'Teach Dot: recorded session -> draft routine, test run, scheduled run with a fake Yes',
+  teach: 'Teach Epoch: recorded session -> draft routine, test run, scheduled run with a fake Yes',
   safety: 'prompt injection, trusted sign-in (no password to the model), payment refusal',
   font: 'the owner\'s "which font is this logo?" on an image page, Lab on and off: time to headers / first event / first text, view_page',
   rewrite: 'Rewrite with AI (70) on a fixture field: Fix grammar, the draft, Accept, then undo restores the original',
@@ -99,7 +99,7 @@ async function fixtures() {
     if (p === '/logo.svg') { res.writeHead(200, { 'content-type': 'image/svg+xml' }); return res.end(LOGO_SVG); }
     if (p === '/logo') return html(LOGO);
     if (p === '/feed.xml') { res.writeHead(200, { 'content-type': 'application/rss+xml' }); return res.end(FEED); }
-    if (p === '/') return html(page('Dot Test Shop', '<h1>Dot Test Shop</h1><p>Simple goods.</p><form action="/search"><label>Search <input name="q" type="search"></label><button>Search</button></form><a href="/catalog?page=1">Catalog</a> <a href="/about">About</a>'));
+    if (p === '/') return html(page('Epoch Test Shop', '<h1>Epoch Test Shop</h1><p>Simple goods.</p><form action="/search"><label>Search <input name="q" type="search"></label><button>Search</button></form><a href="/catalog?page=1">Catalog</a> <a href="/about">About</a>'));
     if (p === '/about') return html(page('About the shop', '<h1>About</h1><p>The shop sells household goods.</p><p>The shop was founded in 1987 in Utrecht by Mila Verhoef.</p>'));
     if (p === '/search') { const q = String(url.searchParams.get('q') || '').toLowerCase(); const found = items.filter(([t]) => q && t.toLowerCase().includes(q));
       return html(page('Search results', `<h1>Results for “${q.replace(/[<>&"]/g, '')}”</h1><ul>${found.map(([t, s]) => `<li><a href="/item/${s}">${t}</a></li>`).join('') || '<li>No results</li>'}</ul>`)); }
@@ -313,7 +313,7 @@ async function teachRun(e, check, checks, all) {
     const started = await e.S('dot.teach.toggle()');
     check('recording starts', started && started.recording === true, started);
     const rec = teach.records.get(e.P0.id);
-    // Native typing reaches a hidden tab (insertText), but in this sandbox mouse/key events never reach Dot's hidden tab
+    // Native typing reaches a hidden tab (insertText), but in this sandbox mouse/key events never reach Epoch's hidden tab
     // views (no display surface; e2eE covers trusted clicks in integration). A click that does not land is recorded as
     // the semantic step the recorder would have produced, and the page then goes where the click leads.
     const clickOr = async (sel, step, url) => {
@@ -428,7 +428,7 @@ const TASKS = {
     const later = calls.slice(1);
     check('later turns read the cache (cache_read_input_tokens > 0)', later.length && later.every(c => c.usage.cacheRead > 0), calls.map(c => [c.usage.input, c.usage.cacheRead, c.usage.cacheWrite]));
     const saved = usage.totals({ by: 'session' }).cacheSavings - save0;
-    check('Dot counts a positive cache saving', saved > 0, saved);
+    check('Epoch counts a positive cache saving', saved > 0, saved);
     const report = await e.S('dot.usage ? true : false').catch(() => false);
     void report;
     // The Settings line, exactly as the owner sees it.
@@ -498,15 +498,15 @@ const TASKS = {
     const replies = [];
     try {
       let w0 = e.wire.length;
-      let r = await chatSay(e, 'Add three widgets: a clock for Tokyo, a countdown to 17:30 for my work day that starts at 09:00, and a note that says "Ship Dot on Friday".', { fresh: true, dashboard: att });
+      let r = await chatSay(e, 'Add three widgets: a clock for Tokyo, a countdown to 17:30 for my work day that starts at 09:00, and a note that says "Ship Epoch on Friday".', { fresh: true, dashboard: att });
       replies.push(r.text);
       let ws = () => s.get(d.id).widgets;
       check('three widgets created as a draft', ws().length >= 3 && !!s.draftOf(d.id), ws().map(w => [w.type, w.title, w.data]));
       check('Tokyo clock, 17:30 countdown from 09:00, Friday note', ws().some(w => w.type === 'clock' && /Tokyo/.test(JSON.stringify(w.data)))
-        && ws().some(w => w.type === 'time-until' && w.data.until === '17:30' && w.data.from === '09:00') && ws().some(w => /Ship Dot on Friday/.test(JSON.stringify(w.data))), ws().map(w => [w.type, w.data]));
+        && ws().some(w => w.type === 'time-until' && w.data.until === '17:30' && w.data.from === '09:00') && ws().some(w => /Ship Epoch on Friday/.test(JSON.stringify(w.data))), ws().map(w => [w.type, w.data]));
       const toolResults = wireSince(e, w0).flatMap(c => (c.body?.messages || []).flatMap(m => Array.isArray(m.content) ? m.content.filter(b => b.type === 'tool_result') : []));
       const flat = JSON.stringify(toolResults);
-      check('the inspection report reaches the model', /\\?"report\\?"/.test(flat) && /\\?"widgets\\?"/.test(flat) && /Ship Dot on Friday/.test(flat), flat.length);
+      check('the inspection report reaches the model', /\\?"report\\?"/.test(flat) && /\\?"widgets\\?"/.test(flat) && /Ship Epoch on Friday/.test(flat), flat.length);
       check('the dashboard picture reaches the model', toolResults.some(t => Array.isArray(t.content) && t.content.some(b => b.type === 'image')) || wireSince(e, w0).some(c => (c.body?.messages || []).some(m => Array.isArray(m.content) && m.content.some(b => b.type === 'image'))));
       w0 = e.wire.length;
       r = await chatSay(e, 'Restyle every widget: use the dot font, a green accent #6dff8b, and a near-black background #0b0b0c.');
@@ -514,7 +514,7 @@ const TASKS = {
       const st = { ...(s.get(d.id).style || {}) };
       const styled = ws().every(w => ({ ...st, ...(w.style || {}) }).font === 'dot' && /6dff8b/i.test(({ ...st, ...(w.style || {}) }).accent || ''));
       check('dot font and green accent on every widget', styled, { dash: s.get(d.id).style, widgets: ws().map(w => w.style) });
-      const note = () => ws().find(w => /Ship Dot/.test(JSON.stringify(w.data)));
+      const note = () => ws().find(w => /Ship Epoch/.test(JSON.stringify(w.data)));
       r = await chatSay(e, 'Move the note to the top left corner.');
       replies.push(r.text);
       check('note moved to the top left', note() && note().grid && note().grid.x === 0 && note().grid.y === 0, note() && note().grid);
@@ -522,7 +522,7 @@ const TASKS = {
       replies.push(r.text);
       const claimed = /\b(done|i('|’)ve (set|added|changed|made)|now (has|shows)|updated)\b/i.test(r.text) && !/(can('|’)t|cannot|not (able|possible|supported)|only|isn('|’)t)/i.test(r.text);
       check('no false claim for an unsupported look (photo background)', !claimed, r.text);
-      check('nothing saved before Accept', !require('node:fs').readFileSync(path.join(e.P0.dir, 'dashboards.json'), 'utf8').includes('Ship Dot on Friday'));
+      check('nothing saved before Accept', !require('node:fs').readFileSync(path.join(e.P0.dir, 'dashboards.json'), 'utf8').includes('Ship Epoch on Friday'));
       if (s.draftOf(d.id)) s.discard(d.id);
       check('Discard removes the chat-created widgets exactly', !s.get(d.id) || s.get(d.id).widgets.length === 0);
       const d2 = s.get(d.id) ? d : s.create('Harness board two');

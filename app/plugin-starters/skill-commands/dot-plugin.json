@@ -2,7 +2,7 @@
   "id": "skill-commands",
   "name": "Commands",
   "version": "1.0.0",
-  "author": "Dot",
+  "author": "Epoch",
   "description": "Find and run any browser, dashboard or plugin command",
   "provides": [
     "skill"

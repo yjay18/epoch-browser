@@ -1,4 +1,4 @@
-// Original pixels stay in memory; Dot style uses the current look palette and no model call.
+// Original pixels stay in memory; Epoch style uses the current look palette and no model call.
 'use strict';
 (() => {
   const api = window.dotImage, $ = id => document.getElementById(id), T = window.DotImageTools;
@@ -21,19 +21,19 @@
       const original = ctx.getImageData(0, 0, canvas.width, canvas.height), controls = element('div'); controls.className = 'controls';
       const mode = element('select'), density = element('select'), target = element('select');
       mode.setAttribute('aria-label', 'Image style'); density.setAttribute('aria-label', 'Dot density'); target.setAttribute('aria-label', 'Use image as');
-      for (const name of ['Original', 'Dot style']) { const o = element('option', name); mode.append(o); }
+      for (const name of ['Original', 'Epoch style']) { const o = element('option', name); mode.append(o); }
       for (const name of ['S', 'M', 'L']) { const o = element('option', name); density.append(o); } density.value = 'M'; density.hidden = true;
       const accent = element('option', 'Look accent image'); accent.value = 'accent'; target.append(accent);
       for (const d of config.dashboards) { const o = element('option', d.name + ' background'); o.value = d.id; target.append(o); }
       if (config.dashboards.length) target.value = config.dashboards[0].id;
-      const save = element('button', 'Save Dot style'), use = element('button', 'Use as'); save.type = use.type = 'button'; save.hidden = true;
+      const save = element('button', 'Save Epoch style'), use = element('button', 'Use as'); save.type = use.type = 'button'; save.hidden = true;
       let derivative;
-      const paint = () => { const dot = mode.value === 'Dot style'; density.hidden = save.hidden = !dot; derivative = null;
+      const paint = () => { const dot = mode.value === 'Epoch style'; density.hidden = save.hidden = !dot; derivative = null;
         if (!dot) ctx.putImageData(original, 0, 0);
         else ctx.putImageData(new ImageData(T.dotStyle(original.data, canvas.width, canvas.height, density.value, palette()), canvas.width, canvas.height), 0, 0);
       };
       mode.onchange = density.onchange = paint;
-      async function savedId() { if (mode.value === 'Original') return row.id; if (derivative) return derivative; const r = await api.saveLibrary(bytes(canvas), row.title + ' · Dot style'); if (!r.ok) { say(r.message); return null; } derivative = r.item.id; say('Saved to art library'); return derivative; }
+      async function savedId() { if (mode.value === 'Original') return row.id; if (derivative) return derivative; const r = await api.saveLibrary(bytes(canvas), row.title + ' · Epoch style'); if (!r.ok) { say(r.message); return null; } derivative = r.item.id; say('Saved to art library'); return derivative; }
       save.onclick = () => savedId().catch(() => say('Art could not save'));
       use.onclick = async () => { use.disabled = true; try { const id = await savedId(); if (!id) return; const r = await api.use(id, target.value === 'accent' ? 'accent' : 'dashboard', target.value); say(r.ok ? 'Applied' : r.message); } finally { use.disabled = false; } };
       controls.append(mode, density, save); const actions = element('div'); actions.className = 'controls'; actions.append(target, use);

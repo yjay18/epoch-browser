@@ -2,7 +2,7 @@
   "id": "skill-watch",
   "name": "Watch",
   "version": "1.0.0",
-  "author": "Dot",
+  "author": "Epoch",
   "description": "Watch page values without AI",
   "provides": [
     "skill"

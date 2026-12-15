@@ -25,6 +25,8 @@ For focused Node checks, use the relevant area page’s commands, then the requi
 Do not run the legacy real-key driver: only `node test/real-keys.js --selftest` is fixture-only.
 The key-file path mentioned in that script is never an approved test input.
 
+Run `node port-dot.js` for the packaged Mac migration logic. It uses disposable folders and a fake Keychain runner. The Node gate includes it. Never test the port on a real profile or Keychain.
+
 ## Hidden native checks
 
 Only run these when native execution is in scope; a Node-only task stops above.
@@ -166,7 +168,7 @@ regression coverage for shared modal guards: `welcome,tourtargets,w2keys`.
 
 §338 also exercises the gallery, picker, local lyric file and seek on a disposable song with AI disabled. The reader capture uses invented lyrics. Pass `--tiles` after the output directory to regenerate the single gallery WebP from the real designs in menu order. Inspect the output before replacing `pages/visualizer/scenes.webp`.
 
-Its native probe plays a −80 dBFS fixture through Dot's tab capture handler,
+Its native probe plays a −80 dBFS fixture through Epoch's tab capture handler,
 checks restored playback and mute, and records the permission details.
 Microphone exercises use device-free fixtures. The §259 native panel
 probe is a separate opt-in for a macOS main session. It checks the hidden

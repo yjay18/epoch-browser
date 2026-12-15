@@ -1,4 +1,4 @@
-// Build Dot.app and the DMG. Notarises when a Keychain profile exists (APPLE_KEYCHAIN_PROFILE
+// Build Epoch Browser.app and the DMG. Notarises when a Keychain profile exists (APPLE_KEYCHAIN_PROFILE
 // or "dot-notary"); otherwise leaves a signed un-notarised build and says so (ARCHITECTURE.md §210).
 'use strict';
 const fs = require('node:fs');
@@ -34,7 +34,7 @@ function defaultElectronDist(arch, { platform }) {
 function snapshotDmgs(distDir, version) {
   const map = new Map();
   if (!fs.existsSync(distDir)) return map;
-  const prefix = `Dot-${version}-`;
+  const prefix = `Epoch Browser-${version}-`;
   for (const name of fs.readdirSync(distDir)) {
     if (!name.startsWith(prefix) || !name.endsWith('.dmg')) continue;
     try {
@@ -47,7 +47,7 @@ function snapshotDmgs(distDir, version) {
 
 function findDmgs(distDir, version, before = null) {
   if (!fs.existsSync(distDir)) return [];
-  const prefix = `Dot-${version}-`;
+  const prefix = `Epoch Browser-${version}-`;
   const out = [];
   for (const name of fs.readdirSync(distDir).sort()) {
     if (!name.startsWith(prefix) || !name.endsWith('.dmg')) continue;

@@ -1,19 +1,19 @@
-// Local MCP endpoint inside Dot: a Unix-domain socket that the stdio bridge (bin/dot-mcp.js) connects to. Dot speaks MCP
+// Local MCP endpoint inside Epoch: a Unix-domain socket that the stdio bridge (bin/epoch-mcp.js) connects to. Epoch speaks MCP
 // here (initialize, ping, tools/list, tools/call; line-delimited JSON-RPC 2.0). Each agent presents a per-agent token
-// (agents-registry.js); an unknown agent triggers a one-time approval card in Dot on its first tool call. Approved agents
+// (agents-registry.js); an unknown agent triggers a one-time approval card in Epoch on its first tool call. Approved agents
 // drive GHOST tabs (unlimited) and may call login (vault fill, never revealing a password); never payment actions, never
 // keys/vault contents/history dumps. Main process; node:net is required inside functions.
 // Pass 4.5 (TAKEOVER, ARCHITECTURE.md 17.6.3): an agent is approved into one profile and only reaches that profile; each
 // approved connection is one takeover task, so while the owner has the wheel its next tool call is held (no timeout,
 // progress notifications) and returns, after hand back, its result plus the hand-back. request_takeover asks for it.
 // OWNER: MCP builder (pass 4), TAKEOVER (pass 4.5). Contract: ARCHITECTURE.md 16 and 17. Never listens in test mode unless a test calls start().
-// Self-checks: node mcp-server.js (bridge <-> socket <-> fakes)   electron mcp-server.js (against a test-mode Dot)
+// Self-checks: node mcp-server.js (bridge <-> socket <-> fakes)   electron mcp-server.js (against a test-mode Epoch)
 'use strict';
 
 const path = require('node:path');
 const registry = require('./agents-registry');
 
-// Socket + a discovery file so bin/dot-mcp.js can find a running Dot. Both live under userData, 0o600.
+// Socket + a discovery file so bin/epoch-mcp.js can find a running Epoch. Both live under userData, 0o600.
 const SOCK = 'mcp.sock';
 const DISCOVERY = 'mcp.json'; // { socket:'<abs path>', pid, startedAt }
 const { PROTOCOLS, TOOLS, DEFS, initializeResult } = require('./bin/mcp-tools'); // shared with the bridge
@@ -90,7 +90,7 @@ function start(c = register.ctx, over = {}) {
   const fs = require('node:fs');
   let sock = socketPath(ctx.userData);
   // sun_path holds 104 bytes on macOS: a long userData gets a per-profile socket in the private temp dir instead
-  if (Buffer.byteLength(sock) > 100) sock = path.join(require('node:os').tmpdir(), `dot-mcp-${registry.hashToken(ctx.userData).slice(0, 12)}.sock`);
+  if (Buffer.byteLength(sock) > 100) sock = path.join(require('node:os').tmpdir(), `epoch-mcp-${registry.hashToken(ctx.userData).slice(0, 12)}.sock`);
   return new Promise((resolve, reject) => {
     fs.rmSync(sock, { force: true });
     const srv = require('node:net').createServer(onConnection);
@@ -215,7 +215,7 @@ async function askOwner(conn) {
   const P = conn.profile || (conn.profile = deps.focused()); // the card shows in that profile's window and approves into it only
   // the name is whatever the program said it is: the card says so, and every sign-in still asks per site
   const choice = await pc(P).prompt({ kind: 'mcp', origin: conn.name,
-    text: '(the name it gave itself) · a program on this Mac wants to use Dot with your signed-in session, in ghost tabs you can watch. Allow it?',
+    text: '(the name it gave itself) · a program on this Mac wants to use Epoch with your signed-in session, in ghost tabs you can watch. Allow it?',
     choices: [{ id: 'allow', label: 'allow' }, { id: 'deny', label: 'deny' }], safe: 'later' }, // 'later' is no choice: only an unanswered card gives it
   { signal: conn.ctrl.signal, timeoutMs: APPROVAL_MS });
   if (choice === 'later' && !conn.closed) return 'pending'; // the owner was away: not a "no"
@@ -244,7 +244,7 @@ function taskOf(conn) {
     tabs: () => usedGhosts(conn), images: () => conn.shot });
   return conn.task;
 }
-/** Held while paused: no timeout on Dot's side; a progressToken gets "still paused" every 15 s. -> the hand-back or null */
+/** Held while paused: no timeout on Epoch's side; a progressToken gets "still paused" every 15 s. -> the hand-back or null */
 async function held(conn, tk, meta) {
   if (tk.state() === 'running') return tk.checkpoint();
   const token = meta && (typeof meta.progressToken === 'string' || Number.isInteger(meta.progressToken)) ? meta.progressToken : undefined;
@@ -280,11 +280,11 @@ function pageResult(r) {
 async function call(conn, name, a, meta, reqId) {
   if (!require('./settings-store').aiOn()) return toolError('AI features are off');
   const P0 = conn.profile || deps.focused();
-  if (P0 && !deps.windowOf(P0)) return toolError(P0.locked ? `Dot's "${P0.name}" profile is locked · open it in Dot` : `open Dot's "${P0.name}" profile first`);
+  if (P0 && !deps.windowOf(P0)) return toolError(P0.locked ? `Epoch's "${P0.name}" profile is locked · open it in Epoch` : `open Epoch's "${P0.name}" profile first`);
   const ok = await approved(conn);
   if (ok === null) return toolError('not approved yet: the owner is answering another agent first · try again shortly');
-  if (ok === 'pending') return toolError('not approved yet: the owner has not answered the approval card in Dot · try again and it asks once more');
-  if (!ok) return toolError('not approved: the owner did not allow this agent in Dot');
+  if (ok === 'pending') return toolError('not approved yet: the owner has not answered the approval card in Epoch · try again and it asks once more');
+  if (!ok) return toolError('not approved: the owner did not allow this agent in Epoch');
   const tk = taskOf(conn);
   let hb = null, r;
   try { hb = await held(conn, tk, meta); }               // the owner has the wheel: wait for the hand-back
@@ -503,7 +503,7 @@ function register(c) {
 module.exports = { SOCK, DISCOVERY, TOOLS, PROTOCOLS, socketPath, hasCardNumber, start, stop, dropAgent, register };
 
 // ---------------------------------------------------------------------------------------------
-// node mcp-server.js : the real bridge (bin/dot-mcp.js, a child process) <-> a real socket <-> this server, with fake
+// node mcp-server.js : the real bridge (bin/epoch-mcp.js, a child process) <-> a real socket <-> this server, with fake
 // ghost/agent/autofill modules and a fake prompt. No Electron, no real profile, no network.
 async function selfCheck() {
   const assert = require('node:assert/strict');
@@ -522,7 +522,7 @@ async function selfCheck() {
   register({ isTest: true, handle: () => assert.fail('no IPC here') });
   assert.equal(server, null);
 
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-mcp-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-mcp-'));
   const PASSWORD = 'hunter2-never-leaves';
   const log = { prompts: [], closed: [], ops: [], filled: [], surfaced: [], cards: [], waits: [] };
   let answers = [];
@@ -535,7 +535,7 @@ async function selfCheck() {
       const g = { id, owner: o.owner, ownerKind: o.ownerKind, space: o.space, isolated: !!o.isolated, step: '', url: 'about:blank', title: '' };
       live.set(id, g);
       g.handle = { id, isGhost: true, isHome: false, url: () => g.url, title: () => g.title,
-        // only Dot's own takeover outline (a pause's snapshot) runs page code here, never the agent
+        // only Epoch's own takeover outline (a pause's snapshot) runs page code here, never the agent
         exec: async code => (String(code).startsWith('(function outline') ? { url: g.url, title: g.title, headings: [{ level: 1, text: g.title }], links: { count: 3, sample: ['Home'] }, buttons: { count: 2, sample: ['Buy now'] } } : assert.fail('MCP never runs raw page code')),
         navigate: async u => { g.url = u; g.title = 'Fixture'; return { ok: true, url: u }; },
         read: async () => ({ url: g.url, title: g.title, text: 'Fixture tangerine', clickables: ['Buy now', 'Details'] }),
@@ -578,7 +578,7 @@ async function selfCheck() {
   const env = { ...process.env, DOT_USER_DATA: tmp, DOT_MCP_TOKEN_FILE: path.join(tmp, 'agent.token'), DOT_MCP_NAME: '' };
   delete env.DOT_MCP_TOKEN;
   const bridge = (e = env) => {
-    const p = spawn(process.execPath, [path.join(__dirname, 'bin', 'dot-mcp.js')], { env: e, stdio: ['pipe', 'pipe', 'pipe'] });
+    const p = spawn(process.execPath, [path.join(__dirname, 'bin', 'epoch-mcp.js')], { env: e, stdio: ['pipe', 'pipe', 'pipe'] });
     const waits = new Map(), notes = [];
     let n = 0, buf = '';
     p.stdout.setEncoding('utf8');
@@ -593,19 +593,19 @@ async function selfCheck() {
 
   try {
     registry.init(tmp);
-    // no Dot yet: the bridge still answers initialize and tools/list itself (the agent marks the server healthy), and a
-    // tool call is a tool error saying to open Dot instead of a dead server
+    // no Epoch yet: the bridge still answers initialize and tools/list itself (the agent marks the server healthy), and a
+    // tool call is a tool error saying to open Epoch instead of a dead server
     let b = bridge();
     let r = await b.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test-agent', version: '1' } });
-    assert.equal(r.result.serverInfo.name, 'dot'); assert.equal(r.result.protocolVersion, '2025-06-18');
+    assert.equal(r.result.serverInfo.name, 'epoch'); assert.equal(r.result.protocolVersion, '2025-06-18');
     b.p.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
     assert.deepEqual((await b.rpc('tools/list')).result.tools.map(t => t.name), [...TOOLS]);
     r = await b.tool('ghost_list');
-    assert.ok(r.isError && /Dot is not running/.test(body(r)), JSON.stringify(r));
+    assert.ok(r.isError && /Epoch is not running/.test(body(r)), JSON.stringify(r));
 
     const { socket } = await start(fakeCtx, over);
     await checkUploadGuards(tmp);
-    // Dot opened later: the SAME bridge now reaches it. An unanswered approval card is "not yet", never a "no"
+    // Epoch opened later: the SAME bridge now reaches it. An unanswered approval card is "not yet", never a "no"
     answers = [];
     r = await b.tool('ghost_list');
     assert.ok(r.isError && /has not answered/.test(body(r)), body(r));
@@ -626,7 +626,7 @@ async function selfCheck() {
     b = bridge();
     r = await b.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test-agent', version: '1' } });
     assert.equal(r.result.protocolVersion, '2025-06-18');
-    assert.equal(r.result.serverInfo.name, 'dot');
+    assert.equal(r.result.serverInfo.name, 'epoch');
     assert.deepEqual(r.result.capabilities, { tools: {} });
     b.p.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
     assert.deepEqual((await b.rpc('ping')).result, {});
@@ -671,7 +671,7 @@ async function selfCheck() {
       assert.match(body(await b.tool(tool, { id, ...input })), /Never open/, 'MCP refuses tools on a blocked current page');
     live.get(id).url = beforeBlockedURL;
     siteSettings.set('agentSites.neverOpen', []);
-    for (const u of ['file:///etc/passwd', 'dot://settings', 'javascript:alert(1)']) assert.ok((await b.tool('ghost_navigate', { id, url: u })).isError, u);
+    for (const u of ['file:///etc/passwd', 'dot://settings', 'epoch://settings', 'javascript:alert(1)']) assert.ok((await b.tool('ghost_navigate', { id, url: u })).isError, u);
     assert.equal(JSON.parse(body(await b.tool('ghost_read', { id }))).text, 'Fixture tangerine');
     assert.ok((await b.tool('ghost_read', { id: 999 })).isError, 'unknown id');
     assert.deepEqual(JSON.parse(body(await b.tool('ghost_list'))).ghosts.map(g => g.id), [id]);
@@ -779,8 +779,8 @@ async function selfCheck() {
     await takeover.handBack(PROFILE, {});
     // its profile's window closed or locked: told so, nothing runs
     windowOpen = null;
-    PROFILE.locked = true; assert.match(body(await b.tool('ghost_list')), /^Dot's "main" profile is locked · open it in Dot$/);
-    PROFILE.locked = false; assert.match(body(await b.tool('ghost_list')), /^open Dot's "main" profile first$/);
+    PROFILE.locked = true; assert.match(body(await b.tool('ghost_list')), /^Epoch's "main" profile is locked · open it in Epoch$/);
+    PROFILE.locked = false; assert.match(body(await b.tool('ghost_list')), /^open Epoch's "main" profile first$/);
     windowOpen = true;
     const id2 = JSON.parse(body(await b.tool('ghost_open', { isolated: true }))).id;
     assert.ok(live.get(id2).isolated);
@@ -865,14 +865,14 @@ async function selfCheck() {
   console.log('mcp-server self-check ok');
 }
 
-// electron mcp-server.js : end to end against a real test-mode Dot (main.js via --smoke, throwaway profile): the real
+// electron mcp-server.js : end to end against a real test-mode Epoch (main.js via --smoke, throwaway profile): the real
 // bridge, the real approval card answered through the shell, real ghost/agent/autofill modules and a local fixture page.
 async function checkUploadGuards(data) {
   const assert = require('node:assert/strict');
   const fs = require('node:fs/promises');
   const os = require('node:os');
   const policy = require('./ghost-upload');
-  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'dot-uploads-')));
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'epoch-uploads-')));
   const P = { id:'fixture', dir:data };
   const id = registry.of(P).approve({ name:'fixture', tokenHash:registry.hashToken('fixture') });
   const a = {files:[path.join(dir,'sample')], field:'Attachment'};
@@ -995,7 +995,7 @@ async function e2e() {
     const tokenFile = path.join(userData, 'e2e-agent.token');
     const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1', DOT_USER_DATA: userData, DOT_MCP_TOKEN_FILE: tokenFile, DOT_MCP_NAME: 'e2e-agent' };
     delete env.DOT_MCP_TOKEN;
-    child = spawn(process.execPath, [path.join(__dirname, 'bin', 'dot-mcp.js')], { env, stdio: ['pipe', 'pipe', 'inherit'] });
+    child = spawn(process.execPath, [path.join(__dirname, 'bin', 'epoch-mcp.js')], { env, stdio: ['pipe', 'pipe', 'inherit'] });
     const waits = new Map(); let n = 0, buf = '';
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const m = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1); const w = waits.get(m.id); if (w) { waits.delete(m.id); w(m); } } });
@@ -1005,7 +1005,7 @@ async function e2e() {
     const card = async () => { for (let i = 0; i < 100; i++) { const a = await S('window.__asks.shift() || null'); if (a) return a; await new Promise(r => setTimeout(r, 50)); } return null; };
 
     const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '1' } });
-    check('initialize over bridge + socket', init.result && init.result.serverInfo.name === 'dot', init);
+    check('initialize over bridge + socket', init.result && init.result.serverInfo.name === 'epoch', init);
     check('tools/list is the allow-list', JSON.stringify((await rpc('tools/list')).result.tools.map(t => t.name)) === JSON.stringify(TOOLS));
     check('vault/key/history tools do not exist', (await rpc('tools/call', { name: 'vault_list', arguments: {} })).error.code === -32602);
 
@@ -1017,7 +1017,7 @@ async function e2e() {
     check('denied agent gets an error', /not approved/.test(body(await first)));
     child.stdin.end(); await new Promise(r => child.on('exit', r));
 
-    child = spawn(process.execPath, [path.join(__dirname, 'bin', 'dot-mcp.js')], { env, stdio: ['pipe', 'pipe', 'inherit'] });
+    child = spawn(process.execPath, [path.join(__dirname, 'bin', 'epoch-mcp.js')], { env, stdio: ['pipe', 'pipe', 'inherit'] });
     buf = ''; child.stdout.setEncoding('utf8');
     child.stdout.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const m = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1); const w = waits.get(m.id); if (w) { waits.delete(m.id); w(m); } } });
     const second = tool('ghost_open', { url: BASE });
@@ -1058,7 +1058,7 @@ async function e2e() {
       const page = async () => JSON.parse(body(await tool('ghost_read',{id})));
       const select = (field,option) => tool('ghost_select',{id,field,option});
       const click = (text,within) => tool('ghost_click',{id,text,within});
-      const dir = fs.realpathSync(fs.mkdtempSync(path.join(require('node:os').tmpdir(),'dot-uploads-')));
+      const dir = fs.realpathSync(fs.mkdtempSync(path.join(require('node:os').tmpdir(),'epoch-uploads-')));
       try {
         fs.mkdirSync(path.join(dir,'approved'));
         const first = path.join(dir,'approved','sample.txt');
@@ -1188,7 +1188,7 @@ async function e2e() {
       let heldDone = false;
       const held = tool('ghost_read', { id: id2 }).then(x => { heldDone = true; return x; });
       await new Promise(r => setTimeout(r, 1200));
-      check('a call made while paused is held (no timeout on Dot\'s side)', !heldDone && tk.list(Pm).some(t => t.ownerKind === 'mcp' && t.state === 'paused'));
+      check('a call made while paused is held (no timeout on Epoch\'s side)', !heldDone && tk.list(Pm).some(t => t.ownerKind === 'mcp' && t.state === 'paused'));
       await S(`dot.takeover.handBack({ note: 'carry on' })`);
       const hr = await held, items = (hr && hr.content) || [];
       const hbAt = items.findIndex(c => c.type === 'text' && /^\[hand-back\]/.test(c.text));

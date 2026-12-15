@@ -91,7 +91,7 @@ async function workspaceRegression(panel) {
     const file = path.join(dir, 'docs', d.id + '.json'), legacy = JSON.parse(fs.readFileSync(file)); delete legacy.pinned; fs.writeFileSync(file, JSON.stringify(legacy));
     a.equal(make(P).get(d.id).pinned, false); a.equal(s.pin(d.id, true).pinned, true); a.equal(make(P).get(d.id).pinned, true); a.throws(() => s.pin(d.id, 1));
     a.deepEqual(s.tags(), [{ tag: '2026', count: 1 }, { tag: 'project/a_2', count: 1 }, { tag: 'work', count: 1 }]); a.equal(s.list('#PROJECT/a_2')[0].id, d.id);
-    const raw = '# Heading #yes\n`#code [[No]]` [#label [[No]]](https://site.test/#url) ![#image](x) [#ref][id]\nhttps://x.test/#url www.x.test/#no <https://x/#no> dot://docs/#no\n\\#escaped ##no\n    #indented [[No]]\n~~~js\n#fenced [[No]]\n~~~\n[[Plan]] [[pLaN]] #one-two/a_b #café\n[id]: https://x/#no';
+    const raw = '# Heading #yes\n`#code [[No]]` [#label [[No]]](https://site.test/#url) ![#image](x) [#ref][id]\nhttps://x.test/#url www.x.test/#no <https://x/#no> epoch://docs/#no\n\\#escaped ##no\n    #indented [[No]]\n~~~js\n#fenced [[No]]\n~~~\n[[Plan]] [[pLaN]] #one-two/a_b #café\n[id]: https://x/#no';
     const tokens = syntax.scan(raw); a.deepEqual(tokens.filter(t => t.type === 'tag').map(t => t.value), ['yes', 'one-two/a_b', 'café']); a.deepEqual(tokens.filter(t => t.type === 'link').map(t => t.value), ['Plan', 'pLaN']);
     a.deepEqual(syntax.scan('`multi\n#hidden`\n> ```js\n> #hidden\n> ```\n#visible').filter(t => t.type === 'tag').map(t => t.value), ['visible']);
     a.deepEqual(syntax.scan('mailto:#hidden data:text/plain,#hidden #𐐀tag').filter(t => t.type === 'tag').map(t => t.value), ['𐐀tag'.toLowerCase()]);

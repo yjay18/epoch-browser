@@ -1,4 +1,4 @@
-// dot://downloads alone gets this id-only bridge. Main verifies the owning main frame again.
+// epoch://downloads alone gets this id-only bridge. Main verifies the owning main frame again.
 const { contextBridge, ipcRenderer } = require('electron');
 const trustedPage = ipcRenderer.sendSync('dot:internal-page');
 if (trustedPage === 'pages/downloads.html') {

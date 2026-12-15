@@ -712,7 +712,7 @@ function floatPicture(s, id, W = s.W) {
 function moveToPanel(s) {
   const { W } = s;
   for (const other of states.values()) if (other.panel) close(other.W, false);
-  // Not fullscreenable: when Dot's window is in macOS full screen, a fullscreenable window opens full screen too.
+  // Not fullscreenable: when Epoch's window is in macOS full screen, a fullscreenable window opens full screen too.
   const panel = new BaseWindow({ ...(process.platform === 'win32' ? {} : { type: 'panel', hiddenInMissionControl: true }), show: false, focusable: false,
     frame: false, width: 320, height: 180, alwaysOnTop: true, resizable: false,
     fullscreenable: false, maximizable: false, minimizable: false, backgroundColor: '#0b0b0c',

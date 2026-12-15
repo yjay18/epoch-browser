@@ -123,7 +123,7 @@ const flush=()=>new Promise(setImmediate);
  const computed=K.render({type:'chart',computed:{},runtime:{hasValue:true,checkedAt},data:{values:[1,2]}},document,()=>{},now);
  assert.equal(computed.children[1].textContent,'Refreshed 12:18','computed charts share the refresh footer');
  const packed=K.layout([{...watch,grid:{x:0,y:0,w:4,h:2}},{type:'timer',grid:{x:0,y:2,w:4,h:2}}]);assert.equal(packed[0].grid.h,2);assert.ok(packed[1].grid.y>=packed[0].grid.h,'logical rows cannot overlap');
- assert.equal(copy.sentence('✓ saved'),'✓ Saved');for(const literal of ['/look orange','dot://settings','https://example.test','claude-sonnet-5-5','openai/gpt-5','@2'])assert.equal(copy.sentence(literal),literal);
+ assert.equal(copy.sentence('✓ saved'),'✓ Saved');for(const literal of ['/look orange','epoch://settings','https://example.test','claude-sonnet-5-5','openai/gpt-5','@2'])assert.equal(copy.sentence(literal),literal);
  // Real clock updates and dashboard switches share the same renderer; neither may strand an editor or focus.
  const timer={id:'tea',type:'timer',title:'Tea',source:{kind:'live',data:'timer'},data:{seconds:600,startedAt:10000,running:true},grid:{x:0,y:0,w:4,h:1}};
  const render=K.render;let tickTime=10000;K.render=(w,doc,act)=>render(w,doc,act,tickTime);

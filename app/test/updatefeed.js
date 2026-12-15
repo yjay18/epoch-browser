@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict'), crypto = require('node:crypto'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), vm = require('node:vm');
 const U = require('../updates'), C = require('../release-config');
 
-function makeZip(name = 'Dot.app/Contents/Info.plist') {
+function makeZip(name = 'Epoch Browser.app/Contents/Info.plist') {
   const n = Buffer.from(name);
   const local = Buffer.alloc(30), central = Buffer.alloc(46), end = Buffer.alloc(22);
   local.writeUInt32LE(0x04034b50); local.writeUInt16LE(n.length, 26);
@@ -26,7 +26,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-feed-'));
   const sign = fields => {
     const m = {
       platform: 'darwin', arch: process.arch, channel: 'regular', version: '99.0.0',
-      file: `Dot-99.0.0-${process.arch}.zip`, sha512: zipHash, vmp: true, notes: 'Faster tabs', ...fields
+      file: `Epoch Browser-99.0.0-${process.arch}.zip`, sha512: zipHash, vmp: false, notes: 'Faster tabs', ...fields
     };
     return { ...m, sig: U.signManifest(m, privateKey) };
   };
@@ -34,7 +34,8 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-feed-'));
   // §251: signed manifest validation
   const validMeta = sign({});
   assert.equal(U.validateFeedManifest(validMeta, '1.0.0', { updateKey: pubKey }).current, false);
-  assert.equal(U.validateFeedManifest(sign({ version: '0.0.1', file: `Dot-0.0.1-${process.arch}.zip` }), '1.0.0', { updateKey: pubKey }).current, true);
+  assert.equal(U.validateFeedManifest(sign({ vmp: true }), '1.0.0', { updateKey: pubKey }).current, false);
+  assert.equal(U.validateFeedManifest(sign({ version: '0.0.1', file: `Epoch Browser-0.0.1-${process.arch}.zip` }), '1.0.0', { updateKey: pubKey }).current, true);
   // Notes control chars stripped while signature verified over raw notes
   const ctrlMeta = sign({ notes: 'Hello\x07\x00 world\n' });
   assert.equal(U.validateFeedManifest(ctrlMeta, '1.0.0', { updateKey: pubKey }).meta.notes, 'Hello world');
@@ -45,7 +46,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-feed-'));
   // Wrong key refused
   assert.throws(() => U.validateFeedManifest(validMeta, '1.0.0', { updateKey: wrongKey }), /signature/);
   // Tampered field breaks signature
-  for (const patch of [{ version: '99.0.1' }, { notes: 'Tampered' }, { sha512: 'b'.repeat(128) }, { arch: 'x64' }, { platform: 'linux' }, { vmp: false }]) {
+  for (const patch of [{ version: '99.0.1' }, { notes: 'Tampered' }, { sha512: 'b'.repeat(128) }, { arch: 'x64' }, { platform: 'linux' }, { vmp: true }, { vmp: 'yes' }]) {
     assert.throws(() => U.validateFeedManifest({ ...validMeta, ...patch }, '1.0.0', { updateKey: pubKey }), /manifest|signature/);
   }
   // Wrong channel for file name refused
@@ -55,14 +56,14 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-feed-'));
   assert.throws(() => U.validateFeedManifest(sign({ notes: 'a'.repeat(501) }), '1.0.0', { updateKey: pubKey }), /manifest/);
 
   // §252: shortError strips URLs and paths
-  const cleaned = U.shortError(new Error('Failed fetching https://secret.blob.test/token?x=1 from /Users/owner/Library/Dot/file.zip'));
+  const cleaned = U.shortError(new Error('Failed fetching https://secret.blob.test/token?x=1 from /Users/owner/Library/Epoch Browser/file.zip'));
   assert(!cleaned.includes('https://') && !cleaned.includes('/Users/') && cleaned.length <= 80);
 
   // Feed transport: no auth headers, no redirects, origin lock, size cap
   const savedFetch = globalThis.fetch, calls = [];
   try {
     globalThis.fetch = async (url, opts) => { calls.push([String(url), opts]); return new Response(JSON.stringify(validMeta)); };
-    assert.deepEqual(await U.requestFeed(feed + 'dot-update-arm64.json', feed, 16384, true), validMeta);
+    assert.deepEqual(await U.requestFeed(feed + 'epoch-update-arm64.json', feed, 16384, true), validMeta);
     assert(!calls[0][1].headers); assert.equal(calls[0][1].redirect, 'error'); assert(calls[0][1].signal instanceof AbortSignal);
     const count = calls.length;
     await assert.rejects(U.requestFeed('https://evil.test/file', feed, 16384), /origin/);
@@ -97,7 +98,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-feed-'));
     const suffix = win ? 'win-x64' : process.arch;
     let promptAnswer = 'later';
     const fakeAppsDir = path.join(dir, 'fake-Applications');
-    const fakeAppsBundle = path.join(fakeAppsDir, 'Dot.app');
+    const fakeAppsBundle = path.join(fakeAppsDir, 'Epoch Browser.app');
     const writeInstalledAppVersion = ver => {
       if (!ver) { fs.rmSync(fakeAppsBundle, { recursive: true, force: true }); return; }
       fs.mkdirSync(path.join(fakeAppsBundle, 'Contents'), { recursive: true });
@@ -125,18 +126,18 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-feed-'));
     vm.runInNewContext(src, {
       module: mod, exports: mod.exports, require: requireFake, Buffer, URL, AbortSignal, AbortController,
       Date: Object.assign(function (...a) { return new Date(...a); }, { now: () => clock }),
-      process: { arch: process.arch, platform: 'darwin', execPath: path.join(dir, 'Dot.app/Contents/MacOS/Dot'), env: {}, argv: [] },
+      process: { arch: process.arch, platform: 'darwin', execPath: path.join(dir, 'Epoch Browser.app/Contents/MacOS/Epoch Browser'), env: {}, argv: [] },
       setInterval: f => (timers.push(f), { unref() {} }),
       setTimeout: (f, ms) => { const t = { f, ms, cleared: false, unref() {} }; timeouts.push(t); return t; },
       clearTimeout: t => { if (t) t.cleared = true; },
       fetch: async (url, options) => {
         const u = String(url); network.push([u, options]);
         if (manifestDelay) await new Promise(r => setTimeout(r, manifestDelay));
-        if (u.endsWith(`dot-update-${suffix}.json`)) {
+        if (u.endsWith(`epoch-update-${suffix}.json`)) {
           if (!regularReply) return new Response('not found', { status: 404 });
           return new Response(JSON.stringify(regularReply));
         }
-        if (u.endsWith(`dot-update-early-${suffix}.json`)) {
+        if (u.endsWith(`epoch-update-early-${suffix}.json`)) {
           if (!earlyReply) return new Response('not found', { status: 404 });
           return new Response(JSON.stringify(earlyReply));
         }
@@ -206,7 +207,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-feed-'));
   {
     const installer = Buffer.from('MZ fixture installer');
     const sha512 = crypto.createHash('sha512').update(installer).digest('hex');
-    const fields = { platform: 'win32', arch: 'x64', file: 'Dot-99.0.0-x64-setup.exe', sha512 };
+    const fields = { platform: 'win32', arch: 'x64', file: 'Epoch Browser-99.0.0-x64-setup.exe', sha512 };
     const opts = { platform: 'win32', arch: 'x64', updateKey: pubKey };
     assert.throws(() => U.validateFeedManifest(sign(fields), '1', { ...opts, platform: 'darwin' }));
     assert.throws(() => U.validateFeedManifest(validMeta, '1', opts));
@@ -322,7 +323,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-feed-'));
     h.setPromptAnswer('move');
     await h.ctrl.onLaunch({profile:h.P1});
     assert.equal(h.prompts.length,2);
-    assert.equal(h.prompts.at(-1).text,'Could not move Dot · try again in Settings › About');
+    assert.equal(h.prompts.at(-1).text,'Could not move Epoch · try again in Settings › About');
     assert.equal(h.retakeCalls,1);
   }
   // §247: retired GitHub token route, one app-wide state, one download & prompt across 2 profiles, install lock
@@ -334,7 +335,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-feed-'));
     assert.deepEqual(h.purgedSlots, ['github-updates'], 'legacy token slot cleared once on start');
     assert.equal(JSON.parse(fs.readFileSync(path.join(h.dir, 'update-state.json'), 'utf8')).tokenCleared, true);
 
-    h.setRegular(sign({ version: '0.2.0', file: `Dot-0.2.0-${process.arch}.zip`, notes: 'Smoother scrolling' }));
+    h.setRegular(sign({ version: '0.2.0', file: `Epoch Browser-0.2.0-${process.arch}.zip`, notes: 'Smoother scrolling' }));
     h.setDelay(20);
     h.setFocused(h.P2);
     const [r1, r2] = await Promise.all([
@@ -358,7 +359,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-feed-'));
   // §247 daily tick: checks once when any unlocked profile has automatic on, skips when all off
   {
     const h = makeHarness('tick');
-    h.setRegular(sign({ version: '0.1.1', file: `Dot-0.1.1-${process.arch}.zip` }));
+    h.setRegular(sign({ version: '0.1.1', file: `Epoch Browser-0.1.1-${process.arch}.zip` }));
     h.setAuto({ p1: false, p2: false });
     h.advance(86400001);
     h.timers[0](); await new Promise(setImmediate);
@@ -373,11 +374,11 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-feed-'));
     const h = makeHarness('move');
     h.setLocation(false, true);
     assert.equal(h.handlers['updates:status']({}, { profile: h.P1 }).status, 'move-needed');
-    // First launch shows "Move Dot to Applications?" with Not now and Move
+    // First launch shows "Move Epoch to Applications?" with Not now and Move
     h.setPromptAnswer('later');
     await h.ctrl.onLaunch({ profile: h.P1 });
     assert.equal(h.prompts.length, 1);
-    assert.equal(h.prompts[0].text, 'Move Dot to Applications?');
+    assert.equal(h.prompts[0].text, 'Move Epoch to Applications?');
     assert.deepEqual(Array.from(h.prompts[0].choices, c => c.label), ['Not now', 'Move']);
     // Not now remembered app-wide: another launch does NOT prompt
     h.ctrl.resetForTest();
@@ -385,25 +386,25 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-feed-'));
     assert.equal(h.prompts.length, 1, 'Not now remembered across launches');
 
     // Update check sees newer version -> status move-needed, nothing downloads, asks ONCE
-    h.setRegular(sign({ version: '0.2.0', file: `Dot-0.2.0-${process.arch}.zip`, notes: 'New build' }));
+    h.setRegular(sign({ version: '0.2.0', file: `Epoch Browser-0.2.0-${process.arch}.zip`, notes: 'New build' }));
     const r = await h.handlers['updates:check']({}, { profile: h.P1 });
     assert.equal(r.status, 'move-needed');
     assert.equal(h.zipReplies, 0, 'nothing downloads outside /Applications');
     assert.equal(h.prompts.length, 2, 'asks again once when update is ready');
-    assert.equal(h.prompts[1].text, 'Move Dot to Applications?');
+    assert.equal(h.prompts[1].text, 'Move Epoch to Applications?');
     // Second check does NOT ask again
     await h.handlers['updates:check']({}, { profile: h.P1 });
     assert.equal(h.prompts.length, 2, 'asks again ONLY once when update is ready');
 
-    // Move with conflict 'exists' refuses equal or newer version in /Applications/Dot.app/Contents/Info.plist
+    // Move with conflict 'exists' refuses equal or newer version in /Applications/Epoch Browser.app/Contents/Info.plist
     h.setInstalledAppVersion('0.2.0');
     assert.equal(U.readBundleVersion(h.fakeAppsBundle), '0.2.0', 'reads CFBundleShortVersionString from Info.plist');
     h.setMoveOutcome(true, 'exists');
-    await assert.rejects(h.handlers['updates:move']({}, { profile: h.P1 }), /^Error: A newer Dot is already in Applications$/);
+    await assert.rejects(h.handlers['updates:move']({}, { profile: h.P1 }), /^Error: A newer Epoch is already in Applications$/);
     assert.equal(h.retakeCalls, 1, 're-takes single-instance lock after newer conflict');
 
     h.setInstalledAppVersion('0.1.1');
-    await assert.rejects(h.handlers['updates:move']({}, { profile: h.P1 }), /^Error: A newer Dot is already in Applications$/);
+    await assert.rejects(h.handlers['updates:move']({}, { profile: h.P1 }), /^Error: A newer Epoch is already in Applications$/);
     assert.equal(h.retakeCalls, 2, 'refuses equal version too and re-takes lock');
 
     // Move with conflict 'exists' replaces older copy; guards repeated clicks; cancelled quit re-takes lock
@@ -420,16 +421,16 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-feed-'));
     assert.equal(h.retakeCalls, 3, 'cancelled quit re-takes single-instance lock');
     assert.equal(h.quitCalls, quitsBefore + 1, 'quits when re-taking lock returns false after cancelled quit');
 
-    // Move with conflict 'existsAndRunning' refuses with "Quit the other Dot first" and quits if lock re-take returns false
+    // Move with conflict 'existsAndRunning' refuses with "Quit the other Epoch first" and quits if lock re-take returns false
     h.setRetakeResult(false);
     h.setMoveOutcome(false, 'existsAndRunning');
-    await assert.rejects(h.handlers['updates:move']({}, { profile: h.P1 }), /^Error: Quit the other Dot first$/);
+    await assert.rejects(h.handlers['updates:move']({}, { profile: h.P1 }), /^Error: Quit the other Epoch first$/);
     assert.equal(h.retakeCalls, 4);
     assert.equal(h.quitCalls, quitsBefore + 2, 'quits when lock re-take fails after existsAndRunning');
 
     // False return and exception from moveToApplicationsFolder both re-take lock and quit on false
     h.setMoveOutcome(false, null);
-    await assert.rejects(h.handlers['updates:move']({}, { profile: h.P1 }), /Could not move Dot/);
+    await assert.rejects(h.handlers['updates:move']({}, { profile: h.P1 }), /Could not move Epoch/);
     assert.equal(h.retakeCalls, 5);
     assert.equal(h.quitCalls, quitsBefore + 3, 'quits when lock re-take fails after false return');
 
@@ -445,7 +446,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-feed-'));
     assert.equal(rUnwritable.status, 'not-writable');
     assert.equal(h.zipReplies, 0, 'nothing downloads when parent folder is not writable');
     const relBefore = h.releaseCalls, movBefore = h.moveCalls.length;
-    await assert.rejects(h.handlers['updates:move']({}, { profile: h.P1 }), /^Error: Dot can't update itself here$/);
+    await assert.rejects(h.handlers['updates:move']({}, { profile: h.P1 }), /^Error: Epoch can't update itself here$/);
     assert.equal(h.releaseCalls, relBefore, 'never releases lock when already in Applications');
     assert.equal(h.moveCalls.length, movBefore, 'never calls moveToApplicationsFolder when already in Applications');
   }
@@ -478,8 +479,8 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-feed-'));
     assert.equal(h.handlers['updates:status']({}, { profile: h.P2 }).early, true, 'early switch is app-wide');
 
     // Early ON: reads both regular and early, takes newer valid one (early 0.3.0 > regular 0.2.0)
-    h.setRegular(sign({ channel: 'regular', version: '0.2.0', file: `Dot-0.2.0-${process.arch}.zip`, notes: 'Reg notes' }));
-    h.setEarly(sign({ channel: 'early', version: '0.3.0', file: `Dot-0.3.0-${process.arch}.zip`, notes: 'Early notes' }));
+    h.setRegular(sign({ channel: 'regular', version: '0.2.0', file: `Epoch Browser-0.2.0-${process.arch}.zip`, notes: 'Reg notes' }));
+    h.setEarly(sign({ channel: 'early', version: '0.3.0', file: `Epoch Browser-0.3.0-${process.arch}.zip`, notes: 'Early notes' }));
     const resEarly = await h.handlers['updates:check']({}, { profile: h.P1 });
     assert.equal(resEarly.status, 'ready');
     assert.equal(resEarly.version, '0.3.0');
@@ -509,7 +510,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-feed-'));
 
     // Early ON when regular (0.4.0) is newer than early (0.3.0): regular wins
     h.ctrl.resetForTest();
-    h.setRegular(sign({ channel: 'regular', version: '0.4.0', file: `Dot-0.4.0-${process.arch}.zip`, notes: 'Reg 0.4' }));
+    h.setRegular(sign({ channel: 'regular', version: '0.4.0', file: `Epoch Browser-0.4.0-${process.arch}.zip`, notes: 'Reg 0.4' }));
     const resReg = await h.handlers['updates:check']({}, { profile: h.P1 });
     assert.equal(resReg.version, '0.4.0');
     assert.equal(resReg.channel, 'regular');

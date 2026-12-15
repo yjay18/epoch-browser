@@ -89,7 +89,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     check('A panel opens in a separate sandboxed view beside the page', r.ok && !!await until(() => Wr.panels?.get('fixture')?.webContents.getURL() === base + '/panel'));
     const panel = Wr.panels.get('fixture'), wc = panel.webContents;
     await until(() => !wc.isLoading());
-    check('A panels share tab security and Chrome hints without a Dot API', await wc.executeJavaScript(`typeof dot === 'undefined' && typeof require === 'undefined' && !/Electron|Dot\\//.test(navigator.userAgent) && !!navigator.userAgentData`)
+    check('A panels share tab security and Chrome hints without an Epoch API', await wc.executeJavaScript(`typeof dot === 'undefined' && typeof require === 'undefined' && !/Electron|Epoch\\//.test(navigator.userAgent) && !!navigator.userAgentData`)
       && wc.getLastWebPreferences().sandbox && wc.getLastWebPreferences().contextIsolation && !wc.getLastWebPreferences().nodeIntegration);
     check('A panels never enter tabs, page adapters or MCP targets', require('../tabs').managerOf(wc) === null && tabs.idOf(wc) === null
       && (await invoke('site:get', wc, target)).error === 'forbidden');

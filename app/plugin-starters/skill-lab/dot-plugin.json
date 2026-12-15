@@ -2,7 +2,7 @@
   "id": "skill-lab",
   "name": "Lab",
   "version": "1.0.0",
-  "author": "Dot",
+  "author": "Epoch",
   "description": "Local workspace code, commands and files",
   "provides": [
     "skill"

@@ -37,7 +37,7 @@ for (const rect of [null, [], {}, { x: -1, y: 0, width: 50, height: 50 }, { x: 4
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../chat-viewer.js'), 'utf8'), { module: mod, require: name => { assert.ok(deps[name], name); return deps[name]; }, URL, setTimeout: (fn, ms) => { const t = { fn, ms, unref() {} }; timers.add(t); return t; }, clearTimeout: t => timers.delete(t), Promise });
   const V = mod.exports;
   V.register({ handle: (ch, fn, from) => { channels[ch] = fn; assert.equal(from, 'chat'); }, forProfile: () => ({ raiseShell() {} }) });
-  deps['./docs'] = { of: () => ({ get: () => ({ title: 'Fixture note' }), drawings: { get: () => ({}) }, drawingDoc: () => null }), link: id => 'dot://docs/' + id };
+  deps['./docs'] = { of: () => ({ get: () => ({ title: 'Fixture note' }), drawings: { get: () => ({}) }, drawingDoc: () => null }), link: id => 'epoch://docs/' + id };
   for (const method of ['open', 'first', 'doc', 'board']) {
     const id = 'pruned-' + method, waiting = V.session(P, id, W, source);
     for (let i = 0; i < 20; i++) V.session(P, 'switch-' + i, W, source);
@@ -78,7 +78,7 @@ for (const rect of [null, [], {}, { x: -1, y: 0, width: 50, height: 50 }, { x: 4
   assert.ok(!children.has(ghosts.get(keptPg.id).view) && sent.slice(mark).some(([ch, d]) => ch === 'chat:viewer-update' && d.open === false && d.pages.every(p => !p.driving)),
     'a split-targeted turn hides the viewer kept from an earlier turn and tells the page');
   W.tabs.splitOf = id => [7, 8].includes(id) ? { left: 7, right: 8 } : null;
-  assert.ok(V.turn(P, 'cccccccccccccccc', W, source), 'beside another Dot page the viewer still opens');
+  assert.ok(V.turn(P, 'cccccccccccccccc', W, source), 'beside another Epoch page the viewer still opens');
   await V.closeChat(P, 'cccccccccccccccc'); delete W.tabs.splitOf; delete W.tabs.pageFor;
   assert.equal(V.turn(P, 'eeeeeeeeeeeeeeee', W, source, [], true), null, 'unsplit after Send: still the page beside it, no viewer');
   const session = V.session(P, 'aaaaaaaaaaaaaaaa', W, source);
@@ -149,7 +149,7 @@ for (const rect of [null, [], {}, { x: -1, y: 0, width: 50, height: 50 }, { x: 4
   const besideRow = { id: 4, url: besideAt, title: 'Beside' }, besideDoc = {};
   const besidePage = { tabId: 4, url: () => besideAt, title: () => 'Beside', document: () => besideDoc, navigating: () => false, settle: async () => {},
     exec: async code => vm.runInNewContext(code, { URL, location: { href: besideAt }, document: { title: 'Beside', querySelectorAll: () => [] } }) };
-  const besideTabs = { list: () => ({ activeId: 7, tabs: [{ id: 7, internal: 'chat', url: 'dot://chat' }, besideRow] }), pageFor: id => id === 4 ? besidePage : null };
+  const besideTabs = { list: () => ({ activeId: 7, tabs: [{ id: 7, internal: 'chat', url: 'epoch://chat' }, besideRow] }), pageFor: id => id === 4 ? besidePage : null };
   const besideSession = () => require('../page-context').session({ tabs: besideTabs, state: besideTabs.list(), enabled: () => true, incognito: false, currentId: 4,
     onRead() {}, readSource: '({url:location.href,title:document.title,text:"Beside evidence"})' });
   const besideSent = besideSession(), besideMoved = besideSession();

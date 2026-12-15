@@ -126,7 +126,7 @@ The page checks file size before reading bytes or sending IPC; main independentl
 - [devtools.js](../../devtools.js) — §323: developer tools for agents. One debugger attachment per page shared with other modules &#40;never detached here, like page-capture&#41;; console and…
 - [page-context.js](../../page-context.js) — Chat metadata and automatic reads are separate from the browsing agent&#39;s field-only read policy.
 - [page-document.js](../../page-document.js) — Main-frame commits define a document; History API and fragment changes do not.
-- [pages/chat-consent.css](../../pages/chat-consent.css) — §322: a Yes/No card reads as part of Dot&#39;s reply: no box or accent bar, an orange dot while Dot waits, one capsule for No and Yes
+- [pages/chat-consent.css](../../pages/chat-consent.css) — §322: a Yes/No card reads as part of Epoch&#39;s reply: no box or accent bar, an orange dot while Epoch waits, one capsule for No and Yes
 - [pages/chat-consent.js](../../pages/chat-consent.js) — Structured main-owned cards only. Reply Markdown cannot create a permission control.
 - [pages/chat-context.css](../../pages/chat-context.css) — Styles for chat context.
 - [pages/chat-context.js](../../pages/chat-context.js) — Quiet context recovery inside the existing transcript; no page text or summary reaches this view.
@@ -138,9 +138,9 @@ The page checks file size before reading bytes or sending IPC; main independentl
 - [pages/chat-mention.js](../../pages/chat-mention.js) — Composer-only tokens and caret-anchored page picker. Nothing survives the draft.
 - [pages/chat-steps.css](../../pages/chat-steps.css) — Styles for chat steps.
 - [pages/chat-steps.js](../../pages/chat-steps.js) — One disclosure above each tool-using answer; its open state belongs only to this DOM node.
-- [pages/chat.css](../../pages/chat.css) — dot://chat and the docked chat panel.
+- [pages/chat.css](../../pages/chat.css) — epoch://chat and the docked chat panel.
 - [pages/chat.html](../../pages/chat.html) — Markup for Chat.
-- [pages/chat.js](../../pages/chat.js) — dot://chat and the docked chat panel &#40;?dock=1&#41;: history sidebar, one model button &#40;Free/Paid follows Settings&#41;, streaming replies, safe Markdown,…
+- [pages/chat.js](../../pages/chat.js) — epoch://chat and the docked chat panel &#40;?dock=1&#41;: history sidebar, one model button &#40;Free/Paid follows Settings&#41;, streaming replies, safe…
 - [pages/preload-chat.js](../../pages/preload-chat.js) — Preload for the chat internal page &#40;pages/chat.html&#41; only. Web tabs never get a preload.
 - [pages/skills-settings.js](../../pages/skills-settings.js) — Settings list and approval controls for enabled skill APIs.
 - [sensitive-page.js](../../sensitive-page.js) — §70&#39;s single page/field policy. Sent as source to isolated worlds; never returns field values.
@@ -149,7 +149,7 @@ The page checks file size before reading bytes or sending IPC; main independentl
 - [sketch-page.js](../../sketch-page.js) — §184: Sketch to change. /sketch lays a trusted view over the page showing its masked snapshot; the owner draws on it and says what should change,…
 - [skill-format.js](../../skill-format.js) — Bounded JSON Schema subset, shared by package validation and calls at the core API boundary.
 - [skills.js](../../skills.js) — Two fixed tools. A conversation pins its index; instructions arrive only in use&#95;skill results.
-- [source-jump.js](../../source-jump.js) — §205: sources that jump. /ask and Ask about this space tell the model to cite each claim as &#91;n &#34;exact words&#34;&#93;; Dot keeps a quote only when those…
+- [source-jump.js](../../source-jump.js) — §205: sources that jump. /ask and Ask about this space tell the model to cite each claim as &#91;n &#34;exact words&#34;&#93;; Epoch keeps a quote only when those…
 - [tab-aliases.js](../../tab-aliases.js) — Owner words only: these aliases never come from page content or model tool arguments.
 - [tab-read-redaction.js](../../tab-read-redaction.js) — Self-contained for the isolated-world guard; no field values are read.
 - [w7-chattabs.js](../../w7-chattabs.js) — Turn-local provenance for research tabs; it never reaches a profile store or renderer.

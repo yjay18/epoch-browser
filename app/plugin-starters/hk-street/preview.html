@@ -5,7 +5,7 @@
 <style>html,body{background:#000}#hud{position:fixed;left:16px;bottom:12px;z-index:2;font:11px ui-monospace,Menlo,monospace;color:#8b8982;letter-spacing:.04em}</style>
 </head><body><div id="stage"><canvas aria-hidden="true"></canvas></div><div id="hud"></div>
 <script>
-// Runs the plugin outside Dot. ?mode=background shows the start page; the default plays the transition.
+// Runs the plugin outside Epoch. ?mode=background shows the start page; the default plays the transition.
 // ?to=<name> &from=home &t=<seconds> freezes one frame (&play=1 plays live, the default), &reduce=1 previews reduced motion,
 // &weather=off|none (Show weather off, or no reply yet), &h12=1 a 12-hour clock.
 const Q = new URLSearchParams(location.search), frozen = Q.has('t') && Q.get('play') !== '1';

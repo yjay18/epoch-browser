@@ -3,7 +3,7 @@
  * ============================================================================
  * This file defines the global `DotViz` registry, palettes, settings store,
  * utility math/noise helpers, and the View host that runs both 2D and WebGL2
- * designs. This is the contract Dot will reuse when embedding visualizers.
+ * designs. This is the contract Epoch will reuse when embedding visualizers.
  *
  * DESIGN CONTRACT
  * ---------------
@@ -25,7 +25,7 @@
  *          { key: 'speed', label: 'Speed', type: 'range', min: 0.2, max: 2, step: 0.1, default: 1 },
  *          { key: 'trails', label: 'Trails', type: 'toggle', default: true },
  *          { key: 'shape', label: 'Shape', type: 'select', options: ['circle', 'hex'], default: 'circle' },
- *          { key: 'word', label: 'Word', type: 'text', default: 'dot', maxLength: 12 },
+ *          { key: 'word', label: 'Word', type: 'text', default: 'epoch', maxLength: 12 },
  *        ],
  *        create(ctx) {
  *          return {
@@ -184,7 +184,7 @@
 
   // Palettes: 5 colours + background each
   const RAW_PALETTES = [
-    { id: 'dot', name: 'Dot', bg: '#0b0b0c', colors: ['#ff6a1a', '#ffb36b', '#f2efe9', '#e8366d', '#7b5cff'] },
+    { id: 'dot', name: 'Epoch', bg: '#0b0b0c', colors: ['#ff6a1a', '#ffb36b', '#f2efe9', '#e8366d', '#7b5cff'] },
     { id: 'mono', name: 'Mono', bg: '#09090a', colors: ['#f2f0ec', '#b8b4ad', '#ffffff', '#8a8680', '#5a5854'] },
     { id: 'ember', name: 'Ember', bg: '#0c0807', colors: ['#ff4518', '#ff9e3d', '#ffe8d1', '#c9184a', '#ffbe0b'] },
     { id: 'ice', name: 'Ice', bg: '#070a0f', colors: ['#38bdf8', '#a5f3fc', '#eef7ff', '#818cf8', '#2dd4bf'] },

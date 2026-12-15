@@ -18,20 +18,20 @@ function prepare(root, version) {
 }
 function startupMessage(error) {
   if (error?.code==='NEWER_DATA') return {
-    error:'newer-data', title:'This data needs a newer version of Dot',
-    body:'Reopen the version of Dot you last used, or install a newer version. Keep this data folder in place.'
+    error:'newer-data', title:'This data needs a newer version of Epoch',
+    body:'Reopen the version of Epoch you last used, or install a newer version. Keep this data folder in place.'
   };
   const full = ['ENOSPC','EDQUOT'].includes(error?.cause?.code || error?.code);
   if (error?.code==='RESTORE_BLOCKED') return {
-    error:'restore-pending', title:'Dot couldn’t finish restoring your data',
-    body:(full ? 'Free some disk space, then reopen Dot.' : 'Make sure Dot can write to its data folder, then reopen it.') +
+    error:'restore-pending', title:'Epoch couldn’t finish restoring your data',
+    body:(full ? 'Free some disk space, then reopen Epoch.' : 'Make sure Epoch can write to its data folder, then reopen it.') +
       ' Keep the .restore folder and your safety backup until the restore is resolved.'
   };
-  if (full) return { error:'disk-full', title:'Dot needs more disk space', body:'Free some space on the drive that holds this folder, then reopen Dot.' };
+  if (full) return { error:'disk-full', title:'Epoch needs more disk space', body:'Free some space on the drive that holds this folder, then reopen Epoch.' };
   if (['EACCES','EPERM','EROFS','ENOTDIR'].includes(error?.code)) return {
-    error:'data-unwritable', title:'Dot can’t access its data folder', body:'Check that this folder is available and writable, then reopen Dot.'
+    error:'data-unwritable', title:'Epoch can’t access its data folder', body:'Check that this folder is available and writable, then reopen Epoch.'
   };
-  return { error:'startup-failed', title:'Dot couldn’t start', body:'Try opening Dot again. Keep a copy of this folder if the problem continues.' };
+  return { error:'startup-failed', title:'Epoch couldn’t start', body:'Try opening Epoch again. Keep a copy of this folder if the problem continues.' };
 }
 function begin(P) {
   if (P.incognito || opened.has(P.dir)) return false;

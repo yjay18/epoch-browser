@@ -15,7 +15,7 @@ const ORDERS = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]
 const MAX_OPT_IN = 2000; // origins that asked for the full version list, per session
 const NO_DRM = 'encrypted-media=()'; // a ghost's top document and every frame under it: no EME (frames cannot re-allow it)
 
-/** The full version Dot reports: Chrome Stable's for this major (package.json chromeStable, beside the castLabs tag:
+/** The full version Epoch reports: Chrome Stable's for this major (package.json chromeStable, beside the castLabs tag:
  * castLabs' 45 alpha is the pre-branch 156.0.8077.0), else Chromium's own when the majors differ (update it then). */
 const chromeFull = (chromium = process.versions.chrome, stable = require('./package.json').chromeStable) =>
   (parseInt(stable, 10) === parseInt(chromium, 10) ? stable : chromium);

@@ -1,4 +1,4 @@
-// dot://settings. Talks to main only through window.dotInternal (preload-internal.js); main checks the sender too.
+// epoch://settings. Talks to main only through window.dotInternal (preload-internal.js); main checks the sender too.
 // OWNER: PAGES builder (pass 4.5). Contract: ../ARCHITECTURE.md 14.7, 16.8, 17.10 and 25.9. textContent only: nothing here is
 // ever parsed as HTML. Everything on this page is the sender window's profile; main never lets it reach another one.
 'use strict';
@@ -180,7 +180,7 @@ function askDelete(p) {
   S.deleting = p.id;
   $('delWhat').textContent = `Move the “${p.name}” profile to the ${windows ? 'Recycle Bin' : 'Trash'}?`;
   $('delSub').textContent = 'Its tabs, spaces, history, bookmarks, passwords, chats, settings and cookies go to the ' + (windows ? 'Recycle Bin' : 'macOS Trash')
-    + (p.id === 'default' ? ', with the backup Dot kept of your older data when it updated' : '')
+    + (p.id === 'default' ? ', with the backup Epoch kept of your older data when it updated' : '')
     + (p.current ? ' · this window closes' : p.open ? ' · its window closes' : '') + ' · the shared AI keys and the downloads folder stay';
   $('delConfirm').hidden = false;
   $('delNo').focus(); // the safe choice has focus
@@ -346,7 +346,7 @@ function renderStartPage() {
     const r = $(id), lim = rangeOf(o && o[key]);
     r.disabled = !lim;
     if (lim) { r.min = lim.min; r.max = lim.max; r.step = lim.step; }
-    if (document.activeElement !== r) r.value = num(prefs[key]) ?? (lim ? key === 'speed' ? Math.min(lim.max, 2.5) : Math.min(lim.max, Math.max(lim.min, 1)) : 1); // unset speed runs at Dot's 2.5× (start-page.js SPEED)
+    if (document.activeElement !== r) r.value = num(prefs[key]) ?? (lim ? key === 'speed' ? Math.min(lim.max, 2.5) : Math.min(lim.max, Math.max(lim.min, 1)) : 1); // unset speed runs at Epoch's 2.5× (start-page.js SPEED)
     $(id + 'V').textContent = times(prefs[key]);
     r.parentElement.querySelector('button').disabled = !lim || num(prefs[key]) == null;
   }
@@ -517,7 +517,7 @@ function renderBlocker() {
       () => setBlocker({ exceptions: S.settings.blocker.exceptions.filter(x => x !== site) }, `✓ blocking on ${site} again`)))));
   $('noExceptions').hidden = b.exceptions.length > 0;
 }
-// pass D1 (25.8): the filter lists Dot blocks with, and a manual update (main fetches; the page only hears names and counts)
+// pass D1 (25.8): the filter lists Epoch blocks with, and a manual update (main fetches; the page only hears names and counts)
 const dateOf = v => { const d = new Date(typeof v === 'number' ? v : Date.parse(v)); return v != null && !isNaN(d) ? day(d.getTime()) : ''; };
 const rulesText = n => (num(n) != null ? n.toLocaleString() + ' rules' : '');
 async function loadLists() {
@@ -554,7 +554,7 @@ async function loadPerms() {
       return el('span', 'chip ' + v, null, el('span', null, name), el('span', 'v', v === 'allow' ? 'Allowed' : 'Blocked'),
         button('×', 'x', `Forget ${name} for ${origin}`, () => revoke(origin, perm, name)));
     }));
-    if (pending.has(origin)) chips.prepend(el('span', 'perm-pending', 'Unsaved · Applies until Dot quits'));
+    if (pending.has(origin)) chips.prepend(el('span', 'perm-pending', 'Unsaved · Applies until Epoch quits'));
     return el('li', 'perm', null, el('span', 'origin mono', origin), chips,
       pending.has(origin) && button('Retry save', 'btn small', 'Retry permission changes for ' + origin, async event => {
         event.currentTarget.disabled = true;
@@ -977,7 +977,7 @@ function wireCaps() {
 // ---------- 9. plans & usage ----------
 const RESETS = [['monthly', 'Resets monthly'], ['weekly', 'Resets weekly'], ['none', 'No reset']];
 const CURRENCIES = [['EUR', 'EUR'], ['USD', 'USD']];
-const FEATURES = { chat: 'Chat', agent: 'Agents', 'price-lookup': 'Price lookups', look: 'Look edits', widget: 'Widgets', dashboard: 'Dashboards', 'watch-refind': 'Watches', translate: 'Translation', teach: 'Teach Dot · Record reusable tasks', rewrite: 'Rewrite', space: 'Ask about this space', video: 'Video summaries', voice: 'Voice', captions: 'Captions', notes: 'Notes', lyrics: 'Visualizer lyrics', 'song-lookup': 'Song lookup', image: 'Images' };
+const FEATURES = { chat: 'Chat', agent: 'Agents', 'price-lookup': 'Price lookups', look: 'Look edits', widget: 'Widgets', dashboard: 'Dashboards', 'watch-refind': 'Watches', translate: 'Translation', teach: 'Teach Epoch · Record reusable tasks', rewrite: 'Rewrite', space: 'Ask about this space', video: 'Video summaries', voice: 'Voice', captions: 'Captions', notes: 'Notes', lyrics: 'Visualizer lyrics', 'song-lookup': 'Song lookup', image: 'Images' };
 const usdOf = v => (typeof v === 'number' ? v : v && typeof v.usd === 'number' ? v.usd : 0);
 /** A spend as every counter says it: "free", "· plan", "+ $x plan", "≈" for an estimate (pages/spend-words.js, shared). */
 const spendText = v => window.spendWords.spendTag(typeof v === 'number' ? { usd: v } : v || {});
@@ -1081,7 +1081,7 @@ function disarmOpClear() {
   const b = $('opClearTransferred');
   if (!b) return;
   b.dataset.armed = '';
-  b.textContent = opState.transferredCount > 0 ? `Remove transferred from Dot (${opState.transferredCount})` : 'Remove transferred from Dot';
+  b.textContent = opState.transferredCount > 0 ? `Remove transferred from Epoch (${opState.transferredCount})` : 'Remove transferred from Epoch';
   b.hidden = !(opState.transferredCount > 0 && opState.canConfirm);
 }
 function renderOpControls() {
@@ -1119,7 +1119,7 @@ function renderOpControls() {
   const clr = $('opClearTransferred');
   clr.hidden = !(opState.transferredCount > 0 && opState.canConfirm);
   if (clr.dataset.armed !== '1') {
-    clr.textContent = opState.transferredCount > 0 ? `Remove transferred from Dot (${opState.transferredCount})` : 'Remove transferred from Dot';
+    clr.textContent = opState.transferredCount > 0 ? `Remove transferred from Epoch (${opState.transferredCount})` : 'Remove transferred from Epoch';
   }
 }
 async function loadOpStatus(fetchVaults = false) {
@@ -1342,7 +1342,7 @@ function renderAgents(list) {
     agentSession(a), // §204
     button('Revoke', 'btn quiet small', `Revoke ${a.name}`, async () => {
       const x = await call(api.mcp.revoke(a.id));
-      x.ok ? say('agents', `✓ ${a.name} can no longer use Dot · it has to be approved again`) : fail('agents', x);
+      x.ok ? say('agents', `✓ ${a.name} can no longer use Epoch · it has to be approved again`) : fail('agents', x);
       loadAgents();
     }))));
   $('noAgents').hidden = agents.length > 0;
@@ -1357,7 +1357,7 @@ function wireSections() {
   $('ghostCap').addEventListener('change', () => save('ghost', { ...S.settings.ghost, cap: Number($('ghostCap').value) }, 'ghost',
     `✓ at most ${$('ghostCap').value} ghost tabs per task`));
   $('vaultOn').addEventListener('change', e => save('vault', { ...S.settings.vault, enabled: e.target.checked }, 'vault',
-    e.target.checked ? '✓ Dot offers to save logins' : '✓ Dot no longer offers to save logins'));
+    e.target.checked ? '✓ Epoch offers to save logins' : '✓ Epoch no longer offers to save logins'));
   $('opOn').addEventListener('change', async e => {
     const on = e.target.checked;
     const r = await save('vault', { ...S.settings.vault, onepassword: on }, 'vault',
@@ -1400,7 +1400,7 @@ function wireSections() {
       disarmOpClear();
       renderOpControls();
       if (r.cancelled) say('op', `Cancelled · copied ${r.created} of ${r.total}`, 'note');
-      else if (r.total === 0) say('op', 'No saved logins in Dot', 'note');
+      else if (r.total === 0) say('op', 'No saved logins in Epoch', 'note');
       else if (r.created > 0) {
         const msg = [`Copied ${r.created} to 1Password`, r.skipped ? `${r.skipped} already in 1Password` : '', r.failed ? `${r.failed} failed` : ''].filter(Boolean).join(' · ');
         say('op', msg, r.failed ? 'note' : 'ok');
@@ -1423,7 +1423,7 @@ function wireSections() {
       disarmOpClear();
       renderOpControls();
       await loadVault();
-      say('op', `Removed ${r.removed} transferred logins from Dot`, 'ok');
+      say('op', `Removed ${r.removed} transferred logins from Epoch`, 'ok');
     } finally { b.disabled = false; }
   });
   $('opExportCsv').addEventListener('click', async () => {
@@ -1474,7 +1474,7 @@ function wireClear() {
 
 // ---------- 16. about ----------
 function renderAbout(a) {
-  const title = 'Dot ' + a.app;
+  const title = 'Epoch Browser ' + a.app;
   const revision = a.revision || '';
   $('aboutVersion').textContent = title;
   $('aboutBuild').textContent = revision ? 'Build ' + revision.slice(0, 12) : 'Local build';
@@ -1620,7 +1620,7 @@ const RENDER = { links: renderLinks, siteApps: renderSiteApps, navigation: rende
   chat: renderChat, ghost: renderGhost, vault: renderVaultSetting, bookmarks: renderBookmarks, translation: () => window.DotAISettings.defaults(), agent: renderSteps, agentModel: () => window.DotAISettings.defaults(), agentSites: renderAgentSites, weather: renderWeather, reasoning: () => window.DotAISettings.defaults(), googleSignIn: () => { $('googleSignInOn').checked = S.settings.googleSignIn.enabled; }, fadeSleepingTabs: renderBrowsing };
 
 async function start() {
-  if (!api) { $('settings').replaceChildren(el('p', 'empty', 'Open in Dot')); return; }
+  if (!api) { $('settings').replaceChildren(el('p', 'empty', 'Open in Epoch')); return; }
   const [r, pr] = await Promise.all([call(api.settings.get()), call(api.ai.providers(true))]);
   if (!r.ok) { $('settings').replaceChildren(el('p', 'empty', 'Settings could not load')); return; }
   S.settings = r.settings;
@@ -1629,7 +1629,7 @@ async function start() {
   S.agentDefault = pr.current?.agent;
   S.loadedMode = r.settings.ai.mode;
   // --scope user: every project folder, not only the one Claude Code was in; --name: the name the approval card shows
-  $('mcpCmd').textContent = 'claude mcp add --scope user dot -- node ' + JSON.stringify(typeof r.mcpBridge === 'string' ? r.mcpBridge : 'bin/dot-mcp.js') + ' --name claude-code';
+  $('mcpCmd').textContent = 'claude mcp add --scope user epoch -- node ' + JSON.stringify(typeof r.mcpBridge === 'string' ? r.mcpBridge : 'bin/epoch-mcp.js') + ' --name claude-code';
   // pass 4.5: settings:get names this window's profile and its spaces; the lists below refresh themselves
   if (r.profile && typeof r.profile.id === 'string') { S.me = { ...r.profile, current: true }; S.profiles = [S.me]; renderProfiles(); }
   S.spaces = normSpaces(r.spaces);

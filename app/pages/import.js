@@ -116,7 +116,7 @@ $('trashCsv').onclick = async () => {
 };
 $('safariAccess').onclick = () => api.safariAccess();
 
-// ---- 01 import into: a Dot profile (default this window's); main asks Touch ID first for a locked one ----
+// ---- 01 import into: an Epoch profile (default this window's); main asks Touch ID first for a locked one ----
 let profiles = [], target = null;
 const targetOf = () => profiles.find(p => p.id === target) || null;
 const intoOther = () => { const t = targetOf(); return !!t && !t.current; };

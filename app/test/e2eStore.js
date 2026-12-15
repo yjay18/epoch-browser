@@ -2,7 +2,7 @@
 // script calls chrome.webstorePrivate and chrome.management as the real item page does, served by an https handler on the
 // test's session (e2e.js maps the store's hosts to nowhere: the real store is never reached). The shim runs in the store's
 // top frame only (not a subdomain, a lookalike, a frame, a ghost or incognito); install and removal need a real click in
-// the tab and go through Dot's own card; the page's manifest, name and icon are ignored; one request per tab at a time;
+// the tab and go through Epoch's own card; the page's manifest, name and icon are ignored; one request per tab at a time;
 // the agent's install_extension asks Yes first, then the same card.
 'use strict';
 const fs = require('node:fs');
@@ -67,7 +67,7 @@ module.exports = async h => {
   const root = path.join(path.dirname(P0.dir), '..'), sdir = path.join(root, 'ext-shim-src');
   fs.rmSync(sdir, { recursive: true, force: true }); fs.cpSync(path.join(__dirname, 'fixtures', 'ext-basic'), sdir, { recursive: true });
   const mf = JSON.parse(fs.readFileSync(path.join(sdir, 'manifest.json'), 'utf8'));
-  fs.writeFileSync(path.join(sdir, 'manifest.json'), JSON.stringify({ ...mf, name: 'Dot shim test', permissions: ['storage'], host_permissions: [], content_scripts: [] }));
+  fs.writeFileSync(path.join(sdir, 'manifest.json'), JSON.stringify({ ...mf, name: 'Epoch shim test', permissions: ['storage'], host_permissions: [], content_scripts: [] }));
   const pk = crx._pack(sdir), SID = pk.id;
   pkgs[`/store/${SID}.crx`] = pk.crx;
   ext._setStore({ crx: id => at(`/store/${id}.crx`), update: id => at(`/update/${id}`) });
@@ -115,12 +115,12 @@ module.exports = async h => {
     check('34 a scripted gesture without a real click in the tab is refused by main', JSON.stringify(r) === JSON.stringify(['begin:user_gesture_required:Needs a click or key press in the tab']), r);
     check('34 … and nothing was downloaded or asked', !hits.some(x => x.startsWith('/store/')) && !await card());
 
-    // ---- a real click: Dot downloads, verifies and asks in its own card; the page's name, manifest and icon are ignored ----
+    // ---- a real click: Epoch downloads, verifies and asks in its own card; the page's name, manifest and icon are ignored ----
     await wc.executeJavaScript('log.length = 0');
     tabs.activate(ST); wc.focus(); await sleep(300);
     await click(wc, '#add');
     let c = await until(card, 8000);
-    check('34 the store\'s button opens Dot\'s install card, named from the verified package', !!c && c.origin === 'Dot shim test' && /Add to Dot\? It needs no access to sites/.test(c.text)
+    check('34 the store\'s button opens Epoch\'s install card, named from the verified package', !!c && c.origin === 'Epoch shim test' && /Add to Epoch\? It needs no access to sites/.test(c.text)
       && c.choices.some(x => x.startsWith('add:')) && hits.includes(`/store/${SID}.crx`), c);
     check('34 … never the page\'s name or icon', !/Evil/.test(JSON.stringify(c)) && !pageHits.includes('evil.test'));
     await click(wc, '#add');
@@ -152,11 +152,11 @@ module.exports = async h => {
     r = await until(async () => { const l = await logOf(wc); return l.includes('complete:ok') && l.includes('installed:' + SID) && l; }, 8000);
     check('34 Add installs it and answers the page: success, complete, onInstalled', !!r && r.includes('begin::') && !!installed() && installed().kind === 'store'
       && !!await until(() => ses.extensions.getExtension(SID)), r || await logOf(wc));
-    check('34 … the button turns to Remove from Chrome (getAll, from Dot\'s own list)', !!await until(() => wc.executeJavaScript(`document.title === 'Remove from Chrome'`), 4000));
+    check('34 … the button turns to Remove from Chrome (getAll, from Epoch\'s own list)', !!await until(() => wc.executeJavaScript(`document.title === 'Remove from Chrome'`), 4000));
     check('34 … and another store page hears onInstalled too and turns to Remove from Chrome', !!await until(async () => (await logOf(wc2)).includes('installed:' + SID)
       && wc2.executeJavaScript(`document.title === 'Remove from Chrome'`), 4000), await logOf(wc2));
     check('34 … installed with the store\'s key, not anything the page sent', JSON.parse(fs.readFileSync(path.join(P0.dir, 'Extensions', SID, '1.0.0_0', 'manifest.json'), 'utf8')).key === crx.parse(pk.crx).key
-      && installed().name === 'Dot shim test');
+      && installed().name === 'Epoch shim test');
     // Electron binds its own chrome.management (getAll, setEnabled, uninstall, no card) on the store's origin, again whenever an
     // extension loads: the shim's stays in the top frame, and frames on that origin keep none
     r = { top: await wc.executeJavaScript(`String(chrome.management.uninstall).includes('[native code]') + '|' + Object.getOwnPropertyDescriptor(chrome, 'management').configurable`),
@@ -166,11 +166,11 @@ module.exports = async h => {
     check('34 a fresh store page reads it as installed', !!await until(() => W(RL).executeJavaScript(`document.title === 'Remove from Chrome'`), 4000));
     tabs.close(RL); opened.delete(RL);
 
-    // ---- Remove from Chrome: Dot's own remove card ----
+    // ---- Remove from Chrome: Epoch's own remove card ----
     await wc.executeJavaScript('log.length = 0'); tabs.activate(ST); wc.focus(); await sleep(300);
     await click(wc, '#rm');
     c = await until(card, 6000);
-    check('34 Remove from Chrome asks in Dot\'s remove card', !!c && c.origin === 'Dot shim test' && /remove from Dot/i.test(c.text), c || await logOf(wc));
+    check('34 Remove from Chrome asks in Epoch\'s remove card', !!c && c.origin === 'Epoch shim test' && /remove from Epoch/i.test(c.text), c || await logOf(wc));
     await answerCard('keep');
     r = await until(async () => (await logOf(wc)).length && logOf(wc), 4000);
     check('34 … Keep answers with an error and keeps it', JSON.stringify(r) === JSON.stringify(['uninstall:User cancelled uninstall']) && !!installed(), r);
@@ -184,7 +184,7 @@ module.exports = async h => {
     // ---- a page that swaps window.chrome / window.browser, then an extension that lets the store connect loads (from Settings) ----
     const cdir = path.join(root, 'ext-store-connect');
     fs.rmSync(cdir, { recursive: true, force: true }); fs.mkdirSync(cdir, { recursive: true });
-    fs.writeFileSync(path.join(cdir, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'Dot store connect', version: '1.0', externally_connectable: { matches: ['https://chromewebstore.google.com/*'] } }));
+    fs.writeFileSync(path.join(cdir, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'Epoch store connect', version: '1.0', externally_connectable: { matches: ['https://chromewebstore.google.com/*'] } }));
     const swap = `(() => { try { window.chrome = {}; } catch (e) {} try { window.browser = {}; } catch (e) {} return true; })()`;
     const before = await wc.executeJavaScript(`(window.__c = window.chrome, true)`);
     await wc.executeJavaScript(swap); await wc.mainFrame.frames[0].executeJavaScript(swap);
@@ -233,7 +233,7 @@ module.exports = async h => {
       const gone = new Promise(res => IW.win.once('closed', res)); IW.win.close(); await gone; await sleep(400);
     } else check('34 never in an incognito window', false, 'no incognito window');
 
-    // ---- the agent: install_extension asks Yes first, then Dot's card ----
+    // ---- the agent: install_extension asks Yes first, then Epoch's card ----
     const agent = require('../agent'), tk = { profile: P0, step: () => {}, whenPauseWanted: () => new Promise(() => {}), wantsPause: () => false };
     let asked = null;
     const bt = agent.browserTools({ profile: P0, goal: 'add this extension', signal: new AbortController().signal, tk, confirm: async q => { asked = q; return false; } });
@@ -243,7 +243,7 @@ module.exports = async h => {
     await bt.close();
     const done = ext.agentInstall(P0, URL0, async () => true);
     c = await until(card, 8000);
-    check('34 … after Yes, Dot\'s own install card', !!c && c.origin === 'Dot shim test', c);
+    check('34 … after Yes, Epoch\'s own install card', !!c && c.origin === 'Epoch shim test', c);
     await answerCard('cancel');
     check('34 … and Cancel there installs nothing', await done === 'the owner cancelled in the install card; do not retry' && !installed());
     const ctl = new AbortController();

@@ -1,7 +1,7 @@
 // External protocols are owner actions, bound to the initiating site's current document.
 'use strict';
 const path = require('node:path'), crypto = require('node:crypto'), documents = require('./page-document');
-const DENIED = new Set('javascript vbscript data blob file about chrome chrome-extension devtools view-source filesystem dot ws wss x-apple.systempreferences http https'.split(' '));
+const DENIED = new Set('javascript vbscript data blob file about chrome chrome-extension devtools view-source filesystem dot epoch ws wss x-apple.systempreferences http https'.split(' '));
 const OWNER = 'Opening other apps needs the owner', TTL = 60000;
 const stores = new WeakMap(), pages = new WeakMap(), pending = new WeakMap();
 let ctx, deps;

@@ -46,9 +46,9 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, S, mainExports, inv
       check('178 the card offers Annotate', !!await until(() => S("!document.getElementById('imagePopover').hidden && !document.querySelector('#imageActions [data-action=annotate]').hidden")));
       await S("document.querySelector('#imageActions [data-action=annotate]').click();true");
       const placed = await until(() => D.of(P0).drawings.main().scene.elements.find(e => e.type === 'image' && e.lock && !before.scene.elements.some(b => b.id === e.id)));
-      check('178 Annotate puts the capture on the canvas as a locked picture and opens it', !!placed && tabs.list().tabs.some(t => t.url === 'dot://draw/' + main.id), placed);
+      check('178 Annotate puts the capture on the canvas as a locked picture and opens it', !!placed && tabs.list().tabs.some(t => t.url === 'epoch://draw/' + main.id), placed);
       const now = D.of(P0).drawings.main(); D.of(P0).drawings.save(main.id, before.scene, now.updatedAt);
-      for (const t of tabs.list().tabs.filter(t => t.url === 'dot://draw/' + main.id)) tabs.close(t.id, { quiet: true });
+      for (const t of tabs.list().tabs.filter(t => t.url === 'epoch://draw/' + main.id)) tabs.close(t.id, { quiet: true });
       tabs.activate(web); await run(web, "document.getElementById('tall').remove();document.getElementById('bar').remove();scrollTo(0,0);true");
     }
     { // §180: Export PDF makes a one-page PDF; a PDF page shows in captures (Chromium's viewer is not covered like other plugins)
@@ -66,7 +66,7 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, S, mainExports, inv
       } finally { if (pt && tabs.has(pt)) tabs.close(pt, { quiet: true }); server.closeAllConnections(); await new Promise(r => server.close(r)); tabs.activate(web); }
     }
     const params = { mediaType: 'image', srcURL: fixture.base + '/image.png', x: 180, y: 180 }, group = actions.menuItems(web, params, P0, owner.tabs)[0];
-    check('Wave 5 Image right-click Dot menu actions', group.label === 'Image tools' && group.submenu.map(x => x.label).join('|') === 'Explain image|Copy text from image|Translate text in image|Describe for me|Find image source|Edit image…');
+    check('Wave 5 Image right-click Epoch menu actions', group.label === 'Image tools' && group.submenu.map(x => x.label).join('|') === 'Explain image|Copy text from image|Translate text in image|Describe for me|Find image source|Edit image…');
     const fetched = fixture.imageRequests;
     group.submenu[0].click();
     check('Wave 5 Image Explain opens an image card', !!await until(() => S("!document.getElementById('imagePopover').hidden && document.getElementById('imageAnswer').textContent.includes('quiet coast')")));
@@ -83,13 +83,13 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, S, mainExports, inv
     }
     board = require('../dashboards').of(P0).create('Image lane fixture');
     artTab = art.open(owner).id; await loaded(artTab); shown(artTab); await until(() => run(artTab, "!document.getElementById('generate').disabled"));
-    check('Wave 5 Image art has a priced action without helper copy', await run(artTab, "!document.getElementById('estimate') && /^Make 2 · \\$/.test(document.getElementById('generate').textContent) && !document.body.textContent.includes('Dot style is made locally')"));
+    check('Wave 5 Image art has a priced action without helper copy', await run(artTab, "!document.getElementById('estimate') && /^Make 2 · \\$/.test(document.getElementById('generate').textContent) && !document.body.textContent.includes('Epoch style is made locally')"));
     const initial = art.library(P0).list().length;
     await run(artTab, "document.getElementById('prompt').value='A quiet coast';document.getElementById('make').requestSubmit();true");
     check('Wave 5 Image Make art saves two fake variations', !!await until(() => run(artTab, "document.querySelectorAll('.art-result[data-state=ready]').length===2 && !document.getElementById('generate').disabled"), 10000) && art.library(P0).list().length === initial + 2, await run(artTab, "document.getElementById('status').textContent+' · '+document.querySelectorAll('.art-result').length") + ' · library ' + art.library(P0).list().length);
     check('Wave 5 Image original result canvas draws the fixture picture', await run(artTab, "(()=>{const c=document.querySelector('.art-result canvas'),g=c.getContext('2d'),sky=g.getImageData(20,20,1,1).data,sun=g.getImageData(410,118,1,1).data;return c.width===640 && c.height===400 && sky[3]===255 && sun[3]===255 && sun[0]>240 && sun[1]<150 && sky[1]>190})()"));
-    await run(artTab, "(()=>{const s=document.querySelector('.art-result select');s.value='Dot style';s.dispatchEvent(new Event('change'));return true})()");
-    check('Wave 5 Image Dot style is a local canvas toggle', await run(artTab, "document.querySelector('.art-result select').value==='Dot style' && document.querySelector('.art-result canvas').getContext('2d').getImageData(0,0,1,1).data[0]===0"));
+    await run(artTab, "(()=>{const s=document.querySelector('.art-result select');s.value='Epoch style';s.dispatchEvent(new Event('change'));return true})()");
+    check('Wave 5 Image Epoch style is a local canvas toggle', await run(artTab, "document.querySelector('.art-result select').value==='Epoch style' && document.querySelector('.art-result canvas').getContext('2d').getImageData(0,0,1,1).data[0]===0"));
     await run(artTab, `(()=>{const c=document.querySelector('.art-result'),target=c.querySelector('[aria-label="Use image as"]');target.value=${JSON.stringify(board.id)};[...c.querySelectorAll('button')].find(b=>b.textContent==='Use as').click();return true})()`);
     check('Wave 5 Image art sets a dashboard background', !!await until(() => require('../dashboards').of(P0).get(board.id).background.startsWith('art:')));
     settings = tabs.openSettings(); await loaded(settings);

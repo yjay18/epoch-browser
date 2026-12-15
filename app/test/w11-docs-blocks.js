@@ -33,11 +33,11 @@ const raw = M.parse('```\n```\n'); raw.blocks[0].text = '```\n````'; a.match(M.s
 const table = M.parse('| A | B |\n| --- | --- |'); table.blocks[0].rows[0][0] = 'x|y'; a.match(M.serialize(table), /x\\\|y/);
 const paste = M.pasteHTML('<h2>Title</h2><p><b>Bold</b> and <i>italic</i> <code>a`b</code></p><ul><li>one<ul><li>nested</li></ul></li></ul><table><tr><th>A</th><th>B</th></tr><tr><td>x</td><td>y</td></tr></table>');
 a.match(paste, /## Title/); a.match(paste, /\*\*Bold\*\*/); a.match(paste, /\*italic\*/); a.match(paste, /`` a`b ``/); a.match(paste, /  - nested/); a.match(paste, /\| A \| B \|/);
-const hostile = M.pasteHTML('<p onclick="run()">Safe &amp; &#x1f642;</p><script>secret()</script><style>@import "https://bad.test";</style><iframe src="https://bad.test">bad</iframe><svg onload="run()"><a>bad</a></svg><img src="https://image.test/a" onerror="run()" alt="Picture"><a href="javascript:run()">unsafe</a><a href="https://example.test/a">safe</a><a href="dot://docs/aaaaaaaaaaaaaaaa">doc</a>');
-a.match(hostile, /Safe & 🙂/); a.match(hostile, /!\[Picture\]\(https:\/\/image.test\/a\)/); a.match(hostile, /\[safe\]\(https:\/\/example.test\/a\)/); a.ok(!/secret|@import|iframe|svg|javascript|onerror|dot:\/\//.test(hostile));
-a.equal(M.pasteHTML('<a href="dot://docs/aaaaaaaaaaaaaaaa">doc</a>', () => true), '[doc](dot://docs/aaaaaaaaaaaaaaaa)');
-for (const url of ['javascript:run()', 'data:text/html,x', 'file:///tmp/a', 'dot://settings', 'https://x.test/\nonerror=x']) a.equal(M.safeUrl(url), null);
-a.equal(M.safeUrl('dot://docs/aaaaaaaaaaaaaaaa', () => false), null);
+const hostile = M.pasteHTML('<p onclick="run()">Safe &amp; &#x1f642;</p><script>secret()</script><style>@import "https://bad.test";</style><iframe src="https://bad.test">bad</iframe><svg onload="run()"><a>bad</a></svg><img src="https://image.test/a" onerror="run()" alt="Picture"><a href="javascript:run()">unsafe</a><a href="https://example.test/a">safe</a><a href="epoch://docs/aaaaaaaaaaaaaaaa">doc</a>');
+a.match(hostile, /Safe & 🙂/); a.match(hostile, /!\[Picture\]\(https:\/\/image.test\/a\)/); a.match(hostile, /\[safe\]\(https:\/\/example.test\/a\)/); a.ok(!/secret|@import|iframe|svg|javascript|onerror|epoch:\/\//.test(hostile));
+a.equal(M.pasteHTML('<a href="epoch://docs/aaaaaaaaaaaaaaaa">doc</a>', () => true), '[doc](epoch://docs/aaaaaaaaaaaaaaaa)');
+for (const url of ['javascript:run()', 'data:text/html,x', 'file:///tmp/a', 'epoch://settings', 'https://x.test/\nonerror=x']) a.equal(M.safeUrl(url), null);
+a.equal(M.safeUrl('epoch://docs/aaaaaaaaaaaaaaaa', () => false), null);
 let seed = 37; const chars = 'ab\r\n *-_|#`[]<>\\';
 for (let t = 0; t < 600; t++) { let text = ''; for (let i = 0; i < 140; i++) { seed = (seed * 1664525 + 1013904223) >>> 0; text += chars[seed % chars.length]; } a.equal(M.serialize(M.parse(text)), text); }
 const h = new M.History({ title: 'A', markdown: '' }); h.record({ title: 'A', markdown: 'a' }, 'typing', 1000); h.record({ title: 'A', markdown: 'ab' }, 'typing', 1100); h.record({ title: 'B', markdown: 'ab' }, 'title', 1200);

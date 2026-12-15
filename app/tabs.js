@@ -14,34 +14,34 @@ const tabGroups = require('./tab-groups'); // pure helpers (no Electron; its IPC
 const PROJECT_DIR = P.SITE_DIR; // road.html and cars/ (Resources/site when packaged)
 const HOME_FILE = P.HOME_FILE;
 const HOME_URL = pathToFileURL(HOME_FILE).href + '?embed=1';
-const HOME_LABEL = 'dot://home';
+const HOME_LABEL = 'epoch://home';
 const SETTINGS_URL = pathToFileURL(P.SETTINGS_FILE).href;
-const SETTINGS_LABEL = 'dot://settings';
+const SETTINGS_LABEL = 'epoch://settings';
 const ERROR_URL = pathToFileURL(P.ERROR_FILE).href;
 // Internal pages (local files, each with a minimal preload). Pass 4 (ARCHITECTURE.md 16) adds chat, import, ghosts.
 // Keep 'settings' exactly as pass 3 had it; the others are additive.
 const INTERNAL = {
-  'reading-list': { label: 'dot://reading-list', url: pathToFileURL(path.join(P.PAGES_DIR, 'reading-list.html')).href, file: path.join(P.PAGES_DIR, 'reading-list.html'), title: 'Reading list' },
-  recall: { label: 'dot://recall', url: pathToFileURL(path.join(P.PAGES_DIR, 'recall.html')).href, file: path.join(P.PAGES_DIR, 'recall.html'), preload: path.join(P.PAGES_DIR, 'preload-recall.js'), title: 'Recall' }, // 70
-  tasks: { label: 'dot://tasks', url: pathToFileURL(path.join(P.PAGES_DIR, 'tasks.html')).href, file: path.join(P.PAGES_DIR, 'tasks.html'), title: 'Task manager' },
-  lab: {label:'dot://lab',url:pathToFileURL(P.LAB_FILE).href,file:P.LAB_FILE,preload:P.PRELOAD_LAB,title:'Lab'},
-  dashboard: { label: 'dot://dashboard', url: pathToFileURL(P.DASHBOARD_FILE).href, file: P.DASHBOARD_FILE, preload: P.PRELOAD_DASHBOARD, title: 'Dashboard' },
-  resume: { label: 'dot://resume', url: pathToFileURL(P.RESUME_FILE).href, file: P.RESUME_FILE, preload: P.PRELOAD_RESUME, title: 'Resume' },
+  'reading-list': { label: 'epoch://reading-list', url: pathToFileURL(path.join(P.PAGES_DIR, 'reading-list.html')).href, file: path.join(P.PAGES_DIR, 'reading-list.html'), title: 'Reading list' },
+  recall: { label: 'epoch://recall', url: pathToFileURL(path.join(P.PAGES_DIR, 'recall.html')).href, file: path.join(P.PAGES_DIR, 'recall.html'), preload: path.join(P.PAGES_DIR, 'preload-recall.js'), title: 'Recall' }, // 70
+  tasks: { label: 'epoch://tasks', url: pathToFileURL(path.join(P.PAGES_DIR, 'tasks.html')).href, file: path.join(P.PAGES_DIR, 'tasks.html'), title: 'Task manager' },
+  lab: {label:'epoch://lab',url:pathToFileURL(P.LAB_FILE).href,file:P.LAB_FILE,preload:P.PRELOAD_LAB,title:'Lab'},
+  dashboard: { label: 'epoch://dashboard', url: pathToFileURL(P.DASHBOARD_FILE).href, file: P.DASHBOARD_FILE, preload: P.PRELOAD_DASHBOARD, title: 'Dashboard' },
+  resume: { label: 'epoch://resume', url: pathToFileURL(P.RESUME_FILE).href, file: P.RESUME_FILE, preload: P.PRELOAD_RESUME, title: 'Resume' },
   settings: { label: SETTINGS_LABEL, url: SETTINGS_URL, file: P.SETTINGS_FILE, preload: P.PRELOAD_INTERNAL, title: 'Settings' },
-  chat: { label: 'dot://chat', url: pathToFileURL(P.CHAT_FILE).href, file: P.CHAT_FILE, preload: P.PRELOAD_CHAT, title: 'Chat' },
-  import: { label: 'dot://import', url: pathToFileURL(P.IMPORT_FILE).href, file: P.IMPORT_FILE, title: 'Import' },
-  ghosts: { label: 'dot://ghosts', url: pathToFileURL(P.GHOSTS_FILE).href, file: P.GHOSTS_FILE, preload: P.PRELOAD_GHOST, title: 'Ghost tabs' },
-  focus: {label:'dot://focus',url:require('./focus').PAGE,file:path.join(P.PAGES_DIR,'focus.html'),title:'Focus session'},
-  captions: { label: 'dot://captions', url: pathToFileURL(path.join(P.PAGES_DIR, 'captions.html')).href, file: path.join(P.PAGES_DIR, 'captions.html'), preload: path.join(P.PAGES_DIR, 'preload-listen.js'), title: 'Live captions' },
-  docs: { label: 'dot://docs', url: pathToFileURL(path.join(P.PAGES_DIR, 'docs.html')).href, file: path.join(P.PAGES_DIR, 'docs.html'), preload: path.join(P.PAGES_DIR, 'preload-docs.js'), title: 'Notes' },
-  draw: { label: 'dot://draw', url: pathToFileURL(path.join(P.PAGES_DIR, 'draw.html')).href, file: path.join(P.PAGES_DIR, 'draw.html'), preload: path.join(P.PAGES_DIR, 'preload-draw.js'), title: 'Drawing' }, // 159
-  notes: { label: 'dot://notes', url: pathToFileURL(path.join(P.PAGES_DIR, 'notes.html')).href, file: path.join(P.PAGES_DIR, 'notes.html'), preload: path.join(P.PAGES_DIR, 'preload-notes.js'), title: 'Meeting notes' },
-  art: { label: 'dot://art', url: pathToFileURL(path.join(P.PAGES_DIR, 'art.html')).href, file: path.join(P.PAGES_DIR, 'art.html'), preload: path.join(P.PAGES_DIR, 'preload-image.js'), title: 'Make art' },
-  'image-edit': { label: 'dot://image-edit', url: pathToFileURL(path.join(P.PAGES_DIR, 'image-edit.html')).href, file: path.join(P.PAGES_DIR, 'image-edit.html'), preload: path.join(P.PAGES_DIR, 'preload-image.js'), title: 'Image editor' },
-  downloads: { label: 'dot://downloads', url: pathToFileURL(path.join(P.PAGES_DIR, 'downloads.html')).href, file: path.join(P.PAGES_DIR, 'downloads.html'), preload: path.join(P.PAGES_DIR, 'preload-downloads.js'), title: 'Downloads' }
+  chat: { label: 'epoch://chat', url: pathToFileURL(P.CHAT_FILE).href, file: P.CHAT_FILE, preload: P.PRELOAD_CHAT, title: 'Chat' },
+  import: { label: 'epoch://import', url: pathToFileURL(P.IMPORT_FILE).href, file: P.IMPORT_FILE, title: 'Import' },
+  ghosts: { label: 'epoch://ghosts', url: pathToFileURL(P.GHOSTS_FILE).href, file: P.GHOSTS_FILE, preload: P.PRELOAD_GHOST, title: 'Ghost tabs' },
+  focus: {label:'epoch://focus',url:require('./focus').PAGE,file:path.join(P.PAGES_DIR,'focus.html'),title:'Focus session'},
+  captions: { label: 'epoch://captions', url: pathToFileURL(path.join(P.PAGES_DIR, 'captions.html')).href, file: path.join(P.PAGES_DIR, 'captions.html'), preload: path.join(P.PAGES_DIR, 'preload-listen.js'), title: 'Live captions' },
+  docs: { label: 'epoch://docs', url: pathToFileURL(path.join(P.PAGES_DIR, 'docs.html')).href, file: path.join(P.PAGES_DIR, 'docs.html'), preload: path.join(P.PAGES_DIR, 'preload-docs.js'), title: 'Notes' },
+  draw: { label: 'epoch://draw', url: pathToFileURL(path.join(P.PAGES_DIR, 'draw.html')).href, file: path.join(P.PAGES_DIR, 'draw.html'), preload: path.join(P.PAGES_DIR, 'preload-draw.js'), title: 'Drawing' }, // 159
+  notes: { label: 'epoch://notes', url: pathToFileURL(path.join(P.PAGES_DIR, 'notes.html')).href, file: path.join(P.PAGES_DIR, 'notes.html'), preload: path.join(P.PAGES_DIR, 'preload-notes.js'), title: 'Meeting notes' },
+  art: { label: 'epoch://art', url: pathToFileURL(path.join(P.PAGES_DIR, 'art.html')).href, file: path.join(P.PAGES_DIR, 'art.html'), preload: path.join(P.PAGES_DIR, 'preload-image.js'), title: 'Make art' },
+  'image-edit': { label: 'epoch://image-edit', url: pathToFileURL(path.join(P.PAGES_DIR, 'image-edit.html')).href, file: path.join(P.PAGES_DIR, 'image-edit.html'), preload: path.join(P.PAGES_DIR, 'preload-image.js'), title: 'Image editor' },
+  downloads: { label: 'epoch://downloads', url: pathToFileURL(path.join(P.PAGES_DIR, 'downloads.html')).href, file: path.join(P.PAGES_DIR, 'downloads.html'), preload: path.join(P.PAGES_DIR, 'preload-downloads.js'), title: 'Downloads' }
 };
 const CHAT_URL = INTERNAL.chat.url, CHAT_LABEL = INTERNAL.chat.label;
-// Internal pages that open one tab per item (a note, a drawing): `dot://<kind>/<16 hex>` is that page with ?id=.
+// Internal pages that open one tab per item (a note, a drawing): `epoch://<kind>/<16 hex>` is that page with ?id=.
 const ITEM = { docs: true, draw: true };
 const itemId = raw => { const id = parse(raw)?.searchParams.get('id') || ''; return /^[a-f0-9]{16}$/.test(id) ? id : ''; };
 const IMPORT_URL = INTERNAL.import.url, IMPORT_LABEL = INTERNAL.import.label;
@@ -75,8 +75,9 @@ const fileOf = u => { try { return u && u.protocol === 'file:' ? fileURLToPath(u
 function isHomeUrl(url) { const u = parse(url); return fileOf(u) === HOME_FILE || fileOf(u) === path.join(P.PAGES_DIR, 'start.html') || !!u && u.protocol === 'dot-plugin:' && u.pathname === '/__dot_home__.html'; }
 /** Internal-page key for a file: URL, else null. @returns {'settings'|'chat'|'import'|'ghosts'|null} */
 function internalOf(url) { const f = fileOf(parse(url)); if (!f) return null; for (const k in INTERNAL) if (INTERNAL[k].file === f) return k; return null; }
-/** Internal-page key for a `dot://…` label (case-insensitive), else null. */
-function internalByLabel(s) { const t = String(s).trim().toLowerCase(); for (const k in INTERNAL) if (INTERNAL[k].label === t) return k; return null; }
+/** Internal-page key for a `epoch://…` label (case-insensitive), else null. */
+const canonicalLabel = s => s.replace(/^dot:\/\//i, 'epoch://');
+function internalByLabel(s) { const t = canonicalLabel(String(s).trim()).toLowerCase(); for (const k in INTERNAL) if (INTERNAL[k].label === t) return k; return null; }
 function isSettingsUrl(url) { return internalOf(url) === 'settings'; }
 function isInternalUrl(url) { return internalOf(url) !== null; }
 
@@ -123,11 +124,11 @@ function setSearchTemplate(t) {
 function normalizeInput(input, template) {
   const engine = validTemplate(template) ? template : searchTemplate;
   if (typeof input !== 'string') return fail('bad-input');
-  const s = input.trim();
+  const s = canonicalLabel(input.trim());
   if (s.length > MAX_INPUT) return fail('bad-input');
   if (['', HOME_LABEL, 'about:home'].includes(s.toLowerCase())) return { ok: true, url: HOME_URL, home: true }; // 1
-  { const ik = internalByLabel(s); if (ik) return { ok: true, url: INTERNAL[ik].url, home: false, internal: ik }; } // 1b: dot://settings|chat|import|ghosts
-  { const m = /^dot:\/\/(docs|draw)(?:\/|\?id=)([a-f0-9]{16})(#[a-z0-9]{8})?$/.exec(s); if (m && (!m[3] || m[1] === 'draw')) return { ok: true, url: INTERNAL[m[1]].url + '?id=' + m[2] + (m[3] || ''), home: false, internal: m[1] }; }
+  { const ik = internalByLabel(s); if (ik) return { ok: true, url: INTERNAL[ik].url, home: false, internal: ik }; } // 1b: epoch://settings|chat|import|ghosts
+  { const m = /^epoch:\/\/(docs|draw)(?:\/|\?id=)([a-f0-9]{16})(#[a-z0-9]{8})?$/.exec(s); if (m && (!m[3] || m[1] === 'draw')) return { ok: true, url: INTERNAL[m[1]].url + '?id=' + m[2] + (m[3] || ''), home: false, internal: m[1] }; }
   if (s === '/' || s.startsWith('/') && (require('./command-list').some(c => s.split(/\s/)[0].toLowerCase() === c.c.split(' ')[0]) || /^\/time(?:\s|$)/i.test(s))) return fail('command'); // 2
   if (/^https?:\/\//i.test(s)) { const u = parse(s); return u ? { ok: true, url: u.href, home: false } : fail('bad-input'); } // 3
   if (s.startsWith('/') || s.startsWith('~/') || /^file:/i.test(s) || process.platform === 'win32' && /^[a-z]:[\\/]/i.test(s)) { // §283: C:\…
@@ -325,7 +326,7 @@ function createManager(o) {
       ...(t.audible ? { audible: true } : {}), ...(isWeb(t) && wc.isAudioMuted() ? { muted: true } : {}) // 27.9
     }, wc);
   }
-  /** A web tab: not the start page, a plugin home view or a Dot page (27.9: only these mute). */
+  /** A web tab: not the start page, a plugin home view or an Epoch page (27.9: only these mute). */
   const isWeb = t => !t.internal && !t.plugin && !isHomeUrl(t.view.webContents.getURL() || t.pending);
   const blockingOf = url => { try { return opts.blockingOf(url) !== false; } catch { return true; } };
 
@@ -629,7 +630,7 @@ function createManager(o) {
     return t.id;
   }
 
-  /** {entries, index} as navigationHistory.getAllEntries() / getActiveIndex() give them: entries from memory, none a Dot page. */
+  /** {entries, index} as navigationHistory.getAllEntries() / getActiveIndex() give them: entries from memory, none an Epoch page. */
   const okHistory = h => !!h && Array.isArray(h.entries) && h.entries.length > 0 &&
     Number.isInteger(h.index) && h.index >= 0 && h.index < h.entries.length &&
     h.entries.every(e => e && typeof e.url === 'string' && e.url.length <= MAX_INPUT && !isInternalUrl(e.url));
@@ -739,7 +740,7 @@ function createManager(o) {
   }
 
   /** Home cannot close; closing the last regular tab reveals the existing Home. @returns {boolean} false if unknown */
-  function close(id, { quiet = false } = {}) { // quiet: a tab Dot opened for itself, not one ⌘⇧T should bring back
+  function close(id, { quiet = false } = {}) { // quiet: a tab Epoch opened for itself, not one ⌘⇧T should bring back
     const t = tabs.get(id);
     if (!t || t.homeItem && sp.has(t.space)) return false;
     if (t.internal === 'chat' && alive(t)) { try { t.view.webContents.send('voice:closed', {}); } catch {} }
@@ -1277,7 +1278,7 @@ function createManager(o) {
     const a = tabs.get(active);
     if (a && !a.internal) return a.id;
     const s = pairs.get(active), b = s && tabs.get(s.left === active ? s.right : s.left);
-    if (b && alive(b) && !b.internal) return b.id; // a Dot page split beside a page (25.5): the page beside it, what the owner sees
+    if (b && alive(b) && !b.internal) return b.id; // an Epoch page split beside a page (25.5): the page beside it, what the owner sees
     const t = tabs.get(lastWeb.get(current));
     return t && alive(t) && t.space === current && !t.internal ? t.id : null;
   }
@@ -1817,8 +1818,13 @@ if (require.main === module) {
   const no = (input, error) => assert.deepStrictEqual(normalizeInput(input), { ok: false, error }, input);
   const proj = pathToFileURL(PROJECT_DIR).href;
   // 1 home, 1b settings
-  ok('', HOME_URL, true); ok('  dot://home ', HOME_URL, true); ok('about:home', HOME_URL, true);
-  assert.deepStrictEqual(normalizeInput('dot://Settings'), { ok: true, url: SETTINGS_URL, home: false, internal: 'settings' });
+  for (const route of ['home', 'Settings', 'chat', 'docs/1234567890abcdef', 'draw/1234567890abcdef#12345678']) {
+    const current = normalizeInput('epoch://' + route);
+    assert.ok(current.ok);
+    assert.deepEqual(normalizeInput('dot://' + route), current);
+  }
+  ok('', HOME_URL, true); ok('  epoch://home ', HOME_URL, true); ok('about:home', HOME_URL, true);
+  assert.deepStrictEqual(normalizeInput('epoch://Settings'), { ok: true, url: SETTINGS_URL, home: false, internal: 'settings' });
   // 2 commands
   no('/time dusk', 'command'); no('/', 'command');
   // 3 http(s)
@@ -1834,7 +1840,7 @@ if (require.main === module) {
   ok('example.com', 'https://example.com/'); ok('news.ycombinator.com/item?id=1', 'https://news.ycombinator.com/item?id=1');
   ok('example.com:8080', 'https://example.com:8080/');
   // 7 other schemes
-  for (const s of ['javascript:alert(1)', 'data:text/html,hi', 'chrome://settings', 'about:blank', 'view-source:https://x.com', 'mailto:a@b.co', 'dot://evil']) no(s, 'blocked-url');
+  for (const s of ['javascript:alert(1)', 'data:text/html,hi', 'chrome://settings', 'about:blank', 'view-source:https://x.com', 'mailto:a@b.co', 'epoch://evil']) no(s, 'blocked-url');
   // 8 search, with the engine template from the settings
   ok('what is dot art', SEARCH_URL + 'what%20is%20dot%20art'); ok('3.14', SEARCH_URL + '3.14');
   ok('note: buy milk', SEARCH_URL + encodeURIComponent('note: buy milk')); ok('me@example.com', SEARCH_URL + encodeURIComponent('me@example.com'));
@@ -1845,7 +1851,7 @@ if (require.main === module) {
   no('x'.repeat(MAX_INPUT + 1), 'bad-input'); no(42, 'bad-input');
   // isAllowedUrl
   for (const u of ['https://a.com', 'http://localhost:4173/x', HOME_URL, proj + '/cars/car-retro.js', SETTINGS_URL, ERROR_URL]) assert.ok(isAllowedUrl(u, { owner: true }), u);
-  for (const u of ['file:///etc/passwd', proj + '/../x', 'javascript:alert(1)', 'data:text/html,x', 'chrome://gpu', 'about:blank', 'nonsense', '', 'dot://settings']) assert.ok(!isAllowedUrl(u), u);
+  for (const u of ['file:///etc/passwd', proj + '/../x', 'javascript:alert(1)', 'data:text/html,x', 'chrome://gpu', 'about:blank', 'nonsense', '', 'epoch://settings']) assert.ok(!isAllowedUrl(u), u);
   assert.ok(isHomeUrl(HOME_URL) && isHomeUrl(pathToFileURL(HOME_FILE).href) && !isHomeUrl(proj + '/gallery.html'));
   assert.ok(isSettingsUrl(SETTINGS_URL) && !isSettingsUrl(HOME_URL));
   // error pages round trip
@@ -2195,7 +2201,7 @@ if (require.main === module) {
   // an address typed on a split's internal side: a new web tab takes that side
   const sset = D.openSettings(); D.split(r3, sset);
   assert.strictEqual(D.activeId(), sset, 'the active one of the two keeps focus');
-  assert.strictEqual(D.lastWebTab(), r3, 'a Dot page split beside a page: the page beside it, not the last web tab shown');
+  assert.strictEqual(D.lastWebTab(), r3, 'an Epoch page split beside a page: the page beside it, not the last web tab shown');
   { const moves = D.pageFor(r3).ownerMoves(); D.reload(r3); D.back(r3); assert.strictEqual(D.pageFor(r3).ownerMoves(), moves + 2, 'bar, menu and key navigations count as the owner moving the tab'); }
   {
     const fs = require('node:fs'), vm = require('node:vm'), mod = { exports: {} };
@@ -2364,7 +2370,7 @@ if (require.main === module) {
   // mute (web tabs only), audio state, Duplicate's history
   E = mgr('afafafaf'); ({ ord, st, web } = kit(E));
   const home2 = E.create(), wm = web('sound'), sm = E.openSettings();
-  assert.ok(!E.setMuted(home2, true) && !E.setMuted(sm, true) && !E.setMuted(999, true) && !E.setMuted(wm, 'yes'), 'not the start page, a Dot page, junk');
+  assert.ok(!E.setMuted(home2, true) && !E.setMuted(sm, true) && !E.setMuted(999, true) && !E.setMuted(wm, 'yes'), 'not the start page, an Epoch page, junk');
   assert.ok(E.setMuted(wm, true) && E.wcOf(wm).muted);
   E.activate(wm); assert.deepStrictEqual([st(wm).muted, 'muted' in st(home2)], [true, false]);
   assert.ok(E.setMuted(wm, false) && !('muted' in st(wm)));

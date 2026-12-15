@@ -82,6 +82,26 @@ const MATERIAL_EARLIER = {
   ]
 };
 const earlierMaterial = (id, s) => !!MATERIAL_EARLIER[id]?.includes(hash(s));
+// §426. Only exact snapshots of the bundled pre-rename starters (9006a1a) can follow the new brand.
+// Use the installed copy in memory. Never replace a folder, owner edit, unpacked pointer or preview.
+const BEFORE_EPOCH = {
+  'dot-dark': 'b13a060cc026469d5d589770ae8eaebfc7d7495589c47330daa4d410c4c1af24',
+  'dot-dissolve': 'ca6ab23e0b37e57e31970526f5be701d9059aa39dc465bf666a54967318cf39f',
+  'dot-ink': '5984eacd88972ddc59ee7eb7e5a6d1ef12e11f67d20c6f5b07029675b72777b2',
+  'dot-instrument': '9cdc6a0dccac744a8bfbd326aff707d6e7920de6c72a537e57034efb16d39617',
+  'dot-light': 'a11a9e9e92636831f1d487eb68909a7011ba4d13b16b9c1d4dce82f90cbddc59',
+  'dot-phosphor': '769830a2fcf8d736cde4757267169ca3204915c4c4ed8378f71d02af62ab4656',
+  'dot-smoked': 'd6af2226d58ab3371f6c3c80bdd24bf3ac098a2a3b8a50313e8a0c60ebe8fd17',
+  fade: '5b59c87705cc02f69634e0e3e2c2cb7d9782687fab2562d9e66f6b9e717bb42e',
+  'hk-street': 'abf20007553ae0633e5b0e11646b747aaf3a80796ff62e318f01ecdacf826cf0',
+  paper: '57a38fcbbbedca7e277947ddfd80412716caede58efa61244c212914c2130aba',
+  road: '600717a89245cb7b1fcfa59ec8ed0e05d3adeb015338fc40d6ea6b98461365ec'
+};
+const beforeEpoch = (id, s) => s.manifest.author === 'Dot' && BEFORE_EPOCH[id] === hash(s);
+function installedSnapshot(source, dir) {
+  const s = F.snapshot(source), id = s.manifest.id;
+  return dir === source && beforeEpoch(id, s) ? starterSnapshot(id) : s;
+}
 function renewModes() {
   const marker = path.join(library, '.starters-v7'); if (fs.existsSync(marker)) return;
   for (const id of Object.keys(MATERIAL_EARLIER)) {
@@ -89,7 +109,7 @@ function renewModes() {
     try {
       const s = F.snapshot(dest);
       // Extra owner files (including unpacked pointers) must never be removed by renewal.
-      if (!fs.lstatSync(dest).isSymbolicLink() && earlierMaterial(id, s) && fs.readdirSync(dest).sort().join() === ['dot-plugin.json', ...Object.keys(s.files)].sort().join() && fs.readFileSync(path.join(dest, 'dot-plugin.json')).equals(fs.readFileSync(path.join(__dirname, 'plugin-starters', id, 'dot-plugin.json')))) {
+      if (!fs.lstatSync(dest).isSymbolicLink() && earlierMaterial(id, s) && fs.readdirSync(dest).sort().join() === ['dot-plugin.json', ...Object.keys(s.files)].sort().join() && fs.readFileSync(path.join(dest, 'dot-plugin.json'), 'utf8') === fs.readFileSync(path.join(__dirname, 'plugin-starters', id, 'dot-plugin.json'), 'utf8').replace('"author": "Epoch"', '"author": "Dot"')) {
         fs.rmSync(dest, { recursive: true }); copyStarter(id, dest);
       }
     } catch {} // missing, edited and invalid packages stay exactly as they are
@@ -107,9 +127,9 @@ function scan() {
   for (const d of fs.readdirSync(library, { withFileTypes: true })) if (d.isDirectory() && F.ID.test(d.name)) {
     const dir = path.join(library, d.name); let source=dir;
     try {
-      // A dev pointer is Dot-owned metadata in the library, never a symlink in a package.
+      // A dev pointer is Epoch-owned metadata in the library, never a symlink in a package.
       const link = readJson(path.join(dir, '.unpacked.json'), 8192); source = link && typeof link.path === 'string' && path.isAbsolute(link.path) ? link.path : dir;
-      const s = F.snapshot(source); if (s.manifest.id !== d.name) F.error('manifest id differs from library folder');
+      const s = installedSnapshot(source, dir); if (s.manifest.id !== d.name) F.error('manifest id differs from library folder');
       entries.set(d.name, { dir, source, snapshot: s, dev: source !== dir }); watch(d.name, source);
     } catch (e) { entries.set(d.name, { dir, source, dev:source!==dir, error: e.message }); }
   }
@@ -121,7 +141,7 @@ function init(root, { starters = true } = {}) {
 function reload(id) {
   if(require('./skills').builtin(id))F.error('built-in skills are read-only');
   const item = entries.get(id); if (!item) F.error('plugin not found');
-  const s = F.snapshot(item.source || item.dir); if (s.manifest.id !== id) F.error('plugin id cannot change on reload');
+  const s = installedSnapshot(item.source || item.dir, item.dir); if (s.manifest.id !== id) F.error('plugin id cannot change on reload');
   item.snapshot = s; delete item.error;
   if(!watchers.has(id))watch(id, item.source || item.dir); addSource(id);
   for (const st of instances.values()) { if (st.data.plugins[id]) st.sync(id); emit(st.P); }
@@ -215,6 +235,10 @@ function create(c) {
     const item = entries.get(id); if (!item?.snapshot) return;
     const e = edit(id), h = hash(item.snapshot), old = current(id), s = item.snapshot;
     if (e.base === h) return;
+    if (!item.dev && BEFORE_EPOCH[id] && (e.base === BEFORE_EPOCH[id] || beforeEpoch(id, old)) && h === hash(starterSnapshot(id))) {
+      if (!e.pending && beforeEpoch(id, old)) record(id, s, 'starter update');
+      e.base = h; persist(id); return;
+    }
     // A renewed library must also replace its untouched cached profile version, rather than wait as a code preview.
     if ((earlier(id, old) || earlierMaterial(id, old)) && h === hash(starterSnapshot(id))) {
       if (!e.pending || earlier(id, e.pending) || earlierMaterial(id, e.pending)) { e.pending = null; record(id, s, 'starter update'); }
@@ -381,7 +405,7 @@ function register(c) {
   ipc('resolve', (s, p) => { if (typeof p.apply !== 'boolean') F.error('choose Apply or Discard'); return s.resolve(p.id, p.apply); });
   ipc('restore', (s, p) => s.restore(p.id, p.version)); ipc('undo', (s, p) => s.undo(p.id));
   ipc('remove', (_s, p) => { if (p.confirmed !== true) F.error('confirm move to Trash'); return remove(p.id); });
-  ipc('load', async (_s, p, P) => { let dir = p.folder; if (dir !== undefined && !c.isTest) F.error('use the folder picker'); if (!dir) { const r = await require('electron').dialog.showOpenDialog(c.forProfile(P).win(), { properties: ['openDirectory'], title: 'Load unpacked Dot plugin' }); if (r.canceled) return { ok: false, error: 'cancelled' }; dir = r.filePaths[0]; } return loadUnpacked(dir); });
+  ipc('load', async (_s, p, P) => { let dir = p.folder; if (dir !== undefined && !c.isTest) F.error('use the folder picker'); if (!dir) { const r = await require('electron').dialog.showOpenDialog(c.forProfile(P).win(), { properties: ['openDirectory'], title: 'Load unpacked Epoch plugin' }); if (r.canceled) return { ok: false, error: 'cancelled' }; dir = r.filePaths[0]; } return loadUnpacked(dir); });
   ipc('command', (s,p)=>runCommand(s.P,p.id,p.command), 'shell');
   c.handle('looks:get', (_p, { profile }) => ({ ok: true, ...look(profile, new Date(), require('electron').nativeTheme.shouldUseDarkColors) }), ['shell', 'settings', 'chat', 'ghosts', 'import']);
 }
@@ -432,10 +456,11 @@ if (require.main === module) {
     // Recreate the exact historical JSON bytes (before the appended modes property).
     for (const id of materials) {
       const old = starterSnapshot(id), file = old.manifest.entries.theme, value = JSON.parse(bytes(old, file)); delete value.modes;
+      old.manifest.author = 'Dot';
       old.files[file] = Buffer.from(JSON.stringify(value, null, 2) + '\n').toString('base64');
       a.ok(earlierMaterial(id, old), 'recognises both shipped releases: ' + id); oldMaterials[id] = old;
       const dest = path.join(modeLib, id); fs.mkdirSync(dest);
-      fs.copyFileSync(path.join(__dirname, 'plugin-starters', id, 'dot-plugin.json'), path.join(dest, 'dot-plugin.json'));
+      fs.writeFileSync(path.join(dest, 'dot-plugin.json'), JSON.stringify(old.manifest, null, 2) + '\n');
       fs.writeFileSync(path.join(dest, file), bytes(old, file));
     }
     fs.appendFileSync(path.join(modeLib, 'dot-ink/tokens.json'), ' ');
@@ -549,7 +574,16 @@ if (require.main === module) {
     x.configure({ theme: 'dot-dark', mode: 'system', colors: {} });
     // 46: v3 libraries and untouched cached versions renew; edits, previews and saved settings stay.
     const lib3 = path.join(tmp, 'lib3/Shared/plugins'), starter = id => path.join(__dirname, 'plugin-starters', id); fs.mkdirSync(lib3, { recursive: true });
-    const oldFade = F.snapshot(starter('fade')); oldFade.manifest.settings.duration.default = .2;
+    const oldFade = F.snapshot(starter('fade')); oldFade.manifest.author = 'Dot';
+    a.ok(beforeEpoch('fade', oldFade));
+    const legacyFade = path.join(tmp, 'old-fade');
+    fs.cpSync(starter('fade'), legacyFade, { recursive: true });
+    fs.writeFileSync(path.join(legacyFade, 'dot-plugin.json'), JSON.stringify(oldFade.manifest));
+    a.deepEqual(installedSnapshot(legacyFade, legacyFade), starterSnapshot('fade'));
+    a.deepEqual(installedSnapshot(legacyFade, lib3), oldFade, 'unpacked plugin is left alone');
+    fs.appendFileSync(path.join(legacyFade, 'transition.js'), '\n// mine');
+    a.equal(installedSnapshot(legacyFade, legacyFade).manifest.author, 'Dot', 'edited starter is left alone');
+    oldFade.manifest.settings.duration.default = .2;
     oldFade.files['transition.js'] = Buffer.from(bytes(oldFade, 'transition.js').replace('||.1', '||.2')).toString('base64');
     a.ok(earlier('fade', oldFade), 'the real section 44 release is recognised');
     fs.cpSync(starter('fade'), path.join(lib3, 'fade'), { recursive: true });

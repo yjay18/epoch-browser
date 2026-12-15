@@ -1,4 +1,4 @@
-/* Built-in theme surfaces share Dot's Look; dashboard geometry stays owned by dashboard.css. */
+/* Built-in theme surfaces share Epoch's Look; dashboard geometry stays owned by dashboard.css. */
 .dotted-stage{position:fixed;inset:0;z-index:40;pointer-events:none;background:transparent;overflow:hidden}
 .dotted-stage[hidden]{display:none}.dotted-art,.dotted-stage canvas{width:100%;height:100%;display:block}
 html[data-theme-host="true"]{background:#0d0d0d;color:#ededed}

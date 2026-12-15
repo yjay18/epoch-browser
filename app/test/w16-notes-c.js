@@ -175,7 +175,7 @@ async function previewRegression() {
     await a.rejects(capture.capture(privateP, undefined, text));
     const manager = { wcOf: () => ({ getURL: () => 'https://page.test/', getTitle: () => 'Page' }) };
     a.equal(capture.menuItems(1, { selectionText: 'text' }, P, manager)[0].submenu.length, Math.min(5, s.list().length) + 1);
-    a.deepEqual(capture.menuItems(1, { selectionText: '' }, P, manager), []); a.deepEqual(capture.menuItems(1, { selectionText: 'text' }, privateP, manager), []); a.deepEqual(capture.menuItems(1, { selectionText: 'text' }, P, { wcOf: () => ({ getURL: () => 'dot://docs' }) }), []);
+    a.deepEqual(capture.menuItems(1, { selectionText: '' }, P, manager), []); a.deepEqual(capture.menuItems(1, { selectionText: 'text' }, privateP, manager), []); a.deepEqual(capture.menuItems(1, { selectionText: 'text' }, P, { wcOf: () => ({ getURL: () => 'epoch://docs' }) }), []);
     const handlers = new Map(); docs.register({ windows: () => [], handle: (name, fn, from) => handlers.set(name, { fn, from }) });
     const sender = { once() {}, on() {} }, meta = { profile: P, sender };
     for (const name of ['image-add', 'image-read', 'export']) { a.deepEqual(handlers.get('docs:' + name).from, ['docs', 'notes-panel']); a.equal((await handlers.get('docs:' + name).fn({ surprise: true }, meta)).ok, false); }

@@ -14,7 +14,7 @@ const EVENTS = ['viz:bar', 'navigation:update', 'tabs:update', 'tabs:search-chan
   'split:update', 'incognito:update',
   // the tab pass (ARCHITECTURE.md 27.11): rename this group's label (from the group menu, or a new group); §311 cross-window drop preview
   'tabs:edit-group', 'tabs:drag-preview',
-  // Chrome extensions (ARCHITECTURE.md 31): the bar's action buttons, badges and the store's Add to Dot
+  // Chrome extensions (ARCHITECTURE.md 31): the bar's action buttons, badges and the store's Add to Epoch
   'site-apps:edit', 'media:update', 'extensions:update', 'sidebar:update', 'sidebar:resize', 'sidebar:quick', 'sidebar:edit', 'reading:update', 'site-styles:update', 'shortcuts:update',
   'write-ai:show', 'listen:error', 'image:card', 'voice:push', 'downloads:changed', 'external-apps:update', 'schedules:view']; // 70: AI where you type opens its card
 // Every invoke resolves (never rejects) to { ok: true, ... } or { ok: false, error, message? }.

@@ -235,7 +235,7 @@ if (require.main === module) {
     const tabsMod = require('./tabs');
     tabsMod.of = () => tabsMod;
     tabsMod.list = () => ({ tabs: [{ id: 5, url: 'https://cmd-d.test/a#x', title: 'Cmd D', space: 'work' },
-      { id: 6, url: 'dot://settings', title: 'settings', space: 'work', internal: 'settings' }, { id: 7, url: 'dot://home', isHome: true, space: 'work' }] });
+      { id: 6, url: 'epoch://settings', title: 'settings', space: 'work', internal: 'settings' }, { id: 7, url: 'epoch://home', isHome: true, space: 'work' }] });
     assert.equal(bookmarkActive(5).bookmarked, true);
     assert.equal(list('work').some(b => b.url === 'https://cmd-d.test/a' && b.title === 'Cmd D'), true);
     assert.deepEqual(bookmarkActive(5), { ok: true, bookmarked: false, url: 'https://cmd-d.test/a' });

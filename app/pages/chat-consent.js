@@ -8,7 +8,7 @@
         const old = previous?.querySelector(`[data-consent="${CSS.escape(card.id)}"]`);
         if (old && old.dataset.answer === (card.answer || '')) return old;
         const box = node('section', 'chat-consent'); box.dataset.consent = card.id; box.dataset.answer = card.answer || '';
-        box.setAttribute('aria-label', 'Dot: ' + card.question);
+        box.setAttribute('aria-label', 'Epoch: ' + card.question);
         const header = node('div', 'chat-consent-meta');
         if (card.origin) header.append(node('span', 'mono', card.origin));
         if (card.tainted) header.append(node('span', 'chat-consent-chip', 'Web content'));

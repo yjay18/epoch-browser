@@ -1,11 +1,11 @@
 // Chrome extensions, per profile: installed from the Chrome Web Store (crx.js) or loaded unpacked, loaded into each of the
-// profile's shared session, with electron-chrome-extensions (MIT) for chrome.action, tabs and windows over Dot's tabs.
+// profile's shared session, with electron-chrome-extensions (MIT) for chrome.action, tabs and windows over Epoch's tabs.
 // OWNER: EXTENSIONS. Contract: ARCHITECTURE.md 31. Electron and the library are required inside functions, so
 // `node extensions.js` runs the self-check under plain Node.
 // Never in incognito (Electron cannot load an extension into an in-memory session), never in a ghost tab (a ghost on a
-// space with extensions gets a cookie-seeded twin session instead), never in Dot's pages (default session, file:// URLs
+// space with extensions gets a cookie-seeded twin session instead), never in Epoch's pages (default session, file:// URLs
 // and dot-plugin:// are outside every extension's reach: no file access, no custom schemes). The library checks no
-// permissions of its own, so Dot gates cookies, tab data, webNavigation and tabs.update here (31.3).
+// permissions of its own, so Epoch gates cookies, tab data, webNavigation and tabs.update here (31.3).
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
@@ -26,14 +26,14 @@ let popup = null, lastMenu = null, lastPopup = null; // tests: menus are recorde
 let picker = null;  // tests: the folder Load unpacked gets, instead of the macOS dialog
 let store = null;   // tests: {crx(id), update(id, version)} on 127.0.0.1 instead of Google's update service
 const sessions = new Map(); // Session -> { P, space, ext: ElectronChromeExtensions|null, loaded: Set<id> }
-const tracked = new Map();  // webContents id -> { wc, win, P }: every tab Dot showed in a space session
-const quiet = new Set();    // webContents ids Dot itself is taking out of the extension system (no tab closes)
+const tracked = new Map();  // webContents id -> { wc, win, P }: every tab Epoch showed in a space session
+const quiet = new Set();    // webContents ids Epoch itself is taking out of the extension system (no tab closes)
 const icons = new Map();    // cache key -> data URL
 const installing = new Set();
 const errors = new Map();   // '<profile>/<id>' -> why it did not load (memory only)
 const twins = new WeakSet(); // ghost twin sessions: never loaded with extensions
 const grantCache = new WeakMap();
-let nativeRefusals = 0;     // tests: native messaging calls Dot refused
+let nativeRefusals = 0;     // tests: native messaging calls Epoch refused
 
 // ---- the per-profile list: Profiles/<id>/extensions.json ----
 /** One item: {id, kind: 'store'|'unpacked', path?: string (unpacked), enabled, pinned, name, version}. Bad entries drop. */
@@ -127,7 +127,7 @@ function grants(e) {
   grantCache.set(e, g);
   return g;
 }
-/** A Chrome match pattern against a URL. file:// never matches: Dot never gives file access. */
+/** A Chrome match pattern against a URL. file:// never matches: Epoch never gives file access. */
 function matchPattern(p, url) {
   let u; try { u = new URL(url); } catch { return false; }
   if (!['http:', 'https:', 'ws:', 'wss:'].includes(u.protocol)) return false;
@@ -195,7 +195,7 @@ function libOf(ses) {
     selectTab: wc => { if (adding) return; const m = tabsMod().managerOf(wc), id = m && m.idOf(wc); if (id != null && m.activeId() !== id) m.activate(id); },
     removeTab: wc => { if (quiet.has(wc.id) || wc.isDestroyed()) return; const m = tabsMod().managerOf(wc), id = m && m.idOf(wc); if (id != null) m.close(id); },
     createWindow: async d => (await openTab(s, { url: [].concat(d && d.url || [])[0], active: true }))[1], // a tab in the current window
-    removeWindow: () => {}, // an extension never closes a Dot window
+    removeWindow: () => {}, // an extension never closes an Epoch window
     assignTabDetails: (d, wc) => tabDetails(d, wc),
     requestPermissions: async () => false // optional permissions asked at run time are declined (31.6)
   });
@@ -203,7 +203,7 @@ function libOf(ses) {
   ext.on('browser-action-popup-created', p => {
     lastPopup = p;
     if (isTestCtx()) p.show = function () { this.hidden = false; }; // a test never shows a window
-    // a frameless window under the bar: it stays on its extension's own pages; links open as Dot tabs
+    // a frameless window under the bar: it stays on its extension's own pages; links open as Epoch tabs
     const wc = p.browserWindow && p.browserWindow.webContents, own = `chrome-extension://${p.extensionId}/`;
     if (!wc) return;
     wc.setWindowOpenHandler(({ url }) => { openTab(s, { url, active: true }).catch(() => {}); return { action: 'deny' }; });
@@ -216,7 +216,7 @@ function libOf(ses) {
   return ext;
 }
 
-/** Dot's own checks over the library's handlers and events (it checks no permissions itself). */
+/** Epoch's own checks over the library's handlers and events (it checks no permissions itself). */
 function guard(ext, ses) {
   const r = ext.ctx.router, T = tabsMod(), send = r.sendEvent.bind(r);
   r.sendEvent = (target, name, ...args) => { // every event, per listening extension, through gateEvent
@@ -225,7 +225,7 @@ function guard(ext, ses) {
   };
   const wrap = (n, fn) => { const h = r.getHandler(n); r.handle(n, (ev, ...a) => fn(ev, h, ...a), { extensionContext: h.extensionContext, allowRemote: h.allowRemote, permission: h.permission }); };
   // native messaging would start programs registered for Chrome on this Mac: refused for every extension
-  for (const n of ['runtime.connectNative', 'runtime.sendNativeMessage']) r.handle(n, () => { nativeRefusals++; throw new Error('native messaging is not available in Dot'); });
+  for (const n of ['runtime.connectNative', 'runtime.sendNativeMessage']) r.handle(n, () => { nativeRefusals++; throw new Error('native messaging is not available in Epoch'); });
   for (const n of ['tabs.get', 'tabs.getCurrent', 'tabs.getAllInWindow', 'tabs.create', 'tabs.reload', 'tabs.goForward', 'tabs.goBack',
     'windows.get', 'windows.getCurrent', 'windows.getLastFocused', 'windows.getAll', 'windows.create', 'windows.update'])
     wrap(n, async (ev, h, ...a) => scrub(ev.extension, await h.callback(ev, ...a)));
@@ -235,16 +235,16 @@ function guard(ext, ses) {
     return scrub(ev.extension, list);
   });
   wrap('tabs.insertCSS', (ev, h, tabId, d) => { const t = ext.ctx.store.getTabById(tabId); if (!t || !hostOk(ev.extension, t.getURL())) throw new Error('no host permission for that tab'); return h.callback(ev, tabId, d); });
-  // tabs.update loads through Dot's tab model: Dot's address rules, and an agent run's gate (a main-process load skips will-navigate)
+  // tabs.update loads through Epoch's tab model: Epoch's address rules, and an agent run's gate (a main-process load skips will-navigate)
   r.handle('tabs.update', async (ev, a1, a2) => {
     const e = ev.extension, props = (a1 && typeof a1 === 'object' ? a1 : a2) || {}, st = ext.ctx.store;
     const wc = typeof a1 === 'number' ? st.getTabById(a1) : st.getActiveTabOfCurrentWindow();
     if (!wc) return undefined;
     const m = T.managerOf(wc), id = m && m.idOf(wc);
-    if (id == null) throw new Error('not a Dot tab');
+    if (id == null) throw new Error('not an Epoch tab');
     if (props.url !== undefined) {
       let u; try { u = new URL(String(props.url), e.url).href; } catch { throw new Error('Invalid URL'); }
-      if (!(/^https?:/i.test(u) && T.isAllowedUrl(u)) && !u.startsWith(`chrome-extension://${e.id}/`)) throw new Error('Dot opens only web pages and this extension\'s own pages');
+      if (!(/^https?:/i.test(u) && T.isAllowedUrl(u)) && !u.startsWith(`chrome-extension://${e.id}/`)) throw new Error('Epoch opens only web pages and this extension\'s own pages');
       if (!m.navigate(id, u, { gated: true })) throw new Error('this tab cannot go there now');
     }
     if (typeof props.muted === 'boolean') m.setMuted(id, props.muted);
@@ -282,7 +282,7 @@ function guard(ext, ses) {
 async function openTab(s, d = {}) {
   const T = tabsMod(), url = typeof d.url === 'string' ? d.url : undefined;
   const ses = [...sessions].find(([, x]) => x === s)?.[0];
-  if (url && !(/^https?:/i.test(url) && T.isAllowedUrl(url)) && !extPage(url, ses)) throw new Error('Dot opens only web pages and an extension\'s own pages');
+  if (url && !(/^https?:/i.test(url) && T.isAllowedUrl(url)) && !extPage(url, ses)) throw new Error('Epoch opens only web pages and an extension\'s own pages');
   let m = null;
   if (Number.isInteger(d.windowId)) for (const t of tracked.values()) if (t.P.id === s.P.id && t.win && !t.win.isDestroyed() && t.win.id === d.windowId) { m = T.managerOf(t.wc); if (m) break; }
   m = m || T.of(s.P);
@@ -294,7 +294,7 @@ async function openTab(s, d = {}) {
 }
 const extPage = (url, ses) => { const x = /^chrome-extension:\/\/([a-p]{32})\//.exec(String(url)); return !!x && !!ses && !!ses.extensions.getExtension(x[1]); };
 
-/** chrome.tabs details from Dot's tab: its place in the strip, pin, mute; the start page reads as a new tab page. */
+/** chrome.tabs details from Epoch's tab: its place in the strip, pin, mute; the start page reads as a new tab page. */
 function tabDetails(d, wc) {
   const T = tabsMod(), m = T.managerOf(wc), id = m && m.idOf(wc);
   if (id == null) return;
@@ -422,15 +422,15 @@ function ghostTwin(spaceSes, P, space) {
 }
 
 // ---- tabs (main's onWebContents and onActive hooks) ----
-/** Taken out of the extension system without closing the tab (Dot's own move, or a page going back to being a ghost). */
+/** Taken out of the extension system without closing the tab (Epoch's own move, or a page going back to being a ghost). */
 function untrack(wc) {
   const s = sessions.get(wc.session);
   if (!s || !s.ext) return;
   quiet.add(wc.id);
   try { s.ext.removeTab(wc); } catch {} finally { quiet.delete(wc.id); }
 }
-// The library marks each page it learns about as the active tab and asks Dot to select it: a background tab, a woken
-// sleeping tab or an extension's first load would steal the front. It hears Dot's real active tab back instead.
+// The library marks each page it learns about as the active tab and asks Epoch to select it: a background tab, a woken
+// sleeping tab or an extension's first load would steal the front. It hears Epoch's real active tab back instead.
 let adding = false;
 function addTab(ext, wc, win) {
   adding = true;
@@ -557,7 +557,7 @@ function remove(P, id) {
   if (failed) return failed;
   const [it] = reg.items.splice(i, 1);
   for (const ses of sessionsOf(P)) unloadFrom(ses, id);
-  if (it.kind === 'store') fs.rmSync(path.join(reg.dir, DIR, id), { recursive: true, force: true }); // Dot's own copy; an unpacked folder stays
+  if (it.kind === 'store') fs.rmSync(path.join(reg.dir, DIR, id), { recursive: true, force: true }); // Epoch's own copy; an unpacked folder stays
   errors.delete(P.id + '/' + id); barSoon(P); listSoon(P);
   return { ok: true };
 }
@@ -618,7 +618,7 @@ const crxUrl = id => (store ? store.crx(id) : crx.crxUrl(id));
 const updUrl = (id, v) => (store ? store.update(id, v) : crx.updateUrl(id, v));
 
 /**
- * Add to Dot on a store page: download, check the signature against the id, ask in the bar, then install.
+ * Add to Epoch on a store page: download, check the signature against the id, ask in the bar, then install.
  * stop {signal, ok?}: whoever asked has gone (a Stop, the page left, 34): the card closes, and nothing installs when it
  * fires, or ok() is false, after the download or after the owner's Add.
  */
@@ -638,7 +638,7 @@ async function install(P, id, pc, stop = null) {
     if (gone()) return { ok: false, error: 'cancelled', gone: true };
     unpacked = unpackStore(reg, pkg);
     const mf = unpacked.manifest;
-    const ok = await pc.prompt({ kind: 'extension', origin: mf.name, icon: fileIcon(unpacked.dir, mf), text: `add to Dot? ${reachOf(mf).replace(/^i/, 'I')}`, choices: [{ id: 'add', label: 'Add' }, { id: 'cancel', label: 'Cancel' }], safe: 'cancel' }, stop ? { signal: stop.signal } : undefined);
+    const ok = await pc.prompt({ kind: 'extension', origin: mf.name, icon: fileIcon(unpacked.dir, mf), text: `add to Epoch? ${reachOf(mf).replace(/^i/, 'I')}`, choices: [{ id: 'add', label: 'Add' }, { id: 'cancel', label: 'Cancel' }], safe: 'cancel' }, stop ? { signal: stop.signal } : undefined);
     if (ok !== 'add' || gone()) { fs.rmSync(path.join(reg.dir, DIR, id), { recursive: true, force: true }); return { ok: false, error: 'cancelled', ...(ok === 'add' ? { gone: true } : {}) }; }
     return await add(P, { id, kind: 'store', name: mf.name, version: unpacked.version });
   } catch (e) { if (unpacked && !reg.find(id)) fs.rmSync(path.join(reg.dir, DIR, id), { recursive: true, force: true }); return { ok: false, error: 'internal', message: String(e.message).slice(0, 200) }; } // §176: no orphaned files
@@ -696,7 +696,7 @@ function menuItems(P, m, rect, pc) {
   return [...rows, ...(rows.length ? [{ type: 'separator' }] : []), { label: 'Manage extensions', click: () => openSettings(m) }];
 }
 async function askRemove(P, it, pc, stop = null) {
-  const r = await pc.prompt({ kind: 'extension', origin: it.name, text: 'remove from Dot?', choices: [{ id: 'remove', label: 'Remove' }, { id: 'keep', label: 'Keep' }], safe: 'keep' }, stop ? { signal: stop.signal } : undefined);
+  const r = await pc.prompt({ kind: 'extension', origin: it.name, text: 'remove from Epoch?', choices: [{ id: 'remove', label: 'Remove' }, { id: 'keep', label: 'Keep' }], safe: 'keep' }, stop ? { signal: stop.signal } : undefined);
   return r === 'remove' && !(stop && (stop.signal.aborted || (stop.ok && !stop.ok()))) ? remove(P, it.id) : { ok: false, error: 'cancelled' };
 }
 function openSettings(m) {
@@ -706,7 +706,7 @@ function openSettings(m) {
   if (wc.isLoading() || !wc.getURL()) wc.once('did-finish-load', go); else go();
 }
 
-// ---- the Chrome Web Store's own button (ARCHITECTURE.md 41): the page only asks; main checks; the owner decides in Dot's card ----
+// ---- the Chrome Web Store's own button (ARCHITECTURE.md 41): the page only asks; main checks; the owner decides in Epoch's card ----
 const STORE_ORIGIN = 'https://chromewebstore.google.com';
 const GESTURES = new Set(['mouseDown', 'rawKeyDown', 'keyDown', 'touchEnd']);
 const GESTURE_MS = 5000, STORE_RATE = 5, STORE_WAIT_MS = 3 * 60 * 1000; // a click or key within 5 s; 5 asks a minute per tab; 3 min at most
@@ -725,7 +725,7 @@ const storeNo = (error, message) => ({ ok: false, error, message }); // error: t
 /**
  * One call of the store page's shim (preload-page.js webStore). Only main's facts count: the sending frame, its tab, the
  * tab's last real input. Nothing the page sends but an op and an id; the package comes from Google's update service and
- * is verified (install), and nothing installs or goes without the owner's click in Dot's card.
+ * is verified (install), and nothing installs or goes without the owner's click in Epoch's card.
  */
 async function storeCall(wc, frame, op, arg) {
   const P = storeFrame(wc, frame);
@@ -951,7 +951,7 @@ if (require.main === module) {
   const many = requestedAccess({ host_permissions: [...Array.from({ length: 40 }, (_, i) => 'https://' + i + '.test/*'), '<all_urls>'] });
   assert(many.allSites && many.hosts.items.length === 25 && many.hosts.more === 16);
   assert.equal(requestedAccess(null), null);
-  assert.ok(mf.name === 'Dot test extension' && optionsOf(mf) === 'options.html' && actionOf(mf));
+  assert.ok(mf.name === 'Epoch test extension' && optionsOf(mf) === 'options.html' && actionOf(mf));
   assert.equal(manifestOf(path.join(__dirname, 'nope')), null);
   assert.equal(crx.storeIdOf('https://chromewebstore.google.com/detail/x/' + A), A);
   // the review's MV2 case: <all_urls> in permissions; cookies said out loud

@@ -228,7 +228,7 @@ function readingPage(op, arg = {}) {
         const shadow = overlay.attachShadow({ mode: 'closed' }), main = document.createElement('main');
         // Constructed styles and binary fonts work on CSP-restricted pages without relaxing their policy.
         const sheet = new CSSStyleSheet();
-        sheet.replaceSync(`:host{display:block!important}main{box-sizing:border-box;max-width:${arg.width}px;margin:64px auto;padding:0 32px 80px;color:${arg.foreground};font:${arg.size}px/1.75 "Dot Reader Geist",sans-serif}h1{font-size:2em;line-height:1.2}h2,h3{line-height:1.35}img{max-width:100%;height:auto}pre{overflow:auto;padding:16px;background:${arg.code}}code,pre{font-family:"Dot Reader Mono",monospace}blockquote{border-left:2px solid;padding-left:20px}table{border-collapse:collapse}td,th{padding:8px;border:1px solid}a{color:inherit}`);
+        sheet.replaceSync(`:host{display:block!important}main{box-sizing:border-box;max-width:${arg.width}px;margin:64px auto;padding:0 32px 80px;color:${arg.foreground};font:${arg.size}px/1.75 "Epoch Reader Geist",sans-serif}h1{font-size:2em;line-height:1.2}h2,h3{line-height:1.35}img{max-width:100%;height:auto}pre{overflow:auto;padding:16px;background:${arg.code}}code,pre{font-family:"Epoch Reader Mono",monospace}blockquote{border-left:2px solid;padding-left:20px}table{border-collapse:collapse}td,th{padding:8px;border:1px solid}a{color:inherit}`);
         shadow.adoptedStyleSheets = [sheet];
         const title = document.createElement('h1'), byline = document.createElement('p');
         title.textContent = a.title; byline.textContent = a.byline; main.append(title, byline);
@@ -245,8 +245,8 @@ function readingPage(op, arg = {}) {
         const aloud = document.createElement('button'); aloud.textContent = 'Read aloud'; aloud.dataset.dotReadControl = ''; aloud.type = 'button';
         aloud.addEventListener('click', e => { if (e.isTrusted) readAloudRequested = true; });
         const toolbar = document.createElement('nav'); toolbar.append(aloud); shadow.append(toolbar, main);
-        const controls = new CSSStyleSheet(); controls.replaceSync('nav{position:fixed;right:24px;top:16px}button{font:14px "Dot Reader Geist",sans-serif;color:inherit;background:transparent;border:1px solid #8886;border-radius:12px;padding:8px 14px;cursor:pointer;transition:background var(--t-quick,120ms) var(--ease-std,ease)}button:hover{background:#ff6a2b22}button:focus-visible{outline:2px solid #ff6a2b}@media(prefers-reduced-motion:reduce){button{transition:none}}'); shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, controls];
-        for (const [name, bytes] of [['Dot Reader Geist', arg.sans], ['Dot Reader Mono', arg.mono]]) {
+        const controls = new CSSStyleSheet(); controls.replaceSync('nav{position:fixed;right:24px;top:16px}button{font:14px "Epoch Reader Geist",sans-serif;color:inherit;background:transparent;border:1px solid #8886;border-radius:12px;padding:8px 14px;cursor:pointer;transition:background var(--t-quick,120ms) var(--ease-std,ease)}button:hover{background:#ff6a2b22}button:focus-visible{outline:2px solid #ff6a2b}@media(prefers-reduced-motion:reduce){button{transition:none}}'); shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, controls];
+        for (const [name, bytes] of [['Epoch Reader Geist', arg.sans], ['Epoch Reader Mono', arg.mono]]) {
           const font = new FontFace(name, Uint8Array.from(atob(bytes), c => c.charCodeAt(0)), { weight: '100 900' });
           font.load().then(f => document.fonts.add(f)).catch(() => {});
         }

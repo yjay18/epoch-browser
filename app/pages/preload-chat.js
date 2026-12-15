@@ -46,7 +46,7 @@ if (trustedPage === 'pages/chat.html') {
       handBack: taskId => call('takeover:hand-back', { taskId: s(taskId) || '' }),
       watch: (taskId, on) => call('takeover:watch', on === false ? { on: false } : { on: true, taskId: s(taskId) || '' })
     },
-    expand: (chatId, draft) => call('chat:expand', { chatId: typeof chatId === 'string' ? chatId : null, draft: typeof draft === 'string' ? draft : '' }), // docked panel -> the full dot://chat tab, same chat
+    expand: (chatId, draft) => call('chat:expand', { chatId: typeof chatId === 'string' ? chatId : null, draft: typeof draft === 'string' ? draft : '' }), // docked panel -> the full epoch://chat tab, same chat
     collapse: (chatId, draft) => call('chat:collapse', { chatId: typeof chatId === 'string' ? chatId : null, draft: typeof draft === 'string' ? draft : '' }), // full chat tab -> the docked panel, same chat
     settings: section => call('settings:open', s(section) ? { section: s(section) } : {}),   // the model button with no key: Settings › AI
     ai: {

@@ -34,7 +34,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
       await C(`(async()=>{if(!await newChat())throw Error("New chat refused");S.provider='custom';S.model='w7-stuck-model';$('lab').checked=${lab};$('input').value=${JSON.stringify(text)};send();return true;})()`);
       const id = await until(() => C('S.live && S.chatId'), 15000); chatIds.push(id); return id;
     };
-    const tasksOf = () => require('../takeover').list(P0).filter(t => t.owner === 'Dot chat');
+    const tasksOf = () => require('../takeover').list(P0).filter(t => t.owner === 'Epoch chat');
     const color = () => page('getComputedStyle(document.body).backgroundColor');
 
     // Keep while the turn still runs: later model applies cannot exceed the reviewed loop or overwrite Keep.

@@ -60,7 +60,7 @@ async function runLane({ check, until, P0, owner, tab, chat, invoke, lane }) {
       const before = fake.requests.length;
       check('STT site captions are available only with cues', await require('../site-captions').probe(original));
       await C.beginSite(owner, { tabId: tab }); s = C.states.get(owner);
-      check('STT site cues use Dot plate without transcription', !!await until(() => s.siteText === 'Site-owned words') && fake.requests.length === before);
+      check('STT site cues use Epoch plate without transcription', !!await until(() => s.siteText === 'Site-owned words') && fake.requests.length === before);
       check('STT site rendering is hidden during override', await original.executeJavaScript("document.getElementById('stt-site-video').textTracks[0].mode==='hidden'"));
       await C.stop(owner);
       check('STT site mode restores on stop', !!await until(() => original.executeJavaScript("document.getElementById('stt-site-video').textTracks[0].mode==='showing'")));

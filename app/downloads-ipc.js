@@ -1,4 +1,4 @@
-// Trusted shells and dot://downloads only; renderers supply ids, never paths or URLs.
+// Trusted shells and epoch://downloads only; renderers supply ids, never paths or URLs.
 'use strict';
 const path = require('node:path');
 let deps = null;

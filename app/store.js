@@ -146,8 +146,8 @@ if (require.main === module) {
   try {
     const f = path.join(EPHEMERAL_ROOT, 'incognito-abcdefgh', 'history.json');
     assert.ok(isEphemeral(f) && isEphemeral(EPHEMERAL_ROOT) && !isEphemeral(EPHEMERAL_ROOT + 'x/a') && !isEphemeral(path.join(tmp, 'a')));
-    // Windows rules (§283): the root under Dot.exe matches joined paths with either separator and nothing beside it.
-    const w = path.win32, winRoot = w.join('C:\\Users\\o\\AppData\\Local\\Programs\\Dot\\Dot.exe', 'dot-incognito');
+    // Windows rules (§283): the root under Epoch Browser.exe matches joined paths with either separator and nothing beside it.
+    const w = path.win32, winRoot = w.join('C:\\Users\\o\\AppData\\Local\\Programs\\Epoch Browser\\Epoch Browser.exe', 'dot-incognito');
     const winEphemeral = ephemeralIn(w, winRoot);
     assert.ok(winEphemeral(w.join(winRoot, 'incognito-abcdefgh', 'history.json')) && winEphemeral(winRoot + '/incognito-abcdefgh/a.json') &&
       !winEphemeral(winRoot + 'x\\a') && !winEphemeral('C:\\dev\\null\\dot-incognito\\a') && !winEphemeral(w.join('C:\\Users\\o', 'a')));

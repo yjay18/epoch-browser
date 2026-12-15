@@ -1,8 +1,8 @@
-// electron-builder afterPack (ARCHITECTURE.md 30): the Electron fuses (every platform), then on macOS castLabs EVS's
+// electron-builder afterPack (ARCHITECTURE.md 30): the Electron fuses (every platform), then optionally on macOS castLabs EVS's
 // production VMP signature, both BEFORE Apple code signing (castLabs: on macOS VMP-sign first, then code-sign; a fuse
 // flipped after VMP signing would break that signature, so the fuses moved here from package.json). electron-builder then
 // signs with Developer ID as before. Uses the owner's own EVS sign-in; never asks for it (--no-ask, no TTY) and never
-// touches its stored tokens. DOT_SKIP_VMP=1 builds without the VMP signature (streaming services will refuse that build).
+// touches its stored tokens. VMP signing is off by default; set DOT_VMP=1 to opt in.
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs'), path = require('node:path');
 const releaseConfig = require('../release-config');
@@ -10,7 +10,7 @@ const RELEASE_CONFIG_PATH = 'Contents/Resources/' + releaseConfig.FILE;
 
 function resourcesDir(ctx) {
   if (ctx.electronPlatformName === 'darwin') {
-    return path.join(ctx.appOutDir, (ctx.packager.appInfo?.productFilename || 'Dot') + '.app', 'Contents/Resources');
+    return path.join(ctx.appOutDir, (ctx.packager.appInfo?.productFilename || 'Epoch Browser') + '.app', 'Contents/Resources');
   }
   return path.join(ctx.appOutDir, 'resources');
 }
@@ -59,10 +59,7 @@ const status = out => `VMP: ${String(out).replace(/\x1b\[[0-9;]*m/g, '').split('
 function signVmp(ctx, checkOnly = false) {
   const marker = path.join(resourcesDir(ctx), 'dot-vmp.json');
   fs.rmSync(marker, { force: true });
-  if (process.env.DOT_SKIP_VMP === '1') {
-    console.warn('\n!!! DOT_SKIP_VMP=1: this build has NO production VMP signature. Netflix, Disney+ and other streaming services will refuse it. Do not ship it. !!!\n');
-    return;
-  }
+  if (process.env.DOT_VMP !== '1') return;
   if (checkOnly) return;
   const r = spawnSync('python3', ['-m', 'castlabs_evs.vmp', '--no-ask', 'sign-pkg', ctx.appOutDir], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 15 * 60000 });
   const out = `${r.stdout || ''}${r.stderr || ''}${r.error ? r.error.message : ''}`;
@@ -76,7 +73,7 @@ exports.default = async (ctx, configOpts) => {
   await ctx.packager.addElectronFuses(ctx, await ctx.packager.generateFuseConfig(FUSES));
   writeReleaseConfig(resourcesDir(ctx), { ...configOpts, direct: true });
   if (ctx.electronPlatformName === 'darwin') signVmp(ctx);
-  if (ctx.electronPlatformName === 'win32' && process.env.DOT_SKIP_VMP === '1') signVmp(ctx, true);
+  if (ctx.electronPlatformName === 'win32' && process.env.DOT_VMP !== '1') signVmp(ctx, true);
 };
 
 // `node build/after-pack.js`: assert-based self-check of the status and failure lines.
@@ -84,35 +81,37 @@ if (require.main === module) {
   const assert = require('node:assert');
   assert.match(failure("NonInteractiveError: 'Password' attribute has no default value"), /castlabs_evs\.account reauth/);
   assert.match(failure('ClientError: An error occurred (NotAuthorizedException) when calling the InitiateAuth operation'), /reauth/);
-  const other = failure('Signing: x/Dot.app\nHTTPError: Signing request failed: 400 Bad Request\n <- ValidityError: Binary signature denied\n');
+  const other = failure('Signing: x/Epoch Browser.app\nHTTPError: Signing request failed: 400 Bad Request\n <- ValidityError: Binary signature denied\n');
   assert.ok(!/reauth/.test(other) && /Binary signature denied/.test(other) && !other.includes('\n'), other);
   assert.match(failure(''), /no output/);
   assert.strictEqual(status('Signing: x\n - Existing signature invalid: Failed to verify signature\n - Uploading binary: 197.0 MB\n - Signature request successful: streaming, 1360 days left\n'),
     'VMP: Signature request successful: streaming, 1360 days left');
   assert.strictEqual(status('Signing: x\n - Existing signature invalid: y\n - Checking cached signature\n - Using cached signature: \x1b[1mstreaming\x1b[0m, 1360 days left\n'), 'VMP: Using cached signature: streaming, 1360 days left');
   assert.strictEqual(status('Signing: x\n - Checking existing signature\n - Retain existing signature: streaming, 1360 days left\n'), 'VMP: Retain existing signature: streaming, 1360 days left');
-  // fuses and release config on every platform, VMP on macOS only; DOT_SKIP_VMP skips only VMP
+  // fuses and release config on every platform; VMP is skipped unless DOT_VMP=1
   (async () => {
     const fused = [];
     const os = require('node:os'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-afterpack-'));
     const ctx = (plat, dir) => ({ electronPlatformName: plat, appOutDir: dir, packager: { generateFuseConfig: async f => f, addElectronFuses: async (_c, f) => fused.push([plat, f.runAsNode]) } });
-    const previous = process.env.DOT_SKIP_VMP, warn = console.warn; let warned = '';
+    const previous = process.env.DOT_VMP;
     try {
+      delete process.env.DOT_VMP;
       const cfgPath = path.join(tmp, 'owner.json');
       fs.writeFileSync(cfgPath, JSON.stringify({ feedbackURL: 'https://example.test/fb' }));
       await exports.default(ctx('win32', path.join(tmp, 'win')), { env: { DOT_RELEASE_LOCAL: cfgPath } });
       await exports.default(ctx('linux', path.join(tmp, 'lin')), { env: { DOT_RELEASE_LOCAL: cfgPath } });
       assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(tmp, 'win/resources/dot-release.json'), 'utf8')), { feedbackURL: 'https://example.test/fb' });
       assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(tmp, 'lin/resources/dot-release.json'), 'utf8')), { feedbackURL: 'https://example.test/fb' });
-      process.env.DOT_SKIP_VMP = '1'; console.warn = m => { warned += m; };
+      const staleMarker = path.join(tmp, 'mac/Epoch Browser.app/Contents/Resources/dot-vmp.json');
+      fs.mkdirSync(path.dirname(staleMarker), { recursive: true });
+      fs.writeFileSync(staleMarker, '{"vmp":true}');
       await exports.default(ctx('darwin', path.join(tmp, 'mac')), { localFile: path.join(tmp, 'absent.json'), env: {} });
+      assert.strictEqual(fs.existsSync(staleMarker), false);
     } finally {
-      console.warn = warn;
-      if (previous === undefined) delete process.env.DOT_SKIP_VMP; else process.env.DOT_SKIP_VMP = previous;
+      if (previous === undefined) delete process.env.DOT_VMP; else process.env.DOT_VMP = previous;
       fs.rmSync(tmp, { recursive: true, force: true });
     }
     assert.deepStrictEqual(fused, [['win32', false], ['linux', false], ['darwin', false]]);
-    assert.match(warned, /NO production VMP signature/);
     console.log('after-pack self-check ok');
   })().catch(e => { console.error(e); process.exit(1); });
 }

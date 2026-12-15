@@ -12,7 +12,7 @@ const PREF_KEYS = Object.freeze(['time', 'weather', 'car', 'pull', 'speed', 'dep
 const WORD_KEYS = ['time', 'weather', 'car', 'pull'];      // set by an exact command: '/time dusk'
 const RANGE_KEYS = { speed: 'speed', depth: 'depth', dot: 'spacing' }; // pref -> the page's own tweak input id
 const FILE = 'start-page.json';
-const SPEED = 2.5; // Dot's default art speed when the profile has saved none
+const SPEED = 2.5; // Epoch's default art speed when the profile has saved none
 const WORD = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const HEX = /^#[0-9a-f]{6}$/i;
 const fail = (error, message) => ({ ok: false, error, message });
@@ -40,7 +40,7 @@ function optionsFrom(commands, tweak) {
   return o;
 }
 
-/** A value the panel may store for key under these options: the value (normalised), or undefined when refused. null = Dot's default (speed 2.5×; otherwise the page's default). */
+/** A value the panel may store for key under these options: the value (normalised), or undefined when refused. null = Epoch's default (speed 2.5×; otherwise the page's default). */
 function check(key, value, o) {
   if (!PREF_KEYS.includes(key)) return undefined;
   if (value === null) return null;
@@ -157,7 +157,7 @@ function tell(P, data) { const c = pc(P); if (c) { try { c.send('startpage:updat
 
 const pc = P => (ctx && P && typeof ctx.forProfile === 'function' ? ctx.forProfile(P) : ctx);
 
-/** startpage:set: check, save, apply to every home tab of P (a reset reloads them, then applies Dot's defaults). */
+/** startpage:set: check, save, apply to every home tab of P (a reset reloads them, then applies Epoch's defaults). */
 async function set(P, key, value, { fromPlugin = false } = {}) {
   if (!PREF_KEYS.includes(key)) return fail('bad-input', 'unknown start-page setting');
   let o = options.get(P.id) || await readOptions(P);
@@ -166,7 +166,7 @@ async function set(P, key, value, { fromPlugin = false } = {}) {
     o = { ...Object.fromEntries(WORD_KEYS.map(k=>[k,schema[k]?.enum || []])), ...Object.fromEntries(Object.keys(RANGE_KEYS).map(k=>[k,schema[k]])), accents:schema.accent?.enum || [] };
   }
   const v = check(key, value, o);
-  if (v === undefined) return fail('bad-input', o || key === 'force' ? 'that is not one of the start page\'s choices' : 'open the start page once so Dot can read its options');
+  if (v === undefined) return fail('bad-input', o || key === 'force' ? 'that is not one of the start page\'s choices' : 'open the start page once so Epoch can read its options');
   const S = of(P);
   const was = S.state.prefs[key];
   S.state.prefs = { ...S.state.prefs, [key]: v };
@@ -277,12 +277,12 @@ if (require.main === module) {
       assert.deepEqual(JSON.parse(fs.readFileSync(path.join(A.dir, FILE), 'utf8')).prefs.car, 'van');
       assert.equal((fs.statSync(path.join(A.dir, FILE)).mode & 0o777), 0o600);
       assert.equal((await h['startpage:get'].fn({}, { profile: B })).prefs.car, null);
-      // a reset reloads A's home tabs; onHomeReady reapplies Dot's defaults
+      // a reset reloads A's home tabs; onHomeReady reapplies Epoch's defaults
       r = await h['startpage:set'].fn({ key: 'car', value: null }, { profile: A });
       assert.ok(r.ok && r.prefs.car === null); assert.deepEqual(reloads, [[A.id, 1]]);
       await h['startpage:set'].fn({ key: 'speed', value: null }, { profile: A });
       await apply(A, 1, { quiet: true });
-      assert.equal(scene.speed, 2.5, "resetting speed restores Dot's default");
+      assert.equal(scene.speed, 2.5, "resetting speed restores Epoch's default");
       assert.equal(of(A).state.prefs.speed, null, 'the default is not saved as an owner preference');
       // City-only controls remain hidden for Dotted, even with a saved Show in bar preference.
       require('./home-themes').of(A).configure({ theme: 'city' });

@@ -52,7 +52,7 @@ function metaInfo(overrides = {}) {
     os: osText,
     arch,
     ...(build ? { build } : {}),
-    metaLine: `Dot ${version}${build ? ' · ' + build : ''} · ${osText} · ${platform === 'win32' ? arch : archLabel(arch)}`
+    metaLine: `Epoch Browser ${version}${build ? ' · ' + build : ''} · ${osText} · ${platform === 'win32' ? arch : archLabel(arch)}`
   };
 }
 

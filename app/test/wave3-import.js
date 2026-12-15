@@ -44,7 +44,7 @@ const digest = folder => {
   const forbidden = p => typeof p === 'string' && (p.startsWith(path.join(os.homedir(), 'Library/Application Support')) || p.startsWith(path.join(os.homedir(), 'Library/Safari')));
   for (const obj of [fs, fs.promises]) for (const name of ['readFileSync', 'readFile', 'copyFileSync', 'copyFile', 'readdirSync', 'readdir', 'statSync', 'stat', 'access', 'existsSync', 'lstatSync', 'realpathSync', 'openSync', 'open']) {
     if (!obj[name]) continue; const original = obj[name]; originals.push(() => { obj[name] = original; });
-    obj[name] = function (...args) { if (name.includes('copy')) assert.ok(!String(args[0]).includes('/Extensions/'), 'extension files must never be copied'); assert.ok(!args.slice(0, name.includes('copy') ? 2 : 1).some(forbidden), 'test attempted real browser/Dot access'); return original.apply(this, args); };
+    obj[name] = function (...args) { if (name.includes('copy')) assert.ok(!String(args[0]).includes('/Extensions/'), 'extension files must never be copied'); assert.ok(!args.slice(0, name.includes('copy') ? 2 : 1).some(forbidden), 'test attempted real browser/Epoch access'); return original.apply(this, args); };
   }
   cp.execFile = function (bin, ...args) { assert.ok(!bin.endsWith('/security'), 'test attempted real Keychain'); return realExec.call(this, bin, ...args); };
   try {
@@ -96,14 +96,14 @@ const digest = folder => {
     assert.equal(wallet.addresses()[0].street.length, 2);
     const sealedWallet = fs.readFileSync(path.join(B.dir, 'autofill.bin'));
     assert.ok(!sealedWallet.includes(fx.cardNumber));
-    const v = vault.listFor('shop.test')[0]; await vault.save({ ...v, password: 'Changed in Dot' });
+    const v = vault.listFor('shop.test')[0]; await vault.save({ ...v, password: 'Changed in Epoch' });
     const second = await call('import:apply', { browserId: 'brave', target: B.id, want: { ...want, extensions: false } });
     assert.equal(second.imported.logins, 0); assert.equal(second.updated.logins, 1); assert.equal(second.skipped.logins, 1);
     assert.equal(await vault.secret(v.id), fx.passwords[0]); assert.equal(second.imported.cookies, 0); assert.equal(second.updated.cookies, 4);
     for (const cat of ['bookmarks', 'history', 'addresses', 'cards', 'searchEngines']) assert.equal(second.imported[cat], 0, cat + ' is idempotent');
     assert.equal(second.updated.history, 0); assert.equal(second.skipped.history, 2);
     assert.ok(fs.existsSync(path.join(second.backup, 'vault.bin')), 'safety copy contains existing encrypted vault');
-    assert.ok(!fs.readFileSync(path.join(second.backup, 'vault.bin')).includes('Changed in Dot'));
+    assert.ok(!fs.readFileSync(path.join(second.backup, 'vault.bin')).includes('Changed in Epoch'));
     const marks = require('../bookmarks').of(B);
     assert.equal(marks.addMany([{ url: 'https://a.test/', folder: 'Another folder' }], 'home').added, 1);
     assert.equal(marks.addMany([{ url: 'https://a.test/', folder: 'Another folder' }], 'home').skipped, 1);
@@ -374,7 +374,7 @@ const digest = folder => {
       const tempRoot = path.join(root, 'import-temps'); fs.mkdirSync(tempRoot);
       const uid = process.getuid?.() ?? 0, prefix = `dot-import-owned-v1-${uid}-`;
       const stale = path.join(tempRoot, prefix + '2147483647-' + 'a'.repeat(32)); fs.mkdirSync(stale, { mode: 0o700 });
-      fs.writeFileSync(path.join(stale, '.owner'), 'Dot import copies v1\n', { mode: 0o600 }); fs.writeFileSync(path.join(stale, 'History'), 'private fixture');
+      fs.writeFileSync(path.join(stale, '.owner'), 'Epoch import copies v1\n', { mode: 0o600 }); fs.writeFileSync(path.join(stale, 'History'), 'private fixture');
       const other = path.join(tempRoot, 'dot-import-unrelated'); fs.mkdirSync(other);
       const unmarked = path.join(tempRoot, prefix + '2147483647-' + 'b'.repeat(32)); fs.mkdirSync(unmarked, { mode: 0o700 });
       const link = path.join(tempRoot, prefix + '2147483647-' + 'c'.repeat(32)); fs.symlinkSync(other, link);

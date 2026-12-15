@@ -32,7 +32,7 @@ function cleanName(name, platform = process.platform) {
 function quarantine(file) {
   if (process.platform !== 'darwin') return;
   const stamp = Math.floor(Date.now() / 1000).toString(16);
-  require('node:child_process').execFileSync('/usr/bin/xattr', ['-w', 'com.apple.quarantine', `0083;${stamp};Dot;`, file], { stdio: 'ignore', timeout: 5000 });
+  require('node:child_process').execFileSync('/usr/bin/xattr', ['-w', 'com.apple.quarantine', `0083;${stamp};Epoch;`, file], { stdio: 'ignore', timeout: 5000 });
 }
 
 /** 2.3 MB style (1000-based, like Finder). */
@@ -324,7 +324,7 @@ if (require.main === module) {
     if (process.platform === 'darwin') { // the quarantine flag is set and travels with the file
       const q = part(6); quarantine(q);
       const name = place(q, out, 'q.zip');
-      assert.match(require('node:child_process').execFileSync('/usr/bin/xattr', ['-p', 'com.apple.quarantine', path.join(out, name)], { encoding: 'utf8' }), /^0083;[0-9a-f]+;Dot;/);
+      assert.match(require('node:child_process').execFileSync('/usr/bin/xattr', ['-p', 'com.apple.quarantine', path.join(out, name)], { encoding: 'utf8' }), /^0083;[0-9a-f]+;Epoch;/);
       assert.throws(() => quarantine(path.join(dir, 'missing.part')));
     }
     // two profiles: each its own staging folder, list, prompt card and bar; a download in A never shows in B

@@ -19,7 +19,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     const opened = await S("run('/notes')"); notesTab = opened?.tabId || tabs.activeId(); await loaded(notesTab); const wc = tabs.wcOf(notesTab), N = code => wc.executeJavaScript(code);
     check('W10 /notes opens the workspace', !!await until(() => N("!!document.querySelector('.notes-tree')&&document.querySelector('.notes-heading h1')?.textContent==='Notes'")));
     check('W10 /notes reuses the Notes tab', (await S("run('/notes')")).tabId === notesTab);
-    const command = await S("run('/meetings')"); check('W10 /meetings keeps the meeting-notes route', !!tabs.list().tabs.find(t => t.url === 'dot://notes')); if (command?.tabId) tabs.close(command.tabId, { quiet: true }); tabs.activate(notesTab);
+    const command = await S("run('/meetings')"); check('W10 /meetings keeps the meeting-notes route', !!tabs.list().tabs.find(t => t.url === 'epoch://notes')); if (command?.tabId) tabs.close(command.tabId, { quiet: true }); tabs.activate(notesTab);
     await N("document.querySelector('[aria-label=\"Notes menu\"]').click();[...document.querySelectorAll('.notes-menu button')].find(b=>b.textContent==='New folder').click();true");
     await N("document.querySelector('.notes-dialog input').value='Workspace fixture';document.querySelector('.notes-dialog form').requestSubmit();true");
     const folder = await until(() => store.workspace().folders.find(f => f.name === 'Workspace fixture')); check('W10 creates a folder through the sidebar menu', !!folder);

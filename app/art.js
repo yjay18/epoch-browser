@@ -128,7 +128,7 @@ function register(c) {
     if (action === 'copy') { await clipboard.write([new ClipboardItem({ 'image/png': new Blob([nativeImage.createFromBuffer(bytes).toPNG()], { type: 'image/png' }) })]); return { ok: true, message: 'Copied' }; }
     if (action !== 'save') throw Error();
     if (c.isTest) return { ok: true, message: 'Save dialog suppressed in tests' };
-    const r = await dialog.showSaveDialog(W.win, { defaultPath: 'Dot image.png', filters: [{ name: 'PNG image', extensions: ['png'] }] });
+    const r = await dialog.showSaveDialog(W.win, { defaultPath: 'Epoch image.png', filters: [{ name: 'PNG image', extensions: ['png'] }] });
     if (!r.canceled && r.filePath) require('./docs-output').write(r.filePath, bytes);
     return { ok: !r.canceled };
   }, ['image-edit']);

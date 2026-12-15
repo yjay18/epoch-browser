@@ -99,7 +99,7 @@ doc.createTextNode=t=>{const n=new Element('#text');n.textContent=t;return n;};
  const capCalls=calls;r=await S.refresh(P,ai.id);check(!r.ok&&r.error==='paused'&&calls===capCalls,'cap blocks provider');check(s.find(ai.id).widget.runtime.status==='paused','persist cap pause');const capOpens=opens;await S.tick(P,now+86400000);check(opens===capOpens,'cap pause stops all scheduled refreshes');
  handlers['usage:caps']({caps:{task:0,month:0,browser:0}});
  const prior=D.open;D.open=(_P,id)=>({ok:true,dashboard:s.get(id)});
- try{agent.setProvider({name:'fake-widget',available:()=>true,complete:async req=>({content:[{type:'text',text:req.system.includes('named Dot')?JSON.stringify({name:'Research',widgets:[{type:'note',title:'Findings',data:{text:'Found facts'},recipe:{urls:['https://example.test/'],instructions:'Summarize findings',shape:'{text:string}'}}]}):JSON.stringify({type:'stat',title:'Metric',data:{value:0,label:'metric'},recipe:{urls:['https://example.test'],instructions:'read',shape:'{value:number}'}})}],usage:{inTokens:20,outTokens:10}})});
+ try{agent.setProvider({name:'fake-widget',available:()=>true,complete:async req=>({content:[{type:'text',text:req.system.includes('named Epoch')?JSON.stringify({name:'Research',widgets:[{type:'note',title:'Findings',data:{text:'Found facts'},recipe:{urls:['https://example.test/'],instructions:'Summarize findings',shape:'{text:string}'}}]}):JSON.stringify({type:'stat',title:'Metric',data:{value:0,label:'metric'},recipe:{urls:['https://example.test'],instructions:'read',shape:'{value:number}'}})}],usage:{inTokens:20,outTokens:10}})});
  r=await S.generateWidget(P,'a metric widget');check(r.ok&&r.widget.recipe.urls.length===1,'AI spec becomes kit and recipe');
  const count=s.state.dashboards.length;r=await S.generateDashboard(P,'Create a research dashboard');check(r.ok&&s.state.dashboards.length===count+1&&r.dashboard.widgets[0].type==='note','explicit request creates a dashboard');
  }finally{D.open=prior;}
@@ -151,7 +151,7 @@ doc.createTextNode=t=>{const n=new Element('#text');n.textContent=t;return n;};
  const html=fs.readFileSync(path.join(__dirname,'../pages/settings.html'),'utf8'),nodes=new Map([...html.matchAll(/id="([^"]+)"/g)].map(([,id])=>[id,new Element('div')]));for(const n of nodes.values())n.replaceChildren=function(...xs){this.children=xs;};const events={};
  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../pages/widgets-settings.js'),'utf8'),{window:{spendWords:require('../pages/spend-words'),dotInternal:{dashboards:{defaults:async()=>({ok:true,spaces:[],choices:{}}),list:async()=>s.list(),estimate:async()=>({ok:true,monthly:1}),configure:async()=>({ok:true})},ai:{providers:async()=>({ok:true,presets:[]})},on:(e,f)=>events[e]=f}},document:{getElementById:id=>nodes.get(id),createElement:t=>new Element(t)}});await new Promise(setImmediate);check(nodes.get('widgetDefaults').children.length===5,'settings has defaults, model, notifications and pause all');check(nodes.get('scheduledWidgets').children.length>=2,'settings lists watches and recipes');
 
- // Dot-backed cards read this profile's stores, not supplied display figures.
+ // Epoch-backed cards read this profile's stores, not supplied display figures.
  require('../history').of(P).add({tabId:1,space:'home',url:'https://mine.test/',title:'My visit'});
  require('../history').of(Q).add({tabId:1,space:'home',url:'https://other.test/',title:'Other profile'});
  require('../bookmarks').of(P).add({space:'home',url:'https://saved.test/',title:'My bookmark'});

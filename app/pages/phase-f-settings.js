@@ -176,9 +176,9 @@
     move.disabled = install.disabled = false;
     if (!keepStatus) {
       $('updateStatus').textContent = r.status === 'ready' ? 'Version ' + r.version + ' is ready · restart when you choose'
-        : r.status === 'move-needed' ? 'Move Dot to Applications to update'
-        : r.status === 'not-writable' ? "Dot can't update itself here"
-        : r.status === 'current' ? 'Dot is up to date'
+        : r.status === 'move-needed' ? 'Move Epoch to Applications to update'
+        : r.status === 'not-writable' ? "Epoch can't update itself here"
+        : r.status === 'current' ? 'Epoch is up to date'
         : r.status === 'checking' ? 'Checking for updates'
         : r.status === 'error' ? 'Could not update'
         : r.status === 'installing' ? 'Restarting' : '';

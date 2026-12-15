@@ -76,7 +76,7 @@ function realm(privateWindow = false) {
     const get = transports => `navigator.credentials.get({publicKey:{challenge:new Uint8Array(32),allowCredentials:${JSON.stringify(transports.map(t => ({type:'public-key', id:[1], ...(t === null ? {} : {transports:t})})))}}})`;
     for (const transports of [[['internal']], [['hybrid']], [['internal','hybrid']], [['internal'],['hybrid']], [['nfc']], [['ble']], [['smart-card']]]) {
       const before = c.calls.length;
-      await a.rejects(run(get(transports)), e => e instanceof DOMException && e.name === 'NotAllowedError' && !/Dot|passkeys|kit/.test(e.message));
+      await a.rejects(run(get(transports)), e => e instanceof DOMException && e.name === 'NotAllowedError' && !/Epoch|passkeys|kit/.test(e.message));
       a.equal(c.calls.length, before, 'unsupported requests never enter native');
     }
     for (const transports of [[], [null], [[]], [['usb']], [['internal','usb']], [['hybrid'],['usb']], [['future-transport']], [['internal'],null]]) {
@@ -139,7 +139,7 @@ function realm(privateWindow = false) {
       };
       globalThis.settled=false; navigator.credentials.get(request).finally(()=>{settled=true});`);
     c.clock.advance(16000); await Promise.resolve(); a.equal(c.settled, false);
-    a.equal(c.clock.timers.size, 0, 'conditional mediation never starts a Dot deadline');
+    a.equal(c.clock.timers.size, 0, 'conditional mediation never starts an Epoch deadline');
     a.equal(run(`calls.at(-1).options.signal === ctrl.signal && calls.at(-1).options.mediation === 'conditional' &&
       calls.at(-1).options.publicKey.allowCredentials[0].transports[0] === 'internal' && calls.at(-1).self === navigator.credentials`), true);
     a.deepEqual({...c.conditionalReads}, {pk:1,mediation:1,list:1});
@@ -228,13 +228,13 @@ function realm(privateWindow = false) {
       globalThis.request={signal:ctrl.signal,publicKey:${publicKey}};globalThis.state='pending';
       navigator.credentials.${op}(request).then(v=>{state='success';return v;},e=>{state=e.name;throw e;})`);
     const delegated = c.calls.at(-1).options;
-    a.notEqual(delegated.signal, c.ctrl.signal, 'modal native request gets Dot signal');
+    a.notEqual(delegated.signal, c.ctrl.signal, 'modal native request gets Epoch signal');
     a.equal(getEventListeners(c.ctrl.signal, 'abort').length, 0, 'composition does not install a public site listener');
     c.clock.advance(14999); await Promise.resolve(); a.equal(c.state, 'pending');
     c.clock.advance(1);
     await a.rejects(pending, e => e.name === 'NotAllowedError' && e === delegated.signal.reason);
     a.equal(delegated.signal.aborted, true, 'deadline aborts actual native work');
-    a.equal(c.ctrl.signal.aborted, false, 'Dot does not abort the site signal');
+    a.equal(c.ctrl.signal.aborted, false, 'Epoch does not abort the site signal');
     a.equal(c.clock.timers.size, 0);
     a.equal(getEventListeners(c.ctrl.signal, 'abort').length, 0, 'deadline removes site abort listener');
     c.settlements[0].resolve('late-success'); await Promise.resolve();
@@ -267,7 +267,7 @@ function realm(privateWindow = false) {
     await a.rejects(pending, e => e.name === 'NotAllowedError');
     a.equal(c.calls[0].options.signal.aborted, true, 'deadline also aborts requests without a site signal');
   }
-  // Actual preload gate: Dot's own file pages, local-file tabs, extensions and Cloudflare retain native APIs.
+  // Actual preload gate: Epoch's own file pages, local-file tabs, extensions and Cloudflare retain native APIs.
   for (const url of ['file:///tmp/local.html','file:///app/pages/settings.html','chrome-extension://id/page.html','https://challenges.cloudflare.com/verify']) {
     const context = { location: new URL(url), window: {}, addEventListener() {}, require: () => ({ipcRenderer:{sendSync:ch=> {
       a.equal(ch, 'dot:page-policy'); return {native:true};

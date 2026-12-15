@@ -767,7 +767,7 @@
     "build-install": {
       "files": [
         "agents-registry.js",
-        "bin/dot-mcp.js",
+        "bin/epoch-mcp.js",
         "bin/generate-docs.js",
         "bin/mcp-tools.js",
         "bin/release.js",
@@ -4871,6 +4871,16 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "426": {
+      "summary": "Rename the product, internal links and outside agent connector",
+      "areas": ["build-install", "shell-ipc", "tabs-navigation", "internal-pages-docs", "chat-agent", "storage-import-recovery", "extensions-plugins", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "14", "scope": "Display epoch internal links and accept old links"},
+        {"kind": "amends", "target": "16", "scope": "Rename the agent persona and MCP connector"},
+        {"kind": "amends", "target": "68", "scope": "Use Epoch Apps and the new bundle identifier"},
+        {"kind": "amends", "target": "247", "scope": "Use Epoch Browser release assets and epoch-update manifests"}
+      ]
+    },
     "425": {
       "summary": "Disable component updates and make VMP signing optional",
       "areas": ["voice-media", "shell-ipc", "build-install", "privacy-blocking", "storage-import-recovery", "tests"],
@@ -5900,7 +5910,7 @@
     "pages/phase-f.css": "Styles for phase f.",
     "pages/settings.html": "Markup for Settings.",
     "pages/wave2.css": "Styles for wave2.",
-    "shell/index.html": "Markup for Dot.",
+    "shell/index.html": "Markup for Epoch.",
     "shell/motion.css": "Styles for motion.",
     "shell/navigation.css": "Styles for navigation.",
     "shell/navigation.html": "Markup for Preview.",
@@ -5963,12 +5973,12 @@
     "shell/read-player.css": "Styles for read player.",
     "shell/read-player.html": "Markup for Read aloud.",
     "shell/voice-pill.css": "Styles for voice pill.",
-    "plugin-starters/dot-dark/dot-plugin.json": "Bundled plugin manifest: Dot dark.",
+    "plugin-starters/dot-dark/dot-plugin.json": "Bundled plugin manifest: Epoch dark.",
     "plugin-starters/dot-dark/tokens.json": "Theme color and typography tokens for dot-dark.",
-    "plugin-starters/dot-dissolve/dot-plugin.json": "Bundled plugin manifest: Dot dissolve.",
+    "plugin-starters/dot-dissolve/dot-plugin.json": "Bundled plugin manifest: Epoch dissolve.",
     "plugin-starters/dot-dissolve/transition.css": "Styles for transition in the dot-dissolve plugin.",
-    "plugin-starters/dot-dissolve/transition.html": "Markup for Dot dissolve in the dot-dissolve plugin.",
-    "plugin-starters/dot-light/dot-plugin.json": "Bundled plugin manifest: Dot light.",
+    "plugin-starters/dot-dissolve/transition.html": "Markup for Epoch dissolve in the dot-dissolve plugin.",
+    "plugin-starters/dot-light/dot-plugin.json": "Bundled plugin manifest: Epoch light.",
     "plugin-starters/dot-light/tokens.json": "Theme color and typography tokens for dot-light.",
     "plugin-starters/fade/dot-plugin.json": "Bundled plugin manifest: Fade.",
     "plugin-starters/fade/transition.css": "Styles for transition in the fade plugin.",
@@ -6031,7 +6041,7 @@
     "docs-assets.js": "Profile-local Notes image storage, validated references and shared-reference cleanup.",
     "docs-capture.js": "Native selection capture flushes all Notes buffers before a revisioned append.",
     "docs-output.js": "Hidden inert PDF printing and native-dialog Markdown output with local asset bundles.",
-    "pages/docs-print.html": "Installed print-only document with strict CSP and no Dot bridge.",
+    "pages/docs-print.html": "Installed print-only document with strict CSP and no Epoch bridge.",
     "pages/docs-print.css": "Light print document layout without application chrome.",
     "pages/docs-print.js": "Inert Markdown print rendering with validated local asset images.",
     "test/w16-notes-c.js": "Node checks for Notes capture, output, images, migration and IPC.",

@@ -1,4 +1,4 @@
-// 70: dot://recall only. Main checks every call's sender (tabs.isInternalSender 'recall') and refuses private windows.
+// 70: epoch://recall only. Main checks every call's sender (tabs.isInternalSender 'recall') and refuses private windows.
 const { contextBridge, ipcRenderer } = require('electron');
 const trustedPage = ipcRenderer.sendSync('dot:internal-page');
 if (trustedPage === 'pages/recall.html') contextBridge.exposeInMainWorld('dotRecall', {

@@ -1,4 +1,4 @@
-// 70: dot://recall. Results are the owner's own text from main; every string is a text node, highlights are <mark>.
+// 70: epoch://recall. Results are the owner's own text from main; every string is a text node, highlights are <mark>.
 'use strict';
 const api = window.dotRecall, $ = id => document.getElementById(id);
 const node = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };

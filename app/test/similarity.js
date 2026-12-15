@@ -1,4 +1,4 @@
-// Clean-room check (ARCHITECTURE.md 33.4): how much of Dot's scriptlet code also appears in a reference JS file, by token
+// Clean-room check (ARCHITECTURE.md 33.4): how much of Epoch's scriptlet code also appears in a reference JS file, by token
 // n-gram overlap, per function pair. Works on any JS file; it only reads the files it is given (no network).
 //   node test/similarity.js <reference.js> [ours.js = preload-page.js, whose scriptlets part holds them] [--n 5] [--top 15]
 //   node test/similarity.js --selftest

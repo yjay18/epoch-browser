@@ -1,6 +1,6 @@
 // Ad and tracker blocking. OWNER: ADBLOCK. Contract: ARCHITECTURE.md 14.5 and 25.8. The sole session request hook; Safe Browsing runs before ad filtering.
 // Ghostery's engine with EasyList, EasyPrivacy and uBlock's lists: shipped in adblock-lists/, cached once per install in
-// Shared/adblock, updated daily while Dot is open. Until an engine is ready the bundled data/blocklist.txt domains apply.
+// Shared/adblock, updated daily while Epoch is open. Until an engine is ready the bundled data/blocklist.txt domains apply.
 // Requests go through webRequest and hiding rules through insertCSS; scriptlets (33) reach pages only through the shared
 // page preload (preload-page.js), whose one sync IPC, dot:scriptlets, this module answers from main's own facts.
 const fs = require('node:fs');
@@ -57,7 +57,7 @@ const LISTS = Object.freeze([
   { id: 'easylist-newsletters', name: 'EasyList – Newsletter Notices', url: 'https://ublockorigin.github.io/uAssets/thirdparties/easylist-newsletters.txt' },
   { id: 'easylist-notifications', name: 'EasyList – Notifications', url: 'https://ublockorigin.github.io/uAssets/thirdparties/easylist-notifications.txt' },
 ]);
-const DOMAINS = Object.freeze({ id: 'dot-domains', name: 'Dot tracker list' }); // data/blocklist.txt, folded in
+const DOMAINS = Object.freeze({ id: 'dot-domains', name: 'Epoch tracker list' }); // data/blocklist.txt, folded in
 const nameOf = id => ([...LISTS, DOMAINS].find(l => l.id === id) || { name: id }).name;
 
 // Sign-in, single sign-on, captcha and payment flows are never blocked (rule 3): requests to AUTH_HOSTS or AUTH_SITES,
@@ -68,7 +68,7 @@ const AUTH_SITES = Object.freeze(['accounts.google.com', 'appleid.apple.com', 'i
   'paypal.com']);
 // The bot and fraud checks of sign-in and checkout pages count too (DataDome, PerimeterX, Sift, FingerprintJS, Forter,
 // Riskified, ThreatMetrix, Kount): blocked, they lock the owner out or fail the payment. EasyPrivacy blocks them as
-// trackers; Dot lets them through everywhere, because banks and shops run them on every page, login forms included.
+// trackers; Epoch lets them through everywhere, because banks and shops run them on every page, login forms included.
 const AUTH_HOSTS = Object.freeze(['apis.google.com', 'accounts.youtube.com', 'gstatic.com/recaptcha', 'appleid.cdn-apple.com',
   'aadcdn.msauth.net', 'aadcdn.msftauth.net', 'oktacdn.com', 'js.stripe.com', 'm.stripe.network', 'paypalobjects.com',
   'braintreegateway.com', 'braintree-api.com', 'adyen.com', 'klarna.com', 'klarnacdn.net',
@@ -129,7 +129,7 @@ function verdict(reqUrl, topUrl, type, cfg, list = S.list, engine = S.engine) {
   try { req = W.lib().Request.fromRawDetails({ url: reqUrl, sourceUrl: topUrl, type: type || 'other' }); r = engine.match(req); }
   catch { return null; } // a request the engine cannot read is let through
   if (!r.match) return null;
-  // A $redirect rule asks for uBlock's harmless stand-in script, which Dot cannot serve (the package ships none, and
+  // A $redirect rule asks for uBlock's harmless stand-in script, which Epoch cannot serve (the package ships none, and
   // Electron 45 fails a webRequest redirect to data:). Blocking instead breaks what uBlock meant to keep working, so a
   // stand-in rule alone lets the request through; a plain filter on the same request still blocks it.
   // $removeparam rewrites apply to page loads only (cleanUrl, §188).
@@ -212,7 +212,7 @@ const features = f => ({ classes: strs(f && f.classes, 5000), ids: strs(f && f.i
 
 /**
  * The selectors of an engine stylesheet whose rules are plain hiding rules. A selector holding a brace, an at-sign, a
- * comment or url( is dropped, so the CSS Dot inserts can only ever be `<selector> { display: none !important; }`.
+ * comment or url( is dropped, so the CSS Epoch inserts can only ever be `<selector> { display: none !important; }`.
  */
 function hidingSelectors(styles) {
   const parts = String(styles || '').split(HIDE);
@@ -226,7 +226,7 @@ function hidingSelectors(styles) {
 }
 
 /**
- * The page's scriptlets (33): the `##+js(…)` rules for url's host that name one of Dot's scriptlets and no `#@#+js`
+ * The page's scriptlets (33): the `##+js(…)` rules for url's host that name one of Epoch's scriptlets and no `#@#+js`
  * exception cancels, as one constant script (scriptlets.build), or '' for none. Ghostery only matches; its own assembled
  * script strings are never used.
  */
@@ -243,7 +243,7 @@ function scriptletsFor(url, engine = S.engine, trusted = S.trusted) {
       // a trusted scriptlet only from a rule the build saw in uBlock's lists (its id is kept with the engine)
       if (p && SL.canonical(p.name) && (!SL.trusted(p.name) || trusted.has(filter.getId()))) list.push({ name: p.name, args: p.args });
     }
-    // 167: YouTube's player gets Dot's own ad skipper as well, so stale lists do not mean ads play
+    // 167: YouTube's player gets Epoch's own ad skipper as well, so stale lists do not mean ads play
     if (engine !== S.annoyanceEngine && YT_HOSTS.has(hostname)) list.push({ name: 'media-ad-skip', args: [] });
     const calls = SL.calls(list);
     return calls.length ? { host: hostname, calls } : null;
@@ -297,7 +297,7 @@ function reloadOnce(Pr, wc, url, pause, reload) {
  * the sending frame's URL and its top frame's, the tab it belongs to and that tab's profile; nothing the renderer sends.
  * None for a ghost (never watched, or handed back: tabs.detach disposes it), blocking off or the site switched off (the
  * top page's site, per profile, so incognito follows its own), sign-in, captcha and payment pages and hosts, a page a
- * list allows whole, and anything not http(s) (Dot's and extensions' pages). Every frame gets its own host's scriptlets,
+ * list allows whole, and anything not http(s) (Epoch's and extensions' pages). Every frame gets its own host's scriptlets,
  * as uBlock does (an embedded player on a listed host gets them inside any page).
  * @returns {{host: string, calls: Array<[string, string[]]>}|null}
  */
@@ -719,7 +719,7 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
   stored = { enabled: false, exceptions: [] }; cfgs.clear();
   assert.strictEqual(blockingFor(null, 'https://other.test/'), false);
   assert.deepStrictEqual(h['blocker:status']({}), { ok: true, source: 'domains', updatedAt: null, nextCheck: null, rules: list.size,
-    lists: [{ id: 'dot-domains', name: 'Dot tracker list', rules: list.size }] }, 'no engine yet: the domain list');
+    lists: [{ id: 'dot-domains', name: 'Epoch tracker list', rules: list.size }] }, 'no engine yet: the domain list');
 
   // ---- pass D1 (25.8): the engine, on the fixture lists ----
   const FIX = path.join(__dirname, 'adblock-lists', 'fixture'), CFG = { enabled: true, exceptions: [] };
@@ -791,11 +791,11 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
   assert.ok(/url\(/.test(fx.styles) && !fxSel.some(s => /url\(/.test(s)), 'a selector holding url( is never inserted');
   assert.ok(!hidingSelectors(cos(eng, 'unhide.test', names).styles).includes('.ad-box'), '#@# unhides');
   assert.ok(!hidingSelectors(cos(eng, 'news.example.org', names).styles).includes('.sponsored'), 'a site rule stays on its site');
-  // 5. scriptlets (33): Dot's own, per site, never generic, trusted ones only from uBlock's lists, `#@#+js` exceptions by alias
+  // 5. scriptlets (33): Epoch's own, per site, never generic, trusted ones only from uBlock's lists, `#@#+js` exceptions by alias
   const tr = new Set();
   assert.deepStrictEqual(scriptletsFor('https://fixture.test/a', eng, tr), { host: 'fixture.test', calls: [['set-constant', ['x', '1']]] }, 'per site; the generic nostif is gone');
   assert.strictEqual(scriptletsFor('https://news.example.org/', eng, tr), null, 'none for a site no rule names');
-  assert.deepStrictEqual(scriptletsFor('https://www.youtube.com/watch?v=x', eng, tr), { host: 'www.youtube.com', calls: [['media-ad-skip', []]] }, "YouTube gets Dot's own ad skipper whatever the lists hold (167)");
+  assert.deepStrictEqual(scriptletsFor('https://www.youtube.com/watch?v=x', eng, tr), { host: 'www.youtube.com', calls: [['media-ad-skip', []]] }, "YouTube gets Epoch's own ad skipper whatever the lists hold (167)");
   assert.strictEqual(scriptletsFor('https://youtube.com.evil.test/', eng, tr), null);
   const sxBuilt = W.build([
     { id: 'easylist', text: 'a.test##+js(rpnt, script, x, y)\na.test##+js(set, el, true)\na.test##+js(trusted-set, z, 1)' },
@@ -834,7 +834,7 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
   assert.strictEqual(meta0.lists.easylist.rules, built.rules.easylist);
   const st = status();
   assert.deepStrictEqual([st.ok, st.source, st.updatedAt, st.lists.map(l => l.name), st.rules],
-    [true, 'shipped', shippedAt, ['EasyList', 'EasyPrivacy', 'Dot tracker list'], built.rules.easylist + built.rules.easyprivacy + list.size]);
+    [true, 'shipped', shippedAt, ['EasyList', 'EasyPrivacy', 'Epoch tracker list'], built.rules.easylist + built.rules.easyprivacy + list.size]);
   S.engine = null; S.trusted = null; await load();
   assert.strictEqual(S.source, 'cache');
   assert.ok(S.trusted instanceof Set && Array.isArray(meta0.trusted), 'the trusted rule ids come back with the cached engine');
@@ -984,7 +984,7 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
   assert.strictEqual(scriptletsForFrame(sTab, frame('https://news.example.org/', 'https://fixture.test/a')), null, 'a frame gets its own host\'s, not the page\'s');
   assert.strictEqual(scriptletsForFrame(stranger, frame('https://fixture.test/a')), null, 'another webContents (never watched): none');
   for (const [u, top, why] of [['https://fixture.test/a', 'https://accounts.google.com/x', 'a sign-in page'], ['https://challenges.cloudflare.com/x', 'https://fixture.test/', 'a captcha frame'],
-    ['https://fixture.test/x', 'https://optout.test/', 'a page a list allows whole'], ['dot://settings', null, 'Dot\'s page'], ['chrome-extension://abc/x.html', 'https://fixture.test/', 'an extension frame'],
+    ['https://fixture.test/x', 'https://optout.test/', 'a page a list allows whole'], ['epoch://settings', null, 'Epoch\'s page'], ['chrome-extension://abc/x.html', 'https://fixture.test/', 'an extension frame'],
     ['https://fixture.test/x', 'file:///x', 'under a file page']])
     assert.strictEqual(scriptletsForFrame(sTab, frame(u, top)), null, why);
   assert.strictEqual(scriptletsForFrame(sTab, null), null, 'no frame (gone)');

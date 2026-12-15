@@ -44,7 +44,7 @@ A page cannot grant itself a permission or edit another origin. Keep threat chec
 
 §266 checks the complete frame tree, probes reachable frames in isolated worlds and withholds a clip if any frame cannot be verified. Mic lyrics require fresh session consent and pause for audible diverted playback, including private windows and PiP.
 
-§260 blocks lyric uploads in private windows, while AI is off, and during calls detected from device permission requests or isolated-world MediaStream playback. Mic lyrics consult all Dot tabs and pause for audible tabs. Device permission markers last until cross-document navigation.
+§260 blocks lyric uploads in private windows, while AI is off, and during calls detected from device permission requests or isolated-world MediaStream playback. Mic lyrics consult all Epoch tabs and pause for audible tabs. Device permission markers last until cross-document navigation.
 
 §257 adds a short-lived, source-bound display-capture grant and registers the exact hidden listener with the internal microphone arm.
 
@@ -62,7 +62,7 @@ A page cannot grant itself a permission or edit another origin. Keep threat chec
 
 §32 owns prefix-based Safe Browsing. §33 amends earlier no-preload rules with bounded scriptlet delivery. §69 owns fingerprint/banner/DNS choices. §112 and §119 exempt verification documents and descendants while ordinary pages retain protection. §85 scopes clearing and site data to a profile.
 
-§167: YouTube frames also get Dot's own `media-ad-skip` scriptlet (an ad needs the player's ad state and ad UI; it is muted, moved to its end, skipped and hidden, then the owner's mute and speed are restored). Filter lists refresh daily.
+§167: YouTube frames also get Epoch's own `media-ad-skip` scriptlet (an ad needs the player's ad state and ad UI; it is muted, moved to its end, skipped and hidden, then the owner's mute and speed are restored). Filter lists refresh daily.
 
 §155: Clear history also empties resume snapshots, archived tabs, the recall index and pre-import snapshots; clearing cookies removes those snapshots too.
 
@@ -100,7 +100,7 @@ A page cannot grant itself a permission or edit another origin. Keep threat chec
 - [privacy-guard.js](../../privacy-guard.js) — Fingerprint protection and cookie-banner rejection &#40;ARCHITECTURE.md 69&#41;. The page preload &#40;preload-page.js&#41; asks once per frame, synchronously,…
 - [privacy.js](../../privacy.js) — Clear browsing data: history, cookies and site storage, cache; of the sender&#39;s whole profile &#40;17.9&#41;. Settings page only, confirmed there.
 - [safe-browsing.js](../../safe-browsing.js) — Local threat lists and Google&#39;s v4 Update API. No URL is sent to a reputation service; only matching 4-byte prefixes.
-- [scriptlets.js](../../scriptlets.js) — Dot&#39;s scriptlets: the table of names, aliases and trust for &#96;&#35;&#35;+js&#40;name, args…&#41;&#96; filters, and their self-check.
+- [scriptlets.js](../../scriptlets.js) — Epoch&#39;s scriptlets: the table of names, aliases and trust for &#96;&#35;&#35;+js&#40;name, args…&#41;&#96; filters, and their self-check.
 - [secure-dns.js](../../secure-dns.js) — Secure DNS &#40;ARCHITECTURE.md 69&#41;: the owner&#39;s DNS-over-HTTPS choice, browser-wide &#40;settings.dns is a shared key&#41;, applied with…
 - [site-shield.js](../../site-shield.js) — The shell&#39;s site popover. The target is attested again on every edit; a page cannot choose another origin.
 - [site-switches.js](../../site-switches.js) — §186: the shield&#39;s per-site switches: JavaScript, autoplay, mobile site, dark page and hidden elements. Per profile in…

@@ -82,7 +82,7 @@ assert.equal(render('| **Header** | Other |\n|-', true).textContent, '| **Header
 assert.equal(all(render('A | B\n- | -\nx | y'), 'table').length, 1);
 for (const url of ['javascript:alert(1)', 'data:text/html,x', '//example.test', 'https://', 'https://a.test/\nonerror=x']) assert.equal(markdown.safeUrl(url), null);
 const calls = [], copies = [];
-markdown.render('[Dot](https://example.test)\n\n```js\noriginal **code**\n```', { document, link: (text, url) => { calls.push(url); return document.createElement('a'); }, codeBlock: (lang, text) => { copies.push({ lang, text }); return document.createElement('div'); } });
+markdown.render('[Epoch](https://example.test)\n\n```js\noriginal **code**\n```', { document, link: (text, url) => { calls.push(url); return document.createElement('a'); }, codeBlock: (lang, text) => { copies.push({ lang, text }); return document.createElement('div'); } });
 assert.deepEqual(calls, ['https://example.test/']); assert.deepEqual(copies, [{ lang: 'js', text: 'original **code**' }]);
 // The shared chat path passes streaming state and retains the original message text.
 const chatSource = fs.readFileSync(require.resolve('../pages/chat'), 'utf8'), html = fs.readFileSync(require.resolve('../pages/chat.html'), 'utf8');
@@ -91,7 +91,7 @@ assert.ok(chatSource.includes('md(text.slice(from), !!m.streaming)')); assert.ok
 const opened = [], timers = [];
 const actionContext = vm.createContext({ document, S: { chatId: null }, el: (tag, cls, text, ...children) => { const node = document.createElement(tag); node.className = cls || ''; if (text != null) node.textContent = text; node.append(...children); return node; }, button: (text, cls, label, handler) => { const node = document.createElement('button'); node.textContent = text; node.onclick = handler; return node; }, api: { openLink: url => { opened.push(url); return Promise.resolve({ ok: true }); } }, call: p => p, navigator: { clipboard: { writeText: text => copies.push(text) } }, setTimeout: fn => timers.push(fn) });
 vm.runInContext(chatSource.slice(chatSource.indexOf('function link('), chatSource.indexOf('function md(')), actionContext);
-const actions = markdown.render('[Dot](https://example.test)\n\n```js\noriginal **code**\n```', { document, link: actionContext.link, codeBlock: actionContext.codeBlock });
+const actions = markdown.render('[Epoch](https://example.test)\n\n```js\noriginal **code**\n```', { document, link: actionContext.link, codeBlock: actionContext.codeBlock });
 all(actions, 'a')[0].onclick({ preventDefault() {} });
 const copyFinished = all(actions, 'button')[0].onclick();
 assert.deepEqual(opened, ['https://example.test/']); assert.equal(copies.at(-1), 'original **code**');

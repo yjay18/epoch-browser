@@ -96,7 +96,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
       return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Fixture summary' }] };
     } });
     let returned = 0;
-    const other = takeover.task({profile:P0,owner:'Dot chat',label:'Earlier background task',
+    const other = takeover.task({profile:P0,owner:'Epoch chat',label:'Earlier background task',
       onSteer:()=>{ throw Error('A focus request cannot send a note'); }});
     other.linkComposer('chat', () => { returned++; return true; });
     try {
@@ -119,7 +119,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
         requests.length===1 && takeover.list(P0).every(t=>t.state==='running'));
       takeover.pause(P0, {taskId:other.id});
       await until(() => S('handTaskId === '+JSON.stringify(other.id)));
-      check('341 pausing another Dot task leaves the panel and draft open', await S('!panel.hidden && !agentPauseBtn.hidden'));
+      check('341 pausing another Epoch task leaves the panel and draft open', await S('!panel.hidden && !agentPauseBtn.hidden'));
     } finally { other.end(); }
     await until(() => S("!workingEl.disabled && !workingEl.hidden && workingEl.querySelector('.task-action').textContent==='Steer'"));
     await S("agentFollowInput.value='Keep this draft';closePanel();workingEl.click();true");
@@ -255,7 +255,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
     // Chat-origin action cards use the same safe keyboard focus and arm time.
     await S(`window.__promptOff = dot.on('prompt:ask', p => { if (p.kind === 'action') { window.__promptEarly = performance.now() - promptAt; promptChoices.querySelector('[data-choice=yes]').click(); } }); true`);
     let choice;
-    const prompt = mainExports.promptIn(P0, { kind: 'action', origin: 'Dot chat', text: 'Fill the form?', choices: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }], safe: 'no' }).then(x => { choice = x; });
+    const prompt = mainExports.promptIn(P0, { kind: 'action', origin: 'Epoch chat', text: 'Fill the form?', choices: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }], safe: 'no' }).then(x => { choice = x; });
     await until(() => S(`shownPrompt?.kind === 'action'`));
     check('asks chat card ignores an immediate Yes', await S(`__promptEarly < 400 && !shownPrompt.answered`) && choice === undefined);
     await sleep(550);
@@ -268,7 +268,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
     await until(() => !Wr.dock.webContents.isLoading() && D(`typeof api !== 'undefined'`));
     await D(`window.__cardOff = api.on('prompt:ask', p => { if (p.kind === 'action') { window.__earlyChat = true; document.querySelector('[data-prompt="' + p.id + '"] button').click(); } }); true`);
     choice = undefined;
-    const mirrored = mainExports.promptIn(P0, { kind: 'action', origin: 'Dot chat', text: 'Fill the form?\nFill a form on example.test', choices: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }], safe: 'no' }).then(x => { choice = x; });
+    const mirrored = mainExports.promptIn(P0, { kind: 'action', origin: 'Epoch chat', text: 'Fill the form?\nFill a form on example.test', choices: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }], safe: 'no' }).then(x => { choice = x; });
     await until(() => D(`window.__earlyChat === true`));
     check('asks mirrored chat card ignores an immediate Yes and retains the reason', choice === undefined && await D(`document.querySelector('[data-kind=action] p').textContent.includes('Fill a form on example.test')`));
     await sleep(550); await D(`document.querySelector('[data-kind=action] button').click(); true`);

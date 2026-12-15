@@ -1,5 +1,5 @@
 // The owner's own autofill of saved addresses and cards (ARCHITECTURE.md 42). A real click (or ArrowDown) in a web tab's
-// address or card field shows Dot's suggestion list, a small trusted view anchored under the field; picking an entry
+// address or card field shows Epoch's suggestion list, a small trusted view anchored under the field; picking an entry
 // fills that field's form section in the frame that owns it. A card needs Touch ID every time and an https (or loopback)
 // page. Only native input (tabs' input-event / before-input-event) opens, moves or picks the list, so the page cannot
 // trigger, read or spoof it. Field classification (fieldKind) and the in-page code (fillPage) are self-contained: they
@@ -106,7 +106,7 @@ function fillPage(op, a, fieldKind, describe, classify) {
     if (!el || !/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) || !usable(el)) return null;
     const token = tokenOf(el), said = names(el).join(' ');
     const ac = (el.getAttribute('autocomplete') || '').toLowerCase();
-    // §174: a one-time code box (never a card's security code) lists codes from mail, Dot TOTP, and 1Password OTP
+    // §174: a one-time code box (never a card's security code) lists codes from mail, Epoch TOTP, and 1Password OTP
     const otp = !token && el.tagName === 'INPUT' && !/^(password|hidden|checkbox|radio|submit|button|file)$/i.test(el.type) && !/card|cvv|cvc|csc/i.test(said) &&
       (/\bone-time-code\b/i.test(ac) || /\botp\b|one.?time|verification.?code|security.?code|passcode|\b2fa\b|\bmfa\b|(auth\w*|log.?in|sign.?in|confirm\w*|access)\s*code/i.test(said));
     if (otp) { window.__dotFillField = el; const r = el.getBoundingClientRect(); return { token: 'one-time-code', otp: true, card: false, login: false, loginField: '', x: r.left, y: r.top, w: r.width, h: r.height }; }
@@ -468,7 +468,7 @@ async function show(o) {
 
 function notifyOwner(P, body) {
   const pc = ctx && ctx.forProfile ? ctx.forProfile(P) : null;
-  if (pc && pc.notify) pc.notify({ title: 'Dot · 1Password', body });
+  if (pc && pc.notify) pc.notify({ title: 'Epoch · 1Password', body });
 }
 
 async function buildLoginItems(P, url, usernameOnly = false) {
@@ -479,7 +479,7 @@ async function buildLoginItems(P, url, usernameOnly = false) {
   await v.ready;
   const site = vaultMod.siteKeyOf(url);
   for (const l of v.listFor(site)) {
-    items.push({ id: `vault:${l.id}`, kind: 'vault-login', loginId: l.id, username: l.username || '', title: l.username || site, sub: 'Dot vault' });
+    items.push({ id: `vault:${l.id}`, kind: 'vault-login', loginId: l.id, username: l.username || '', title: l.username || site, sub: 'Epoch vault' });
   }
   if (op.enabled(P)) {
     const cached = op.peekCachedMatches(P, url);
@@ -518,7 +518,7 @@ async function buildOtpItems(P, url) {
   const site = vaultMod.siteKeyOf(url);
   for (const l of v.listFor(site)) {
     const c = await v.code(l.id);
-    if (c && c.code) items.push({ id: `vault-totp:${l.id}`, kind: 'vault-totp', loginId: l.id, code: c.code, title: c.code, sub: [l.username || site, 'Dot 2FA'].filter(Boolean).join(' · ') });
+    if (c && c.code) items.push({ id: `vault-totp:${l.id}`, kind: 'vault-totp', loginId: l.id, code: c.code, title: c.code, sub: [l.username || site, 'Epoch 2FA'].filter(Boolean).join(' · ') });
   }
   const codes = await require('./mail-codes').recent(P);
   const ago = at => { const m = Math.max(0, Math.round((Date.now() - at) / 60000)); return m ? m + ' min ago' : 'just now'; };
@@ -626,7 +626,7 @@ async function pick(win, i) {
     try { await presaveGenerated(o, r.username || '', item.password); }
     catch (e) {
       const pc = ctx && ctx.forProfile ? ctx.forProfile(o.P) : null;
-      if (e && e.code === 'locked' && pc && pc.notify) pc.notify({ title: 'Dot · login vault', body: 'Login not saved · vault unavailable' });
+      if (e && e.code === 'locked' && pc && pc.notify) pc.notify({ title: 'Epoch · login vault', body: 'Login not saved · vault unavailable' });
     }
     return { ok: true, filled: r.filled };
   }
@@ -668,7 +668,7 @@ async function pick(win, i) {
     try { yes = await require('./vault').confirmOwner(`fill the card ending ${c.number.slice(-4)} on ${hostOf(o.frame.url)}`); }
     catch { // no Touch ID on this Mac: as the vault's reveal, a card is never filled without it
       const pc = ctx && ctx.forProfile ? ctx.forProfile(o.P) : null;
-      if (pc) pc.prompt({ kind: 'autofill', origin: 'Dot', text: 'Touch ID is not available on this Mac, so cards cannot be filled', choices: [{ id: 'ok', label: 'OK' }], safe: 'ok' }).catch(() => {});
+      if (pc) pc.prompt({ kind: 'autofill', origin: 'Epoch', text: 'Touch ID is not available on this Mac, so cards cannot be filled', choices: [{ id: 'ok', label: 'OK' }], safe: 'ok' }).catch(() => {});
       return { ok: false, error: 'no-touch-id' };
     }
     if (!yes) return { ok: false, error: 'not-approved' };

@@ -145,7 +145,7 @@ async function captureImage(wc, p) {
 }
 async function contextAction(W, id, p, action) {
   const wc = W.tabs.wcOf(id), page = wc?.getURL(), document = wc && documents.snapshot(wc);
-  if (!source.webURL(page)) return bad('Image actions are unavailable on Dot pages');
+  if (!source.webURL(page)) return bad('Image actions are unavailable on Epoch pages');
   if (action === 'lens') {
     const url = source.lensURL(p.srcURL); if (!url) return bad('Find image source needs an http or https image URL');
     if (W.profile.incognito && !await require('./page-selection').confirmPrivate(ctx, W, { origin: 'Google Lens', text: 'Send this image URL to Google?', label: 'Open Lens' })) return bad('Cancelled');

@@ -270,7 +270,7 @@ module.exports = async h => {
     m.close(r.id);
     const SET = m.openSettings(); await wcLoaded(SET);
     r = await T(`dot.tabs.act('duplicate', { id: ${SET} })`); menu = await tabMenu(SET);
-    check('a Dot page is not duplicated (one per space): refused, and disabled in its menu', r.error === 'bad-input' && item(menu, 'Duplicate').enabled === false && !item(menu, 'Mute tab'), r);
+    check('an Epoch page is not duplicated (one per space): refused, and disabled in its menu', r.error === 'bad-input' && item(menu, 'Duplicate').enabled === false && !item(menu, 'Mute tab'), r);
     m.close(SET);
 
     // ================= the group menu =================
@@ -385,7 +385,7 @@ module.exports = async h => {
       check('its tabs left the session with it (as in Chrome)', !saved.windows && !JSON.stringify(saved).includes('/c?t=Charlie'), Object.keys(saved));
     }
     // the agent's tab is busy; Move group to new window keeps the group
-    const tk = takeover.task({ profile: PT, owner: 'Dot agent', label: 'Read the notes', tabs: () => [m.pageFor(E)] });
+    const tk = takeover.task({ profile: PT, owner: 'Epoch agent', label: 'Read the notes', tabs: () => [m.pageFor(E)] });
     r = await T(`dot.tabs.act('move-window', { id: ${E} })`);
     menu = await groupMenu(G1);
     check('a tab the agent is using cannot move to another window', r.error === 'busy' && r.message === 'the agent is using this tab' && item(menu, 'Move group to new window').enabled === false, r);
@@ -475,7 +475,7 @@ module.exports = async h => {
       return history.getActiveIndex() === chatHistory.index && JSON.stringify(history.getAllEntries().map(e => [e.url, e.title])) === JSON.stringify(chatHistory.entries.map(e => [e.url, e.title]));
     }));
     const taintedBrowser = require('../agent').browserTools({ profile: PT, goal: 'Read and organise tabs', tabState: () => ({ ownerMessage: 'Read and organise tabs', tabTainted: true }), onStop() {},
-      confirm: async req => await mainExports.promptIn(PT, { kind: 'action', origin: 'Dot chat', text: req.question,
+      confirm: async req => await mainExports.promptIn(PT, { kind: 'action', origin: 'Epoch chat', text: req.question,
         choices: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }], safe: 'no' }) === 'yes' });
     const taintedClose = taintedBrowser.call('close_tabs', { ids: [reopenedA.id] }).catch(e => e.message);
     const taintedCard = await until(() => [...WT.prompts.values()].find(p => p.ask.kind === 'action'));
@@ -669,7 +669,7 @@ module.exports = async h => {
       let bo = null; try { bo = JSON.parse(back.out.trim().split('\n').pop()); } catch {}
       const lh = bo && bo.layout && bo.layout.home;
       check('a relaunch restores regular order after fixed Home, the pins and the collapsed group', !!lh && JSON.stringify(lh.tabs.map(t => [strip(t.url), t.pinned, t.group]))
-        === JSON.stringify([['dot://home', true, null], ['/q/a', true, null], ['/q/e', false, null], ['/q/b', false, null], ['/q/c', false, 'Saved'], ['/q/d', false, 'Saved']])
+        === JSON.stringify([['epoch://home', true, null], ['/q/a', true, null], ['/q/e', false, null], ['/q/b', false, null], ['/q/c', false, 'Saved'], ['/q/d', false, 'Saved']])
         && JSON.stringify(lh.groups) === JSON.stringify([{ name: 'Saved', color: '#5aa9e6', collapsed: true }]) && strip((bo.spaces.home.find(t => t.active) || {}).url) === '/q/b', bo || back.err.slice(-600));
       const o1 = bo && bo.others && bo.others[0] && bo.others[0].home;
       check('and the second window, with its group', !!o1 && bo.others.length === 1 && o1.tabs.some(t => strip(t.url) === '/q/f' && t.group === 'Moved') && bo.windows === 2, bo && bo.others);

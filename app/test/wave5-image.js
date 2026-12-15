@@ -34,7 +34,7 @@ async function main() {
     safe.assertPage = () => {};
     globalThis.fetch = async (url, init) => { a.equal(url, 'https://signed-in.test/image'); a.equal(init.dotSession, session); a.equal(init.credentials, 'include'); a.equal(init.redirect, 'error'); return new Response(PNG); };
     a((await S.fetchImage(wc, 'https://signed-in.test/image')).bytes.equals(PNG));
-    await a.rejects(S.fetchImage({ ...wc, getURL: () => 'dot://settings' }, 'https://signed-in.test/image'));
+    await a.rejects(S.fetchImage({ ...wc, getURL: () => 'epoch://settings' }, 'https://signed-in.test/image'));
   } finally { safe.assertPage = oldAssert; globalThis.fetch = fetch; }
   try {
     const calls = [], own = { fetch: async (_u, o) => { calls.push(o); return new Response(PNG); } };

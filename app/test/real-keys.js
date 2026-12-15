@@ -6,7 +6,7 @@
 //
 // HARD RULES (do not relax):
 //   - Never print, log or echo a key value; only "set" / "not set" per name. Every printed line is redacted too.
-//   - Never touch the owner's real Dot profile: always a throwaway userData (fs.mkdtempSync), a mock Keychain and no
+//   - Never touch the owner's real Epoch profile: always a throwaway userData (fs.mkdtempSync), a mock Keychain and no
 //     notifications. The agent is confined to the fixture site (127.0.0.1): every "leave the site" confirm is a no.
 //   - --budget is a hard stop: it is the whole-browser and per-task spending cap, so a call that would cross it pauses
 //     (and the harness answers "stop"); no task starts once the session's spend reached it.
@@ -204,7 +204,7 @@ async function fixtureSite() {
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
     const html = b => send(res, 200, b, 'text/html; charset=utf-8');
-    if (url.pathname === '/') return html(page('Dot Test Shop', '<p>Simple goods.</p><a href="/catalog?page=1">Catalog</a> <a href="/about">About</a>'));
+    if (url.pathname === '/') return html(page('Epoch Test Shop', '<p>Simple goods.</p><a href="/catalog?page=1">Catalog</a> <a href="/about">About</a>'));
     if (url.pathname === '/about') return html(page('About the shop', '<p>The shop sells household goods.</p><p>The shop was founded in 1987 in Utrecht by Mila Verhoef.</p>'));
     if (url.pathname === '/catalog') {
       const n = Math.min(2, Math.max(1, Number(url.searchParams.get('page')) || 1));
@@ -234,7 +234,7 @@ async function run({ budget, models, tasks, env, fake }) {
   if (fake && !(budget > 0)) budget = 1;
   if (!models.length) models = fake ? ['anthropic:claude-haiku-5-5', 'opencode:plain-model', 'commandcode:claude-haiku-5-5'] : [];
   if (!models.length) throw new Error('--models preset:model[,…] is required, e.g. anthropic:claude-haiku-5-5');
-  // A throwaway profile, a mock Keychain, never the owner's Dot profile or real Downloads.
+  // A throwaway profile, a mock Keychain, never the owner's Epoch profile or real Downloads.
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-realkeys-'));
   app.setPath('userData', tmp);
   fs.mkdirSync(path.join(tmp, 'downloads'));
@@ -245,7 +245,7 @@ async function run({ budget, models, tasks, env, fake }) {
   noDock();
   await app.whenReady();
   noDock();
-  if (!fake) require('../http').install(electron); // the same Chromium-stack fetch as Dot itself (ARCHITECTURE.md 55)
+  if (!fake) require('../http').install(electron); // the same Chromium-stack fetch as Epoch itself (ARCHITECTURE.md 55)
   // Electron's default app quits when the last window closes, and each task closes its page window: keep one open.
   const keeper = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
   void keeper;
@@ -296,7 +296,7 @@ async function run({ budget, models, tasks, env, fake }) {
   agent.setKeySource(keyOf);
   agent.setGhost(false); // every task here runs in the harness's own hidden page
   reg.setMode(P, 'paid');
-  // The harness ctx: caps answer "stop" (the budget is a hard stop), no notifications, no windows of Dot's own.
+  // The harness ctx: caps answer "stop" (the budget is a hard stop), no notifications, no windows of Epoch's own.
   const handlers = {}, events = [];
   const capHits = [];
   const ctx = { app, userData: tmp, isTest: true, win: () => null, handle: (ch, fn) => { handlers[ch] = fn; },

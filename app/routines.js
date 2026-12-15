@@ -14,7 +14,7 @@ function create(P) {
       state.routines.push({ ...r, ...F.clean(r), skill: F.snapshot(r.id, F.clean(r), r.version), history: (r.history || []).slice(-30), clocks: Array.isArray(r.clocks) ? r.clocks : [], failures: Math.max(0, Number(r.failures) || 0) });
     } catch {}
     state.runs = (Array.isArray(raw.runs) ? raw.runs : []).slice(-300).filter(r => r && typeof r.id === 'string');
-    for (const r of state.runs) if (['waiting', 'running', 'Needs you'].includes(r.status)) { r.status = 'interrupted'; r.summary = 'Dot closed before this run finished'; }
+    for (const r of state.runs) if (['waiting', 'running', 'Needs you'].includes(r.status)) { r.status = 'interrupted'; r.summary = 'Epoch closed before this run finished'; }
   }
   let disposed = false;
   const flush = () => { if (disposed) return; const json = JSON.stringify(state); if (Buffer.byteLength(json) > 8 * 1024 * 1024) S.bad('routine storage is full'); writePrivate(file, json); };
@@ -45,7 +45,7 @@ function runtime(over = {}) {
         focus: () => { win.show(); win.focus(); }, signal, settle: resolve, timeoutMs: 10 * 60000 });
     }),
     confirm: (P, req) => context.forProfile(P).prompt({ kind: 'action', origin: 'Routine', text: req.question || req.action + ' · ' + req.target + '?', choices: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }], safe: 'no' }, { signal: req.signal }).then(x => x === 'yes'),
-    notify: (P, body) => context?.forProfile(P).notify({ title: 'Dot · Routines', body }), update: P => { context?.forProfile(P).send('routines:update', {}); context?.forProfile(P).sendTo('ghosts', 'routines:update', {}); }, ...over };
+    notify: (P, body) => context?.forProfile(P).notify({ title: 'Epoch · Routines', body }), update: P => { context?.forProfile(P).send('routines:update', {}); context?.forProfile(P).sendTo('ghosts', 'routines:update', {}); }, ...over };
   const key = (P, r) => P.id + ':' + r.id;
   const spentToday = (P, r) => d.store(P).state.charges[r.id]?.[day(d.now(), d.prefs(P).zone)] || 0;
   async function start(P, id, { scheduled = false, unattended = false, late = false, parameters = {}, signal, draft, test = false } = {}) {
@@ -69,7 +69,7 @@ function runtime(over = {}) {
     };
     try {
       if (scheduled && (!await d.ask(P, r, sig) || sig.aborted || d.prefs(P).paused || r.paused || store.get(r.id) !== r)) { card.status = 'skipped'; card.summary = 'Skipped'; return { ok: false, error: 'skipped' }; }
-      if (!d.open(P) || sig.aborted) throw new Error('Dot closed');
+      if (!d.open(P) || sig.aborted) throw new Error('Epoch closed');
       const { spend, daily, steps, minutes } = r.budgets; // null = no limit for that cap
       const remaining = Math.min(spend ?? Infinity, daily == null ? Infinity : Math.max(0, daily - spentToday(P, r)));
       require('./lab-cleanup').routineUsed(P, { ...r, parameters: values }, d.now());
@@ -83,7 +83,7 @@ function runtime(over = {}) {
         onCost: cost,
         log: e => { if (e.kind === 'step') card.summary = String(e.text).slice(0, 1000); } });
       // The profile's agent lock was held by another task: nothing ran, so this is a skip, never a failure toward the pause.
-      if (result.error === 'busy') { card.status = 'skipped'; card.summary = 'Skipped · Dot was busy with another task'; return { ...result, run: card.id }; }
+      if (result.error === 'busy') { card.status = 'skipped'; card.summary = 'Skipped · Epoch was busy with another task'; return { ...result, run: card.id }; }
       cost(result.spend?.usd ?? card.cost);
       card.status = result.ok ? 'done' : result.error === 'stopped' && !card.capped ? 'stopped' : 'failed'; card.summary = (card.capped ? 'Stopped at the time cap' : result.summary || result.message || card.summary || result.error || 'Stopped').slice(0, 1000);
       if (!draft) { const current = store.get(r.id); if (current) { current.failures = result.ok ? 0 : current.failures + (card.status === 'failed' ? 1 : 0); if (current.failures >= 3) { current.paused = true; d.notify(P, current.name + ' paused after three failures'); } } }

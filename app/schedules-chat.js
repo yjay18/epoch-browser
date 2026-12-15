@@ -36,7 +36,7 @@ const TOOLS = [
   { name: 'list_schedules', description: 'List this profile’s schedules, triggers, caps and pause state.', input_schema: schema({}) },
   ...[['pause_schedule', 'Pause'], ['resume_schedule', 'Resume'], ['delete_schedule', 'Delete'], ['run_schedule_now', 'Run now']].map(([name, verb]) => ({ name, description: verb + ' a saved schedule after the owner confirms its chat card.', input_schema: idSchema }))
 ];
-const INSTRUCTIONS = 'Use create_schedule when the owner asks to schedule a browser task. Use the existing trigger schema; weekday means every weekday, weekly means one weekday. Default time zone: ZONE. Scheduling only works while Dot is open and every run asks by notification. A draft is never saved until the owner clicks Save schedule. Never claim a card was accepted or a task ran. Schedule tools cannot change permissions or sign-in grants.';
+const INSTRUCTIONS = 'Use create_schedule when the owner asks to schedule a browser task. Use the existing trigger schema; weekday means every weekday, weekly means one weekday. Default time zone: ZONE. Scheduling only works while Epoch is open and every run asks by notification. A draft is never saved until the owner clicks Save schedule. Never claim a card was accepted or a task ran. Schedule tools cannot change permissions or sign-in grants.';
 function create(P, overrides = {}) {
   const pending = new Map();
   const d = { store: () => require('./routines').of(P), run: id => require('./routines').run(P, id, { scheduled: true }), isTest: () => false, pause: (id, paused) => require('./routines').pause(P, id, paused), remove: id => require('./routines').remove(P, id), update() {}, changed() {}, ...overrides };

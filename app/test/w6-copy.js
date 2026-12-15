@@ -2,8 +2,8 @@
 'use strict';
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const removed = {
-  'shell/performance-choices.js': ['Below what Dot uses now', 'Turn on Limit RAM', 'Turn on Limit background CPU', 'Turn on Sleep unused tabs'],
-  'pages/schedules-panel.html': ['Runs only while Dot is open', 'Or ask chat:', 'Test the draft before saving.', 'scheduleConfirmNote'],
+  'shell/performance-choices.js': ['Below what Epoch uses now', 'Turn on Limit RAM', 'Turn on Limit background CPU', 'Turn on Sleep unused tabs'],
+  'pages/schedules-panel.html': ['Runs only while Epoch is open', 'Or ask chat:', 'Test the draft before saving.', 'scheduleConfirmNote'],
   'pages/schedules-panel.js': ['Uses the saved version.', 'Recent runs stay in Runs.'],
   'pages/chat-schedules.js': ['card.note', 'Suggested from page content', 'check before saving'],
   'schedules-chat.js': ['const NOTE', 'note: NOTE', 'Suggested from page content'],
@@ -16,11 +16,11 @@ const removed = {
   'pages/media-image-settings.js': ['Private pages are never sent.', 'estimates shown before each request'],
   'pages/media-voice-settings.js': ['Any model, your tools', 'Fastest, OpenAI only'],
   'pages/chat-voice-host.js': ['Any model, your tools', 'Fastest, OpenAI only'],
-  'pages/art.html': ['id="estimate"', 'Saved in this profile', 'Dot style is made locally.', 'A quiet orange moon above a cream sea'],
+  'pages/art.html': ['id="estimate"', 'Saved in this profile', 'Epoch style is made locally.', 'A quiet orange moon above a cream sea'],
   'pages/art.js': ["$('estimate')", 'uses your OpenAI key', 'art-caption'],
   'pages/image-edit.html': ['Open an image from its menu', 'Upscale asks for twice the detail.'],
   'pages/image-edit.js': ['Local tools only in private windows'],
-  'pages/import.js': ['On in Dot after you approve'],
+  'pages/import.js': ['On in Epoch after you approve'],
   'pages/downloads.html': ['Recent files from this profile'],
   'shell/captions.js': ['Let others know'],
   'shell/voice-pill.js': ['Esc to cancel', 'Release to send', "show(text, 'Understood')"],

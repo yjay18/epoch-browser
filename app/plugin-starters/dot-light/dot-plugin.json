@@ -1,9 +1,9 @@
 {
   "id": "dot-light",
-  "name": "Dot light",
+  "name": "Epoch light",
   "version": "1.0.0",
-  "author": "Dot",
-  "description": "Dot light · calm local starter",
+  "author": "Epoch",
+  "description": "Epoch light · calm local starter",
   "provides": [
     "theme"
   ],

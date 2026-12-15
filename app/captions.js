@@ -243,7 +243,7 @@ function register(c) {
     if (p.language !== undefined && (typeof p.language !== 'string' || p.language.length > 40)) return BAD;
     if (p.language !== undefined && p.language !== 'auto' && !/^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(p.language) || p.translateTo !== undefined && (typeof p.translateTo !== 'string' || p.translateTo.length > 40 || p.translateTo !== '' && !/^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(p.translateTo))) return BAD;
     if (s.site && p.translateTo && W.profile.incognito && !s.privateTranslation) {
-      if (!require('./incognito').aiOn(W.profile) || !await require('./page-selection').confirmPrivate(ctx, W, { origin: 'Dot captions', text: 'Translate these private site captions with AI?', label: 'Allow once' })) return BAD;
+      if (!require('./incognito').aiOn(W.profile) || !await require('./page-selection').confirmPrivate(ctx, W, { origin: 'Epoch captions', text: 'Translate these private site captions with AI?', label: 'Allow once' })) return BAD;
       if (!s.active || states.get(W) !== s) return BAD; s.privateTranslation = true;
       s.expiry = setTimeout(() => stop(W), 30 * 60 * 1000); s.expiry.unref?.();
     }

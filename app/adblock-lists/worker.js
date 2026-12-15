@@ -17,8 +17,8 @@ const TABLE = require('node:crypto').createHash('sha256')
   .update(JSON.stringify(Object.entries(SL.LIB).map(([n, x]) => [n, x.aliases, !!x.trusted]))).digest('hex').slice(0, 12);
 const CONFIG = Object.freeze({ loadPreprocessors: true, loadExtendedSelectors: false, enableHtmlFiltering: false, loadCSPFilters: false });
 const ENV = [['env_chromium', true]]; // uBlock's `!#if` blocks: Chromium, not mobile, not Firefox, no HTML filtering
-// Hiding rules, and calls to Dot's own scriptlets (scriptlets.js, ARCHITECTURE.md 33) on named sites: list text may hide an
-// element or name one of Dot's functions with data arguments; it never styles, runs its own code or rewrites the page.
+// Hiding rules, and calls to Epoch's own scriptlets (scriptlets.js, ARCHITECTURE.md 33) on named sites: list text may hide an
+// element or name one of Epoch's functions with data arguments; it never styles, runs its own code or rewrites the page.
 // A scriptlet with no positive site (generic) is dropped (the shipped lists have none); trusted ones only from uBlock's lists.
 const named = c => !!c.domains && !!(c.domains.hostnames || c.domains.entities);
 const scriptletOk = (c, id) => { if (c.isUnhide()) return true; const p = c.parseScript(); return !!p && SL.allowed(p.name, id) && named(c); };

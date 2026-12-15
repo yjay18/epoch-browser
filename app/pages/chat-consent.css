@@ -1,4 +1,4 @@
-/* §322: a Yes/No card reads as part of Dot's reply: no box or accent bar, an orange dot while Dot waits, one capsule for No and Yes */
+/* §322: a Yes/No card reads as part of Epoch's reply: no box or accent bar, an orange dot while Epoch waits, one capsule for No and Yes */
 .chat-consent { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; width: min(100%, 560px); max-width: 100%; margin: 14px 0; transform-origin: left center; }
 .chat-consent-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding-left: 16px; font-size: 10.5px; color: var(--muted); }
 .chat-consent-meta .mono { overflow-wrap: anywhere; min-width: 0; }

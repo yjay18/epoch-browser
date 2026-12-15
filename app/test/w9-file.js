@@ -64,7 +64,7 @@ for (const protocol of ['http:', 'https:']) {
     sendSync: ch => { a.ok(['dot:page-policy', 'dot:scriptlets', 'dot:privacy'].includes(ch)); return null; },
     on: (ch, fn) => { listeners[ch] = fn; }, send: (...args) => replies.push(args)
   }, contextBridge: {
-    exposeInMainWorld: () => a.fail('a web page gained a Dot bridge'),
+    exposeInMainWorld: () => a.fail('a web page gained an Epoch bridge'),
     executeInMainWorld: ({ func, args }) => { main.opts = args[0]; vm.runInContext('(' + func + ')(opts)', main); }
   } };
   vm.runInNewContext(fs.readFileSync(path.join(P.APP_DIR, 'preload-page.js'), 'utf8'), {
@@ -91,7 +91,7 @@ for (const protocol of ['http:', 'https:']) {
     require: () => ({ webUtils: { getPathForFile: f => f.nativePath || '' }, contextBridge: { executeInMainWorld() {} }, webFrame: {},
       ipcRenderer: { on() {}, send: (...args) => sent.push(args), sendSync: ch => { sync.push(ch); return { native: false, scriptlets: null, privacy: null }; } } }) });
   a.equal(sync.join(), 'dot:page-policy'); a.equal(web.dropCapture, false);
-  const drop = defaultPrevented => { const e = { isTrusted: true, defaultPrevented: false, dataTransfer: { types: ['Files'], files: [{ nativePath: '/tmp/photo.png' }] }, preventDefault() { a.fail('Dot took a web page drop'); }, stopImmediatePropagation() { a.fail('Dot hid a drop from the page'); } }; web.drop(e); e.defaultPrevented = defaultPrevented; timers.splice(0).forEach(fn => fn()); };
+  const drop = defaultPrevented => { const e = { isTrusted: true, defaultPrevented: false, dataTransfer: { types: ['Files'], files: [{ nativePath: '/tmp/photo.png' }] }, preventDefault() { a.fail('Epoch took a web page drop'); }, stopImmediatePropagation() { a.fail('Epoch hid a drop from the page'); } }; web.drop(e); e.defaultPrevented = defaultPrevented; timers.splice(0).forEach(fn => fn()); };
   drop(true); a.equal(sent.length, 0, 'an upload zone keeps its drop');
   drop(false); a.equal(JSON.stringify(sent), JSON.stringify([['files:drop', ['/tmp/photo.png']]]));
 }

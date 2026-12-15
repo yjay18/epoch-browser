@@ -188,7 +188,7 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads = 12, 
     await guard();
     await allow([t], true);
     if (!developerAnswers.has(host)) developerAnswers.set(host, consent?.ask('devtools', host, {
-      question: 'Let Dot use developer tools on ' + host + '?', reason: "It can read this page's console and network traffic and run code on it, including clicks and typing.", signal, cacheYes: true }));
+      question: 'Let Epoch use developer tools on ' + host + '?', reason: "It can read this page's console and network traffic and run code on it, including clicks and typing.", signal, cacheYes: true }));
     if (await developerAnswers.get(host) !== true) throw Error('The owner declined developer tools on ' + host);
     await guard();
     return { wc: pg.devtools(), host };
@@ -316,7 +316,7 @@ if (require.main === module) {
     'https://accounts.google.com/', 'https://login.example.test/', 'https://github.com/login', 'https://example.test/cart',
     'https://example.test/?route=account/login', 'https://example.test/?route=account%2Flogin', 'https://example.test/?route=checkout'])
     assert.ok(refusal({ url, title: 'Example' }, sites), url);
-  for (const t of [{ incognito: true }, { tour: true }, { internal: 'settings' }, { url: 'dot://settings' }, { url: 'file:///tmp/a.html' }, { title: 'My account' }])
+  for (const t of [{ incognito: true }, { tour: true }, { internal: 'settings' }, { url: 'epoch://settings' }, { url: 'file:///tmp/a.html' }, { title: 'My account' }])
     assert.ok(refusal({ ...normal, ...t }, sites));
   assert.equal(refusal(normal, sites), '');
   assert.ok(ownerNames('Read AI', { ...normal, title: 'AI' }), 'short title words can name a tab');
@@ -325,7 +325,7 @@ if (require.main === module) {
   const run = async () => {
     let on = true, selected = 1, calls = 0, markers = [], duringExec = '', afterExec = '', frameUrls = [];
     const list = [{ ...normal, id: 1 }, { id: 2, url: 'https://other.test/?session=secret#private', title: 'Other' },
-      { id: 3, url: 'dot://settings', internal: 'settings' }, { id: 4, url: 'https://aib.ie/', title: 'Private bank' },
+      { id: 3, url: 'epoch://settings', internal: 'settings' }, { id: 4, url: 'https://aib.ie/', title: 'Private bank' },
       { id: 5, url: 'https://accounts.example.test/', title: 'Sign in' }, { id: 6, url: 'https://other.test/duplicate', title: 'Other' }];
     const pageFor = id => ({ tabId: id, url: () => list.find(t => t.id === id).url, title: () => list.find(t => t.id === id).title,
       frameUrls: () => frameUrls, exec: async code => {
@@ -443,7 +443,7 @@ if (require.main === module) {
     const shared = v(); await shared.call({}); for (let i = 0; i < 4; i++) await shared.view({}); await assert.rejects(shared.call({}), /at most five/);
     assert.ok(!require('./bin/mcp-tools').TOOLS.includes('view_page'), 'outside agents cannot view the owner tab');
     assert.ok(!require('./skill-format').APIS.includes('view_page'), 'plugins cannot gain a new page permission');
-    list.push({ id: 7, internal: 'chat', url: 'dot://chat' }); selected = 7;
+    list.push({ id: 7, internal: 'chat', url: 'epoch://chat' }); selected = 7;
     tabs.lastWebTab = () => 2;
     assert.ok(make({ currentId: 1 }).info.includes('example.test'), 'the captured last web tab wins over a later live value');
     console.log('page-context self-check ok');

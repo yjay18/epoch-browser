@@ -1,4 +1,4 @@
-/* Send feedback sheet sharing Dot's current look and material tokens. */
+/* Send feedback sheet sharing Epoch's current look and material tokens. */
 #feedbackOverlay { position:fixed; inset:0; z-index:1000; -webkit-app-region:no-drag; color:var(--fg); }
 #feedbackOverlay[hidden], #feedbackOverlay [hidden] { display:none; }
 #feedbackOverlay.sheet { display:grid; place-items:center; padding:calc(var(--bar-h) + 16px) 24px 24px; box-sizing:border-box; background:color-mix(in srgb,var(--bg) 65%,transparent); }

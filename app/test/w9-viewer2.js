@@ -362,7 +362,7 @@ async function ghostRegressions() {
   assert.equal(returned.length, 3); assert.equal(row(m.activeId()).url, shownUrl, 'collapse shows the viewer\'s page');
   assert.ok(m.groupOf(row(returned[0]).group)?.tabs.length === 3);
 
-  // show_tabs beside a Dot split: the page beside joins first, the split dissolves into one pane with tabs.
+  // show_tabs beside an Epoch split: the page beside joins first, the split dissolves into one pane with tabs.
   const beside = m.create({ url: 'https://beside.test/' }), x = m.create({ url: 'https://x.test/' }), y = m.create({ url: 'https://y.test/' });
   m.activate(chatTab2); assert.ok(m.split(chatTab2, beside).ok); assert.ok(m.splitOf(chatTab2));
   assert.throws(() => V.showTabs(P, CHAT, W, m.wcOf(mine) || source2, [x]), /full chat/, 'only a full chat tab has a viewer');
@@ -514,7 +514,7 @@ async function ghostRegressions() {
   const slice = store.slice(store.indexOf('  const moveArgs ='), store.indexOf('  ready = new Promise'));
   assert.ok(slice.length > 100, 'expand carries the chat');
   const sends = [], activated = [], closed = [], collapsed = [], docked = [];
-  const wcFake = (loading = false) => Object.assign(new EventEmitter(), { isDestroyed: () => false, isLoading: () => loading, getURL: () => loading ? '' : 'dot://chat', send: (ch, d) => sends.push(d),
+  const wcFake = (loading = false) => Object.assign(new EventEmitter(), { isDestroyed: () => false, isLoading: () => loading, getURL: () => loading ? '' : 'epoch://chat', send: (ch, d) => sends.push(d),
     executeJavaScript: async code => { const p = JSON.parse(code.slice('window.dotShowChat('.length, -1)); sends.push({ kind: p.chatId ? 'show' : 'show-new', ...p }); return canBind; } });
   let canLeave = true, canBind = true;
   let shownIn = null, opened2 = 0; const tabWc = { 30: wcFake(), 31: wcFake(true), 12: wcFake() };
@@ -563,7 +563,7 @@ async function ghostRegressions() {
       answer?.(true); await tick();
       assert.equal(expansions, moved + (failure === 'superseded' ? 1 : 0), '2: late bind answers cannot adopt research');
       for (const event of ['did-finish-load', 'did-fail-load', 'destroyed', 'render-process-gone', 'did-start-loading']) assert.equal(wc.listenerCount(event), 0, '2: wait listeners are removed');
-      wc.isLoading = () => false; wc.getURL = () => 'dot://chat'; wc.executeJavaScript = async () => true;
+      wc.isLoading = () => false; wc.getURL = () => 'epoch://chat'; wc.executeJavaScript = async () => true;
       assert.equal((await C.expand({ chatId: CHAT }, Wx, 'dock')).ok, true, '2: a later Expand can retry');
     } finally { mock.timers.reset(); }
   }

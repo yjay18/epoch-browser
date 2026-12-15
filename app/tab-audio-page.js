@@ -1,4 +1,4 @@
-// Runs only in Dot's dedicated isolated world. There is no main-world bridge or page IPC.
+// Runs only in Epoch's dedicated isolated world. There is no main-world bridge or page IPC.
 'use strict';
 function tabAudioPage(op, arg = {}) {
   const key = '__dotTabAudio';
@@ -33,7 +33,7 @@ function tabAudioPage(op, arg = {}) {
       if (sources.has(el) && sources.get(el).src === (el.srcObject || el.currentSrc)) continue;
       try {
         const old = sources.get(el); if (old) { old.node.disconnect(); old.owned.forEach(t => { t.stop(); tracks.delete(t); }); sources.delete(el); }
-        // Clone WebRTC tracks: stopping Dot must never stop the call's own tracks.
+        // Clone WebRTC tracks: stopping Epoch must never stop the call's own tracks.
         const stream = el.srcObject instanceof MediaStream ? new MediaStream(el.srcObject.getAudioTracks().map(t => t.clone())) : (el.captureStream || el.mozCaptureStream)?.call(el);
         if (!stream) { s.reason = 'This player does not support media capture'; continue; }
         stream.getVideoTracks().forEach(t => t.stop()); const owned = stream.getAudioTracks();

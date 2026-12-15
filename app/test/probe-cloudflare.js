@@ -17,7 +17,7 @@ async function identitySnapshot() {
   const n = navigator, u = n.userAgentData;
   const hash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return (h >>> 0).toString(16); };
   const canvas = document.createElement('canvas'); canvas.width = 240; canvas.height = 60;
-  const c = canvas.getContext('2d'); c.fillStyle = '#f80'; c.fillRect(0, 0, 240, 60); c.fillStyle = '#123'; c.font = '18px Arial'; c.fillText('Dot verification probe', 5, 35);
+  const c = canvas.getContext('2d'); c.fillStyle = '#f80'; c.fillRect(0, 0, 240, 60); c.fillStyle = '#123'; c.font = '18px Arial'; c.fillText('Epoch verification probe', 5, 35);
   const hashes = [hash(canvas.toDataURL()), hash(canvas.toDataURL())];
   const gl = document.createElement('canvas').getContext('webgl'), ext = gl?.getExtension('WEBGL_debug_renderer_info');
   const high = u ? await u.getHighEntropyValues(['fullVersionList', 'uaFullVersion', 'platformVersion', 'architecture', 'bitness', 'model', 'wow64', 'formFactors']) : null;
@@ -101,7 +101,7 @@ async function run() {
     }
     if (off.has('securedns')) set('dns', { provider: 'off', nextdns: '', custom: '', strict: false });
   };
-  // Register first: observe the actual Dot handlers, without replacing Electron's single listener for each phase.
+  // Register first: observe the actual Epoch handlers, without replacing Electron's single listener for each phase.
   require('../spaces').onSession((ses, _id, P) => {
     applySettings(P);
     const registerPreload = ses.registerPreloadScript.bind(ses);
@@ -120,7 +120,7 @@ async function run() {
       }));
     }
     ses.webRequest.onSendHeaders({ urls: ['https://challenges.cloudflare.com/*', 'http://challenges.cloudflare.com/*'] }, d => add(headers, { id: d.id, url: d.url, headers: cleanHeaders(d.requestHeaders) }));
-    ses.webRequest.onErrorOccurred(d => add(requests, { id: d.id, url: d.url, type: d.resourceType, action: 'failed', feature: reasons.get(d.id) || 'Chromium/network (no Dot cancellation recorded)', error: d.error }));
+    ses.webRequest.onErrorOccurred(d => add(requests, { id: d.id, url: d.url, type: d.resourceType, action: 'failed', feature: reasons.get(d.id) || 'Chromium/network (no Epoch cancellation recorded)', error: d.error }));
     ses.webRequest.onCompleted(d => { reasons.delete(d.id); });
   });
   for (const [module, method] of [['https-only', 'beforeRequest'], ['safe-browsing', 'beforeRequest']]) {
@@ -175,9 +175,9 @@ async function run() {
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   try {
     const start = Date.now();
-    while (!(W = main.firstWindow()) || !W.tabs) { if (Date.now() - start > 15000) throw new Error('Dot startup timeout'); await sleep(50); }
+    while (!(W = main.firstWindow()) || !W.tabs) { if (Date.now() - start > 15000) throw new Error('Epoch startup timeout'); await sleep(50); }
     const smokeCode = await Promise.race([smoke, new Promise((_, reject) => setTimeout(() => reject(new Error('smoke timeout')), 16000))]);
-    if (smokeCode !== 0) throw new Error('Dot smoke failed');
+    if (smokeCode !== 0) throw new Error('Epoch smoke failed');
     await W.shellReady;
     W.win.setPosition(-32000, -32000); W.win.setOpacity(0); W.win.showInactive(); // a real mapped window, never visible/focusable
     const id = W.tabs.create({ url: 'about:blank' });

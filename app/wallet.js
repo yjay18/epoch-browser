@@ -215,7 +215,7 @@ async function offerSave({ tabId, form, profile } = {}) {
       const choice = await pc.prompt({ kind: 'autofill', origin: site, text, choices: [{ id: 'save', label: 'Save' }, { id: 'not-now', label: 'Not now' }], safe: 'not-now' });
       if (choice !== 'save') return 'dismissed';
       try { await save(); return 'saved'; } catch (e) {
-        if (e && e.code === 'locked' && pc.notify) pc.notify({ title: 'Dot · autofill', body: 'Not saved · autofill unavailable' });
+        if (e && e.code === 'locked' && pc.notify) pc.notify({ title: 'Epoch · autofill', body: 'Not saved · autofill unavailable' });
         return 'failed';
       }
     };
@@ -303,7 +303,7 @@ if (require.main === module) {
   assert.ok(!JSON.stringify(pub).includes('4242424242424242') && pub.last4 === '4242');
 
   // agents never touch saved cards or addresses: no AI, agent, MCP or plugin module requires this store or the owner fill
-  for (const f of ['agent.js', 'skills.js', 'mcp-server.js', 'ghost.js', 'plugin-host.js', 'plugins.js', 'chat-store.js', 'page-context.js', 'takeover.js', 'lab.js', 'bin/dot-mcp.js']) {
+  for (const f of ['agent.js', 'skills.js', 'mcp-server.js', 'ghost.js', 'plugin-host.js', 'plugins.js', 'chat-store.js', 'page-context.js', 'takeover.js', 'lab.js', 'bin/epoch-mcp.js']) {
     const src = fs.readFileSync(path.join(__dirname, f), 'utf8');
     assert.ok(!/require\(['"]\.\.?\/(wallet|owner-fill)['"]\)/.test(src), f + ' must not reach saved cards or addresses');
   }

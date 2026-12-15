@@ -1,4 +1,4 @@
-// Outside-agent registry: each MCP agent (Claude Code, other AIs, plugins) is APPROVED once in Dot and gets a per-agent
+// Outside-agent registry: each MCP agent (Claude Code, other AIs, plugins) is APPROVED once in Epoch and gets a per-agent
 // token. Approvals + token HASHES are stored on disk; the raw token is shown once at approval and never stored in clear.
 // Main process; node:crypto is required inside functions. OWNER: MCP builder (pass 4); PROFILES-STORES in pass 4.5.
 // Contract: ARCHITECTURE.md 16 and 17.9. Approvals are per profile (<profile>/mcp-agents.json): an agent approved in one

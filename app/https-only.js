@@ -36,7 +36,7 @@ function upgradeUrl(P, url) {
 }
 
 // §188: Wi-Fi sign-in. A network that holds every page behind its sign-in page breaks https loads, and so every upgrade.
-// After a main-frame load fails with a connection or certificate error, Dot asks Apple's check page over plain http, as
+// After a main-frame load fails with a connection or certificate error, Epoch asks Apple's check page over plain http, as
 // macOS does; any answer but its "Success" means a sign-in page is in the way. That tab then opens it, with upgrades
 // paused for the tab until the check passes again. Tests replace the check and the page (setPortal); null turns it off.
 let portal = { url: 'http://captive.apple.com/hotspot-detect.html', fetch: (...a) => require('electron').net.fetch(...a) };

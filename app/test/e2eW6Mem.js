@@ -35,9 +35,9 @@ module.exports = async ({ check, until, P0, tabs, mainExports, invoke }) => {
     check('W6 Mem Keep running retains a hidden panel', W.panels.has(panel.id) && !W.panels.get(panel.id).webContents.isDestroyed());
     await invoke('tasks:open', shell); await until(() => S("!!window.DotMemoryUI && document.querySelectorAll('.memory-table tbody').length >= 2"));
     const result = await invoke('tasks:list', shell), wanted = ['Bar', 'Side panel: Mail', 'Tab: Memory fixture'];
-    check('W6 Mem task manager lists Bar, Side panel and Tab with MB values', wanted.every(title => result.items.some(r => r.title === title && Number.isFinite(r.memory))) && result.items.some(r => r.title === 'Dot' && !r.canEnd));
+    check('W6 Mem task manager lists Bar, Side panel and Tab with MB values', wanted.every(title => result.items.some(r => r.title === title && Number.isFinite(r.memory))) && result.items.some(r => r.title === 'Epoch' && !r.canEnd));
     check('W6 Mem task manager total counts each OS process once', result.items.reduce((n, r) => n + r.memory, 0) === result.total && new Set(result.items.map(r => r.pid)).size === result.items.length);
-    check('W6 Mem task manager renders groups and total', await S("!!document.getElementById('taskTotal') && [...document.querySelectorAll('.memory-group')].some(r=>r.textContent.includes('Dot'))"));
+    check('W6 Mem task manager renders groups and total', await S("!!document.getElementById('taskTotal') && [...document.querySelectorAll('.memory-group')].some(r=>r.textContent.includes('Epoch'))"));
     check('W6 Mem web pages cannot list or sleep processes', (await invoke('tasks:list', m.wcOf(page))).error === 'forbidden' && (await invoke('tasks:end', m.wcOf(page), { id: result.items[0].id })).error === 'forbidden');
     const child = await require('electron').ipcMain._invokeHandlers.get('tasks:list')({ sender: shell, senderFrame: { url: shell.getURL() } }, {});
     check('W6 Mem child frames cannot list processes', child.error === 'forbidden');

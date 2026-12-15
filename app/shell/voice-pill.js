@@ -3,8 +3,8 @@
 (() => {
   if (new URLSearchParams(location.search).has('rail')) return;
   const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'voice-pill.css'; document.head.append(css);
-  const pill = document.createElement('section'); pill.id = 'voicePill'; pill.className = 'dot-floating'; pill.hidden = true; pill.setAttribute('role', 'dialog'); pill.setAttribute('aria-label', 'Talk to Dot');
-  const head = document.createElement('div'); head.className = 'voice-top dot-card-header'; const title = document.createElement('strong'); title.textContent = 'Talk to Dot';
+  const pill = document.createElement('section'); pill.id = 'voicePill'; pill.className = 'dot-floating'; pill.hidden = true; pill.setAttribute('role', 'dialog'); pill.setAttribute('aria-label', 'Talk to Epoch');
+  const head = document.createElement('div'); head.className = 'voice-top dot-card-header'; const title = document.createElement('strong'); title.textContent = 'Talk to Epoch';
   const close = document.createElement('button'); close.type = 'button'; close.id = 'voiceClose'; close.className = 'dot-close'; close.textContent = '×'; close.setAttribute('aria-label', 'Cancel voice command');
   const glyph = document.createElement('i'); glyph.className = 'dot-card-glyph'; head.append(glyph, title, close);
   const words = document.createElement('p'); words.setAttribute('aria-live', 'polite');
@@ -62,7 +62,7 @@
       if (turn !== generation) return;
       window.dotPanelPresets.addMasks(caps.symbols); glyph.innerHTML = window.dotPanelPresets.symbol('media');
       if (!caps.ok || !caps.stt) {
-        pending = false; show('Add an OpenAI key in Settings › AI to talk to Dot');
+        pending = false; show('Add an OpenAI key in Settings › AI to talk to Epoch');
         action('Open AI settings', () => dot.settings.open('ai'));
         if (state.dictation) action('Use dictation', async () => { stop(); await dot.voice.dictation(); });
         return;

@@ -11,7 +11,7 @@ const flatHeaders = h => Object.fromEntries(Object.entries(h || {}).map(([k, v])
 const headerPairs = h => (h == null ? [] : typeof h.forEach === 'function' && !Array.isArray(h) ? (a => (h.forEach((v, k) => a.push([k, v])), a))([]) : Array.isArray(h) ? h : Object.entries(h));
 
 // Bind the main-only guard to Chromium's request id before stripping its nonce header from the wire.
-const guards = new WeakMap(), GUARD_HEADER = 'X-Dot-Response-Guard';
+const guards = new WeakMap(), GUARD_HEADER = 'X-Epoch-Response-Guard';
 function responseGuards(ses) {
   if (guards.has(ses)) return guards.get(ses);
   const pending = new Map(), requests = new Map(), wr = ses.webRequest;

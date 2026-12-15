@@ -23,13 +23,13 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, PB, mainExports, in
     check('W2 apps share profile sign-ins and have no tab/agent target', rec.view.webContents.session === wc.session && tabs.idOf(rec.view.webContents) == null && !rec.win.isVisible() && await rec.chrome.webContents.executeJavaScript(`typeof window.dotSiteApp?.action === 'function'`) && await rec.view.webContents.executeJavaScript(`typeof window.dotSiteApp === 'undefined' && typeof window.dot === 'undefined'`)); // the bridge is the bar's only
     check('W2 site-app controls refuse pages and subframes', (await invoke('site-app:action', rec.view.webContents, { op: 'reload' })).ok === false);
     await rec.view.webContents.executeJavaScript(`localStorage.setItem('site-app-fixture','kept'); true`);
-    check('W2 site-app storage is shared with normal Dot', await wc.executeJavaScript(`localStorage.getItem('site-app-fixture') === 'kept'`));
+    check('W2 site-app storage is shared with normal Epoch', await wc.executeJavaScript(`localStorage.getItem('site-app-fixture') === 'kept'`));
     rec.win.close(); require('electron').app.emit('second-instance', {}, ['--site-app=' + a.id, '--profile=' + P0.id], process.cwd());
     await until(() => apps.live.has(P0.id + ':' + a.id));
     const reopened = apps.live.get(P0.id + ':' + a.id); await until(() => !reopened.view.webContents.isLoading() && reopened.view.webContents.getURL() === a.url);
     check('W2 app partition persists across windows', await reopened.view.webContents.executeJavaScript(`localStorage.getItem('site-app-fixture') === 'kept'`));
     await reopened.view.webContents.executeJavaScript(`location.href = ${JSON.stringify(base.replace('127.0.0.1', 'localhost') + '/elsewhere')}; true`);
-    check('W2 external sites open in normal Dot', !!await until(() => tabs.list().tabs.some(t => t.url.includes('/elsewhere'))) && reopened.view.webContents.getURL() === a.url);
+    check('W2 external sites open in normal Epoch', !!await until(() => tabs.list().tabs.some(t => t.url.includes('/elsewhere'))) && reopened.view.webContents.getURL() === a.url);
     for (const t of tabs.list().tabs.filter(t => t.url.includes('/elsewhere'))) ids.push(t.id);
     tabs.activate(id);
     check('W2 app ids reject traversal', !(await S(`dot.siteApps.edit({tabId:${id},url:'file:///tmp/x'})`)).ok && !(await apps.manage(Wr, { op: 'open', id: '../x' })).ok);

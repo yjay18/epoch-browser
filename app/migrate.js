@@ -1,7 +1,7 @@
 // The one-time, zero-loss move of the pass-3/pass-4 data at the userData root into the first profile (Profiles/default):
 // stage copies, verify them (size, hash, parse), commit with one atomic rename (the committed profile.json is the
 // marker), then move the originals into a dated backup folder. Idempotent and crash-safe; one run at a time (a lock
-// file); after the commit a launch never fails. Data an older Dot writes at the root later is noticed: an original it
+// file); after the commit a launch never fails. Data an older Epoch writes at the root later is noticed: an original it
 // changed before the cleanup is carried into the profile, anything else goes to a dated "late" folder and the owner is
 // told. Main process, no Electron.
 // OWNER: PROFILES-CORE builder (pass 4.5). Contract: ARCHITECTURE.md 17.5. Self-check: node migrate.js
@@ -103,7 +103,7 @@ function moveInto(root, f, dirName) {
 }
 
 /**
- * Step 8 (and every later launch): move each copied original into the backup, once, and notice what an older Dot wrote
+ * Step 8 (and every later launch): move each copied original into the backup, once, and notice what an older Epoch wrote
  * at the root since. A file failing to move stays where it is (notes.pending) and never fails the launch: the profile
  * is already committed. A tampered profile.json can never name another file or folder.
  *  - an original an older build changed after the commit (sha differs) while the profile's copy is untouched: the newer
@@ -124,7 +124,7 @@ function cleanup(root, migrated, { crashAt, notes = {}, now = Date.now(), dir } 
   todo.forEach((f, i) => {
     try {
       const want = typeof sums[f] === 'string' ? sums[f] : null, mine = dir && path.join(dir, f);
-      if (want && sha(path.join(root, f)) !== want) { // an older Dot kept writing the original after the commit
+      if (want && sha(path.join(root, f)) !== want) { // an older Epoch kept writing the original after the commit
         if (mine && isFile(mine) && sha(mine) === want) { // the profile never changed its copy: take the newer one
           fs.copyFileSync(path.join(root, f), mine + '.late');
           fs.chmodSync(mine + '.late', 0o600);
@@ -186,7 +186,7 @@ async function migrate(root, { now = Date.now(), crashAt, onStaged } = {}) { // 
   // a plain file named Profiles would stop every launch: set it aside (kept), then go on
   if (fs.existsSync(pdir) && !isDir(pdir)) fs.renameSync(pdir, `${pdir}.not-a-folder-${stampOf(now)}`);
 
-  // 2. Detect pass-3/4 data at the root. An original Dot cannot read (owned by root, mode 000) is left where it is, like
+  // 2. Detect pass-3/4 data at the root. An original Epoch cannot read (owned by root, mode 000) is left where it is, like
   // a damaged one in pass 4: that store starts fresh and the owner is told; it never blocks the launch.
   const unreadable = LEGACY_FILES.filter(f => isFile(path.join(root, f)) && !readable(path.join(root, f)));
   const present = LEGACY_FILES.filter(f => isFile(path.join(root, f)) && !unreadable.includes(f));
@@ -259,7 +259,7 @@ async function run(root, opts = {}) {
   let release = null;
   try {
     release = takeLock(root);
-    if (!release) return { ok: false, error: 'busy', message: 'another Dot is updating this folder' };
+    if (!release) return { ok: false, error: 'busy', message: 'another Epoch is updating this folder' };
     return await migrate(root, opts);
   } catch (e) {
     if (e instanceof Crash) return { ok: false, error: 'crash', message: e.message };
@@ -462,7 +462,7 @@ if (require.main === module) {
       fs.rmSync(path.join(root, BACKUP_PREFIX + STAMP));
       r = await run(root, { now: NOW });
       assert.ok(r.ok && !r.notes && !isFile(path.join(root, 'history.json')) && isFile(path.join(root, BACKUP_PREFIX + STAMP, 'history.json')), 'then it finishes');
-      // an original Dot cannot read is left at the root (like a damaged one) and never blocks the launch
+      // an original Epoch cannot read is left at the root (like a damaged one) and never blocks the launch
       if (process.getuid && process.getuid() !== 0) {
         root = fixture('pass4');
         fs.chmodSync(path.join(root, 'zoom.json'), 0o000);
@@ -499,7 +499,7 @@ if (require.main === module) {
       root = fixture('pass3');
       fs.writeFileSync(path.join(root, LOCK), JSON.stringify({ pid: process.pid, at: Date.now() }));
       const held = tree(root);
-      assert.deepEqual(await run(root, { now: NOW }), { ok: false, error: 'busy', message: 'another Dot is updating this folder' });
+      assert.deepEqual(await run(root, { now: NOW }), { ok: false, error: 'busy', message: 'another Epoch is updating this folder' });
       assert.deepEqual(tree(root), held);
       const dead = require('node:child_process').spawnSync(process.execPath, ['-e', '0']).pid;
       fs.writeFileSync(path.join(root, LOCK), JSON.stringify({ pid: dead, at: Date.now() }));

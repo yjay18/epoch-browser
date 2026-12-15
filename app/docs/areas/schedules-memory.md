@@ -49,10 +49,10 @@ Model memories select exact owner excerpts, never tool/page facts. Keep routine 
 - [pages/notes.html](../../pages/notes.html) — Markup for Meeting notes.
 - [pages/notes.js](../../pages/notes.js) — Model and transcript content always render as text, never HTML.
 - [pages/preload-notes.js](../../pages/preload-notes.js) — Minimal owner notes bridge; no media, agent or generic IPC access.
-- [pages/preload-recall.js](../../pages/preload-recall.js) — 70: dot://recall only. Main checks every call&#39;s sender &#40;tabs.isInternalSender &#39;recall&#39;&#41; and refuses private windows.
+- [pages/preload-recall.js](../../pages/preload-recall.js) — 70: epoch://recall only. Main checks every call&#39;s sender &#40;tabs.isInternalSender &#39;recall&#39;&#41; and refuses private windows.
 - [pages/preload-resume.js](../../pages/preload-resume.js) — Exact-page bridge for listing and applying saved resume states.
-- [pages/recall-page.js](../../pages/recall-page.js) — 70: dot://recall. Results are the owner&#39;s own text from main; every string is a text node, highlights are &#60;mark&#62;.
-- [pages/recall.css](../../pages/recall.css) — 70: dot://recall. The settings page&#39;s language: calm rows, one orange highlight.
+- [pages/recall-page.js](../../pages/recall-page.js) — 70: epoch://recall. Results are the owner&#39;s own text from main; every string is a text node, highlights are &#60;mark&#62;.
+- [pages/recall.css](../../pages/recall.css) — 70: epoch://recall. The settings page&#39;s language: calm rows, one orange highlight.
 - [pages/recall.html](../../pages/recall.html) — Markup for Recall.
 - [pages/resume.css](../../pages/resume.css) — Keep the selected session in view while browsing the timeline.
 - [pages/resume.html](../../pages/resume.html) — Markup for Resume.

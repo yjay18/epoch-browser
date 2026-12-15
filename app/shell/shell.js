@@ -131,7 +131,7 @@ function echo(text, ms = 2200) {
   echoTimer = setTimeout(unecho, ms);
 }
 function unecho() {
-  cmd.placeholder = askMode ? 'Ask Dot…' : PLACEHOLDER; keyEl.placeholder = keyPh; findEl.placeholder = FIND_PH; term.classList.remove('echo'); echoEl.textContent = '';
+  cmd.placeholder = askMode ? 'Ask Epoch…' : PLACEHOLDER; keyEl.placeholder = keyPh; findEl.placeholder = FIND_PH; term.classList.remove('echo'); echoEl.textContent = '';
   if (tkEcho) { tkEcho = false; renderTakeover(); }
 }
 
@@ -239,7 +239,7 @@ function setIcon(n, fav, file = '') {
   n.fav = key;
   const ico = n.querySelector('.ico');
   if (!fav) return ico.replaceChildren(file ? el('span', 'file-icon', file[0].toUpperCase()) : el('i', 'led'));
-  const img = el('img'); img.alt = ''; img.draggable = false; img.src = fav;   // nothing is dragged out of Dot (27.0)
+  const img = el('img'); img.alt = ''; img.draggable = false; img.src = fav;   // nothing is dragged out of Epoch (27.0)
   img.onerror = () => img.replaceWith(el('i', 'led'));
   ico.replaceChildren(img);
 }
@@ -367,7 +367,7 @@ tabsEl.addEventListener('wheel', e => {
   e.preventDefault();
   tabsEl.scrollLeft += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
 }, { passive: false });
-// Nothing is dragged out of Dot (27.0): a favicon or a row of tab search never starts a native drag.
+// Nothing is dragged out of Epoch (27.0): a favicon or a row of tab search never starts a native drag.
 for (const n of [tabsEl, tabResults]) n.addEventListener('dragstart', e => e.preventDefault(), true);
 // After a drop the strip keeps its preview a moment, so the dropped tab settles into its slot before the new order draws.
 function renderStrip() {
@@ -605,7 +605,7 @@ function moveDrag(e) {
   if (pane !== drag.pane) { drag.pane = pane; showSplitDrop(pane); }
   // over a pane the strip holds still (the dragged tab back in its slot): the pane's outline shows where it goes
   if (pane) { for (const n of nodes) n.style.transform = ''; if (!drag.pinned) markJoin(nodes, was); drag.settleTo = nodes.map(n => [n, '']); return reset(); }
-  // §311: pulled clear of the strip -> tear off into a new window or meld into another Dot window
+  // §311: pulled clear of the strip -> tear off into a new window or meld into another Epoch window
   if (typeof externalDrag === 'function' && externalDrag(e, nodes, others, dg, gapPx, was)) return;
   // a split pair's member dragged across its partner's middle swaps the sides; past the pair, the pair moves
   if (drag.id && !multi && dg.length === 2 && !grid) {
@@ -848,8 +848,8 @@ function unshift(animate) {
 
 // ---------- row 1: space and navigation; the page's address lives in the bar (row 2) ----------
 let shown = { id: 0, url: '' }, submitted = false, freshClick = false;
-// What the idle bar shows: a web page's full URL, a Dot page's dot:// name; the start page and new tabs nothing (the placeholder).
-const barText = () => { const t = active(); return !t || t.isHome || !t.url || t.url === 'dot://home' ? '' : t.url; };
+// What the idle bar shows: a web page's full URL, an Epoch page's epoch:// name; the start page and new tabs nothing (the placeholder).
+const barText = () => { const t = active(); return !t || t.isHome || !t.url || t.url === 'epoch://home' ? '' : t.url; };
 // The idle address in three tones: scheme (and any user@ part) and path muted, host bright. Text nodes only.
 // leaving: called on the way out of the field (focus may not have moved yet)
 function paintUrl(leaving = false) {
@@ -863,7 +863,7 @@ function paintUrl(leaving = false) {
     const who = u.username ? u.username + (u.password ? ':' + u.password : '') + '@' : '';
     line.append(el('span', 'url-extra', u.protocol + '//' + who), el('span', 'h', u.host),
       el('span', 'url-extra', u.pathname + u.search + u.hash));
-  } else line.append(el('span', /^dot:\/\//.test(cmd.value) ? 'i' : '', cmd.value));
+  } else line.append(el('span', /^(?:epoch|dot):\/\//.test(cmd.value) ? 'i' : '', cmd.value));
   urlView.replaceChildren(line);
 }
 function restoreBar(leaving) { const t = active(); shown = { id: t?.id || 0, url: t?.url || '' }; cmd.value = barText(); paintUrl(leaving); }
@@ -918,7 +918,7 @@ async function go(input) {
 }
 
 // ---------- the bar: focus, select, type, submit ----------
-// Focus: Search mode selects the whole address (typing replaces it); Ask mode starts an empty "Ask Dot…" prompt.
+// Focus: Search mode selects the whole address (typing replaces it); Ask mode starts an empty "Ask Epoch…" prompt.
 function enterBar() {
   term.classList.add('bar-editing');
   term.classList.remove('url-idle'); urlView.replaceChildren();
@@ -1464,7 +1464,7 @@ const WITH_ARGS = /^\/(space|history|model|bookmarks|split|tabs|group|ungroup|tr
 const MODE_HINT = { c: '/mode', d: 'Free or Paid is set in Settings › AI', hint: true };
 const isModeCmd = q => /^\/mode(?:\s|$)/i.test(q);
 function modeHint() { echo(MODE_HINT.d, 4000); return openSettings('ai'); }
-// Command sources (17.8): every command has one. Dot's own (no source, or 'dot') always show; any other source's
+// Command sources (17.8): every command has one. Epoch's own (no source, or 'dot') always show; any other source's
 // commands show and run from the bar only while its Show in bar is on for this profile (sources:list / sources:update).
 const srcs = new Map();   // source id -> { on, hint }
 const shownCmd = x => !x.source || x.source === 'dot' || srcs.get(x.source)?.on === true;
@@ -1477,7 +1477,7 @@ function setSources(list) {
   if (!menu.hidden || document.activeElement === cmd) renderMenu();
   renderStart();
 }
-// The start page is the first source: its dashboards stay Dot's (= start-page.CORE_COMMANDS), the rest are 'start-page'.
+// The start page is the first source: its dashboards stay Epoch's (= start-page.CORE_COMMANDS), the rest are 'start-page'.
 const CORE_HOME = ['/work', '/personal', '/studio', '/home'];
 // Presentation only. Main still applies the current profile's policy to every invocation.
 const noPrivateCommand = new Set(['/import','/extensions','/resume','/recall','/key','/key clear','/lab','/files','/reading list','/reading save','/listen','/bookmark','/sidebar','/send to phone','/collect','/tile','/capture','/teach','/run','/schedules','/space delete','/space rename','/space new','/look','/art','/describe images']);
@@ -1800,8 +1800,8 @@ async function modelCmd(args = '') {
   openList('model', 'Model · ' + describe(cur), rows, 'No providers', '/model openrouter <model> · /model ollama <model> · /key adds a key');
 }
 
-// ---------- Dot's own spend, and a quiet "Free" tag (Free/Paid is set only in Settings › AI) ----------
-let mode = '', spend = null;   // spend = { today, session } in USD, Dot's own counters
+// ---------- Epoch's own spend, and a quiet "Free" tag (Free/Paid is set only in Settings › AI) ----------
+let mode = '', spend = null;   // spend = { today, session } in USD, Epoch's own counters
 const keyWarns = new Map();    // host -> our own sentence, this run only (never a key, never main's message)
 const usdOf = v => Math.max(0, typeof v === 'number' ? v : Number(v?.usd) || 0);
 // A spend as every counter says it (pages/spend-words.js, the one formatter main and every page use): "free", "· plan",
@@ -1833,7 +1833,7 @@ async function loadMode() {
 }
 spendBtn.onclick = () => (listKind === 'usage' ? closeList() : showUsage());
 
-// /usage: Dot's own spend counters (no provider-reported usage); plans, caps and the rest live in settings.
+// /usage: Epoch's own spend counters (no provider-reported usage); plans, caps and the rest live in settings.
 async function showUsage() {
   const r = await call(dot.usage.get());
   if (!r.ok) return echo(errText(r));
@@ -1845,7 +1845,7 @@ async function showUsage() {
     ...by('provider', r.byProvider), ...by('feature', r.byFeature),
     { key: 'settings', title: 'Plans & usage', sub: 'Allowances and caps', open: () => { closeList(); openSettings(); } },
     ...[...keyWarns].map(([host, text]) => ({ key: 'Warn ' + host, title: host + ' key', sub: text, open: () => { closeList(); openSettings('ai'); } }))];
-  openList('usage', 'Usage', rows, '', 'Dot counts its own calls · free mode costs $0');
+  openList('usage', 'Usage', rows, '', 'Epoch counts its own calls · free mode costs $0');
 }
 
 // ---------- key warnings: our own words only, never the key or the provider's message ----------
@@ -1898,7 +1898,7 @@ async function loadBookmarks(fromEvent = false) {
   if (listKind === 'bookmarks') updateLibrary();
   return true;
 }
-// The bar shows an imported "Bookmarks bar" folder's own items and every bookmark made in Dot (no folder), newest first.
+// The bar shows an imported "Bookmarks bar" folder's own items and every bookmark made in Epoch (no folder), newest first.
 const BAR_FOLDER = /^(bookmarks|favorites|favourites)[ _-]?(bar|toolbar)$/i;
 function renderBookmarks() {
   const leaving = !bmBar && !bmEl.hidden;
@@ -2188,8 +2188,8 @@ let shownPrompt = null, promptAt = 0;
 // Clicks land only once a card has been up this long: the second half of a double-click on one card must never answer
 // the next one that takes its place (a page can queue a download and then a permission request behind it).
 const PROMPT_ARM_MS = 500;
-// Pass-4 cards are labelled by the shell itself, so a name an outside agent or a page picked cannot pose as Dot.
-const KIND_TAG = { permission: 'Site permission', action: 'Action', 'mcp-upload': 'Outside agent', cap: 'Spend cap', login: 'Save login', mcp: 'Outside agent', key: 'API key', data: 'Dot data', takeover: 'Takeover',
+// Pass-4 cards are labelled by the shell itself, so a name an outside agent or a page picked cannot pose as Epoch.
+const KIND_TAG = { permission: 'Site permission', action: 'Action', 'mcp-upload': 'Outside agent', cap: 'Spend cap', login: 'Save login', mcp: 'Outside agent', key: 'API key', data: 'Epoch data', takeover: 'Takeover',
   steps: 'Step cap', checkin: 'Check-in', visualizer: 'Visualizer', lab:'Lab · Run code and work with files', 'lab-export':'Export', 'lab-widget':'Dashboard', 'lab-network':'This Mac',
   'tab-edits': 'Tabs', background: 'Background', ghosts: 'Background tabs', extension: 'Extension', autofill: 'Autofill',
   'space-delete': 'Spaces', signin: 'Agent sign-in', passkey: 'Passkey', twofactor: '2FA code', 'http-auth': 'Sign in', 'client-cert': 'Certificate' };
@@ -2507,7 +2507,7 @@ async function agent(kind, text, follow = false) {
   else {
     const box = el('div', 'answer'); box.append(...(kind === 'ask' && r.sources ? citedNodes(String(r.answer || ''), r.sources) : [String((kind === 'do' ? r.summary : r.answer) || 'Done')])); agentOut.append(box); // §205
     if (r.summary || r.answer) { agentThread.push({ q: kind === 'tldr' ? 'Summarise this page.' : String(text).slice(0, 2000), a: (r.summary || r.answer).slice(0, 12000) }); agentFollow.hidden = false; }
-    for (const d of r.docs || []) { const a = el('a', 'agent-doc', '▤ ' + d.title); a.href = 'dot://docs/' + d.id; a.onclick = e => { e.preventDefault(); call(dot.docs.open(d.id)).then(r => { if (!r.ok) echo(errText(r)); }); }; agentOut.append(a); }
+    for (const d of r.docs || []) { const a = el('a', 'agent-doc', '▤ ' + d.title); a.href = 'epoch://docs/' + d.id; a.onclick = e => { e.preventDefault(); call(dot.docs.open(d.id)).then(r => { if (!r.ok) echo(errText(r)); }); }; agentOut.append(a); }
     const n = Array.isArray(r.steps) ? r.steps.length : Number(r.steps) || 0;
     const meta = [kind === 'do' && n ? n + (n === 1 ? ' step' : ' steps') : '', r.spend ? spendText(r.spend) : typeof r.usd === 'number' ? money(usdOf(r.usd)) : ''].filter(Boolean);
     if (meta.length) agentOut.append(el('p', 'meta', meta.join(' · ')));
@@ -2605,7 +2605,7 @@ confirmEl.addEventListener('keydown', e => {
 });
 
 // ---------- takeover (17.6, 17.13): pause, see, hand back ----------
-// Tasks are this profile's pausable AI tasks (Dot's /do run, each approved outside agent). The shell only shows their
+// Tasks are this profile's pausable AI tasks (Epoch's /do run, each approved outside agent). The shell only shows their
 // state and sends the owner's choices; main decides everything. Nothing here ever hands back by itself.
 let keepTab = false, panelHeld = false, dotPaused = false;
 const setKeep = on => { keepTab = on; keepTabBtn.setAttribute('aria-pressed', String(on)); };
@@ -2618,7 +2618,7 @@ function taskChoice(select, list, selected) {
   // Live step updates must not reset a native picker while it is open.
   if (list.length !== select.options.length || list.some((t,i) => select.options[i].value !== t.id)) {
     select.replaceChildren(...list.map(t => {
-      const owner = (t.ownerKind === 'mcp' ? 'Outside · ' : '') + (t.owner || 'Dot');
+      const owner = (t.ownerKind === 'mcp' ? 'Outside · ' : '') + (t.owner || 'Epoch');
       const opt = el('option', null, [owner, t.label].filter(Boolean).join(' · '));
       opt.value = t.id;
       return opt;
@@ -2703,7 +2703,7 @@ function renderTakeover(chosen = handTaskId) {
     workingEl.removeAttribute('aria-label');
   }
   agentPauseBtn.hidden = !running.some(t => t.id === panelTaskId);
-  // Dot's own run paused: its panel (and any confirm card) gets out of the owner's way, and comes back at hand back.
+  // Epoch's own run paused: its panel (and any confirm card) gets out of the owner's way, and comes back at hand back.
   const dp = paused.some(t => t.id === panelTaskId);
   if (dp && !dotPaused && !panel.hidden) { panelHeld = true; clearConfirm(); panel.hidden = true; syncOverlay(); }
   if (!dp && dotPaused) { if (panelHeld && agentBusy) showPanel(); panelHeld = false; }
@@ -3323,7 +3323,7 @@ call(dot.commands.mode()).then(r => {
   if (r.ok && !modeChanges) setAskMode(r.mode === 'ask', false);
 });
 
-// ---------- Chrome extensions (ARCHITECTURE.md 31): pinned action buttons, the overflow menu, the store's Add to Dot ----------
+// ---------- Chrome extensions (ARCHITECTURE.md 31): pinned action buttons, the overflow menu, the store's Add to Epoch ----------
 const extsEl = $('#exts'), extMenuBtn = $('#extMenu'), extAddBtn = $('#extAdd');
 let extItems = [], extInstalled = [], extOk = false;   // extOk: the last bar state was ok (an incognito window's never is)
 const boxOf = n => { const r = n.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; };
@@ -3361,7 +3361,7 @@ extAddBtn.onclick = async () => {
   if (!id || extAddBtn.disabled) return;
   extAddBtn.disabled = true; extAddBtn.textContent = 'Adding…';
   const r = await call(dot.extensions.install(id));
-  extAddBtn.disabled = false; extAddBtn.textContent = 'Add to Dot';
+  extAddBtn.disabled = false; extAddBtn.textContent = 'Add to Epoch';
   if (r.ok) { echo(r.already ? 'Already added' : '✓ Added ' + (r.name || '')); refreshExts(); }
   else if (r.error !== 'cancelled') echo(errText(r));
 };

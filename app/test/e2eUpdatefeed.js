@@ -12,7 +12,7 @@ module.exports=async({check,until,tabs,loaded,P0,mainExports,invoke})=>{
     check('feed status needs no token and exposes no token field',status.ok&&!('token' in status)&&status.source==='feed');
     check('updates:token handler and bridge are retired',!require('electron').ipcMain._invokeHandlers.has('updates:token')&&await wc.executeJavaScript("typeof dotInternal.updates.token==='undefined'"));
     const r=await invoke('updates:check',wc,{});check('feed-mode check refuses bad manifest',!r.ok&&/manifest/i.test(r.message||''));
-    check('feed-mode refusal fetched only manifest',fixture.gets.length===1&&fixture.gets[0]===`/feed/dot-update-${process.arch}.json`);
+    check('feed-mode refusal fetched only manifest',fixture.gets.length===1&&fixture.gets[0]===`/feed/epoch-update-${process.arch}.json`);
     check('settings About hides token UI and shows Early builds switch and history',await wc.executeJavaScript("openSettingsSection('about',false);true")&&await until(()=>wc.executeJavaScript("!document.getElementById('updateCheck').disabled && !document.getElementById('updateToken') && !document.getElementById('updateEarlyRow').hidden && document.querySelectorAll('#updateHistory li').length > 0")));
 
     // §249: Move-needed gate stops download and exposes Move button in Settings › About
@@ -28,12 +28,12 @@ module.exports=async({check,until,tabs,loaded,P0,mainExports,invoke})=>{
     check('outside Applications reports move-needed without downloading zip',mv.ok&&mv.status==='move-needed'&&!fixture.gets.some(u=>u.endsWith('.zip')));
     check('Settings About shows Move button when move-needed',await until(()=>wc.executeJavaScript("document.getElementById('updateCheck') && !document.getElementById('updateMove').hidden")));
 
-    // In /Applications without write access: shows "Dot can't update itself here" with no Move button and no download
+    // In /Applications without write access: shows "Epoch can't update itself here" with no Move button and no download
     inApps=true;writable=false;
     fixture.gets.length=0;
     const nw=await invoke('updates:check',wc,{});
     check('in Applications without write access reports not-writable without downloading zip',nw.ok&&nw.status==='not-writable'&&!fixture.gets.some(u=>u.endsWith('.zip')));
-    check('Settings About shows cannot-update status and hides Move button when not-writable',await until(()=>wc.executeJavaScript("document.getElementById('updateMove').hidden && document.getElementById('updateStatus').textContent === \"Dot can't update itself here\"")));
+    check('Settings About shows cannot-update status and hides Move button when not-writable',await until(()=>wc.executeJavaScript("document.getElementById('updateMove').hidden && document.getElementById('updateStatus').textContent === \"Epoch can't update itself here\"")));
 
     // §247 & §250: Two profiles give ONE download, ONE prompt in the most recently focused window, and second install is refused
     inApps=true;writable=true;
@@ -65,7 +65,7 @@ module.exports=async({check,until,tabs,loaded,P0,mainExports,invoke})=>{
         !!await until(()=>wc.executeJavaScript("!document.getElementById('updateEarly').checked && !document.getElementById('updateEarly').disabled && document.getElementById('updateStatus').textContent.includes('Could not save')")) &&
         !(await invoke('updates:status',wc2,{})).early);
     } finally {io.renameSync=rename;}
-    fixture.setEarlyManifest(fixture.sign({channel:'early',version:'99.1.0',file:`Dot-99.1.0-${process.arch}.zip`}));
+    fixture.setEarlyManifest(fixture.sign({channel:'early',version:'99.1.0',file:`Epoch Browser-99.1.0-${process.arch}.zip`}));
     await invoke('updates:early',wc,{enabled:true});
     check('378 About shows both update channels after opt-in', !!await until(()=>wc.executeJavaScript(
       "document.getElementById('aboutChannel').textContent==='Regular and early' && !document.getElementById('updatesBody').hidden")));

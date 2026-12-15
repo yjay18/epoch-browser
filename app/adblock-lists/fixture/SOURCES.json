@@ -1,18 +1,18 @@
 [
   {
     "id": "easylist",
-    "name": "Dot fixture ads",
+    "name": "Epoch fixture ads",
     "url": "http://127.0.0.1/easylist.txt",
     "fetchedAt": "2026-10-01T00:00:00.000Z",
-    "sha256": "4d82a00107b5ffe96454a32b8e238d1623ea2aa712fa7f6aa3b12e6314a180ca",
-    "bytes": 3850
+    "sha256": "eedfbe6acde8e1ebbbf55679118ec4095b21267a192db44f3fe33295850b1f3e",
+    "bytes": 3858
   },
   {
     "id": "easyprivacy",
-    "name": "Dot fixture privacy",
+    "name": "Epoch fixture privacy",
     "url": "http://127.0.0.1/easyprivacy.txt",
     "fetchedAt": "2026-10-01T00:00:00.000Z",
-    "sha256": "bfd54fa3138b9cbc2b8dc8a17e9e591f362c72a4944fadd20209230165c8284e",
-    "bytes": 3762
+    "sha256": "50a75d881b2b241cfc88f11b7ac9c1d599d1d9077c9c816cbf5c0d9165f7915a",
+    "bytes": 3766
   }
 ]

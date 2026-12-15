@@ -59,7 +59,7 @@ module.exports = async () => {
   const expandSource = main.slice(main.indexOf('  const moveArgs ='), main.indexOf('  /** The full chat tab\'s way back:'));
   const showSource = source.slice(source.indexOf("    if (d.kind === 'show'"), source.indexOf("    if (d.kind === 'mode'"));
   let moved = 0, showPending;
-  const wc = Object.assign(new EventEmitter(), { isDestroyed: () => false, isLoading: () => false, getURL: () => 'dot://chat',
+  const wc = Object.assign(new EventEmitter(), { isDestroyed: () => false, isLoading: () => false, getURL: () => 'epoch://chat',
     send: (_channel, d) => { context.d = d; showPending = vm.runInContext('(async () => {' + showSource + '})()', context); },
     executeJavaScript: code => Promise.resolve(vm.runInContext(code, context)) });
   const W = { tabs: { openChat: () => 10, wcOf: () => wc } };
@@ -185,8 +185,8 @@ module.exports = async () => {
     a.equal(m.navigate(web, url), true); const docTab = m.activeId();
     a.notEqual(docTab, otherTab, 'address navigation must not focus an unrelated doc'); a.equal(m.wcOf(docTab).getURL(), url);
     m.navigate(web, url); a.equal(m.activeId(), docTab, 'same doc focuses its existing tab');
-    m.navigate(docTab, tabs.normalizeInput('dot://docs').url); a.notEqual(m.activeId(), docTab, 'Docs list has its own tab');
-    a.equal(m.wcOf(m.activeId()).getURL(), tabs.normalizeInput('dot://docs').url);
+    m.navigate(docTab, tabs.normalizeInput('epoch://docs').url); a.notEqual(m.activeId(), docTab, 'Docs list has its own tab');
+    a.equal(m.wcOf(m.activeId()).getURL(), tabs.normalizeInput('epoch://docs').url);
     const chatTab = m.create({ url: tabs.CHAT_URL }); await viewer.bind(chatId); await Promise.resolve();
     const paneEditor = hostRoot.children[2], paneTitle = hostRoot.children[1];
     type('Saved with draft'); delay = new Promise(r => release = r);

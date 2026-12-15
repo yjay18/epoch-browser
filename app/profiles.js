@@ -159,7 +159,7 @@ function setLast(P) {
   if (JSON.stringify([last, recent]) !== was && root) { try { writeRegistry(); } catch {} }
 }
 
-/** Tag a WebContents Dot created with its profile (17.3.2); untagged again when it is destroyed. */
+/** Tag a WebContents Epoch created with its profile (17.3.2); untagged again when it is destroyed. */
 function tag(wc, P) {
   if (!wc || !P || typeof wc.id !== 'number') return;
   const id = wc.id;
@@ -293,7 +293,7 @@ async function open(id) {
   if (!P) return fail('not-found', 'that profile is gone');
   const W = windows.get(P.id);
   if (W && !opener) { try { W.win.focus(); } catch {} return { ok: true }; }
-  if (!opener) return fail('no-window', 'Dot cannot open another window yet');
+  if (!opener) return fail('no-window', 'Epoch cannot open another window yet');
   if (!(await unlock(P))) return fail('locked', `the "${P.name}" profile stays locked · Touch ID was not confirmed`);
   await opener(P);
   return { ok: true };
@@ -301,7 +301,7 @@ async function open(id) {
 
 /**
  * The profile to open at launch (17.3.3, 17.3.5): --profile=<id> when it exists, else the last used; when its Touch ID
- * is declined, the most recently used unlocked profile; null means none (Dot quits). The one returned is unlocked.
+ * is declined, the most recently used unlocked profile; null means none (Epoch quits). The one returned is unlocked.
  */
 async function launchProfile(preferId) {
   const first = get(preferId) || fallback();
@@ -402,11 +402,11 @@ async function setLocked(id, on) {
 async function remove(id) {
   const P = get(id);
   if (!P) return fail('not-found', 'that profile is gone');
-  if (records.size < 2) return fail('bad-input', 'Dot needs at least one profile');
+  if (records.size < 2) return fail('bad-input', 'Epoch needs at least one profile');
   if (!(await unlock(P))) return fail('locked', `the "${P.name}" profile is locked · Touch ID was not confirmed`);
   try { await require('./incognito').closeFor(P); } catch {} // pass D1: its incognito window closes first
   const W = windows.get(P.id);
-  if (W && windows.size === 1) { // closing the only window would quit Dot: open another profile first
+  if (W && windows.size === 1) { // closing the only window would quit Epoch: open another profile first
     const next = [...recent, ...order].map(get).find(x => x && x !== P && !x.locked) || list().find(x => x !== P);
     const r = await open(next.id);
     if (!r.ok) return r;

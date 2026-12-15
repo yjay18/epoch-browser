@@ -3,7 +3,7 @@
 module.exports = async ({ p, profile, tabs, shell, loaded, until, fit, unfit, shoot, sleep, settle }) => {
   const plugins = require('../plugins').of(profile), ipc = require('../downloads-ipc'), oldTheme = plugins.data.theme, previous = tabs.activeId();
   const S = js => shell.executeJavaScript(js), now = Date.now();
-  const finished = { id: 8201, filename: 'Dot studio assets and reference images.zip', host: 'github.com', state: 'completed', total: 2300000, received: 2300000, at: now - 300000, endedAt: now - 300000 };
+  const finished = { id: 8201, filename: 'Epoch studio assets and reference images.zip', host: 'github.com', state: 'completed', total: 2300000, received: 2300000, at: now - 300000, endedAt: now - 300000 };
   const active = { id: 8203, filename: 'Harbour type specimens.pdf', host: 'example.com', state: 'progressing', received: 14800000, total: 32000000, speed: 920000, at: now, canResume: true };
   const failed = { id: 8202, filename: 'Campaign reference photos.zip', host: 'files.example.com', state: 'interrupted', total: 148000000, received: 32000000, at: now - 120000, error: 'Download interrupted', canRetry: true };
   const data = [active, failed, finished, { ...finished, id: 8200, filename: 'Quarterly report.pdf', at: now - 86400000, endedAt: now - 86400000 }, { ...finished, id: 8199, filename: 'Archive of early sketches.zip', at: now - 4 * 86400000, endedAt: now - 4 * 86400000 }];

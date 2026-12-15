@@ -23,7 +23,7 @@ module.exports = async ({ check, until, tabs, loaded }) => {
     const n = tabs.create({ url: base + '/read' }); open.push(n); await loaded(n);
     check('189 an ordinary tab does not see them', title(n) === 'none' && !temp.isTemporary(tabs.wcOf(n).session), title(n));
     const before = new Set(tabs.list().tabs.map(x => x.id));
-    tabs.activate(t); const wt = tabs.wcOf(t); // a real click in the page: Dot opens a pop-up only for one
+    tabs.activate(t); const wt = tabs.wcOf(t); // a real click in the page: Epoch opens a pop-up only for one
     wt.sendInputEvent({ type: 'mouseDown', x: 50, y: 50, button: 'left', clickCount: 1 }); wt.sendInputEvent({ type: 'mouseUp', x: 50, y: 50, button: 'left', clickCount: 1 });
     const pop = await until(() => tabs.list().tabs.find(x => !before.has(x.id))?.id, 5000);
     if (pop) { open.push(pop); await until(() => !tabs.wcOf(pop).isLoading() && title(pop) === 'fixture=temp', 5000); }

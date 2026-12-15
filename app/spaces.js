@@ -108,7 +108,7 @@ function create(c) {
     },
     remove(id) {
       if (!api.has(id)) throw codeErr('not-found', 'unknown space');
-      if (spaces.length < 2) throw codeErr('bad-input', 'Dot needs at least one space');
+      if (spaces.length < 2) throw codeErr('bad-input', 'Epoch needs at least one space');
       const at = spaces.findIndex(s => s.id === id), removed = spaces.splice(at, 1)[0];
       try { save(); } catch (e) { spaces.splice(at, 0, removed); throw e; }
       try { require('./dashboard-defaults').of(P).clearSpace(id); } catch {} // a missing space never uses its old home choice
@@ -163,7 +163,7 @@ async function removeSpace(P, name, pc, ctx) {
   if (P.incognito) return { ok: false, error: 'incognito' };
   const sp = of(P), id = sp.resolve(name);
   if (!id) return { ok: false, error: 'bad-input', message: 'Unknown space' };
-  if (sp.ids().length < 2) return { ok: false, error: 'bad-input', message: 'Dot needs at least one space' };
+  if (sp.ids().length < 2) return { ok: false, error: 'bad-input', message: 'Epoch needs at least one space' };
   if (deleting.has(P.id)) return { ok: false, error: 'busy' };
   const tabs = require('./tabs'), nav = require('./nav-extras');
   const managers = () => tabs.allManagers().filter(m => m.profile?.id === P.id);

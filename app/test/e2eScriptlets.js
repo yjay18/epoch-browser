@@ -1,4 +1,4 @@
-// Scriptlets (ARCHITECTURE.md 33): `##+js(...)` rules run Dot's own scriptlets in a real page and its frames, before their
+// Scriptlets (ARCHITECTURE.md 33): `##+js(...)` rules run Epoch's own scriptlets in a real page and its frames, before their
 // scripts, through the shared page preload. The lists come from a local server (the fixture lists plus a uBlock-filters
 // stand-in holding the rules below and one real line from the shipped uBlock filters, its site swapped for real.test);
 // every window stays hidden.
@@ -34,7 +34,7 @@ module.exports = async h => {
   const FIX = path.join(__dirname, '..', 'adblock-lists', 'fixture');
   // one real filter line from the shipped uBlock filters: a set-constant of a plain name to a plain value
   const real = /^([a-z0-9.-]+)##\+js\(set, ([A-Za-z_$][\w$]*), (true|false|null|0)\)$/m.exec(fs.readFileSync(path.join(__dirname, '..', 'adblock-lists', 'ublock-filters.txt'), 'utf8'));
-  const list = ['[Adblock Plus 2.0]', '! Title: Dot scriptlet fixture', ...Array.from({ length: 100 }, (_, i) => `||dummy-${i}.invalid^`), ...RULES,
+  const list = ['[Adblock Plus 2.0]', '! Title: Epoch scriptlet fixture', ...Array.from({ length: 100 }, (_, i) => `||dummy-${i}.invalid^`), ...RULES,
     real ? real[0].replace(real[1], 'real.test') : ''].join('\n') + '\n';
   const hits = [];
   const server = http.createServer((req, res) => {

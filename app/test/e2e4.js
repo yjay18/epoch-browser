@@ -30,7 +30,7 @@ module.exports = async function pass4(h) {
   const modelGets = () => fetched.filter(u => /\/models$/.test(u)).length;
   const reqs = () => fake.requests;
   const lastReq = () => fake.requests.at(-1) || {};
-  agent.setGhost(null); // pass 4: Dot's own /do works in ghost tabs again
+  agent.setGhost(null); // pass 4: Epoch's own /do works in ghost tabs again
   const SET = (await S(`dot.settings.open()`)).id; await loaded(SET);
   const SW = W(SET);
   await until(() => SW.executeJavaScript(`typeof dotInternal === 'object'`));
@@ -159,7 +159,7 @@ module.exports = async function pass4(h) {
     && Math.abs(sum - r.total) < 1e-9 && Math.abs(sum - usage.totals({ by: 'chat', id: chatId }).usd) < 1e-6 && ais[3].usd > 0, { sum, total: r.total });
   await D(`openChat(S.chatId)`);
   check('the spend counter is pinned at the top of the chat', !!await until(async () => {
-    const t = await D(`document.querySelector('#spend').textContent`); return t !== '$0' && Math.abs(Number(t.replace(/^≈?\$/, '')) - sum) < 0.001; // ≈: a reply priced at Dot's estimate (pass 4.6)
+    const t = await D(`document.querySelector('#spend').textContent`); return t !== '$0' && Math.abs(Number(t.replace(/^≈?\$/, '')) - sum) < 0.001; // ≈: a reply priced at Epoch's estimate (pass 4.6)
   }), await D(`document.querySelector('#spend').textContent`));
   const chatsBin = path.join(pdir, 'chats.bin');
   const rawChats = fs.existsSync(chatsBin) ? fs.readFileSync(chatsBin) : Buffer.alloc(0);
@@ -168,7 +168,7 @@ module.exports = async function pass4(h) {
   r = await D(`dotChat.rename(S.chatId, 'kettle talk')`);
   const found = await D(`dotChat.list('kettle')`);
   check('chats can be renamed and searched', r.ok && found.ok && found.chats.length === 1 && found.chats[0].title === 'kettle talk', found);
-  // expand: the full dot://chat tab replaces the panel, and @page there means the last web page
+  // expand: the full epoch://chat tab replaces the panel, and @page there means the last web page
   await D(`dotChat.expand()`);
   const CT = await until(() => { const a = tabs.list().tabs.find(t => t.id === tabs.activeId()); return a && a.internal === 'chat' && a.id; });
   check('expand opens the full chat tab and closes the panel', !!CT && !mainExports.dockOpen() && tabs.viewOf(F).getBounds().width === winW, { CT, open: mainExports.dockOpen() });
@@ -206,7 +206,7 @@ module.exports = async function pass4(h) {
     && /the next step would pass this task's \$0\.08 spending cap/i.test(c.text)
     && JSON.stringify(c.choices.map(x => x.split(':')[0])) === '["continue","takeover","stop"]' && /quiet/.test(c.choices[2]), c);
   check('the cap card is labelled by the shell', await S(`document.querySelector('#promptText .tag')?.textContent`) === 'Spend cap');
-  check('and a notification goes out (recorded in test mode)', mainExports.notified.slice(nOff).some(n => n.title === 'Dot paused'), mainExports.notified.slice(nOff));
+  check('and a notification goes out (recorded in test mode)', mainExports.notified.slice(nOff).some(n => n.title === 'Epoch paused'), mainExports.notified.slice(nOff));
   await answerCard('continue');
   c = await capCard();
   check('continue raises the cap and the task goes on', !!c && calls >= 3, { calls });
@@ -241,7 +241,7 @@ module.exports = async function pass4(h) {
   await S(`run('/chat')`); await until(() => mainExports.dockOpen());
   const chatRun = D(`dotChat.send('PONG', { provider: 'anthropic', model: 'claude-haiku-5-5' })`);
   c = await capCard();
-  check('a chat at the browser cap shows continue / stop only', !!c && /would pass Dot's .* cap for this month/.test(c.text) && JSON.stringify(c.choices.map(x => x.split(':')[0])) === '["continue","stop"]', c || await Promise.race([chatRun, sleep(500).then(() => 'pending')]));
+  check('a chat at the browser cap shows continue / stop only', !!c && /would pass Epoch's .* cap for this month/.test(c.text) && JSON.stringify(c.choices.map(x => x.split(':')[0])) === '["continue","stop"]', c || await Promise.race([chatRun, sleep(500).then(() => 'pending')]));
   if (c) await answerCard('stop');
   r = await chatRun;
   check('and stops the chat as paused', r.error === 'paused', r);
@@ -257,9 +257,9 @@ module.exports = async function pass4(h) {
       : new Promise(() => {});
   } });
   const run3 = S(`dot.agent.do('look around the fixture', false, true)`);
-  check('/do works in a ghost tab with Background on', !!await until(() => ghost.list().length === 1 && ghost.list()[0].owner === 'Dot agent' && ghost.list()[0].url === BASE + '/'));
+  check('/do works in a ghost tab with Background on', !!await until(() => ghost.list().length === 1 && ghost.list()[0].owner === 'Epoch agent' && ghost.list()[0].url === BASE + '/'));
   check('the visible tab is left alone', W(F).getURL() === BASE + '/' && tabs.activeId() === F);
-  check('the nav ghost signal lights with its count and owner', await until(() => S(`(b => !b.hidden && b.classList.contains('lit') && b.querySelector('.ghost-count').textContent === '1' && b.title.includes('Dot agent') && b.closest('.nav') !== null)(document.querySelector('#ghosts'))`)));
+  check('the nav ghost signal lights with its count and owner', await until(() => S(`(b => !b.hidden && b.classList.contains('lit') && b.querySelector('.ghost-count').textContent === '1' && b.title.includes('Epoch agent') && b.closest('.nav') !== null)(document.querySelector('#ghosts'))`)));
   await S(`document.querySelector('#ghosts').click()`);
   const Wr = mainExports.windowOf(P0), GP = await until(() => Wr.ghostsOpen && Wr.ghostView.webContents);
   check('the ghost button covers the page without adding a tab', !!GP && tabs.activeId() === F && !tabs.list().tabs.some(t => t.internal === 'ghosts'));
@@ -274,7 +274,7 @@ module.exports = async function pass4(h) {
   await S(`dot.ghosts.open()`); await S(`dot.tabs.activate(${F})`);
   check('selecting a normal tab closes the view', !Wr.ghostsOpen);
   await S(`dot.ghosts.open()`);
-  check('the panel shows owner, step and a live thumbnail', !!await until(() => GW(`(li => !!li && li.querySelector('.owner').textContent === 'Dot agent'
+  check('the panel shows owner, step and a live thumbnail', !!await until(() => GW(`(li => !!li && li.querySelector('.owner').textContent === 'Epoch agent'
     && /Reading the fixture|Reading the page/.test(li.querySelector('.step').textContent) && li.classList.contains('has-thumb') && li.querySelector('img').src.startsWith('data:image/jpeg'))(document.querySelector('#list li'))`), 10000),
     await GW(`document.querySelector('#list')?.textContent`));
   const gid = ghost.list()[0].id;
@@ -306,7 +306,7 @@ module.exports = async function pass4(h) {
   let quota = null;
   try { ghost.open({ owner: 'cap test', ownerKind: 'agent', taskCount: settings.get('ghost').cap }); } catch (e) { quota = e.code; }
   const many = Array.from({ length: 6 }, (_, i) => ghost.open({ owner: 'outside ' + i, ownerKind: 'mcp' }));
-  check('Dot agents are capped per task; outside agents are not', quota === 'quota' && ghost.list().filter(g => g.ownerKind === 'mcp').length === 6, { quota });
+  check('Epoch agents are capped per task; outside agents are not', quota === 'quota' && ghost.list().filter(g => g.ownerKind === 'mcp').length === 6, { quota });
   for (const g of many) g.close();
   const iso = ghost.open({ owner: 'iso', ownerKind: 'plugin', isolated: true });
   check('an isolated ghost has its own throwaway session', ghost.list().find(g => g.id === iso.id).isolated === true);
@@ -331,7 +331,7 @@ module.exports = async function pass4(h) {
   await W(L).executeJavaScript(`document.querySelector('[name=user]').value = 'ann@x.test'; document.querySelector('[name=pass]').value = ${JSON.stringify(PW)};
     document.querySelector('form').requestSubmit(); true`, true);
   c = await until(async () => { const x = await card(); return x && (await S(`document.querySelector('#prompt').dataset.kind`)) === 'login' && x; }, 8000);
-  check('signing in on a page offers to save the login', !!c && /Save the password for ann@x\.test in Dot\?/.test(c.text) && await S(`document.querySelector('#promptText .tag')?.textContent`) === 'Save login', c);
+  check('signing in on a page offers to save the login', !!c && /Save the password for ann@x\.test in Epoch\?/.test(c.text) && await S(`document.querySelector('#promptText .tag')?.textContent`) === 'Save login', c);
   check('the card never shows the password', !!c && !JSON.stringify(c).includes(PW));
   await answerCard('save');
   check('save puts it in the vault', !!await until(() => vault.listFor(BASE).some(l => l.username === 'ann@x.test')));
@@ -365,7 +365,7 @@ module.exports = async function pass4(h) {
   r = await I(`dotInternal.vault.reveal(${JSON.stringify(vid)})`);
   vault._setTouchId(null);
   check('reveal after (mocked) Touch ID gives the password to the settings page', r.ok && r.password === PW && asked === 1, { ok: r.ok, asked });
-  // login(site) from Dot's agent, in a ghost tab: Dot fills it; the model only ever hears "signed in as …"
+  // login(site) from Epoch's agent, in a ghost tab: Epoch fills it; the model only ever hears "signed in as …"
   await S(`dot.nav.go(${JSON.stringify(BASE + '/login')})`); await loaded(L);
   const sent = [], p0 = posts.length;
   let li = 0;
@@ -384,7 +384,7 @@ module.exports = async function pass4(h) {
   r = await signIn;
   await S(`__unl(); true`);
   const login = posts.slice(p0).find(p => p.url === '/login');
-  check('login(site) asks first, then Dot fills and submits the saved login', r.ok && JSON.stringify(await S('__lk')) === JSON.stringify(['login ' + new URL(BASE).host, 'read ' + new URL(BASE).hostname]) /* §154: a sign-in page asks once before it is read */
+  check('login(site) asks first, then Epoch fills and submits the saved login', r.ok && JSON.stringify(await S('__lk')) === JSON.stringify(['login ' + new URL(BASE).host, 'read ' + new URL(BASE).hostname]) /* §154: a sign-in page asks once before it is read */
     && !!login && login.body.includes('user=ann%40x.test') && login.body.includes('pass=' + encodeURIComponent(PW)), { r, asked: await S('__lk'), posts: posts.slice(p0) });
   check('the model hears "signed in as <user>" and never the password', /signed in as ann@x\.test/.test(sent[1] || '') && sent.length === 3
     && !sent.some(s => s.includes(PW)) && !(await S(`document.querySelector('#agentLog').textContent`)).includes(PW), sent[1] && sent[1].slice(-300));
@@ -502,7 +502,7 @@ module.exports = async function pass4(h) {
   check('the bookmarks bar grows the bar to 109 px and moves the page down', r.ok && !!await until(async () => shellH() === 109 && tabs.viewOf(F).getBounds().y === 109
     && await S(`getComputedStyle(document.documentElement).getPropertyValue('--bar-h').trim() === '109px' && !document.querySelector('#bookmarks').hidden`)), shellH());
   const barUrls = await until(async () => { const u = await S(`[...document.querySelectorAll('#bookmarks .bm')].map(b => b.dataset.url)`); return u.length && u; });
-  check('the bar: newest Dot bookmark first, the imported bar folder, never other imported folders', !!barUrls && barUrls[0] === BASE + '/next?bm'
+  check('the bar: newest Epoch bookmark first, the imported bar folder, never other imported folders', !!barUrls && barUrls[0] === BASE + '/next?bm'
     && barUrls.includes('https://a.test/') && !barUrls.includes('https://other.test/') && !barUrls.includes('https://dev.test/docs'), barUrls);
   await I(`dotInternal.settings.set('bookmarks', { bar: false })`);
   check('and back to 81 px', !!await until(() => shellH() === 81 && tabs.viewOf(F).getBounds().y === 81));

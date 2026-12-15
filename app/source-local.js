@@ -31,7 +31,7 @@ function createCapture(P,{now=()=>Date.now(),nativeImage=process.versions.electr
 const captures=profiles.scoped(c=>createCapture(c.profile));
 const meta=(label,at=Date.now(),staleAfter=60000)=>({label,updatedAt:at,staleAfter});
 function budget(now=Date.now(),usage=require('./usage')){const report=usage.report(),spent=report.month.usd,cap=report.caps.browser||0,d=new Date(now),elapsed=Math.max(1,d.getDate()-1+(d.getHours()+d.getMinutes()/60)/24),days=new Date(d.getFullYear(),d.getMonth()+1,0).getDate();return {spent,cap,projected:spent/elapsed*days,features:Object.entries(report.byFeature).map(([k,v])=>[k,v.usd]).sort((a,b)=>b[1]-a[1]).slice(0,3)};}
-// Dot's own counters against each plan's allowance (Settings › Plans & usage): what Dot spent with that provider this period.
+// Epoch's own counters against each plan's allowance (Settings › Plans & usage): what Epoch spent with that provider this period.
 const PLAN_NAMES={anthropic:'Claude',openai:'OpenAI',opencode:'OpenCode Go',commandcode:'Command Code'};
 function planRows(usage=require('./usage')){const money=(n,c)=>(c==='EUR'?'€':'$')+Number(n).toFixed(2);return Object.entries(usage.report().plans||{}).map(([id,p])=>[PLAN_NAMES[id]||id[0].toUpperCase()+id.slice(1),money(p.spent,p.currency)+' · '+Math.round(p.used*100)+'%',money(Math.max(0,p.remaining),p.currency),p.reset==='none'?'Never':p.reset[0].toUpperCase()+p.reset.slice(1)]);}
 function routineRows(P){const s=require('./routines').of(P).state,settings=require('./settings-store').of(P),enabled=settings.get('backgroundAgent').enabled&&!settings.get('schedules').paused&&!!profiles.windowOf(P);return s.routines.map(r=>{const runs=s.runs.filter(x=>x.routine===r.id),last=runs.at(-1),failed=[...runs].reverse().find(x=>x.status==='failed'),busy=runs.some(x=>['waiting','running','Needs you'].includes(x.status));return {id:r.id,name:r.name,next:r.clocks.map(c=>c.next).filter(Number.isFinite).sort((a,b)=>a-b)[0]||null,last:last?.at||null,result:last?({done:'ok',failed:'failed',waiting:'asked',running:'asked','Needs you':'asked'}[last.status]||'skipped'):'skipped',failed:!!failed,canRun:enabled&&!r.paused&&!busy};});}
@@ -98,7 +98,7 @@ function menuItems(tabId,p,P){
   if(!same())return;let value=p.selectionText?{text:p.selectionText.slice(0,12000)}:p.linkURL?{text:p.linkURL,url:p.linkURL}:null;
   if(p.mediaType==='image'&&p.srcURL)value={text:'Image from '+new URL(pageUrl).hostname,image:await loadedImage(wc,p.srcURL)};
   if(same())capturePage(P,tabId,value);
- }catch{context?.forProfile(P).notify({title:'Dot · Capture',body:'Could not capture · Add an inbox or drop the image into it'});}}}];
+ }catch{context?.forProfile(P).notify({title:'Epoch · Capture',body:'Could not capture · Add an inbox or drop the image into it'});}}}];
 }
 function register(c){context=c;for(const kind of ['focus','owner','dot'])D.registerSource(kind,{snapshot});require('./widget-alerts').register(c);
  c.handle('local-widget:interact',({id,action,value},{profile:P})=>interact(P,id,K.str(action,40),value),['dashboard']);

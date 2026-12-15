@@ -1,4 +1,4 @@
-// Ghost-tab manager: hidden WebContentsViews that AIs (Dot's own agent, plugins, MCP) drive instead of the owner's
+// Ghost-tab manager: hidden WebContentsViews that AIs (Epoch's own agent, plugins, MCP) drive instead of the owner's
 // visible tabs. Ghosts are VISIBLE to the owner through a count badge + ghost panel (live thumbnail, owner, current step,
 // cost, Stop / Take over / Peek). Main process; Electron is required inside functions. OWNER: GHOST builder (pass 4).
 // Contract: ARCHITECTURE.md 16.4; pass 4.5 (TAKEOVER, 17.6.4): per-profile (of(P)), and a paused task's ghost is shown as a
@@ -6,7 +6,7 @@
 // Self-check: node ghost.js
 'use strict';
 
-const DOT_AGENT_CAP = 4;   // Dot's own agents: at most this many ghost tabs per task (settings ghost.cap). MCP/plugins: unlimited.
+const DOT_AGENT_CAP = 4;   // Epoch's own agents: at most this many ghost tabs per task (settings ghost.cap). MCP/plugins: unlimited.
 const KINDS = ['agent', 'plugin', 'mcp'];
 const WAIT_MS = 15000;     // exec/navigate wait, as tabs.pageFor: a page stuck in a slow load must not hang the caller
 const THUMB_MS = 1500;     // one thumbnail round this often, and only while the ghost panel is the tab on screen
@@ -33,7 +33,7 @@ const same = (g, P) => !P || !g.profile || g.profile.id === P.id;
 const pc = P => (ctx && P && typeof ctx.forProfile === 'function' ? ctx.forProfile(P) : ctx);
 const T = P => require('./tabs').of(P);
 
-/** Owners are capped only for Dot's own agents. @returns {boolean} */
+/** Owners are capped only for Epoch's own agents. @returns {boolean} */
 function underCap(ownerKind, taskCount, cap = DOT_AGENT_CAP) { return ownerKind !== 'agent' || taskCount < cap; }
 
 /** The owner's ghost settings (settings-store `ghost`), re-checked here; missing or bad -> defaults. */
@@ -75,7 +75,7 @@ function list(P) {
 const recording = P => !P?.incognito && require('./settings-store').of(P).get('ghost').replay !== 'off';
 function state(P, W = require('./profiles').windowOf(P)) {
   const rows = list(P);
-  // Resolve display names only on Dot's UI copy. Keep the stable routing
+  // Resolve display names only on Epoch's UI copy. Keep the stable routing
   // id and the public list for external agents unchanged.
   for (const row of rows) row.spaceLabel = W?.tabs?.spaces?.labelOf(row.space) || '';
   const peek = peeking && (!P || same(ghosts.get(peeking.id) || {}, P)) && (!peeking.window || peeking.window === W);
@@ -211,7 +211,7 @@ function ghostTool(op, a) {
     }
     return { ok:true };
   }
-  // §420: synthetic pointer events only (never trusted input: Dot treats that as the owner). x, y are pixels of the
+  // §420: synthetic pointer events only (never trusted input: Epoch treats that as the owner). x, y are pixels of the
   // agent's latest screenshot, a.shot wide; the page's CSS pixels differ by its zoom.
   const CLICKABLE = 'a,button,[role=button],input[type=submit],input[type=button],summary,label,[role=option],[role=menuitem],[role=menuitemradio],[role=menuitemcheckbox],[role=tab],[role=switch],[role=checkbox],input[type=checkbox],' + radio + ',' + picker;
   const k = a.shot > 0 ? innerWidth / a.shot : 1;
@@ -247,7 +247,7 @@ function ghostTool(op, a) {
     const t = target();
     if (!t.el) return t;
     if (sensitive(t.act) || sensitive(t.el)) return REFUSED;
-    if (op === 'click' && a.real) { // §422: Dot clicks this spot with real input next, so it must land on this control
+    if (op === 'click' && a.real) { // §422: Epoch clicks this spot with real input next, so it must land on this control
       if (t.act.matches('input[type=file]') || t.act.control?.type === 'file') return { ok:false, error:'refused', message:'use ghost_upload for files' };
       const hit = document.elementFromPoint(t.x, t.y);
       return hit && t.act.contains(hit) ? { ok:true, x:t.x, y:t.y, clicked:label(t.act) } : { ok:false, error:'covered', message:'something covers it · take a new screenshot' };
@@ -482,7 +482,7 @@ function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, p
     disableHtmlFullscreenWindowResize: true } }); // pass FS: a ghost's page in full screen never takes the window full screen
   const g = { id: ++seq, profile: P, manager: manager || T(P), window, owner: who, ownerKind, space: sp, isolated: pick.isolated, step: '', cost: 0, url: '', title: '',
     visibleAgentTab, embedded, view, wc: view.webContents, ses, twin, hold, gate: null, listeners: [], onEnd: typeof onEnd === 'function' ? onEnd : null, capturing: false };
-  try { require('./profiles').tag(g.wc, P); } catch {} // 17.3.2: every WebContents Dot makes names its profile
+  try { require('./profiles').tag(g.wc, P); } catch {} // 17.3.2: every WebContents Epoch makes names its profile
   g.closed = new Promise((_, reject) => { g.kill = reject; });
   g.closed.catch(() => {});
   wire(g);

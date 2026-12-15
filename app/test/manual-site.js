@@ -1,6 +1,6 @@
-// A tiny local site for hand-testing Dot's sign-in grants and routines: node app/test/manual-site.js [port]
+// A tiny local site for hand-testing Epoch's sign-in grants and routines: node app/test/manual-site.js [port]
 // Serves on 127.0.0.1 only. /login takes any username with the password "dot-manual-test" (a throwaway test value),
-// then /account; /notes is a plain page for Teach Dot and routines. Stop it with Ctrl-C.
+// then /account; /notes is a plain page for Teach Epoch and routines. Stop it with Ctrl-C.
 'use strict';
 const http = require('node:http');
 
@@ -28,5 +28,5 @@ http.createServer((req, res) => {
   if (url.pathname === '/account') return send(200, page('Your account', `<p>Signed in as ${(url.searchParams.get('user') || '').replace(/[<>&"]/g, '')}.</p><a href="/login">Sign out</a>`));
   if (url.pathname === '/notes') return send(200, page('Notes', `<p>Today's number: <b id="n">${new Date().getMinutes()}</b></p>
 <label>Search notes <input name="q" type="search"></label><button onclick="document.getElementById('r').textContent='Found 3 notes'">Search</button><p id="r"></p>`));
-  send(200, page('Dot manual test site', '<ul><li><a href="/login">Sign in</a></li><li><a href="/notes">Notes</a></li></ul>'));
-}).listen(PORT, '127.0.0.1', () => console.log(`Dot manual test site: http://127.0.0.1:${PORT}/`));
+  send(200, page('Epoch manual test site', '<ul><li><a href="/login">Sign in</a></li><li><a href="/notes">Notes</a></li></ul>'));
+}).listen(PORT, '127.0.0.1', () => console.log(`Epoch manual test site: http://127.0.0.1:${PORT}/`));

@@ -48,7 +48,7 @@ function started(version) {
   const launched = mark(STARTED, String(version || ''));
   done = ok && launched;
 }
-/** A quit before the mark: the owner quit, Dot did not fail. The count stays. */
+/** A quit before the mark: the owner quit, Epoch did not fail. The count stays. */
 function quitting() {
   if (!root || done) return; done = true;
   mark(FILE, JSON.stringify({ v: 1, starting: false, failed: state.failed, at: Date.now() }));

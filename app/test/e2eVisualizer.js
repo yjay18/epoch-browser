@@ -257,7 +257,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       window.fixture = { context, player };
       await context.resume(); await player.play();
     })()`, true);
-    await required('Dot confirms playback', () => media.current(wc)?.playing);
+    await required('Epoch confirms playback', () => media.current(wc)?.playing);
   }
   try {
     const native = await tab('/native');
@@ -455,9 +455,9 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     viz.close(W);
 
     await second.executeJavaScript('fixture.player.pause()');
-    await required('Dot confirms pause before restart', () => !media.current(second)?.playing);
+    await required('Epoch confirms pause before restart', () => !media.current(second)?.playing);
     await second.executeJavaScript('fixture.player.play()');
-    await required('Dot confirms playback restart', () => media.current(second)?.playing);
+    await required('Epoch confirms playback restart', () => media.current(second)?.playing);
     await command('/visualize');
     await required('First window has a tab listener before sharing', ready);
     const shared = state(W).helper;
@@ -704,7 +704,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     tabs.activate(a);
     W.win.emit('blur');
     secondWindow.win.emit('focus');
-    check('Picture survives tab switch, window blur and another Dot window taking focus',
+    check('Picture survives tab switch, window blur and another Epoch window taking focus',
       state(W) === picture && !picture.panel.isDestroyed());
     await second.executeJavaScript('fixture.player.pause()');
     await required('Paused picture clears its audio frame', () => !picture.helper &&
@@ -992,9 +992,9 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       await set({ lyrics: true });
       await required('Seek delivers the current synced line', () => delivered.at(-1)?.mode === 'synced' &&
         delivered.at(-1)?.line?.words[0]?.text === 'shining');
-      check('LRCLIB receives cleaned metadata and the exact Dot user agent', lookups.some(({ url, agent }) =>
+      check('LRCLIB receives cleaned metadata and the exact Epoch user agent', lookups.some(({ url, agent }) =>
         url.searchParams.get('track_name') === 'Shining Lights' && url.searchParams.get('artist_name') === 'Fixture Artist' &&
-        url.searchParams.get('duration') === '15' && agent === 'Dot/' + app.getVersion()));
+        url.searchParams.get('duration') === '15' && agent === 'Epoch/' + app.getVersion()));
       await submitClip(state(W));
       check('Synced lyrics withhold Scribe clips', requests.length === 0);
       // §270: pause and seek reach the lyric clock quickly, the nudge is stored per song as a hash, delay is measured.
@@ -1002,7 +1002,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       await song.executeJavaScript('song.pause(); true');
       await required('270 Pause reaches the lyric clock', () => delivered.at(-1)?.paused === true);
       const pauseMs = Date.now() - mark;
-      // Seek while paused, so the time measured is Dot's reaction rather than the player restarting.
+      // Seek while paused, so the time measured is Epoch's reaction rather than the player restarting.
       mark = Date.now();
       await song.executeJavaScript('song.currentTime = 13.2; true');
       const seeked = await until(() => delivered.at(-1)?.line?.words?.[0]?.text === 'silver');
@@ -1422,7 +1422,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       response = 'aligned';
       await submitClip(state(W), 16, state(W).lyricGeneration, true, 2);
       // The clip began 2 s ago; the fake transcript hears line 14 s at 2.0 s and line 18 s at 6.0 s into it,
-      // which Dot reads as SCRIBE_LEAD.line late on the lyric record's own timing.
+      // which Epoch reads as SCRIBE_LEAD.line late on the lyric record's own timing.
       const expected = playing - 2 - (state(W).compensation?.capture ?? 0.045) + 2 + require('../visualizer-lrc').SCRIBE_LEAD.line - 14;
       check('276 One clip is sent and finds the shift from where the clip began', requests.length === sentBefore + 1 &&
         Math.abs((videoSong.align?.offset ?? 0) - expected) < 0.2 && videoSong.alignClips === 1, { align: videoSong.align, expected });

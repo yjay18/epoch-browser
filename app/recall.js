@@ -1,5 +1,5 @@
 // Local recall (70): an encrypted, on-device full-text index of pages the owner read, searched together with their own
-// chats and history titles. Nothing here calls a model. Chat's recall_search tool, the bar and dot://recall read results.
+// chats and history titles. Nothing here calls a model. Chat's recall_search tool, the bar and epoch://recall read results.
 // Per profile: <profile>/recall/<16 hex>.bin, one safeStorage-sealed JSON page each (like memories.bin), owner-only.
 // Self-check (fake safeStorage, temp dirs, no Electron): node test/wave3-ai.js
 'use strict';
@@ -254,9 +254,9 @@ async function read(P, m, id, url) {
 async function suggest(P, q) {
   if (!P || P.incognito || typeof q !== 'string' || q.length > 200) return [];
   const x = cfg(P);
-  if (!x.enabled) return !x.offered && PHRASE.test(q) ? [{ kind: 'recall', offer: true, title: 'Turn on Recall to search pages you read', url: 'dot://settings' }] : [];
+  if (!x.enabled) return !x.offered && PHRASE.test(q) ? [{ kind: 'recall', offer: true, title: 'Turn on Recall to search pages you read', url: 'epoch://settings' }] : [];
   if (q.trim().length < 3) return [];
-  return (await of(P).search(q, { limit: 2 })).map(r => ({ ...r, recall: { kind: r.kind, id: r.id }, kind: 'recall', source: r.kind, url: r.url || (r.kind === 'notes' ? 'dot://notes' : 'dot://chat') }));
+  return (await of(P).search(q, { limit: 2 })).map(r => ({ ...r, recall: { kind: r.kind, id: r.id }, kind: 'recall', source: r.kind, url: r.url || (r.kind === 'notes' ? 'epoch://notes' : 'epoch://chat') }));
 }
 /** Open a result: pages and history through the normal tab guards, a chat in the chat tab. */
 function open(P, m, p) {
@@ -280,7 +280,7 @@ function open(P, m, p) {
   return { ok: true, id: m.create({ url: n.url }) };
 }
 
-/** IPC: the dot://recall page, the bar's rows and Settings › Recall. All refused in private windows (incognito.js). */
+/** IPC: the epoch://recall page, the bar's rows and Settings › Recall. All refused in private windows (incognito.js). */
 function register(ctx) {
   const pending = new WeakMap(); // window -> the query /recall <text> opened the page with
   ctx.handle('recall:search', async ({ text }, { profile: P }) => {

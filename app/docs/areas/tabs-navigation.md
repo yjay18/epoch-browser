@@ -19,6 +19,8 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 ## Current rules
 
+§426. Show `epoch://` labels and accept the old `dot://` aliases through the same internal route checks. Keep persisted plugin and asset schemes unchanged. Site launchers go in `~/Applications/Epoch Apps` and use the `com.yuuv.epochbrowser.site.` bundle prefix.
+
 §395. Reveal the selected tab when the strip resizes. Keep pinned tabs sticky only while at least one full tab still fits alongside them.
 
 §389. Reopening part of a closed group consumes just that part. Keep the remaining tabs on the same shortcut stack, invalidate the old selection and preserve any new split. Large group closes use successive entries of at most 500 tabs.
@@ -79,7 +81,7 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 §160 adds `create({ regular: true })`: an ordinary, closable tab on the Home page beside the fixed item, never deduplicated against it. It navigates in place with Home in its back history, may be pinned, grouped, moved and split, and is dropped from session writes until it has navigated. + and ⌘T use it; Home URLs reached any other way still resolve to the fixed item.
 
-§156 batches page-event updates (title, loading, navigation, favicon, sound) to one `onChange` per 16 ms per window; owner actions still update at once. On web pages a file drop reaches the page first and opens in Dot only when the page left it unhandled.
+§156 batches page-event updates (title, loading, navigation, favicon, sound) to one `onChange` per 16 ms per window; owner actions still update at once. On web pages a file drop reaches the page first and opens in Epoch only when the page left it unhandled.
 
 §27 defines groups and reopen batches; §117 amends bulk closing and protection rules. §115 separates lastActiveAt from sleep timing. §85 replaces space isolation with a shared profile session. §66 owns Peek and archive; §123 owns local-file routing in internal-pages-docs.
 

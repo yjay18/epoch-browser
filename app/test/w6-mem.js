@@ -34,17 +34,17 @@ function uiChecks() {
   doc = { head: new Element('head'), body: new Element('body'), createElement: t => new Element(t), getElementById(id) { const find = e => e.id === id ? e : e.children.map(find).find(Boolean); return find(doc.body); } };
   const page = new Element('main'), cmd = new Element('input'), usage = new Element('p'); cmd.id = 'cmd'; usage.id = 'ramUsage'; doc.body.append(cmd, usage, page);
   const window = {}; vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../shell/w6-memory-ui.js'), 'utf8'), { window, document: doc });
-  const items = [{ id: 'a', title: 'Bar', group: 'Dot', kind: 'Dot', memory: 78, cpu: 1 }, { id: 'b', title: '<script>page</script>', group: 'Tabs', kind: 'Tabs', memory: 100, cpu: 2, canEnd: true, action: 'Close tab' }, { id: 'c', title: 'Side panel: Mail', group: 'Panels', kind: 'Panels', memory: 50, cpu: 0, canEnd: true, action: 'Sleep' }];
+  const items = [{ id: 'a', title: 'Bar', group: 'Epoch', kind: 'Epoch', memory: 78, cpu: 1 }, { id: 'b', title: '<script>page</script>', group: 'Tabs', kind: 'Tabs', memory: 100, cpu: 2, canEnd: true, action: 'Close tab' }, { id: 'c', title: 'Side panel: Mail', group: 'Panels', kind: 'Panels', memory: 50, cpu: 0, canEnd: true, action: 'Sleep' }];
   let ended, sort;
   const options = { sort: 'memory', ascending: false, sortBy: key => { sort = key; }, end: id => { ended = id; } };
   window.DotMemoryUI.tasks(page, items, options);
   assert.equal(doc.getElementById('taskTotal').textContent, '228 MB total'); assert(page.textContent.includes('<script>page</script>'));
-  const groups = page.children[1].children.slice(1).map(b => b.children[0].textContent); assert.deepEqual(groups, ['Tabs · 100 MB', 'Dot · 78 MB', 'Panels · 50 MB']);
+  const groups = page.children[1].children.slice(1).map(b => b.children[0].textContent); assert.deepEqual(groups, ['Tabs · 100 MB', 'Epoch · 78 MB', 'Panels · 50 MB']);
   const buttons = page.querySelectorAll('button'), end = buttons.find(b => b.dataset.task === 'b'); end.onclick(); assert.equal(ended, 'b');
   buttons[0].onclick(); assert.equal(sort, 'title'); buttons[0].focus(); let prevented = false;
   page.onkeydown({ key: 'ArrowDown', preventDefault() { prevented = true; } }); assert(prevented); assert.equal(doc.activeElement, buttons[1]);
   page.onkeydown({ key: 'Escape', preventDefault() {} }); assert.equal(doc.activeElement, cmd);
-  window.DotMemoryUI.breakdown({ Tabs: 270, Dot: 410, Panels: 250, Extensions: 90 }); assert.equal(doc.getElementById('memoryBreakdown').textContent, 'Tabs 270 MB · Dot 410 MB · Panels 250 MB · Extensions 90 MB');
+  window.DotMemoryUI.breakdown({ Tabs: 270, Epoch: 410, Panels: 250, Extensions: 90 }); assert.equal(doc.getElementById('memoryBreakdown').textContent, 'Tabs 270 MB · Epoch 410 MB · Panels 250 MB · Extensions 90 MB');
 }
 async function main() {
   uiChecks();
@@ -63,10 +63,10 @@ async function main() {
   assert(!memory.safe({ id: 1 }, new Set([1])));
   const wc = new Contents(), wc2 = new Contents(); wc2.getOSProcessId = () => wc.getOSProcessId();
   wc.mainFrame.framesInSubtree = [{ osProcessId: 999 }];
-  const rows = [{ id: 'bar', wc, title: 'Bar', group: 'Dot' }, { id: 'panel', wc: wc2, title: 'Side panel: Mail', group: 'Panels', action: 'Sleep', end() { throw Error('shared process cannot sleep'); } }];
+  const rows = [{ id: 'bar', wc, title: 'Bar', group: 'Epoch' }, { id: 'panel', wc: wc2, title: 'Side panel: Mail', group: 'Panels', action: 'Sleep', end() { throw Error('shared process cannot sleep'); } }];
   const metrics = [{ pid: 1, type: 'Browser' }, { pid: 2, type: 'GPU' }, { pid: 3, type: 'Utility', serviceName: 'network.mojom.NetworkService' }, { pid: wc.getOSProcessId(), type: 'Tab' }, { pid: 999, type: 'Tab' }].map((m, i) => ({ ...m, memory: { workingSetSize: (i + 1) * 1024 }, cpu: { percentCPUUsage: i } }));
   const measured = memory.processes(metrics, rows), sum = memory.summarize(measured);
-  assert.deepEqual(measured.slice(0, 3).map(r => r.title), ['Dot', 'Graphics', 'Network']); assert(measured.every(r => !r.canEnd));
+  assert.deepEqual(measured.slice(0, 3).map(r => r.title), ['Epoch', 'Graphics', 'Network']); assert(measured.every(r => !r.canEnd));
   assert.equal(measured[3].shared, true); assert.equal(measured[4].title, 'Bar · frame'); assert.equal(sum.total, 15); assert.equal(Object.values(sum.breakdown).reduce((a, b) => a + b), 15);
   assert(!JSON.stringify(measured).includes('webContents')); wc.close(); wc2.close();
   profiles.register({ isTest: true, userData: root, root, handle() {} }); await profiles.init(root);
@@ -95,7 +95,7 @@ async function main() {
   const otherExt = new Contents({ session: otherSes }); otherExt.url = 'chrome-extension://' + 'b'.repeat(32) + '/bg.html';
   require('../extensions')._sessions().set(otherSes, { P: otherP });
   const inventory = memory.snapshot(P);
-  for (const title of ['Dot', 'Bar', 'Side panel: Mail', 'Tab: Local page', 'Extension: Fixture extension']) assert(inventory.items.some(r => r.title === title && r.memory > 0), title);
+  for (const title of ['Epoch', 'Bar', 'Side panel: Mail', 'Tab: Local page', 'Extension: Fixture extension']) assert(inventory.items.some(r => r.title === title && r.memory > 0), title);
   assert(!inventory.items.some(r => r.title.includes('Secret bank account')), 'other profile page title is redacted');
   assert(!inventory.items.some(r => r.title.includes('Secret extension')), 'other profile extension name is redacted');
   assert(inventory.items.some(r => r.title === 'Tab: Other profile'), 'other profile page shows generic label');

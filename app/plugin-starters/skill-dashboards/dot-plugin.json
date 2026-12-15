@@ -2,7 +2,7 @@
   "id": "skill-dashboards",
   "name": "Dashboards",
   "version": "1.0.0",
-  "author": "Dot",
+  "author": "Epoch",
   "description": "Chat edits, backed widgets and versioned dashboards",
   "provides": [
     "skill"
@@ -105,7 +105,7 @@
                           "dot",
                           null
                         ],
-                        "description": "dot = Dot's dot-matrix lettering"
+                        "description": "dot = Epoch's dot-matrix lettering"
                       },
                       "color": {
                         "description": "Text: hex colour such as #ff6a2b, or null to clear"
@@ -299,7 +299,7 @@
                       "dot",
                       null
                     ],
-                    "description": "dot = Dot's dot-matrix lettering"
+                    "description": "dot = Epoch's dot-matrix lettering"
                   },
                   "color": {
                     "description": "Text: hex colour such as #ff6a2b, or null to clear"
@@ -401,7 +401,7 @@
                       "dot",
                       null
                     ],
-                    "description": "dot = Dot's dot-matrix lettering"
+                    "description": "dot = Epoch's dot-matrix lettering"
                   },
                   "color": {
                     "description": "Text: hex colour such as #ff6a2b, or null to clear"

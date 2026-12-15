@@ -28,7 +28,7 @@ async function addQR(tabId, p, P) {
     if (l && wc.getURL() === before) await vault.of(P).setTotp(l.id, value);
   } catch {
     const pc = ctx?.forProfile ? ctx.forProfile(P) : ctx;
-    pc?.notify?.({ title: 'Dot · 2FA code', body: 'Could not add this QR code. Enter its setup key in Settings › Passwords.' });
+    pc?.notify?.({ title: 'Epoch · 2FA code', body: 'Could not add this QR code. Enter its setup key in Settings › Passwords.' });
   }
 }
 function menuItems(tabId, p, P) {
@@ -37,8 +37,8 @@ function menuItems(tabId, p, P) {
   let logins = [];
   try { const v = vault.of(P), url = require('./tabs').of(P)?.wcOf(tabId)?.getURL(); if (/^https?:/.test(url || '')) logins = v.listFor(url).map(l => v._find(l.id)); } catch {}
   const items = [];
-  if (p.mediaType === 'image' && logins.length) items.push({ label: 'Add to Dot as 2FA code', click: () => addQR(tabId, p, P) });
-  if (p.isEditable && logins.some(l => l?.totp)) items.push({ label: 'Fill Dot 2FA code', click: async () => {
+  if (p.mediaType === 'image' && logins.length) items.push({ label: 'Add to Epoch as 2FA code', click: () => addQR(tabId, p, P) });
+  if (p.isEditable && logins.some(l => l?.totp)) items.push({ label: 'Fill Epoch 2FA code', click: async () => {
     const wc = require('./tabs').of(P)?.wcOf(tabId); if (!wc) return;
     const url = wc.getURL(), l = await pick(P, wc, 'Fill a one-time code');
     if (!l || wc.getURL() !== url) return;

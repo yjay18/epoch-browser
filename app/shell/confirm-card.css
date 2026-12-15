@@ -1,4 +1,4 @@
-/* §325: the /do agent's Yes/No card reads like the chat's (§322): no box or accent bar, an orange dot while Dot waits, one No | Yes capsule. Loaded after the materials; doubled ids win under every theme and material. */
+/* §325: the /do agent's Yes/No card reads like the chat's (§322): no box or accent bar, an orange dot while Epoch waits, one No | Yes capsule. Loaded after the materials; doubled ids win under every theme and material. */
 #confirm#confirm { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 14px 0 6px; padding: 0;
   border: 0; border-radius: 0; background: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; text-shadow: none; }
 #confirm#confirm[hidden] { display: none; }

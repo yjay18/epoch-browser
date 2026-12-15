@@ -11,11 +11,11 @@ for (const text of ['https://a.test/', 'https://a.test/é', 'a'.repeat(200)]) {
   for (let mask = 0; mask < 8; mask++) assert.ok(cost <= qr.penalty(qr.encode(text, { version: chosen.version, mask }).cells));
 }
 for (const [text, n] of [['(3) WhatsApp', 3], [' (101) Mail', 101], ['(999999) X', 999], ['(0) Mail', 0], ['(3x) Mail', 0], ['Mail (3)', 0], ['(3)', 0], [null, 0], ['<script>(9)</script>', 0]]) assert.equal(sidebar.unreadCount(text), n);
-assert.equal(apps.fromArgv(['dot', '--site-app=' + 'a'.repeat(32)]), 'a'.repeat(32)); assert.equal(apps.fromArgv([null, '--site-app=../x']), null); assert.equal(apps.fromArgv(null), null);
+assert.equal(apps.fromArgv(['epoch', '--site-app=' + 'a'.repeat(32)]), 'a'.repeat(32)); assert.equal(apps.fromArgv([null, '--site-app=../x']), null); assert.equal(apps.fromArgv(null), null);
 for (const id of ['../x', 'a/../b', 'A'.repeat(32), 'a'.repeat(31), '', null]) { assert.equal(apps.validId(id), false); assert.throws(() => apps.partition({ id: 'default' }, id)); }
 for (const name of ['..', '../X', 'A/B', 'A:B', 'A\\B', ' A', '\nX', '']) assert.equal(apps.validName(name), false);
 for (const url of ['file:///tmp/a', 'javascript:alert(1)', 'https://u:p@x.test', 'https://x.test/\n', 'https://x.test/ a']) assert.equal(apps.webUrl(url), null);
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-wave2-')), channels = {}, sessions = new Map(), activity = [];
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-wave2-')), channels = {}, sessions = new Map(), activity = [];
 // 68: the page preload's Media Session hook runs only the page's own four handlers and answers only true/false
 {
   const vm = require('node:vm'), { inPage } = require('../preload-page');
@@ -74,7 +74,8 @@ const oldWatch = require('../safe-browsing').watch, oldBlock = require('../block
     assert.equal(apps.edit(W, { tabId: 1, url: wc.url }).ok, true);
     const result = await apps.install(W, { name: 'Fixture', icon: { kind: 'glyph', value: 'globe' }, png: 'data:image/png;base64,' + png.toString('base64') }); assert.equal(result.ok, true);
     const a = settings.of(actual).get('siteApps')[0], dest = apps.bundlePath(actual, a), info = require('plist').parse(fs.readFileSync(path.join(dest, 'Contents/Info.plist'), 'utf8'));
-    assert.equal(info.CFBundleName, 'Fixture'); assert.ok(fs.readFileSync(path.join(dest, 'Contents/MacOS/launch'), 'utf8').includes('open -n -b com.yuuv.dotbrowser --args')); assert.notEqual(apps.partition(actual, a.id), apps.partition(B, a.id)); assert.ok(fs.readFileSync(path.join(dest, 'Contents/MacOS/launch'), 'utf8').includes('--site-app=' + a.id)); assert.equal(fs.statSync(path.join(dest, 'Contents/MacOS/launch')).mode & 0o777, 0o755);
+    assert.equal(info.CFBundleName, 'Fixture'); assert.equal(info.CFBundleIdentifier, `com.yuuv.epochbrowser.site.default.${a.id}`); assert.ok(fs.readFileSync(path.join(dest, 'Contents/MacOS/launch'), 'utf8').includes('open -n -b com.yuuv.epochbrowser --args')); assert.notEqual(apps.partition(actual, a.id), apps.partition(B, a.id)); assert.ok(fs.readFileSync(path.join(dest, 'Contents/MacOS/launch'), 'utf8').includes('--site-app=' + a.id)); assert.equal(fs.statSync(path.join(dest, 'Contents/MacOS/launch')).mode & 0o777, 0o755);
+    apps.register({ ...ctx, siteAppsDir: undefined }); assert.ok(apps.bundlePath(actual, a).startsWith(path.join(tmp, 'Applications', 'Epoch Apps') + path.sep)); apps.register(ctx);
     assert.equal(settings.of(B).get('siteApps').length, 0); assert.equal(settings.create(pc(actual)).get('siteApps')[0].id, a.id);
     const record = apps.live.get('default:' + a.id); assert.ok(record); assert.ok(!record.view.webContents.prefs.nodeIntegration); assert.equal(record.chrome.webContents.prefs.preload.endsWith('preload-site-app.js'), true);
     const firstWebPage = require('../first-web-page'); let released = false;

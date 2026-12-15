@@ -158,7 +158,7 @@ async function run() {
     wc.on('preload-error', (_e, file, error) => add(failures, { id: wc.id, file, error: error.message }));
     wc.on('render-process-gone', (_e, details) => add(failures, { id: wc.id, ...details }));
   });
-  // Keep Dot's one request listener, enforcing the test's network boundary before it runs.
+  // Keep Epoch's one request listener, enforcing the test's network boundary before it runs.
   app.on('session-created', ses => {
     const register = ses.webRequest.onBeforeRequest.bind(ses.webRequest);
     const guard = listener => (d, cb) => {
@@ -200,7 +200,7 @@ async function run() {
       app.commandLine.removeSwitch('disable-blink-features');
       if (flags.length) app.commandLine.appendSwitch('disable-blink-features', flags.join(','));
     }
-    if (await smoke !== 0) throw Error('Dot smoke failed');
+    if (await smoke !== 0) throw Error('Epoch smoke failed');
     const W = main.firstWindow(); await W.shellReady;
     server = http.createServer(fixture); await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
     const url = `http://127.0.0.1:${server.address().port}/`;

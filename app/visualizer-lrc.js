@@ -916,8 +916,8 @@ if (require.main === module) {
     const run = async (track, replies, expected, status) => {
       const paths = [];
       const result = await lookup({ ...cleaned, track, duration: 180 }, {
-        base: 'http://127.0.0.1', userAgent: 'Dot/test', fetch: async (url, options) => {
-          assert.equal(options.headers['User-Agent'], 'Dot/test');
+        base: 'http://127.0.0.1', userAgent: 'Epoch/test', fetch: async (url, options) => {
+          assert.equal(options.headers['User-Agent'], 'Epoch/test');
           paths.push(url.pathname + (url.searchParams.has('q') ? '?q' : ''));
           const reply = replies.shift();
           return typeof reply === 'function' ? reply() : reply;
@@ -941,7 +941,7 @@ if (require.main === module) {
     const lineOnly = { trackName: 'Prefer', artistName: 'Fixture', duration: 180, syncedLyrics: '[00:02]Line only' };
     const wordTimed = { ...lineOnly, duration: 181, hasWordSync: true, syncedLyrics: '[00:02]Word timed', lyricsfile: yaml };
     const preferred = await lookup({ track: 'Prefer', artist: 'Fixture', album: '', duration: 180 }, {
-      base: 'http://127.0.0.1', userAgent: 'Dot/test', fetch: async url => url.pathname === '/api/get' ? missing() : json([lineOnly, wordTimed])
+      base: 'http://127.0.0.1', userAgent: 'Epoch/test', fetch: async url => url.pathname === '/api/get' ? missing() : json([lineOnly, wordTimed])
     });
     assert.equal(preferred.lines[0].wordSync, true, 'word-timed record preferred');
     // A far record does not end the search: a later search may hold the cut that matches the video (§279).
@@ -950,7 +950,7 @@ if (require.main === module) {
     const album = cutOf('Cut', 150, 'Album cut'), video = cutOf('Cut (Music Video)', 181, 'Video cut');
     const paths = [];
     const cut = await lookup({ track: 'Cut', artist: 'Fixture', album: '', duration: 180 }, {
-      base: 'http://127.0.0.1', userAgent: 'Dot/test', fetch: async url => {
+      base: 'http://127.0.0.1', userAgent: 'Epoch/test', fetch: async url => {
         paths.push(url.pathname + (url.searchParams.has('q') ? '?q' : ''));
         return url.pathname === '/api/get' ? missing()
           : json(url.searchParams.has('q') ? [album, cutOf('Another song', 180, 'Other'), video] : [album]);
@@ -986,7 +986,7 @@ if (require.main === module) {
     const right = { ...record('Moon'), artistName: 'Aria', albumName: 'Skies', duration: 181 };
     const wrong = [{ ...right, trackName: 'Moonlight', duration: 180 }, { ...right, artistName: 'Maria', duration: 180 },
       { ...right, artistName: '', duration: 180 }, { ...right, trackName: 'Moon (Live)', duration: 180 }];
-    const local = { base: 'https://fixture.invalid', userAgent: 'Dot/test' };
+    const local = { base: 'https://fixture.invalid', userAgent: 'Epoch/test' };
     let identified = false;
     assert.equal((await lookup(moon, { ...local, fetch: async () => json({ ...right, instrumental: true }),
       identify: () => { identified = true; } })).status, 'instrumental');

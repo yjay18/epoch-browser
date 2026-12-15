@@ -1,4 +1,4 @@
-/* Glass menus (§318): the typed slash menu, omnibox suggestions, the / button's catalog and the site shield in dot://settings' look (§317).
+/* Glass menus (§318): the typed slash menu, omnibox suggestions, the / button's catalog and the site shield in epoch://settings' look (§317).
    Loaded after the materials; doubled ids outrank their one-id rules (the shield's switches take three). The page is another view, so the glass is opaque, not blurred. */
 :is(#menu, #suggest, #commandPopover, #shieldMenu) {
   --g-rule: color-mix(in srgb, var(--fg) 17%, transparent);

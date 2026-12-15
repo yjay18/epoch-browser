@@ -1,4 +1,4 @@
-/* Welcome sheets and the inert spotlight share Dot's current look tokens. */
+/* Welcome sheets and the inert spotlight share Epoch's current look tokens. */
 #welcomeOverlay { position:fixed; inset:0; z-index:1000; -webkit-app-region:no-drag; color:var(--fg); }
 #welcomeOverlay[hidden], #welcomeSpot[hidden] { display:none; }
 #welcomeOverlay.sheet { display:grid; place-items:center; padding:calc(var(--bar-h) + 16px) 24px 24px; box-sizing:border-box; background:color-mix(in srgb,var(--bg) 65%,transparent); }

@@ -1,6 +1,6 @@
 // Password health (ARCHITECTURE.md 69): which saved logins are weak, reused or in a known breach. Worked out in main
 // only, never in a renderer and never for an AI: a password leaves the vault only into this module's memory for one
-// check. Breaches use Have I Been Pwned's k-anonymity range API through Dot's main-process fetch (http.js): only the first
+// check. Breaches use Have I Been Pwned's k-anonymity range API through Epoch's main-process fetch (http.js): only the first
 // 5 hex characters of a password's SHA-1 are sent, with padding, and the rest is compared here. The file keeps booleans
 // per login id and the check's time; never a password, hash or prefix. File: <profile>/password-health.json.
 // Self-check (plain Node, a local fake range server): node test/wave3-guard.js

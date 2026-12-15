@@ -14,7 +14,7 @@ const F = require('../feedback');
   const source = 'f16c01da'.repeat(5), stamp = source.slice(0, 12);
   const packaged = metaInfo({...meta, platform:'darwin', revision:source});
   assert.equal(packaged.build, stamp);
-  assert.equal(packaged.metaLine, 'Dot 1.2.3 · ' + stamp + ' · macOS fixture · Apple chip');
+  assert.equal(packaged.metaLine, 'Epoch Browser 1.2.3 · ' + stamp + ' · macOS fixture · Apple chip');
   const sent = F.buildPayload({note:'report', build:'forged'}, prep, packaged).payload;
   assert.equal(sent.build, stamp);
   assert.ok(!JSON.stringify(sent).includes(source));

@@ -22,7 +22,7 @@ function validate(value) {
 }
 const partition = (P, id) => { if (!validId(id) || !/^(?:default|[a-z0-9]{8})$/.test(P.id)) throw new Error('Invalid app id'); return `persist:site-app-${P.id}-${id}`; };
 let ctx;
-const basePath = () => ctx.siteAppsDir || (ctx.isTest ? path.join(ctx.root, 'Applications', 'Dot Apps') : path.join(require('node:os').homedir(), 'Applications', 'Dot Apps'));
+const basePath = () => ctx.siteAppsDir || (ctx.isTest ? path.join(ctx.root, 'Applications', 'Epoch Apps') : path.join(require('node:os').homedir(), 'Applications', 'Epoch Apps'));
 // Profile suffixes avoid collisions between equally named apps in different profiles.
 const bundlePath = (P, a) => { partition(P, a.id); if (!validName(a.name)) throw new Error('Invalid app name'); return path.join(basePath(), `${a.name}${P.id === 'default' ? '' : ' (' + P.id + ')'}.app`); };
 function writeLauncher(P, a, png) {
@@ -33,9 +33,9 @@ function writeLauncher(P, a, png) {
   const tmp = fs.mkdtempSync(path.join(basePath(), '.install-'));
   try {
     fs.mkdirSync(path.join(tmp, 'Contents', 'MacOS'), { recursive: true }); fs.mkdirSync(path.join(tmp, 'Contents', 'Resources'));
-    fs.writeFileSync(path.join(tmp, 'Contents', 'Info.plist'), plist().build({ CFBundleName: a.name, CFBundleDisplayName: a.name, CFBundleIdentifier: `com.yuuv.dotbrowser.site.${P.id}.${a.id}`, CFBundleVersion: '1', CFBundlePackageType: 'APPL', CFBundleExecutable: 'launch', CFBundleIconFile: 'icon.png' }), { mode: 0o600 });
+    fs.writeFileSync(path.join(tmp, 'Contents', 'Info.plist'), plist().build({ CFBundleName: a.name, CFBundleDisplayName: a.name, CFBundleIdentifier: `com.yuuv.epochbrowser.site.${P.id}.${a.id}`, CFBundleVersion: '1', CFBundlePackageType: 'APPL', CFBundleExecutable: 'launch', CFBundleIconFile: 'icon.png' }), { mode: 0o600 });
     fs.writeFileSync(path.join(tmp, 'Contents', 'Resources', 'icon.png'), png, { mode: 0o600 });
-    fs.writeFileSync(path.join(tmp, 'Contents', 'MacOS', 'launch'), `#!/bin/sh\nexec /usr/bin/open -n -b com.yuuv.dotbrowser --args --site-app=${a.id} --profile=${P.id}\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(tmp, 'Contents', 'MacOS', 'launch'), `#!/bin/sh\nexec /usr/bin/open -n -b com.yuuv.epochbrowser --args --site-app=${a.id} --profile=${P.id}\n`, { mode: 0o755 });
     fs.renameSync(tmp, dest);
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   return dest;
@@ -45,7 +45,7 @@ function ownedBundle(P, a) {
   if (!fs.existsSync(dest)) return null;
   if (fs.lstatSync(dest).isSymbolicLink()) throw new Error('Invalid app launcher');
   let info; try { info = plist().parse(fs.readFileSync(path.join(dest, 'Contents', 'Info.plist'), 'utf8')); } catch { return null; } // damaged: leave it, never block uninstall
-  if (info.CFBundleIdentifier !== `com.yuuv.dotbrowser.site.${P.id}.${a.id}`) throw new Error('This launcher belongs to another app');
+  if (info.CFBundleIdentifier !== `com.yuuv.epochbrowser.site.${P.id}.${a.id}`) throw new Error('This launcher belongs to another app');
   return dest;
 }
 function edit(W, p) {
@@ -141,7 +141,7 @@ async function manage(W, p) {
   // Chromium holds partition files open. Queue deletion before any sessions are prepared next launch.
   const pending = path.join(P.dir, 'site-app-trash.json'), saved = require('./store').readJson(pending, 16384), queued = Array.isArray(saved) ? saved : [];
   const trash = [...new Set([...queued.filter(validId), a.id])];
-  if (trash.length > 400) throw new Error('Restart Dot to finish removing apps');
+  if (trash.length > 400) throw new Error('Restart Epoch to finish removing apps');
   require('./store').writePrivate(pending, JSON.stringify(trash));
   const staged = dest && path.join(basePath(), '.remove-' + a.id);
   if (dest) fs.renameSync(dest, staged);

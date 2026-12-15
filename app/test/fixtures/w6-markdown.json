@@ -1,11 +1,11 @@
 {
   "owner": "| | Terra @ effort max | Terra Pro |\n|---|---|---|\n| Mode | Strongest *standard-mode* attempt | **Pro** |\n| Effort | Max | Mode change |\n\nThe practical difference is that **max effort is the strongest *standard-mode* attempt; pro is a mode change on top of that**, not a stronger effort setting.",
   "emphasis": "**bold with *italic*** and *italic with **bold*** and ***both***. __bold with _italic___ and _italic with __bold___ and ___both___. Keep snake_case and word__part__word alone. ~~Strike **bold**~~.",
-  "table": "| Left | Center | Right |\n|:---|:---:|---:|\n| **Bold** | `a\\|b` | ~~Gone~~ |\n| [Dot](https://example.test) | *Em* | a\\|b |",
+  "table": "| Left | Center | Right |\n|:---|:---:|---:|\n| **Bold** | `a\\|b` | ~~Gone~~ |\n| [Epoch](https://example.test) | *Em* | a\\|b |",
   "tasks": "- [ ] Open\n- [x] Done\n  - Nested *item*\n    1. Ordered\n    2. Two\n- [X] Also done",
   "blocks": "# One\n## Two\n### Three\n#### Four\n\n> Quoted **bold**\n>\n> - Item\n>   - Nested\n\n---\n\n3. Third\n   1. Child\n   2. Child two\n4. Fourth\n\nFirst line\nsecond line\n\nNext paragraph.",
   "code": "Before `inline *code*` and `` `ticks` ``.\n\n```js\nconst text = '<script> & **text**';\n```\n\n~~~text\nTilde fence\n~~~",
-  "links": "[**Dot**](https://example.test/a_(b)) and <https://example.test/path> and https://example.test/path. http://example.test/a_(b).",
+  "links": "[**Epoch**](https://example.test/a_(b)) and <https://example.test/path> and https://example.test/path. http://example.test/a_(b).",
   "xss": "<script>alert('x')</script> <img src=x onerror=alert(1)> <b onclick=bad>HTML</b> [Bad](javascript:alert(1)) [Bad](data:text/html,test) [Bad](java\\script:bad) ![No image](https://example.test/image.png) <a href=javascript:bad onerror=bad>Tag</a> [Safe](https://example.test/\"onerror=bad) &lt;script&gt;",
   "unfinished": "| A | B |\n|---|---|\n| One |",
   "unclosedFence": "```js\nconst x = '<img onerror=bad>';",

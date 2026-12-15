@@ -1,4 +1,4 @@
-// Playback belongs to a trusted Dot document, never to the website. Nothing persists beyond this view.
+// Playback belongs to a trusted Epoch document, never to the website. Nothing persists beyond this view.
 'use strict';
 (async () => {
   const api = window.dotRead, media = window.dotMedia, $ = id => document.getElementById(id), core = window.DotReadAloud;

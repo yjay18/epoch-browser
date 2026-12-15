@@ -14,7 +14,7 @@ const DECOY = `<!doctype html><title>Decoy fixture</title><div id="onetrust-cons
 const DECOY_INSIDE = `<!doctype html><title>Decoy fixture</title><div id="onetrust-consent-sdk"><div id="onetrust-banner-sdk" style="position:fixed;bottom:0;padding:16px;background:#eee">We use cookies
   <button id="onetrust-reject-all-handler" onclick="document.title='clicked'">Accept all</button></div></div>`;
 const FP = `<!doctype html><title>Canvas fixture</title><canvas id="c" width="220" height="60"></canvas><script>
-  const x = document.getElementById('c').getContext('2d'); x.fillStyle = '#f60'; x.fillRect(0, 0, 220, 60); x.fillStyle = '#123'; x.font = '18px serif'; x.fillText('Dot fingerprint 1234', 8, 36);</script>`;
+  const x = document.getElementById('c').getContext('2d'); x.fillStyle = '#f60'; x.fillRect(0, 0, 220, 60); x.fillStyle = '#123'; x.font = '18px serif'; x.fillText('Epoch fingerprint 1234', 8, 36);</script>`;
 
 module.exports = Object.assign(async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExports, invoke }) => {
   const settings = require('../settings-store'), store = settings.of(P0), vault = require('../vault'), health = require('../password-health');
@@ -47,7 +47,7 @@ module.exports = Object.assign(async ({ S, check, until, sleep, tabs, W, loaded,
     const fa = await open(at('fp-a.test', '/fp')), fb = await open(at('fp-b.test', '/fp'));
     const seen = id => W(id).executeJavaScript(`[document.getElementById('c').toDataURL(), document.getElementById('c').toDataURL(), navigator.hardwareConcurrency]`);
     const [a1, a2, cores] = await seen(fa), [b1] = await seen(fb), [ca, cb] = [await clean(fa), await clean(fb)];
-    check('G canvas readback gets noise in the page, never in Dot\'s own world', a1 !== ca && ca === cb);
+    check('G canvas readback gets noise in the page, never in Epoch\'s own world', a1 !== ca && ca === cb);
     check('G the noise is stable within a site and differs across sites', a1 === a2 && a1 !== b1);
     check('G the CPU count is a common value no higher than the real one', [2, 4, 8].includes(cores) && cores <= require('node:os').cpus().length, cores);
     check('G overrides read as native code', await W(fa).executeJavaScript(`HTMLCanvasElement.prototype.toDataURL.toString() === 'function toDataURL() { [native code] }'`));
@@ -61,7 +61,7 @@ module.exports = Object.assign(async ({ S, check, until, sleep, tabs, W, loaded,
     // 1920x1080 readback: the noise is a bounded number of keyed pixels, so it costs a few ms, not a full pass
     const bench = `(() => { const c = document.createElement('canvas'); c.width = 1920; c.height = 1080; const x = c.getContext('2d');
       const g = x.createLinearGradient(0, 0, 1920, 1080); g.addColorStop(0, '#f60'); g.addColorStop(1, '#123'); x.fillStyle = g; x.fillRect(0, 0, 1920, 1080);
-      x.fillStyle = '#fff'; x.font = '48px serif'; for (let i = 0; i < 20; i++) x.fillText('Dot fingerprint ' + i, 20, 50 + i * 50);
+      x.fillStyle = '#fff'; x.font = '48px serif'; for (let i = 0; i < 20; i++) x.fillText('Epoch fingerprint ' + i, 20, 50 + i * 50);
       const med = a => a.sort((p, q) => p - q)[a.length >> 1], gi = [], du = [];
       for (let i = 0; i < 7; i++) { let t = performance.now(); x.getImageData(0, 0, 1920, 1080); gi.push(performance.now() - t); t = performance.now(); c.toDataURL(); du.push(performance.now() - t); }
       return { getImageData: Math.round(med(gi)), toDataURL: Math.round(med(du)) }; })()`;

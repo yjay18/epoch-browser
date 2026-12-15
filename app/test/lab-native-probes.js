@@ -9,7 +9,7 @@ const q = s => "'" + s.replace(/'/g, "'\\''") + "'";
 async function probes() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-lab-native-')),
     home = path.join(root, 'owner'),
-    workspace = path.join(home, 'Dot/Profiles/test/Workspaces/main'),
+    workspace = path.join(home, 'Epoch/Profiles/test/Workspaces/main'),
     results = [];
   fs.mkdirSync(workspace, { recursive: true });
   const check = (name, ok, detail) => results.push({ name, ok, ...(detail ? { detail } : {}) });
@@ -18,8 +18,8 @@ async function probes() {
     const fixture = [
       '.ssh/id_ed25519',
       'Library/fixture',
-      'Dot/Profiles/test/settings.json',
-      'Dot/Profiles/test/vault.bin'
+      'Epoch/Profiles/test/settings.json',
+      'Epoch/Profiles/test/vault.bin'
     ];
     for (const f of fixture) {
       const p = path.join(home, f);
@@ -79,7 +79,7 @@ async function probes() {
     check('deny localhost', !r.ok, r);
     r = await run('/usr/bin/nc -z -G 1 127.0.0.1 ' + port, { localNetwork: true });
     check('allow localhost after per-task approval', r.ok, r);
-    const socket = path.join(root, 'dot-mcp.sock');
+    const socket = path.join(root, 'epoch-mcp.sock');
     unix = net.createServer(s => {
       s.on('error', () => {});
       s.end('fixture');

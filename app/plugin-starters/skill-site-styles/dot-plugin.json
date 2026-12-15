@@ -2,7 +2,7 @@
   "id": "skill-site-styles",
   "name": "Site styles",
   "version": "1.0.0",
-  "author": "Dot",
+  "author": "Epoch",
   "description": "Restyle the live website with CSS drafts; reader mode and translation on request",
   "provides": [
     "skill"

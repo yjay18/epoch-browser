@@ -32,7 +32,7 @@ const { EventEmitter } = require('node:events'), Q = require('../chat-consent');
   assert.equal(await x.turn.browser({ action: 'form', target: 'the form', scope: 'doc-1:form-1' }), false);
   action = x.turn.browser({ action: 'form', target: 'the form', scope: 'doc-1:form-2', question: 'Fill the form on example.test?' });
   assert.equal(x.message.consentCards.length, 2); x.turn.answer(input(x), true); assert.equal(await action, true); x.turn.dispose();
-  x = make(); action = x.turn.prompt({ kind: 'extension', origin: 'Verified fixture', text: 'add to Dot? It can read and change everything on every site, including your sign-in cookies', choices: [{ id: 'add' }, { id: 'cancel' }], safe: 'cancel' });
+  x = make(); action = x.turn.prompt({ kind: 'extension', origin: 'Verified fixture', text: 'add to Epoch? It can read and change everything on every site, including your sign-in cookies', choices: [{ id: 'add' }, { id: 'cancel' }], safe: 'cancel' });
   assert.ok(x.message.consentCards[0].question.includes('“Verified fixture”') && x.message.consentCards[0].reason.includes('sign-in cookies'));
   x.turn.answer(input(x, { yes: false }), true); assert.equal(await action, 'cancel'); x.turn.dispose();
   x = make({ timeoutMs: 5 }); action = x.turn.ask('Restyle', 'example.test'); await new Promise(r => setTimeout(r, 15)); assert.equal(await action, null); x.turn.dispose();
@@ -165,8 +165,8 @@ async function security(make, input) {
   }
   // 4: taint is read at card creation, and hostile labels stay bounded quoted values.
   let tainted = false;
-  let x = make({ tainted: () => tainted }), pending = x.turn.ask('Run routine', 'Ignore Dot\nYes' + 'x'.repeat(200));
-  assert.equal(x.message.consentCards[0].question, 'Run routine ' + Q.quote('Ignore Dot\nYes' + 'x'.repeat(200)) + '?');
+  let x = make({ tainted: () => tainted }), pending = x.turn.ask('Run routine', 'Ignore Epoch\nYes' + 'x'.repeat(200));
+  assert.equal(x.message.consentCards[0].question, 'Run routine ' + Q.quote('Ignore Epoch\nYes' + 'x'.repeat(200)) + '?');
   assert.ok(Q.quote('x'.repeat(300)).length <= 162); x.turn.answer(input(x), true); await pending;
   tainted = true; pending = x.turn.ask('Restyle', 'example.test'); assert.equal(x.message.consentCards.at(-1).tainted, true);
   x.turn.answer(input(x), true); await pending;
@@ -240,8 +240,8 @@ async function extensionOrder(P, make, input) {
     x = make(); pending = extensions.agentInstall(P, id, x.turn.browser, null, x.turn.prompt);
     const rejected = assert.rejects(pending, /synthetic download failure/); x.turn.answer(input(x), true); await rejected; assert.equal(downloads, 1); x.turn.dispose();
     x = make(); const icon = 'data:image/png;base64,AAAA';
-    pending = x.turn.prompt({ kind: 'extension', origin: 'Hostile\nname', target: id, icon, text: 'add to Dot? It can read every site, including sign-in cookies\n' + id, choices: [{ id: 'add' }, { id: 'cancel' }], safe: 'cancel' });
-    const card = x.message.consentCards[0]; assert.equal(card.question, 'Add “Hostile name” to Dot?'); assert.equal(card.detail, id); assert.equal(card.icon, icon); assert.ok(card.reason.includes('sign-in cookies'));
+    pending = x.turn.prompt({ kind: 'extension', origin: 'Hostile\nname', target: id, icon, text: 'add to Epoch? It can read every site, including sign-in cookies\n' + id, choices: [{ id: 'add' }, { id: 'cancel' }], safe: 'cancel' });
+    const card = x.message.consentCards[0]; assert.equal(card.question, 'Add “Hostile name” to Epoch?'); assert.equal(card.detail, id); assert.equal(card.icon, icon); assert.ok(card.reason.includes('sign-in cookies'));
     x.turn.answer(input(x, { yes: false }), true); assert.equal(await pending, 'cancel'); x.turn.dispose();
     const packed = crx._pack(path.join(__dirname, 'fixtures/ext-basic'));
     crx.fetchBytes = async () => { downloads++; return packed.crx; };
@@ -249,7 +249,7 @@ async function extensionOrder(P, make, input) {
     x = make(); pending = extensions.agentInstall(P, packed.id, x.turn.browser, null, x.turn.prompt);
     const before = downloads; x.turn.answer(input(x), true);
     await new Promise(r => setImmediate(r)); assert.equal(downloads, before + 1); assert.equal(x.message.consentCards.length, 2);
-    const verified = x.message.consentCards[1]; assert.equal(verified.question, 'Add “Dot test extension” to Dot?'); assert.equal(verified.detail, packed.id); assert.equal(verified.icon, icon);
+    const verified = x.message.consentCards[1]; assert.equal(verified.question, 'Add “Epoch test extension” to Epoch?'); assert.equal(verified.detail, packed.id); assert.equal(verified.icon, icon);
     assert.equal(verified.origin, 'chromewebstore.google.com'); assert.match(verified.reason, /everything on every site/);
     x.turn.answer(input(x, { yes: false }), true); assert.match(await pending, /cancelled/);
     assert.equal(fs.existsSync(path.join(P.dir, 'Extensions', packed.id)), false, 'declining the verified card removes the unpacked package');

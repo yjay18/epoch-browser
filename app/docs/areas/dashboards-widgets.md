@@ -66,7 +66,7 @@ Add one entry to its bundle’s designs list (the registry flattens available de
 
 §157 adds Tide, Eclipse, Pulsar, Bloom, Contour and Lunar. Each is one GLSL `art`/`order` pair on the shared `pages/themes/field.js` host, which owns the lifecycle, moments, dashboard ink and pointer easing; a further analytic design needs only a new file of that shape, a registry row and the two script tags.
 
-§168 adds two ready gallery widgets: Plan usage (`dot` source `plans`, a table from Dot's own counters per plan, no model call) and News (a feed recipe over one keyless news feed, hourly; a topic uses that feed's search URL).
+§168 adds two ready gallery widgets: Plan usage (`dot` source `plans`, a table from Epoch's own counters per plan, no model call) and News (a feed recipe over one keyless news feed, hourly; a topic uses that feed's search URL).
 
 §145 keeps Weather's ambient rain when the forecast is unavailable and hides its forecast line; actual forecasts still select the appropriate weather field. Freeze supplies synthetic rain unless explicitly overridden with `weather:null`, and Weather uses its prototype's fixed 17.25-second particle phase. Murmuration renders its original transparent flock layer before compositing over the sky in the same context; Orrery integrates solar grain at bounded resolution. Registry `clock` metadata places Home's HTML above the art (including responsive rules and Flip-dot's omitted clock), and `coverage` records prototype-specific spatial minima. Preserve Nebula's strict volume thresholds when admitting Mercury's intentionally small rest cluster. `test/shotDotted.js` captures complete frozen Home pages through the shot runner.
 
@@ -126,7 +126,7 @@ Add one entry to its bundle’s designs list (the registry flattens available de
 - [pages/themes/pinscreen.js](../../pages/themes/pinscreen.js) — Pinscreen III&#39;s approved pin field, raking light and choreography, driven by the theme host.
 - [pages/themes/pulsar.js](../../pages/themes/pulsar.js) — Pulsar: stacked ridgelines drawn in dots, nearer lines hiding farther ones; one line runs orange.
 - [pages/themes/terrain.js](../../pages/themes/terrain.js) — Terrain v4&#39;s approved survey, atmosphere and choreography, driven by the theme host.
-- [pages/themes/theme.css](../../pages/themes/theme.css) — Built-in theme surfaces share Dot&#39;s Look; dashboard geometry stays owned by dashboard.css.
+- [pages/themes/theme.css](../../pages/themes/theme.css) — Built-in theme surfaces share Epoch&#39;s Look; dashboard geometry stays owned by dashboard.css.
 - [pages/themes/tide.js](../../pages/themes/tide.js) — Tide: a dot-matrix sea in perspective. Swells travel through dot size; a low orange sun sets on the horizon.
 - [pages/themes/weather.js](../../pages/themes/weather.js) — Weather v5&#39;s approved particle field, camera and daylight volume, driven by the theme host.
 - [pages/widget-designs.css](../../pages/widget-designs.css) — Named designs &#40;§165&#41;: card tokens and a few type rules over the shared template chrome. Explicit looks still win: they are inline card tokens.

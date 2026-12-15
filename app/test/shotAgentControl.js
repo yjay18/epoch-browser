@@ -70,7 +70,7 @@ module.exports = async ({ p, profile, tabs, web, url, shell, S, until, overlay, 
       await sleep(settle);
       await S('panel.dataset.kind="do"; agentQ.textContent=' + JSON.stringify(goal) +
         '; agentLog.replaceChildren(); agentOut.replaceChildren(); agentFollow.hidden=false; setBusy(true); showPanel(); true');
-      const sample = {id:'t4000',ownerKind:'agent',owner:'Dot agent',label:goal,state:'running',step:'Checking fares',returnTo:'bar'};
+      const sample = {id:'t4000',ownerKind:'agent',owner:'Epoch agent',label:goal,state:'running',step:'Checking fares',returnTo:'bar'};
       await S('panelTaskId="t4000";setTasks(['+JSON.stringify(sample)+']);true');
       await overlay(true);
       for (const text of ['Reading rail.example', 'Comparing departures', 'Checking fares']) shell.send('agent:log', {kind:'tool', text});
@@ -113,7 +113,7 @@ module.exports = async ({ p, profile, tabs, web, url, shell, S, until, overlay, 
       setDock(false);
     }
     plugins.configure({theme:'dot-dark'});
-    for (const [i, owner] of ['Dot chat','Rail planner','Dot agent'].entries()) {
+    for (const [i, owner] of ['Epoch chat','Rail planner','Epoch agent'].entries()) {
       const g = ghost.open({ owner, ownerKind: i===1 ? 'mcp' : 'agent', isolated:i===1, taskCount:0 });
       ghosts.push(g);
       await g.navigate(url + 'd1/' + ['rail','return','refunds'][i]);
@@ -214,7 +214,7 @@ module.exports = async ({ p, profile, tabs, web, url, shell, S, until, overlay, 
       const live = await ghosts[i].replayId();
       const row = (await stored.list()).find(r=>r.id===live);
       const data = (await stored.frame(live,row.frames.at(-1).n)).split(',')[1];
-      const archived = await stored.start('Dot chat');
+      const archived = await stored.start('Epoch chat');
       await stored.append(archived,data,name);
       await stored.end(archived); ids.push(archived);
     }

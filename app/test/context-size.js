@@ -46,7 +46,7 @@ function measure(P) {
         ...chat,
         system:
           before.chatSystem +
-          '\nYou may use change_look when the user explicitly asks to change Dot. Public look context: ' +
+          '\nYou may use change_look when the user explicitly asks to change Epoch. Public look context: ' +
           context,
         tools: before.chatTools
       }),

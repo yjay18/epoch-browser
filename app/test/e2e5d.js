@@ -43,7 +43,7 @@ module.exports = async h => {
       return { dl: Math.abs(a.left - v.left), dw: Math.abs(a.width - v.width), dt: Math.abs(a.top - v.top), color: getComputedStyle(document.getElementById('cmd')).color }; })()`);
     check('5d the address is drawn exactly over the field (which keeps the value)', geo.dl <= 1 && geo.dw <= 1 && geo.dt <= 1 && geo.color === 'rgba(0, 0, 0, 0)', geo);
     set = tabs.openSettings(); await loaded(set);
-    check('5d a Dot page reads as dot://settings', !!await until(async () => (await bar()).value === 'dot://settings'), await bar());
+    check('5d an Epoch page reads as epoch://settings', !!await until(async () => (await bar()).value === 'epoch://settings'), await bar());
     tabs.close(set); set = null;
     const homeId = (tabs.list().tabs.find(t => t.isHome) || {}).id;
     if (homeId) {
@@ -123,10 +123,10 @@ module.exports = async h => {
     check('5d ⌘L focuses the bar with the whole URL selected', !!b && b.value === url && b.start === 0 && b.end === url.length, b);
     esc(); await until(async () => !(await bar()).focused);
 
-    // the Ask icon: an empty "Ask Dot…" prompt; idle, the URL stays and the icon stays accent; again: back to Search
+    // the Ask icon: an empty "Ask Epoch…" prompt; idle, the URL stays and the icon stays accent; again: back to Search
     await S(`document.getElementById('barMode').click(); true`);
     b = await until(async () => { const x = await bar(); return x.ask && x.focused && x; });
-    check('5d the Ask icon clears the bar to an empty Ask Dot… prompt', !!b && b.value === '' && b.placeholder === 'Ask Dot…', b);
+    check('5d the Ask icon clears the bar to an empty Ask Epoch… prompt', !!b && b.value === '' && b.placeholder === 'Ask Epoch…', b);
     await S(`document.getElementById('cmd').blur(); true`);
     b = await bar();
     // a hidden test window runs no transitions, so the icon is read with its colour transition off
@@ -136,7 +136,7 @@ module.exports = async h => {
     check('5d in Ask mode the idle bar still shows the URL, with the accent icon', b.ask && b.value === url && b.idle && tint.icon === tint.want && tint.pressed === 'true', { b, tint });
     await click(at.x, at.y);
     b = await bar();
-    check('5d focusing in Ask mode gives an empty prompt again', b.ask && b.focused && b.value === '' && b.placeholder === 'Ask Dot…', b);
+    check('5d focusing in Ask mode gives an empty prompt again', b.ask && b.focused && b.value === '' && b.placeholder === 'Ask Epoch…', b);
     await S(`document.getElementById('cmd').blur(); true`);
     shell.send('ui:focus', { target: 'address' });
     b = await until(async () => { const x = await bar(); return x.focused && x; });
@@ -293,10 +293,10 @@ module.exports = async h => {
     const pageText = await SW.executeJavaScript(`document.documentElement.outerHTML + [...document.querySelectorAll('input')].map(i => i.value).join('|')`);
     check('5d the settings page never holds a value', !values.some(v => pageText.includes(v)));
     // 4. the launch flag, through the running app's second-instance forwarding: the same card, then one short card
-    check('5d --import-keys reads the path after the flag, also reordered or as =path', mainExports.importArg(['/a/Dot', '--import-keys', 'k.env'], '/tmp/x') === path.join('/tmp/x', 'k.env')
-      && mainExports.importArg(['/a/Dot', '--import-keys', '--allow-file-access-from-files', '.', '/abs/k.env']) === '/abs/k.env'
-      && mainExports.importArg(['/a/Dot', '--import-keys=~/dot-fixture-never-read.env']) === path.join(os.homedir(), 'dot-fixture-never-read.env')
-      && mainExports.importArg(['/a/Dot', '--import-keys']) === '' && mainExports.importArg(['/a/Dot']) === null);
+    check('5d --import-keys reads the path after the flag, also reordered or as =path', mainExports.importArg(['/a/Epoch', '--import-keys', 'k.env'], '/tmp/x') === path.join('/tmp/x', 'k.env')
+      && mainExports.importArg(['/a/Epoch', '--import-keys', '--allow-file-access-from-files', '.', '/abs/k.env']) === '/abs/k.env'
+      && mainExports.importArg(['/a/Epoch', '--import-keys=~/dot-fixture-never-read.env']) === path.join(os.homedir(), 'dot-fixture-never-read.env')
+      && mainExports.importArg(['/a/Epoch', '--import-keys']) === '' && mainExports.importArg(['/a/Epoch']) === null);
     tap(true);
     require('electron').app.emit('second-instance', {}, [process.execPath, '--profile=' + P0.id, '--import-keys', 'groq.env'], dir);
     c = await until(() => card(), 8000);
@@ -317,7 +317,7 @@ module.exports = async h => {
     const plain = [];
     const walk = d => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (e.isFile() && fs.statSync(p).size < 4e6) { const t = fs.readFileSync(p); if (values.some(v => t.includes(v))) plain.push(path.relative(h.app.getPath('userData'), p)); } } };
     try { walk(h.app.getPath('userData')); } catch {}
-    check('5d no file in Dot\'s data holds a key in plain text', plain.length === 0, plain);
+    check('5d no file in Epoch\'s data holds a key in plain text', plain.length === 0, plain);
     shell.removeListener('console-message', onConsole);
   } finally {
     dialog.showOpenDialog = savedDialog;

@@ -1,6 +1,6 @@
-// §199: presentation mode. On while a page in Dot shares the screen (from the screen card's Share until that tab goes to
+// §199: presentation mode. On while a page in Epoch shares the screen (from the screen card's Share until that tab goes to
 // another page or closes) or by /present. While on: the other tabs' titles and icons and the bookmarks bar are hidden,
-// site and Dot notifications wait, and sensitive pages (sign-in, account and bank pages, or a page with a password field)
+// site and Epoch notifications wait, and sensitive pages (sign-in, account and bank pages, or a page with a password field)
 // are blurred while they show. A bar strip says "Presenting" with End. Nothing is saved.
 'use strict';
 const state = new WeakMap(); // W -> { manual, sharing: Set<webContents> }
@@ -10,7 +10,7 @@ let ctx;
 const of = W => { let s = state.get(W); if (!s) state.set(W, s = { manual: false, sharing: new Set() }); return s; };
 const on = W => { const s = state.get(W); return !!s && (s.manual || s.sharing.size > 0); };
 const windows = () => ctx?.windows?.() || [];
-/** Any window presenting: Dot's own notifications wait (they are not per window). */
+/** Any window presenting: Epoch's own notifications wait (they are not per window). */
 const anyOn = () => windows().some(on);
 /** A window of P presenting: its sites' notifications wait; its bar has no bookmarks row. */
 const onFor = P => !!P && windows().some(W => W.profile?.id === P.id && on(W));

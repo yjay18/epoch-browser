@@ -44,7 +44,7 @@ module.exports = async ({ check, until, P0, mainExports, invoke, base, loaded })
   cwc.emit('render-process-gone', {}, { reason: 'crashed', exitCode: 9 });
   await until(() => require('../tabs').errorOf(cwc.getURL())?.kind === 'crash' && !cwc.isLoading());
   check('F: crash page keeps earlier history', cwc.navigationHistory.getAllEntries().some(e => e.url.includes('crash-before')));
-  check('F: crashed tab shows Dot Reload page', await cwc.executeJavaScript(`document.getElementById('what').textContent==='This tab crashed' && document.getElementById('retry').textContent==='Reload'`));
+  check('F: crashed tab shows Epoch Reload page', await cwc.executeJavaScript(`document.getElementById('what').textContent==='This tab crashed' && document.getElementById('retry').textContent==='Reload'`));
   cwc.emit('unresponsive');
   await until(() => [...W.prompts.values()].some(p => p.ask.kind === 'hung'));
   const hung = [...W.prompts.values()].find(p => p.ask.kind === 'hung');
@@ -61,7 +61,7 @@ module.exports = async ({ check, until, P0, mainExports, invoke, base, loaded })
       "!crashLog.disabled && !resumeDays.disabled && !updateAuto.disabled && memoryStatus.textContent.includes('read-only') && updateStatus.textContent.includes('read-only')")) &&
       JSON.stringify(await I('[crashLog.checked, resumeDays.value, updateAuto.checked]')) === JSON.stringify(before));
   } finally { dataStore.readJson(protectedFile); if (warn) dataStore.readJson.unreadable.delete('settings.json'); }
-  const fixture = path.join(P0.dir, 'f-preview.dotbackup'), originalPick = dialog.showOpenDialog;
+  const fixture = path.join(P0.dir, 'f-preview.epochbackup'), originalPick = dialog.showOpenDialog;
   const folder = fs.mkdtempSync(path.join(P0.dir,'schedule-test-'));
   try {
     let dest = folder;
@@ -81,7 +81,7 @@ module.exports = async ({ check, until, P0, mainExports, invoke, base, loaded })
     const actual=await I("dotInternal.backup.status()");
     check('368 the actual archive, status and weekly schedule agree without returning a password', !!saved &&
       actual.weekly && actual.last && !('password' in actual) && await I("backupWeekly.checked && !backupPassword.value") &&
-      fs.readdirSync(folder).filter(n=>n.endsWith('.dotbackup')).length===1,await I('backupStatus.textContent'));
+      fs.readdirSync(folder).filter(n=>n.endsWith('.epochbackup')).length===1,await I('backupStatus.textContent'));
     const rename=fs.renameSync;
     try {
       fs.renameSync=function(from,to,...args) {
@@ -164,7 +164,7 @@ module.exports = async ({ check, until, P0, mainExports, invoke, base, loaded })
       }
     })()`);
     check('378 About copies the full verified id and engine versions and reports clipboard refusal',
-      report.label === 'Copied' && report.denied === 'Copy failed' && report.version === 'Dot ' + pkg.version &&
+      report.label === 'Copied' && report.denied === 'Copy failed' && report.version === 'Epoch Browser ' + pkg.version &&
       report.build === 'Build ' + fixtureId.slice(0,12) && report.copied.includes(fixtureId) &&
       report.copied.includes(process.versions.chrome) && !report.copied.includes(P0.dir) && !report.copied.includes('://'));
   } finally {

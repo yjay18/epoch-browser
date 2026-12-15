@@ -1,6 +1,6 @@
-# Dot agent contract
+# Epoch agent contract
 
-Dot is a macOS Electron browser: Chromium/castLabs, CommonJS JavaScript, HTML and CSS.
+Epoch is a macOS Electron browser: Chromium/castLabs, CommonJS JavaScript, HTML and CSS.
 The application and its checks live in `app/`; use Node tooling without new dependencies.
 Root `road.html`, `cars/`, `gallery.html`, `index.html` and `checkpoint/` are protected.
 Never edit those unrelated static assets, including during formatting or cleanup.
@@ -14,7 +14,7 @@ Open only the linked section of `app/ARCHITECTURE.md`; do not load the entire lo
 Area pages own current rules; the architecture log owns historical rationale.
 [Workflow](app/docs/workflow.md) owns execution depth, evidence and review.
 [Testing](app/docs/testing.md) owns safe commands and suite selection.
-[Using Dot](app/docs/using-dot.md) owns product guidance.
+[Using Epoch](app/docs/using-dot.md) owns product guidance.
 
 ## Work and evidence
 
@@ -32,7 +32,7 @@ Never claim a check or interaction passed without observing its result.
 
 Run `cd app && npm run check`; it includes docs drift and every existing Node check.
 Select additional checks by area and risk using [testing.md](app/docs/testing.md).
-Never use real Dot data (`~/Library/Application Support/Dot`) in tests.
+Never use real Epoch or legacy Dot data (`~/Library/Application Support/Epoch Browser` or `~/Library/Application Support/Dot`) in tests.
 Never use real browser profiles, the Keychain or `~/.config/dot/test-keys.env` in tests.
 Use disposable fixture paths, fake providers and mocked secrets/devices only.
 Never launch the packaged app in tests; tests stay hidden with no owner-screen windows.
@@ -56,7 +56,7 @@ Keep credentials, field values and personal data out of prompts, logs and fixtur
 Use lanes at `../dot-wt/<branch>` from the main checkout.
 Symlink each lane’s `app/node_modules` to the main checkout’s `app/node_modules`.
 Do not reinstall dependencies or change the lockfile to prepare a lane.
-Install to `/Applications` only when Dot is closed and installation is authorized.
+Install to `/Applications` only when Epoch is closed and installation is authorized.
 Commit as the configured identity with plain messages.
 Ask before pushing; never imply a local check proves a merge, deploy or release.
 Do not bypass hooks, signing, sandboxing, privacy or release gates.

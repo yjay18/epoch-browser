@@ -2,7 +2,7 @@
   "id": "hk-street",
   "name": "Hong Kong street",
   "version": "0.3.0",
-  "author": "Dot",
+  "author": "Epoch",
   "description": "A night street in Hong Kong drawn in dots. The start page looks down it: neon signs show the time, the date, the weather and your dashboards. Going to a dashboard flies down the street to the shop under its sign, on its side of the street, and through the door.",
   "provides": [
     "background",

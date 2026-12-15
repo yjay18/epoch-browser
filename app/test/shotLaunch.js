@@ -386,7 +386,7 @@ module.exports = async ({ profile, win, shellView, tabs, layout, loaded, until, 
 
     const askDoTask = takeover.task({
       profile,
-      owner: 'Dot chat',
+      owner: 'Epoch chat',
       label: 'Hold a window seat on the 07:42 to Mallaig',
       tabs: () => [tabs.pageFor(railArticle)]
     });

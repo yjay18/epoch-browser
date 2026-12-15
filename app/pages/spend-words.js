@@ -11,7 +11,7 @@
   /**
    * t = {usd, planUsd?, calls?, freeCalls?, estCalls?} -> "free" when every call was on a free model; "$0.011 · plan" when a
    * plan covered all of it (or the uncovered part rounds away); "$0.04 + $0.011 plan" when part; "≈" when any of it is
-   * Dot's estimate (a model with no known price); else the amount.
+   * Epoch's estimate (a model with no known price); else the amount.
    */
   function spendTag(t) {
     t = t && typeof t === 'object' ? t : { usd: t };

@@ -73,7 +73,7 @@ module.exports = async ({ S, check, until, sleep, tabs, loaded, P0, mainExports,
     const isolated = await make(outside);
     check('another owner tab has a separate local partition and grants', tabs.wcOf(isolated).session !== wc.session && await wc.executeJavaScript(`fetch(${JSON.stringify(pathToFileURL(outside).href)}).then(r=>!r.ok,()=>true)`));
     const sid = await make(fake), swc = tabs.wcOf(sid);
-    check('lookalike pages/chat.html is an ordinary file with no Dot bridges', !tabs.list().tabs.find(t => t.id === sid)?.internal && await swc.executeJavaScript('!Object.keys(window).some(k=>/^dot[A-Z]|^dot$/.test(k))'));
+    check('lookalike pages/chat.html is an ordinary file with no Epoch bridges', !tabs.list().tabs.find(t => t.id === sid)?.internal && await swc.executeJavaScript('!Object.keys(window).some(k=>/^dot[A-Z]|^dot$/.test(k))'));
     check('lookalike page cannot use privileged IPC', (await invoke('chat:list', swc)).error === 'forbidden');
     check('file agent navigation is refused', (await tabs.pageFor(sid).navigate(url)).error === 'blocked-url');
     // Owner file selections travel through webUtils in the shell preload; a page cannot forge this IPC sender.

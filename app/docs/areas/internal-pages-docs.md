@@ -20,9 +20,11 @@ Consumes private storage, safe Markdown and tab managers; chat uses doc tools an
 
 ## Invariants and impact
 
-Keep product Docs separate from repository docs. Check exact installed directory and main frame. Private Docs never construct disk paths. Local web files receive no Dot IPC or remote browsing cookies. Changes affect the consumers above; include their boundary checks when selecting tests.
+Keep product Docs separate from repository docs. Check exact installed directory and main frame. Private Docs never construct disk paths. Local web files receive no Epoch IPC or remote browsing cookies. Changes affect the consumers above; include their boundary checks when selecting tests.
 
 ## Current rules
+
+§426. Copy new document and drawing links with `epoch://`. Accept legacy links with the same ID, fragment and document-existence checks.
 
 §380. A delayed first section restore must not discard a live Settings search or reopen the old section. Test exact and partial queries separately.
 
@@ -36,7 +38,7 @@ Drawing text supports paragraph styles, mixed inline marks, lists, six fonts, nu
 
 Settings groups existing section keys into pages. Preserve live controls and their listeners when grouping rows or filtering search results. The Looks preview uses the installed Dotted renderer and the Settings stylesheet loads after the shared internal-page styles.
 
-§§247, 249–252: Settings › About retires the GitHub release token controls, exposes an app-wide `Early builds` switch only when `updateFeed` is configured, shows a `Move` button only when status is `move-needed` (and shows `Dot can't update itself here` with no `Move` button when status is `not-writable`), displays manifest `notes` as plain text, and renders the last 10 app-wide checks as a compact list via `textContent`. [Storage and recovery](storage-import-recovery.md) owns signature, location, download and install gates.
+§§247, 249–252: Settings › About retires the GitHub release token controls, exposes an app-wide `Early builds` switch only when `updateFeed` is configured, shows a `Move` button only when status is `move-needed` (and shows `Epoch can't update itself here` with no `Move` button when status is `not-writable`), displays manifest `notes` as plain text, and renders the last 10 app-wide checks as a compact list via `textContent`. [Storage and recovery](storage-import-recovery.md) owns signature, location, download and install gates.
 
 §241.1 serves bundled tour article assets through an HTTP handler in one temporary memory session. This is an untrusted web page with no preload, scripts or external resources, not an installed internal page. The real web shield remains governed by its ordinary HTTP and blocking state rules. A shipped CSS look is inserted only into that exact example renderer, without calling site-styles or a provider. User origin important rules keep the complete dark look above the plain author sheet. Each demonstration owns its CSS keys and waits for the transition before reporting completion.
 
@@ -52,7 +54,7 @@ Settings groups existing section keys into pages. Preserve live controls and the
 
 §122 owns Docs revisions, dirty locks, optimistic saves and turn-bound @/card consent; §133 adds send-time Notes access below. Owner wording grants no doc authority. §123 owns local-file allowlists and isolated sessions. §107 overrides §61/§104 restyle cards: draft directly, Keep persists, Undo restores; private first-use confirmation remains. §49 retains Reader/translation sensitive-page and provider gates.
 
-§127 replaces §122's standalone list with **Notes**, a folder/document tree beside the shared editor. `/notes` and the app menu focus/reuse the full `dot://docs` workspace; `dot://docs/<id>` selects a document. `/meetings` opens the unchanged `dot://notes` Meeting notes page; `/meeting notes` starts capture. Switching documents flushes the outgoing editor and refuses to leave after a failed save. Search, keyboard tree navigation, drag/drop, context menus, manual/updated sorting, collapse and resize share profile-local preferences.
+§127 replaces §122's standalone list with **Notes**, a folder/document tree beside the shared editor. `/notes` and the app menu focus/reuse the full `epoch://docs` workspace; `epoch://docs/<id>` selects a document. `/meetings` opens the unchanged `epoch://notes` Meeting notes page; `/meeting notes` starts capture. Switching documents flushes the outgoing editor and refuses to leave after a failed save. Search, keyboard tree navigation, drag/drop, context menus, manual/updated sorting, collapse and resize share profile-local preferences.
 
 Folders are validated plain-text paths with bounded depth/count and no cycles or duplicate sibling names. Deletion reparents children without deleting content; bounded, memory-only Undo refuses conflicting newer placement changes. Folder metadata uses private atomic writes; private stores never construct disk paths. Multi-file changes roll back failed writes but are not crash transactions. Existing revision history, dirty locks, optimistic saves and Docs read/edit consent remain.
 
@@ -190,7 +192,7 @@ Capture escapes line-leading Markdown markers as well as inline syntax (includin
 so clipped selections remain literal quote blocks and introduce no indexed tags or wiki links. Escaped scheme
 colons keep URLs plain inside literal clip text; the separate source link remains clickable.
 
-§159 adds the whiteboard. A drawing is one validated scene file under `docs/drawings/`, alive while a note, revision or template names it as `![](dot-draw:<id>)`; `/draw` and New drawing make a note of kind `drawing` whose whole body is that reference, so folders, pin, Trash and backup are the note's and its body is never rewritten. `dot://draw/<id>` is the only editor: `draw:*` channels admit only that page's main frame, and main validates every scene and re-encodes every picture. In a note the drawing is an image block with a `dot-draw:` reference; PDF and folder exports carry its saved picture. The image sweep also sweeps unnamed drawings (an hour's grace) and retires their pictures with them. The draw page joins the Docs leave flush through `window.DotDocs.leave()`.
+§159 adds the whiteboard. A drawing is one validated scene file under `docs/drawings/`, alive while a note, revision or template names it as `![](dot-draw:<id>)`; `/draw` and New drawing make a note of kind `drawing` whose whole body is that reference, so folders, pin, Trash and backup are the note's and its body is never rewritten. `epoch://draw/<id>` is the only editor: `draw:*` channels admit only that page's main frame, and main validates every scene and re-encodes every picture. In a note the drawing is an image block with a `dot-draw:` reference; PDF and folder exports carry its saved picture. The image sweep also sweeps unnamed drawings (an hour's grace) and retires their pictures with them. The draw page joins the Docs leave flush through `window.DotDocs.leave()`.
 
 §161 amends §159. `/draw` and Canvas in the Notes menu open the profile's one canvas (`drawings.MAIN`, never swept, not a note); a Drawing block in a note is still its own drawing in the same editor. A scene (version 2) carries its paper (`white` by default, or the Look's), an optional `cover` box and the camera; a version 1 scene loads on the Look's paper. Every element carries `k`, the size of its own unit in world units, so line widths, text and roughness are set by the zoom it was made at. The page places everything on screen in doubles and cuts very large shapes to the window before the 2D context sees them. Connectors store the shapes they join (`a`, `b`) and are re-aimed by `core.rebind` after every change; main drops a binding to a shape that is gone. A note's picture is saved with every autosave, fitted to the scene or to `cover`. The app's zoom commands zoom the drawing, not the page, while a draw tab is in front. `draw:*` channels admit the draw page and the chat page (which shows a board in its viewer); `fresh` stays draw-only.
 
@@ -233,7 +235,7 @@ colons keep URLs plain inside literal clip text; the separate source link remain
 - [pages/docs-blocks.js](../../pages/docs-blocks.js) — Lossless Markdown blocks and inert clipboard conversion; shared by the editor and Node regressions.
 - [pages/docs-editor-tools.js](../../pages/docs-editor-tools.js) — Local editor tools; paint-only ranges never enter the editable DOM or saved Markdown.
 - [pages/docs-print.css](../../pages/docs-print.css) — Print-only document, with light Look tokens and no application chrome.
-- [pages/docs-print.html](../../pages/docs-print.html) — Installed print-only document with strict CSP and no Dot bridge.
+- [pages/docs-print.html](../../pages/docs-print.html) — Installed print-only document with strict CSP and no Epoch bridge.
 - [pages/docs-print.js](../../pages/docs-print.js) — The same inert Markdown renderer; only validated local asset data gets an image element.
 - [pages/docs-workspace.js](../../pages/docs-workspace.js) — The Notes tab and native panel share a workspace; chat keeps the compact editor.
 - [pages/docs.css](../../pages/docs.css) — Shared page tokens also let the same editor sit inside chat without an iframe or a relaxed CSP.
@@ -241,9 +243,9 @@ colons keep URLs plain inside literal clip text; the separate source link remain
 - [pages/docs.js](../../pages/docs.js) — Shared editor for the Docs page and the chat viewer&#39;s lightweight doc host.
 - [pages/draw-core.js](../../pages/draw-core.js) — Whiteboard scene rules and geometry as pure functions &#40;§159, §161&#41;: shared by the page, main&#39;s validation and the Node checks. World coordinates…
 - [pages/draw-kits.js](../../pages/draw-kits.js) — Editable Library pieces in board coordinates.
-- [pages/draw.css](../../pages/draw.css) — dot://draw &#40;§159, §161, §309&#41;: one deep canvas, crisp bottom toolbar, collapsible left style inspector, and contextual controls.
+- [pages/draw.css](../../pages/draw.css) — epoch://draw &#40;§159, §161, §309&#41;: one deep canvas, crisp bottom toolbar, collapsible left style inspector, and contextual controls.
 - [pages/draw.html](../../pages/draw.html) — Markup for the whiteboard.
-- [pages/draw.js](../../pages/draw.js) — dot://draw &#40;§159, §161, §309&#41;: one deep canvas. Scene rules and geometry live in draw-core.js; main validates every save. The camera is the world…
+- [pages/draw.js](../../pages/draw.js) — epoch://draw &#40;§159, §161, §309&#41;: one deep canvas. Scene rules and geometry live in draw-core.js; main validates every save. The camera is the…
 - [pages/notes-organise.css](../../pages/notes-organise.css) — Organisation uses neutral theme tokens in the workspace and retained Notes panel.
 - [pages/notes-organise.js](../../pages/notes-organise.js) — Shared owner controls for Notes organisation; all persisted changes cross the Docs boundary.
 - [pages/notes-panel.css](../../pages/notes-panel.css) — The native panel reuses the workspace and editor, with a tree-to-document back stack.

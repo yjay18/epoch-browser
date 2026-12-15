@@ -4,7 +4,7 @@ Owns package/build/release tooling, local MCP transport and repository docs gene
 
 ## Entry points
 
-`package.json`, `build/after-pack.js`, `bin/release.js`, `bin/dot-mcp.js`, `mcp-server.js`, `bin/generate-docs.js`.
+`package.json`, `build/after-pack.js`, `bin/release.js`, `bin/epoch-mcp.js`, `mcp-server.js`, `bin/generate-docs.js`.
 
 ## Dependencies and consumers
 
@@ -15,6 +15,8 @@ Consumes bundled shell/pages/runtime and protected road assets read-only; MCP di
 Preserve fuses, notarization and Team ID/update gates. MCP names never substitute for authentication. Node docs commands must never import Electron or read user data. Changes affect the consumers above; include their boundary checks when selecting tests.
 
 ## Current rules
+
+§426. Package Epoch Browser as `com.yuuv.epochbrowser`. Development runs use `epoch-browser`. Unpack the `epoch` MCP connector and its tools together, discover the packaged data folder first, and keep tokens under `~/.config/epoch/mcp`. The external repository and developer settings retain their existing names.
 
 §425. Only `DOT_VMP=1` opts into VMP signing. Preserve platform signing and notarisation checks. Release and updates require no VMP marker.
 
@@ -54,27 +56,27 @@ Windows taskbar icon sizes use the full plate cropped from the macOS icon artwor
 
 ## Verification
 
-`node build/after-pack.js`, `node bin/dot-mcp.js --selftest`, `node mcp-server.js`, `npm run check:docs`; suites `mcp,packaged,phaseF`. Never launch the packaged app in a test. See [test selection](../testing.md).
+`node build/after-pack.js`, `node bin/epoch-mcp.js --selftest`, `node mcp-server.js`, `npm run check:docs`; suites `mcp,packaged,phaseF`. Never launch the packaged app in a test. See [test selection](../testing.md).
 
 ## Files
 
 <!-- generated:files:start -->
-- [agents-registry.js](../../agents-registry.js) — Outside-agent registry: each MCP agent &#40;Claude Code, other AIs, plugins&#41; is APPROVED once in Dot and gets a per-agent token. Approvals + token…
+- [agents-registry.js](../../agents-registry.js) — Outside-agent registry: each MCP agent &#40;Claude Code, other AIs, plugins&#41; is APPROVED once in Epoch and gets a per-agent token. Approvals + token…
 - [bin/build-bangs.js](../../bin/build-bangs.js) — Build the bundled Kagi fallback; input is an explicitly supplied upstream JSON file.
-- [bin/dot-mcp.js](../../bin/dot-mcp.js) — Dot MCP bridge: a tiny stdio &#60;-&#62; Unix-socket relay that an outside agent &#40;Claude Code, etc.&#41; launches. It finds the running Dot via the discovery…
+- [bin/epoch-mcp.js](../../bin/epoch-mcp.js) — Epoch MCP bridge: a tiny stdio &#60;-&#62; Unix-socket relay that an outside agent &#40;Claude Code, etc.&#41; launches. It finds the running Epoch via the…
 - [bin/generate-docs.js](../../bin/generate-docs.js) — Deterministic documentation projections; validation and tests use the same in-memory snapshot.
-- [bin/mcp-tools.js](../../bin/mcp-tools.js) — The MCP surface Dot offers outside agents: tool list, instructions, protocol versions. Shared by mcp-server.js &#40;Dot&#41; and bin/dot-mcp.js &#40;the…
+- [bin/mcp-tools.js](../../bin/mcp-tools.js) — The MCP surface Epoch offers outside agents: tool list, instructions, protocol versions. Shared by mcp-server.js &#40;Epoch&#41; and bin/epoch-mcp.js &#40;the…
 - [bin/release.js](../../bin/release.js) — Feed-only Mac release tool &#40;§248, §251&#41;: keygen, build/verify/sign/upload/site-vault/poll, and early-to-regular promote.
-- [build/after-pack.js](../../build/after-pack.js) — electron-builder afterPack &#40;ARCHITECTURE.md 30&#41;: the Electron fuses &#40;every platform&#41;, then on macOS castLabs EVS&#39;s production VMP signature, both…
+- [build/after-pack.js](../../build/after-pack.js) — electron-builder afterPack &#40;ARCHITECTURE.md 30&#41;: the Electron fuses &#40;every platform&#41;, then optionally on macOS castLabs EVS&#39;s production VMP…
 - [build/after-sign.js](../../build/after-sign.js) — Windows VMP signatures must cover the final executable.
-- [build/dist.js](../../build/dist.js) — Build Dot.app and the DMG. Notarises when a Keychain profile exists &#40;APPLE&#95;KEYCHAIN&#95;PROFILE or &#34;dot-notary&#34;&#41;; otherwise leaves a signed…
+- [build/dist.js](../../build/dist.js) — Build Epoch Browser.app and the DMG. Notarises when a Keychain profile exists &#40;APPLE&#95;KEYCHAIN&#95;PROFILE or &#34;dot-notary&#34;&#41;; otherwise leaves a signed…
 - [build/electron-dist.js](../../build/electron-dist.js) — The castLabs Electron a build or a hidden test run uses for one CPU &#40;ARCHITECTURE.md 282&#41;. The Apple-chip copy is the installed…
 - [build/entitlements.mac.plist](../../build/entitlements.mac.plist) — Hardened-runtime entitlements used for application signing.
 - [build/installer.nsh](../../build/installer.nsh) — No leading header comment &#40;nsh&#41;.
 - [build/make-icon.js](../../build/make-icon.js) — Makes the app icon: &#96;electron build/make-icon.js&#96; -&#62; build/icon.iconset/&#42;.png -&#62; build/icon.icns &#40;macOS iconutil&#41;. A hidden offscreen page draws…
 - [build/release.local.example.json](../../build/release.local.example.json) — No leading header comment &#40;json&#41;.
 - [build/verify-windows.js](../../build/verify-windows.js) — Release-only. Inspect the NSIS archive as data, without launching or installing it.
-- [mcp-server.js](../../mcp-server.js) — Local MCP endpoint inside Dot: a Unix-domain socket that the stdio bridge &#40;bin/dot-mcp.js&#41; connects to. Dot speaks MCP here &#40;initialize, ping,…
+- [mcp-server.js](../../mcp-server.js) — Local MCP endpoint inside Epoch: a Unix-domain socket that the stdio bridge &#40;bin/epoch-mcp.js&#41; connects to. Epoch speaks MCP here &#40;initialize,…
 - [package.json](../../package.json) — Pinned dependencies, Node gates, development scripts and Mac packaging configuration.
 - [release-config.js](../../release-config.js) — Build-time public update feed, signing key and feedback configuration &#40;ARCHITECTURE.md §244, §245, §248&#41;.
 <!-- generated:files:end -->

@@ -264,7 +264,7 @@ function stateOf(P) {
 }
 const keyOf = P => fixtures?.key || require('./keys').get(SLOT, baseOf(P));
 const endpoint = method => (fixtures?.google || GOOGLE) + method;
-const client = { clientId: 'dot-browser', clientVersion: '0.1.0' };
+const client = { clientId: 'epoch-browser', clientVersion: '0.1.0' };
 const backoff = (failures, random = Math.random()) => Math.min(2 ** Math.min(failures - 1, 10) * 15 * 60000 * (1 + random), 24 * HOUR);
 async function googleRefresh(s, P) {
   const key = keyOf(P); if (!key || Date.now() < s.next) return;

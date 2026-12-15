@@ -86,7 +86,7 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, S, invoke, mainExpo
     await S("document.querySelector('#downloadsPanel [data-action=showAll]').click();true");
     all = tabs.activeId(); await loaded(all); const page = W(all), run = js => page.executeJavaScript(js);
     check('W6 Downloads refuses internal subframes', !tabs.isInternalSender({ sender: page, senderFrame: { url: page.getURL() } }, 'downloads'));
-    check('W6 Downloads Show all opens dot://downloads', tabs.list().tabs.some(t => t.id === all && t.internal === 'downloads'));
+    check('W6 Downloads Show all opens epoch://downloads', tabs.list().tabs.some(t => t.id === all && t.internal === 'downloads'));
     await until(() => run('!!document.querySelector(".download-row")'));
     check('348 downloads page has the same accessible file action', await run(`document.querySelector('[data-id="${id}"] [data-action=reveal]')?.getAttribute('aria-label')==='Show in folder'`));
     await run("document.getElementById('downloadSearch').value='no-such-file';document.getElementById('downloadSearch').dispatchEvent(new Event('input'));true");

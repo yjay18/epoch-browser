@@ -1,6 +1,6 @@
 // Ghost-tab price / free-flag lookup: when the owner presses "refresh", a cheap model reads a provider's own official
 // pricing/models page (never the model's memory) in a ghost tab and extracts per-1M input/output prices and free flags.
-// Sanity-checked (units converted, out-of-range rows dropped, only ids Dot asked about), stored by providers.js with
+// Sanity-checked (units converted, out-of-range rows dropped, only ids Epoch asked about), stored by providers.js with
 // the source URL + date as priceSource 'pricing-page'; the lookup's own cost is counted (feature 'price-lookup').
 // Main process; no Electron at the top level. OWNER: AI builder (pass 4). Contract: ARCHITECTURE.md 16.2.
 // Self-check (fake ghost + fake model): node pricing-lookup.js
@@ -39,7 +39,7 @@ function parse(text, ids) {
   if (!factor || !Array.isArray(data.models)) return {};
   const want = new Set(ids), out = {};
   for (const m of data.models.slice(0, 1000)) {
-    if (!m || typeof m.id !== 'string' || !want.has(m.id)) continue; // never an id Dot did not ask about
+    if (!m || typeof m.id !== 'string' || !want.has(m.id)) continue; // never an id Epoch did not ask about
     const free = m.free === true;
     const row = free && m.in == null && m.out == null ? { in: 0, out: 0 } : sane({ in: Number(m.in) * factor, out: Number(m.out) * factor });
     if (!row || (free && (row.in > 0 || row.out > 0))) continue; // out of range, or "free" with a price: not trusted

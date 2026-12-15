@@ -1,6 +1,6 @@
 // §193: snooze a tab. It closes now and comes back in its space, in the background, at the chosen time; like schedules it
 // only reopens the page. Per profile in snoozed.json (backups carry it); a private window has no snooze. A time that passed
-// while Dot was closed reopens at the next start.
+// while Epoch was closed reopens at the next start.
 'use strict';
 const path = require('node:path'), store = require('./store'), profiles = require('./profiles');
 const FILE = 'snoozed.json', MAX = 500, CHECK_MS = 30000;
@@ -54,7 +54,7 @@ function menuItems(P, m, id) {
 function register(ctx) {
   const tick = () => { const seen = new Set(); for (const W of ctx.windows()) if (W.tabs && W.profile && !seen.has(W.profile.id)) { seen.add(W.profile.id); try { wake(W.profile, W.tabs); } catch {} } };
   const timer = setInterval(tick, CHECK_MS); timer.unref?.();
-  setTimeout(tick, 5000).unref?.(); // and soon after start: a time that passed while Dot was closed
+  setTimeout(tick, 5000).unref?.(); // and soon after start: a time that passed while Epoch was closed
 }
 module.exports = { of, times, snooze, wake, menuItems, register, FILE };
 

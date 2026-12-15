@@ -25,7 +25,7 @@ async function create({ image = PNG, answer = 'Fixture image answer' } = {}) {
     if (delayMs) await new Promise(resolve => setTimeout(resolve, delayMs));
     if (res.destroyed) return;
     if (status !== 200) { res.writeHead(status, { 'Content-Type': 'application/json', ...(location ? { location } : {}) }); res.end(JSON.stringify({ error: { message } })); return; }
-    if (req.url.endsWith('/realtime/calls')) { res.writeHead(201, { 'Content-Type': 'application/sdp', Location: '/v1/realtime/calls/call_synthetic_' + (++callSeq) }); res.end('v=0\r\ns=Dot fake answer\r\n'); return; }
+    if (req.url.endsWith('/realtime/calls')) { res.writeHead(201, { 'Content-Type': 'application/sdp', Location: '/v1/realtime/calls/call_synthetic_' + (++callSeq) }); res.end('v=0\r\ns=Epoch fake answer\r\n'); return; }
     if (/\/realtime\/calls\/[^/]+\/hangup$/.test(req.url)) { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{}'); return; }
     if (req.url.endsWith('/realtime/client_secrets')) { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ value: 'synthetic-ephemeral-secret' })); return; }
     if (req.url.endsWith('/audio/speech')) { res.writeHead(200, { 'Content-Type': 'audio/mpeg' }); res.end(MP3); return; }

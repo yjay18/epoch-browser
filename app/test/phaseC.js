@@ -133,7 +133,7 @@ async function passkeyWrapper(privateWindow) {
     a.equal(gate, null, 'the owner can navigate during verification');
     a.equal(takeover.list(P)[0].needs, 'Needs you'); a.equal(notices.length, 1);
     takeover.pause(P, { taskId: tk.id, mode: 'see' }); a.equal(tk.mode(), 'pause', 'verification cannot enable See recording');
-    a.equal(notices[0].options.title, 'Dot needs you on account.test: one-time code'); a.equal(notices[0].options.hasReply, true);
+    a.equal(notices[0].options.title, 'Epoch needs you on account.test: one-time code'); a.equal(notices[0].options.hasReply, true);
     // A notification reply fills only this page's code field on this host; the page answer is reduced to ok.
     const sent = []; page.exec = async src => { sent.push(src); return { ok: true, code: 'echo' }; };
     notices[0].emit('reply', {}, ' 123456 '); await new Promise(r => setImmediate(r));

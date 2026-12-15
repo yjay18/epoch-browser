@@ -2,7 +2,7 @@
   "id": "road",
   "name": "Road",
   "version": "1.0.0",
-  "author": "Dot",
+  "author": "Epoch",
   "description": "Road \u00b7 calm local starter",
   "provides": [
     "background"

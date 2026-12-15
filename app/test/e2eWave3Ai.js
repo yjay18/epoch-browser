@@ -60,7 +60,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
     await S(`closeSuggest(); document.querySelector('#cmd').blur(); restoreBar(true); true`);
     const page = await S(`dot.recall.open('ledger')`); ids.push(page.id); await loaded(page.id);
     const pw = W(page.id);
-    check('W3 dot://recall is a protected internal page with highlighted results', !!await until(() => pw.executeJavaScript(`document.querySelectorAll('#recallResults .recall-row').length > 0 && !!document.querySelector('#recallResults mark') && document.querySelector('#recallQuery').value === 'ledger'`))
+    check('W3 epoch://recall is a protected internal page with highlighted results', !!await until(() => pw.executeJavaScript(`document.querySelectorAll('#recallResults .recall-row').length > 0 && !!document.querySelector('#recallResults mark') && document.querySelector('#recallQuery').value === 'ledger'`))
       && tabs.pageFor(page.id) === null && await pw.executeJavaScript(`typeof dot === 'undefined' && typeof dotInternal === 'undefined'`));
     const before = tabs.list().tabs.length;
     await pw.executeJavaScript(`document.querySelector('.recall-open').click(); true`);

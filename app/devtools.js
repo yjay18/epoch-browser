@@ -304,7 +304,7 @@ const REFUSED = new Set(['Network.getAllCookies', 'Network.getCookies', 'Network
   'Network.setCookieControls', 'Network.setRequestInterception', 'Network.continueInterceptedRequest',
   'Page.setDownloadBehavior', 'Page.addScriptToEvaluateOnNewDocument', 'Page.addScriptToEvaluateOnLoad', 'Page.close', 'Page.crash',
   'DOM.setFileInputFiles',
-  'Runtime.disable', 'Network.disable', 'Log.disable', // the console and network buffers and other Dot features rely on them
+  'Runtime.disable', 'Network.disable', 'Log.disable', // the console and network buffers and other Epoch features rely on them
   'Memory.simulatePressureNotification', 'Memory.setPressureNotificationsSuppressed']);
 // Raw bodies would skip the redaction above (a sign-in request's body holds what the owner typed): the network tool reads them.
 const BODIES = new Set(['Network.getRequestPostData', 'Network.getResponseBody', 'Network.getResponseBodyForInterception',

@@ -1,4 +1,4 @@
-// dot://chat and the docked chat panel (?dock=1): history sidebar, one model button (Free/Paid follows Settings), streaming replies,
+// epoch://chat and the docked chat panel (?dock=1): history sidebar, one model button (Free/Paid follows Settings), streaming replies,
 // safe Markdown, code copy, per-message cost, a pinned per-chat spend counter, opt-in @page / @tab n context.
 // Talks to main only through window.dotChat (preload-chat.js). OWNER: CHAT builder (pass 4). Contract: ../ARCHITECTURE.md 16.3.
 // Safety: model, page and chat text only ever go into the DOM as textContent / createElement nodes, never as HTML.
@@ -53,7 +53,7 @@ const viewer = window.DotChatViewer?.install({ api, dock: DOCK, status });
 // money and spend words: pages/spend-words.js, the one formatter main and every page use
 const usd = v => (v == null || !Number.isFinite(v) ? '$?' : window.spendWords.money(v));
 const kTok = n => (n >= 10000 ? Math.round(n / 1000) + 'k' : n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n));
-// a free model shows only "free"; a paid one with no known price shows Dot's estimate, marked as one
+// a free model shows only "free"; a paid one with no known price shows Epoch's estimate, marked as one
 const per1M = m => (m.free ? 'free' : Number.isFinite(m.inPrice) && Number.isFinite(m.outPrice)
   ? `${m.priceSource === 'est' ? '≈' : ''}$${+m.inPrice.toFixed(3)}/$${+m.outPrice.toFixed(3)}${m.priceSource === 'est' ? ' estimated' : ''}` : '');
 /** A spend as every counter says it: "free", "· plan", "+ $x plan", "≈" for an estimate. */
@@ -165,7 +165,7 @@ function fillReply(node, m) {
     from = at;
   }
   if (text.length > from) body.append(md(text.slice(from), !!m.streaming));
-  for (const d of m.docs || []) { const exists = docIds.has(d.id), chip = el(exists ? 'a' : 'span', 'doc-chip', '▤ ' + (docTitles.get(d.id) ?? d.title)); if (exists) { chip.href = 'dot://docs/' + d.id; chip.onclick = e => { e.preventDefault(); api.openLink(chip.href, S.chatId); }; } body.append(chip); }
+  for (const d of m.docs || []) { const exists = docIds.has(d.id), chip = el(exists ? 'a' : 'span', 'doc-chip', '▤ ' + (docTitles.get(d.id) ?? d.title)); if (exists) { chip.href = 'epoch://docs/' + d.id; chip.onclick = e => { e.preventDefault(); api.openLink(chip.href, S.chatId); }; } body.append(chip); }
   if (m.restyle?.pass) body.append(el('p', 'restyle-progress mono', 'Restyling · pass ' + m.restyle.pass + ' of 3'));
   if (m.restyle?.ready) {
     const row = el('div', 'restyle-actions');
@@ -1109,7 +1109,7 @@ addEventListener('pagehide', () => { closeChatMenus(); voice.stop(); if (S.chatI
 addEventListener('pageshow', resync); document.addEventListener('visibilitychange', () => { if (!document.hidden) resync(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) { closeChatMenus(); if (!voice.isRealtime?.()) voice.stop(); } });
 function init() {
-  if (!api) { status('This page only works inside Dot', true); return; }
+  if (!api) { status('This page only works inside Epoch', true); return; }
   emptyEl = $('empty');
   listen();
   document.body.classList.toggle('dock', DOCK);

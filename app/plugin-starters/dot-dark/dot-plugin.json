@@ -1,9 +1,9 @@
 {
   "id": "dot-dark",
-  "name": "Dot dark",
+  "name": "Epoch dark",
   "version": "1.0.0",
-  "author": "Dot",
-  "description": "Dot dark · calm local starter",
+  "author": "Epoch",
+  "description": "Epoch dark · calm local starter",
   "provides": [
     "theme"
   ],

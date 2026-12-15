@@ -1,5 +1,5 @@
 @import url('motion.css');
-/* dot://import. OWNER: PAGES builder (pass 4.5). Contract: ../ARCHITECTURE.md 16.5 and 17.10. Same language as dot://settings. */
+/* epoch://import. OWNER: PAGES builder (pass 4.5). Contract: ../ARCHITECTURE.md 16.5 and 17.10. Same language as epoch://settings. */
 :root {
   color-scheme: dark;
   --bg: #09090a; --fg: #ecebe6; --muted: #8b8982; --soft: #c4c2bb;

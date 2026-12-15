@@ -9,7 +9,7 @@
   function trigger(container, zone, dirty, t = soon(zone)) {
     const row = node('div'); row.className = 'routine-trigger';
     const kind = node('select'); kind.className = 'field'; kind.setAttribute('aria-label', 'Trigger');
-    for (const [v, label] of [['daily', 'Daily'], ['weekday', 'Weekdays'], ['weekly', 'Day of the week'], ['hours', 'Every N hours'], ['open', 'When Dot opens'], ['change', 'When this page changes']]) { const o = node('option', label); o.value = v; kind.append(o); }
+    for (const [v, label] of [['daily', 'Daily'], ['weekday', 'Weekdays'], ['weekly', 'Day of the week'], ['hours', 'Every N hours'], ['open', 'When Epoch opens'], ['change', 'When this page changes']]) { const o = node('option', label); o.value = v; kind.append(o); }
     kind.value = t.kind; row.append(kind); const fields = node('div'); fields.className = 'trigger-fields'; row.append(fields);
     const add = (key, label, type, value) => { const l = node('label'), i = node('input'); l.className = 'k-' + key; l.append(node('span', label), i); i.className = 'field'; i.type = type; i.value = value; i.dataset.key = key; i.setAttribute('aria-label', label); if (type === 'number') { i.min = key === 'minutes' ? '5' : key === 'day' ? '0' : '1'; i.max = key === 'minutes' ? '1440' : key === 'day' ? '6' : '168'; } fields.append(l); return i; };
     const draw = () => {

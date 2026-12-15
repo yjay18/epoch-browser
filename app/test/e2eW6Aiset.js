@@ -41,7 +41,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     await I("document.querySelector('[data-reset=commandcode]').click();true");
     await until(() => JSON.stringify(ai.recommended('commandcode', P0)) === JSON.stringify(providers.RECOMMENDED.commandcode || []));
     await D("(async()=>{await loadModels();showProvider('commandcode');return true})()");
-    check('W6 Aiset reset restores Dot picks', await D("document.querySelector('#modelPane [data-k=m]').dataset.id==='claude-haiku-5-5' && S.cat.providers.find(p=>p.id==='commandcode').models.find(m=>m.id==='claude-haiku-5-5').recommended"));
+    check('W6 Aiset reset restores Epoch picks', await D("document.querySelector('#modelPane [data-k=m]').dataset.id==='claude-haiku-5-5' && S.cat.providers.find(p=>p.id==='commandcode').models.find(m=>m.id==='claude-haiku-5-5').recommended"));
     await I("document.getElementById('aiAdvanced').open=true;document.getElementById('provider').value='custom';document.getElementById('provider').dispatchEvent(new Event('change'));true");
     check('W6 Aiset Advanced holds custom base URL', await I("document.getElementById('aiAdvanced').contains(document.getElementById('baseUrl')) && !document.getElementById('baseUrl').closest('[hidden]')"));
     await I("document.getElementById('aiAdvanced').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));true");

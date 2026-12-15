@@ -65,7 +65,7 @@ const F = require('../site-style-format'), styles = require('../site-styles'), Q
       finally { x.consent.dispose(); }
     }
     fields = []; blocked = false; active = 1; afterExec = null;
-    await assert.rejects(styles.guard(P, m, { id: 1, url: 'dot://settings', internal: 'settings' }, undefined, true), /Open a web page/);
+    await assert.rejects(styles.guard(P, m, { id: 1, url: 'epoch://settings', internal: 'settings' }, undefined, true), /Open a web page/);
     privateP = profiles.ephemeral(P); const x = make('/restyle bigger text', privateP);
     try {
       const pending = x.tool('context'); await new Promise(r => setImmediate(r));

@@ -2,7 +2,7 @@
 'use strict';
 const { randomUUID } = require('node:crypto');
 const DECLINED = 'Owner declined; do not retry this action on this target in this turn';
-const INSTRUCTIONS = 'Restyle context and CSS drafts need no card; the owner decides with Keep, Undo or Compare in the bar. For other actions not explicitly requested, call the tool: Dot shows a Yes/No card inside your reply and waits for the owner. Never ask the owner to type a permission phrase or find a separate prompt. An owner note that arrives mid-task overrides the current plan. A decline is final for that action and target this turn.';
+const INSTRUCTIONS = 'Restyle context and CSS drafts need no card; the owner decides with Keep, Undo or Compare in the bar. For other actions not explicitly requested, call the tool: Epoch shows a Yes/No card inside your reply and waits for the owner. Never ask the owner to type a permission phrase or find a separate prompt. An owner note that arrives mid-task overrides the current plan. A decline is final for that action and target this turn.';
 const text = value => String(value || '').replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, ' ').slice(0, 1200).trim();
 const quote = value => '“' + text(value).replace(/\s+/g, ' ').trim().slice(0, 160) + '”'; // page or model words, set apart and capped
 const detail = value => String(value || '').slice(0, 70000);
@@ -66,9 +66,9 @@ function turn({ chatId, message, signal, running, changed, source, tainted = () 
       const yes = req.choices?.find(c => ['yes', 'continue', 'allow', 'add'].includes(c.id));
       if (!yes) return req.safe;
       const [first, ...lines] = String(req.text || '').split('\n');
-      const question = req.kind === 'extension' ? 'Add ' + quote(req.origin) + ' to Dot?' : first;
+      const question = req.kind === 'extension' ? 'Add ' + quote(req.origin) + ' to Epoch?' : first;
       const answer = await ask(req.kind, JSON.stringify([req.target, req.origin, req.text]), { question, detail: lines.join('\n'),
-        reason: req.kind === 'extension' ? first.replace(/^add to Dot\?\s*/i, '') : req.reason, origin: req.kind === 'extension' ? 'chromewebstore.google.com' : host(req.origin), icon: req.icon, signal: options.signal });
+        reason: req.kind === 'extension' ? first.replace(/^add to Epoch\?\s*/i, '') : req.reason, origin: req.kind === 'extension' ? 'chromewebstore.google.com' : host(req.origin), icon: req.icon, signal: options.signal });
       if (answer === null) return req.safe;
       return answer ? yes.id : (req.choices.find(c => ['no', 'stop'].includes(c.id))?.id || req.safe);
     },

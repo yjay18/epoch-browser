@@ -3,7 +3,7 @@
 const fs = require('node:fs'), path = require('node:path');
 const { query, isWeb, MAX, limitRows } = require('./chromium');
 const copies = require('./temp-copies'), { sourcePath } = require('./source-path');
-const FDA = 'Dot needs Full Disk Access to read Safari';
+const FDA = 'Epoch needs Full Disk Access to read Safari';
 function read(args) { return copies.run(() => readSource(args)); }
 async function readSource({ safariDir, want = {} }) {
   if (!safariDir) throw Object.assign(new Error('Safari is not available'), { code: 'not-found' });

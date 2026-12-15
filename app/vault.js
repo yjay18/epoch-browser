@@ -1,4 +1,4 @@
-// Login vault: Dot's own encrypted store of site logins (safeStorage, like keys.bin), one per profile. Passwords are
+// Login vault: Epoch's own encrypted store of site logins (safeStorage, like keys.bin), one per profile. Passwords are
 // NEVER shown to any AI and NEVER returned to a renderer; reveal in settings needs Touch ID. Main process; Electron is
 // required inside functions. OWNER: VAULT builder (pass 4); PROFILES-STORES in pass 4.5. Contract: ARCHITECTURE.md 16.6
 // and 17.9. File: <profile>/vault.bin. Self-check (fake safeStorage, temp dirs, no Keychain, no Touch ID): node vault.js
@@ -209,7 +209,7 @@ function create(c = {}) {
 
   /** Save or update one login (encrypted write). Called by autofill's save-offer and by settings. -> publicView */
   async function save(login) { return (await upsert([login])).out[0]; }
-  /** Many logins in one write (import). Bad rows are skipped, not thrown; logins Dot already has are kept. -> { saved, skipped, existing } */
+  /** Many logins in one write (import). Bad rows are skipped, not thrown; logins Epoch already has are kept. -> { saved, skipped, existing } */
   async function saveMany(list) {
     const { out, skipped, existing } = await upsert(Array.isArray(list) ? list.slice(0, MAX_LOGINS) : [], { keep: true });
     return { saved: out.length, skipped, existing };
@@ -320,7 +320,7 @@ function create(c = {}) {
     _find: id => logins.find(x => x.id === id), dispose() {} };
   load().then(() => { // told once, in that profile's window
     const pc = pctx(P);
-    if (state === 'reset' && pc && pc.notify) pc.notify({ title: 'Dot · login vault', body: 'The vault file was damaged and was set aside (vault.bin.bad) · new logins save normally' });
+    if (state === 'reset' && pc && pc.notify) pc.notify({ title: 'Epoch · login vault', body: 'The vault file was damaged and was set aside (vault.bin.bad) · new logins save normally' });
   });
   return inst;
 }
@@ -422,7 +422,7 @@ function register(ctx) {
 /** Build a standard otpauth:// URI for a stored TOTP config (main-only: 1Password transfer and CSV export). */
 function totpUri({ site, username, totp } = {}) {
   if (!totp || !totp.secret) return '';
-  const issuer = String(site || 'Dot').replace(/[:\r\n]/g, '');
+  const issuer = String(site || 'Epoch').replace(/[:\r\n]/g, '');
   const account = String(username || '').replace(/[:\r\n]/g, '');
   const label = account ? `${issuer}:${account}` : issuer;
   const q = new URLSearchParams({ secret: String(totp.secret) });

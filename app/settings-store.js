@@ -31,7 +31,7 @@ const DEFAULTS = Object.freeze({
   translation: { model: 'claude-haiku-5-5' },
   agentModel: { preset: '', model: '' }, // §219: /do's own model; empty is the chat model
   chat: { retention: '7d', readPages: true },                                    // chat-store RETENTIONS
-  ghost: { cap: 4, session: 'space', replay: '1d' },                          // cap: ghost tabs per task for Dot's own agents; session: space|isolated
+  ghost: { cap: 4, session: 'space', replay: '1d' },                          // cap: ghost tabs per task for Epoch's own agents; session: space|isolated
   vault: { enabled: true, onepassword: false, onepasswordAccount: '', onepasswordVault: '' }, // enabled: offer to save logins; onepassword: use op CLI; onepasswordVault: target vault id
   tabRail: { collapsed: false },
   bookmarks: { bar: false },                                    // show the bookmarks bar under the shell bar
@@ -321,7 +321,7 @@ function persistSettings(file, json, createFolder = false) {
   if (!file) return { ok: true }; // e.g. a private profile's memory-only overrides
   try {
     if (createFolder) fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-    if (writePrivate(file, json) === false) return { ok: false, error: 'read-only', message: 'Settings are read-only. Reopen Dot to try again.' };
+    if (writePrivate(file, json) === false) return { ok: false, error: 'read-only', message: 'Settings are read-only. Reopen Epoch to try again.' };
     return { ok: true };
   } catch (e) {
     if (e.code === 'ENOSPC' || e.code === 'EDQUOT') return { ok: false, error: 'disk-full', message: 'Free some disk space and try again.' };
@@ -464,7 +464,7 @@ function register(ctx) {
     ok: true, siteNames: Object.fromEntries(Object.values(of(profile).get('agentSites')).flat().map(host => [host, require('node:url').domainToUnicode(host)])), settings: of(profile).all(), defaultsDownloadsDir: ctx.app.getPath('downloads'),
     profile: profiles.view(profile, profile),
     spaces: require('./spaces').of(profile).list().map(s => ({ name: s.id, label: s.name })), // 17.9: {name: id, label}
-    mcpBridge: path.join(__dirname, 'bin', 'dot-mcp.js').replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`), // system node cannot read app.asar; shown in "outside agents" so the owner can add it to Claude Code
+    mcpBridge: path.join(__dirname, 'bin', 'epoch-mcp.js').replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`), // system node cannot read app.asar; shown in "outside agents" so the owner can add it to Claude Code
     about: { app: require('./package.json').version, // app.getVersion() is Electron's when run as `electron e2e.js`
       revision: require('./release-config').revision(require('./package.json').dotRevision),
       electron: process.versions.electron, chrome: process.versions.chrome,

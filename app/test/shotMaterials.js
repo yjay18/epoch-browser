@@ -131,7 +131,7 @@ module.exports = async ({ p, profile, until, fit, unfit, shoot, sleep, settle })
     }
     plugins.configure({ theme: 'dot-dark', mode: 'dark', colors: {} }); await homeLook('dot-dark', 'dark');
     plugins.configure({ theme: 'dot-light' });
-    await until('Dot light applied to shell', () => S('document.documentElement.dataset.dotTheme === "dot-light"'));
+    await until('Epoch light applied to shell', () => S('document.documentElement.dataset.dotTheme === "dot-light"'));
     await captureHome('dotlight', 'light');
     plugins.configure({ theme: 'dot-smoked', mode: 'dark', colors: {} });
     const settings = tabs.openSettings(); tabs.activate(settings); const settingsWC = tabs.wcOf(settings);

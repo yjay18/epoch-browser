@@ -21,7 +21,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, shoot, sleep, settle,
     await until('consent module', () => S('!!window.dotConsent'));
     for (const mode of ['dark', 'light']) {
       plugins.configure({ theme: 'dot-' + mode });
-      stop = new AbortController(); pending = main.promptIn(profile, { kind: 'extension', origin: 'Clear view', text: 'add to Dot? It can read and change everything on every site, including your sign-in cookies', choices: [{ id: 'add', label: 'Add' }, { id: 'cancel', label: 'Cancel' }], safe: 'cancel' }, { timeoutMs: 0, signal: stop.signal });
+      stop = new AbortController(); pending = main.promptIn(profile, { kind: 'extension', origin: 'Clear view', text: 'add to Epoch? It can read and change everything on every site, including your sign-in cookies', choices: [{ id: 'add', label: 'Add' }, { id: 'cancel', label: 'Cancel' }], safe: 'cancel' }, { timeoutMs: 0, signal: stop.signal });
       await until('extension consent sheet', () => S(`window.dotConsent.open() && document.querySelectorAll('.consent-permissions li').length===2`));
       await sleep(settle); await shoot(p + 'w6-ui-consent-' + mode);
       await S(`replyPrompt(shownPrompt,shownPrompt.safe);true`); await pending; pending = null;

@@ -153,12 +153,12 @@ module.exports = async h => {
     W(web).sendInputEvent({ type: 'mouseDown', x: 200, y: 200, button: 'left', clickCount: 1 });
     W(web).sendInputEvent({ type: 'mouseUp', x: 200, y: 200, button: 'left', clickCount: 1 });
     const tv = await until(() => takeover.list(P0).find(t => t.state === 'paused' && t.auto), 6000);
-    check('6 the owner\'s click in its tab pauses the agent (no tab switch)', !!tv && tv.owner === 'Dot chat' && active().id === web, tv);
+    check('6 the owner\'s click in its tab pauses the agent (no tab switch)', !!tv && tv.owner === 'Epoch chat' && active().id === web, tv);
     release(); // the reply in flight arrives; its tool call is held
     const held = await until(() => D(`(n => n && { text: n.querySelector('p').textContent, button: n.querySelector('button').textContent })(document.querySelector('.msg.ai .held'))`));
     check('6 chat: "Paused · you’re driving" with Hand back right there', !!held && held.text === 'Paused · you’re driving' && held.button === 'Hand back', held);
     check('6 bar: the paused strip with Hand back', await until(async () => await visible('#takeover') && await visible('#handBack')
-      && /^Paused · you’re driving · Dot chat/.test(await S(`document.querySelector('#takeoverText').textContent`))));
+      && /^Paused · you’re driving · Epoch chat/.test(await S(`document.querySelector('#takeoverText').textContent`))));
     const before = wire.length;
     await sleep(600);
     check('6 nothing reaches the model while the owner drives', wire.length === before);
@@ -180,7 +180,7 @@ module.exports = async h => {
     const gl = ghost.list();
     const recordings = require('../replays'), store = recordings.of(P0);
     const chatRecording = await ghost.of(P0).get(gl[0].id).replayId();
-    check('6 Background on: the chat works in a ghost tab; the visible tab is left alone', gl.length === 1 && gl[0].owner === 'Dot chat' && gl[0].url === BASE + '/next'
+    check('6 Background on: the chat works in a ghost tab; the visible tab is left alone', gl.length === 1 && gl[0].owner === 'Epoch chat' && gl[0].url === BASE + '/next'
       && active().id === web && W(web).getURL() === BASE + '/next', gl);
     check('6 the bar offers Watch for a background task', await until(() => visible('#watch')) && await S(`document.querySelector('#watch').textContent`) === 'Watch');
     await S(`document.querySelector('#watch').click(); true`);
@@ -199,7 +199,7 @@ module.exports = async h => {
       const live = (await store.list()).find(row => row.id === chatRecording);
       const jpeg = (await store.frame(live.id, live.frames[0].n)).split(',')[1];
       for (const step of ['First comparison', 'Return journey']) {
-        const id = await store.start('Dot agent');
+        const id = await store.start('Epoch agent');
         await store.append(id, jpeg, step); await store.end(id);
         await recordings.associate(P0, example, { replayId:() => id });
         related.push(id);
@@ -245,7 +245,7 @@ module.exports = async h => {
     check('6 the ghost card has a live thumbnail (never "No preview" while a page is loaded)', !!thumb && await G(`document.querySelector('#list li .nothumb').textContent`) !== 'No preview');
     const task = takeover.list(P0).find(t => t.ghosts.includes(gl[0].id));
     const steering = { taskId: task.id, ghostId: gl[0].id, text:'Only the direct trains' };
-    check('341 live Dot task has a title and an available Steer action', !!await until(() => G("document.querySelector('.goal')?.textContent==='read this page' && !document.querySelector('[data-act=steer]').hidden")));
+    check('341 live Epoch task has a title and an available Steer action', !!await until(() => G("document.querySelector('.goal')?.textContent==='read this page' && !document.querySelector('[data-act=steer]').hidden")));
     check('341 web and shell content cannot send notes through the ghost panel',
       (await h.invoke('ghosts:steer', W(web), steering)).error==='forbidden' && (await h.invoke('ghosts:steer', Wr.shellView.webContents, steering)).error==='forbidden');
     check('341 ghost steering refuses a stale task, an empty note and guessed pages',
@@ -334,7 +334,7 @@ module.exports = async h => {
         // The entire app is hidden for e2e. Simulate foreground visibility
         // for this tab alone and require its real visibilitychange to resume.
         if (initial.hidden) W(standalone).setBackgroundThrottling(false);
-        check('387 dot://ghosts opened as a tab can load recordings without a drawer event',
+        check('387 epoch://ghosts opened as a tab can load recordings without a drawer event',
           !!await until(() => independent('panelOpen && !!players.get(selectedReplay)?.shown && !taskRecordings'), 4800),
           { initial, after:await independent('({open:panelOpen, hidden:document.hidden, polling:!!replayTimer, runs:replayRuns.length, players:players.size})') });
         await independent("window.drawerEvents=[]; api.on('ghosts:view', e=>window.drawerEvents.push(e));true");
@@ -464,7 +464,7 @@ module.exports = async h => {
     await D(`document.querySelector('.chat-consent:not([data-answer="Yes"]):not([data-answer="No"]) .consent-yes').focus(); true`);
     for (const type of ['keyDown', 'char', 'keyUp']) dwc().sendInputEvent({ type, keyCode: 'Return' });
     const keep = await until(() => D(`(c => c && c.dataset.kind === 'ghosts' && c.querySelector('p').textContent)(document.querySelector('.prompt-card'))`), 10000);
-    check('6 after Yes the agent works in background tabs (two ghosts, no new visible tab)', !!keep && ghost.list().length === 2 && ghost.list().every(g => g.owner === 'Dot chat')
+    check('6 after Yes the agent works in background tabs (two ghosts, no new visible tab)', !!keep && ghost.list().length === 2 && ghost.list().every(g => g.owner === 'Epoch chat')
       && tabs.list().tabs.length === count, { keep, ghosts: ghost.list().length });
     check('6 when it ends with several pages open it offers "Keep these tabs"', /^2 background tabs · 127\.0\.0\.1$/.test(keep) && await D(`[...document.querySelectorAll('.prompt-card button')].map(b => b.textContent).join('|')`) === 'Keep these tabs|Close them', keep);
     await sleep(550);
@@ -488,7 +488,7 @@ module.exports = async h => {
 
     // Two tasks can coexist in one profile. The owner chooses a single
     // recipient in the bar even if another task pauses or ends mid-edit.
-    const first = takeover.task({profile:P0,owner:'Dot chat',label:'Compare trains'});
+    const first = takeover.task({profile:P0,owner:'Epoch chat',label:'Compare trains'});
     const second = takeover.task({profile:P0,owner:'Rail planner',ownerKind:'mcp',label:'Read terms'});
     try {
       await until(() => S("!runningTask.hidden && runningTask.options.length===2"));

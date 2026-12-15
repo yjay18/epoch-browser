@@ -73,7 +73,7 @@ const docs = require('../docs'), folders = require('../docs-folders'), tools = r
       await a.rejects(call('doc_move', { id: made.id, folder: '', suggest_folder: invalid }));
     }
     const capped = tools.session({ profile: P, chatId, store: cap }); await a.rejects(capped('doc_create', { title: 'Overflow', markdown: '', suggest_folder: 'New' })); a.equal(cap.workspace().folders.length, 500); a.equal(cap.list().length, 0);
-    await call('doc_move', { id: made.id, folder: 'Projects/Dot' }); a.equal(calls.length, 0); a.equal(s.get(made.id).folderId, null); a.equal(s.get(made.id).folderSuggestion, 'Projects/Dot'); a.deepEqual(s.workspace().folders, beforeFolders);
+    await call('doc_move', { id: made.id, folder: 'Projects/Epoch' }); a.equal(calls.length, 0); a.equal(s.get(made.id).folderId, null); a.equal(s.get(made.id).folderSuggestion, 'Projects/Epoch'); a.deepEqual(s.workspace().folders, beforeFolders);
     await call('doc_move', { id: made.id, folder: '', suggest_folder: 'Research/New child' }); a.equal(s.get(made.id).folderSuggestion, 'Research/New child'); a.deepEqual(s.workspace().folders, beforeFolders);
     await call('doc_move', { id: made.id, folder: 'research/browsers', suggest_folder: 'Ignored' }); a.equal(s.get(made.id).folderId, existing.id); a.equal(s.get(made.id).folderSuggestion, undefined); a.deepEqual(s.workspace().folders, beforeFolders);
     for (const name of ['folder_create', 'suggestion-approve', 'doc_approve']) await a.rejects(call(name, { id: made.id }), /Invalid/);
@@ -183,7 +183,7 @@ const docs = require('../docs'), folders = require('../docs-folders'), tools = r
     const commands = require('../command-list'); a.ok(commands.some(c => c.c === '/notes' && c.d === 'Notes')); a.ok(commands.some(c => c.c === '/meetings' && c.d === 'Meeting notes'));
     const shell = fs.readFileSync(require.resolve('../shell/shell'), 'utf8'), source = shell.slice(shell.indexOf("  '/notes':"), shell.indexOf("  '/screenshot ask':")); const routed = [];
     const handlersUI = vm.runInNewContext('({' + source + '})', { window: { dot: { docs: { workspace: () => routed.push('workspace') } }, dotListen: { openNotes: () => routed.push('meetings') } } }); handlersUI['/notes'](); handlersUI['/meetings'](); a.deepEqual(routed, ['workspace', 'meetings']);
-    let active; const W = { profile: { incognito: true }, tabs: { list: () => ({ tabs: [{ id: 7, url: 'dot://docs/' + 'a'.repeat(16) }] }), activate: id => active = id } }; a.equal(docs.workspace(W).tabId, 7); a.equal(active, 7);
+    let active; const W = { profile: { incognito: true }, tabs: { list: () => ({ tabs: [{ id: 7, url: 'epoch://docs/' + 'a'.repeat(16) }] }), activate: id => active = id } }; a.equal(docs.workspace(W).tabId, 7); a.equal(active, 7);
     const workspace = fs.readFileSync(require.resolve('../pages/docs-workspace'), 'utf8'); a.match(workspace, /document.getElementById\('docsPage'\)/); a.ok(!fs.readFileSync(require.resolve('../pages/chat.html'), 'utf8').includes('docs-workspace.js'));
     await require('./w10-notes-workspace')();
     console.log('w10 notes self-check ok · folders, limits, undo, persistence, private memory, AI filing, consent, IPC and commands');

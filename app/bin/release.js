@@ -182,7 +182,7 @@ async function updateSiteVault({ env, fsImpl, run, ask, log, cfg, arch, version,
     throw new Error('Site commit and push declined; site was not updated and manifest was not uploaded');
   }
   run('git', ['add', '-u'], { cwd: siteDir });
-  run('git', ['commit', '-m', `Release Dot ${version} (${arch})`], { cwd: siteDir });
+  run('git', ['commit', '-m', `Release Epoch Browser ${version} (${arch})`], { cwd: siteDir });
   run('git', ['push'], { cwd: siteDir });
 }
 
@@ -238,20 +238,20 @@ async function promote(argv, opts = {}) {
   if (!env.DOT_SITE_DIR) throw new Error('DOT_SITE_DIR is required; site was not updated');
   if (!env.DOT_SECRET_DIR) throw new Error('DOT_SECRET_DIR is required; site was not updated');
 
-  const earlyUrl = new URL(`dot-update-early-${arch}.json`, cfg.updateFeed).href;
+  const earlyUrl = new URL(`epoch-update-early-${arch}.json`, cfg.updateFeed).href;
   const earlyRaw = await fetchJsonStrict(earlyUrl, fetchImpl);
   if (!earlyRaw) throw new Error(`Early manifest not found for ${arch}`);
   const { meta } = updates.validateFeedManifest(earlyRaw, '0.0.0', { arch, channel: 'early', updateKey: cfg.updateKey });
   if (meta.version !== version) throw new Error(`Live early manifest is ${meta.version}, expected ${version}`);
 
-  const manifestName = `dot-update-${arch}.json`;
+  const manifestName = `epoch-update-${arch}.json`;
   const regularUrl = new URL(manifestName, cfg.updateFeed).href;
   const liveRegular = await fetchJsonStrict(regularUrl, fetchImpl);
   if (liveRegular && typeof liveRegular.version === 'string' && !updates.newer(version, liveRegular.version)) {
     throw new Error(`Version ${version} is not newer than live regular ${liveRegular.version}`);
   }
 
-  const dmgFile = `Dot-${version}-${arch}.dmg`;
+  const dmgFile = `Epoch Browser-${version}-${arch}.dmg`;
   const dmgUrl = new URL(dmgFile, cfg.updateFeed).href;
   const dmgBuf = await fetchBytesStrict(dmgUrl, fetchImpl);
   if (!dmgBuf) throw new Error(`DMG ${dmgFile} not found on feed; site was not updated`);
@@ -260,7 +260,7 @@ async function promote(argv, opts = {}) {
 
   const regularMeta = {
     platform: 'darwin', arch, channel: 'regular', version: meta.version,
-    file: meta.file, sha512: meta.sha512.toLowerCase(), vmp: true, notes: meta.notes
+    file: meta.file, sha512: meta.sha512.toLowerCase(), vmp: meta.vmp === true, notes: meta.notes
   };
   regularMeta.sig = updates.signManifest(regularMeta, privKey);
   updates.verifyManifestSignature(regularMeta, cfg.updateKey);
@@ -305,7 +305,7 @@ async function runRelease(opts = {}) {
   const channel = early ? 'early' : 'regular';
   const platform = win ? 'win32' : 'darwin';
   const suffix = win ? 'win-' + arch : arch;
-  const manifestName = early ? `dot-update-early-${suffix}.json` : `dot-update-${suffix}.json`;
+  const manifestName = early ? `epoch-update-early-${suffix}.json` : `epoch-update-${suffix}.json`;
 
   // Step 1: clean git tree on main.
   const branch = String(run('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: repoDir, capture: true }) || '').trim();
@@ -318,7 +318,6 @@ async function runRelease(opts = {}) {
 
   // Step 2: refuse before building if owner config or credentials/keys are missing.
   const cfg = loadOwnerConfig(appDir, env, fsImpl);
-  if (env.DOT_SKIP_VMP === '1') throw new Error('Release needs VMP');
   if (!win && !noBuild && !(env.APPLE_KEYCHAIN_PROFILE || env.DOT_NOTARY_PROFILE || (env.APPLE_ID && env.APPLE_APP_SPECIFIC_PASSWORD && env.APPLE_TEAM_ID) || (env.APPLE_API_KEY && env.APPLE_API_KEY_ID && env.APPLE_API_ISSUER))) {
     throw new Error('Release needs Apple notarization credentials');
   }
@@ -333,11 +332,11 @@ async function runRelease(opts = {}) {
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Invalid package.json version');
 
   const liveUrl = new URL(manifestName, cfg.updateFeed).href;
-  const assetFile = win ? `Dot-${version}-x64-setup.exe` : `Dot-${version}-${arch}.zip`;
-  const dmgFile = `Dot-${version}-${arch}.dmg`;
+  const assetFile = win ? `Epoch Browser-${version}-x64-setup.exe` : `Epoch Browser-${version}-${arch}.zip`;
+  const dmgFile = `Epoch Browser-${version}-${arch}.dmg`;
   async function checkLiveAssets() {
     for (const liveChannel of ['regular', 'early']) {
-      const name = liveChannel === 'early' ? `dot-update-early-${suffix}.json` : `dot-update-${suffix}.json`;
+      const name = liveChannel === 'early' ? `epoch-update-early-${suffix}.json` : `epoch-update-${suffix}.json`;
       const raw = await fetchJsonStrict(new URL(name, cfg.updateFeed).href, fetchImpl);
       if (!raw) continue;
       if (liveChannel === channel && typeof raw.version === 'string' && !updates.newer(version, raw.version)) {
@@ -360,17 +359,10 @@ async function runRelease(opts = {}) {
 
   // Step 3: build through dist path (unless --no-build), then verify app, DMG and baked dot-release.json.
   if (!noBuild) run('npm', ['run', 'dist', '--', win ? '--win' : '--' + arch], { cwd: appDir, env });
-  const bundle = win ? path.join(appDir, 'dist/win-unpacked') : path.join(appDir, 'dist', arch === 'arm64' ? 'mac-arm64' : 'mac', 'Dot.app');
+  const bundle = win ? path.join(appDir, 'dist/win-unpacked') : path.join(appDir, 'dist', arch === 'arm64' ? 'mac-arm64' : 'mac', 'Epoch Browser.app');
   if (!fsImpl.existsSync(bundle)) throw new Error(`Built app not found: ${bundle}`);
   const dmg = path.join(appDir, 'dist', dmgFile);
   const resources = path.join(bundle, win ? 'resources' : 'Contents/Resources');
-  if (win) {
-    const sig = fsImpl.statSync(path.join(bundle, 'Dot.exe.sig'), { throwIfNoEntry: false });
-    if (!sig?.isFile() || !sig.size) throw new Error('Missing Windows VMP signature');
-  }
-  if (JSON.parse(fsImpl.readFileSync(path.join(resources, 'dot-vmp.json'), 'utf8')).vmp !== true) {
-    throw new Error('VMP marker is missing');
-  }
   const builtConfigPath = path.join(resources, releaseConfig.FILE);
   if (!fsImpl.existsSync(builtConfigPath)) throw new Error('Built bundle is missing dot-release.json');
   let builtCfg;
@@ -406,7 +398,9 @@ async function runRelease(opts = {}) {
   async function signedRelease(verifiedPath) {
     const dmgBuf = win ? null : fsImpl.readFileSync(dmg);
     const sha512 = crypto.createHash('sha512').update(assetBytes).digest('hex');
-    const meta = { platform, arch, channel, version, file: assetFile, sha512, vmp: true, notes };
+    let vmp = false;
+    try { vmp = JSON.parse(fsImpl.readFileSync(path.join(resources, 'dot-vmp.json'), 'utf8')).vmp === true; } catch {}
+    const meta = { platform, arch, channel, version, file: assetFile, sha512, vmp, notes };
     meta.sig = updates.signManifest(meta, privKey);
     updates.verifyManifestSignature(meta, cfg.updateKey);
     if (early && !win) {

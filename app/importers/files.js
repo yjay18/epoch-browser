@@ -1,4 +1,4 @@
-// File import: a passwords CSV and a bookmarks HTML export dropped onto Dot. Pure parsers (no Electron, no disk here —
+// File import: a passwords CSV and a bookmarks HTML export dropped onto Epoch. Pure parsers (no Electron, no disk here —
 // the caller reads the file and passes the text). OWNER: IMPORT builder (pass 4). Contract: ARCHITECTURE.md 16.
 // Self-check: node importers/files.js
 'use strict';
@@ -25,7 +25,7 @@ function firstWebUrl(raw) {
 }
 
 /**
- * Parse a passwords CSV from Chrome/Edge/Brave, Firefox, Safari/Apple Passwords, 1Password, Bitwarden, LastPass or Dot.
+ * Parse a passwords CSV from Chrome/Edge/Brave, Firefox, Safari/Apple Passwords, 1Password, Bitwarden, LastPass or Epoch.
  * Matches headers case-insensitively after trimming; keeps every cell as plain data.
  * @returns {{ url:string, username:string, password:string, totp?:string }[]}  password/totp kept in memory only; never logged.
  */
@@ -125,7 +125,7 @@ if (require.main === module) {
   const nested = parseBookmarksHtml('<DL><DT><H3>A</H3><DL><DT><H3>B</H3><DL><DT><A HREF="https://n.test/">n</A></DL><DT><A HREF="https://m.test/">m</A></DL></DL>');
   assert.deepEqual(nested.map(b => b.folder), ['A/B', 'A']);
 
-  // Wider CSV header sets: Firefox, Safari/Apple Passwords, 1Password, Dot export, Bitwarden, LastPass
+  // Wider CSV header sets: Firefox, Safari/Apple Passwords, 1Password, Epoch export, Bitwarden, LastPass
   {
     const ff = parsePasswordsCsv('url,username,password,httpRealm,formActionOrigin,guid,timeCreated,timeLastUsed,timePasswordChanged\nhttps://ff.test,fuser,fpw,,https://ff.test,{g},1,2,3');
     assert.deepEqual(ff, [{ url: 'https://ff.test', username: 'fuser', password: 'fpw' }]);

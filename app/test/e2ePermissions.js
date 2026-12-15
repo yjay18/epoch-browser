@@ -51,7 +51,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
 
     const id = await open(at('start.permission.test'));
     let yes = true;
-    task = takeover.task({ profile: P0, owner: 'Dot agent', ownerKind: 'agent', label: 'Permission fixtures', tabs: () => browser ? browser.tabs() : [] });
+    task = takeover.task({ profile: P0, owner: 'Epoch agent', ownerKind: 'agent', label: 'Permission fixtures', tabs: () => browser ? browser.tabs() : [] });
     browser = agent.browserTools({ profile: P0, goal: 'use this tab', tk: task, log: () => {}, confirm: async req => { asks.push(req); return yes; }, onStop: () => {} });
     const call = (name, input) => browser.call(name, input);
     await call('navigate', { url: at('fresh.permission.test') });

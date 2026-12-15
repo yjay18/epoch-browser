@@ -65,7 +65,7 @@ fs.mkdirSync(A.dir); fs.mkdirSync(B.dir);
     assert.notEqual(guard.forFrame(wc(B), frame('https://www.news.example/a')).fp.seed, a1.fp.seed, 'another profile, another seed');
     const blank = guard.forFrame(wc(A), frame('about:blank', 'https://www.news.example/'));
     assert.equal(blank.fp.seed, a1.fp.seed, 'a script-made blank frame is covered too'); assert.equal(blank.banners, false);
-    for (const [u, t] of [['file:///app/pages/settings.html'], ['dot://settings'], ['about:blank'], ['https://x.example/', 'file:///app/pages/start.html'], ['chrome-extension://abc/p.html']]) assert.equal(guard.forFrame(wc(A), frame(u, t)), null, u);
+    for (const [u, t] of [['file:///app/pages/settings.html'], ['epoch://settings'], ['about:blank'], ['https://x.example/', 'file:///app/pages/start.html'], ['chrome-extension://abc/p.html']]) assert.equal(guard.forFrame(wc(A), frame(u, t)), null, u);
     assert.ok(guard.setSite(A, 'fingerprint', 'https://www.news.example/', false).ok);
     assert.equal(guard.forFrame(wc(A), frame('https://news.example/')).fp, null, 'switched off for the site in the shield');
     assert.deepEqual(guard.siteView(A, wc(A), 'https://news.example/').fingerprint, { available: true, on: false, level: 'standard' });

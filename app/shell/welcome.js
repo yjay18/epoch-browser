@@ -73,7 +73,7 @@
     b.title = b.getAttribute('aria-label') + ' (Esc)';
   }
   function show() {
-    enter('welcome'); title.textContent = 'Welcome to Dot';
+    enter('welcome'); title.textContent = 'Welcome to Epoch';
     showCloseChoice();
     const mark = el('span', 'welcome-mark', '●'); mark.setAttribute('aria-hidden', 'true');
     title.before(mark);

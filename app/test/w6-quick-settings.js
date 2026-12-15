@@ -43,7 +43,7 @@ async function selftest() {
   const automation = make('fieldset', '', root), agentLabel = make('label', '', automation); make('span', '', agentLabel, 'Background agent'); make('input', 'quickAgent', agentLabel);
   const browser = make('fieldset', 'quickBrowser', root); make('legend', '', browser, 'Browser');
   for (const [id, text] of [['quickPerformance', 'Performance'], ['quickManage', 'Manage panels'], ['quickReadingSave', 'Save to reading list'], ['', 'Reading list']]) make('button', id, browser, text);
-  let tab = { id: 1, url: 'dot://home', isHome: true }, bookmark = null, translated = false, savedItems = [], adds = [], saves = 0, downloads = 0, pending;
+  let tab = { id: 1, url: 'epoch://home', isHome: true }, bookmark = null, translated = false, savedItems = [], adds = [], saves = 0, downloads = 0, pending;
   const events = {}, incog = { on: false }, symbols = require('../pages/panel-presets');
   const dot = { on: (name, fn) => { (events[name] ||= []).push(fn); }, sidebar: { state: async () => ({ ok: true, quickSymbols: require('../data/quick-settings-symbols.json') }) }, readAloud: { start() {} },
     reading: { state: async () => ({ ok: true, readable: true, translating: translated, preferences: { size: 19, width: 720, language: 'en' } }), translate: async () => { translated = !translated; return { ok: true }; } },
@@ -76,7 +76,7 @@ async function selftest() {
   incog.on = true; window.dotQuickSettings.paint(); await $('#quickReadingSave').onclick(); await $('#quickBookmark').onclick(); assert.equal(saves, 1); assert.equal(bookmark, null); assert.equal($('#quickReadingSave').hidden, true);
   incog.on = false;
   let resolve; pending = new Promise(r => { resolve = r; }); const late = window.dotQuickSettings.refreshSaved();
-  tab = { id: 2, url: 'dot://settings', internal: 'settings' }; window.dotQuickSettings.paint(); resolve({ ok: true, items: [{ url: 'https://gamespot.com/article' }] }); await late;
+  tab = { id: 2, url: 'epoch://settings', internal: 'settings' }; window.dotQuickSettings.paint(); resolve({ ok: true, items: [{ url: 'https://gamespot.com/article' }] }); await late;
   assert.equal($('#quickPageControls').hidden, true); assert.equal($('#quickReadingSave').textContent, 'Save to reading list');
   tab = { id: 3, url: 'https://www.gamespot.com/next' }; ctx.activeId = 3;
   await window.dotReading.refreshQuick();
@@ -85,7 +85,7 @@ async function selftest() {
   tab = { id: 4, url: 'https://gamespot.com/fresh' }; ctx.activeId = 4;
   await $('#quickBookmark').onclick(); assert.equal(bookmark.url, tab.url, 'an early click refreshes its bookmark target');
   window.dotQuickSettings.newFolder(); $('#quickFolderName').value = 'Stale folder'; const writes = adds.length;
-  tab = { id: 5, url: 'dot://settings', internal: 'settings' }; ctx.activeId = 5;
+  tab = { id: 5, url: 'epoch://settings', internal: 'settings' }; ctx.activeId = 5;
   await $('#quickNewFolder').onsubmit({ preventDefault() {} }); assert.equal(adds.length, writes, 'a stale folder form cannot write another tab');
   for (const mask of Object.values(require('../data/quick-settings-symbols.json'))) assert.ok(mask.length === 7 && mask.every(row => /^[.#]{7}$/.test(row)));
   const css = fs.readFileSync(path.join(__dirname, '../shell/quick-settings.css'), 'utf8'); assert.match(css, /grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/); assert.match(css, /prefers-reduced-motion/);

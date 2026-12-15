@@ -36,7 +36,7 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
     Object.assign(store.get(r.id), r); r = store.get(r.id);
     const engine = R.runtime({ store: () => store, now: () => at, open: () => open, enabled: () => true, prefs: () => ({ paused, zone: 'Europe/Lisbon' }), ask: async () => { asks++; return yes; },
       run: async opts => { calls.push(opts); runs++; if (pending) await pending; opts.onCost(0.12); return { ok: true, summary: 'Reviewed', spend: { usd: 0.12 } }; }, change: async () => hash, notify: (_p, t) => notices.push(t), update() {} });
-    await engine.tick(P); a.equal(asks, 0, 'closed Dot does nothing'); open = true;
+    await engine.tick(P); a.equal(asks, 0, 'closed Epoch does nothing'); open = true;
     await engine.tick(P); await flush(); a.equal(asks, 1); a.equal(runs, 1, 'missed triggers coalesce');
     a.equal(store.state.runs.at(-1).late, true); a.equal(calls.at(-1).scheduled, true); a.equal(calls.at(-1).unattended, true); a.equal(calls.at(-1).background, true);
     await engine.tick(P); await flush(); a.equal(asks, 1, 'no stacked missed runs');
@@ -138,8 +138,8 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
     tabsModule.of = () => ({ activeId: () => 1, wcOf: () => wc });
     try {
       a.match(teach.refusal({ ...P, incognito: true }, raw), /incognito/);
-      a.match(teach.refusal(B, raw), /Turn on Teach Dot/);
-      a.match(teach.refusal(P, 'dot://settings'), /http or https/);
+      a.match(teach.refusal(B, raw), /Turn on Teach Epoch/);
+      a.match(teach.refusal(P, 'epoch://settings'), /http or https/);
       a.match(teach.refusal(P, 'https://user:secret@orders.test/'), /credentials/);
       settings.of(P).set('agentSites', { neverOpen: ['orders.test'], alwaysAsk: [] });
       a.match(teach.refusal(P, 'http://sub.orders.test/'), /Never open/);

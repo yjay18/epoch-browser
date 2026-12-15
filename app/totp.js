@@ -15,7 +15,7 @@ function parse(value) {
   return { secret, digits, period, algorithm };
 }
 function current(config, now = Date.now()) {
-  const c = parse(`otpauth://totp/Dot?secret=${config.secret}&digits=${config.digits}&period=${config.period}&algorithm=${config.algorithm}`);
+  const c = parse(`otpauth://totp/Epoch?secret=${config.secret}&digits=${config.digits}&period=${config.period}&algorithm=${config.algorithm}`);
   let bits = 0, n = 0; const bytes = [];
   for (const char of c.secret) { n = (n << 5) | 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(char); bits += 5; if (bits >= 8) { bits -= 8; bytes.push((n >>> bits) & 255); } }
   const counter = Buffer.alloc(8); counter.writeBigUInt64BE(BigInt(Math.floor(now / 1000 / c.period)));

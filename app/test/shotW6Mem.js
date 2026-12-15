@@ -5,9 +5,9 @@ module.exports = async ({ p, profile, tabs, loaded, until, shoot, sleep, settle,
   const theme = plugins.data.theme, previous = tabs.activeId(), savedSidebar = settings.get('sidebar'), savedPanel = W.panelId, savedPinned = W.panelPinned, S = js => shell.executeJavaScript(js, true); let tab;
   const fixture = [
     ['Tab: Harbour notes', 'Tabs', 142, 1.2, 'Close tab'], ['Tab: Tides and travel', 'Tabs', 128, .2, 'Close tab'],
-    ['Dot', 'Dot', 154, .6], ['Graphics', 'Dot', 58, .4], ['Network', 'Dot', 43, 0], ['Bar', 'Dot', 78, .1], ['Chat', 'Dot', 77, 0, 'Sleep'],
+    ['Epoch', 'Epoch', 154, .6], ['Graphics', 'Epoch', 58, .4], ['Network', 'Epoch', 43, 0], ['Bar', 'Epoch', 78, .1], ['Chat', 'Epoch', 77, 0, 'Sleep'],
     ['Side panel: WhatsApp', 'Panels', 134, .1, 'Sleep'], ['Side panel: LinkedIn', 'Panels', 116, 0, 'Sleep'], ['Extension: Reading tools', 'Extensions', 90, 0]
-  ].map(([title, group, memory, cpu, action], i) => ({ id: 'shot:' + i, title, kind: ({ Tabs: 'Tab', Panels: 'Panel', Extensions: 'Extension' })[group] || 'Dot', group, memory, cpu, action, canEnd: !!action }));
+  ].map(([title, group, memory, cpu, action], i) => ({ id: 'shot:' + i, title, kind: ({ Tabs: 'Tab', Panels: 'Panel', Extensions: 'Extension' })[group] || 'Epoch', group, memory, cpu, action, canEnd: !!action }));
   try {
     tab = tabs.openInternal('tasks'); await loaded(tab); await until('memory renderer', () => S('!!window.DotMemoryUI && !!document.getElementById("wave2Page")'));
     await S(`window.__memoryPaint=DotMemoryUI.tasks;DotMemoryUI.tasks=(page,items,options)=>__memoryPaint(page,${JSON.stringify(fixture)},options);true`);
@@ -23,8 +23,8 @@ module.exports = async ({ p, profile, tabs, loaded, until, shoot, sleep, settle,
     await until('Performance view', () => W.performanceView && !W.performanceView.webContents.isLoading());
     const wc = W.performanceView.webContents;
     await until('Performance memory line', () => wc.executeJavaScript("!!window.DotMemoryUI && !!document.getElementById('memoryBreakdown')"));
-    await wc.executeJavaScript("window.__memoryBreakdown=DotMemoryUI.breakdown;DotMemoryUI.breakdown=()=>{document.getElementById('ramUsage').textContent='Dot uses 1.0 of 16 GB';document.getElementById('ramGauge').innerHTML=dotPerformance.dial('ramDial',1020/16384);__memoryBreakdown({Tabs:270,Dot:410,Panels:250,Extensions:90});};refreshPerformance();true");
-    await until('Performance breakdown fixture', () => wc.executeJavaScript("document.getElementById('memoryBreakdown').textContent==='Tabs 270 MB · Dot 410 MB · Panels 250 MB · Extensions 90 MB'"));
+    await wc.executeJavaScript("window.__memoryBreakdown=DotMemoryUI.breakdown;DotMemoryUI.breakdown=()=>{document.getElementById('ramUsage').textContent='Epoch uses 1.0 of 16 GB';document.getElementById('ramGauge').innerHTML=dotPerformance.dial('ramDial',1020/16384);__memoryBreakdown({Tabs:270,Epoch:410,Panels:250,Extensions:90});};refreshPerformance();true");
+    await until('Performance breakdown fixture', () => wc.executeJavaScript("document.getElementById('memoryBreakdown').textContent==='Tabs 270 MB · Epoch 410 MB · Panels 250 MB · Extensions 90 MB'"));
     await sleep(settle); await shoot(p + 'w6-mem-performance');
     await wc.executeJavaScript('DotMemoryUI.breakdown=window.__memoryBreakdown;delete window.__memoryBreakdown;true');
   } finally {

@@ -76,7 +76,7 @@ window.DotChatViewer = { install({ api, dock, status }) {
     for (const host of hosts.values()) host.root.hidden = true;
     if (active?.docId && window.dotDocs) {
       let host = hosts.get(active.docId);
-      if (!host) { const root = node('div'); content.append(root); const editor = window.DotDocs.mount(root, window.dotDocs, { open: id => api.openLink('dot://docs/' + id, chatId), removed: () => api.viewer({ chatId, action: 'close', id: active.id }) }); host = { root, editor }; hosts.set(active.docId, host); editor.load(active.docId); }
+      if (!host) { const root = node('div'); content.append(root); const editor = window.DotDocs.mount(root, window.dotDocs, { open: id => api.openLink('epoch://docs/' + id, chatId), removed: () => api.viewer({ chatId, action: 'close', id: active.id }) }); host = { root, editor }; hosts.set(active.docId, host); editor.load(active.docId); }
       host.root.hidden = false;
     }
     if (active?.drawId && window.dotDraw && window.DotDrawBoard) { // 161: the whiteboard the model is drawing on

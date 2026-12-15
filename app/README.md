@@ -1,6 +1,6 @@
-# Dot browser
+# Epoch Browser
 
-Dot is a macOS desktop browser built with Electron, Chromium and CommonJS JavaScript.
+Epoch is a macOS desktop browser built with Electron, Chromium and CommonJS JavaScript.
 It combines ordinary browsing with optional AI chat, visible or background agent work,
 profile-local Docs, dashboards, local plugins and a sandboxed Lab.
 The default start page is a Hong Kong street drawn in dots.
@@ -13,7 +13,7 @@ Build configuration can copy protected assets; do not edit them as part of app w
 ## Start here
 
 - Agents: read [AGENTS.md](../AGENTS.md), then [the docs router](docs/index.md).
-- Product controls: [Using Dot](docs/using-dot.md).
+- Product controls: [Using Epoch](docs/using-dot.md).
 - Current implementation rules: the relevant [area page](docs/index.md#area-owners).
 - Design rationale: search [the decision index](docs/decisions/index.md).
 - Development and review: [Workflow](docs/workflow.md).
@@ -76,10 +76,10 @@ Spaces organize tabs inside a profile and share that profile’s browsing sign-i
 Separate profiles do not share browsing sessions; private windows use memory-only sessions.
 See [Profiles and spaces](docs/areas/profiles-spaces.md) for the current migration rules.
 
-The installed app’s real data lives under `~/Library/Application Support/Dot`.
+The installed app’s real data lives under `~/Library/Application Support/Epoch Browser`.
 That directory, other real browser profiles, the Keychain and the owner’s key file
 are never test inputs. Use the fixture paths and fakes supplied by the harnesses.
-Do not launch `/Applications/Dot.app` to verify a development change.
+Do not launch `/Applications/Epoch Browser.app` to verify a development change.
 
 ## Required checks
 
@@ -127,5 +127,5 @@ Private release tooling verifies signing, notarisation and manifests. Widevine i
 Read [the release runbook](build/RELEASING.md) before any release action.
 
 Local checks do not authorize installation, upload or release.
-Install to `/Applications` only while Dot is closed and installation is authorized.
+Install to `/Applications` only while Epoch is closed and installation is authorized.
 Commit as the configured identity with plain messages; ask before pushing.

@@ -5,7 +5,7 @@ Source: https://urlhaus.abuse.ch/api/
 Public mirror: https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-online.txt
 Mirror project and licenses: https://gitlab.com/malware-filter/urlhaus-filter#license
 URLhaus data: CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/).
-The gzip contains the unmodified mirror, including its attribution headers. Dot interprets only literal hosts and paths.
+The gzip contains the unmodified mirror, including its attribution headers. Epoch interprets only literal hosts and paths.
 The direct URLhaus anonymous exports were retired (HTTP 410); this mirror provides URLhaus-derived URLs/hosts without another owner key.
 
 OpenPhish community feed: https://openphish.com/feed.txt

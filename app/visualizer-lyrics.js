@@ -411,7 +411,7 @@ function setResult(s, ctx, result, manual = false) {
 }
 
 function provider(ctx, profile, signal) {
-  return { base: providerBase(ctx, 'https://lrclib.net'), fetch, userAgent: 'Dot/' + ctx.app.getVersion(), owner: profile, signal };
+  return { base: providerBase(ctx, 'https://lrclib.net'), fetch, userAgent: 'Epoch/' + ctx.app.getVersion(), owner: profile, signal };
 }
 
 function savedRecording(profile, song) {

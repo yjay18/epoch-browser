@@ -1,14 +1,18 @@
-# Using Dot
+# Using Epoch
 
 For implementation contracts and exceptions, use the [area router](index.md).
 Available controls depend on this profile’s enabled features and configured models.
 
-New installs show Welcome to Dot. Minimal turns AI features off and offers a quick tour. With AI turns them on and opens provider setup. Choose a provider, paste its key and press Save to check it. Get a key opens a tab. Set up AI in the bar resumes setup while AI is on. Switching providers or closing an editor clears its input. Set up later closes setup and skips the tour. The first sheet shows **Keep AI on** or **Keep AI off**. Closing it or pressing Escape preserves that setting. Upgrades keep their existing setup.
+New installs show Welcome to Epoch. Minimal turns AI features off and offers a quick tour. With AI turns them on and opens provider setup. Choose a provider, paste its key and press Save to check it. Get a key opens a tab. Set up AI in the bar resumes setup while AI is on. Switching providers or closing an editor clears its input. Set up later closes setup and skips the tour. The first sheet shows **Keep AI on** or **Keep AI off**. Closing it or pressing Escape preserves that setting. Upgrades keep their existing setup.
 
 With an available model, Continue starts a longer tour. If a checked key only offers paid models and the profile is in Free mode, Choose a paid model opens Settings → AI. Select a model, review its rates and press Use paid models to change the mode and set the Chat default. Saving a key alone leaves the mode unchanged. In Chat, a refreshed local model list is also available without a cloud key. Pick a model to use it.
 
 The tour points to Notes and drawing commands. Its shield and Restyle steps use a built in article with a premade look, without contacting a model or saving a site style. Restyle shows the plain article first, then a dark look with bigger text. The example tab closes when you leave its steps or end the tour and returns you to your original tab. Reopen the optional tour with `/tour`, Settings → About → Take the tour, or Help → Take the tour.
-Dot's filter lists, extension store checks, Safe Browsing refresh and automatic release checks wait for your first tab or site-app web page; ready-update restart offers remain available from launch. Chromium component updates are off. Epoch does not contact Google to download Widevine at startup.
+Epoch's filter lists, extension store checks, Safe Browsing refresh and automatic release checks wait for your first tab or site-app web page; ready-update restart offers remain available from launch. Chromium component updates are off. Epoch does not contact Google to download Widevine at startup.
+
+## Moving from Dot
+
+Quit Dot before opening Epoch Browser on your Mac for the first time. Allow access to the saved storage key when macOS asks. Epoch copies your browser data and agent tokens once. Dot keeps its own copy. Existing internal links still open. To reconnect an outside agent, use the Epoch bridge command below.
 
 ## Checking for updates
 
@@ -88,7 +92,7 @@ After an unexpected quit, Restore reopens your previous windows and keeps any ta
 Use `/resume` to search saved windows by tab, address, group or space. Opening tabs adds them to this space. Choose a subset with the checkboxes. To start separately, open a complete session as a new space. Replacing the current space asks for confirmation and stops if the tabs change. Reopen local files from disk.
 In **Resume**, switch between **Sessions**, **Closed** and **Archived** without clearing the search. Choose one web tab or a whole group. Reopen keeps the other closed tabs available for Cmd+Shift+T on Mac or Ctrl+Shift+T on Windows. Groups over 500 tabs appear in batches.
 Closed tabs stay in memory during this run. Saved sessions follow the retention period in Settings. Clearing history clears these sessions, recently closed tabs and archives.
-Dot saves up to 500 tabs per space in each window. If you have more, it prioritizes the selected tab, its split partner and pins. Bookmark extras before quitting.
+Epoch saves up to 500 tabs per space in each window. If you have more, it prioritizes the selected tab, its split partner and pins. Bookmark extras before quitting.
 Large sessions may keep fewer Back and Forward entries.
 Only active restored tabs load immediately; background pages load on demand.
 Split view places two tabs of the same space side by side; the bar controls the focused pane.
@@ -96,7 +100,7 @@ The divider can be dragged or adjusted from the keyboard.
 
 In **Settings → Backup**, choose a folder and an archive password of at least ten characters. Backups cover **all profiles**, including their saved sessions and Notes. Passwords and autofill are optional. Keep the archive password somewhere safe. The bookmark and history exports cover only your current profile.
 
-To start a schedule, select **Back up weekly** and save a backup. Dot stores the password encrypted on this device while weekly backups are on. It checks at startup and hourly while running. The last success, next due date and any problems appear here. Turn off the switch to stop the schedule and forget the stored password. **Preview restore** lists what an archive will add or replace before you decide whether to restart.
+To start a schedule, select **Back up weekly** and save a backup. Epoch stores the password encrypted on this device while weekly backups are on. It checks at startup and hourly while running. The last success, next due date and any problems appear here. Turn off the switch to stop the schedule and forget the stored password. **Preview restore** lists what an archive will add or replace before you decide whether to restart.
 
 Finish any active drawing gesture or text composition before making a backup. A saved drawing carries its pending **Keep** or **Undo** choice. To replace a drawing with a settled copy while you have a change waiting for review, choose Keep or Undo on the current drawing first.
 
@@ -108,7 +112,7 @@ Custom shortcut settings and the command menu are the current shortcut inventory
 
 ## Downloads, permissions and privacy
 
-For app links, **Always allow** applies to that site and link type after the app opens. Review or remove those choices in Settings › Privacy › Sites › Open other apps. If removal cannot be saved, Dot blocks automatic opening until restart. Choose **Retry removal** to make it permanent.
+For app links, **Always allow** applies to that site and link type after the app opens. Review or remove those choices in Settings › Privacy › Sites › Open other apps. If removal cannot be saved, Epoch blocks automatic opening until restart. Choose **Retry removal** to make it permanent.
 
 If Send feedback is configured, open it from Help → Send feedback… or `/feedback`. Choosing **Send** shares your note and the version, build ID when present, system and chip shown in the sheet. A reply email is optional. Screenshot, Page address and Recent errors all start off. Each switch shows what you’ll share, including any query or fragment left in the address. Private windows leave out all three options.
 
@@ -127,7 +131,7 @@ Choose **Reload once without blocking** to try a page without ad and tracker fil
 **Reset site and disable protections…** lists the settings it will save for that site. Review the site name, including any parent domain. After saving, the same tab offers **Undo site reset** while those site choices remain unchanged.
 Clear browsing data applies to the profile’s shared browsing session.
 Clearing history removes recently closed tabs, including those a pending chat edit could reopen with Undo. Open tabs stay open.
-If Dot cannot save recent visits, it retries in the background. A failed write of the history file leaves the visits visible and shows an error when you try to remove them.
+If Epoch cannot save recent visits, it retries in the background. A failed write of the history file leaves the visits visible and shows an error when you try to remove them.
 If only part of the selection clears, Settings names what remains. A failed Resume clear keeps session recovery available. Clearing the download list leaves active transfers and files on disk alone.
 
 Ad/tracker filters and scriptlets are bundled with update support.
@@ -148,7 +152,7 @@ Web-form spelling suggestions use the macOS spellchecker.
 
 Open local HTML, images, PDFs, text and video with File → Open file, Cmd+O,
 a supported file path in the address bar, or a file drop.
-Local web files have an isolated session and receive no trusted Dot bridge.
+Local web files have an isolated session and receive no trusted Epoch bridge.
 Reader and Translate are owner tools; translation uses the selected provider and its consent gate.
 Restyle reviews the page through two or three passes and creates a host draft. Use Before/After in the reply to compare, Keep in the bar to save, or Undo to restore the base.
 A private session asks once before its first restyle and retains no saved style on disk.
@@ -159,8 +163,8 @@ Owner-started captions, meeting notes, dictation and Standard voice use streamin
 showing interim text as it arrives. A failed streaming connection shows the chunked fallback status.
 Notes with a microphone label final speech Tab or Mic; only completed speech enters saved notes.
 
-Dot style for site captions is separate and defaults off. Enable it in Listen settings or use a tab’s
-Dot captions menu item when usable subtitle tracks exist. It styles site cues without capturing audio or using AI.
+Epoch style for site captions is separate and defaults off. Enable it in Listen settings or use a tab’s
+Epoch captions menu item when usable subtitle tracks exist. It styles site cues without capturing audio or using AI.
 Stop restores the site’s captions and suppresses automatic styling for that tab until navigation or a new setting action.
 Site translation starts only when you choose Translate and uses the existing AI consent/spending controls.
 
@@ -176,7 +180,7 @@ API credentials stay in main-process storage, outside page/model context.
 
 Chat can live beside browsing or in a full chat tab; Expand keeps the conversation and draft.
 Switching between conversations keeps up to 20 unfinished text drafts in the open chat view. Closing the view clears these drafts.
-During a reply, **Steer** sends a correction. The current action can finish. Dot skips the rest of that batch and reads your correction before starting another action.
+During a reply, **Steer** sends a correction. The current action can finish. Epoch skips the rest of that batch and reads your correction before starting another action.
 **Review** jumps to a waiting request.
 **Decline & steer** says no to waiting requests for that reply and sends your correction. **Stop** ends the reply.
 If you stop before the next step or a spending limit blocks the request, an unsent correction returns to that conversation’s draft in the open view.
@@ -195,7 +199,7 @@ Text files can be up to 200 KB and PDFs up to 20 MB. PDFs need a model using Ant
 
 Browser work uses the visible page unless Background is enabled or separately approved.
 Open Ghost tabs to watch, stop or take over background pages. Waiting filters the list to tasks that need attention.
-Use Steer on a running Dot task to send a correction for its next step. Escape keeps an unsent note on its card.
+Use Steer on a running Epoch task to send a correction for its next step. Escape keeps an unsent note on its card.
 If the agent needs approval, choose **Review in Chat** or **Review in bar** to visit the original request. Review leaves the decision to you. You can finish your note when the task resumes.
 Clicking, scrolling or typing in an agent-controlled page pauses its task.
 Take over pauses the task. Select Show what I do in its options to record a masked demonstration.
@@ -205,20 +209,20 @@ After a verification check, use **Resume**.
 
 Choose **Replay** on a task preview to see its recorded steps. Search recordings by name or step, then press Enter to pause at a match. **Inspect** enlarges the recorded picture without opening the live page. Choose **Zoom in** for details or **Fit** to see it all. Escape returns to that step. Choose **Live** to follow a running task again. Closing Ghost tabs leaves your tasks running.
 
-When a task has a recording, choose **Replay task** under the Chat reply or the latest `/do` receipt. If the task used several recorded tabs, the button shows how many. Choose **All replays** to see the other recordings or **Ghost tabs** to return to live tasks. These shortcuts last until you quit Dot or the recordings expire.
+When a task has a recording, choose **Replay task** under the Chat reply or the latest `/do` receipt. If the task used several recorded tabs, the button shows how many. Choose **All replays** to see the other recordings or **Ghost tabs** to return to live tasks. These shortcuts last until you quit Epoch or the recordings expire.
 
 Use **Stop** to end a task and withdraw outstanding permission cards.
 Security-sensitive operations keep their exact target and trusted-sender checks.
 
 ## Notes
 
-Use `/notes`, the app menu or `dot://docs` for the profile’s Markdown workspace.
+Use `/notes`, the app menu or `epoch://docs` for the profile’s Markdown workspace.
 Search folders/documents, move them by drag/drop or context menu, and choose updated-time or manual order.
 Quick settings → Browser → Notes adds its sidebar pin; the panel shares the editor and folders,
 with Back to Notes and Open in tab controls. Removing the pin waits for saves.
 Auto-sort new docs lets AI file into existing folders. Suggested folders need your Create and move click;
 Dismiss clears a suggestion. Folder deletion keeps its contents, with Undo for placement changes.
-`/meetings` opens Meeting notes (`dot://notes`); `/meeting notes` starts capture.
+`/meetings` opens Meeting notes (`epoch://notes`); `/meeting notes` starts capture.
 `/draw`, or Canvas in the Notes menu, opens your one canvas: white paper, as deep as you care to zoom. It reopens where you left it.
 A tool stays chosen until you pick another: V select, P pen, R rectangle, A arrow, T text, E eraser; Shapes holds the rest (O ellipse, D decision, L line, N sticky note, F frame and the flowchart shapes). Esc returns to select.
 Space-drag or scroll pans; pinch, ⌘+ and ⌘- zoom; the readout at the bottom left resets to 100% when clicked; ⇧1 fits everything, ⇧2 the selection. G shows a grid that follows the zoom.
@@ -263,7 +267,7 @@ invalidates those approvals. Unused instructions stay out of the conversation.
 
 Turn on **Lab** in the chat composer or agent panel, or use `/lab <task>`. The agent can also ask **Use the lab for
 this? Yes / No**. `/files` opens the lab panel: jobs, cost, command log, Stop all, Pause the agent / Show the agent what I do, and Files. Workspaces
-belong to the profile at `Workspaces/<name>`, default `main`. Files opens text, CSV, JSON and images in Dot, saves
+belong to the profile at `Workspaces/<name>`, default `main`. Files opens text, CSV, JSON and images in Epoch, saves
 text edits, creates files and moves deletions to Trash. Export requires Yes and a Save dialog.
 
 JavaScript uses `await workspace.read(path)`, `await workspace.write(path,text)` and a JSON return value. Python uses
@@ -289,7 +293,7 @@ appear in the `/` menu. **Change with chat** opens the side panel with this dash
 remove, move or resize widgets, rename the dashboard or change its background. **Undo** restores a prior
 configuration (up to ten). Revision checks prevent a stale edit replacing a newer refresh.
 
-Every widget needs a real source: an AI recipe, a `/watch` selection, an approved Lab script, Dot's history,
+Every widget needs a real source: an AI recipe, a `/watch` selection, an approved Lab script, Epoch's history,
 bookmarks, downloads, spend or tabs, a live clock/timer/countdown/weather source, or note text/checklist items you
 give explicitly, or an empty owner note/checklist. Chat asks for a source instead of inventing figures. Existing unbacked widgets stay saved and
 show **No data source · Ask chat to connect one**. New starter dashboards use the local clock, configured weather,
@@ -302,7 +306,7 @@ All use the active theme tokens. Recipes show no figures until a successful refr
 are reserved for a future custom slot in the existing plugin sandbox.
 
 On a web page, `/watch optional note` highlights the element under the pointer. Click a value; Esc cancels.
-Passwords, one-time codes, payment fields and sensitive containers are refused. Dot saves CSS, stable attributes,
+Passwords, one-time codes, payment fields and sensitive containers are refused. Epoch saves CSS, stable attributes,
 a nearby text anchor and the value pattern. Checks use a hidden ghost with the **profile’s shared login session**;
 the normal checks use no AI. The widget shows the last value, change time and a numeric sparkline or text history.
 Its schedule is 30 minutes by default (5 minutes–24 hours), with **Check now** and change/threshold/text alert rules.
@@ -336,7 +340,7 @@ dashboard definition; filters, grouping and visual templates change the displaye
 
 With vertical tabs on, use the arrow at the bottom to switch between tab names and icons.
 
-Open Settings › **Looks** for Dot dark (the default), Dot light, Paper on the bar/tabs, or a different installed
+Open Settings › **Looks** for Epoch dark (the default), Epoch light, Paper on the bar/tabs, or a different installed
 background. Selections preview live. Top/bottom bar, auto-hide, vertical tabs and compact mode keep the existing
 keyboard commands. Automatic switching uses local day/night (07:00–19:00), macOS appearance, or your own schedule.
 Pick a default transition, a random set, or an override for each `from > to` pair. Esc or **skip** ends one at once;
@@ -344,13 +348,13 @@ a crashing or stuck transition is removed after ten seconds and the destination 
 
 Settings › **Extensions** lists your browser extensions. Open **Requested access** to review
 the sites, page scripts and browser permissions in an extension's manifest. Some features
-may be unavailable in Dot. You can pin an enabled extension to the toolbar, open its
+may be unavailable in Epoch. You can pin an enabled extension to the toolbar, open its
 options when available or turn it off. **Browse Chrome Web Store** opens the store in a
 new tab. **Developer tools** contains **Load unpacked extension…** for local folders.
 
 The **Plugins** section on that page shows your shared library. In **Developer tools**,
 **Load unpacked plugin…** chooses a directory with `dot-plugin.json`.
-Dot watches it. Themes/skins are validated data/CSS and update live with undo. Background/transition code changes
+Epoch watches it. Themes/skins are validated data/CSS and update live with undo. Background/transition code changes
 wait for a separate sandboxed **preview**, then **Apply** or **Discard**. The last ten versions are kept separately
 for each profile; any can be restored. **Remove** moves the library entry to the macOS Trash and leaves an unpacked
 source folder alone. Settings and the old Start page panel both control the wrapped Road plugin. Its extra commands
@@ -358,34 +362,34 @@ stay hidden unless **Show in bar** is on.
 
 Plugins can draw canvas, WebGL, SVG, video or HTML/CSS, but cannot read browser data, call IPC/Node, reach other
 profiles, or use the network. Their only browser API is `dotPlugin.ready/done/getContext/onContext/settings/onSettings/log`,
-plus `openDashboard(name)`, which Dot honours only for a start-page background right after a real click and only for
+plus `openDashboard(name)`, which Epoch honours only for a start-page background right after a real click and only for
 one of your own dashboards. Requested sound needs the owner's switch; interactive controls can also be switched off.
-The bundled transitions are the Hong Kong street (the default), Fade (0.4 s) and Dot dissolve (about 1.5 s), which
+The bundled transitions are the Hong Kong street (the default), Fade (0.4 s) and Epoch dissolve (about 1.5 s), which
 makes dots from space names without reading page pictures.
 
 ## Login vault
 
-When you sign in on a page, Dot offers to save the login except on payment forms. Dot uses your operating system’s
+When you sign in on a page, Epoch offers to save the login except on payment forms. Epoch uses your operating system’s
 protected storage. In Settings → Passwords you can list or delete logins. On a Mac with Touch ID available, you can
 also reveal a password, transfer logins to 1Password or export a CSV. Each of these actions requires confirmation.
 If Touch ID becomes unavailable, you can still review previous password checks and turn off **Re-check weekly**.
-The `login(site)` tool lets Dot fill a saved login without sending the password to the AI. It reports the username
+The `login(site)` tool lets Epoch fill a saved login without sending the password to the AI. It reports the username
 or why it failed. Card and address autofill is separate. Full card numbers stay out of AI requests. If the
-1Password command-line tool `op` is installed and you turn it on in settings, Dot can ask 1Password for a login instead
+1Password command-line tool `op` is installed and you turn it on in settings, Epoch can ask 1Password for a login instead
 (you approve it in 1Password); the same rule holds.
 
 After a rejected Google sign-in on Mac, **Review Google sign-in from Chrome…** shows the source and destination.
 Choosing **Import** brings Google, Gmail and YouTube sign-ins from Chrome’s Default profile to every space in the
-named Dot profile. **Cancel** or Escape leaves them alone. Switching tabs or reloading the page cancels a pending review.
+named Epoch profile. **Cancel** or Escape leaves them alone. Switching tabs or reloading the page cancels a pending review.
 
 ## Import and bookmarks
 
-`/import` opens the trusted import controls. Choose a source browser/profile and a target Dot profile.
+`/import` opens the trusted import controls. Choose a source browser/profile and a target Epoch profile.
 Chromium sources include Chrome, Brave, Edge, Arc, Helium, Vivaldi and Comet; Safari has a separate importer.
 Select only the categories you want: passwords, bookmarks, history, cookies, addresses, cards,
 search engines or extensions where the source supports them. Cookies/cards are separate opt-ins;
 session-only cookies have their own option. Previews never show passwords or full card numbers.
-Dot reads disposable source copies and leaves the original browser unchanged. Encrypted Chromium data
+Epoch reads disposable source copies and leaves the original browser unchanged. Encrypted Chromium data
 can require owner approval to read that browser’s Safe Storage key. Safari may require macOS file access.
 On Windows the browser preview offers Chrome and Edge bookmarks and history. For passwords use a CSV export.
 In **From a file**, choose or drop password CSV and bookmark HTML exports, up to 20 files at a time
@@ -401,22 +405,22 @@ Use `/history [words]` for visits across this profile. Bookmarks stay in the cur
 Both panels let you edit the search in place. Move through results with the arrows and open one with Enter.
 Use Page Up and Page Down or the buttons beside the count to see older results.
 
-## Use Dot from Claude Code, Claude Desktop or Codex (MCP)
+## Use Epoch from Claude Code, Claude Desktop or Codex (MCP)
 
-Outside agents reach Dot through a small bridge program that talks to the running Dot over a private local socket.
+Outside agents reach Epoch through a small bridge program that talks to the running Epoch over a private local socket.
 Add it to Claude Code once, for every project folder (`--scope user`):
 
 ```sh
-claude mcp add --scope user dot -- node /absolute/path/to/dot/app/bin/dot-mcp.js --name claude-code
+claude mcp add --scope user epoch -- node /absolute/path/to/epoch/app/bin/epoch-mcp.js --name claude-code
 # packaged app:
-claude mcp add --scope user dot -- node "/Applications/Dot.app/Contents/Resources/app.asar.unpacked/bin/dot-mcp.js" --name claude-code
+claude mcp add --scope user epoch -- node "/Applications/Epoch Browser.app/Contents/Resources/app.asar.unpacked/bin/epoch-mcp.js" --name claude-code
 ```
 
-Claude Code can start before Dot: the bridge answers Claude Code's handshake itself, and a tool call made while Dot is
-closed says "open Dot" instead of breaking the connection. The agent's first tool call shows an approval card in Dot's
+Claude Code can start before Epoch: the bridge answers Claude Code's handshake itself, and a tool call made while Epoch is
+closed says "open Epoch" instead of breaking the connection. The agent's first tool call shows an approval card in Epoch's
 bar; the name on it is the one the program gave itself, so allow only what you just started. A card left unanswered is
 asked again on the next call (it is not a "no"). After you allow it, the bridge keeps its own token in
-`~/.config/dot/mcp/claude-code.token`, and each site it signs in to with `login` asks you once more. A second Claude
+`~/.config/epoch/mcp/claude-code.token`, and each site it signs in to with `login` asks you once more. A second Claude
 Code session under the same name gets its own approval and never locks out the first. Settings → outside agents lists
 approved agents and revokes them (a revoke cuts a live connection at once). Tools include `ghost_open`, `ghost_list`, `ghost_navigate`, `ghost_read`, `ghost_click`,
 `ghost_type`, `ghost_hover`, `ghost_press`, `ghost_scroll`, `ghost_wait`, `ghost_screenshot`, `ghost_close` and `login`.
@@ -428,15 +432,15 @@ Claude Desktop and Codex use the same bridge. Claude Desktop starts programs wit
 full path that `which node` prints. In Claude Desktop's `claude_desktop_config.json`:
 
 ```json
-{ "mcpServers": { "dot": { "command": "/opt/homebrew/bin/node",
-  "args": ["/Applications/Dot.app/Contents/Resources/app.asar.unpacked/bin/dot-mcp.js", "--name", "claude-desktop"] } } }
+{ "mcpServers": { "epoch": { "command": "/opt/homebrew/bin/node",
+  "args": ["/Applications/Epoch Browser.app/Contents/Resources/app.asar.unpacked/bin/epoch-mcp.js", "--name", "claude-desktop"] } } }
 ```
 
 ```sh
-codex mcp add dot -- node "/Applications/Dot.app/Contents/Resources/app.asar.unpacked/bin/dot-mcp.js" --name codex
+codex mcp add epoch -- node "/Applications/Epoch Browser.app/Contents/Resources/app.asar.unpacked/bin/epoch-mcp.js" --name codex
 ```
 
-To make Google Flow videos from chat, sign in to Google in Dot first and ask, for example, "make an 8-second 16:9 Flow
+To make Google Flow videos from chat, sign in to Google in Epoch first and ask, for example, "make an 8-second 16:9 Flow
 video of a paper boat in the rain". The agent works in a ghost tab you can watch, spends your Flow credits only on
 what you asked for, and each download asks you to save it to your Downloads folder.
 
@@ -493,20 +497,20 @@ With automatic lyrics on, press **L** to read along. **Find lyrics** lets you se
 recording by song or artist. Compare album, length and word or line timing.
 For versions with the same title and artist on different albums, the list
 shows how much longer or shorter each recording is than the player.
-Dot looks for the full set of performers before using a partial credit. If
+Epoch looks for the full set of performers before using a partial credit. If
 several collaborations match the same title, press **L** to choose one.
 If the video channel is getting in the way, **Search title only** retries a
 miss without the artist. You choose the recording to use.
 Changing the query clears previous results. With automatic lyrics on,
 your choice normally lasts for this profile’s session.
-If Dot knows the source title and duration, **Remember** saves a catalogue
+If Epoch knows the source title and duration, **Remember** saves a catalogue
 ID and a hash of the source details in this profile. That ID can identify the
 recording. With Lyrics on, the same source can retrieve it by ID next time.
 Select **Saved** to forget the choice, or **Forget & use detected** to return
 to automatic matching. Settings › Looks › Visualizer lets you **Forget all**
 saved versions in the current profile. Existing backups stay unchanged.
 **Open file…** reads a local .lrc or .txt file up to 256 KB for this song.
-Dot keeps its contents local.
+Epoch keeps its contents local.
 
 On a pinned tab, select a timed line to jump to it if the player supports
 seeking. To adjust the timing instead, choose **Set timing** and select the
@@ -516,14 +520,14 @@ closes the reader or gallery first.
 
 Automatic lookup sends the song title, artist, album and duration to LRCLIB. Tab lookup
 works with AI features off. An optional **Song lookup** model can use the
-media title, artist, album and duration to retry a miss. When LRCLIB has no lyrics, Dot can send short
+media title, artist, album and duration to retry a miss. When LRCLIB has no lyrics, Epoch can send short
 clips from a pinned tab to ElevenLabs if AI is on and a key is saved. When a
-music video runs longer or shorter than the lyrics, Dot sends up to three clips
+music video runs longer or shorter than the lyrics, Epoch sends up to three clips
 to find where the lyrics sit and remembers it for that video. **Resync** in the
 bottom-left label, or the R key, fixes the lyrics from where you are.
 Microphone lyrics use ElevenLabs and require turning on **Lyrics** for each
-mic session. Dot pauses clips during calls on the pinned tab. Mic lyrics pause
-during silence, calls or audible Dot playback, including visualizer PiP.
+mic session. Epoch pauses clips during calls on the pinned tab. Mic lyrics pause
+during silence, calls or audible Epoch playback, including visualizer PiP.
 Lyrics are unavailable in private windows. Transcribed minutes and estimated
 charges appear in Settings › Usage › **Spending**.
 

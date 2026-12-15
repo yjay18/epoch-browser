@@ -1,4 +1,4 @@
-// Where the bar's commands come from, and whether each source's commands show in the bar, per profile. Dot's own
+// Where the bar's commands come from, and whether each source's commands show in the bar, per profile. Epoch's own
 // commands (source 'dot') always show; any other source (the start page now, plugins in pass 5) shows only while its
 // "Show in bar" is on for that profile. The model can discover/run hidden commands through the same sources.
 // Main process, no Electron. OWNER: BAR builder (pass 4.5; written complete by the architect). Contract: ARCHITECTURE.md 17.8.1.
@@ -92,7 +92,7 @@ async function run(P, input, state = {}) {
   // This guard runs before source lookup: a plugin cannot shadow a secret command.
   const view = /^\/(reader|translate)(?:\s+(.*))?$/i.exec(text);
   if (view && state.siteStyles && typeof state.ownerMessage === 'string') return state.siteStyles(view[1].toLowerCase(), view[1].toLowerCase() === 'translate' ? { language: view[2] || '' } : {});
-  // §121: the full chat tab shows pages in its viewer, which holds many tabs; a Dot split would make a third column
+  // §121: the full chat tab shows pages in its viewer, which holds many tabs; an Epoch split would make a third column
   if (state.fullChat && /^\/split(?:\s|$)/i.test(text)) throw new Error('in the full chat, show pages in its viewer with show_tabs, not /split');
   const norm = value => value.toLowerCase().replace(/\s+/g, ' ');
   const q = norm(text);
@@ -122,7 +122,7 @@ async function run(P, input, state = {}) {
     const answer = await prompt?.(
       {
         kind: 'command', target: JSON.stringify([row.source, text]),
-        origin: 'Dot',
+        origin: 'Epoch',
         text: (pv && pv.text) || 'Run ' + require('./chat-consent').quote(text) + '?',
         choices: [
           { id: 'yes', label: 'Yes' },

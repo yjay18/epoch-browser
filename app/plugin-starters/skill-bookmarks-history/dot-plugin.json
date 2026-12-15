@@ -2,7 +2,7 @@
   "id": "skill-bookmarks-history",
   "name": "Bookmarks & history",
   "version": "1.0.0",
-  "author": "Dot",
+  "author": "Epoch",
   "description": "Find saved links and browsing history",
   "provides": [
     "skill"

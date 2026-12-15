@@ -10,7 +10,7 @@ module.exports = async ({ check, until, tabs, loaded, P0 }) => {
   const base = 'http://127.0.0.1:' + server.address().port;
   try {
     // two tabs of the same drawing, each drawing a rectangle of its own
-    const url = T.normalizeInput('dot://draw/' + d.id).url;
+    const url = T.normalizeInput('epoch://draw/' + d.id).url;
     for (let i = 0; i < 2; i++) { const id = tabs.create({ url, activate: true }); open.push(id); await loaded(id); tabs.wcOf(id).setBackgroundThrottling(false); await until(() => tabs.wcOf(id).executeJavaScript('window.__drawReady === true'), 8000); }
     const [A, B] = open;
     const drawIn = async (id, x0, y0, x1, y1) => {

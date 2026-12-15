@@ -1,4 +1,4 @@
-// Signed app-wide feed updates (§247, §249–§252). Every release passes signature, hash, zip, identity, Gatekeeper and VMP gates.
+// Signed app-wide feed updates (§247, §249–§252). Every release passes signature, hash, zip, identity, and Gatekeeper checks.
 'use strict';
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
 const { promisify } = require('node:util'), cp = require('node:child_process'), execFile = promisify(cp.execFile), execFileSync = cp.execFileSync;
@@ -58,7 +58,7 @@ function zipEntries(buf) {
   for (let i = 0; i < count; i++) {
     if (buf.readUInt32LE(at) !== 0x02014b50) throw new Error('Invalid update zip');
     const len = buf.readUInt16LE(at + 28), name = buf.subarray(at + 46, at + 46 + len).toString('utf8'), mode = buf.readUInt32LE(at + 38) >>> 16;
-    if (!(name.startsWith('Dot.app/') || name.startsWith('__MACOSX/Dot.app/') || name === '__MACOSX/' || name === '__MACOSX/._Dot.app') || name.includes('\\') || name.includes('\0') || name.split('/').some(s => s === '..' || s === '.')) throw new Error('Unsafe update zip');
+    if (!(name.startsWith('Epoch Browser.app/') || name.startsWith('__MACOSX/Epoch Browser.app/') || name === '__MACOSX/' || name === '__MACOSX/._Epoch Browser.app') || name.includes('\\') || name.includes('\0') || name.split('/').some(s => s === '..' || s === '.')) throw new Error('Unsafe update zip');
     const size = buf.readUInt32LE(at + 24);
     unpacked += size; if (unpacked > 2 * 1024 * 1024 * 1024) throw new Error('Update expands too large');
     const local = buf.readUInt32LE(at + 42);
@@ -72,24 +72,22 @@ function checkSpace(dir, bytes) {
   if (!bytes) return;
   let volume;
   try { volume = fs.statfsSync(dir); } catch { return; } // some volumes do not report space
-  if (volume.bsize > 0 && volume.bavail * volume.bsize < bytes) throw Error('Free up disk space to update Dot');
+  if (volume.bsize > 0 && volume.bavail * volume.bsize < bytes) throw Error('Free up disk space to update Epoch');
 }
 async function verify(candidate, installed, version, run = execFile) {
   for (const app of [installed, candidate]) await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', app]);
   const identity = async app => { const r = await run('/usr/bin/codesign', ['-d', '--verbose=4', app]); const s = r.stdout + r.stderr; return { team: /^TeamIdentifier=(.+)$/m.exec(s)?.[1], id: /^Identifier=(.+)$/m.exec(s)?.[1] }; };
   const a = await identity(installed), b = await identity(candidate);
-  if (!a.team || a.team === 'not set' || a.team !== b.team || b.id !== 'com.yuuv.dotbrowser' || a.id !== b.id) throw new Error('Update signing identity does not match Dot');
+  if (!a.team || a.team === 'not set' || a.team !== b.team || b.id !== 'com.yuuv.epochbrowser' || a.id !== b.id) throw new Error('Update signing identity does not match Epoch');
   await run('/usr/sbin/spctl', ['--assess', '--type', 'execute', '--verbose=2', candidate]);
   const v = await run('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleShortVersionString', path.join(candidate, 'Contents/Info.plist')]);
   if (v.stdout.trim() !== version.replace(/^v/, '')) throw new Error('Update version does not match');
-  const marker = JSON.parse(fs.readFileSync(path.join(candidate, 'Contents/Resources/dot-vmp.json'), 'utf8'));
-  if (marker.vmp !== true) throw new Error('Update is not VMP signed');
 }
 /**
- * §208: the swap after Dot quits. Positional arguments only; no paths or release strings are evaluated as shell code, and
+ * §208: the swap after Epoch quits. Positional arguments only; no paths or release strings are evaluated as shell code, and
  * the swap stays on one volume. $1 old pid, $2 installed app, $3 new app, $4 where the previous app is kept, $5 the mark
  * the new app writes once it has started (launch-guard), $6 seconds to wait for it, $7 the opener. Without the mark in
- * time the new app is closed and set aside ($4.failed) and the previous one comes back and opens. Dot reopens even when
+ * time the new app is closed and set aside ($4.failed) and the previous one comes back and opens. Epoch reopens even when
  * the folder is not writable (nothing was swapped then, and nothing is rolled back).
  */
 const SWAP = [
@@ -98,13 +96,13 @@ const SWAP = [
   'if mv "$2" "$4"; then mv "$3" "$2" || mv "$4" "$2"; fi',
   '"$7" "$2"',
   'i=0; while [ ! -f "$5" ] && [ "$i" -lt "$6" ] && [ -d "$4" ]; do sleep 1; i=$((i+1)); done',
-  'if [ ! -f "$5" ] && [ -d "$4" ]; then pkill -f "$2/Contents/MacOS/Dot"; sleep 2; if mv "$2" "$4.failed"; then mv "$4" "$2"; fi; "$7" "$2"; fi'
+  'if [ ! -f "$5" ] && [ -d "$4" ]; then pkill -f "$2/Contents/MacOS/Epoch Browser"; sleep 2; if mv "$2" "$4.failed"; then mv "$4" "$2"; fi; "$7" "$2"; fi'
 ].join('\n');
-/** 155: the previous app each update leaves beside Dot is removed once it is a week old; §208 keeps it until then for rollback. */
+/** 155: the previous app each update leaves beside Epoch is removed once it is a week old; §208 keeps it until then for rollback. */
 function sweepOld(parent, now = Date.now()) {
   let names = []; try { names = fs.readdirSync(parent); } catch {}
   // ctime: the swap's rename stamps it; mtime is still the old build's date
-  return Promise.all(names.filter(n => /^\.Dot-update-(?:[a-f0-9]{16}|manual-\d{10,13})\.app(?:\.old(?:\.failed)?)?$/.test(n) /* §211: a copy a failed swap left too */) /* §177: hand installs leave manual-<time> copies */.map(n => path.join(parent, n)).filter(f => { try { const s = fs.lstatSync(f); return s.isDirectory() && now - s.ctimeMs > 7 * 86400000; } catch { return false; } })
+  return Promise.all(names.filter(n => /^\.Epoch-update-(?:[a-f0-9]{16}|manual-\d{10,13})\.app(?:\.old(?:\.failed)?)?$/.test(n) /* §211: a copy a failed swap left too */) /* §177: hand installs leave manual-<time> copies */.map(n => path.join(parent, n)).filter(f => { try { const s = fs.lstatSync(f); return s.isDirectory() && now - s.ctimeMs > 7 * 86400000; } catch { return false; } })
     .map(f => fs.promises.rm(f, { recursive: true, force: true }).catch(() => {})));
 }
 // Feed transport never sends credentials and never follows redirects.
@@ -116,8 +114,8 @@ function validateFeedManifest(meta, current, opts = {}) {
     || (channel !== 'regular' && channel !== 'early') || meta.channel !== channel
     || typeof meta.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(meta.version)
     || (platform === 'win32' ? arch !== 'x64' : !['arm64', 'x64'].includes(arch))
-    || meta.arch !== arch || meta.file !== `Dot-${meta.version}-${arch}${platform === 'win32' ? '-setup.exe' : '.zip'}`
-    || meta.vmp !== true || typeof meta.sha512 !== 'string' || !/^[a-f0-9]{128}$/i.test(meta.sha512)
+    || meta.arch !== arch || meta.file !== `Epoch Browser-${meta.version}-${arch}${platform === 'win32' ? '-setup.exe' : '.zip'}`
+    || typeof meta.vmp !== 'boolean' || typeof meta.sha512 !== 'string' || !/^[a-f0-9]{128}$/i.test(meta.sha512)
     || (meta.notes !== undefined && (typeof meta.notes !== 'string' || meta.notes.length > MAX_NOTES))) {
     throw new Error('Invalid update manifest');
   }
@@ -159,7 +157,7 @@ function register(ctx) {
     try { names = fs.readdirSync(ctx.root); } catch {}
     for (const name of names) {
       if (!/^update-[a-f0-9]{16}$/.test(name)) continue;
-      // NSIS can still hold its installer open while the updated Dot starts.
+      // NSIS can still hold its installer open while the updated Epoch starts.
       try { fs.rmSync(path.join(ctx.root, name), { recursive: true, force: true }); } catch {}
     }
   }
@@ -233,7 +231,7 @@ function register(ctx) {
       platform: () => (injected?.platform ? injected.platform() : process.platform),
       arch: () => (injected?.arch ? injected.arch() : process.arch),
       installedPath,
-      applicationsAppPath: () => (injected?.applicationsAppPath ? injected.applicationsAppPath() : '/Applications/Dot.app'),
+      applicationsAppPath: () => (injected?.applicationsAppPath ? injected.applicationsAppPath() : '/Applications/Epoch Browser.app'),
       readAppVersion: injected?.readAppVersion || (p => readBundleVersion(p)),
       isInApplicationsFolder: () => (injected?.isInApplicationsFolder ? injected.isInApplicationsFolder()
         : (typeof ctx.app.isInApplicationsFolder === 'function' ? ctx.app.isInApplicationsFolder() : false)),
@@ -340,7 +338,7 @@ function register(ctx) {
     if (moving) throw new Error('Already moving to Applications');
     const o = ops();
     if (!o.isPackaged() || o.platform() !== 'darwin') throw new Error('Move to Applications needs a packaged Mac build');
-    if (o.isInApplicationsFolder()) throw new Error("Dot can't update itself here");
+    if (o.isInApplicationsFolder()) throw new Error("Epoch can't update itself here");
     moving = true;
     let runningConflict = false, newerConflict = false;
     const retakeLock = () => {
@@ -352,7 +350,7 @@ function register(ctx) {
       if (fromPrompt) {
         const ask = promptWin && ctx.promptInWindow ? (req, opt) => ctx.promptInWindow(promptWin, req, opt)
           : (() => { const P = targetProfile(); return P ? (req, opt) => ctx.forProfile(P).prompt(req, opt) : null; })();
-        if (ask) ask({ kind: 'update', origin: 'Dot', text: msg, choices: [{ id: 'ok', label: 'OK' }], safe: 'ok' }).catch(() => {});
+        if (ask) ask({ kind: 'update', origin: 'Epoch', text: msg, choices: [{ id: 'ok', label: 'OK' }], safe: 'ok' }).catch(() => {});
         return { ok: false, message: msg };
       }
       throw new Error(msg);
@@ -383,17 +381,17 @@ function register(ctx) {
     if (runningConflict) {
       moving = false;
       retakeLock();
-      return notifyConflict('Quit the other Dot first');
+      return notifyConflict('Quit the other Epoch first');
     }
     if (newerConflict) {
       moving = false;
       retakeLock();
-      return notifyConflict('A newer Dot is already in Applications');
+      return notifyConflict('A newer Epoch is already in Applications');
     }
     if (!moved) {
       moving = false;
       retakeLock();
-      throw new Error('Could not move Dot to Applications');
+      throw new Error('Could not move Epoch to Applications');
     }
     // Still running after moveToApplicationsFolder returned true means quit was cancelled: re-take the lock (or quit if lost).
     let finished = false;
@@ -417,10 +415,10 @@ function register(ctx) {
     const ask = W && ctx.promptInWindow ? (req, opt) => ctx.promptInWindow(W, req, opt)
       : (() => { const P = targetProfile(); return P ? (req, opt) => ctx.forProfile(P).prompt(req, opt) : null; })();
     if (!ask) return Promise.resolve('later');
-    return ask({ kind: 'update', origin: 'Dot', text: 'Move Dot to Applications?', choices: [{ id: 'later', label: 'Not now' }, { id: 'move', label: 'Move' }], safe: 'later' }, { timeoutMs: 0 })
+    return ask({ kind: 'update', origin: 'Epoch', text: 'Move Epoch to Applications?', choices: [{ id: 'later', label: 'Not now' }, { id: 'move', label: 'Move' }], safe: 'later' }, { timeoutMs: 0 })
       .then(choice => {
         if (choice === 'move') return moveToApplications(true, W).catch(() =>
-          ask({ kind:'update', origin:'Dot', text:'Could not move Dot · try again in Settings › About',
+          ask({ kind:'update', origin:'Epoch', text:'Could not move Epoch · try again in Settings › About',
             choices:[{id:'ok', label:'OK'}], safe:'ok' }));
         if (rememberDismiss) savePersisted({moveDismissed:true});
       }).catch(() => {});
@@ -453,11 +451,11 @@ function register(ctx) {
       return validateFeedManifest(raw, currentVersion, { platform, arch, channel, updateKey: cfg.updateKey });
     };
     if (!persisted.early) {
-      return loadOne(`dot-update-${suffix}.json`, 'regular');
+      return loadOne(`epoch-update-${suffix}.json`, 'regular');
     }
     const results = await Promise.allSettled([
-      loadOne(`dot-update-${suffix}.json`, 'regular'),
-      loadOne(`dot-update-early-${suffix}.json`, 'early')
+      loadOne(`epoch-update-${suffix}.json`, 'regular'),
+      loadOne(`epoch-update-early-${suffix}.json`, 'early')
     ]);
     const valid = results.filter(r => r.status === 'fulfilled').map(r => r.value);
     if (!valid.length) {
@@ -535,7 +533,7 @@ function register(ctx) {
         state.version = chosen.meta.version;
         state.notes = chosen.meta.notes;
         state.channel = chosen.meta.channel;
-        recordHistory(chosen.meta.channel, "Dot can't update itself here");
+        recordHistory(chosen.meta.channel, "Epoch can't update itself here");
         return statusView();
       }
       if (testFeed) throw new Error('Update staging needs a packaged Mac build');
@@ -543,7 +541,7 @@ function register(ctx) {
       const bytes = await requestFeed(new URL(chosen.meta.file, cfg.updateFeed), cfg.updateFeed, MAX);
       if (crypto.createHash('sha512').update(bytes).digest('hex') !== chosen.meta.sha512) throw new Error('Update checksum does not match');
       const win = o.platform() === 'win32';
-      const candidate = path.join(dir, win ? chosen.meta.file : 'Dot.app');
+      const candidate = path.join(dir, win ? chosen.meta.file : 'Epoch Browser.app');
       const installed = win ? '' : o.installedPath();
       const unpacked = win ? 0 : zipEntries(bytes).reduce((total, entry) => total + entry.size, 0);
       checkSpace(ctx.root, bytes.length + unpacked);
@@ -648,7 +646,7 @@ function register(ctx) {
         await o.armInstall({ version: state.version, candidate: state.candidate, installed: state.installed });
         return { ok: true };
       }
-      next = path.join(parent, '.Dot-update-' + crypto.randomBytes(8).toString('hex') + '.app');
+      next = path.join(parent, '.Epoch-update-' + crypto.randomBytes(8).toString('hex') + '.app');
       const old = next + '.old';
       await execFile('/usr/bin/ditto', [state.candidate, next]);
       await o.verify(next, state.installed, state.version);
@@ -662,7 +660,7 @@ function register(ctx) {
           discardDisabledCandidate();
           return;
         }
-        require('node:child_process').spawn('/bin/sh', ['-c', SWAP, 'dot-update', String(process.pid), state.installed, copy, old, marker, '120', '/usr/bin/open'], { detached: true, stdio: 'ignore' }).unref();
+        require('node:child_process').spawn('/bin/sh', ['-c', SWAP, 'epoch-update', String(process.pid), state.installed, copy, old, marker, '120', '/usr/bin/open'], { detached: true, stdio: 'ignore' }).unref();
       };
       ctx.app.once('will-quit', swap);
       ctx.app.quit();
@@ -697,10 +695,10 @@ function register(ctx) {
     const candidate = state.candidate;
     const text = state.notes ? `Version ${state.version} is ready · ${state.notes}` : `Version ${state.version} is ready`;
     const pending = restartPrompt = new AbortController();
-    ctx.forProfile(P).prompt({ kind: 'update', origin: 'Dot', text, choices: [{ id: 'later', label: 'Later' }, { id: 'install', label: 'Install and restart' }], safe: 'later' }, {signal:pending.signal}).then(choice => {
+    ctx.forProfile(P).prompt({ kind: 'update', origin: 'Epoch', text, choices: [{ id: 'later', label: 'Later' }, { id: 'install', label: 'Install and restart' }], safe: 'later' }, {signal:pending.signal}).then(choice => {
       if (restartPrompt === pending) restartPrompt = null;
       if (choice === 'install' && !pending.signal.aborted && state.candidate === candidate) return install();
-    }).catch(() => ctx.forProfile(P).prompt({ kind: 'update', origin: 'Dot',
+    }).catch(() => ctx.forProfile(P).prompt({ kind: 'update', origin: 'Epoch',
       text: state.status === 'error' ? 'Check for updates again in Settings › About' : 'Open Settings › About to finish updating',
       choices: [{ id: 'later', label: 'Later' }], safe: 'later' })).catch(() => {});
   }

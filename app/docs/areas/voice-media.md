@@ -62,7 +62,7 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 §283 uses a standard window for the Windows mini visualizer.
 
-§271 adds a Song lookup select for explicit tab lyrics. After an LRCLIB miss, AI can identify the song from the raw media-session title, artist, album and duration. Dot retries LRCLIB with validated track and artist fields and caches the identification in memory for the profile session. Song lookup defaults to Cheapest. AI off, private windows, Lyrics off and Song lookup Off block model calls.
+§271 adds a Song lookup select for explicit tab lyrics. After an LRCLIB miss, AI can identify the song from the raw media-session title, artist, album and duration. Epoch retries LRCLIB with validated track and artist fields and caches the identification in memory for the profile session. Song lookup defaults to Cheapest. AI off, private windows, Lyrics off and Song lookup Off block model calls.
 
 §265 measures the tempo ring against elapsed time, smooths onset impulses before autocorrelation, and advances the bar clock on wraps or hard snaps. Onset gain normalization uses a separate decaying peak. Fractional FFT edges keep the rendered bass spectrum in its intended range. First frames use instantaneous hits, Reduce motion suppresses synthetic beats, and Liquid metal uses the 30 Hz thresholds for Home. The Node sync check exercises all four tempos and gains with jitter and silence.
 
@@ -149,7 +149,7 @@ after the write commits, otherwise Text could not be copied.
 
 Captions show interim text and replace it with deduplicated finals; only completed rows translate. Notes use separate Tab/Mic sessions and save only labelled completed text, draining briefly on save; failure to open either stream uses the existing mixed chunked fallback. Capture requires the owner-armed trusted surface, stops on its lifecycle boundaries, and private audio requires unexpired confirmation. GPT Realtime conversation output/tools and selected voice engine remain unchanged.
 
-Dot style for site captions defaults off and is separate from transcription. A saved setting or explicit per-tab Dot captions action reads only usable HTML text tracks in the isolated world; the menu item hides when unavailable. It captures no audio and opens no AI session. Original track modes restore on stop/disable/navigation/removal/hidden window/close. Per-tab Stop suppresses automatic styling until navigation or a new setting action. Site translation defaults Off independently; selecting Translate authorizes capped text AI, with additional expiring private consent. Render bounded, redacted cues as text nodes.
+Epoch style for site captions defaults off and is separate from transcription. A saved setting or explicit per-tab Epoch captions action reads only usable HTML text tracks in the isolated world; the menu item hides when unavailable. It captures no audio and opens no AI session. Original track modes restore on stop/disable/navigation/removal/hidden window/close. Per-tab Stop suppresses automatic styling until navigation or a new setting action. Site translation defaults Off independently; selecting Translate authorizes capped text AI, with additional expiring private consent. Render bounded, redacted cues as text nodes.
 
 §134 removes §68’s address-bar media chip. Background playback controls remain in the enabled sidebar mini-player; media snapshots publish only to that sidebar. The shared state/action IPC, media keys, tab audio/mute, PiP and Live captions through the tab menu, `/captions` and sidebar player remain available. The active captions/notes indicator retains its own address-row position.
 
@@ -187,7 +187,7 @@ Dot style for site captions defaults off and is separate from transcription. A s
 - [meeting-notes.js](../../meeting-notes.js) — Per-profile owner notes. Audio never reaches storage. Model input remains untrusted and tool-free.
 - [pages/art.css](../../pages/art.css) — Styles for art.
 - [pages/art.html](../../pages/art.html) — Markup for Make art.
-- [pages/art.js](../../pages/art.js) — Original pixels stay in memory; Dot style uses the current look palette and no model call.
+- [pages/art.js](../../pages/art.js) — Original pixels stay in memory; Epoch style uses the current look palette and no model call.
 - [pages/audio-capture.css](../../pages/audio-capture.css) — Styles for audio capture.
 - [pages/audio-capture.js](../../pages/audio-capture.js) — Shared renderer audio. Load audio-capture.css too; callers place controller.meter in their listening surface. Main&#39;s test flag is checked BEFORE…
 - [pages/captions.css](../../pages/captions.css) — Styles for captions.
@@ -252,18 +252,18 @@ Dot style for site captions defaults off and is separate from transcription. A s
 - [read-aloud.js](../../read-aloud.js) — Owner-only read-aloud extraction and player lifetime. Text stays in memory; the website never receives media IPC.
 - [shell/captions.css](../../shell/captions.css) — Native plates fill their views; the options popover is a separate tight view, never transparent padding.
 - [shell/captions.js](../../shell/captions.js) — Trusted native captions overlay. No page JS, HTML or audio reaches a model from this renderer.
-- [shell/listen.js](../../shell/listen.js) — Chosen-tab recording indicators and owner entry points. This script lives only in Dot&#39;s shell.
+- [shell/listen.js](../../shell/listen.js) — Chosen-tab recording indicators and owner entry points. This script lives only in Epoch&#39;s shell.
 - [shell/preload-read-player.js](../../shell/preload-read-player.js) — Only this small trusted player can read the session text and highlight it. No browser, keys or model endpoints.
 - [shell/read-player.css](../../shell/read-player.css) — Styles for read player.
 - [shell/read-player.html](../../shell/read-player.html) — Markup for Read aloud.
-- [shell/read-player.js](../../shell/read-player.js) — Playback belongs to a trusted Dot document, never to the website. Nothing persists beyond this view.
+- [shell/read-player.js](../../shell/read-player.js) — Playback belongs to a trusted Epoch document, never to the website. Nothing persists beyond this view.
 - [shell/voice-pill.css](../../shell/voice-pill.css) — Styles for voice pill.
 - [shell/voice-pill.js](../../shell/voice-pill.js) — The owner sees every understood utterance before a command runs; a close plan needs a real button press.
 - [shell/wave5-image.css](../../shell/wave5-image.css) — imagePopover&#123;position:fixed;z-index:32;width:360px;max-width:calc&#40;100vw - 24px&#41;;max-height:calc&#40;100vh -…
 - [shell/wave5-image.js](../../shell/wave5-image.js) — Shell-only result card; page/model strings are text nodes and every action carries the main-owned token.
 - [site-captions.js](../../site-captions.js) — Site-owned text tracks only. No audio, speech recognition, model call or page bridge.
 - [streaming.js](../../streaming.js) — Streaming &#40;ARCHITECTURE.md 30, 425&#41;: component updates are disabled. Every web session presents Google Chrome&#39;s User-Agent Client Hints.
-- [tab-audio-page.js](../../tab-audio-page.js) — Runs only in Dot&#39;s dedicated isolated world. There is no main-world bridge or page IPC.
+- [tab-audio-page.js](../../tab-audio-page.js) — Runs only in Epoch&#39;s dedicated isolated world. There is no main-world bridge or page IPC.
 - [tab-audio.js](../../tab-audio.js) — Chosen-tab audio lifetime and isolated-world polling. No preload, page messages, disk or model calls.
 - [transcription-socket.js](../../transcription-socket.js) — Chromium WebSocket transport: follows macOS proxy/VPN settings like §55 HTTP and Realtime WebRTC. A disposable, sandboxed transport document…
 - [transcription.js](../../transcription.js) — Transcription-only Realtime protocol. No capture, credentials, files or automatic reconnect.

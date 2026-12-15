@@ -195,11 +195,11 @@ async function regressions(A) {
   const fakeM = { activeId: () => 1, normalizeInput: () => ({ ok: true, url: 'file:///pages/chat.html', home: false, internal: 'chat' }), create: () => null, navigate: () => ({ ...settings.AI_OFF }), wcOf: () => null };
   vm.runInNewContext(tabsNew + ';\n' + navGo, {
     handle: (ch, fn) => { reg[ch] = fn; }, M: () => fakeM, str: v => (typeof v === 'string' ? v : null), BAD: { ok: false, error: 'bad-input' },
-    settings: { AI_OFF: settings.AI_OFF, aiOn: () => false }, tabs: { HOME_LABEL: 'dot://home' }, history: { of: () => ({ markTyped() {} }) },
+    settings: { AI_OFF: settings.AI_OFF, aiOn: () => false }, tabs: { HOME_LABEL: 'epoch://home' }, history: { of: () => ({ markTyped() {} }) },
     Wof: () => ({}), newTab: () => 1, focusShell() {}
   });
-  assert.equal(reg['tabs:new']({ url: 'dot://chat' }, { profile: { id: 'p' } }).error, 'ai-off', 'tabs:new propagates AI-off refusal');
-  assert.equal(reg['nav:go']({ input: 'dot://chat' }, { profile: { id: 'p' } }).error, 'ai-off', 'nav:go propagates AI-off refusal');
+  assert.equal(reg['tabs:new']({ url: 'epoch://chat' }, { profile: { id: 'p' } }).error, 'ai-off', 'tabs:new propagates AI-off refusal');
+  assert.equal(reg['nav:go']({ input: 'epoch://chat' }, { profile: { id: 'p' } }).error, 'ai-off', 'nav:go propagates AI-off refusal');
 }
 
 (async () => {

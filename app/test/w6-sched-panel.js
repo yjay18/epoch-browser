@@ -15,7 +15,7 @@ async function main() {
   a.equal(fields.start({ steps: ['Open https://[broken'] }), '');
   a.throws(() => require('../routine-format').clean(fields.value(r, { ...r, startUrl: 'file:///tmp/private' })));
   a.equal(fields.next({ clocks: [{ next: 10800000 }] }, false, 0), 'in 3 h'); a.equal(fields.next(r, true), 'Paused');
-  a.equal(fields.next({ triggers: [{ kind: 'open' }] }, false), 'When Dot opens'); a.equal(fields.status('done'), 'Done'); a.equal(fields.cost(.0042), '$0.0042');
+  a.equal(fields.next({ triggers: [{ kind: 'open' }] }, false), 'When Epoch opens'); a.equal(fields.status('done'), 'Done'); a.equal(fields.cost(.0042), '$0.0042');
   let updates = 0, notifications = 0;
   const handlers = {}, c = { isTest: true, handle: (name, fn, from) => { handlers[name] = { fn, from }; }, forProfile: () => ({ send() { updates++; }, sendToAll() {}, sendTo() {}, notify() { notifications++; } }) };
   R.register(c);

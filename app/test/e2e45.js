@@ -89,7 +89,7 @@ module.exports = async function pass45(h) {
     && (await S(`dot.home.state()`)).state.time === t0, await S(`document.querySelector('#cmd').placeholder`));
   await S(`focusCmd('/')`);
   let items = await S(`[...document.querySelectorAll('#menu li .c')].map(n => n.textContent)`);
-  check('the / menu lists the dashboards and Dot\'s commands, never a hidden one', items.includes('/work') && items.includes('/home') && items.includes('/pause')
+  check('the / menu lists the dashboards and Epoch\'s commands, never a hidden one', items.includes('/work') && items.includes('/home') && items.includes('/pause')
     && !items.some(c => /^\/(time|weather|car|pull|tweak)\b/.test(c)), items);
   await S(`focusCmd('/wea')`);
   const note = await S(`[...document.querySelectorAll('#menu li.note')].map(n => n.textContent)`);
@@ -114,7 +114,7 @@ module.exports = async function pass45(h) {
   check('it opens the start page panel (overlay)', !!await until(async () => await visible('#startPanel') && shellH() > 400 && await S(`document.querySelectorAll('#startBody .sp-row').length >= 9`)));
   esc();
   check('Esc closes it', !!await until(async () => !await visible('#startPanel') && shellH() === 81));
-  const unset = await S(`dot.startPage.get()`); // 44: opening the panel writes nothing; with no saved speed the scene runs at Dot's 2.5×
+  const unset = await S(`dot.startPage.get()`); // 44: opening the panel writes nothing; with no saved speed the scene runs at Epoch's 2.5×
   check('opening the panel saves no speed and the scene runs at the 2.5× default', unset.ok && unset.prefs.speed === null && !!await until(async () => (await H('S.speed')) === 2.5), unset.prefs);
   r = await S(`dot.startPage.get()`);
   const opt = r.ok && r.options, car = opt && opt.car.find(c => c !== 'retro'), accent = opt && opt.accents[1];
@@ -170,7 +170,7 @@ module.exports = async function pass45(h) {
     check('paused once the reply arrived; the ghost is a visible, active tab', !!tabId && T.activeId() === tabId && ghost.list()[0].shownAs === tabId
       && T.list().tabs.some(t => t.id === tabId && t.url === SHOPB + '/shop'), { tv, g: ghost.list() });
     check('the paused strip takes row 2 (See wording)', !!await until(async () => await visible('#takeover') && await visible('#handBack')
-      && /^Paused · Dot agent sees what you do · never passwords/.test(await S(`document.querySelector('#takeoverText').textContent`))));
+      && /^Paused · Epoch agent sees what you do · never passwords/.test(await S(`document.querySelector('#takeoverText').textContent`))));
     const wc = T.wcOf(tabId);
     const rect = sel => wc.executeJavaScript(`(r => ({ x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }))(document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect())`);
     const click = async sel => { const { x, y } = await rect(sel); wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 }); wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 }); await sleep(120); };
@@ -245,7 +245,7 @@ module.exports = async function pass45(h) {
     await S(`__asks.length = 0; true`);
     const run2 = S(`dot.agent.do('order socks', false, true)`);
     const ask = await until(() => S(`__asks.find(a => a.kind === 'takeover') || null`));
-    check('request_takeover shows "needs you" with take over / later', !!ask && ask.origin === 'Dot agent' && ask.text === 'needs you to sign in to shop.test (no saved login)'
+    check('request_takeover shows "needs you" with take over / later', !!ask && ask.origin === 'Epoch agent' && ask.text === 'needs you to sign in to shop.test (no saved login)'
       && ask.safe === 'later' && JSON.stringify(ask.choices.map(c => c.id)) === '["takeover","later"]', ask);
     check('the screen is not taken before "take over"; the task is paused already', T.activeId() === F && ghost.list().length === 1 && ghost.list()[0].shownAs === undefined
       && takeover.list(P).some(t => t.state === 'paused' && t.why === 'request'), ghost.list());
@@ -327,7 +327,7 @@ module.exports = async function pass45(h) {
   r = await S(`dot.profiles.create({ name: 'Work two' })`);
   const PB = r.ok && profiles.get(r.id);
   const WB = PB && await until(() => mainExports.windowOf(PB));
-  check('profiles:create makes a profile and opens its own window', !!PB && /^[a-z0-9]{8}$/.test(PB.id) && !!WB && nWin() === 2 && WB.win.getTitle() === 'dot · Work two', r);
+  check('profiles:create makes a profile and opens its own window', !!PB && /^[a-z0-9]{8}$/.test(PB.id) && !!WB && nWin() === 2 && WB.win.getTitle() === 'Epoch Browser · Work two', r);
   if (!WB) return;
   const shellB = WB.shellView.webContents, SB = js => shellB.executeJavaScript(js, true), mB = WB.tabs;
   await until(() => SB(`document.querySelectorAll('#tabs .tab:not(.leaving)').length === 1`));
@@ -366,7 +366,7 @@ module.exports = async function pass45(h) {
   await until(() => visible('#profileMenu'));
   await S(`document.querySelector('#profileMenu [data-act="settings"] button').click(); true`);
   const menuSettings = await until(() => settingsTabs().find(t => t.id === tabs.activeId()));
-  check('Settings in the profile menu opens dot://settings in this window and closes the menu', menuSettings?.url === 'dot://settings' && settingsTabs().length === 1 && !await visible('#profileMenu'));
+  check('Settings in the profile menu opens epoch://settings in this window and closes the menu', menuSettings?.url === 'epoch://settings' && settingsTabs().length === 1 && !await visible('#profileMenu'));
   await loaded(menuSettings.id);
   tabs.activate(menuTab);
   await S(`document.querySelector('#profile').click(); true`);
@@ -481,7 +481,7 @@ module.exports = async function pass45(h) {
   check('a call from B\'s bar answers from B\'s stores only', r.ok && r.items.length === 0, r);
   // rename and recolour from settings; the window title follows
   r = await IB(`dotInternal.profiles.update(${JSON.stringify(PB.id)}, { name: 'Side job', color: '#7bc47f' })`);
-  check('rename and recolour; the window title follows', r.ok && r.profile.name === 'Side job' && PB.color === '#7bc47f' && WB.win.getTitle() === 'dot · Side job', r);
+  check('rename and recolour; the window title follows', r.ok && r.profile.name === 'Side job' && PB.color === '#7bc47f' && WB.win.getTitle() === 'Epoch Browser · Side job', r);
   // the Touch ID lock (mocked): off by default; no Touch ID -> refused; declined -> stays locked; a locked profile opens only after Touch ID
   r = await IB(`dotInternal.profiles.update(${JSON.stringify(PB.id)}, { locked: true })`);
   check('no Touch ID on this machine (test mode): the lock is refused', r.error === 'no-touch-id' && PB.locked === false, r);
@@ -609,7 +609,7 @@ async function migration({ check, child, sleep }) {
     let a = null; try { a = JSON.parse(r1.out.trim().split('\n').pop()); } catch {}
     check(`${pass}: the new build migrates and opens (one profile, "main")`, !!a && a.ok && JSON.stringify(a.profiles) === '[{"id":"default","name":"main"}]', a || r1.err.slice(-600));
     if (!a || !a.ok) continue;
-    const web = l => (l || []).filter(u => u !== 'dot://home'); // the web tabs of a space, in order (a home tab may lead)
+    const web = l => (l || []).filter(u => u !== 'epoch://home'); // the web tabs of a space, in order (a home tab may lead)
     const want = ['session.json', 'settings.json', 'history.json', 'zoom.json', 'permissions.json', ...(p4 ? ['bookmarks.json', 'chats.bin', 'vault.bin', 'mcp-agents.json'] : [])];
     const backupTree = a.backups.length === 1 ? treeOf(path.join(copy, a.backups[0])) : {};
     check(`${pass}: the originals moved to one dated backup, byte for byte`, a.backups.length === 1 && a.backups[0] === a.marker.backup && a.rootLeft.length === 0
