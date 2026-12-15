@@ -4,7 +4,7 @@
 //   node test/make-legacy.js <commit> <outDir>        e.g. 368ad51 (pass 3) or ecd500f (pass 4)
 //
 // outDir must be under os.tmpdir(). The commit is checked out in a temporary git worktree, its main.js is booted the
-// way e2e.js does (--smoke + DOT_TEST_USER_DATA=<outDir>, so it gets the throwaway folder, a throwaway downloads folder
+// way e2e.js does (--smoke + EPOCH_TEST_USER_DATA=<outDir>, so it gets the throwaway folder, a throwaway downloads folder
 // and the mock Keychain), a driver writes data through that tree's own modules (tabs in two spaces, a cookie in work,
 // settings, history, a zoom level, a site permission, a fake key; on pass 4 also paid mode, bookmarks, a vault login, a
 // chat answered by the local fake API and an MCP approval), closes the window the normal way so the session saves, and
@@ -125,7 +125,7 @@ function main() {
   catch (e) { return finish({ ok: false, error: 'git worktree add failed: ' + e.message }); }
   const oldApp = path.join(tree, 'app');
   fs.writeFileSync(path.join(oldApp, '.make-legacy-driver.js'), DRIVER);
-  const env = { ...process.env, DOT_TEST_USER_DATA: real };
+  const env = { ...process.env, EPOCH_TEST_USER_DATA: real };
   delete env.ELECTRON_RUN_AS_NODE;
   execFile(electron, ['.make-legacy-driver.js'], { cwd: oldApp, timeout: 120000, env },
     (err, stdout, stderr) => {

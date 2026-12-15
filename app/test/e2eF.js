@@ -141,10 +141,10 @@ module.exports = async ({ check, until, P0, mainExports, invoke, base, loaded })
   const about = await I('dotInternal.updates.status()'); check('F: About status exposes no token secret', about.ok && !('token' in about));
   if (!about.source) check('378 About reports manual updates and omits unusable feed controls',
     !!await until(() => I("aboutChannel.textContent==='Manual' && updateCheck.hidden && updateAutoRow.hidden && updateEarlyRow.hidden")));
-  const pkg = require('../package.json'), priorRevision = pkg.dotRevision;
+  const pkg = require('../package.json'), priorRevision = pkg.epochRevision;
   const fixtureId = 'c0ffee12'.repeat(5);
   try {
-    pkg.dotRevision = fixtureId;
+    pkg.epochRevision = fixtureId;
     const report = await I(`(async () => {
       const {about} = await dotInternal.settings.get();
       const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
@@ -168,7 +168,7 @@ module.exports = async ({ check, until, P0, mainExports, invoke, base, loaded })
       report.build === 'Build ' + fixtureId.slice(0,12) && report.copied.includes(fixtureId) &&
       report.copied.includes(process.versions.chrome) && !report.copied.includes(P0.dir) && !report.copied.includes('://'));
   } finally {
-    if (priorRevision === undefined) delete pkg.dotRevision; else pkg.dotRevision = priorRevision;
+    if (priorRevision === undefined) delete pkg.epochRevision; else pkg.epochRevision = priorRevision;
     await I('dotInternal.settings.get().then(r=>{renderAbout(r.about);return true;})');
   }
   check('F: tests cannot download a real update', !(await I('dotInternal.updates.check()')).ok);

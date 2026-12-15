@@ -31,7 +31,7 @@ module.exports = async function () {
       const read = fs.readFileSync; let swapped = false;
       fs.readFileSync = (file, ...args) => {
         const value = read(file, ...args);
-        if (!swapped && file === process.env.DOT_LOCK + '/owner') {
+        if (!swapped && file === process.env.EPOCH_LOCK + '/owner') {
           swapped = true; fs.writeFileSync(file, process.env.SWAP_OWNER + ' 0');
         }
         return value;
@@ -40,7 +40,7 @@ module.exports = async function () {
     if (process.env.PAUSE_RECLAIM) {
       const rename = fs.renameSync;
       fs.renameSync = (from, to) => {
-        if (from === process.env.DOT_LOCK && to.includes('.stale-')) {
+        if (from === process.env.EPOCH_LOCK && to.includes('.stale-')) {
           fs.writeFileSync(process.env.PAUSE_RECLAIM, 'ready');
           while (!fs.existsSync(process.env.PAUSE_RECLAIM + '.go')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
         }
@@ -51,7 +51,7 @@ module.exports = async function () {
       const rename = fs.renameSync;
       fs.renameSync = (from, to) => {
         const result = rename(from, to);
-        if (from === process.env.DOT_LOCK && to.includes('.stale-')) process.kill(process.pid, 'SIGKILL');
+        if (from === process.env.EPOCH_LOCK && to.includes('.stale-')) process.kill(process.pid, 'SIGKILL');
         return result;
       };
     }
@@ -60,7 +60,7 @@ module.exports = async function () {
   const identity = pid => realPs ? helper.start(pid) : 'fixture-start-' + pid;
   const vm = require('node:vm'), source = fs.readFileSync(path.join(__dirname, 'electron-lock.js'), 'utf8');
   const fakeProcess = Object.create(process);
-  fakeProcess.env = { ...process.env, DOT_LOCK: path.join(root, 'race-lock') };
+  fakeProcess.env = { ...process.env, EPOCH_LOCK: path.join(root, 'race-lock') };
   const cp = require('node:child_process');
   const fakeFs = Object.create(fs);
   const unitRequire = name => name === 'node:fs' ? fakeFs : name === 'node:child_process'
@@ -105,7 +105,7 @@ module.exports = async function () {
     lock().then(() => { ${fixtures} }).catch(e => { console.error(e); process.exit(1); });`;
   try {
     const shell = ['bash', path.join(__dirname, 'electron-lock.sh'), process.execPath, '-e'];
-    const outputEnv = { DOT_LOCK: path.join(root, 'output-lock'), DOT_LOCK_QUEUE: path.join(root, 'output-queue'), DOT_LOCK_MAX_MIN: '' };
+    const outputEnv = { EPOCH_LOCK: path.join(root, 'output-lock'), EPOCH_LOCK_QUEUE: path.join(root, 'output-queue'), EPOCH_LOCK_MAX_MIN: '' };
     const output = launch([...shell, `process.stdout.write('o'.repeat(4 * 1024 * 1024));
       process.stderr.write('e'.repeat(4 * 1024 * 1024)); process.exitCode = 7;`], outputEnv);
     await until(() => !running.has(output), 'shell: large output finishes without a cap');
@@ -123,33 +123,33 @@ module.exports = async function () {
     await until(() => !running.has(descendant), 'shell: gate exit cleans descendants before pipe close');
     a.equal((await descendant.done).code, 0, 'shell: successful parent keeps its exit status');
     await until(() => !alive(descendantPid), 'shell: inherited-pipe descendant stopped');
-    a.ok(!fs.existsSync(outputEnv.DOT_LOCK), 'shell: descendant cleanup releases lock');
+    a.ok(!fs.existsSync(outputEnv.EPOCH_LOCK), 'shell: descendant cleanup releases lock');
 
     // Even if ownership changes just before rename, re-verification must restore the live directory.
-    fs.mkdirSync(fakeProcess.env.DOT_LOCK);
-    fs.writeFileSync(path.join(fakeProcess.env.DOT_LOCK, 'owner'), JSON.stringify({ pid: dead.pid }));
+    fs.mkdirSync(fakeProcess.env.EPOCH_LOCK);
+    fs.writeFileSync(path.join(fakeProcess.env.EPOCH_LOCK, 'owner'), JSON.stringify({ pid: dead.pid }));
     fakeFs.renameSync = (from, to) => {
-      if (from === fakeProcess.env.DOT_LOCK) fs.writeFileSync(path.join(from, 'owner'), JSON.stringify({ pid: process.pid, start: 'current incarnation' }));
+      if (from === fakeProcess.env.EPOCH_LOCK) fs.writeFileSync(path.join(from, 'owner'), JSON.stringify({ pid: process.pid, start: 'current incarnation' }));
       return fs.renameSync(from, to);
     };
     await unit.reclaim();
-    a.equal(JSON.parse(fs.readFileSync(path.join(fakeProcess.env.DOT_LOCK, 'owner'))).pid, process.pid, 'renamed live owner put back');
+    a.equal(JSON.parse(fs.readFileSync(path.join(fakeProcess.env.EPOCH_LOCK, 'owner'))).pid, process.pid, 'renamed live owner put back');
     fakeFs.renameSync = fs.renameSync;
     await require('./electron-watchdog-test')();
     for (const kind of ['node', 'shell']) {
       const dir = path.join(root, kind); fs.mkdirSync(dir);
-      const env = { DOT_LOCK: path.join(dir, 'lock'), DOT_LOCK_QUEUE: path.join(dir, 'queue'),
-        DOT_LOCK_MAX_MIN: '', RESULT: path.join(dir, 'result'), LABEL: kind, HOLD: '' };
-      fs.writeFileSync(env.DOT_LOCK + '.guard', '', { mode: 0o444 }); // Another user's readable guard must be usable.
+      const env = { EPOCH_LOCK: path.join(dir, 'lock'), EPOCH_LOCK_QUEUE: path.join(dir, 'queue'),
+        EPOCH_LOCK_MAX_MIN: '', RESULT: path.join(dir, 'result'), LABEL: kind, HOLD: '' };
+      fs.writeFileSync(env.EPOCH_LOCK + '.guard', '', { mode: 0o444 }); // Another user's readable guard must be usable.
       const command = kind === 'node' ? [process.execPath, '-e', nodeLock]
         : ['bash', path.join(__dirname, 'electron-lock.sh'), process.execPath, '-e', fixtures];
       const run = extra => launch(command, { ...env, ...extra });
       const seed = owner => {
-        fs.mkdirSync(env.DOT_LOCK);
-        if (owner) fs.writeFileSync(path.join(env.DOT_LOCK, 'owner'), JSON.stringify({ pid: owner, start: identity(owner), groups: [] }));
+        fs.mkdirSync(env.EPOCH_LOCK);
+        if (owner) fs.writeFileSync(path.join(env.EPOCH_LOCK, 'owner'), JSON.stringify({ pid: owner, start: identity(owner), groups: [] }));
       };
-      const queued = count => fs.existsSync(env.DOT_LOCK_QUEUE) && fs.readdirSync(env.DOT_LOCK_QUEUE).length === count;
-      const released = () => a.ok(!fs.existsSync(env.DOT_LOCK), `${kind}: released lock`);
+      const queued = count => fs.existsSync(env.EPOCH_LOCK_QUEUE) && fs.readdirSync(env.EPOCH_LOCK_QUEUE).length === count;
+      const released = () => a.ok(!fs.existsSync(env.EPOCH_LOCK), `${kind}: released lock`);
 
       seed(dead.pid);
       a.equal((await run().done).code, 0, `${kind}: dead owner reclaimed`); released();
@@ -159,32 +159,32 @@ module.exports = async function () {
       await until(() => queued(1), `${kind}: live-owner waiter queued`);
       await pause(2200);
       a.ok(running.has(live), `${kind}: live owner blocks acquisition`);
-      a.equal(JSON.parse(fs.readFileSync(path.join(env.DOT_LOCK, 'owner'), 'utf8')).pid, process.pid);
+      a.equal(JSON.parse(fs.readFileSync(path.join(env.EPOCH_LOCK, 'owner'), 'utf8')).pid, process.pid);
       live.kill('SIGTERM'); await live.done;
-      a.ok(fs.existsSync(env.DOT_LOCK), `${kind}: waiting process does not release another owner`);
-      fs.rmSync(env.DOT_LOCK, { recursive: true });
+      a.ok(fs.existsSync(env.EPOCH_LOCK), `${kind}: waiting process does not release another owner`);
+      fs.rmSync(env.EPOCH_LOCK, { recursive: true });
 
       for (const mode of ['SWAP_OWNER', 'DENIED_OWNER']) {
         seed(mode === 'SWAP_OWNER' ? dead.pid : process.pid);
         // Legacy text owner keeps these regressions applicable to the original implementations.
-        fs.writeFileSync(path.join(env.DOT_LOCK, 'owner'), `${mode === 'SWAP_OWNER' ? dead.pid : process.pid} 0\n`);
+        fs.writeFileSync(path.join(env.EPOCH_LOCK, 'owner'), `${mode === 'SWAP_OWNER' ? dead.pid : process.pid} 0\n`);
         fs.writeFileSync(env.RESULT, '');
         const waiter = run({ [mode]: String(process.pid), BASH_ENV: bashEnv });
         await until(() => queued(1), `${kind}: ${mode} waiter queued`);
         await pause(2200);
         a.equal(fs.readFileSync(env.RESULT, 'utf8'), '', `${kind}: ${mode} cannot steal a live owner`);
         waiter.kill('SIGTERM'); await waiter.done;
-        a.ok(fs.existsSync(env.DOT_LOCK), `${kind}: ${mode} preserves owner`);
-        fs.rmSync(env.DOT_LOCK, { recursive: true });
+        a.ok(fs.existsSync(env.EPOCH_LOCK), `${kind}: ${mode} preserves owner`);
+        fs.rmSync(env.EPOCH_LOCK, { recursive: true });
       }
 
       seed();
       const fresh = run();
       await until(() => queued(1), `${kind}: ownerless waiter queued`);
-      fs.utimesSync(env.DOT_LOCK, new Date(Date.now() - 20000), new Date(Date.now() - 20000));
+      fs.utimesSync(env.EPOCH_LOCK, new Date(Date.now() - 20000), new Date(Date.now() - 20000));
       await pause(2200);
       a.ok(running.has(fresh), `${kind}: fresh ownerless lock gets grace`);
-      fs.utimesSync(env.DOT_LOCK, new Date(0), new Date(0));
+      fs.utimesSync(env.EPOCH_LOCK, new Date(0), new Date(0));
       a.equal((await fresh.done).code, 0, `${kind}: old ownerless lock reclaimed`); released();
 
       // Two contenders behind a stale lock: only the first may reclaim/take it.
@@ -194,9 +194,9 @@ module.exports = async function () {
       await pause(30);
       const second = run({ LABEL: 'second' });
       await until(() => queued(2), `${kind}: second queued`);
-      fs.writeFileSync(path.join(env.DOT_LOCK, 'owner'), `${dead.pid} 0\n`);
+      fs.writeFileSync(path.join(env.EPOCH_LOCK, 'owner'), `${dead.pid} 0\n`);
       await until(() => fs.readFileSync(env.RESULT, 'utf8') === 'first\n', `${kind}: first acquired stale lock`);
-      const o = JSON.parse(fs.readFileSync(path.join(env.DOT_LOCK, 'owner'), 'utf8'));
+      const o = JSON.parse(fs.readFileSync(path.join(env.EPOCH_LOCK, 'owner'), 'utf8'));
       a.equal(o.pid, first.pid); a.equal(o.start, identity(first.pid), `${kind}: OS owner start time recorded`);
       await pause(2200);
       a.equal(fs.readFileSync(env.RESULT, 'utf8'), 'first\n', `${kind}: second respects live owner`);
@@ -205,7 +205,7 @@ module.exports = async function () {
       a.equal(fs.readFileSync(env.RESULT, 'utf8'), 'first\nsecond\n', `${kind}: FIFO`); released();
 
       seed(process.pid);
-      fs.writeFileSync(path.join(env.DOT_LOCK, 'owner'), JSON.stringify({ pid: process.pid, start: 'previous incarnation', groups: [] }));
+      fs.writeFileSync(path.join(env.EPOCH_LOCK, 'owner'), JSON.stringify({ pid: process.pid, start: 'previous incarnation', groups: [] }));
       a.equal((await run().done).code, 0, `${kind}: reused PID reclaimed`); released();
 
       // A stops after checking the dead owner. B publishes an older ticket while A is paused.
@@ -226,8 +226,8 @@ module.exports = async function () {
 
     }
 
-    const env = { DOT_LOCK: path.join(root, 'timeout-lock'), DOT_LOCK_QUEUE: path.join(root, 'timeout-queue'),
-      DOT_E2E_IDLE_MIN: '0.05', DOT_LOCK_MAX_MIN: '0.05', RESULT: path.join(root, 'descendant') };
+    const env = { EPOCH_LOCK: path.join(root, 'timeout-lock'), EPOCH_LOCK_QUEUE: path.join(root, 'timeout-queue'),
+      EPOCH_E2E_IDLE_MIN: '0.05', EPOCH_LOCK_MAX_MIN: '0.05', RESULT: path.join(root, 'descendant') };
     // A silent, SIGTERM-resistant process and descendant ensure the whole group is killed.
     const hang = `const {spawn} = require('node:child_process');
       const c = spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000)']);
@@ -239,7 +239,7 @@ module.exports = async function () {
         for (const stream of ['stdout', 'stderr']) {
           const heartbeat = 'const fs = require("node:fs");' +
             'const beat = setInterval(() => process.' + stream + '.write("alive"), 100);' +
-            'setTimeout(() => { clearInterval(beat); fs.writeFileSync(process.env.DOT_E2E_TIMINGS, JSON.stringify({checks:[]})); }, 6000);';
+            'setTimeout(() => { clearInterval(beat); fs.writeFileSync(process.env.EPOCH_E2E_TIMINGS, JSON.stringify({checks:[]})); }, 6000);';
           const r = await runChunk({id:2,names:['heartbeat']}, () => 0, [process.execPath, '-e', heartbeat]);
           a.equal(r.code, 0); a.equal(r.timedOut, false, stream + ' resets idle timer');
         }
@@ -254,7 +254,7 @@ module.exports = async function () {
       const p = launch(command, env), result = await p.done;
       a.equal(result.code, kind === 'node' ? 0 : 124, `${kind}: timeout status (${p.err})`);
       a.match(p.err, /timeout|no output/, `${kind}: clear timeout message`);
-      a.ok(!fs.existsSync(env.DOT_LOCK), `${kind}: timeout releases lock`);
+      a.ok(!fs.existsSync(env.EPOCH_LOCK), `${kind}: timeout releases lock`);
       const pids = JSON.parse(fs.readFileSync(env.RESULT, 'utf8'));
       await until(() => pids.every(pid => !alive(pid)), `${kind}: timeout kills descendants`);
 
@@ -263,22 +263,22 @@ module.exports = async function () {
       const crashCode = `const {lock,runChunk} = require(${JSON.stringify(runner)});
         lock().then(() => runChunk({id:3,names:['orphan']}, () => 0, [process.execPath, '-e', ${JSON.stringify(hang)}]));`;
       const crash = launch(kind === 'node' ? [process.execPath, '-e', crashCode]
-        : ['bash', path.join(__dirname, 'electron-lock.sh'), process.execPath, '-e', hang], { ...env, DOT_LOCK_MAX_MIN: '', DOT_E2E_IDLE_MIN: '8' });
+        : ['bash', path.join(__dirname, 'electron-lock.sh'), process.execPath, '-e', hang], { ...env, EPOCH_LOCK_MAX_MIN: '', EPOCH_E2E_IDLE_MIN: '8' });
       await until(() => fs.existsSync(env.RESULT), `${kind}: child started`);
       const orphans = JSON.parse(fs.readFileSync(env.RESULT, 'utf8'));
-      const lease = JSON.parse(fs.readFileSync(path.join(env.DOT_LOCK, 'owner'), 'utf8'));
+      const lease = JSON.parse(fs.readFileSync(path.join(env.EPOCH_LOCK, 'owner'), 'utf8'));
       for (const g of lease.groups) groups.add(g.pgid);
       a.ok(lease.groups.length > 0, `${kind}: group recorded before command starts`);
       crash.kill('SIGKILL'); await crash.exited;
       a.ok(orphans.every(alive), `${kind}: SIGKILL leaves the fixture group alive`);
       const reclaimer = launch(['bash', path.join(__dirname, 'electron-lock.sh'), process.execPath, '-e', ''],
-        { ...env, DOT_LOCK_MAX_MIN: '', CRASH_RECLAIM: '1' });
+        { ...env, EPOCH_LOCK_MAX_MIN: '', CRASH_RECLAIM: '1' });
       a.equal((await reclaimer.done).signal, 'SIGKILL', `${kind}: reclaimer crashed after rename`);
       const next = launch(['bash', path.join(__dirname, 'electron-lock.sh'), process.execPath, '-e',
         `const a = require('node:assert/strict');
          for (const pid of ${JSON.stringify(orphans)}) {
            try { process.kill(pid, 0); a.fail('orphan survived acquisition'); } catch(e) { a.equal(e.code, 'ESRCH'); }
-         }`], { ...env, DOT_LOCK_MAX_MIN: '' });
+         }`], { ...env, EPOCH_LOCK_MAX_MIN: '' });
       a.equal((await next.done).code, 0, `${kind}: reclaim kills orphan group before entering (${next.err})`);
       await crash.done;
       await until(() => orphans.every(pid => !alive(pid)), `${kind}: orphans stopped`);

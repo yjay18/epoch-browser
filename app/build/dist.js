@@ -6,7 +6,7 @@ const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
 
 function profileName(env = process.env) {
-  return env.APPLE_KEYCHAIN_PROFILE || env.DOT_NOTARY_PROFILE || 'dot-notary';
+  return env.APPLE_KEYCHAIN_PROFILE || env.EPOCH_NOTARY_PROFILE || env.DOT_NOTARY_PROFILE || 'dot-notary';
 }
 
 function buildArgs(extra = process.argv.slice(2)) {
@@ -126,7 +126,7 @@ function runDist(opts = {}) {
     const dir = path.resolve(resolveDist(run.arch, { platform: win ? 'win32' : 'darwin' }));
     const before = ready && snapshotDmgs(distDir, version);
     const args = buildArgs(dir === installed ? run.argv : [...run.argv, '-c.electronDist=' + dir]);
-    if (revision) args.push('-c.extraMetadata.dotRevision=' + revision);
+    if (revision) args.push('-c.extraMetadata.epochRevision=' + revision);
     const r = spawnBuilder(bin, args,
       { stdio: 'inherit', env: ready ? { ...env, APPLE_KEYCHAIN_PROFILE: profile } : env });
     if (r.error) throw r.error;

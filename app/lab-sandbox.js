@@ -159,7 +159,7 @@ async function command(
     return { ok: false, error: 'busy', message: 'Waiting for the previous command to stop' };
   if (typeof code !== 'string' || !code.trim() || code.length > 65536) throw new Error('invalid lab command');
   const marker = crypto.randomUUID(),
-    env = { ...environment(workspace), DOT_LAB_JOB: marker },
+    env = { ...environment(workspace), EPOCH_LAB_JOB: marker },
     profile = sbpl(workspace, { localNetwork });
   const baseline = require('node:child_process').spawnSync(
     '/bin/ps',

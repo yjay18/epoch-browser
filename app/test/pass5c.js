@@ -292,7 +292,7 @@ async function worker(layer, code, files = []) {
       !SB.sbpl(workspace, { localNetwork: true }).includes('(deny network-outbound'),
       'per-task local rule'
     );
-    process.env.DOT_LAB_FAKE_KEY = 'fake-not-real';
+    process.env.EPOCH_LAB_FAKE_KEY = 'fake-not-real';
     const env = SB.environment(workspace);
     check(
       !Object.keys(env).some(k => /KEY|TOKEN|AUTH/.test(k)) &&
@@ -300,7 +300,7 @@ async function worker(layer, code, files = []) {
         env.TMPDIR.startsWith(workspace),
       'scrubbed environment'
     );
-    delete process.env.DOT_LAB_FAKE_KEY;
+    delete process.env.EPOCH_LAB_FAKE_KEY;
     check(
       (await SB.command(workspace, 'true', { platform: 'linux' })).error === 'sandbox-unavailable',
       'no command fallback'

@@ -1,15 +1,15 @@
 #!/usr/bin/env node
 // Epoch MCP bridge: a tiny stdio <-> Unix-socket relay that an outside agent (Claude Code, etc.) launches. It finds the
 // running Epoch via the discovery file under Epoch's userData, connects to the local socket, presents its per-agent token
-// (DOT_MCP_TOKEN env, or the token file Epoch handed it at approval), and relays MCP JSON-RPC lines between the agent's
+// (EPOCH_MCP_TOKEN env, or the token file Epoch handed it at approval), and relays MCP JSON-RPC lines between the agent's
 // stdio and Epoch. Epoch itself speaks MCP (initialize, tools/list, tools/call); the bridge performs no browser actions.
 // OWNER: MCP builder (pass 4). Contract: ARCHITECTURE.md 16. Plain Node >= 18, no dependencies.
 // Self-check: node bin/epoch-mcp.js --selftest   (the bridge <-> Epoch round trip is tested by `node mcp-server.js`)
 //
 // The bridge answers initialize, ping and tools/list itself and connects to Epoch only for a tool call, so an agent that
 // starts before Epoch still works once Epoch is open (a missing Epoch is a tool error, not a failed server).
-// Bridge <-> Epoch wire: line-delimited JSON. First line from the bridge: {dot:'hello', v:1, name, token|null, profile?}; Epoch
-// answers {dot:'hello', approved}. After that every line is MCP JSON-RPC, except {dot:'token', token} from Epoch (sent
+// Bridge <-> Epoch wire: line-delimited JSON. First line from the bridge: {epoch:'hello', v:1, name, token|null, profile?}; Epoch
+// answers {epoch:'hello', approved}. After that every line is MCP JSON-RPC, except {epoch:'token', token} from Epoch (sent
 // once, when the owner approves this agent), which the bridge saves to its token file and never passes to the agent.
 'use strict';
 
@@ -20,9 +20,17 @@ const { DEFS, initializeResult } = require('./mcp-tools');
 
 const APP_DIRS = ['Epoch Browser', 'epoch-browser']; // the packaged app's userData, then `electron .` (named after package.json)
 
-/** Discovery files to try, in order. DOT_USER_DATA (an Epoch userData folder) overrides; tests always set it. */
+const envValue = (newKey, oldKey) => {
+  const v = process.env[newKey];
+  if (typeof v === 'string' && v.trim()) return v.trim();
+  const old = process.env[oldKey];
+  return typeof old === 'string' && old.trim() ? old.trim() : '';
+};
+
+/** Discovery files to try, in order. EPOCH_USER_DATA (or DOT_USER_DATA) overrides; tests always set it. */
 function candidates() {
-  if (process.env.DOT_USER_DATA) return [path.join(process.env.DOT_USER_DATA, 'mcp.json')];
+  const ud = envValue('EPOCH_USER_DATA', 'DOT_USER_DATA');
+  if (ud) return [path.join(ud, 'mcp.json')];
   const base = path.join(os.homedir(), 'Library', 'Application Support');
   return APP_DIRS.map(d => path.join(base, d, 'mcp.json'));
 }
@@ -30,19 +38,20 @@ function candidates() {
 function discoveryPath() { return candidates()[0]; }
 
 const slug = name => String(name).toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[-.]+|-+$/g, '').slice(0, 60) || 'agent';
-/** The Epoch profile to approve into (pass 4.5, 17.6.3): --profile <id|name>, else DOT_MCP_PROFILE, else Epoch's focused one. */
+/** The Epoch profile to approve into (pass 4.5, 17.6.3): --profile <id|name>, else EPOCH_MCP_PROFILE, else Epoch's focused one. */
 function profileOf(argv = process.argv.slice(2)) {
   const i = argv.indexOf('--profile');
-  const v = i > -1 && argv[i + 1] ? argv[i + 1] : process.env.DOT_MCP_PROFILE || '';
+  const v = i > -1 && argv[i + 1] ? argv[i + 1] : envValue('EPOCH_MCP_PROFILE', 'DOT_MCP_PROFILE');
   return String(v).trim().slice(0, 64) || null;
 }
-/** The token Epoch issued to this agent name (in that profile) is kept here (0600). DOT_MCP_TOKEN_FILE overrides. */
+/** The token Epoch issued to this agent name (in that profile) is kept here (0600). EPOCH_MCP_TOKEN_FILE overrides. */
 function tokenFile(name) {
   const p = profileOf();
-  return process.env.DOT_MCP_TOKEN_FILE || path.join(os.homedir(), '.config', 'epoch', 'mcp', slug(name) + (p ? '@' + slug(p) : '') + '.token');
+  return envValue('EPOCH_MCP_TOKEN_FILE', 'DOT_MCP_TOKEN_FILE') || path.join(os.homedir(), '.config', 'epoch', 'mcp', slug(name) + (p ? '@' + slug(p) : '') + '.token');
 }
 function readToken(name) {
-  if (process.env.DOT_MCP_TOKEN) return process.env.DOT_MCP_TOKEN.trim();
+  const tok = envValue('EPOCH_MCP_TOKEN', 'DOT_MCP_TOKEN');
+  if (tok) return tok;
   try { return fs.readFileSync(tokenFile(name), 'utf8').trim() || null; } catch { return null; }
 }
 function saveToken(name, token) {
@@ -54,11 +63,12 @@ function saveToken(name, token) {
   fs.renameSync(tmp, f);
 }
 
-/** The agent's own name: --name, DOT_MCP_NAME, else clientInfo.name from its MCP initialize request. */
+/** The agent's own name: --name, EPOCH_MCP_NAME (or DOT_MCP_NAME), else clientInfo.name from its MCP initialize request. */
 function nameOf(argv, firstMsg) {
   const i = argv.indexOf('--name');
   if (i > -1 && argv[i + 1]) return argv[i + 1];
-  if (process.env.DOT_MCP_NAME) return process.env.DOT_MCP_NAME;
+  const envName = envValue('EPOCH_MCP_NAME', 'DOT_MCP_NAME');
+  if (envName) return envName;
   const c = firstMsg && firstMsg.method === 'initialize' && firstMsg.params && firstMsg.params.clientInfo;
   return (c && typeof c.name === 'string' && c.name) || 'mcp agent';
 }
@@ -84,7 +94,7 @@ function connect(socket) {
 }
 
 /** The first discovery file whose socket answers. Rejects with a plain message when Epoch is not running. */
-async function connectDot() {
+async function connectEpoch() {
   for (const f of candidates()) {
     let d;
     try { d = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { continue; }
@@ -104,16 +114,21 @@ async function main(argv = process.argv.slice(2)) {
 
   function up() {
     if (link) return link;
-    link = connectDot().then(s => {
-      s.write(JSON.stringify({ dot: 'hello', v: 1, name, token: readToken(name), ...(profileOf(argv) ? { profile: profileOf(argv) } : {}) }) + '\n');
+    link = connectEpoch().then(s => {
+      s.write(JSON.stringify({ epoch: 'hello', v: 1, name, token: readToken(name), ...(profileOf(argv) ? { profile: profileOf(argv) } : {}) }) + '\n');
       lines(s, l => {
         let m; try { m = JSON.parse(l); } catch { return; }
-        if (m && m.dot === 'token' && typeof m.token === 'string') {
-          try { saveToken(name, m.token); note(`approved in Epoch · token saved to ${tokenFile(name)}${process.env.DOT_MCP_TOKEN ? ' (unset DOT_MCP_TOKEN to use it)' : ''}`); }
+        const kind = m && (m.epoch || m.dot);
+        if (kind === 'token' && typeof m.token === 'string') {
+          try {
+            saveToken(name, m.token);
+            const envTok = process.env.EPOCH_MCP_TOKEN ? 'EPOCH_MCP_TOKEN' : process.env.DOT_MCP_TOKEN ? 'DOT_MCP_TOKEN' : '';
+            note(`approved in Epoch · token saved to ${tokenFile(name)}${envTok ? ` (unset ${envTok} to use it)` : ''}`);
+          }
           catch (e) { note(`approved in Epoch, but the token could not be saved: ${e.code || e.message}`); }
           return;
         }
-        if (m && m.dot === 'hello') { if (!m.approved) note('Epoch will ask its owner to approve this agent on the first tool call'); return; }
+        if (kind === 'hello') { if (!m.approved) note('Epoch will ask its owner to approve this agent on the first tool call'); return; }
         if (m && m.id !== undefined) waiting.delete(m.id);
         out(l); // MCP JSON-RPC from Epoch, verbatim
       }, 64 * 1024 * 1024, () => s.destroy());
@@ -161,25 +176,58 @@ if (require.main === module) {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-mcp-bin-'));
     try {
       // never the real profile: an override folder, and the token file in a temp dir
-      process.env.DOT_USER_DATA = tmp;
+      delete process.env.DOT_USER_DATA;
+      process.env.EPOCH_USER_DATA = tmp;
       assert.deepEqual(candidates(), [path.join(tmp, 'mcp.json')]);
       assert.equal(discoveryPath(), path.join(tmp, 'mcp.json'));
+      // EPOCH_X takes precedence, DOT_X stays readable as fallback
+      process.env.DOT_USER_DATA = path.join(tmp, 'old-ud');
+      assert.deepEqual(candidates(), [path.join(tmp, 'mcp.json')]);
+      delete process.env.EPOCH_USER_DATA;
+      assert.deepEqual(candidates(), [path.join(tmp, 'old-ud', 'mcp.json')]);
+      delete process.env.DOT_USER_DATA;
+      process.env.EPOCH_USER_DATA = tmp;
+
+      delete process.env.EPOCH_MCP_TOKEN_FILE;
       delete process.env.DOT_MCP_TOKEN_FILE;
+      delete process.env.EPOCH_MCP_PROFILE;
+      delete process.env.DOT_MCP_PROFILE;
       assert.ok(tokenFile('Claude Code').endsWith(path.join('.config', 'epoch', 'mcp', 'claude-code.token')));
+      process.env.DOT_MCP_PROFILE = 'work';
+      assert.ok(tokenFile('Claude Code').endsWith(path.join('.config', 'epoch', 'mcp', 'claude-code@work.token')));
+      process.env.EPOCH_MCP_PROFILE = 'play';
+      assert.ok(tokenFile('Claude Code').endsWith(path.join('.config', 'epoch', 'mcp', 'claude-code@play.token')));
+      delete process.env.EPOCH_MCP_PROFILE;
+      delete process.env.DOT_MCP_PROFILE;
       assert.ok(tokenFile('../../etc').endsWith(path.join('mcp', 'etc.token')), 'a name never escapes the token folder');
-      process.env.DOT_MCP_TOKEN_FILE = path.join(tmp, 'sub', 't.token');
+      process.env.DOT_MCP_TOKEN_FILE = path.join(tmp, 'legacy', 't.token');
+      assert.equal(tokenFile('x'), path.join(tmp, 'legacy', 't.token'));
+      process.env.EPOCH_MCP_TOKEN_FILE = path.join(tmp, 'sub', 't.token');
+      assert.equal(tokenFile('x'), path.join(tmp, 'sub', 't.token'));
+      delete process.env.DOT_MCP_TOKEN_FILE;
+      delete process.env.EPOCH_MCP_TOKEN;
       delete process.env.DOT_MCP_TOKEN;
       assert.equal(readToken('x'), null);
       saveToken('x', 'tok-123');
       assert.equal(readToken('x'), 'tok-123');
       assert.equal(fs.statSync(tokenFile('x')).mode & 0o777, 0o600);
       assert.equal(fs.statSync(path.dirname(tokenFile('x'))).mode & 0o777, 0o700);
-      process.env.DOT_MCP_TOKEN = 'from-env';
+      process.env.DOT_MCP_TOKEN = 'from-dot-env';
+      assert.equal(readToken('x'), 'from-dot-env');
+      process.env.EPOCH_MCP_TOKEN = 'from-env';
       assert.equal(readToken('x'), 'from-env');
+      delete process.env.EPOCH_MCP_TOKEN;
       delete process.env.DOT_MCP_TOKEN;
+      delete process.env.EPOCH_MCP_NAME;
       delete process.env.DOT_MCP_NAME;
       const init = { jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'claude-code', version: '2' } } };
       assert.equal(nameOf([], init), 'claude-code');
+      process.env.DOT_MCP_NAME = 'legacy-agent';
+      assert.equal(nameOf([], init), 'legacy-agent');
+      process.env.EPOCH_MCP_NAME = 'epoch-agent';
+      assert.equal(nameOf([], init), 'epoch-agent');
+      delete process.env.EPOCH_MCP_NAME;
+      delete process.env.DOT_MCP_NAME;
       assert.equal(nameOf(['--name', 'mine'], init), 'mine');
       assert.equal(nameOf([], { method: 'ping' }), 'mcp agent');
       assert.equal(nameOf([], null), 'mcp agent');

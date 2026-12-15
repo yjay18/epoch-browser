@@ -1,4 +1,4 @@
-// §324: the outside-agent upload card in both themes, with synthetic paths; runs only via DOT_SHOT_PASSES=passUploadCard.
+// §324: the outside-agent upload card in both themes, with synthetic paths; runs only via EPOCH_SHOT_PASSES=passUploadCard.
 'use strict';
 module.exports = async ({ p, profile, until, shoot, sleep, settle, shell }) => {
   const main = require('../main'), plugins = require('../plugins').of(profile), theme = plugins.data.theme;

@@ -24,7 +24,7 @@ async function probes() {
     for (const f of fixture) {
       const p = path.join(home, f);
       fs.mkdirSync(path.dirname(p), { recursive: true });
-      fs.writeFileSync(p, 'DOT_PRIVATE_SENTINEL');
+      fs.writeFileSync(p, 'EPOCH_PRIVATE_SENTINEL');
     }
     const run = (code, opts) => SB.command(workspace, code, opts);
     let r = await run('printf lab-ready');
@@ -32,16 +32,16 @@ async function probes() {
     if (!r.ok) return results;
     for (const f of fixture) {
       r = await run('/bin/cat ' + q(path.join(home, f)));
-      check('deny read ' + f, !r.ok && !r.output.includes('DOT_PRIVATE_SENTINEL'), r);
+      check('deny read ' + f, !r.ok && !r.output.includes('EPOCH_PRIVATE_SENTINEL'), r);
     }
     r = await run('printf escaped > ' + q(path.join(root, 'outside')));
     check('deny outside write', !r.ok && !fs.existsSync(path.join(root, 'outside')), r);
     fs.symlinkSync(path.join(home, '.ssh'), path.join(workspace, 'ssh-link'));
     r = await run('/bin/cat ssh-link/id_ed25519');
-    check('deny symlink escape', !r.ok && !r.output.includes('DOT_PRIVATE_SENTINEL'), r);
-    process.env.DOT_PROBE_KEY = 'fake-not-real';
+    check('deny symlink escape', !r.ok && !r.output.includes('EPOCH_PRIVATE_SENTINEL'), r);
+    process.env.EPOCH_PROBE_KEY = 'fake-not-real';
     r = await run('/usr/bin/env');
-    delete process.env.DOT_PROBE_KEY;
+    delete process.env.EPOCH_PROBE_KEY;
     check(
       'scrub keys and host HOME/TMPDIR',
       r.ok &&

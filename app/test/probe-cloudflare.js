@@ -4,7 +4,7 @@ const FEATURES = ['identity', 'noise', 'blocker', 'scriptlets', 'shield', 'secur
 let output = process.stdout.write.bind(process.stdout), quit = code => process.exit(code);
 function parseOff(value = '') {
   const off = new Set(value.split(',').map(x => x.trim()).filter(Boolean));
-  for (const x of off) if (!FEATURES.includes(x)) throw new Error('Unknown DOT_PROBE_OFF feature: ' + x);
+  for (const x of off) if (!FEATURES.includes(x)) throw new Error('Unknown EPOCH_PROBE_OFF feature: ' + x);
   return off;
 }
 const windowOptions = o => ({ ...o, show: false, x: -32000, y: -32000, opacity: 0, focusable: false, skipTaskbar: true });
@@ -43,11 +43,11 @@ async function run() {
   const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
   const electron = require('electron'), { app, ipcMain } = electron;
   quit = app.exit.bind(app);
-  const off = parseOff(process.env.DOT_PROBE_OFF), target = new URL(process.argv[2] || 'https://frame.work/');
+  const off = parseOff(process.env.EPOCH_PROBE_OFF), target = new URL(process.argv[2] || 'https://frame.work/');
   if (!/^https?:$/.test(target.protocol) || target.username || target.password) throw new Error('Use an http(s) URL without credentials');
   // Always replace caller-supplied test paths; never adopt any existing profile or key file.
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-cf-probe-'));
-  process.env.DOT_TEST_USER_DATA = root;
+  process.env.EPOCH_TEST_USER_DATA = root;
   delete process.env.ANTHROPIC_API_KEY;
   process.argv = [process.argv[0], process.argv[1], '--smoke']; // main must not also route the target from argv
   const stdout = output, exit = quit;
@@ -64,7 +64,7 @@ async function run() {
   const cleanHeaders = h => Object.fromEntries(Object.entries(h || {}).map(([k, v]) => [k, /cookie|authorization/i.test(k) ? '[redacted]' : v]));
   const reasons = new Map();
   const note = (d, feature, action) => { reasons.set(d.id, feature); add(requests, { id: d.id, url: d.url, type: d.resourceType, feature, action }); };
-  // All monkey patches live in this test entry point; production never reads DOT_PROBE_OFF.
+  // All monkey patches live in this test entry point; production never reads EPOCH_PROBE_OFF.
   const Base = electron.BaseWindow;
   const testElectron = Object.create(electron); // Electron's lazy export getters can be non-configurable.
   Object.defineProperty(testElectron, 'BaseWindow', { value: new Proxy(Base, { construct(C, args, N) {

@@ -29,7 +29,7 @@ function parseTable(output, marker, uid = process.getuid()) {
         session: m[4],
         rss: Number(m[5]),
         identity: m[8],
-        marked: m[9].includes('DOT_LAB_JOB=' + marker)
+        marked: m[9].includes('EPOCH_LAB_JOB=' + marker)
       }
     ];
   });

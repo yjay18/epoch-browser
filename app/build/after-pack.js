@@ -2,7 +2,7 @@
 // production VMP signature, both BEFORE Apple code signing (castLabs: on macOS VMP-sign first, then code-sign; a fuse
 // flipped after VMP signing would break that signature, so the fuses moved here from package.json). electron-builder then
 // signs with Developer ID as before. Uses the owner's own EVS sign-in; never asks for it (--no-ask, no TTY) and never
-// touches its stored tokens. VMP signing is off by default; set DOT_VMP=1 to opt in.
+// touches its stored tokens. VMP signing is off by default; set EPOCH_VMP=1 to opt in.
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs'), path = require('node:path');
 const releaseConfig = require('../release-config');
@@ -15,9 +15,15 @@ function resourcesDir(ctx) {
   return path.join(ctx.appOutDir, 'resources');
 }
 
+const envFirst = (env, ...keys) => {
+  for (const k of keys) if (typeof env[k] === 'string' && env[k].trim()) return env[k].trim();
+  return '';
+};
+const envValue = (env, newKey, oldKey) => env[newKey] ?? env[oldKey];
+
 function writeReleaseConfig(appDir, opts = {}) {
   const env = opts.env ?? process.env;
-  const envLocal = typeof env.DOT_RELEASE_LOCAL === 'string' && env.DOT_RELEASE_LOCAL.trim() ? env.DOT_RELEASE_LOCAL.trim() : '';
+  const envLocal = envFirst(env, 'EPOCH_RELEASE_LOCAL', 'DOT_RELEASE_LOCAL');
   const localFile = opts.localFile ?? (envLocal || path.join(__dirname, 'release.local.json'));
   const target = opts.direct ? path.join(appDir, releaseConfig.FILE) : path.join(appDir, RELEASE_CONFIG_PATH);
   let raw = null;
@@ -26,8 +32,14 @@ function writeReleaseConfig(appDir, opts = {}) {
     catch { throw new Error('Invalid release configuration JSON'); }
   } else if (!opts.localFile && envLocal) {
     throw new Error('Release configuration file not found');
-  } else if (env.DOT_UPDATE_FEED || env.DOT_FEEDBACK_URL || env.DOT_FEEDBACK_KEY || env.DOT_UPDATE_KEY) {
-    raw = { updateFeed: env.DOT_UPDATE_FEED, feedbackURL: env.DOT_FEEDBACK_URL, feedbackKey: env.DOT_FEEDBACK_KEY, updateKey: env.DOT_UPDATE_KEY };
+  } else {
+    const updateFeed = envValue(env, 'EPOCH_UPDATE_FEED', 'DOT_UPDATE_FEED');
+    const feedbackURL = envValue(env, 'EPOCH_FEEDBACK_URL', 'DOT_FEEDBACK_URL');
+    const feedbackKey = envValue(env, 'EPOCH_FEEDBACK_KEY', 'DOT_FEEDBACK_KEY');
+    const updateKey = envValue(env, 'EPOCH_UPDATE_KEY', 'DOT_UPDATE_KEY');
+    if (updateFeed || feedbackURL || feedbackKey || updateKey) {
+      raw = { updateFeed, feedbackURL, feedbackKey, updateKey };
+    }
   }
   const cfg = releaseConfig.validate(raw);
   fs.rmSync(target, { force: true });
@@ -56,10 +68,12 @@ function failure(out) {
 const status = out => `VMP: ${String(out).replace(/\x1b\[[0-9;]*m/g, '').split('\n').map(l => l.replace(/^\s*-\s*/, '').trim())
   .filter(l => /^(Retain existing signature|Using cached signature|Signature request successful):/.test(l)).pop() || 'signed'}`;
 
+const vmpEnabled = (env = process.env) => (env.EPOCH_VMP ?? env.DOT_VMP) === '1';
+
 function signVmp(ctx, checkOnly = false) {
-  const marker = path.join(resourcesDir(ctx), 'dot-vmp.json');
+  const marker = path.join(resourcesDir(ctx), 'epoch-vmp.json');
   fs.rmSync(marker, { force: true });
-  if (process.env.DOT_VMP !== '1') return;
+  if (!vmpEnabled()) return;
   if (checkOnly) return;
   const r = spawnSync('python3', ['-m', 'castlabs_evs.vmp', '--no-ask', 'sign-pkg', ctx.appOutDir], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 15 * 60000 });
   const out = `${r.stdout || ''}${r.stderr || ''}${r.error ? r.error.message : ''}`;
@@ -73,7 +87,7 @@ exports.default = async (ctx, configOpts) => {
   await ctx.packager.addElectronFuses(ctx, await ctx.packager.generateFuseConfig(FUSES));
   writeReleaseConfig(resourcesDir(ctx), { ...configOpts, direct: true });
   if (ctx.electronPlatformName === 'darwin') signVmp(ctx);
-  if (ctx.electronPlatformName === 'win32' && process.env.DOT_VMP !== '1') signVmp(ctx, true);
+  if (ctx.electronPlatformName === 'win32' && !vmpEnabled()) signVmp(ctx, true);
 };
 
 // `node build/after-pack.js`: assert-based self-check of the status and failure lines.
@@ -88,27 +102,32 @@ if (require.main === module) {
     'VMP: Signature request successful: streaming, 1360 days left');
   assert.strictEqual(status('Signing: x\n - Existing signature invalid: y\n - Checking cached signature\n - Using cached signature: \x1b[1mstreaming\x1b[0m, 1360 days left\n'), 'VMP: Using cached signature: streaming, 1360 days left');
   assert.strictEqual(status('Signing: x\n - Checking existing signature\n - Retain existing signature: streaming, 1360 days left\n'), 'VMP: Retain existing signature: streaming, 1360 days left');
-  // fuses and release config on every platform; VMP is skipped unless DOT_VMP=1
+  // fuses and release config on every platform; VMP is skipped unless EPOCH_VMP=1 (or DOT_VMP=1)
   (async () => {
     const fused = [];
-    const os = require('node:os'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-afterpack-'));
+    const os = require('node:os'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-afterpack-'));
     const ctx = (plat, dir) => ({ electronPlatformName: plat, appOutDir: dir, packager: { generateFuseConfig: async f => f, addElectronFuses: async (_c, f) => fused.push([plat, f.runAsNode]) } });
-    const previous = process.env.DOT_VMP;
+    const prevEpochVmp = process.env.EPOCH_VMP, prevDotVmp = process.env.DOT_VMP;
     try {
+      delete process.env.EPOCH_VMP;
       delete process.env.DOT_VMP;
+      assert.strictEqual(vmpEnabled({ EPOCH_VMP: '1' }), true);
+      assert.strictEqual(vmpEnabled({ DOT_VMP: '1' }), true);
+      assert.strictEqual(vmpEnabled({ EPOCH_VMP: '0', DOT_VMP: '1' }), false);
       const cfgPath = path.join(tmp, 'owner.json');
       fs.writeFileSync(cfgPath, JSON.stringify({ feedbackURL: 'https://example.test/fb' }));
-      await exports.default(ctx('win32', path.join(tmp, 'win')), { env: { DOT_RELEASE_LOCAL: cfgPath } });
+      await exports.default(ctx('win32', path.join(tmp, 'win')), { env: { EPOCH_RELEASE_LOCAL: cfgPath } });
       await exports.default(ctx('linux', path.join(tmp, 'lin')), { env: { DOT_RELEASE_LOCAL: cfgPath } });
-      assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(tmp, 'win/resources/dot-release.json'), 'utf8')), { feedbackURL: 'https://example.test/fb' });
-      assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(tmp, 'lin/resources/dot-release.json'), 'utf8')), { feedbackURL: 'https://example.test/fb' });
-      const staleMarker = path.join(tmp, 'mac/Epoch Browser.app/Contents/Resources/dot-vmp.json');
+      assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(tmp, 'win/resources/epoch-release.json'), 'utf8')), { feedbackURL: 'https://example.test/fb' });
+      assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(tmp, 'lin/resources/epoch-release.json'), 'utf8')), { feedbackURL: 'https://example.test/fb' });
+      const staleMarker = path.join(tmp, 'mac/Epoch Browser.app/Contents/Resources/epoch-vmp.json');
       fs.mkdirSync(path.dirname(staleMarker), { recursive: true });
       fs.writeFileSync(staleMarker, '{"vmp":true}');
       await exports.default(ctx('darwin', path.join(tmp, 'mac')), { localFile: path.join(tmp, 'absent.json'), env: {} });
       assert.strictEqual(fs.existsSync(staleMarker), false);
     } finally {
-      if (previous === undefined) delete process.env.DOT_VMP; else process.env.DOT_VMP = previous;
+      if (prevEpochVmp === undefined) delete process.env.EPOCH_VMP; else process.env.EPOCH_VMP = prevEpochVmp;
+      if (prevDotVmp === undefined) delete process.env.DOT_VMP; else process.env.DOT_VMP = prevDotVmp;
       fs.rmSync(tmp, { recursive: true, force: true });
     }
     assert.deepStrictEqual(fused, [['win32', false], ['linux', false], ['darwin', false]]);

@@ -10,7 +10,7 @@ function makeZip(name='Epoch Browser.app/Contents/Info.plist'){
   return Buffer.concat([local,n,central,n,end]);
 }
 module.exports=async()=>{
-  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'dot-release-fixture-')),file=path.join(dir,'release.json'),previous=process.env.DOT_RELEASE_CONFIG;
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'epoch-release-fixture-')),file=path.join(dir,'release.json'),previous=process.env.EPOCH_RELEASE_CONFIG;
   const {publicKey,privateKey}=crypto.generateKeyPairSync('ed25519');
   const updateKey=publicKey.export({format:'der',type:'spki'}).toString('base64');
   let zip=makeZip();
@@ -37,6 +37,6 @@ module.exports=async()=>{
   });
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
   const base=`http://127.0.0.1:${server.address().port}`;
-  fs.writeFileSync(file,JSON.stringify({updateFeed:base+'/feed/',feedbackURL:base+'/feedback',feedbackKey:'fixture-only',updateKey}));process.env.DOT_RELEASE_CONFIG=file;
-  return {base,posts,gets,file,updateKey,sign,setManifest:m=>{manifest=m;},setEarlyManifest:m=>{earlyManifest=m;},setZip:z=>{zip=z;},fail:value=>{failure=value;},async close(){if(previous===undefined)delete process.env.DOT_RELEASE_CONFIG;else process.env.DOT_RELEASE_CONFIG=previous;server.closeAllConnections();await new Promise(r=>server.close(r));fs.rmSync(dir,{recursive:true,force:true});}};
+  fs.writeFileSync(file,JSON.stringify({updateFeed:base+'/feed/',feedbackURL:base+'/feedback',feedbackKey:'fixture-only',updateKey}));process.env.EPOCH_RELEASE_CONFIG=file;
+  return {base,posts,gets,file,updateKey,sign,setManifest:m=>{manifest=m;},setEarlyManifest:m=>{earlyManifest=m;},setZip:z=>{zip=z;},fail:value=>{failure=value;},async close(){if(previous===undefined)delete process.env.EPOCH_RELEASE_CONFIG;else process.env.EPOCH_RELEASE_CONFIG=previous;server.closeAllConnections();await new Promise(r=>server.close(r));fs.rmSync(dir,{recursive:true,force:true});}};
 };

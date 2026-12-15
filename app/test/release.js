@@ -4,7 +4,7 @@ const assert = require('node:assert/strict'), crypto = require('node:crypto'), f
 const C = require('../release-config'), D = require('../build/dist'), A = require('../build/after-pack'), R = require('../bin/release'), U = require('../updates');
 
 function runTests() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-release-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-release-'));
   return runFixtures(root).finally(() => fs.rmSync(root, { recursive: true, force: true }));
 }
 
@@ -29,36 +29,40 @@ async function runFixtures(root) {
   assert.deepEqual(C.validate(null), {});
 
   const config = path.join(root, 'config.json'); fs.writeFileSync(config, JSON.stringify({ updateFeed: feed }));
-  assert.deepEqual(C.load({ packaged: false, env: { DOT_RELEASE_CONFIG: config } }), { updateFeed: feed });
-  assert.deepEqual(C.load({ packaged: true, resourcesPath: root, env: { DOT_RELEASE_CONFIG: config } }), {});
+  const legacyConfig = path.join(root, 'legacy-config.json'); fs.writeFileSync(legacyConfig, JSON.stringify({ feedbackURL: 'https://example.test/legacy-fb' }));
+  assert.deepEqual(C.load({ packaged: false, env: { EPOCH_RELEASE_CONFIG: config, DOT_RELEASE_CONFIG: legacyConfig } }), { updateFeed: feed });
+  assert.deepEqual(C.load({ packaged: false, env: { DOT_RELEASE_CONFIG: legacyConfig } }), { feedbackURL: 'https://example.test/legacy-fb' });
+  assert.deepEqual(C.load({ packaged: true, resourcesPath: root, env: { EPOCH_RELEASE_CONFIG: config } }), {});
   fs.writeFileSync(path.join(root, C.FILE), JSON.stringify({ feedbackKey: 'baked' }));
-  assert.deepEqual(C.load({ packaged: true, resourcesPath: root, env: { DOT_RELEASE_CONFIG: config } }), { feedbackKey: 'baked' });
+  assert.deepEqual(C.load({ packaged: true, resourcesPath: root, env: { EPOCH_RELEASE_CONFIG: config } }), { feedbackKey: 'baked' });
   assert.deepEqual(C.load({ packaged: false, env: {} }), {});
-  fs.writeFileSync(config, '{'); assert.deepEqual(C.load({ packaged: false, env: { DOT_RELEASE_CONFIG: config } }), {});
+  fs.writeFileSync(config, '{'); assert.deepEqual(C.load({ packaged: false, env: { EPOCH_RELEASE_CONFIG: config } }), {});
 
-  // §248 after-pack: DOT_RELEASE_LOCAL precedence + writes dot-release.json BEFORE darwin early return
+  // §248 after-pack: EPOCH_RELEASE_LOCAL (with DOT_RELEASE_LOCAL fallback) + writes epoch-release.json BEFORE darwin early return
   const bundle = path.join(root, 'Epoch Browser.app');
   assert.throws(() => A.writeReleaseConfig(bundle, { localFile: config, env: {} }), /^Error: Invalid release configuration JSON$/);
   fs.writeFileSync(config, JSON.stringify(fullCfg));
-  assert.deepEqual(A.writeReleaseConfig(bundle, { env: { DOT_RELEASE_LOCAL: config, DOT_FEEDBACK_KEY: 'ignored' } }), fullCfg);
-  assert.throws(() => A.writeReleaseConfig(bundle, { env: { DOT_RELEASE_LOCAL: path.join(root, 'missing.json') } }), /not found/);
-  assert.deepEqual(A.writeReleaseConfig(bundle, { localFile: path.join(root, 'missing'), env: { DOT_FEEDBACK_URL: 'https://example.test/send', DOT_UPDATE_KEY: pubKey } }), { feedbackURL: 'https://example.test/send', updateKey: pubKey });
+  assert.deepEqual(A.writeReleaseConfig(bundle, { env: { EPOCH_RELEASE_LOCAL: config, DOT_RELEASE_LOCAL: legacyConfig, EPOCH_FEEDBACK_KEY: 'ignored' } }), fullCfg);
+  assert.deepEqual(A.writeReleaseConfig(bundle, { env: { DOT_RELEASE_LOCAL: legacyConfig } }), { feedbackURL: 'https://example.test/legacy-fb' });
+  assert.throws(() => A.writeReleaseConfig(bundle, { env: { EPOCH_RELEASE_LOCAL: path.join(root, 'missing.json') } }), /not found/);
+  assert.deepEqual(A.writeReleaseConfig(bundle, { localFile: path.join(root, 'missing'), env: { EPOCH_FEEDBACK_URL: 'https://example.test/send', EPOCH_UPDATE_KEY: pubKey, DOT_FEEDBACK_URL: 'https://example.test/old' } }), { feedbackURL: 'https://example.test/send', updateKey: pubKey });
+  assert.deepEqual(A.writeReleaseConfig(bundle, { localFile: path.join(root, 'missing'), env: { DOT_UPDATE_FEED: feed, DOT_FEEDBACK_URL: 'https://example.test/old', DOT_FEEDBACK_KEY: 'old-k', DOT_UPDATE_KEY: pubKey } }), { updateFeed: feed, feedbackURL: 'https://example.test/old', feedbackKey: 'old-k', updateKey: pubKey });
   A.writeReleaseConfig(bundle, { localFile: path.join(root, 'missing'), env: {} });
   assert(!fs.existsSync(path.join(bundle, 'Contents/Resources', C.FILE)));
 
-  // Non-darwin platforms also receive resources/dot-release.json before the darwin-only early return
+  // Non-darwin platforms also receive resources/epoch-release.json before the darwin-only early return
   const hook = { exports: {} }, calls = [];
   const hookSource = fs.readFileSync(require.resolve('../build/after-pack'), 'utf8');
   vm.runInNewContext(hookSource, { exports: hook.exports, module: hook, require: Object.assign(id => id === '../release-config' ? C : require(id), { main: null }), __dirname: root, process: { env: {} }, console: { warn: () => {}, log: () => {} } });
   fs.writeFileSync(path.join(root, 'release.local.json'), JSON.stringify(fullCfg));
   const winOut = path.join(root, 'win-out'), macOut = path.join(root, 'mac-out');
   await hook.exports.default({ electronPlatformName: 'win32', appOutDir: winOut, packager: { appInfo: { productFilename: 'Epoch Browser' }, generateFuseConfig: async f => f, addElectronFuses: async (_c, f) => calls.push(['win32', f]) } });
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(winOut, 'resources', C.FILE), 'utf8')), fullCfg, 'non-darwin writes resources/dot-release.json');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(winOut, 'resources', C.FILE), 'utf8')), fullCfg, 'non-darwin writes resources/epoch-release.json');
   await hook.exports.default({ electronPlatformName: 'darwin', appOutDir: macOut, packager: { appInfo: { productFilename: 'Epoch Browser' }, generateFuseConfig: async f => f, addElectronFuses: async (_c, f) => calls.push(['darwin', f]) } });
   assert.equal(calls[1][1].grantFileProtocolExtraPrivileges, true);
   assert.equal(calls[1][1].enableCookieEncryption, true);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(macOut, 'Epoch Browser.app/Contents/Resources', C.FILE), 'utf8')), fullCfg);
-  assert(!fs.existsSync(path.join(macOut, 'Epoch Browser.app/Contents/Resources/dot-vmp.json')));
+  assert(!fs.existsSync(path.join(macOut, 'Epoch Browser.app/Contents/Resources/epoch-vmp.json')));
 
   // §243 dist.js DMG notarisation checks
   const dmgs = [path.join(root, 'Epoch Browser-1.2.3-arm64.dmg'), path.join(root, 'Epoch Browser-1.2.3-x64.dmg')], commands = [];
@@ -125,8 +129,11 @@ async function runFixtures(root) {
     let args;
     assert.equal(D.runDist({ root, version:'0.2.0', argv:[target], git:cleanGit, electronDist,
       checkProfile:() => false, log() {}, spawnBuilder:(_bin, a) => { args = a; return {status:0}; } }), 0);
-    assert.ok(args.includes('-c.extraMetadata.dotRevision=' + sourceId));
+    assert.ok(args.includes('-c.extraMetadata.epochRevision=' + sourceId));
   }
+  assert.equal(D.profileName({}), 'dot-notary');
+  assert.equal(D.profileName({ DOT_NOTARY_PROFILE: 'old-notary' }), 'old-notary');
+  assert.equal(D.profileName({ EPOCH_NOTARY_PROFILE: 'epoch-notary', DOT_NOTARY_PROFILE: 'old-notary' }), 'epoch-notary');
   const stampSource = path.join(root, 'stamped');
   fs.mkdirSync(stampSource);
   const asar = require('@electron/asar');
@@ -135,7 +142,7 @@ async function runFixtures(root) {
   const raw = process.versions.electron ? require('original-fs') : fs;
   for (const version of ['0.2.0', '0.3.0', 'old']) {
     fs.writeFileSync(path.join(stampSource, 'package.json'), JSON.stringify(version === 'old'
-      ? {version:'0.2.0'} : {version, dotRevision:sourceId}));
+      ? {version:'0.2.0'} : {version, epochRevision:sourceId}));
     await asar.createPackage(stampSource, path.join(root, version + '.asar'));
   }
 
@@ -162,7 +169,7 @@ async function runFixtures(root) {
     const seedDist = (arch = 'arm64') => {
       const resDir = path.join(appDir, 'dist', arch === 'arm64' ? 'mac-arm64' : 'mac', 'Epoch Browser.app/Contents/Resources');
       fs.mkdirSync(resDir, { recursive: true });
-      if (opts.vmp === true) fs.writeFileSync(path.join(resDir, 'dot-vmp.json'), JSON.stringify({ vmp: true }));
+      if (opts.vmp === true) fs.writeFileSync(path.join(resDir, 'epoch-vmp.json'), JSON.stringify({ vmp: true }));
       raw.copyFileSync(path.join(root, (opts.old ? 'old' : opts.version || '0.2.0') + '.asar'), path.join(resDir, 'app.asar'));
       const baked = opts.bakedCfg === undefined ? fullCfg : opts.bakedCfg;
       if (baked) fs.writeFileSync(path.join(resDir, C.FILE), JSON.stringify(baked));
@@ -206,12 +213,12 @@ async function runFixtures(root) {
     };
     const env = {
       ...(opts.noNotaryEnv ? {} : { APPLE_KEYCHAIN_PROFILE: 'dot-notary' }),
-      DOT_RELEASE_LOCAL: opts.withConfig === false ? path.join(secretDir, 'absent.json') : ownerCfgFile,
-      DOT_UPDATE_SIGNING_KEY: privPath,
+      EPOCH_RELEASE_LOCAL: opts.withConfig === false ? path.join(secretDir, 'absent.json') : ownerCfgFile,
+      EPOCH_UPDATE_SIGNING_KEY: privPath,
       BLOB_READ_WRITE_TOKEN: SECRET_BLOB,
       VERCEL_BIN: '/fake/vercel',
-      DOT_SITE_DIR: siteDir,
-      DOT_SECRET_DIR: secretDir,
+      EPOCH_SITE_DIR: siteDir,
+      EPOCH_SECRET_DIR: secretDir,
       ...(opts.extraEnv || {})
     };
     return { appDir, siteDir, secretDir, env, ran, logs, run, fetchImpl, getUploaded: () => uploadedManifest, getPollHits: () => pollHits };
@@ -219,15 +226,15 @@ async function runFixtures(root) {
 
   for (const early of [false, true]) {
     const e = makeReleaseEnv('win-' + early, { noNotaryEnv: true });
-    delete e.env.DOT_SITE_DIR;
-    delete e.env.DOT_SECRET_DIR;
+    delete e.env.EPOCH_SITE_DIR;
+    delete e.env.EPOCH_SECRET_DIR;
     const bundle = path.join(e.appDir, 'dist/win-unpacked');
     const resources = path.join(bundle, 'resources');
     fs.mkdirSync(resources, { recursive: true });
     fs.writeFileSync(path.join(resources, C.FILE), JSON.stringify(fullCfg));
     const source = path.join(e.appDir, 'fixture-source');
     fs.mkdirSync(source);
-    fs.writeFileSync(path.join(source, 'package.json'), JSON.stringify({version:'0.2.0', dotRevision:sourceId}));
+    fs.writeFileSync(path.join(source, 'package.json'), JSON.stringify({version:'0.2.0', epochRevision:sourceId}));
     await require('@electron/asar').createPackage(source, path.join(resources, 'app.asar'));
     const file = 'Epoch Browser-0.2.0-x64-setup.exe';
     const uploaded = 'MZ fixture';
@@ -326,7 +333,7 @@ async function runFixtures(root) {
     assert(!e.ran.some(c => c.cmd === 'npm'));
   }
 
-  // 4) Built bundle missing a field in dot-release.json stops BEFORE upload
+  // 4) Built bundle missing a field in epoch-release.json stops BEFORE upload
   {
     const e = makeReleaseEnv('missing-field', { bakedCfg: { updateFeed: feed, feedbackURL: fullCfg.feedbackURL, feedbackKey: fullCfg.feedbackKey } });
     await assert.rejects(R.runRelease({ argv: ['--feed', '--arch', 'arm64'], env: e.env, appDir: e.appDir, run: e.run, fetch: e.fetchImpl, log: () => {}, ask: async () => 'n', sleep: async () => {} }), /missing required fields/);
@@ -367,10 +374,10 @@ async function runFixtures(root) {
     assert.equal(payload.downloads['mac-arm64'].notarised, true);
     assert.equal(payload.downloads['mac-arm64'].url, feed + 'Epoch%20Browser-0.2.0-arm64.dmg');
     assert.deepEqual(payload.download, payload.downloads['mac-arm64']);
-    // seal.mjs ran in DOT_SITE_DIR with SEAL_STARS and absolute SEAL_PAYLOAD in env, never argv
+    // seal.mjs ran in EPOCH_SITE_DIR with SEAL_STARS and absolute SEAL_PAYLOAD in env, never argv
     const seal = e.ran[idxSeal];
     assert(seal && seal.cwd === e.siteDir && seal.env.SEAL_STARS === SECRET_STARS);
-    assert.equal(seal.env.SEAL_PAYLOAD, path.resolve(e.secretDir, 'payload.json'), 'SEAL_PAYLOAD points at DOT_SECRET_DIR/payload.json');
+    assert.equal(seal.env.SEAL_PAYLOAD, path.resolve(e.secretDir, 'payload.json'), 'SEAL_PAYLOAD points at EPOCH_SECRET_DIR/payload.json');
     assert(!seal.args.some(a => a.includes(SECRET_STARS)), 'stars never on command line');
     // Live poll retried past stale cache
     assert.equal(e.getPollHits(), 2);
@@ -428,8 +435,8 @@ async function runFixtures(root) {
     assert(e.ran.some(c => c.cmd === '/usr/sbin/spctl'), '--no-build still runs spctl');
     assert.equal(e.ran.filter(c => c.cmd === '/usr/bin/xcrun' && c.args[0] === 'stapler').length, 2, '--no-build still staples-validates bundle and DMG');
 
-    // --no-build succeeds without VMP marker or DOT_SKIP_VMP error, and still rejects bad bundle in dist
-    const eNoVmp = makeReleaseEnv('no-build-skip-vmp', { version: '0.2.0', prebuildArch: 'arm64', noNotaryEnv: true, extraEnv: { DOT_SKIP_VMP: '1' } });
+    // --no-build succeeds without VMP marker or EPOCH_SKIP_VMP error, and still rejects bad bundle in dist
+    const eNoVmp = makeReleaseEnv('no-build-skip-vmp', { version: '0.2.0', prebuildArch: 'arm64', noNotaryEnv: true, extraEnv: { EPOCH_SKIP_VMP: '1' } });
     const skipVmpMeta = await R.runRelease({
       argv: ['--feed', '--no-build', '--arch', 'arm64'],
       env: eNoVmp.env, appDir: eNoVmp.appDir, run: eNoVmp.run, fetch: eNoVmp.fetchImpl,
@@ -442,7 +449,7 @@ async function runFixtures(root) {
       argv: ['--feed', '--no-build', '--arch', 'arm64'],
       env: eBad.env, appDir: eBad.appDir, run: eBad.run, fetch: eBad.fetchImpl,
       log: () => {}, ask: async () => 'y', sleep: async () => {}
-    }), /missing dot-release\.json/);
+    }), /missing epoch-release\.json/);
   }
 
   // 6d) Existing zip URL refused unless --replace; with --replace prints 60 s CDN warning
@@ -536,7 +543,7 @@ async function runFixtures(root) {
 
     // Refuse when site env missing with clear message saying site was not updated
     await assert.rejects(R.promote(['0.3.0', '--arch', 'arm64'], {
-      env: { ...e.env, DOT_SITE_DIR: '' }, appDir: e.appDir, run: promoteRun, fetch: makePromoteFetch({ version: '0.2.0' }),
+      env: { ...e.env, EPOCH_SITE_DIR: '' }, appDir: e.appDir, run: promoteRun, fetch: makePromoteFetch({ version: '0.2.0' }),
       ask: async () => 'y', log: () => {}, sleep: async () => {}
     }), /site was not updated/i);
     assert.equal(uploaded, null);
@@ -570,6 +577,42 @@ async function runFixtures(root) {
     assert.equal(promotedPayload.downloads['mac-arm64'].version, '0.3.0');
     assert.equal(promotedPayload.downloads['mac-arm64'].bytes, dmgBytes.length);
     assert.equal(promotedPayload.downloads['mac-arm64'].sha256, crypto.createHash('sha256').update(dmgBytes).digest('hex'));
+
+    // Legacy DOT_* release fallbacks and dot-release-dmg-v1 promote compatibility
+    const eLegacy = makeReleaseEnv('legacy-env', { version: '0.3.0', prebuildArch: 'arm64' });
+    const legacyEnv = {
+      DOT_NOTARY_PROFILE: 'dot-notary',
+      DOT_RELEASE_LOCAL: eLegacy.env.EPOCH_RELEASE_LOCAL,
+      DOT_UPDATE_SIGNING_KEY: eLegacy.env.EPOCH_UPDATE_SIGNING_KEY,
+      BLOB_READ_WRITE_TOKEN: SECRET_BLOB,
+      VERCEL_BIN: '/fake/vercel',
+      DOT_SITE_DIR: eLegacy.siteDir,
+      DOT_SECRET_DIR: eLegacy.secretDir
+    };
+    const legacyRunMeta = await R.runRelease({
+      argv: ['--feed', '--no-build', '--arch', 'arm64'],
+      env: legacyEnv, appDir: eLegacy.appDir, run: eLegacy.run, fetch: eLegacy.fetchImpl,
+      log: () => {}, ask: async () => 'y', sleep: async () => {}, pollIntervalMs: 1
+    });
+    assert.equal(legacyRunMeta.version, '0.3.0');
+    const legacyDmgEarly = { ...earlyMeta };
+    legacyDmgEarly.dmgSig = crypto.sign(null, Buffer.from(JSON.stringify(['dot-release-dmg-v1', earlyMeta.sig, earlyMeta.dmgSha256])), privateKey).toString('base64');
+    const eLegacyProm = makeReleaseEnv('legacy-promote');
+    const legacyPromoteEnv = {
+      DOT_RELEASE_LOCAL: eLegacyProm.env.EPOCH_RELEASE_LOCAL,
+      DOT_UPDATE_SIGNING_KEY: eLegacyProm.env.EPOCH_UPDATE_SIGNING_KEY,
+      BLOB_READ_WRITE_TOKEN: SECRET_BLOB,
+      VERCEL_BIN: '/fake/vercel',
+      DOT_SITE_DIR: eLegacyProm.siteDir,
+      DOT_SECRET_DIR: eLegacyProm.secretDir
+    };
+    uploaded = null;
+    const legacyPromoted = await R.promote(['0.3.0', '--arch', 'arm64'], {
+      env: legacyPromoteEnv, appDir: eLegacyProm.appDir, run: promoteRun,
+      fetch: makePromoteFetch({ version: '0.2.0' }, dmgBytes, legacyDmgEarly),
+      ask: async () => 'y', log: () => {}, sleep: async () => {}, pollIntervalMs: 1
+    });
+    assert.equal(legacyPromoted.version, '0.3.0');
   }
 
   console.log('release checks passed');

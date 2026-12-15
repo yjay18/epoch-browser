@@ -84,10 +84,10 @@ module.exports = async ({ P, check, reject }) => {
     `${pid} ${ppid} ${pid} abc123 32 ${owner} ${state} Sun Oct 25 09:00:00 2026 /bin/tool ${env}`;
   const parsed = processes.parseTable(
     [
-      line(100, 1, 'DOT_LAB_JOB=fixture'),
+      line(100, 1, 'EPOCH_LAB_JOB=fixture'),
       line(101, 1, 'OTHER_SECRET=never-returned'),
-      line(102, 1, 'DOT_LAB_JOB=fixture', 'Z'),
-      line(103, 1, 'DOT_LAB_JOB=fixture', 'S', uid + 1)
+      line(102, 1, 'EPOCH_LAB_JOB=fixture', 'Z'),
+      line(103, 1, 'EPOCH_LAB_JOB=fixture', 'S', uid + 1)
     ].join('\n'),
     'fixture'
   );

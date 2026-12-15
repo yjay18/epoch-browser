@@ -1108,7 +1108,7 @@ async function main() {
   // pass D1 (25.8): a damaged filter-list cache falls back to the shipped lists in the relaunch child
   const engineBin = path.join(userData, 'Shared', 'adblock', 'engine.bin'), hadCache = fs.existsSync(engineBin);
   fs.mkdirSync(path.dirname(engineBin), { recursive: true }); fs.writeFileSync(engineBin, 'not an engine');
-  const relaunch = await child(['e2e.js', '--relaunch-probe', '--profile=default'], { DOT_TEST_USER_DATA: userData }, 60000);
+  const relaunch = await child(['e2e.js', '--relaunch-probe', '--profile=default'], { EPOCH_TEST_USER_DATA: userData }, 60000);
   let back = null; try { back = JSON.parse(relaunch.out.trim().split('\n').pop()); } catch {}
   const urls = s => back?.spaces?.[s] && back.spaces[s].map(t => t.url), act = s => back?.spaces?.[s] && (back.spaces[s].find(t => t.active) || {}).url;
   check('relaunch (--profile=default) opens that profile', !!back && back.profile === 'default' && back.windows === 1, back);
@@ -1123,7 +1123,7 @@ async function main() {
   check('31 an installed extension comes back after a relaunch, loaded and pinned', !!extId && !!back && back.extensions.loaded.includes(extId)
     && back.extensions.saved.some(x => x.id === extId && x.enabled && x.pinned), back && back.extensions);
   if (PB) { // pass 4.5: --profile=<id> opens that profile's own window, with its own tabs
-    const rb = await child(['e2e.js', '--relaunch-probe', '--profile=' + PB.id], { DOT_TEST_USER_DATA: userData }, 60000);
+    const rb = await child(['e2e.js', '--relaunch-probe', '--profile=' + PB.id], { EPOCH_TEST_USER_DATA: userData }, 60000);
     let bb = null; try { bb = JSON.parse(rb.out.trim().split('\n').pop()); } catch {}
     check('--profile=<id> opens the second profile with its own tabs restored', !!bb && bb.profile === PB.id && bb.windows === 1
       && JSON.stringify(bb.spaces.home && bb.spaces.home.map(t => t.url)) === JSON.stringify(['epoch://home', BASE + '/?iso-b', BASE + '/next?split-fixture']), bb || rb.err.slice(-400));
@@ -1150,16 +1150,16 @@ async function main() {
   } finally { fs.rmSync(shotDir, { recursive: true, force: true }); }
   };
 
-  // Which suites run (ARCHITECTURE.md 113): all of them in order, or DOT_E2E_SUITES=<suite>[,<suite>] (exactly those; names in
-  // test/e2e-suites.js), DOT_E2E_ONLY=<suite>[,<suite>] (the same with the old aliases: wave5, aiset, sched), DOT_E2E_CHUNK=<k>/<n> (chunk k of n, whole dependency groups balanced by test/e2e-timings.json),
-  // or the integrator shortcut DOT_E2E_UNTIL=<E|5c|6|panels|w6> (the full order up to that suite). The full run stays the gate.
+  // Which suites run (ARCHITECTURE.md 113): all of them in order, or EPOCH_E2E_SUITES=<suite>[,<suite>] (exactly those; names in
+  // test/e2e-suites.js), EPOCH_E2E_ONLY=<suite>[,<suite>] (the same with the old aliases: wave5, aiset, sched), EPOCH_E2E_CHUNK=<k>/<n> (chunk k of n, whole dependency groups balanced by test/e2e-timings.json),
+  // or the integrator shortcut EPOCH_E2E_UNTIL=<E|5c|6|panels|w6> (the full order up to that suite). The full run stays the gate.
   const env = process.env, all = suites.SUITES.map(s => s.name);
   let names = all;
-  if (env.DOT_E2E_SUITES) names = suites.expand(env.DOT_E2E_SUITES, true); // the exact list (the runner's chunks)
-  else if (env.DOT_E2E_ONLY) names = suites.expand(env.DOT_E2E_ONLY);
-  else if (env.DOT_E2E_CHUNK) { const [k, n] = env.DOT_E2E_CHUNK.split('/').map(Number); names = (suites.chunks(n, suites.timings())[k - 1] || { names: [] }).names; }
-  else if (env.DOT_E2E_UNTIL) { const at = all.indexOf(suites.MARKS[env.DOT_E2E_UNTIL]); if (at < 0) throw new Error('unknown DOT_E2E_UNTIL mark'); names = all.slice(0, at + 1); }
-  if (env.DOT_E2E_ONLY && env.DOT_E2E_PREDOCK) { await invoke('chat:toggle', shell, {}); await sleep(1500); } // reproduce the full run: chat dock loaded before the suites set their keys
+  if (env.EPOCH_E2E_SUITES) names = suites.expand(env.EPOCH_E2E_SUITES, true); // the exact list (the runner's chunks)
+  else if (env.EPOCH_E2E_ONLY) names = suites.expand(env.EPOCH_E2E_ONLY);
+  else if (env.EPOCH_E2E_CHUNK) { const [k, n] = env.EPOCH_E2E_CHUNK.split('/').map(Number); names = (suites.chunks(n, suites.timings())[k - 1] || { names: [] }).names; }
+  else if (env.EPOCH_E2E_UNTIL) { const at = all.indexOf(suites.MARKS[env.EPOCH_E2E_UNTIL]); if (at < 0) throw new Error('unknown EPOCH_E2E_UNTIL mark'); names = all.slice(0, at + 1); }
+  if (env.EPOCH_E2E_ONLY && env.EPOCH_E2E_PREDOCK) { await invoke('chat:toggle', shell, {}); await sleep(1500); } // reproduce the full run: chat dock loaded before the suites set their keys
   const consoleEnd = all.indexOf('packaged');
   for (const s of suites.SUITES) {
     if (!names.includes(s.name)) continue;
@@ -1183,7 +1183,7 @@ async function main() {
   check('no uncaught main-process errors in the whole run', uncaught.length === 0, uncaught);
   server.close();
   const failed = results.filter(x => !x.ok).map(x => x.name);
-  if (env.DOT_E2E_TIMINGS) fs.writeFileSync(env.DOT_E2E_TIMINGS, JSON.stringify({ ms: Date.now() - runStart, suites: suiteTimes, checks: results }, null, 1));
+  if (env.EPOCH_E2E_TIMINGS) fs.writeFileSync(env.EPOCH_E2E_TIMINGS, JSON.stringify({ ms: Date.now() - runStart, suites: suiteTimes, checks: results }, null, 1));
   process.stdout.write(JSON.stringify({ ok: !failed.length, passed: results.length - failed.length, failed }) + '\n', () => realExit(failed.length ? 1 : 0));
 }
 // Child run: note which restored tabs started loading at launch, then show each once (so it loads and gets its zoom),
@@ -1231,7 +1231,7 @@ if (PROBE) smokeP.then(async code => {
 }).catch(e => { process.stdout.write(JSON.stringify({ ok: false, error: e.stack }) + '\n', () => realExit(1)); });
 else if (TABS_PROBE) smokeP.then(async code => {
   let out = { ok: false, code };
-  try { if (code === 0) out = { ok: true, ...(await require(APP + '/test/e2eTabs.js').quitProbe({ mainExports, until, base: process.env.DOT_TABS_BASE })) }; }
+  try { if (code === 0) out = { ok: true, ...(await require(APP + '/test/e2eTabs.js').quitProbe({ mainExports, until, base: process.env.EPOCH_TABS_BASE })) }; }
   catch (e) { out = { ok: false, error: String(e && e.stack || e) }; }
   setTimeout(() => realExit(3), 15000); // a quit that hangs
   process.stdout.write(JSON.stringify(out) + '\n', () => app.quit()); // a real quit: before-quit, then every window saves

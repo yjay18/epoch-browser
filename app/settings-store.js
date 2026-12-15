@@ -466,7 +466,7 @@ function register(ctx) {
     spaces: require('./spaces').of(profile).list().map(s => ({ name: s.id, label: s.name })), // 17.9: {name: id, label}
     mcpBridge: path.join(__dirname, 'bin', 'epoch-mcp.js').replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`), // system node cannot read app.asar; shown in "outside agents" so the owner can add it to Claude Code
     about: { app: require('./package.json').version, // app.getVersion() is Electron's when run as `electron e2e.js`
-      revision: require('./release-config').revision(require('./package.json').dotRevision),
+      revision: require('./release-config').revision(require('./package.json').epochRevision),
       electron: process.versions.electron, chrome: process.versions.chrome,
       node: process.versions.node, platform: process.platform, arch: process.arch }
   }), 'settings');

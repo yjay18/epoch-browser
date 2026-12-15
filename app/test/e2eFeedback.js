@@ -3,7 +3,7 @@
 module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke }) => {
   const os = require('node:os');
   const { app, Menu, nativeImage } = require('electron'), F = require('../feedback'), owner = mainExports.windowOf(P0), shell = owner.shellView.webContents;
-  const before = tabs.activeId(), oldEnv = process.env.DOT_RELEASE_CONFIG;
+  const before = tabs.activeId(), oldEnv = process.env.EPOCH_RELEASE_CONFIG;
   let fixture, tab, longQueryTab, longPathTab, IW;
   const shown = () => S("!document.getElementById('feedbackOverlay').hidden");
   const ready = () => S("!document.getElementById('feedbackOverlay').hidden&&document.getElementById('feedbackOverlay').dataset.ready==='true'");
@@ -31,7 +31,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
   };
   try {
     F._clearErrors();
-    delete process.env.DOT_RELEASE_CONFIG; mainExports.refreshTestMenu();
+    delete process.env.EPOCH_RELEASE_CONFIG; mainExports.refreshTestMenu();
     check('feedback menu hidden without configuration', !Menu.getApplicationMenu().items.find(x => x.label === 'Help').submenu.items.some(x => x.label === 'Send feedback…'));
     fixture = await require('./release-fixture')(); mainExports.refreshTestMenu();
     check('feedback menu shown when configured', Menu.getApplicationMenu().items.find(x => x.label === 'Help').submenu.items.some(x => x.label === 'Send feedback…'));
@@ -222,7 +222,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     for (const t of [longPathTab, longQueryTab, tab]) if (t && tabs.has(t)) tabs.close(t);
     if (tabs.has(before)) tabs.activate(before);
     if (fixture) await fixture.close();
-    if (oldEnv === undefined) delete process.env.DOT_RELEASE_CONFIG; else process.env.DOT_RELEASE_CONFIG = oldEnv;
+    if (oldEnv === undefined) delete process.env.EPOCH_RELEASE_CONFIG; else process.env.EPOCH_RELEASE_CONFIG = oldEnv;
     mainExports.refreshTestMenu();
   }
 };

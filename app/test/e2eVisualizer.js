@@ -631,7 +631,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     await required('Resuming playback clears the retained frame', () => mini.screen.executeJavaScript('frame === null'));
     await mini.screen.executeJavaScript('dotViz.subscribe(60)');
     await required('New demand resumes frames', ready);
-    if (process.env.DOT_VIZ_PANEL_NATIVE === '1') {
+    if (process.env.EPOCH_VIZ_PANEL_NATIVE === '1') {
       await require('./visualizer-native-probe').panel({ mini, viz, W, check, required });
     }
     await mini.screen.executeJavaScript('document.querySelector("canvas").click()');

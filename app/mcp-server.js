@@ -158,14 +158,15 @@ const rpcError = (conn, id, code, message) => write(conn, { jsonrpc: '2.0', id, 
 function onLine(conn, line) {
   let msg;
   try { msg = JSON.parse(line); } catch { return rpcError(conn, null, -32700, 'parse error'); }
-  if (!conn.hello) { // the bridge's first line: {dot:'hello', v:1, name, token}
-    if (!msg || msg.dot !== 'hello') return conn.sock.destroy();
+  if (!conn.hello) { // the bridge's first line: {epoch:'hello', v:1, name, token} (or legacy dot:'hello')
+    if (!msg || (msg.epoch !== 'hello' && msg.dot !== 'hello')) return conn.sock.destroy();
     conn.hello = true;
+    conn.protoKey = msg.epoch === 'hello' ? 'epoch' : 'dot';
     const v = deps.registry.verify(msg.token); // {profile, agent}: the one profile this token was approved into
     conn.name = v ? v.agent.name : registry.cleanName(msg.name);
     conn.agentId = v ? v.agent.id : null;
     conn.profile = v ? v.profile : deps.findProfile(msg.profile); // a new agent: the profile its bridge names, else the focused one
-    return write(conn, { dot: 'hello', v: 1, approved: !!v });
+    return write(conn, { [conn.protoKey]: 'hello', v: 1, approved: !!v });
   }
   if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return rpcError(conn, null, -32600, 'invalid request');
   const { id, method, params } = msg;
@@ -222,7 +223,7 @@ async function askOwner(conn) {
   if (choice !== 'allow' || conn.closed) { conn.denied = true; return false; }
   const token = registry.newToken();
   conn.agentId = deps.registry.approve(P, { name: conn.name, tokenHash: registry.hashToken(token) });
-  write(conn, { dot: 'token', token }); // handed back once; the bridge keeps it (0600) and never shows it to the agent
+  write(conn, { [conn.protoKey || 'epoch']: 'token', token }); // handed back once; the bridge keeps it (0600) and never shows it to the agent
   if (pc(P).sendTo) pc(P).sendTo('settings', 'mcp:update', { agents: deps.registry.list(P) });
   return true;
 }
@@ -575,7 +576,11 @@ async function selfCheck() {
   const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   // a client: the real bridge as a child process, speaking MCP over its stdio
-  const env = { ...process.env, DOT_USER_DATA: tmp, DOT_MCP_TOKEN_FILE: path.join(tmp, 'agent.token'), DOT_MCP_NAME: '' };
+  const env = { ...process.env, EPOCH_USER_DATA: tmp, EPOCH_MCP_TOKEN_FILE: path.join(tmp, 'agent.token'), EPOCH_MCP_NAME: '' };
+  delete env.EPOCH_MCP_TOKEN;
+  delete env.DOT_USER_DATA;
+  delete env.DOT_MCP_TOKEN_FILE;
+  delete env.DOT_MCP_NAME;
   delete env.DOT_MCP_TOKEN;
   const bridge = (e = env) => {
     const p = spawn(process.execPath, [path.join(__dirname, 'bin', 'epoch-mcp.js')], { env: e, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -642,7 +647,7 @@ async function selfCheck() {
     r = await b.tool('ghost_open');
     assert.ok(r.isError, 'a denied agent stays denied on this connection');
     assert.equal(log.prompts.length, 1, '...without asking again');
-    assert.ok(!fs.existsSync(env.DOT_MCP_TOKEN_FILE));
+    assert.ok(!fs.existsSync(env.EPOCH_MCP_TOKEN_FILE));
     await b.end();
 
     // 2. second run: the owner allows; the token reaches the token file (0600) but never the agent's stdout
@@ -654,8 +659,8 @@ async function selfCheck() {
     const opened = JSON.parse(body(r));
     assert.equal(opened.url, 'https://shop.test/cart'); assert.equal(typeof opened.id, 'number');
     assert.equal(live.get(opened.id).ownerKind, 'mcp'); assert.equal(live.get(opened.id).owner, 'test-agent'); assert.equal(live.get(opened.id).space, 'work');
-    const token = fs.readFileSync(env.DOT_MCP_TOKEN_FILE, 'utf8').trim();
-    assert.equal(fs.statSync(env.DOT_MCP_TOKEN_FILE).mode & 0o777, 0o600);
+    const token = fs.readFileSync(env.EPOCH_MCP_TOKEN_FILE, 'utf8').trim();
+    assert.equal(fs.statSync(env.EPOCH_MCP_TOKEN_FILE).mode & 0o777, 0o600);
     assert.equal(registry.verify(token).name, 'test-agent');
     assert.ok(!fs.readFileSync(path.join(tmp, registry.FILE), 'utf8').includes(token), 'registry holds the hash only');
     const id = opened.id;
@@ -789,7 +794,7 @@ async function selfCheck() {
     live.delete(id); // the owner stopped it in the ghost panel
     assert.match(body(await b.tool('ghost_read', { id })), /closed or taken over/);
     // a second session under the same name, approved too, never locks the first one out
-    const b2 = bridge({ ...env, DOT_MCP_TOKEN_FILE: path.join(tmp, 'agent2.token') });
+    const b2 = bridge({ ...env, EPOCH_MCP_TOKEN_FILE: path.join(tmp, 'agent2.token') });
     await b2.rpc('initialize', { protocolVersion: '2025-06-18', clientInfo: { name: 'test-agent' } });
     answers = ['allow'];
     assert.ok(!(await b2.tool('ghost_list')).isError);
@@ -857,6 +862,25 @@ async function selfCheck() {
     } finally { fakeCtx.prompt = oldPrompt; S.shared.set('aiFeatures', { enabled: true }); await b.end(); }
     // no password ever crossed the socket: everything the agent saw is in these responses
     assert.ok(!JSON.stringify(log.prompts).includes(PASSWORD));
+
+    // Legacy {dot:'hello'} wire handshake continues to work and receives {dot:'hello'}/{dot:'token'}.
+    const legacySock = require('node:net').createConnection(socket);
+    const legacyLines = [];
+    let legacyBuf = '';
+    legacySock.setEncoding('utf8');
+    legacySock.on('data', d => { legacyBuf += d; let i; while ((i = legacyBuf.indexOf('\n')) >= 0) { const l = legacyBuf.slice(0, i); legacyBuf = legacyBuf.slice(i + 1); if (l.trim()) legacyLines.push(JSON.parse(l)); } });
+    await new Promise(resolve => legacySock.once('connect', resolve));
+    legacySock.write(JSON.stringify({ dot: 'hello', v: 1, name: 'legacy-wire', token: null }) + '\n');
+    for (let i = 0; i < 40 && !legacyLines.length; i++) await sleep(10);
+    assert.deepEqual(legacyLines[0], { dot: 'hello', v: 1, approved: false });
+    answers = ['allow'];
+    legacySock.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ghost_list', arguments: {} } }) + '\n');
+    for (let i = 0; i < 80 && legacyLines.length < 3; i++) await sleep(10);
+    assert.equal(legacyLines[1].dot, 'token');
+    assert.equal(typeof legacyLines[1].token, 'string');
+    assert.equal(legacyLines[2].id, 1);
+    legacySock.end();
+    await sleep(20);
   } finally {
     stop();
     assert.ok(!fs.existsSync(path.join(tmp, DISCOVERY)), 'stop removes the discovery file');
@@ -993,7 +1017,11 @@ async function e2e() {
     check('socket under the throwaway profile', socket.startsWith(userData) || socket.startsWith(require('node:os').tmpdir()), socket);
 
     const tokenFile = path.join(userData, 'e2e-agent.token');
-    const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1', DOT_USER_DATA: userData, DOT_MCP_TOKEN_FILE: tokenFile, DOT_MCP_NAME: 'e2e-agent' };
+    const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1', EPOCH_USER_DATA: userData, EPOCH_MCP_TOKEN_FILE: tokenFile, EPOCH_MCP_NAME: 'e2e-agent' };
+    delete env.EPOCH_MCP_TOKEN;
+    delete env.DOT_USER_DATA;
+    delete env.DOT_MCP_TOKEN_FILE;
+    delete env.DOT_MCP_NAME;
     delete env.DOT_MCP_TOKEN;
     child = spawn(process.execPath, [path.join(__dirname, 'bin', 'epoch-mcp.js')], { env, stdio: ['pipe', 'pipe', 'inherit'] });
     const waits = new Map(); let n = 0, buf = '';

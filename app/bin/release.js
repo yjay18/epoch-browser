@@ -27,10 +27,17 @@ function defaultAsk(question) {
   return new Promise(resolve => rl.question(question, answer => { rl.close(); resolve(answer); }));
 }
 
+function envFirst(env, newKey, oldKey) {
+  for (const k of [newKey, oldKey]) {
+    if (typeof env[k] === 'string' && env[k].trim()) return env[k].trim();
+  }
+  return '';
+}
+
 function loadOwnerConfig(appDir, env, fsImpl = fs) {
-  const envLocal = typeof env.DOT_RELEASE_LOCAL === 'string' && env.DOT_RELEASE_LOCAL.trim() ? env.DOT_RELEASE_LOCAL.trim() : '';
+  const envLocal = envFirst(env, 'EPOCH_RELEASE_LOCAL', 'DOT_RELEASE_LOCAL');
   const localFile = envLocal || path.join(appDir, 'build', 'release.local.json');
-  if (!fsImpl.existsSync(localFile)) throw new Error('Owner release config is missing (set DOT_RELEASE_LOCAL or create app/build/release.local.json)');
+  if (!fsImpl.existsSync(localFile)) throw new Error('Owner release config is missing (set EPOCH_RELEASE_LOCAL or create app/build/release.local.json)');
   let raw;
   try { raw = JSON.parse(fsImpl.readFileSync(localFile, 'utf8')); }
   catch { throw new Error('Owner release config is not valid JSON'); }
@@ -40,8 +47,8 @@ function loadOwnerConfig(appDir, env, fsImpl = fs) {
 }
 
 function loadSigningKey(env, expectedPublicKey, fsImpl = fs) {
-  const keyPath = typeof env.DOT_UPDATE_SIGNING_KEY === 'string' && env.DOT_UPDATE_SIGNING_KEY.trim() ? env.DOT_UPDATE_SIGNING_KEY.trim() : '';
-  if (!keyPath) throw new Error('DOT_UPDATE_SIGNING_KEY is required');
+  const keyPath = envFirst(env, 'EPOCH_UPDATE_SIGNING_KEY', 'DOT_UPDATE_SIGNING_KEY');
+  if (!keyPath) throw new Error('EPOCH_UPDATE_SIGNING_KEY is required');
   if (!fsImpl.existsSync(keyPath)) throw new Error('Update signing key file not found');
   const priv = crypto.createPrivateKey(fsImpl.readFileSync(keyPath, 'utf8'));
   if (priv.asymmetricKeyType !== 'ed25519') throw new Error('Update signing key must be Ed25519');
@@ -132,14 +139,18 @@ async function fetchBytesStrict(url, fetchImpl) {
   return Buffer.from(await res.arrayBuffer());
 }
 
-function dmgProofPayload(meta) {
-  return Buffer.from(JSON.stringify(['dot-release-dmg-v1', meta.sig, meta.dmgSha256]));
+function dmgProofPayload(meta, tag = 'epoch-release-dmg-v1') {
+  return Buffer.from(JSON.stringify([tag, meta.sig, meta.dmgSha256]));
 }
 
 function verifyDmgProof(meta, dmgBuf, privKey) {
-  if (typeof meta.dmgSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(meta.dmgSha256)
-    || typeof meta.dmgSig !== 'string'
-    || !crypto.verify(null, dmgProofPayload(meta), crypto.createPublicKey(privKey), Buffer.from(meta.dmgSig, 'base64'))) {
+  const pubKey = crypto.createPublicKey(privKey);
+  const sig = typeof meta.dmgSig === 'string' ? Buffer.from(meta.dmgSig, 'base64') : null;
+  const ok = typeof meta.dmgSha256 === 'string' && /^[a-f0-9]{64}$/.test(meta.dmgSha256) && !!sig && (
+    crypto.verify(null, dmgProofPayload(meta, 'epoch-release-dmg-v1'), pubKey, sig) ||
+    crypto.verify(null, dmgProofPayload(meta, 'dot-release-dmg-v1'), pubKey, sig)
+  );
+  if (!ok) {
     throw new Error('Missing or invalid signed DMG digest');
   }
   if (crypto.createHash('sha256').update(dmgBuf).digest('hex') !== meta.dmgSha256) {
@@ -148,14 +159,14 @@ function verifyDmgProof(meta, dmgBuf, privKey) {
 }
 
 async function updateSiteVault({ env, fsImpl, run, ask, log, cfg, arch, version, dmgFile, dmgBuf }) {
-  const siteDir = env.DOT_SITE_DIR;
-  const secretDir = env.DOT_SECRET_DIR;
-  if (!siteDir) throw new Error('DOT_SITE_DIR is required; site was not updated');
-  if (!secretDir) throw new Error('DOT_SECRET_DIR is required; site was not updated');
+  const siteDir = envFirst(env, 'EPOCH_SITE_DIR', 'DOT_SITE_DIR');
+  const secretDir = envFirst(env, 'EPOCH_SECRET_DIR', 'DOT_SECRET_DIR');
+  if (!siteDir) throw new Error('EPOCH_SITE_DIR is required; site was not updated');
+  if (!secretDir) throw new Error('EPOCH_SECRET_DIR is required; site was not updated');
   const secretPayload = path.resolve(secretDir, 'payload.json');
   const sitePayload = path.resolve(siteDir, 'payload.json');
   const payloadPath = fsImpl.existsSync(secretPayload) ? secretPayload : fsImpl.existsSync(sitePayload) ? sitePayload : '';
-  if (!payloadPath) throw new Error('Site payload.json not found in DOT_SECRET_DIR or DOT_SITE_DIR; site was not updated');
+  if (!payloadPath) throw new Error('Site payload.json not found in EPOCH_SECRET_DIR or EPOCH_SITE_DIR; site was not updated');
   const payload = JSON.parse(fsImpl.readFileSync(payloadPath, 'utf8'));
   if (!payload.downloads || typeof payload.downloads !== 'object') payload.downloads = {};
   const entry = {
@@ -170,7 +181,7 @@ async function updateSiteVault({ env, fsImpl, run, ask, log, cfg, arch, version,
   fsImpl.writeFileSync(payloadPath, JSON.stringify(payload, null, 2) + '\n');
 
   const constellationPath = path.join(secretDir, 'constellation.txt');
-  if (!fsImpl.existsSync(constellationPath)) throw new Error('constellation.txt not found in DOT_SECRET_DIR; site was not updated');
+  if (!fsImpl.existsSync(constellationPath)) throw new Error('constellation.txt not found in EPOCH_SECRET_DIR; site was not updated');
   const stars = fsImpl.readFileSync(constellationPath, 'utf8').trim();
   if (!stars) throw new Error('constellation.txt is empty; site was not updated');
   run(process.execPath, ['tools/seal.mjs'], { cwd: siteDir, env: { ...env, SEAL_STARS: stars, SEAL_PAYLOAD: payloadPath } });
@@ -235,8 +246,8 @@ async function promote(argv, opts = {}) {
   const cfg = loadOwnerConfig(appDir, env, fsImpl);
   const privKey = loadSigningKey(env, cfg.updateKey, fsImpl);
   if (!env.BLOB_READ_WRITE_TOKEN) throw new Error('BLOB_READ_WRITE_TOKEN is required');
-  if (!env.DOT_SITE_DIR) throw new Error('DOT_SITE_DIR is required; site was not updated');
-  if (!env.DOT_SECRET_DIR) throw new Error('DOT_SECRET_DIR is required; site was not updated');
+  if (!envFirst(env, 'EPOCH_SITE_DIR', 'DOT_SITE_DIR')) throw new Error('EPOCH_SITE_DIR is required; site was not updated');
+  if (!envFirst(env, 'EPOCH_SECRET_DIR', 'DOT_SECRET_DIR')) throw new Error('EPOCH_SECRET_DIR is required; site was not updated');
 
   const earlyUrl = new URL(`epoch-update-early-${arch}.json`, cfg.updateFeed).href;
   const earlyRaw = await fetchJsonStrict(earlyUrl, fetchImpl);
@@ -318,14 +329,14 @@ async function runRelease(opts = {}) {
 
   // Step 2: refuse before building if owner config or credentials/keys are missing.
   const cfg = loadOwnerConfig(appDir, env, fsImpl);
-  if (!win && !noBuild && !(env.APPLE_KEYCHAIN_PROFILE || env.DOT_NOTARY_PROFILE || (env.APPLE_ID && env.APPLE_APP_SPECIFIC_PASSWORD && env.APPLE_TEAM_ID) || (env.APPLE_API_KEY && env.APPLE_API_KEY_ID && env.APPLE_API_ISSUER))) {
+  if (!win && !noBuild && !(env.APPLE_KEYCHAIN_PROFILE || env.EPOCH_NOTARY_PROFILE || env.DOT_NOTARY_PROFILE || (env.APPLE_ID && env.APPLE_APP_SPECIFIC_PASSWORD && env.APPLE_TEAM_ID) || (env.APPLE_API_KEY && env.APPLE_API_KEY_ID && env.APPLE_API_ISSUER))) {
     throw new Error('Release needs Apple notarization credentials');
   }
   const privKey = loadSigningKey(env, cfg.updateKey, fsImpl);
   if (!env.BLOB_READ_WRITE_TOKEN) throw new Error('BLOB_READ_WRITE_TOKEN is required');
   if (!early && !win) {
-    if (!env.DOT_SITE_DIR) throw new Error('DOT_SITE_DIR is required');
-    if (!env.DOT_SECRET_DIR) throw new Error('DOT_SECRET_DIR is required');
+    if (!envFirst(env, 'EPOCH_SITE_DIR', 'DOT_SITE_DIR')) throw new Error('EPOCH_SITE_DIR is required');
+    if (!envFirst(env, 'EPOCH_SECRET_DIR', 'DOT_SECRET_DIR')) throw new Error('EPOCH_SECRET_DIR is required');
   }
 
   const version = JSON.parse(fsImpl.readFileSync(path.join(appDir, 'package.json'), 'utf8')).version;
@@ -357,23 +368,23 @@ async function runRelease(opts = {}) {
   }
   if (replace) log('Using --replace: a CDN may serve the old bytes for up to 60 s.');
 
-  // Step 3: build through dist path (unless --no-build), then verify app, DMG and baked dot-release.json.
+  // Step 3: build through dist path (unless --no-build), then verify app, DMG and baked epoch-release.json.
   if (!noBuild) run('npm', ['run', 'dist', '--', win ? '--win' : '--' + arch], { cwd: appDir, env });
   const bundle = win ? path.join(appDir, 'dist/win-unpacked') : path.join(appDir, 'dist', arch === 'arm64' ? 'mac-arm64' : 'mac', 'Epoch Browser.app');
   if (!fsImpl.existsSync(bundle)) throw new Error(`Built app not found: ${bundle}`);
   const dmg = path.join(appDir, 'dist', dmgFile);
   const resources = path.join(bundle, win ? 'resources' : 'Contents/Resources');
   const builtConfigPath = path.join(resources, releaseConfig.FILE);
-  if (!fsImpl.existsSync(builtConfigPath)) throw new Error('Built bundle is missing dot-release.json');
+  if (!fsImpl.existsSync(builtConfigPath)) throw new Error('Built bundle is missing epoch-release.json');
   let builtCfg;
   try { builtCfg = releaseConfig.validate(JSON.parse(fsImpl.readFileSync(builtConfigPath, 'utf8'))); }
-  catch { throw new Error('Built bundle has invalid dot-release.json'); }
-  if (!releaseConfig.hasAllFields(builtCfg)) throw new Error('Built bundle dot-release.json is missing required fields');
+  catch { throw new Error('Built bundle has invalid epoch-release.json'); }
+  if (!releaseConfig.hasAllFields(builtCfg)) throw new Error('Built bundle epoch-release.json is missing required fields');
 
   const packaged = JSON.parse(require('@electron/asar').extractFile(path.join(resources, 'app.asar'), 'package.json'));
   const builtVersion = win ? packaged.version : run('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleShortVersionString', path.join(bundle, 'Contents/Info.plist')], { capture: true });
   if (packaged.version !== version || String(builtVersion).trim() !== version) throw new Error('Built bundle version does not match release version');
-  if (releaseConfig.revision(packaged.dotRevision) !== expectedRevision || source() !== expectedRevision)
+  if (releaseConfig.revision(packaged.epochRevision) !== expectedRevision || source() !== expectedRevision)
     throw new Error('Built app does not match the current release commit. Rebuild from clean main.');
   if (builtCfg.updateFeed !== cfg.updateFeed || builtCfg.updateKey !== cfg.updateKey) {
     throw new Error('Built bundle updateFeed or updateKey does not match owner config');
@@ -399,7 +410,7 @@ async function runRelease(opts = {}) {
     const dmgBuf = win ? null : fsImpl.readFileSync(dmg);
     const sha512 = crypto.createHash('sha512').update(assetBytes).digest('hex');
     let vmp = false;
-    try { vmp = JSON.parse(fsImpl.readFileSync(path.join(resources, 'dot-vmp.json'), 'utf8')).vmp === true; } catch {}
+    try { vmp = JSON.parse(fsImpl.readFileSync(path.join(resources, 'epoch-vmp.json'), 'utf8')).vmp === true; } catch {}
     const meta = { platform, arch, channel, version, file: assetFile, sha512, vmp, notes };
     meta.sig = updates.signManifest(meta, privKey);
     updates.verifyManifestSignature(meta, cfg.updateKey);

@@ -129,9 +129,9 @@ const SUITES = [
   ['shot', null, 'screenshot checks ran to the end']
 ].map(([name, file, label, group], index) => ({ name, file, label, group: group || name, index }));
 
-// Shortcut names from before the table (DOT_E2E_ONLY=wave5 and so on).
+// Shortcut names from before the table (EPOCH_E2E_ONLY=wave5 and so on).
 const ALIASES = { wave5: ['base', 'listen', 'image', 'voice'], aiset: ['aiset', 'reasoning'], sched: ['sched', 'schedpanel'] };
-// DOT_E2E_UNTIL=<mark> runs the full order up to and including this suite.
+// EPOCH_E2E_UNTIL=<mark> runs the full order up to and including this suite.
 const MARKS = { E: 'phaseE', '5c': 'pass5c', 6: 'pass6', panels: 'panels', w6: 'tabs2' };
 // Checks every process makes once (shared setup and whole-run checks): a merge counts each of them once.
 const SHARED = new Set(['(setup)', '(final)']);
@@ -168,7 +168,7 @@ function chunks(n, ms = {}, names) {
   return bins.filter(b => b.names.length);
 }
 
-/** Recorded per-suite wall times (test/e2e-timings.json, written by DOT_E2E_TIMINGS), as name -> ms. */
+/** Recorded per-suite wall times (test/e2e-timings.json, written by EPOCH_E2E_TIMINGS), as name -> ms. */
 function timings(file = require('node:path').join(__dirname, 'e2e-timings.json')) {
   try { return Object.fromEntries(JSON.parse(require('node:fs').readFileSync(file, 'utf8')).suites.map(s => [s.name, s.ms])); } catch { return {}; }
 }

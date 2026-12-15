@@ -2,8 +2,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn, execFileSync } = require('node:child_process');
-const LOCK = process.env.DOT_LOCK || '/tmp/dot-electron.lock';
-const QUEUE = process.env.DOT_LOCK_QUEUE || '/tmp/dot-electron.queue';
+const LOCK = process.env.EPOCH_LOCK || '/tmp/dot-electron.lock';
+const QUEUE = process.env.EPOCH_LOCK_QUEUE || '/tmp/dot-electron.queue';
 const pause = ms => new Promise(r => setTimeout(r, ms));
 const log = s => process.stderr.write(`[lock] ${s}\n`);
 const children = new Set();
@@ -143,8 +143,8 @@ if (require.main === module) {
       p.on('exit', (code, signal) => process.exit(code ?? (signal ? 128 : 1)));
     });
   } else (async () => {
-    const cap = process.env.DOT_LOCK_MAX_MIN;
-    if (cap && (!Number.isFinite(Number(cap)) || Number(cap) <= 0)) throw new Error('DOT_LOCK_MAX_MIN must be positive minutes');
+    const cap = process.env.EPOCH_LOCK_MAX_MIN;
+    if (cap && (!Number.isFinite(Number(cap)) || Number(cap) <= 0)) throw new Error('EPOCH_LOCK_MAX_MIN must be positive minutes');
     await lock();
     const p = spawnLocked(process.argv.slice(2));
     p.stdout.pipe(process.stdout);

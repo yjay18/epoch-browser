@@ -13,7 +13,7 @@ const SHOT = SHOT_AT > -1;
 // Serialise first launch before loading any store. A refused port must never reach normal quit-time writers.
 const SOLE = SMOKE || SHOT || app.requestSingleInstanceLock();
 if (!SOLE) return app.quit();
-const portIssue = require('./port-dot').startup(app, SMOKE || SHOT || !!process.env.DOT_TEST_USER_DATA);
+const portIssue = require('./port-dot').startup(app, SMOKE || SHOT || !!process.env.EPOCH_TEST_USER_DATA);
 if (portIssue) {
   app.whenReady().then(() => {
     try { require('electron').dialog.showMessageBoxSync({ type: 'warning', message: portIssue, buttons: ['Quit'] }); }
@@ -131,7 +131,7 @@ const FS_EXIT = 'document.fullscreenElement && void document.exitFullscreen().ca
 if (SMOKE || SHOT) {
   const external = require('electron').shell;
   external.openExternal = async () => {}; external.showItemInFolder = () => {}; external.openPath = async () => '';
-  const given = process.env.DOT_TEST_USER_DATA; // e2e's relaunch check reuses its own throwaway folder; the caller removes it
+  const given = process.env.EPOCH_TEST_USER_DATA; // e2e's relaunch check reuses its own throwaway folder; the caller removes it
   const tmp = given || fs.mkdtempSync(path.join(os.tmpdir(), 'dot-test-'));
   app.setPath('userData', tmp);
   // and never the real Downloads folder: the default download folder is inside the throwaway profile

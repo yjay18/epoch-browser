@@ -1,6 +1,6 @@
 // The castLabs Electron a build or a hidden test run uses for one CPU (ARCHITECTURE.md 282). The Apple-chip copy is
 // the installed node_modules/electron/dist. Another CPU's copy of the same version is fetched once from castLabs'
-// releases, checked against the electron package's own checksums, and unpacked into ~/Library/Caches/dot-electron;
+// releases, checked against the electron package's own checksums, and unpacked into ~/Library/Caches/epoch-electron;
 // dependencies and the lockfile stay as they are. `node build/electron-dist.js x64` prints that folder, for
 // electron-builder's electronDist and for ELECTRON_OVERRIDE_DIST_PATH (hidden tests under Rosetta).
 'use strict';
@@ -16,7 +16,10 @@ function archOf(file) {
   catch { return ''; }
 }
 
-async function electronDist(arch, { platform = 'darwin', cacheRoot = path.join(os.homedir(), 'Library', 'Caches', 'dot-electron') } = {}) {
+async function electronDist(arch, { platform = 'darwin', cacheRoot } = {}) {
+  const defaultRoot = path.join(os.homedir(), 'Library', 'Caches', 'epoch-electron');
+  const legacyRoot = path.join(os.homedir(), 'Library', 'Caches', 'dot-electron');
+  const root = cacheRoot ?? defaultRoot;
   if (!LIPO[arch]) throw new Error('Use arm64 or x64');
   if (platform !== 'darwin' && (platform !== 'win32' || arch !== 'x64')) throw new Error('Windows builds require x64');
   const valid = dir => {
@@ -32,8 +35,13 @@ async function electronDist(arch, { platform = 'darwin', cacheRoot = path.join(o
   const local = path.join(ELECTRON, 'dist');
   if (platform === 'darwin' && valid(local)) return local;
   const { version } = require(path.join(ELECTRON, 'package.json'));
-  const dir = path.join(cacheRoot, `${version}-${platform}-${arch}`);
+  const sub = `${version}-${platform}-${arch}`;
+  const dir = path.join(root, sub);
   if (valid(dir)) return dir;
+  if (!cacheRoot) {
+    const legacyDir = path.join(legacyRoot, sub);
+    if (valid(legacyDir)) return legacyDir;
+  }
   const { downloadArtifact } = require('@electron/get');
   const zip = await downloadArtifact({ version, artifactName: 'electron', platform, arch,
     mirrorOptions: { mirror: MIRROR }, checksums: require(path.join(ELECTRON, 'checksums.json')) });

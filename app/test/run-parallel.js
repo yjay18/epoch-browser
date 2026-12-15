@@ -15,8 +15,8 @@ const { lock, spawnLocked, killGroup } = require('./electron-lock');
 const CORES = os.cpus().length;
 const START_BELOW = 0.6 * CORES, HOLD_ABOVE = 1.2 * CORES, HIGH = 1.5 * CORES; // load average (1 min)
 const MIN_FREE = 2.5 * 2 ** 30, TICK = 10000, MAX_RERUN_WAIT = 180000;
-const IDLE_MIN = Number(process.env.DOT_E2E_IDLE_MIN || 8);
-if (!Number.isFinite(IDLE_MIN) || IDLE_MIN <= 0) throw new Error('DOT_E2E_IDLE_MIN must be positive minutes');
+const IDLE_MIN = Number(process.env.EPOCH_E2E_IDLE_MIN || 8);
+if (!Number.isFinite(IDLE_MIN) || IDLE_MIN <= 0) throw new Error('EPOCH_E2E_IDLE_MIN must be positive minutes');
 
 const argv = process.argv.slice(2), flag = f => argv.includes(f), opt = f => { const i = argv.indexOf(f); return i >= 0 ? argv[i + 1] : null; };
 const serial = flag('--serial'), max = serial ? 1 : Math.max(1, Number(opt('--max')) || 4);
@@ -49,14 +49,14 @@ function plan() {
 }
 
 const diedAfterPassing = (checks, code, signal) => !!(code || signal) && checks.every(c => c.ok);
-const idleMinutes = chunk => process.env.DOT_E2E_IDLE_MIN ? IDLE_MIN : chunk.names.includes('shot') ? 20 : IDLE_MIN;
+const idleMinutes = chunk => process.env.EPOCH_E2E_IDLE_MIN ? IDLE_MIN : chunk.names.includes('shot') ? 20 : IDLE_MIN;
 /** Runs one chunk; resolves { checks, code, ms, maxLoad, stderr }. Never rejects. */
 function runChunk(chunk, sampleLoad, command = [require('electron'), 'e2e.js']) {
   const file = path.join(os.tmpdir(), `dot-e2e-chunk-${process.pid}-${chunk.id}-${Date.now()}.json`);
   const t0 = Date.now(), idleMin = idleMinutes(chunk);
   return new Promise(resolve => {
     const p = spawnLocked(command, { cwd: APP,
-      env: { ...process.env, DOT_E2E_SUITES: chunk.names.join(','), DOT_E2E_ONLY: '', DOT_E2E_TIMINGS: file } });
+      env: { ...process.env, EPOCH_E2E_SUITES: chunk.names.join(','), EPOCH_E2E_ONLY: '', EPOCH_E2E_TIMINGS: file } });
     let err = '', out = '', maxLoad = sampleLoad(), lastOutput = Date.now(), timedOut = false;
     const watch = setInterval(() => { maxLoad = Math.max(maxLoad, sampleLoad()); }, TICK);
     const idle = setInterval(() => {

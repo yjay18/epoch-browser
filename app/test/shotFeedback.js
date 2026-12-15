@@ -5,7 +5,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
   const S = code => shell.executeJavaScript(code);
   const win = owner.win, size = win.getContentSize(), min = win.getMinimumSize();
   const looks = require('../plugins').of(profile), saved = { theme: looks.data.theme, auto: structuredClone(looks.data.auto) };
-  const details = !!process.env.DOT_SHOT_PASSES;
+  const details = !!process.env.EPOCH_SHOT_PASSES;
   const snap = async name => { await sleep(settle + 180); await shoot(p + (name ? 'control-feedback-' + name : 'feedback'), [], { on: owner }); };
   let id;
   try {

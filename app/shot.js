@@ -25,7 +25,7 @@ function checkInventory(files) {
     if (count !== expected) throw new Error(`Expected ${expected} scenes at ${w}x${h}, captured ${count}`);
   }
 }
-const ONLY = process.env.DOT_SHOT_PASSES ? process.env.DOT_SHOT_PASSES.split(',').filter(Boolean) : null;
+const ONLY = process.env.EPOCH_SHOT_PASSES ? process.env.EPOCH_SHOT_PASSES.split(',').filter(Boolean) : null;
 const SETTLE_MS = 600; // a few frames after the DOM says ready; 300 ms caught stale frames on a loaded machine
 const TITLE = 'Account settings';
 const FIXTURE = `<!doctype html><html lang="en"><meta charset="utf-8"><title>${TITLE}</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23ff6a2b'/%3E%3Cpath d='M9 9h9a7 7 0 0 1 0 14H9z' fill='white'/%3E%3C/svg%3E">
@@ -1988,7 +1988,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
   async function passAbout(p) {
     const before = tabs.activeId(), size = win.getContentSize(), min = win.getMinimumSize();
     const looks = require('./plugins').of(profile), saved = { theme:looks.data.theme, auto:structuredClone(looks.data.auto) };
-    const fixture = await require('./test/release-fixture')(), pkg = require('./package.json'), old = pkg.dotRevision;
+    const fixture = await require('./test/release-fixture')(), pkg = require('./package.json'), old = pkg.epochRevision;
     let id, wc;
     const run = code => wc.executeJavaScript(code);
     const snap = async name => {
@@ -1999,7 +1999,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     };
     try {
       looks.configure({theme:'dot-dark',auto:{...saved.auto,mode:'off'}});
-      pkg.dotRevision='c0ffee12'.repeat(5);
+      pkg.epochRevision='c0ffee12'.repeat(5);
       id=tabs.openSettings(); await loaded(id); wc=tabs.wcOf(id);
       await fit(wc,tabs.viewOf(id).getBounds());
       await run("openSettingsSection('about');true");
@@ -2012,7 +2012,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await run("openSettingsSection('about');true");
       await snap('small');
     } finally {
-      if (old === undefined) delete pkg.dotRevision; else pkg.dotRevision=old;
+      if (old === undefined) delete pkg.epochRevision; else pkg.epochRevision=old;
       for (const w of [wc,swc]) if (w && !w.isDestroyed() && w.debugger.isAttached()) await unfit(w);
       if (id && tabs.has(id)) tabs.close(id);
       if (tabs.has(before)) tabs.activate(before);
@@ -2998,7 +2998,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       press('Escape');
       await until('#key to close', async () => !await visible('#key'));
 
-      // Design iteration: DOT_SHOT_PASSES=passW26Settings,passW6SchedPanel captures only those passes (no count check).
+      // Design iteration: EPOCH_SHOT_PASSES=passW26Settings,passW6SchedPanel captures only those passes (no count check).
       if (ONLY) { const named = { passD, passExt, passW6Browse, passAbout, passW8Google, passBackup, passRecovery, passAudio, passSiteRepair, passLibrary, passImportLimits, passImportFiles, passCommands, passTabSearch, passRequests, passSetup, passAgentControl, passDrawLibrary, passUploadCard, passW76DrawText, passW7YesCards, passF, passFeedback, passWave2Keys, passWave3Import, passAiOff, passMaterials, pass5b, pass5f, passW6Widget, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW8Widgets, passW28Designs, passW26Settings, passW75Menus, passW9Docs, passWave5Listen, passLaunch };
         for (const name of ONLY) { if (!named[name]) throw new Error('Unknown pass ' + name); await withCity(profile, () => named[name](p, web)); }
         break; }

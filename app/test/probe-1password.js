@@ -4,7 +4,7 @@ const CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-sr
 const FEATURES = ['identity', 'noise', 'blocker', 'scriptlets'];
 function parseOff(value = '') {
   const off = new Set(value.split(',').map(s => s.trim()).filter(Boolean));
-  for (const key of off) if (!FEATURES.includes(key)) throw Error('Unknown DOT_PROBE_OFF feature: ' + key);
+  for (const key of off) if (!FEATURES.includes(key)) throw Error('Unknown EPOCH_PROBE_OFF feature: ' + key);
   return off;
 }
 function loopback(url) {
@@ -136,8 +136,8 @@ async function run() {
   quit = app.exit.bind(app);
   app.commandLine.appendSwitch('disable-component-update');
   app.commandLine.appendSwitch('disable-background-networking');
-  const off = parseOff(process.env.DOT_PROBE_OFF), root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-1password-probe-'));
-  process.env.DOT_TEST_USER_DATA = root; delete process.env.ANTHROPIC_API_KEY;
+  const off = parseOff(process.env.EPOCH_PROBE_OFF), root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-1password-probe-'));
+  process.env.EPOCH_TEST_USER_DATA = root; delete process.env.ANTHROPIC_API_KEY;
   process.argv = [process.argv[0], process.argv[1], '--smoke'];
   process.on('exit', () => require('node:child_process').spawn('/bin/sh', ['-c', 'sleep 2; rm -rf "$0"', root], { detached: true, stdio: 'ignore' }).unref());
   const stdout = output, exit = quit, consoleErrors = [], failures = [], requests = [];

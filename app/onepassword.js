@@ -19,7 +19,7 @@ const MAX_BUF = 8 * 1024 * 1024;
 const REF_ID = /^[A-Za-z0-9]{1,64}$/; // 1Password vault/item ids: never let a title or URL shape args or op:// refs
 const UNVERIFIED_MESSAGE = '1Password CLI could not be verified';
 const MAC_CODESIGN_REQ = 'identifier "com.1password.op" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "2BUA8C4S2C"';
-const WIN_VERIFY_CMD = '$s = Get-AuthenticodeSignature -LiteralPath $env:DOT_OP_PATH; [pscustomobject]@{ Status = [string]$s.Status; Subject = [string]$s.SignerCertificate.Subject } | ConvertTo-Json -Compress';
+const WIN_VERIFY_CMD = '$s = Get-AuthenticodeSignature -LiteralPath $env:EPOCH_OP_PATH; [pscustomobject]@{ Status = [string]$s.Status; Subject = [string]$s.SignerCertificate.Subject } | ConvertTo-Json -Compress';
 
 const metaCache = new Map(); // Per-profile, account and vault. Metadata only.
 const verifyCache = new Map(); // `${realPath}\0${size}\0${mtimeNs}\0${ino}` -> boolean
@@ -67,7 +67,7 @@ async function verifyBinary(realPath, { platform = process.platform, runner = de
     const r = await runner('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', WIN_VERIFY_CMD], {
       timeout: VERIFY_TIMEOUT_MS,
       windowsHide: true,
-      env: { ...process.env, DOT_OP_PATH: realPath }
+      env: { ...process.env, EPOCH_OP_PATH: realPath }
     });
     return { ok: !!(r && r.ok === true && parseWindowsSignature(r.stdout)), timedOut: !!(r && r.timedOut) };
   }
@@ -992,7 +992,7 @@ else process.exit(1);
         assert.equal(winCalls[0].args[0], '-NoProfile');
         assert.equal(winCalls[0].args[1], '-NonInteractive');
         assert.ok(!winCalls[0].args.join(' ').includes(winPath), 'Windows path is never interpolated into the command');
-        assert.equal(winCalls[0].opts.env.DOT_OP_PATH, winPath);
+        assert.equal(winCalls[0].opts.env.EPOCH_OP_PATH, winPath);
         assert.equal(parseWindowsSignature(JSON.stringify({ Status: 'Valid', Subject: 'CN=Agilebits, O=Agilebits, S=Ontario, C=CA' })), true, 'op 2.20 to 2.26 have no L=');
         assert.equal(parseWindowsSignature(JSON.stringify({ Status: 'Valid', Subject: 'CN="Agilebits", O="Agilebits", S=Ontario, C=CA' })), true);
         assert.equal(parseWindowsSignature(JSON.stringify({ Status: 'Valid', Subject: 'CN=Not Agilebits, O=Not Agilebits, S=Ontario, C=CA' })), false, 'look-alike organisation');

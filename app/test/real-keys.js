@@ -1,5 +1,5 @@
 // Real-key test harness — BUILT IN PASS 4, NOT RUN IN THIS WORKFLOW. The main session runs it later, by hand.
-// It reads ~/.config/dot/test-keys.env (ANTHROPIC_API_KEY, OPENCODE_API_KEY, COMMANDCODE_API_KEY, OPENAI_API_KEY) WITHOUT ever printing
+// It reads ~/.config/epoch/test-keys.env (or fallback ~/.config/dot/test-keys.env) (ANTHROPIC_API_KEY, OPENCODE_API_KEY, COMMANDCODE_API_KEY, OPENAI_API_KEY) WITHOUT ever printing
 // a value, takes a hard --budget <USD> and --models <list>, runs /ask, /chat and a long /do task in a throwaway test-mode
 // profile against a local fixture shop, and prints a results table (success, steps, time, tokens, cost).
 // OWNER: AI builder (pass 4). Contract: ARCHITECTURE.md 16.2.
@@ -28,7 +28,9 @@ const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 
-const ENV_FILE = path.join(os.homedir(), '.config', 'dot', 'test-keys.env');
+const ENV_FILE = path.join(os.homedir(), '.config', 'epoch', 'test-keys.env');
+const LEGACY_ENV_FILE = path.join(os.homedir(), '.config', 'dot', 'test-keys.env');
+const resolveEnvFile = (primary = ENV_FILE, fallback = LEGACY_ENV_FILE) => (fs.existsSync(primary) ? primary : fs.existsSync(fallback) ? fallback : primary);
 const APP = path.resolve(__dirname, '..');
 const NAMES = { anthropic: 'ANTHROPIC_API_KEY', opencode: 'OPENCODE_API_KEY', commandcode: 'COMMANDCODE_API_KEY', openai: 'OPENAI_API_KEY' };
 const TASK_MS = 180000;
@@ -56,7 +58,7 @@ function args(argv = process.argv.slice(2)) {
  * the harness uses internally; the booleans are all that may ever be printed.
  * @returns {{ present:Object<string,boolean>, _get:(name:string)=>string|undefined }}
  */
-function loadKeys(file = ENV_FILE) {
+function loadKeys(file = resolveEnvFile()) {
   const env = Object.create(null);
   let text = '';
   try { text = fs.readFileSync(file, 'utf8'); } catch { /* missing: no keys */ }
@@ -235,7 +237,7 @@ async function run({ budget, models, tasks, env, fake }) {
   if (!models.length) models = fake ? ['anthropic:claude-haiku-5-5', 'opencode:plain-model', 'commandcode:claude-haiku-5-5'] : [];
   if (!models.length) throw new Error('--models preset:model[,…] is required, e.g. anthropic:claude-haiku-5-5');
   // A throwaway profile, a mock Keychain, never the owner's Epoch profile or real Downloads.
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-realkeys-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-realkeys-'));
   app.setPath('userData', tmp);
   fs.mkdirSync(path.join(tmp, 'downloads'));
   app.setPath('downloads', path.join(tmp, 'downloads'));
@@ -281,7 +283,7 @@ async function run({ budget, models, tasks, env, fake }) {
     reg._setBase('opencode', { baseUrl: apis.base + '/oc/openai/v1', modelsUrl: apis.base + '/oc/v1/models', messagesUrl: apis.base + '/oc/anthropic/v1/messages' });
     reg._setBase('commandcode', { baseUrl: apis.base + '/cc/v1' });
   }
-  const keys = loadKeys(env || ENV_FILE);
+  const keys = loadKeys(env || resolveEnvFile());
   secrets = Object.values(NAMES).map(n => keys._get(n)).filter(Boolean);
   say(`keys: ${Object.entries(keys.present).map(([n, v]) => `${n} ${v ? 'set' : 'not set'}`).join(' · ')}`);
   say(`budget: $${budget.toFixed(2)} (hard stop) · ${fake ? 'FAKE servers, no real calls' : 'REAL API calls'} · profile ${tmp}`);
@@ -405,7 +407,7 @@ async function run({ budget, models, tasks, env, fake }) {
   return { rows, total, opencode: { requests: oc.requests, withSession: oc.withSession, sessions: oc.sessions.size } };
 }
 
-module.exports = { args, loadKeys, run, fakeServers, fixtureSite, brain, ENV_FILE, FAKE_MODELS, MISSING_SESSION, PLANS_HTML };
+module.exports = { args, loadKeys, resolveEnvFile, run, fakeServers, fixtureSite, brain, ENV_FILE, LEGACY_ENV_FILE, FAKE_MODELS, MISSING_SESSION, PLANS_HTML };
 
 // `electron test/real-keys.js` loads this file from Electron's default app, so require.main is not this module there.
 const asScript = require.main === module || (!!process.versions.electron && process.argv.some(a => /real-keys\.js$/.test(a)));
@@ -415,12 +417,21 @@ if (asScript && process.argv.includes('--selftest')) {
   assert.deepEqual(args(['--budget', '1.5', '--models', 'a:b, c:d']), { budget: 1.5, models: ['a:b', 'c:d'], tasks: ['ask', 'chat', 'do'], env: '', fake: false, app: false });
   assert.ok(appMode(args(['--tasks', 'ask,translate'])) && !appMode(args(['--tasks', 'ask,do'])) && appMode(args(['--app'])), 'app tasks select the app run');
   assert.deepEqual(args(['--tasks', 'do,nope', '--fake']).tasks, ['do']);
-  const tmp = path.join(os.tmpdir(), 'dot-rk-' + Date.now() + '.env');
+  const tmp = path.join(os.tmpdir(), 'epoch-rk-' + Date.now() + '.env');
   fs.writeFileSync(tmp, 'ANTHROPIC_API_KEY="sk-ant-xxx"\nOPENCODE_API_KEY=oc\n# comment\n');
   try {
     const k = loadKeys(tmp);
     assert.deepEqual(k.present, { ANTHROPIC_API_KEY: true, OPENCODE_API_KEY: true, COMMANDCODE_API_KEY: false, OPENAI_API_KEY: false });
     assert.equal(k._get('ANTHROPIC_API_KEY'), 'sk-ant-xxx'); // internal only; never printed
+    const resDir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-rk-res-'));
+    try {
+      const pFile = path.join(resDir, 'epoch.env'), lFile = path.join(resDir, 'dot.env');
+      assert.equal(resolveEnvFile(pFile, lFile), pFile, 'returns primary path when neither exists');
+      fs.writeFileSync(lFile, 'OPENAI_API_KEY=legacy\n');
+      assert.equal(resolveEnvFile(pFile, lFile), lFile, 'falls back to legacy path when primary is absent');
+      fs.writeFileSync(pFile, 'OPENAI_API_KEY=epoch\n');
+      assert.equal(resolveEnvFile(pFile, lFile), pFile, 'prefers primary path when both exist');
+    } finally { fs.rmSync(resDir, { recursive: true, force: true }); }
   } finally { fs.rmSync(tmp, { force: true }); }
   assert.match(brain({ system: '', userText: 'say PONG', results: [], hasTools: false }).text, /PONG/);
   assert.equal(brain({ system: '', userText: 'x', results: [], hasTools: true }).calls[0].name, 'read_page');
@@ -465,6 +476,6 @@ if (asScript && process.argv.includes('--selftest')) {
   const done = code => process.stdout.write('', () => process.exit(code)); // macOS pipes are async: flush first
   const o = args();
   if (process.argv.includes('--list')) { for (const [t, what] of Object.entries({ ...APP_TASKS, realtime: 'OpenAI Realtime SDP and text PONG · no mic or sound' })) process.stdout.write(`${t.padEnd(10)} ${what}\n`); done(0); }
-  else (o.tasks.includes('realtime') ? require('./real-keys-realtime')(o, { loadKeys, ENV_FILE }) : appMode(o) ? require('./real-keys-app').runApp(o, { loadKeys, ENV_FILE, NAMES }) : run(o))
+  else (o.tasks.includes('realtime') ? require('./real-keys-realtime')(o, { loadKeys, ENV_FILE: resolveEnvFile() }) : appMode(o) ? require('./real-keys-app').runApp(o, { loadKeys, ENV_FILE: resolveEnvFile(), NAMES }) : run(o))
     .then(() => done(0), e => { process.stderr.write(`real-keys: ${e.message}\n`); done(1); });
 }

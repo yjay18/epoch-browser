@@ -13,7 +13,7 @@ module.exports = async function () {
     p.pid = 123; p.stdout = new EventEmitter(); p.stderr = new EventEmitter();
     const stop = () => { stopped = true; p.emit('close', 1); };
     const sandbox = { module: { exports: {} }, __dirname, Date: { now: () => now },
-      process: { env: { DOT_E2E_IDLE_MIN: override }, argv: [], pid: 1, kill: stop, stderr: { write() {} } },
+      process: { env: { EPOCH_E2E_IDLE_MIN: override }, argv: [], pid: 1, kill: stop, stderr: { write() {} } },
       setInterval: f => { timers.add(f); return f; }, clearInterval: f => timers.delete(f),
       require: name => name === './electron-lock' ? { spawnLocked: () => p, killGroup: stop }
         : name === 'node:child_process' ? { spawn: () => p }

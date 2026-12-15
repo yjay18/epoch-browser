@@ -43,7 +43,7 @@ function archLabel(arch = process.arch) {
 
 function metaInfo(overrides = {}) {
   const version = overrides.version || require('./package.json').version;
-  const build = releaseConfig.revision(overrides.revision ?? require('./package.json').dotRevision).slice(0, 12);
+  const build = releaseConfig.revision(overrides.revision ?? require('./package.json').epochRevision).slice(0, 12);
   const platform = overrides.platform || process.platform;
   const osText = overrides.os || (platform === 'darwin' ? `macOS ${macVersion()}` : platform === 'win32' ? `Windows ${Number((overrides.release || os.release()).split('.')[2]) >= 22000 ? 11 : 10}` : platform);
   const arch = overrides.arch || process.arch;

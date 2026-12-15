@@ -1,4 +1,4 @@
-// Seven launch-page screenshots across five looks; runs only via DOT_SHOT_PASSES=passLaunch.
+// Seven launch-page screenshots across five looks; runs only via EPOCH_SHOT_PASSES=passLaunch.
 'use strict';
 
 const icon = (bg, letter) => 'data:image/svg+xml,' + encodeURIComponent(

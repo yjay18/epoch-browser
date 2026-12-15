@@ -304,7 +304,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/quiet-launch.js](../../test/quiet-launch.js) — Node-only fresh/legacy startup and local update retry checks; all filesystem inputs are disposable.
 - [test/real-keys-app.js](../../test/real-keys-app.js) — Real-key tasks that need the whole app &#40;real tabs, chat dock, dashboards, translation, Teach, the agent through the shell&#41;. Loaded by real-keys.js…
 - [test/real-keys-realtime.js](../../test/real-keys-realtime.js) — Opt-in paid probe only. A hidden receive-only peer exchanges SDP through main; no microphone or remote audio player.
-- [test/real-keys.js](../../test/real-keys.js) — Real-key test harness — BUILT IN PASS 4, NOT RUN IN THIS WORKFLOW. The main session runs it later, by hand. It reads &#126;/.config/dot/test-keys.env…
+- [test/real-keys.js](../../test/real-keys.js) — Real-key test harness — BUILT IN PASS 4, NOT RUN IN THIS WORKFLOW. The main session runs it later, by hand. It reads &#126;/.config/epoch/test-keys.env…
 - [test/release.js](../../test/release.js) — Node-only build, config and one-command release regressions &#40;§243, §248, §251&#41;; runners are fakes and files disposable.
 - [test/restyle-review-script.js](../../test/restyle-review-script.js) — Scripted review responses for hidden loopback providers; never used by the product.
 - [test/run-checks.js](../../test/run-checks.js) — §222: &#96;npm run check&#96;. Runs test/checks.json one command at a time &#40;stops at the first failure, like &#96;&#38;&#38;&#96;&#41;. A check must end its output with a…
@@ -315,7 +315,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/shotAiOff.js](../../test/shotAiOff.js) — Welcome/tour and AI off captures using the shot harness profile only.
 - [test/shotDotted.js](../../test/shotDotted.js) — Twenty-four frozen real Home scenes, including HTML clocks, weather and the design canvas; shot profile only.
 - [test/shotFeedback.js](../../test/shotFeedback.js) — Hidden sheet with a disposable local page and main&#39;s actual masked preview. No submission.
-- [test/shotLaunch.js](../../test/shotLaunch.js) — Seven launch-page screenshots across five looks; runs only via DOT&#95;SHOT&#95;PASSES=passLaunch.
+- [test/shotLaunch.js](../../test/shotLaunch.js) — Seven launch-page screenshots across five looks; runs only via EPOCH&#95;SHOT&#95;PASSES=passLaunch.
 - [test/shotMaterials.js](../../test/shotMaterials.js) — Hidden material captures over local white/dark pages and live-switched Home; no provider or owner data.
 - [test/shotMotionNative.js](../../test/shotMotionNative.js) — Local native-view transitions. The parent owns the hidden, disposable profile and compositor.
 - [test/shotMotionPages.js](../../test/shotMotionPages.js) — Uses only the shot run&#39;s disposable profile. No model calls, jobs, imports or page actions are sent.
@@ -323,7 +323,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/shotSetup.js](../../test/shotSetup.js) — Opt-in review of the handoff from Welcome to Settings. Output is composed with the real bar and tab.
 - [test/shotSketch.js](../../test/shotSketch.js) — One capture of Sketch to change &#40;§184&#41;: the page&#39;s masked picture with the owner&#39;s marks and the note bar.
 - [test/shotTrail.js](../../test/shotTrail.js) — One capture of the trail map &#40;§182&#41; under Back: a tab that went back and took another way.
-- [test/shotUploadCard.js](../../test/shotUploadCard.js) — §324: the outside-agent upload card in both themes, with synthetic paths; runs only via DOT&#95;SHOT&#95;PASSES=passUploadCard.
+- [test/shotUploadCard.js](../../test/shotUploadCard.js) — §324: the outside-agent upload card in both themes, with synthetic paths; runs only via EPOCH&#95;SHOT&#95;PASSES=passUploadCard.
 - [test/shotW10Notes.js](../../test/shotW10Notes.js) — One dark workspace scene with a nested tree and the production rendered editor.
 - [test/shotW10NotesPanel.js](../../test/shotW10NotesPanel.js) — Exactly one light scene of the native Notes editor beside a local web page.
 - [test/shotW16NotesA.js](../../test/shotW16NotesA.js) — Four integrator captures: formatting and find/code in both Looks, plus the native panel.

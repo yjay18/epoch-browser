@@ -49,7 +49,7 @@ async function apply(wc, P, surface) {
     debug(surface, seq, 'done ' + look.theme);
   } catch (x) { debug(surface, seq, 'failed ' + x.stack); } // a reload or closed view gets the current look on its next did-finish-load
 }
-function debug(surface, seq, what) { if (typeof process !== 'undefined' && process.env.DOT_LOOK_DEBUG && surface === 'shell') process.stderr.write(`looks apply ${seq} ${what}\n`); }
+function debug(surface, seq, what) { if (typeof process !== 'undefined' && process.env.EPOCH_LOOK_DEBUG && surface === 'shell') process.stderr.write(`looks apply ${seq} ${what}\n`); }
 function attach(wc, P, surface) { wc.on('did-finish-load', () => { const state=states.get(wc); if(state){state.seq++;state.key=null;} apply(wc, P, surface); }); }
 function refresh(P) {
   const Pi = require('./incognito').childOf(P); if (Pi) refresh(Pi); // pass D1: B's look reaches its incognito window too
@@ -71,7 +71,7 @@ function refresh(P) {
   require('./dashboards').syncBackground(P);
 }
 // One broken target (a closed popup, a Home mid-navigation) must never stop the rest of the window from changing look.
-function safely(what, fn) { try { fn(); } catch (e) { if (typeof process !== "undefined" && process.env.DOT_LOOK_DEBUG) process.stderr.write(`looks refresh ${what} failed: ${e.stack}\n`); } }
+function safely(what, fn) { try { fn(); } catch (e) { if (typeof process !== "undefined" && process.env.EPOCH_LOOK_DEBUG) process.stderr.write(`looks refresh ${what} failed: ${e.stack}\n`); } }
 function home(P) { safely('home', () => { const H = require('./home-themes'); for (const wc of H.lookContents(P)) apply(wc, P, 'start'); H.sync(P); }); }
 function register(c) {
   ctx = c; plugins.onChange((P, kind) => { if (kind === 'code') require('./dashboards').closeBackground(P); refresh(P); if (['code', 'settings', 'look'].includes(kind)) { const m = require('./tabs').of(P); m?.refreshBackgrounds?.(); } });

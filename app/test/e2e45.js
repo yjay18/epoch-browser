@@ -559,7 +559,7 @@ async function migrateProbe({ until }) {
   const navExtras = M('nav-extras'), permissions = M('permissions'), migrate = M('migrate');
   const { app } = require('electron');
   const root = app.getPath('userData'), P = profiles.lastUsed(), m = tabsMod.of(P);
-  const wrote = JSON.parse(process.env.DOT_E2E_WROTE || '{}');
+  const wrote = JSON.parse(process.env.EPOCH_E2E_WROTE || '{}');
   const B = (wrote.tabs && wrote.tabs.home && new URL(wrote.tabs.home[0]).origin) || '';
   const meta = JSON.parse(fs.readFileSync(path.join(P.dir, 'profile.json'), 'utf8'));
   const out = { profiles: profiles.list().map(p => ({ id: p.id, name: p.name })), marker: meta.migrated || null,
@@ -604,7 +604,7 @@ async function migration({ check, child, sleep }) {
     const copy = fs.mkdtempSync(path.join(tmp, `dot-e2e-mig-${pass}-`));
     fs.cpSync(out, copy, { recursive: true });
     const before = treeOf(copy);
-    const probe = () => child(['e2e.js', '--migrate-probe'], { DOT_TEST_USER_DATA: copy, DOT_E2E_WROTE: JSON.stringify(w) }, 90000);
+    const probe = () => child(['e2e.js', '--migrate-probe'], { EPOCH_TEST_USER_DATA: copy, EPOCH_E2E_WROTE: JSON.stringify(w) }, 90000);
     const r1 = await probe();
     let a = null; try { a = JSON.parse(r1.out.trim().split('\n').pop()); } catch {}
     check(`${pass}: the new build migrates and opens (one profile, "main")`, !!a && a.ok && JSON.stringify(a.profiles) === '[{"id":"default","name":"main"}]', a || r1.err.slice(-600));

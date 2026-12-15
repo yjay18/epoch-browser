@@ -130,7 +130,7 @@
     "publish": {
       "provider": "github",
       "owner": "yjay18",
-      "repo": "dot-browser",
+      "repo": "epoch-browser",
       "private": true
     }
   }

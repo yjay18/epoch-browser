@@ -4,7 +4,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const FILE = 'dot-release.json';
+const FILE = 'epoch-release.json';
 const BLOB_SUFFIX = '.public.blob.vercel-storage.com';
 const LOOPBACK = new Set(['127.0.0.1', 'localhost']);
 const REQUIRED_FIELDS = Object.freeze(['updateFeed', 'feedbackURL', 'feedbackKey', 'updateKey']);
@@ -60,6 +60,13 @@ function hasAllFields(cfg) {
   return !!cfg && typeof cfg === 'object' && REQUIRED_FIELDS.every(k => typeof cfg[k] === 'string' && cfg[k].length > 0);
 }
 
+function releaseConfigEnv(env = process.env) {
+  for (const k of ['EPOCH_RELEASE_CONFIG', 'DOT_RELEASE_CONFIG']) {
+    if (typeof env[k] === 'string' && env[k].trim()) return env[k].trim();
+  }
+  return '';
+}
+
 function configPath(opts = {}) {
   const env = opts.env || process.env;
   const packaged = opts.packaged ?? (!!process.resourcesPath && !process.defaultApp);
@@ -67,7 +74,7 @@ function configPath(opts = {}) {
     const res = opts.resourcesPath ?? process.resourcesPath;
     return res ? path.join(res, FILE) : '';
   }
-  return typeof env.DOT_RELEASE_CONFIG === 'string' && env.DOT_RELEASE_CONFIG.trim() ? env.DOT_RELEASE_CONFIG.trim() : '';
+  return releaseConfigEnv(env);
 }
 
 function load(opts = {}) {
@@ -84,7 +91,7 @@ function load(opts = {}) {
 
 // Loopback is restricted to hidden smoke/shot fixtures; an env file alone cannot relax shipping validation.
 function testLoopback(env = process.env) {
-  return !!env.DOT_RELEASE_CONFIG && (process.argv.includes('--smoke') || process.argv.includes('--shot'));
+  return !!releaseConfigEnv(env) && (process.argv.includes('--smoke') || process.argv.includes('--shot'));
 }
 
 // Only a full object id qualifies. Never put a branch, local path or

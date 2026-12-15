@@ -9,7 +9,7 @@ module.exports = async ({ S, check, until, mainExports, invoke, BASE, child }) =
     // Startup errors must reach the hidden launcher before migration creates
     // a registry, any profile opens, or shutdown overwrites recoverable files.
     const refusedLaunch = async (target, error) => {
-      const r = await child(['.','--smoke'],{DOT_TEST_USER_DATA:target},60000);
+      const r = await child(['.','--smoke'],{EPOCH_TEST_USER_DATA:target},60000);
       let out;
       try { out = JSON.parse(r.out.trim().split('\n').pop()); } catch {}
       return r.code === 1 && out?.ok === false && out.error === error;
@@ -38,7 +38,7 @@ module.exports = async ({ S, check, until, mainExports, invoke, BASE, child }) =
       work: { tabs: [{ url: model.HOME_URL }, { url: 'epoch://home' }, { url: BASE + '/?w18=work', active: true }] }
     } }));
     const launch = async () => {
-      const r = await child(['e2e.js', '--relaunch-probe', '--w18-home-probe', '--profile=default'], { DOT_TEST_USER_DATA: root }, 90000);
+      const r = await child(['e2e.js', '--relaunch-probe', '--w18-home-probe', '--profile=default'], { EPOCH_TEST_USER_DATA: root }, 90000);
       try { return JSON.parse(r.out.trim().split('\n').pop()); } catch { return { error: r.err.slice(-1000) }; }
     };
     const first = await launch();

@@ -1,4 +1,4 @@
-{"note":"per-suite wall time from a serial run (DOT_E2E_TIMINGS); the runner balances chunks with it","suites":[{"name":"core","ms":35325,"checks":244},
+{"note":"per-suite wall time from a serial run (EPOCH_E2E_TIMINGS); the runner balances chunks with it","suites":[{"name":"core","ms":35325,"checks":244},
 {"name":"pass4","ms":24369,"checks":129},
 {"name":"siterestyle","ms":1628,"checks":17},
 {"name":"context","ms":8898,"checks":39},

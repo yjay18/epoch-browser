@@ -7,8 +7,8 @@ module.exports = async ({ check, until, tabs, loaded, P0, shell, invoke, BASE })
   let home, dashboard, wc;
   const listen = view => view.on('console-message', e => { if (e.level === 'error' || e.level === 3 || /shader|GL_INVALID|Dotted renderer/i.test(e.message || '')) errors.push(e.message); });
   const js = code => wc.executeJavaScript(code);
-  // DOT_DOTTED_SHOTS=<dir> saves each frozen frame for visual review; off in normal runs.
-  const shot = async name => { const dir = process.env.DOT_DOTTED_SHOTS; if (!dir) return; // hidden views cannot capturePage: read the frozen canvas (preserved buffer) over the page background
+  // EPOCH_DOTTED_SHOTS=<dir> saves each frozen frame for visual review; off in normal runs.
+  const shot = async name => { const dir = process.env.EPOCH_DOTTED_SHOTS; if (!dir) return; // hidden views cannot capturePage: read the frozen canvas (preserved buffer) over the page background
     const url = await js(`(() => { const c=document.querySelector('.dotted-stage canvas'),gl=c.getContext('webgl2'),w=c.width,h=c.height,o=document.createElement('canvas');o.width=w;o.height=h;const x=o.getContext('2d');for(const el of [document.documentElement,document.body]){x.fillStyle=getComputedStyle(el).backgroundColor;x.fillRect(0,0,w,h);}const t=document.createElement('canvas');t.width=w;t.height=h;const y=t.getContext('2d');if(gl){const p=new Uint8ClampedArray(w*h*4);gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,p);if(gl.getContextAttributes().premultipliedAlpha)for(let i=0;i<p.length;i+=4)if(p[i+3])for(let k=0;k<3;k++)p[i+k]=Math.min(255,p[i+k]*255/p[i+3]);const f=new Uint8ClampedArray(w*h*4);for(let r=0;r<h;r++)f.set(p.subarray((h-1-r)*w*4,(h-r)*w*4),r*w*4);y.putImageData(new ImageData(f,w,h),0,0);}else y.drawImage(c,0,0);x.drawImage(t,0,0);return o.toDataURL('image/png'); })()`);
     require('fs').writeFileSync(require('path').join(dir, name + '.png'), Buffer.from(url.split(',')[1], 'base64')); };
   const freeze = async (design, look, moment, state = 'start', shape = 1, t = .5) => {

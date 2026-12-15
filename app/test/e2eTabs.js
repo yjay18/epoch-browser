@@ -526,7 +526,7 @@ module.exports = async h => {
     const P2a = await open('/r1', 'Rail one'), P2b = await open('/r2', 'Rail two'), P2c = await open('/r3', 'Rail three');
     const GR = m.group([P2a, P2b], { name: 'Rail' });
     const savedLayout = plugins.of(PT).data.layout;
-    const wantsCapture = !!process.env.DOT_RAIL_CAPTURE_DIR, savedPrefs = WT.viewPrefs.offscreen;
+    const wantsCapture = !!process.env.EPOCH_RAIL_CAPTURE_DIR, savedPrefs = WT.viewPrefs.offscreen;
     if (wantsCapture) WT.viewPrefs.offscreen = true;
     try {
       plugins.of(PT).configure({ layout: { ...savedLayout, position: 'top', verticalTabs: true, autoHide: false, compact: false } }); WT.win.emit('resize');
@@ -548,7 +548,7 @@ module.exports = async h => {
       check('the collapse arrow appears only in the rail', await RJ("!!document.querySelector('#railToggle').offsetWidth") && await T("!document.querySelector('#railToggle')"));
       const store = plugins.of(PT), oldTheme = store.data.theme;
       async function captureRail(state) {
-        const dir = process.env.DOT_RAIL_CAPTURE_DIR;
+        const dir = process.env.EPOCH_RAIL_CAPTURE_DIR;
         if (!dir) return;
         fs.mkdirSync(dir, { recursive: true });
         const { width, height } = rail.getBounds();
@@ -655,7 +655,7 @@ module.exports = async h => {
     // ================= a quit with two windows, then a relaunch (child runs on their own throwaway folder) =================
     const qdir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-tabs-'));
     try {
-      const q = await child(['e2e.js', '--tabs-quit-probe'], { DOT_TEST_USER_DATA: qdir, DOT_TABS_BASE: at('127.0.0.1', '') }, 90000);
+      const q = await child(['e2e.js', '--tabs-quit-probe'], { EPOCH_TEST_USER_DATA: qdir, EPOCH_TABS_BASE: at('127.0.0.1', '') }, 90000);
       let qo = null; try { qo = JSON.parse(q.out.trim().split('\n').pop()); } catch {}
       check('the quit child sets up pins, a collapsed group, an order and a second window', !!qo && qo.ok && qo.windows === 2, qo || q.err.slice(-600));
       const qfile = path.join(qdir, 'Profiles', 'default', 'session.json');
@@ -665,7 +665,7 @@ module.exports = async h => {
         === JSON.stringify([['/q/a', true, null], ['/q/e', false, null], ['/q/b', false, null], ['/q/c', false, 0], ['/q/d', false, 0]])
         && JSON.stringify(sh.groups) === JSON.stringify([{ name: 'Saved', color: '#5aa9e6', collapsed: true }]) && Array.isArray(saved.windows) && saved.windows.length === 1
         && JSON.stringify(saved.windows[0]).includes('/q/f') && !/(?:"muted"|"pageState"|"serializedPageState")/.test(JSON.stringify(saved)), saved);
-      const back = await child(['e2e.js', '--relaunch-probe', '--profile=default'], { DOT_TEST_USER_DATA: qdir }, 60000);
+      const back = await child(['e2e.js', '--relaunch-probe', '--profile=default'], { EPOCH_TEST_USER_DATA: qdir }, 60000);
       let bo = null; try { bo = JSON.parse(back.out.trim().split('\n').pop()); } catch {}
       const lh = bo && bo.layout && bo.layout.home;
       check('a relaunch restores regular order after fixed Home, the pins and the collapsed group', !!lh && JSON.stringify(lh.tabs.map(t => [strip(t.url), t.pinned, t.group]))

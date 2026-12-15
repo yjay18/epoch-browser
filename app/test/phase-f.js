@@ -520,7 +520,7 @@ async function updates() {
     await U.verify(b, a, '1.0.0', run); await assert.rejects(U.verify(b, a, '2.0.0', run));
     await assert.rejects(U.verify(b, a, '1.0.0', async (cmd, args) => cmd.endsWith('codesign') && args.at(-1) === b && args[0] === '-d' ? { stdout: 'TeamIdentifier=ATTACKER\nIdentifier=com.yuuv.epochbrowser', stderr: '' } : run(cmd, args)));
     await assert.rejects(U.verify(b, a, '1.0.0', async (cmd, args) => cmd.endsWith('codesign') && args.at(-1) === b && args[0] === '-d' ? { stdout: 'TeamIdentifier=OWNER\nIdentifier=com.yuuv.dotbrowser', stderr: '' } : run(cmd, args)));
-    fs.writeFileSync(path.join(b, 'Contents/Resources/dot-vmp.json'), '{"vmp":false}'); await U.verify(b, a, '1.0.0', run);
+    fs.writeFileSync(path.join(b, 'Contents/Resources/epoch-vmp.json'), '{"vmp":false}'); await U.verify(b, a, '1.0.0', run);
     // 155: only a week-old leftover of an update is removed; a fresh one, the app and other names stay
     const left = path.join(root, '.Epoch-update-0123456789abcdef.app.old'), manual = path.join(root, '.Epoch-update-manual-1794529767.app.old'); fs.mkdirSync(left); fs.mkdirSync(manual); fs.mkdirSync(path.join(root, '.Epoch-update-nope.app.old'));
     await U.sweepOld(root); assert.ok(fs.existsSync(left) && fs.existsSync(manual), 'under a week old');
@@ -528,7 +528,7 @@ async function updates() {
     { // §208: the swap keeps the previous app; a new one that never says it started is set aside and the previous comes back
       const { execFileSync } = require('node:child_process'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
       const run = (started) => {
-        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-swap-')), app = path.join(dir, 'Epoch Browser.app'), next = path.join(dir, '.Epoch-update-x.app'), old = next + '.old', mark = path.join(dir, 'update-launched'), opened = path.join(dir, 'opened');
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-swap-')), app = path.join(dir, 'Epoch Browser.app'), next = path.join(dir, '.Epoch-update-x.app'), old = next + '.old', mark = path.join(dir, 'update-launched'), opened = path.join(dir, 'opened');
         fs.mkdirSync(app); fs.writeFileSync(path.join(app, 'v'), 'old'); fs.mkdirSync(next); fs.writeFileSync(path.join(next, 'v'), 'new');
         const opener = path.join(dir, 'open.sh'); fs.writeFileSync(opener, `#!/bin/sh\necho "$1" >> "${opened}"\n${started ? `touch "${mark}"` : ''}\n`, { mode: 0o755 });
         execFileSync('/bin/sh', ['-c', U.SWAP, 'epoch-update', '999999', app, next, old, mark, '2', opener]);
