@@ -1,4 +1,4 @@
-// Hidden phase 10b (§224): two views of one drawing keep both edits, and dot:page-policy (one blocking call per web frame)
+// Hidden phase 10b (§224): two views of one drawing keep both edits, and epoch:page-policy (one blocking call per web frame)
 // answers fast. A throwaway drawing and a loopback page only.
 'use strict';
 const http = require('node:http');

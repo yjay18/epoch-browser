@@ -19,7 +19,7 @@ function fixture() {
     ['package.json', JSON.stringify({ scripts: { check: 'node a.js', 'docs:generate': 'node generate.js' } })],
     ['docs/catalog.json', JSON.stringify(c)],
     ['docs/index.md', '# Router\n[Contract](../../AGENTS.md)\n[Catalog](catalog.json)\n[One](areas/one.md)\n[Two][second]\n[second]: areas/two.md\n[History](decisions/index.md)\n'],
-    ...['workflow', 'testing', 'using-dot', 'areas/ghost-viewer', 'areas/internal-pages-docs', 'areas/chat-agent'].map(f => [`docs/${f}.md`, '# Policy\n']),
+    ...['workflow', 'testing', 'using-epoch', 'areas/ghost-viewer', 'areas/internal-pages-docs', 'areas/chat-agent'].map(f => [`docs/${f}.md`, '# Policy\n']),
     ...['one', 'two'].map(a => [`docs/areas/${a}.md`, `# ${a}\n\n${D.START}\n${D.END}\n`])
   ]);
   return { f: new Map([...f, ...D.generate(f, c)]), c };
@@ -111,7 +111,7 @@ function selftest() {
     '`multiline\n[Example](./my-notes.md)\ncode`'
   ]) {
     const { f, c } = fixture();
-    f.set('docs/using-dot.md', '# Examples\n' + code + '\n');
+    f.set('docs/using-epoch.md', '# Examples\n' + code + '\n');
     assert.deepEqual(D.validate(f, c), [], 'code examples do not create links');
     assert.deepEqual(D.links(code + '\n[Real](real.md)'), ['real.md'], 'real links beside code stay visible');
   }

@@ -13,7 +13,7 @@ Build configuration can copy protected assets; do not edit them as part of app w
 ## Start here
 
 - Agents: read [AGENTS.md](../AGENTS.md), then [the docs router](docs/index.md).
-- Product controls: [Using Epoch](docs/using-dot.md).
+- Product controls: [Using Epoch](docs/using-epoch.md).
 - Current implementation rules: the relevant [area page](docs/index.md#area-owners).
 - Design rationale: search [the decision index](docs/decisions/index.md).
 - Development and review: [Workflow](docs/workflow.md).
@@ -123,7 +123,7 @@ The optional pre-commit hook setup is in [Testing](docs/testing.md).
 `npm run dist` packages the Mac app with the existing electron-builder configuration.
 It runs Electron-based icon tooling and is outside Node-only verification.
 A valid Developer ID signing identity is required by package configuration.
-Private release tooling verifies signing, notarisation and manifests. Widevine is off. Only an explicit `DOT_VMP=1` requests VMP signing.
+Private release tooling verifies signing, notarisation and manifests. Widevine is off. Only an explicit `EPOCH_VMP=1` requests VMP signing.
 Read [the release runbook](build/RELEASING.md) before any release action.
 
 Local checks do not authorize installation, upload or release.

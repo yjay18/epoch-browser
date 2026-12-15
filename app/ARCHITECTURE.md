@@ -15617,3 +15617,13 @@ Check the Node gate, then run hidden navigation, settings, chat, outside-agent, 
 The packaged SVG in `pages/epoch-aperture.svg` supplies the shell favicon, welcome mark, mini-player fallback and native icon generator. Centre its 124-unit near-black plate on the 824/1024 Apple grid before cropping the Windows icon. Keep the pale E and ember dot. The Vinyl texture draws the same geometry synchronously. Internal headings share the mark without changing their image policies.
 
 Check with the Node gate. Inspect the generated native sizes and the welcome and visualiser surfaces during native verification.
+
+## 428. Rename internal identifiers, IPC channels, storage keys and plugin manifests to Epoch
+
+Internal runtime names now use Epoch across main, preload and renderer code: `EPOCH_*` environment variables, `epoch-release.json` config, `extraMetadata.epochRevision`, MCP `epoch` hello fields, `~/Library/Caches/epoch-electron`, `epoch-plugin.json` manifests, `window.epoch` / `window.epochPlugin` / `window.epochHost` and page-specific `window.epoch*` bridges, `Epoch*` / `__epoch*` / `epoch*` symbols, `'epoch:*'` IPC channels, `<epoch-title>`, `data-epoch-*` / `.epoch-*` selectors, `--epoch-*` switches, `epoch-*` partitions/temp prefixes, `epoch-asset:` / `epoch-draw:` / `epoch-session:` prefixes, `epoch-draw-*` / `epochviz:settings:*` storage keys, the `'epoch'` visualiser palette, `'epoch'` widget/command source kind, and `'epoch-domains'`.
+
+Persisted, plugin-facing and external inputs read Epoch first and keep Dot compatibility: `DOT_*` environment fallbacks, `dot-release.json` and `~/Library/Caches/dot-electron`, `dot-plugin.json` manifest discovery, `window.dotPlugin` / `dotHost` / `/__dot_*__` / `dotState` / `dotRun` aliases, `Dot backup v1` archive AAD fallback, `(?:epoch|dot)-(?:asset|draw|session):` URL matching and folder-export rewriting, copy-once `localStorage` migrations for `epoch-draw-*` and `epochviz:settings:*` (plus `x-dot-draw` paste fallback), visualiser `setPalette('dot')`, `'dot'` source normalisation, `'dot-domains'` lookup, and `dot-import-owned-v1-` temp sweeping.
+
+Keep unchanged: `dot-plugin:` and `dot-lab:` internal schemes, stored starter plugin IDs (`dot-dark`, `dot-light`, `dot-smoked`, `dot-instrument`, `dot-ink`, `dot-phosphor`, `dot-dissolve`) and legacy starter hashes, `port-dot.js` markers, `'x-dot-feedback'`, `'dot-notary'`, `/tmp/dot-electron.lock`, legacy `dot://` navigation aliases, Dotted Home theme identifiers and literal dot CSS/geometry names.
+
+Check with `npm run docs:generate`, `npm run check`, and hidden targeted Electron suites (`pass5a`, `pass5f`, `draw`, `visualizer`, `mcp`, `feedback`, `updatefeed`).

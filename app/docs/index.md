@@ -9,7 +9,7 @@ The [architecture log](../ARCHITECTURE.md) is historical and append-only.
 
 - [Workflow](workflow.md): execution depth, evidence, review and maintenance.
 - [Testing](testing.md): safe commands, suite routing and native limitations.
-- [Using Epoch](using-dot.md): product controls and everyday usage.
+- [Using Epoch](using-epoch.md): product controls and everyday usage.
 - [README](../README.md): orientation, development setup and build routes.
 - [Catalog](catalog.json): source coverage, file ownership, decision summaries and edges.
 - [Decision index](decisions/index.md): generated history router, including both legacy §75 keys.

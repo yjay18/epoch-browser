@@ -103,9 +103,9 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 §193: Snooze in the tab menu closes a tab and `snooze.wake` reopens it at the chosen time (`snoozed.json`).
 
-§194: `/outline` shows the page's headings as a native menu; the page preload's `dot:read-mark` keeps where you stopped (memory only).
+§194: `/outline` shows the page's headings as a native menu; the page preload's `epoch:read-mark` keeps where you stopped (memory only).
 
-§195: Quick settings › Volume sets a tab's media volume in every frame (`tabs:volume`, `dot:volume`).
+§195: Quick settings › Volume sets a tab's media volume in every frame (`tabs:volume`, `epoch:volume`).
 
 §198: `/tile` pins a box of the page as an always-on-top window showing that part of the live page (`live-tile.js`).
 

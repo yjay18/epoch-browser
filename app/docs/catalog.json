@@ -4873,6 +4873,14 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "428": {
+      "summary": "Rename internal identifiers, IPC channels, storage keys and plugin manifests to Epoch",
+      "areas": ["build-install", "shell-ipc", "tabs-navigation", "internal-pages-docs", "dashboards-widgets", "voice-media", "extensions-plugins", "privacy-blocking", "storage-import-recovery", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "426", "scope": "Complete internal Epoch renames with Dot fallbacks and migrations"},
+        {"kind": "amends", "target": "228", "scope": "Update Smoked mapping fingerprint for data-epoch-* and .epoch-* selectors"}
+      ]
+    },
     "427": {
       "summary": "Use the Aperture E for Epoch Browser",
       "areas": ["build-install", "shell-ipc", "voice-media", "internal-pages-docs"],

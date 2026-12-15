@@ -14,7 +14,7 @@ Open only the linked section of `app/ARCHITECTURE.md`; do not load the entire lo
 Area pages own current rules; the architecture log owns historical rationale.
 [Workflow](app/docs/workflow.md) owns execution depth, evidence and review.
 [Testing](app/docs/testing.md) owns safe commands and suite selection.
-[Using Epoch](app/docs/using-dot.md) owns product guidance.
+[Using Epoch](app/docs/using-epoch.md) owns product guidance.
 
 ## Work and evidence
 
@@ -33,7 +33,7 @@ Never claim a check or interaction passed without observing its result.
 Run `cd app && npm run check`; it includes docs drift and every existing Node check.
 Select additional checks by area and risk using [testing.md](app/docs/testing.md).
 Never use real Epoch or legacy Dot data (`~/Library/Application Support/Epoch Browser` or `~/Library/Application Support/Dot`) in tests.
-Never use real browser profiles, the Keychain or `~/.config/dot/test-keys.env` in tests.
+Never use real browser profiles, the Keychain or `~/.config/epoch/test-keys.env` (or legacy `~/.config/dot/test-keys.env`) in tests.
 Use disposable fixture paths, fake providers and mocked secrets/devices only.
 Never launch the packaged app in tests; tests stay hidden with no owner-screen windows.
 Never run e2e while another agent edits the same worktree.

@@ -353,7 +353,7 @@ options when available or turn it off. **Browse Chrome Web Store** opens the sto
 new tab. **Developer tools** contains **Load unpacked extension…** for local folders.
 
 The **Plugins** section on that page shows your shared library. In **Developer tools**,
-**Load unpacked plugin…** chooses a directory with `dot-plugin.json`.
+**Load unpacked plugin…** chooses a directory with `epoch-plugin.json` (or legacy `dot-plugin.json`).
 Epoch watches it. Themes/skins are validated data/CSS and update live with undo. Background/transition code changes
 wait for a separate sandboxed **preview**, then **Apply** or **Discard**. The last ten versions are kept separately
 for each profile; any can be restored. **Remove** moves the library entry to the macOS Trash and leaves an unpacked
@@ -361,7 +361,7 @@ source folder alone. Settings and the old Start page panel both control the wrap
 stay hidden unless **Show in bar** is on.
 
 Plugins can draw canvas, WebGL, SVG, video or HTML/CSS, but cannot read browser data, call IPC/Node, reach other
-profiles, or use the network. Their only browser API is `dotPlugin.ready/done/getContext/onContext/settings/onSettings/log`,
+profiles, or use the network. Their only browser API is `epochPlugin.ready/done/getContext/onContext/settings/onSettings/log` (with legacy `dotPlugin` alias),
 plus `openDashboard(name)`, which Epoch honours only for a start-page background right after a real click and only for
 one of your own dashboards. Requested sound needs the owner's switch; interactive controls can also be switched off.
 The bundled transitions are the Hong Kong street (the default), Fade (0.4 s) and Epoch dissolve (about 1.5 s), which

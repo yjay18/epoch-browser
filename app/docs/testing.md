@@ -50,7 +50,7 @@ Use an absolute output directory for screenshots. See [shot.js](../shot.js) `EXP
 for the current expected count; do not copy a count into documentation.
 `--no-shots` skips screenshot coverage; report that limitation explicitly.
 
-For steering, queued questions, approvals, site prompts, docked chat and Ghost tabs, set `DOT_SHOT_PASSES=passAgentControl` on the locked shot command. This opt-in pass stages synthetic tasks on loopback pages with no model or permission grant. It also checks the bar at 760px and Ghost tab controls down to 390px. Pair it with `asks,ui,chatui,yescards,mention,devtoolschat,pass6,phaseD,pass45` for real actions, focus, replay and delivery.
+For steering, queued questions, approvals, site prompts, docked chat and Ghost tabs, set `EPOCH_SHOT_PASSES=passAgentControl` on the locked shot command. This opt-in pass stages synthetic tasks on loopback pages with no model or permission grant. It also checks the bar at 760px and Ghost tab controls down to 390px. Pair it with `asks,ui,chatui,yescards,mention,devtoolschat,pass6,phaseD,pass45` for real actions, focus, replay and delivery.
 The `packaged` suite inspects package paths/fuses; it never launches the packaged application.
 Native harnesses must retain hidden windows, mock Keychain, device stubs and throwaway paths.
 Do not run live camera, microphone, picture-in-picture or real macOS full-screen experiments as tests.
@@ -95,7 +95,7 @@ the required gate includes all five plus the existing downloads checks.
 
 `node test/wave2-keys.js` checks legacy shortcut preservation and clipboard refusal for warnings/app-owned files. `node importers/chromium.js` and `node test/wave3-import.js` enforce the Helium service/account with synthetic login decryption; the importer self-check also mocks both security CLI lookups.
 
-`w2keys` also covers bundled bang suggestions, native MRU cycling from page/bar and copy-link input with an in-memory clipboard. `w3import` covers the synthetic Helium picker/preview. Existing `shot.js` passes `passWave2Keys` and `passWave3Import` capture the IMDB suggestion, shared shortcut rows and Helium source list. Select those two capture passes with `DOT_SHOT_PASSES=passWave2Keys,passWave3Import test/electron-lock.sh npm run shot -- /tmp/dot-w33-shots`. No additional suite or capture count is introduced.
+`w2keys` also covers bundled bang suggestions, native MRU cycling from page/bar and copy-link input with an in-memory clipboard. `w3import` covers the synthetic Helium picker/preview. Existing `shot.js` passes `passWave2Keys` and `passWave3Import` capture the IMDB suggestion, shared shortcut rows and Helium source list. Select those two capture passes with `EPOCH_SHOT_PASSES=passWave2Keys,passWave3Import test/electron-lock.sh npm run shot -- /tmp/epoch-w33-shots`. No additional suite or capture count is introduced.
 
 Light depth selects affected checks; full depth includes boundary consumers and broad regressions.
 The mandatory Node gate stays the same. Native omissions must remain visible in the report.
@@ -109,7 +109,7 @@ Read its fixture setup and security limitations in §21 before a separately auth
 The lock uses `/tmp/dot-electron.lock` with PID/start-time identity and ordered tickets.
 Do not delete a live lock or kill unrelated Electron processes to make progress.
 The runner’s default idle limits are eight minutes per chunk and twenty for screenshots.
-`DOT_E2E_IDLE_MIN` can explicitly change that timeout; it is not a correctness fix.
+`EPOCH_E2E_IDLE_MIN` can explicitly change that timeout; it is not a correctness fix.
 Known timing-sensitive checks include `test/w9-bgread.js` (300 ms races),
 `test/wave5-base.js` (25/80 ms abort race) and Electron readiness/animation captures.
 If a check fails under load, retain the failure, rerun it alone after work settles and report both results.
@@ -143,25 +143,25 @@ the callout cannot advance early; `test/welcome-example.js` asserts restoration
 before close. `passAiOff` adds welcome-dark and welcome-narrow-light/dark scenes
 over Dotted Home, and uses paid rows for its connected/error provider capture.
 Run `node test/run-parallel.js --only welcome,tourtargets,aioff --no-shots` and
-`DOT_SHOT_PASSES=passAiOff test/electron-lock.sh npm run shot -- /tmp/dot-w34-welcome`
+`EPOCH_SHOT_PASSES=passAiOff test/electron-lock.sh npm run shot -- /tmp/epoch-w34-welcome`
 for separate hidden interaction and visual evidence. Do not run them during edits.
 
 
 §§243–245 Node checks: `node test/release.js`, `node test/updatefeed.js`,
 `node test/feedback.js` (all included in `npm run check`). Build/sign/notary runners
 are fakes; configuration uses disposable files. Hidden `feedback,updatefeed`
-use a temporary DOT_RELEASE_CONFIG and a local HTTP receiver; test mode refuses
+use a temporary EPOCH_RELEASE_CONFIG and a local HTTP receiver; test mode refuses
 update staging. Run separately after edits:
 
 ```sh
 node test/run-parallel.js --only feedback,updatefeed --no-shots
-DOT_SHOT_PASSES=passFeedback test/electron-lock.sh npm run shot -- /tmp/dot-w36-feedback-shots
+EPOCH_SHOT_PASSES=passFeedback test/electron-lock.sh npm run shot -- /tmp/epoch-w36-feedback-shots
 ```
 
 The shot sends nothing. It adds one image to shot.js's expected count. Native
 regression coverage for shared modal guards: `welcome,tourtargets,w2keys`.
 
-§§247–252 expand `node test/release.js`, `node test/updatefeed.js`, `node test/quiet-launch.js`, `node keys.js`, `node build/after-pack.js` (all in `npm run check`) and hidden `updatefeed` (including two-profile single-download/single-prompt and install-lock checks using injected fakes, never real moves or quits). Capture Settings › About and update cards with `DOT_SHOT_PASSES=passF test/electron-lock.sh npm run shot -- /tmp/dot-w37-about-shots`.
+§§247–252 expand `node test/release.js`, `node test/updatefeed.js`, `node test/quiet-launch.js`, `node keys.js`, `node build/after-pack.js` (all in `npm run check`) and hidden `updatefeed` (including two-profile single-download/single-prompt and install-lock checks using injected fakes, never real moves or quits). Capture Settings › About and update cards with `EPOCH_SHOT_PASSES=passF test/electron-lock.sh npm run shot -- /tmp/epoch-w37-about-shots`.
 
 §257 hidden suite `visualizer` exercises owner entry points and capture lifetime.
 §339 adds band isolation, gain, decay and frame-rate checks to `node test/visualizer-sync.js`. The design capture writes 52 PNGs. For each design inspect calm, build, drop, verse and chorus, then check mini and the Home clock against the music.
@@ -176,21 +176,21 @@ panel's native bounds against every display before calling `showInactive()`
 and skips the show if macOS clamps those bounds onto any display. It compares
 focused window and WebContents and checks that hiding the panel releases
 capture. The regular gate keeps all panels hidden. To run the offscreen probe
-in a main session, add `DOT_VIZ_PANEL_NATIVE=1` to a visualizer-only run.
+in a main session, add `EPOCH_VIZ_PANEL_NATIVE=1` to a visualizer-only run.
 §260 exercises the registered
 permission handler, the listener’s MediaRecorder on a synthetic stream, and a
 loopback ElevenLabs endpoint for lyric policy, cancellation and accounting. From `app/`:
 
 ```sh
 env -u ELECTRON_RUN_AS_NODE node test/run-parallel.js --only visualizer,listen,stt --no-shots
-test/electron-lock.sh env -u ELECTRON_RUN_AS_NODE ./node_modules/.bin/electron test/visualizer-shots.js /tmp/dot-visualizer-shots
-test/electron-lock.sh env -u ELECTRON_RUN_AS_NODE ./node_modules/.bin/electron test/visualizer-reader-shots.js /tmp/dot-reader-shots
+test/electron-lock.sh env -u ELECTRON_RUN_AS_NODE ./node_modules/.bin/electron test/visualizer-shots.js /tmp/epoch-visualizer-shots
+test/electron-lock.sh env -u ELECTRON_RUN_AS_NODE ./node_modules/.bin/electron test/visualizer-reader-shots.js /tmp/epoch-reader-shots
 ```
 
 §412. Compare the live Paradox handovers with the clock at 30, 60 and 120 Hz. Run each rate in its own output directory. This uses synthetic beats and hidden Electron. Dwell frames advance at 10 Hz. The three seconds before the scheduled exit and the handover run at the selected rate. It saves the adjacent rendered images on both sides for comparison, checks for lost or black frames and measures average per-channel change on an 80 × 45 sample. The 12-level bound applies to the exposures that should match, including the night desk, drawn sheet, entrance and eclipse. The script does not measure realtime throughput.
 
 ```sh
-test/electron-lock.sh env -u ELECTRON_RUN_AS_NODE ./node_modules/.bin/electron test/paradox-shots.js /tmp/dot-journey-30 --journey 30
+test/electron-lock.sh env -u ELECTRON_RUN_AS_NODE ./node_modules/.bin/electron test/paradox-shots.js /tmp/epoch-journey-30 --journey 30
 ```
 
 §295 adds `node test/paradox-act4-geometry.js` to the Node gate. It samples the same part layout that the Act IV renderer consumes, including the shared front-face projection and exploded layers. The test checks rendered tooth outlines, pitch-center distance, inverse tooth speeds and the escape wheel’s beat lock without WebGL.
@@ -211,6 +211,6 @@ test/electron-lock.sh env -u ELECTRON_RUN_AS_NODE ./node_modules/.bin/electron t
 
 Physical output and playback on real media services remain manual checks.
 
-The hidden `draw` suite covers Library search, placement and saved selections. Select `passDrawLibrary` with `DOT_SHOT_PASSES` for the light and dark Library captures.
+The hidden `draw` suite covers Library search, placement and saved selections. Select `passDrawLibrary` with `EPOCH_SHOT_PASSES` for the light and dark Library captures.
 
 §330 checks the plotter score and projected geometry with the two paradox-act8 Node checks.
