@@ -20,9 +20,9 @@ function copyStarter(id, dest) {
   if (id === 'road') {
     fs.copyFileSync(require('./paths').HOME_FILE, path.join(dest, 'background.html'));
     fs.cpSync(path.join(require('./paths').SITE_DIR, 'cars'), path.join(dest, 'cars'), { recursive: true });
-    const m = JSON.parse(fs.readFileSync(path.join(dest, 'dot-plugin.json')));
+    const m = JSON.parse(fs.readFileSync(path.join(dest, 'epoch-plugin.json')));
     m.assets = fs.readdirSync(path.join(dest, 'cars')).filter(f => f.endsWith('.js')).map(f => 'cars/' + f);
-    writePrivate(path.join(dest, 'dot-plugin.json'), JSON.stringify(m));
+    writePrivate(path.join(dest, 'epoch-plugin.json'), JSON.stringify(m));
   }
 }
 function starterSnapshot(id) {
@@ -108,8 +108,9 @@ function renewModes() {
     const dest = path.join(library, id);
     try {
       const s = F.snapshot(dest);
+      const mf = F.manifestFile(dest);
       // Extra owner files (including unpacked pointers) must never be removed by renewal.
-      if (!fs.lstatSync(dest).isSymbolicLink() && earlierMaterial(id, s) && fs.readdirSync(dest).sort().join() === ['dot-plugin.json', ...Object.keys(s.files)].sort().join() && fs.readFileSync(path.join(dest, 'dot-plugin.json'), 'utf8') === fs.readFileSync(path.join(__dirname, 'plugin-starters', id, 'dot-plugin.json'), 'utf8').replace('"author": "Epoch"', '"author": "Dot"')) {
+      if (!fs.lstatSync(dest).isSymbolicLink() && earlierMaterial(id, s) && fs.readdirSync(dest).sort().join() === [mf, ...Object.keys(s.files)].sort().join() && fs.readFileSync(path.join(dest, mf), 'utf8') === fs.readFileSync(path.join(__dirname, 'plugin-starters', id, 'epoch-plugin.json'), 'utf8').replace('"author": "Epoch"', '"author": "Dot"')) {
         fs.rmSync(dest, { recursive: true }); copyStarter(id, dest);
       }
     } catch {} // missing, edited and invalid packages stay exactly as they are
@@ -412,7 +413,7 @@ function register(c) {
 function dispose() { for (const w of watchers.values()) w.close(); watchers.clear(); }
 module.exports = { N, isInitialized:()=>!!library, init, of, create, reload, loadUnpacked, remove, look, autoTheme, transition, commands, codeChanged, onChange, register, dispose, entries, _setTrash: fn => { trash = fn; } };
 if (require.main === module) {
-  const a = require('node:assert/strict'), os = require('node:os'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-plugins-'));
+  const a = require('node:assert/strict'), os = require('node:os'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-plugins-'));
   (async () => { try {
     const profiles = require('./profiles'); await profiles.init(tmp); init(tmp);
     const A = profiles.fallback(), B = { id: 'testbbbb', name: 'other', dir: path.join(tmp, 'Profiles/testbbbb') }; fs.mkdirSync(B.dir);
@@ -575,10 +576,13 @@ if (require.main === module) {
     // 46: v3 libraries and untouched cached versions renew; edits, previews and saved settings stay.
     const lib3 = path.join(tmp, 'lib3/Shared/plugins'), starter = id => path.join(__dirname, 'plugin-starters', id); fs.mkdirSync(lib3, { recursive: true });
     const oldFade = F.snapshot(starter('fade')); oldFade.manifest.author = 'Dot';
+    oldFade.files['transition.js'] = Buffer.from(bytes(oldFade, 'transition.js').replaceAll('epochPlugin', 'dotPlugin')).toString('base64');
     a.ok(beforeEpoch('fade', oldFade));
     const legacyFade = path.join(tmp, 'old-fade');
     fs.cpSync(starter('fade'), legacyFade, { recursive: true });
+    fs.rmSync(path.join(legacyFade, 'epoch-plugin.json'));
     fs.writeFileSync(path.join(legacyFade, 'dot-plugin.json'), JSON.stringify(oldFade.manifest));
+    fs.writeFileSync(path.join(legacyFade, 'transition.js'), bytes(oldFade, 'transition.js'));
     a.deepEqual(installedSnapshot(legacyFade, legacyFade), starterSnapshot('fade'));
     a.deepEqual(installedSnapshot(legacyFade, lib3), oldFade, 'unpacked plugin is left alone');
     fs.appendFileSync(path.join(legacyFade, 'transition.js'), '\n// mine');
@@ -587,6 +591,7 @@ if (require.main === module) {
     oldFade.files['transition.js'] = Buffer.from(bytes(oldFade, 'transition.js').replace('||.1', '||.2')).toString('base64');
     a.ok(earlier('fade', oldFade), 'the real section 44 release is recognised');
     fs.cpSync(starter('fade'), path.join(lib3, 'fade'), { recursive: true });
+    fs.rmSync(path.join(lib3, 'fade/epoch-plugin.json'));
     fs.writeFileSync(path.join(lib3, 'fade/dot-plugin.json'), JSON.stringify(oldFade.manifest));
     fs.writeFileSync(path.join(lib3, 'fade/transition.js'), bytes(oldFade, 'transition.js'));
     fs.cpSync(starter('dot-dissolve'), path.join(lib3, 'dot-dissolve'), { recursive: true });
@@ -611,20 +616,23 @@ if (require.main === module) {
     x.set('paper', { enabled: true }); x.configure({ skins: { bar: ['paper'], tabs: ['paper'] } }); a.equal(look(A).skins.length, 2); a.equal(look(B).skins.length, 0);
     x.patch('dot-light', { tokens: { accent: '#cc5522' } }); a.equal(look(A).tokens.accent, '#cc5522'); x.undo('dot-light'); a.equal(look(A).tokens.accent, '#c84f22');
     a.throws(() => x.patch('dot-light', { tokens: { bg: 'url(https://bad.test)' } })); a.throws(() => x.patch('paper', { css: { bar: '.bar {height:0}' } }));
-    const before = x.current('fade').files['transition.js']; x.patch('fade', { files: { 'transition.js': 'dotPlugin.ready(); dotPlugin.done();' } });
+    const before = x.current('fade').files['transition.js']; x.patch('fade', { files: { 'transition.js': 'epochPlugin.ready(); epochPlugin.done();' } });
     a.equal(x.current('fade').files['transition.js'], before); a.ok(x.edit('fade').pending); a.throws(() => x.resolve('fade', true), /preview/);
     x.resolve('fade', false); a.equal(x.current('fade').files['transition.js'], before);
-    x.patch('fade', { files: { 'transition.js': 'dotPlugin.done();' } }); x.markPreview('fade'); x.resolve('fade', true); a.notEqual(x.current('fade').files['transition.js'], before); x.undo('fade'); a.equal(x.current('fade').files['transition.js'], before);
+    x.patch('fade', { files: { 'transition.js': 'epochPlugin.done();' } }); x.markPreview('fade'); x.resolve('fade', true); a.notEqual(x.current('fade').files['transition.js'], before); x.undo('fade'); a.equal(x.current('fade').files['transition.js'], before);
     x.configure({ auto: { mode: 'time', day: 'dot-light', night: 'dot-dark', schedule: [] } }); a.equal(autoTheme(x, new Date(2026, 1, 1, 12)), 'dot-light'); a.equal(autoTheme(x, new Date(2026, 1, 1, 23)), 'dot-dark');
     x.configure({ auto: { ...x.data.auto, mode: 'system' } }); a.equal(autoTheme(x, new Date(), true), 'dot-dark'); a.equal(autoTheme(x, new Date(), false), 'dot-light');
     x.configure({ auto: { ...x.data.auto, mode: 'schedule', schedule: [{ at: '07:00', theme: 'dot-light' }, { at: '19:00', theme: 'dot-dark' }] } }); a.equal(autoTheme(x, new Date(2026, 1, 1, 2)), 'dot-dark'); a.equal(autoTheme(x, new Date(2026, 1, 1, 8)), 'dot-light');
     x.configure({ transitions: { default: 'fade', random: ['fade','dot-dissolve'], pairs: { 'home>work': 'dot-dissolve', 'work>home': '' } } }); a.equal(transition(A,'home','work'), 'dot-dissolve'); a.equal(transition(A,'work','home'), null); a.equal(transition(A,'a','b', () => 0), 'fade'); a.equal(transition(A,'a','b', () => .99), 'dot-dissolve');
-    const dev = path.join(tmp,'dev'); fs.mkdirSync(dev); const mf = { id:'test-art',name:'Test art',version:'1.0.0',author:'Test',description:'local test',provides:['background'],entries:{background:'art.html'},assets:[],settings:{flag:{type:'boolean',label:'flag',default:false}},capabilities:['interactive'],commands:[{command:'/test-art',description:'set flag',setting:'flag',value:true}] }; fs.writeFileSync(path.join(dev,'dot-plugin.json'),JSON.stringify(mf)); fs.writeFileSync(path.join(dev,'art.html'),'<head></head><script>dotPlugin.ready()</script>');
+    const dev = path.join(tmp,'dev'); fs.mkdirSync(dev); const mf = { id:'test-art',name:'Test art',version:'1.0.0',author:'Test',description:'local test',provides:['background'],entries:{background:'art.html'},assets:[],settings:{flag:{type:'boolean',label:'flag',default:false}},capabilities:['interactive'],commands:[{command:'/test-art',description:'set flag',setting:'flag',value:true}] }; fs.writeFileSync(path.join(dev,'epoch-plugin.json'),JSON.stringify(mf)); fs.writeFileSync(path.join(dev,'art.html'),'<head></head><script>epochPlugin.ready()</script>');
     a.equal(loadUnpacked(dev).id,'test-art'); x.set('test-art',{enabled:true, settings:{flag:true}}); a.equal(y.state('test-art').enabled,false); a.equal(y.state('test-art').settings.flag,false); a.equal(x.state('test-art').settings.flag,true);
     a.throws(()=>x.set('test-art',{settings:{flag:1}})); a.throws(()=>x.set('test-art',{sound:true})); a.throws(()=>loadUnpacked(dev));
     const disk = path.join(dev,'art.html'); fs.writeFileSync(disk,'<head></head><p>preview</p>'); reload('test-art'); a.ok(x.edit('test-art').pending); a.ok(!Buffer.from(x.current('test-art').files['art.html'],'base64').toString().includes('preview')); x.resolve('test-art',false);
-    const m2={...mf,id:'bad-art',entries:{background:'../escape.html'}}; fs.writeFileSync(path.join(dev,'dot-plugin.json'),JSON.stringify(m2)); a.throws(()=>F.snapshot(dev),/entry|path/); fs.writeFileSync(path.join(dev,'dot-plugin.json'),JSON.stringify(mf));
-    fs.symlinkSync(require('./paths').HOME_FILE,path.join(dev,'link.html')); fs.writeFileSync(path.join(dev,'dot-plugin.json'),JSON.stringify({...mf,assets:['link.html']})); a.throws(()=>F.snapshot(dev),/symlink/); fs.writeFileSync(path.join(dev,'dot-plugin.json'),JSON.stringify(mf));
+    const m2={...mf,id:'bad-art',entries:{background:'../escape.html'}}; fs.writeFileSync(path.join(dev,'epoch-plugin.json'),JSON.stringify(m2)); a.throws(()=>F.snapshot(dev),/entry|path/); fs.writeFileSync(path.join(dev,'epoch-plugin.json'),JSON.stringify(mf));
+    fs.symlinkSync(require('./paths').HOME_FILE,path.join(dev,'link.html')); fs.writeFileSync(path.join(dev,'epoch-plugin.json'),JSON.stringify({...mf,assets:['link.html']})); a.throws(()=>F.snapshot(dev),/symlink/); fs.writeFileSync(path.join(dev,'epoch-plugin.json'),JSON.stringify(mf));
+    const legUser = path.join(tmp, 'legacy-user'); fs.mkdirSync(legUser); fs.writeFileSync(path.join(legUser, 'dot-plugin.json'), JSON.stringify({ ...mf, id: 'legacy-art' })); fs.writeFileSync(path.join(legUser, 'art.html'), '<head></head><script>dotPlugin.ready()</script>');
+    a.equal(loadUnpacked(legUser).id, 'legacy-art', 'legacy dot-plugin.json folder loads');
+    x.set('legacy-art', { enabled: true }); a.equal(x.state('legacy-art').enabled, true);
     for(let i=0;i<N+2;i++)x.patch('dot-light',{tokens:{accent:'#1122'+i.toString(16).padStart(2,'0')}});
     a.equal(x.edit('dot-light').versions.length,N);x.undo('dot-light');x.undo('dot-light');
     a.equal(JSON.parse(bytes(x.current('dot-light'),'tokens.json')).accent,'#1122'+(N-1).toString(16).padStart(2,'0'),'repeated undo walks back instead of toggling redo');

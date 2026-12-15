@@ -190,7 +190,7 @@ async function main() {
   // --- home tab
   const home = tabs.wcOf(tabs.homeTab({ create: true }));
   await until(() => homeReady(home, P0));
-  check('home url has embed=1', /__dot_home__\.html\?embed=1$/.test(home.getURL()), home.getURL());
+  check('home url has embed=1', /__epoch_home__\.html\?embed=1$/.test(home.getURL()), home.getURL());
   check('home page own top bar hidden', await home.executeJavaScript(`[...document.querySelectorAll('.chrome,.hud')].every(n=>getComputedStyle(n).display==='none')`));
 
   // --- IPC contract through window.dot

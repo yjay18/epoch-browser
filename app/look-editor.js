@@ -35,7 +35,7 @@ if(require.main===module){
     s.undo('dot-dark');a.equal(plugins.look(P).tokens.accent,'#ff6a2b');
     a.throws(()=>tool(P,{id:'dot-dark',patch:'{"tokens":{"password":"x"}}'}));a.throws(()=>tool(P,{id:'dot-dark',patch:'{"tokens":{"accent":42}}'}));
     s.configure({liveEditing:false});a.equal((await change(P,'red')).ok,false);a.equal(calls,1);a.throws(()=>tool(P,{id:'dot-dark',patch:'{"tokens":{"accent":"#fff"}}'}),/off/);
-    s.configure({liveEditing:true});a.equal(tool(P,{id:'fade',patch:'{"files":{"transition.js":"dotPlugin.done()"}}'}).preview,true);
+    s.configure({liveEditing:true});a.equal(tool(P,{id:'fade',patch:'{"files":{"transition.js":"epochPlugin.done()"}}'}).preview,true);
     const Pi=profiles.ephemeral(P);
     a.throws(()=>tool(Pi,{id:'dot-dark',patch:'{"tokens":{"accent":"#123456"}}'}),{code:'incognito'});
     a.equal((await change(Pi,'blue')).error,'incognito');a.equal(calls,1);

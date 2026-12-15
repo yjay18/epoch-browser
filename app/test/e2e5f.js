@@ -19,7 +19,7 @@ module.exports = async h => {
   const BASE = `http://127.0.0.1:${fake.address().port}`, forecasts = () => hits.filter(u => u.startsWith('/v1/forecast'));
   const js = (wc, code) => wc.executeJavaScript(code).catch(e => ({ error: e.message }));
   const state = wc => js(wc, 'window.hkStreet ? hkStreet.state() : null');
-  const ctxOf = wc => js(wc, 'dotPlugin.getContext()');
+  const ctxOf = wc => js(wc, 'epochPlugin.getContext()');
   const homeId = () => tabs.homeTab(), hwc = () => tabs.wcOf(homeId());
   const settled = () => until(() => !host.transitions.has(P0.id), 12000);
   const goHome = async () => { if (tabs.list().tabs.find(t => t.id === tabs.activeId())?.internal === 'dashboard') { await S('dot.dashboards.home()'); await settled(); } tabs.activate(homeId()); };
@@ -108,10 +108,10 @@ module.exports = async h => {
 
     // ---- a click on a sign opens that dashboard; the host opens only a real one, after a real click
     await streetReady(); await sleep(300);
-    await js(hwc(), `dotPlugin.openDashboard('work')`); await sleep(500);
+    await js(hwc(), `epochPlugin.openDashboard('work')`); await sleep(500);
     check('without a click a background cannot open a dashboard', !host.transitions.has(P0.id) && tabs.activeId() === homeId());
     const click = (wc, x, y) => { for (const type of ['mouseMove', 'mouseDown', 'mouseUp']) wc.sendInputEvent({ type, x, y, button: 'left', clickCount: 1 }); };
-    click(hwc(), 20, 20); await js(hwc(), `dotPlugin.openDashboard('settings'); dotPlugin.openDashboard('nope')`); await sleep(500);
+    click(hwc(), 20, 20); await js(hwc(), `epochPlugin.openDashboard('settings'); epochPlugin.openDashboard('nope')`); await sleep(500);
     check('after a click, a name that is not one of the profile\'s dashboards opens nothing', !host.transitions.has(P0.id) && tabs.activeId() === homeId());
     const rects = await js(hwc(), 'hkStreet.signRects()'), W0 = await js(hwc(), 'innerWidth'), rect = rects.find(x => x.slug === 'personal'), cx = Math.round(rect.x + rect.w / 2), cy = Math.round(rect.y + rect.h / 2);
     hwc().sendInputEvent({ type: 'mouseMove', x: cx, y: cy });
@@ -123,10 +123,10 @@ module.exports = async h => {
     check('...and flies to that sign: its slot, and its side of the street', !!fl && fl.slot === rect.slot && fl.side === (rect.x + rect.w / 2 > W0 / 2 ? 1 : -1), { fl, rect, W0 });
     await settled();
     const bg = D.backgrounds.get(P0.id);
-    if (bg) { await until(async () => (await state(bg.view.webContents))?.ready, 5000); click(bg.view.webContents, 30, 30); await js(bg.view.webContents, `dotPlugin.openDashboard('work')`); await sleep(500); }
+    if (bg) { await until(async () => (await state(bg.view.webContents))?.ready, 5000); click(bg.view.webContents, 30, 30); await js(bg.view.webContents, `epochPlugin.openDashboard('work')`); await sleep(500); }
     check('a dashboard\'s own background cannot open dashboards', !host.transitions.has(P0.id) && Wr.dashboardName === 'personal', { bg: !!bg });
     tr = host.startTransition(P0, 'personal', 'studio'); await until(async () => (await state(tr.view.webContents))?.ready, 5000);
-    click(tr.view.webContents, 30, 30); await js(tr.view.webContents, `dotPlugin.openDashboard('work')`); await sleep(500);
+    click(tr.view.webContents, 30, 30); await js(tr.view.webContents, `epochPlugin.openDashboard('work')`); await sleep(500);
     check('a transition cannot open dashboards', Wr.dashboardName === 'personal', Wr.dashboardName); host.endTransition(P0);
 
     // ---- the whole flight, the door step and the hand-off: 2.8 s whichever sign (54), down the street as far as the

@@ -91,7 +91,7 @@ async function homeFixtures() {
   const wc = { getURL: () => url, isLoading: () => loading, isDestroyed: () => destroyed,
     executeJavaScript: code => Promise.resolve(vm.runInNewContext(code, page)) };
   assert.equal(await homeReady(wc, P), false, 'idle about:blank is not Home');
-  url = 'dot-plugin://road/__dot_home__.html?embed=1';
+  url = 'dot-plugin://road/__epoch_home__.html?embed=1';
   assert.equal(await homeReady(wc, P), false, 'a stale City renderer is not the selected Dotted Home');
   url = 'file:///fixture/pages/start.html';
   assert.equal(await homeReady(wc, P), false, 'wait for the Dotted host');
@@ -108,13 +108,15 @@ async function homeFixtures() {
     assert.equal(themes.backgroundId(P), 'road');
     assert.equal(themes.backgroundId(other), null, 'other profiles keep Dotted');
     assert.equal(await homeReady(wc, P), false, 'wait past the old Dotted renderer');
-    url = 'dot-plugin://road/__dot_home__.html?embed=1';
+    url = 'dot-plugin://road/__epoch_home__.html?embed=1';
     assert.equal(await homeReady(wc, P), false, 'Road needs its scene bridge');
     page.dotState = page.dotRun = () => {};
     assert.equal(await homeReady(wc, P), true);
     plugins.configure({ background: 'hk-street' });
     assert.equal(await homeReady(wc, P), false, 'wait for the newly selected plugin');
-    url = 'dot-plugin://hk-street/__dot_home__.html?embed=1';
+    url = 'dot-plugin://hk-street/__epoch_home__.html?embed=1';
+    delete page.dotState; delete page.dotRun;
+    page.epochState = page.epochRun = () => {};
     assert.equal(await homeReady(wc, P), true);
     return 7;
   };

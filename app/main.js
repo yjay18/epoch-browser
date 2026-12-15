@@ -1555,7 +1555,7 @@ function report(obj) {
 }
 
 function runSmoke(W) {
-  const checks = { shell: false, preload: false, home: false, dotRun: false, barH: false };
+  const checks = { shell: false, preload: false, home: false, homeRun: false, barH: false };
   const finish = (ok, error) => report(ok ? { ok, checks } : { ok, checks, error });
   setTimeout(() => finish(false, 'timeout'), SMOKE_TIMEOUT_MS);
   const S = js => W.shellView.webContents.executeJavaScript(js);
@@ -1576,11 +1576,11 @@ function runSmoke(W) {
     const home = W.tabs.homeTab(), row = W.tabs.list().tabs.find(t => t.id === home);
     checks.home = !!row?.homeItem;
     // A deliberately lazy background Home has no document to inspect yet.
-    if (row?.lazy) checks.dotRun = true;
-    else if (row?.internal === 'dashboard') checks.dotRun = await W.tabs.wcOf(home).executeJavaScript("typeof dotDashboard?.current==='function'");
+    if (row?.lazy) checks.homeRun = true;
+    else if (row?.internal === 'dashboard') checks.homeRun = await W.tabs.wcOf(home).executeJavaScript("typeof dotDashboard?.current==='function'");
     else {
       const state = await W.tabs.homeState(home);
-      checks.dotRun = !!state && Array.isArray(state.commands) && state.commands.length > 0;
+      checks.homeRun = !!state && Array.isArray(state.commands) && state.commands.length > 0;
     }
     finish(Object.values(checks).every(Boolean), 'check-failed');
   })().catch(e => { process.stderr.write(`smoke: ${e.message}\n`); finish(false, e.code || 'error'); });

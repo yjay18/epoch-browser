@@ -18,7 +18,7 @@ const context = { from: Q.get('from') || 'home', to: Q.has('to') ? Q.get('to') :
   weather: w === 'off' ? null : w === 'none' ? { city: 'Lisbon', temp: null } : { city: 'Lisbon', temp: 12, unit: 'C', condition: 'cloudy', icon: 'cloud', day: false },
   dashboards: [{ name: 'Work', slug: 'work' }, { name: 'Personal', slug: 'personal' }, { name: 'Studio', slug: 'studio' }, { name: 'Reading list', slug: 'reading-list' }] };
 const hud = document.getElementById('hud'), say = text => { if (!frozen) hud.textContent = text; };
-window.dotPlugin = Object.freeze({
+window.epochPlugin = window.dotPlugin = Object.freeze({
   ready: () => say(document.body.dataset.mode + (document.body.dataset.mode === 'transition' ? ' to ' + context.to : '') + ' · playing'),
   done: () => { say('done · replaying'); setTimeout(() => location.reload(), 1500); },
   openDashboard: name => say('open ' + name),

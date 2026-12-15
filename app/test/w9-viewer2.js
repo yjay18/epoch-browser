@@ -506,7 +506,7 @@ async function ghostRegressions() {
 
   // The model is steered off /split in the full chat.
   await assert.rejects(require('../command-sources').run(P, { command: '/split' }, { fullChat: true }), /show_tabs, not \/split/);
-  const plugin = JSON.parse(fs.readFileSync(path.join(__dirname, '../plugin-starters/skill-browsing/dot-plugin.json'), 'utf8'));
+  const plugin = JSON.parse(fs.readFileSync(path.join(__dirname, '../plugin-starters/skill-browsing/epoch-plugin.json'), 'utf8'));
   assert.ok(JSON.stringify(plugin).includes('"show_tabs"') && require('../skill-format').APIS.includes('show_tabs'));
 
   // Expanding the dock opens the full chat tab on the dock's own conversation (the expand bug), a new chat on a new chat.

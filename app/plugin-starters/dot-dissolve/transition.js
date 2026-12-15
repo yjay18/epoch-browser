@@ -1,6 +1,6 @@
 // Only the two space names become dots. No page picture or page text enters this sandbox.
 let started = false;
-dotPlugin.onContext(c => {
+epochPlugin.onContext(c => {
   if (started) return;
   started = true;
   const canvas = document.querySelector('canvas'), x = canvas.getContext('2d');
@@ -27,8 +27,8 @@ dotPlugin.onContext(c => {
       x.arc(p[0] + (q[0] - p[0]) * k + Math.cos(angle) * scatter, p[1] + (q[1] - p[1]) * k + Math.sin(angle) * scatter, 1.35, 0, 7); x.fill();
     }
     x.globalAlpha = 1;
-    if (t < 1) requestAnimationFrame(frame); else dotPlugin.done();
+    if (t < 1) requestAnimationFrame(frame); else epochPlugin.done();
   }
   requestAnimationFrame(frame);
 });
-dotPlugin.ready();
+epochPlugin.ready();

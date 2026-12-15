@@ -931,7 +931,7 @@ function startPage() {
     const h = hit(e.clientX, e.clientY); if (!h || BG.leaving) return;
     // settle the camera and the sign first, so the transition starts from exactly this picture
     BG.leaving = true; BG.hot = null; wake();
-    setTimeout(() => { BG.par = [0, 0]; BG.vel = [0, 0]; for (const k in BG.gains) BG.gains[k] = 1; stop(); wake(); dotPlugin.openDashboard(h.slug); setTimeout(() => { BG.leaving = false; }, 2000); }, REDUCE ? 0 : 80);
+    setTimeout(() => { BG.par = [0, 0]; BG.vel = [0, 0]; for (const k in BG.gains) BG.gains[k] = 1; stop(); wake(); epochPlugin.openDashboard(h.slug); setTimeout(() => { BG.leaving = false; }, 2000); }, REDUCE ? 0 : 80);
   });
   document.addEventListener('visibilitychange', () => (paused() ? stop() : wake()));
   addEventListener('resize', () => { if (REDUCE) wake(); });
@@ -950,7 +950,7 @@ function shopLight() {
   };
   draw(); addEventListener('resize', draw); requestAnimationFrame(announce); setTimeout(announce, 250);
 }
-function announce() { if (api.ready) return; api.ready = true; api.marks.ready = performance.now(); dotPlugin.ready(); } // once, after the first frame is up
+function announce() { if (api.ready) return; api.ready = true; api.marks.ready = performance.now(); epochPlugin.ready(); } // once, after the first frame is up
 
 // ---------- transition ----------
 const TR = { t0: 0, clock0: 0, end: END, fromHome: false, dest: null, slot: -1, route: DOORS[DOORS.length - 1].route, cam: null, frozen: null, finished: false, timer: 0 };
@@ -973,7 +973,7 @@ function flightFrame(t) {
     lift: ease((q - r.L + 2.6) / 2.6), opacity: 1 - ease((t - END + .2) / .2),
     gains: TR.dest ? { [TR.dest]: 1 + .6 * sstep(t / .35) * (1 - sstep((q / r.sA - .7) / .3)) } : {} }; // the destination's sign lights up as the camera sets off
 }
-function finish() { if (TR.finished) return; TR.finished = true; clearTimeout(TR.timer); api.marks.done = performance.now(); dotPlugin.done(); }
+function finish() { if (TR.finished) return; TR.finished = true; clearTimeout(TR.timer); api.marks.done = performance.now(); epochPlugin.done(); }
 function flightAt(t) {
   const f = flightFrame(Math.min(t, TR.end)); render(f); stage.style.opacity = String(f.opacity);
   if (TR.frozen && t >= TR.end) finish();
@@ -982,7 +982,7 @@ function flight(c, dd) {
   const d = destOf(c);
   TR.fromHome = c.from === 'home'; TR.slot = dd.slot; TR.dest = dd.slot >= 0 ? 'slot:' + dd.slot : null; TR.route = dd.door.route; TR.end = REDUCE ? RM.end : END; TR.clock0 = REDUCE ? 0 : Date.now() / 1000;
   liveSigns(c); setSign('hero', d.name, () => heroSign(d.name, dd.door));
-  if (PV && PV.t != null) { TR.frozen = { t: +PV.t }; flightAt(+PV.t); api.ready = true; dotPlugin.ready(); return; }
+  if (PV && PV.t != null) { TR.frozen = { t: +PV.t }; flightAt(+PV.t); api.ready = true; epochPlugin.ready(); return; }
   TR.t0 = performance.now(); flightAt(0); // the first frame now: it is the start page's picture, so the source can go
   requestAnimationFrame(() => requestAnimationFrame(announce)); setTimeout(announce, 250);
   TR.timer = setTimeout(finish, TR.end * 1000); // the end keeps time even when no frame is drawn (a hidden window)
@@ -1008,7 +1008,7 @@ function begin(c) {
   if (MODE === 'background' && ctx.dashboard) return shopLight();
   if (MODE === 'transition' && !destOf(ctx).dashboard) return cover();
   const dd = MODE === 'transition' ? destDoor(ctx) : null;
-  if (!initGL(dd && dd.door)) { dotPlugin.ready(); if (MODE === 'transition') dotPlugin.done(); return; } // no WebGL2: skip straight to the destination
+  if (!initGL(dd && dd.door)) { epochPlugin.ready(); if (MODE === 'transition') epochPlugin.done(); return; } // no WebGL2: skip straight to the destination
   if (MODE === 'background') { if (PV && PV.t != null) { BG.frozen = { clock: Date.now() / 1000 }; } startPage(); }
   else flight(ctx, dd);
 }
@@ -1021,5 +1021,5 @@ api.hold = ({ t = 0, clock } = {}) => {
 api.state = () => ({ mode: MODE, ready: api.ready, frames: api.frames, paused: MODE === 'background' && paused(), visible: ctx.visible !== false, reduce: REDUCE,
   signs: Object.fromEntries([...DYN].map(([k, d]) => [k, d.text])), gains: { ...BG.gains }, door, marks: { ...api.marks },
   flight: MODE === 'transition' && TR.cam ? { slot: TR.slot, side: TR.route.side, z: TR.route.z, length: Math.round(TR.route.L), end: TR.end, yaw: Math.round(TR.cam.yaw / DEG), x: +TR.cam.pos[0].toFixed(2) } : null });
-dotPlugin.onContext(begin);
+epochPlugin.onContext(begin);
 })();

@@ -397,12 +397,19 @@ async function backup() {
       for (const name of [...more, 'Profiles/default/recall/' + 'd'.repeat(16) + '.bin', 'Profiles/default/art/evil.svg']) fs.rmSync(path.join(root, name));
     }
     const plugin = path.join(root, 'dev-plugin'), installed = path.join(root, 'Shared/plugins/test-art'); fs.mkdirSync(plugin); fs.mkdirSync(installed, { recursive: true });
-    fs.writeFileSync(path.join(plugin, 'dot-plugin.json'), JSON.stringify({ id: 'test-art', name: 'Test art', version: '1.0.0', author: 'Test', description: 'local test', provides: ['background'], entries: { background: 'art.html' }, assets: [], settings: {}, capabilities: ['interactive'], commands: [] }));
+    fs.writeFileSync(path.join(plugin, 'epoch-plugin.json'), JSON.stringify({ id: 'test-art', name: 'Test art', version: '1.0.0', author: 'Test', description: 'local test', provides: ['background'], entries: { background: 'art.html' }, assets: [], settings: {}, capabilities: ['interactive'], commands: [] }));
     fs.writeFileSync(path.join(plugin, 'art.html'), '<head></head><p>Fixture</p>'); fs.writeFileSync(path.join(installed, '.unpacked.json'), JSON.stringify({ path: plugin }));
     const withVault = await B.collect(root, source, true); assert.ok(withVault.files.some(f => f.name.endsWith('vault.bin')));
-    assert.ok(withVault.files.some(f => f.name === 'Shared/plugins/test-art/dot-plugin.json')); assert.ok(!withVault.files.some(f => f.name.endsWith('.unpacked.json')));
+    assert.ok(withVault.files.some(f => f.name === 'Shared/plugins/test-art/epoch-plugin.json')); assert.ok(!withVault.files.some(f => f.name.endsWith('.unpacked.json')));
     const archive = await B.encrypt(withVault, 'a long test password'); assert.ok(!archive.includes('Lisbon') && !archive.includes('never in clear'));
     const restored = await B.decrypt(archive, 'a long test password'); await assert.rejects(B.decrypt(archive, 'wrong password'));
+    // Legacy .dotbackup archive sealed with 'Dot backup v1' AAD and containing dot-plugin.json still decrypts and restores
+    const legacyPayload = { v: 1, at: Date.now(), files: [{ name: 'Shared/plugins/legacy-art/dot-plugin.json', data: Buffer.from('{"id":"legacy-art"}').toString('base64'), sealed: false }] };
+    const lsalt = crypto.randomBytes(16), liv = crypto.randomBytes(12), lk = await require('node:util').promisify(crypto.scrypt)('a long test password', lsalt, 32, { N: 131072, r: 8, p: 1, maxmem: 256 * 1024 * 1024 });
+    const lcipher = crypto.createCipheriv('aes-256-gcm', lk, liv); lcipher.setAAD(Buffer.from('Dot backup v1'));
+    const lbody = Buffer.concat([lcipher.update(JSON.stringify(legacyPayload)), lcipher.final()]);
+    const legacyArchive = JSON.stringify({ v: 1, salt: lsalt.toString('base64'), iv: liv.toString('base64'), tag: lcipher.getAuthTag().toString('base64'), body: lbody.toString('base64') });
+    assert.deepEqual(await B.decrypt(legacyArchive, 'a long test password'), legacyPayload);
     const tampered = JSON.parse(archive); tampered.tag = crypto.randomBytes(16).toString('base64'); await assert.rejects(B.decrypt(JSON.stringify(tampered), 'a long test password'));
     await B.stage(target, restored, dest); assert.ok(!fs.existsSync(path.join(target, 'Profiles/default/settings.json'))); B.applyPending(target);
     for (const name of extra) assert.deepEqual(fs.readFileSync(path.join(target, name)), fs.readFileSync(path.join(root, name)), name + ' round-trips');

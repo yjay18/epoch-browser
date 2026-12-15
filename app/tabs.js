@@ -72,7 +72,7 @@ const parse = s => { try { return new URL(s); } catch { return null; } };
 const codeErr = (code, message) => Object.assign(new Error(message), { code });
 const fileOf = u => { try { return u && u.protocol === 'file:' ? fileURLToPath(u) : null; } catch { return null; } };
 
-function isHomeUrl(url) { const u = parse(url); return fileOf(u) === HOME_FILE || fileOf(u) === path.join(P.PAGES_DIR, 'start.html') || !!u && u.protocol === 'dot-plugin:' && u.pathname === '/__dot_home__.html'; }
+function isHomeUrl(url) { const u = parse(url); return fileOf(u) === HOME_FILE || fileOf(u) === path.join(P.PAGES_DIR, 'start.html') || !!u && u.protocol === 'dot-plugin:' && (u.pathname === '/__epoch_home__.html' || u.pathname === '/__dot_home__.html'); }
 /** Internal-page key for a file: URL, else null. @returns {'settings'|'chat'|'import'|'ghosts'|null} */
 function internalOf(url) { const f = fileOf(parse(url)); if (!f) return null; for (const k in INTERNAL) if (INTERNAL[k].file === f) return k; return null; }
 /** Internal-page key for an `epoch://…` label (case-insensitive), else null. */
@@ -1327,22 +1327,22 @@ function createManager(o) {
     ]).finally(() => clearTimeout(timer));
   }
 
-  /** Waits for the tab's load (<= LOAD_WAIT_MS), then returns window.dotState(). @returns {Promise<HomeState>} */
+  /** Waits for the tab's load (<= LOAD_WAIT_MS), then returns window.epochState() (falling back to window.dotState() for legacy Road). @returns {Promise<HomeState>} */
   async function homeState(id) {
     const t = tabs.get(id);
     if (!t) throw codeErr('no-home', 'no home tab');
     if (!await waitLoad(t, LOAD_WAIT_MS)) throw codeErr('timeout', 'home page did not load');
-    const s = await t.view.webContents.executeJavaScript("typeof dotRun==='function'&&typeof dotState==='function'?dotState():null");
+    const s = await t.view.webContents.executeJavaScript("(() => {const st=typeof epochState==='function'?epochState:typeof dotState==='function'?dotState:null,rn=typeof epochRun==='function'?epochRun:typeof dotRun==='function'?dotRun:null;return st&&rn?st():null;})()");
     if (!s) throw codeErr('no-home', 'start page bridge missing');
     return s;
   }
 
-  /** text must already be an exact command from homeState().commands. Calls window.dotRun(text). */
+  /** text must already be an exact command from homeState().commands. Calls window.epochRun(text) (or window.dotRun for legacy Road). */
   async function homeRun(id, text) {
     const t = tabs.get(id);
     if (!t) throw codeErr('no-home', 'no home tab');
     if (t.plugin && ['/home','/work','/personal','/studio'].includes(text)) { t.plugin.context = {from:t.plugin.context.to || 'home',to:text.slice(1)}; t.plugin.update(); }
-    await t.view.webContents.executeJavaScript(`window.dotRun(${JSON.stringify(text)})`);
+    await t.view.webContents.executeJavaScript(`(() => {const rn=typeof epochRun==='function'?epochRun:dotRun;return rn(${JSON.stringify(text)});})()`);
   }
 
   // ---- agent page adapter ----
@@ -2828,7 +2828,7 @@ if (require.main === module) {
         x.done.resolve(); await flush();
         assert.equal(x.wc.reloads, 0, `${action} during restore cancels its refresh`);
       }
-      for (const url of [HOME_URL, SETTINGS_URL, 'dot-plugin://test/__dot_home__.html']) {
+      for (const url of [HOME_URL, SETTINGS_URL, 'dot-plugin://test/__epoch_home__.html']) {
         const x = lazy(url); F.activate(x.id); x.done.resolve(); await flush();
         assert.equal(x.wc.restored, undefined, 'home, internal and plugin pages load normally');
         assert.equal(x.wc.reloads, 0, 'home, internal and plugin pages do not auto-refresh');

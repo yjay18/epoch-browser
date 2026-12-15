@@ -9,11 +9,11 @@ async function homeReady(wc, profile) {
   const background = themes.backgroundId(profile);
   const url = dotted || !background
     ? pathToFileURL(path.join(require('../paths').PAGES_DIR, 'start.html')).href
-    : `dot-plugin://${background}/__dot_home__.html?embed=1`;
+    : `dot-plugin://${background}/__epoch_home__.html?embed=1`;
   if (wc.getURL() !== url) return false;
   return wc.executeJavaScript(dotted
     ? `document.readyState === 'complete' && (window.__frameReady === true || !!document.querySelector('[data-dotted-clock]'))`
-    : `document.readyState === 'complete' && typeof dotState === 'function' && typeof dotRun === 'function'`);
+    : `document.readyState === 'complete' && (typeof epochState === 'function' && typeof epochRun === 'function' || typeof dotState === 'function' && typeof dotRun === 'function')`);
 }
 
 async function withCity(profile, run) {

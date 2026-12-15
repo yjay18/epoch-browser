@@ -24,7 +24,7 @@ function isCore(cmd) { return CORE_COMMANDS.includes(norm(cmd)); }
 const emptyPrefs = () => Object.fromEntries(PREF_KEYS.map(k => [k, null]));
 
 /**
- * The page's options from what one home tab reports (dotState().commands + the tweak inputs and swatches), checked.
+ * The page's options from what one home tab reports (epochState().commands + the tweak inputs and swatches), checked.
  * @returns {object|null} {time:[…], weather:[…], car:[…], pull:[…], speed:{min,max,step}, depth, dot, accents:[…]}
  */
 function optionsFrom(commands, tweak) {

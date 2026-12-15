@@ -10,7 +10,11 @@ const error = message => { throw Object.assign(new Error(message), { code: 'bad-
 const plain = x => !!x && typeof x === 'object' && !Array.isArray(x) && [Object.prototype, null].includes(Object.getPrototypeOf(x));
 function keys(x, allowed, label) { if (!plain(x) || Object.keys(x).some(k => !allowed.includes(k))) error('invalid ' + label + ' fields'); }
 function text(x, max, label) { if (typeof x !== 'string' || !x.trim() || x.length > max || /[\x00-\x1f]/.test(x)) error('invalid ' + label); return x; }
-function fileName(s) { return typeof s === 'string' && s.length < 200 && !s.startsWith('/') && s.split('/').every(x => /^[a-zA-Z0-9_.-]+$/.test(x) && x !== '.' && x !== '..') && !s.startsWith('__dot_'); }
+function fileName(s) { return typeof s === 'string' && s.length < 200 && !s.startsWith('/') && s.split('/').every(x => /^[a-zA-Z0-9_.-]+$/.test(x) && x !== '.' && x !== '..') && !s.startsWith('__epoch_') && !s.startsWith('__dot_'); }
+function manifestFile(root) {
+  const base = fs.realpathSync(root);
+  return fs.lstatSync(path.join(base, 'epoch-plugin.json'), { throwIfNoEntry: false }) ? 'epoch-plugin.json' : 'dot-plugin.json';
+}
 function safeFile(root, name) {
   if (!fileName(name)) error('invalid plugin file path');
   const base = fs.realpathSync(root), target = path.join(base, name);
@@ -127,7 +131,7 @@ function manifest(m) {
 }
 function files(m) { return [...new Set([...m.provides.flatMap(k => k === 'skill' ? [m.entries.skill.instructions] : k === 'skin' ? Object.values(m.entries.skin) : [m.entries[k]]), ...m.assets])]; }
 function snapshot(root) {
-  const mf = safeFile(root, 'dot-plugin.json'); if (fs.statSync(mf).size > 65536) error('manifest is too large');
+  const mf = safeFile(root, manifestFile(root)); if (fs.statSync(mf).size > 65536) error('manifest is too large');
   const m = manifest(JSON.parse(fs.readFileSync(mf, 'utf8'))), data = {}; let size = 0;
   for (const name of files(m)) { const p = safeFile(root, name), n = fs.statSync(p).size; if (n > 8 * 1024 * 1024 || (size += n) > 24 * 1024 * 1024) error('plugin exceeds size limit'); data[name] = fs.readFileSync(p).toString('base64'); }
   return validateSnapshot({ manifest: m, files: data });
@@ -142,9 +146,9 @@ function validateSnapshot(s) {
   if (m.provides.includes('skin')) for (const f of Object.values(m.entries.skin)) css(Buffer.from(s.files[f], 'base64').toString());
   return { manifest: m, files: { ...s.files } };
 }
-module.exports = { ID, SLOTS, SURFACES, TOKENS, PANEL_IDS, panelSymbols, theme, plain, error, fileName, safeFile, tokens, css, schema, setting, manifest, files, snapshot, validateSnapshot };
+module.exports = { ID, SLOTS, SURFACES, TOKENS, PANEL_IDS, panelSymbols, theme, plain, error, fileName, manifestFile, safeFile, tokens, css, schema, setting, manifest, files, snapshot, validateSnapshot };
 if (require.main === module) {
-  const a = require('node:assert/strict');
+  const a = require('node:assert/strict'), os = require('node:os');
   a.deepEqual(tokens({ accent: '#ff6a2b', 'bar-height': '89px' }), { accent: '#ff6a2b', 'bar-height': '89px' });
   for (const material of ['classic', 'smoked', 'instrument', 'ink', 'phosphor']) a.deepEqual(tokens({ material }), { material });
   for (const material of ['glass', '', 'Smoked', 1]) a.throws(() => tokens({ material }));
@@ -156,6 +160,21 @@ if (require.main === module) {
   for (const modes of [{ light: { bg: 'url(x)' } }, { dark: { modes: {} } }, { light: { panelSymbols: {} } }, { other: {} }, []]) a.throws(() => theme({ modes }));
   a.equal(css('.tab { color: #eee; border-radius: 8px }').length, 1);
   for (const v of ['body {color:red}', '.x {position:fixed}', '@import "x";', '.x {background:url(x)}', '.x {color:var(--x)}', '.x{color:red!important}', '.x{c\\6flor:red}']) a.throws(() => css(v));
-  a.ok(!fileName('../x') && !fileName('x/../y') && !fileName('/tmp/x'));
+  a.ok(!fileName('../x') && !fileName('x/../y') && !fileName('/tmp/x') && !fileName('__epoch_bridge__.js') && !fileName('__dot_bridge__.js'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-pf-'));
+  try {
+    const m = { id: 'p-one', name: 'One', version: '1.0.0', author: 'Test', description: 'desc', provides: ['theme'], entries: { theme: 't.json' }, assets: [], settings: {}, capabilities: [] };
+    const leg = path.join(tmp, 'leg'); fs.mkdirSync(leg);
+    fs.writeFileSync(path.join(leg, 'dot-plugin.json'), JSON.stringify(m));
+    fs.writeFileSync(path.join(leg, 't.json'), '{}');
+    a.equal(snapshot(leg).manifest.id, 'p-one', 'legacy dot-plugin.json loads when epoch-plugin.json absent');
+    fs.writeFileSync(path.join(leg, 'epoch-plugin.json'), JSON.stringify({ ...m, id: 'p-new' }));
+    a.equal(snapshot(leg).manifest.id, 'p-new', 'epoch-plugin.json takes precedence over dot-plugin.json');
+    const sym = path.join(tmp, 'sym'); fs.mkdirSync(sym);
+    fs.writeFileSync(path.join(sym, 'dot-plugin.json'), JSON.stringify(m));
+    fs.writeFileSync(path.join(sym, 't.json'), '{}');
+    fs.symlinkSync(path.join(sym, 'dot-plugin.json'), path.join(sym, 'epoch-plugin.json'));
+    a.throws(() => snapshot(sym), /symlink/, 'symlinked epoch-plugin.json is rejected rather than falling back');
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   console.log('plugin-format self-check ok');
 }

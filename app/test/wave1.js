@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const copy = require('../pages/ui-copy'), icons = require('../pages/panel-presets');
 for (const entry of fs.readdirSync(path.join(__dirname, '../plugin-starters')).filter(n => n.startsWith('skill-'))) {
-  const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '../plugin-starters', entry, 'dot-plugin.json')));
+  const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '../plugin-starters', entry, 'epoch-plugin.json')));
   for (const action of manifest.entries.skill.actions) assert.ok(copy.toolWords[action.name], `Human wording for ${action.name}`);
 }
 assert.equal(copy.toolStatus('read_page'), 'Reading the page');

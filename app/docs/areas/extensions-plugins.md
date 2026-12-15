@@ -71,56 +71,56 @@ close a newer preview or prevent Apply. The lane regression simulates a delayed 
 - [pages/plugins-settings.js](../../pages/plugins-settings.js) — Settings-only controls. Package/model text always becomes text nodes, never HTML.
 - [plugin-format.js](../../plugin-format.js) — Untrusted plugin packages and AI patches meet the same small, deliberately restrictive grammar.
 - [plugin-host.js](../../plugin-host.js) — No plugin preload, IPC, default session or browsing partition. The only bridge is browser postMessage.
-- [plugin-starters/dot-dark/dot-plugin.json](../../plugin-starters/dot-dark/dot-plugin.json) — Bundled plugin manifest: Epoch dark.
+- [plugin-starters/dot-dark/epoch-plugin.json](../../plugin-starters/dot-dark/epoch-plugin.json) — Bundled plugin manifest: Epoch dark.
 - [plugin-starters/dot-dark/tokens.json](../../plugin-starters/dot-dark/tokens.json) — Theme color and typography tokens for dot-dark.
-- [plugin-starters/dot-dissolve/dot-plugin.json](../../plugin-starters/dot-dissolve/dot-plugin.json) — Bundled plugin manifest: Epoch dissolve.
+- [plugin-starters/dot-dissolve/epoch-plugin.json](../../plugin-starters/dot-dissolve/epoch-plugin.json) — Bundled plugin manifest: Epoch dissolve.
 - [plugin-starters/dot-dissolve/transition.css](../../plugin-starters/dot-dissolve/transition.css) — Styles for transition in the dot-dissolve plugin.
 - [plugin-starters/dot-dissolve/transition.html](../../plugin-starters/dot-dissolve/transition.html) — Markup for Epoch dissolve in the dot-dissolve plugin.
 - [plugin-starters/dot-dissolve/transition.js](../../plugin-starters/dot-dissolve/transition.js) — Only the two space names become dots. No page picture or page text enters this sandbox.
-- [plugin-starters/dot-ink/dot-plugin.json](../../plugin-starters/dot-ink/dot-plugin.json) — Bundled plugin manifest: Ink.
+- [plugin-starters/dot-ink/epoch-plugin.json](../../plugin-starters/dot-ink/epoch-plugin.json) — Bundled plugin manifest: Ink.
 - [plugin-starters/dot-ink/tokens.json](../../plugin-starters/dot-ink/tokens.json) — Theme color, typography and material tokens for dot-ink.
-- [plugin-starters/dot-instrument/dot-plugin.json](../../plugin-starters/dot-instrument/dot-plugin.json) — Bundled plugin manifest: Instrument.
+- [plugin-starters/dot-instrument/epoch-plugin.json](../../plugin-starters/dot-instrument/epoch-plugin.json) — Bundled plugin manifest: Instrument.
 - [plugin-starters/dot-instrument/tokens.json](../../plugin-starters/dot-instrument/tokens.json) — Theme color, typography and material tokens for dot-instrument.
-- [plugin-starters/dot-light/dot-plugin.json](../../plugin-starters/dot-light/dot-plugin.json) — Bundled plugin manifest: Epoch light.
+- [plugin-starters/dot-light/epoch-plugin.json](../../plugin-starters/dot-light/epoch-plugin.json) — Bundled plugin manifest: Epoch light.
 - [plugin-starters/dot-light/tokens.json](../../plugin-starters/dot-light/tokens.json) — Theme color and typography tokens for dot-light.
-- [plugin-starters/dot-phosphor/dot-plugin.json](../../plugin-starters/dot-phosphor/dot-plugin.json) — Bundled plugin manifest: Phosphor.
+- [plugin-starters/dot-phosphor/epoch-plugin.json](../../plugin-starters/dot-phosphor/epoch-plugin.json) — Bundled plugin manifest: Phosphor.
 - [plugin-starters/dot-phosphor/tokens.json](../../plugin-starters/dot-phosphor/tokens.json) — Theme color, typography and material tokens for dot-phosphor.
-- [plugin-starters/dot-smoked/dot-plugin.json](../../plugin-starters/dot-smoked/dot-plugin.json) — Bundled plugin manifest: Smoked.
+- [plugin-starters/dot-smoked/epoch-plugin.json](../../plugin-starters/dot-smoked/epoch-plugin.json) — Bundled plugin manifest: Smoked.
 - [plugin-starters/dot-smoked/tokens.json](../../plugin-starters/dot-smoked/tokens.json) — Theme color, typography and material tokens for dot-smoked.
-- [plugin-starters/fade/dot-plugin.json](../../plugin-starters/fade/dot-plugin.json) — Bundled plugin manifest: Fade.
+- [plugin-starters/fade/epoch-plugin.json](../../plugin-starters/fade/epoch-plugin.json) — Bundled plugin manifest: Fade.
 - [plugin-starters/fade/transition.css](../../plugin-starters/fade/transition.css) — Styles for transition in the fade plugin.
 - [plugin-starters/fade/transition.html](../../plugin-starters/fade/transition.html) — Markup for Fade in the fade plugin.
 - [plugin-starters/fade/transition.js](../../plugin-starters/fade/transition.js) — One-shot fade animation using the plugin context and completion bridge.
 - [plugin-starters/hk-street/background.html](../../plugin-starters/hk-street/background.html) — Markup for Hong Kong street in the hk-street plugin.
-- [plugin-starters/hk-street/dot-plugin.json](../../plugin-starters/hk-street/dot-plugin.json) — Bundled plugin manifest: Hong Kong street.
+- [plugin-starters/hk-street/epoch-plugin.json](../../plugin-starters/hk-street/epoch-plugin.json) — Bundled plugin manifest: Hong Kong street.
 - [plugin-starters/hk-street/preview.html](../../plugin-starters/hk-street/preview.html) — Markup for Hong Kong street · preview in the hk-street plugin.
 - [plugin-starters/hk-street/street.css](../../plugin-starters/hk-street/street.css) — Styles for street in the hk-street plugin.
 - [plugin-starters/hk-street/street.js](../../plugin-starters/hk-street/street.js) — Hong Kong street: a night street drawn as halftone dots in real perspective, for two slots of one plugin. background: the start page, seen from…
 - [plugin-starters/hk-street/transition.html](../../plugin-starters/hk-street/transition.html) — Markup for Hong Kong street in the hk-street plugin.
 - [plugin-starters/paper/bar.css](../../plugin-starters/paper/bar.css) — Styles for bar in the paper plugin.
-- [plugin-starters/paper/dot-plugin.json](../../plugin-starters/paper/dot-plugin.json) — Bundled plugin manifest: Paper.
+- [plugin-starters/paper/epoch-plugin.json](../../plugin-starters/paper/epoch-plugin.json) — Bundled plugin manifest: Paper.
 - [plugin-starters/paper/tabs.css](../../plugin-starters/paper/tabs.css) — Styles for tabs in the paper plugin.
 - [plugin-starters/road/background.html](../../plugin-starters/road/background.html) — Markup for Road in the road plugin.
-- [plugin-starters/road/dot-plugin.json](../../plugin-starters/road/dot-plugin.json) — Bundled plugin manifest: Road.
-- [plugin-starters/skill-bookmarks-history/dot-plugin.json](../../plugin-starters/skill-bookmarks-history/dot-plugin.json) — Bundled plugin manifest: Bookmarks &#38; history.
+- [plugin-starters/road/epoch-plugin.json](../../plugin-starters/road/epoch-plugin.json) — Bundled plugin manifest: Road.
+- [plugin-starters/skill-bookmarks-history/epoch-plugin.json](../../plugin-starters/skill-bookmarks-history/epoch-plugin.json) — Bundled plugin manifest: Bookmarks &#38; history.
 - [plugin-starters/skill-bookmarks-history/instructions.md](../../plugin-starters/skill-bookmarks-history/instructions.md) — On-demand bookmarks-history skill instructions and API usage.
-- [plugin-starters/skill-browsing/dot-plugin.json](../../plugin-starters/skill-browsing/dot-plugin.json) — Bundled plugin manifest: Browsing.
+- [plugin-starters/skill-browsing/epoch-plugin.json](../../plugin-starters/skill-browsing/epoch-plugin.json) — Bundled plugin manifest: Browsing.
 - [plugin-starters/skill-browsing/instructions.md](../../plugin-starters/skill-browsing/instructions.md) — On-demand browsing skill instructions and API usage.
-- [plugin-starters/skill-commands/dot-plugin.json](../../plugin-starters/skill-commands/dot-plugin.json) — Bundled plugin manifest: Commands.
+- [plugin-starters/skill-commands/epoch-plugin.json](../../plugin-starters/skill-commands/epoch-plugin.json) — Bundled plugin manifest: Commands.
 - [plugin-starters/skill-commands/instructions.md](../../plugin-starters/skill-commands/instructions.md) — On-demand commands skill instructions and API usage.
-- [plugin-starters/skill-dashboards/dot-plugin.json](../../plugin-starters/skill-dashboards/dot-plugin.json) — Bundled plugin manifest: Dashboards.
+- [plugin-starters/skill-dashboards/epoch-plugin.json](../../plugin-starters/skill-dashboards/epoch-plugin.json) — Bundled plugin manifest: Dashboards.
 - [plugin-starters/skill-dashboards/instructions.md](../../plugin-starters/skill-dashboards/instructions.md) — On-demand dashboards skill instructions and API usage.
-- [plugin-starters/skill-lab/dot-plugin.json](../../plugin-starters/skill-lab/dot-plugin.json) — Bundled plugin manifest: Lab.
+- [plugin-starters/skill-lab/epoch-plugin.json](../../plugin-starters/skill-lab/epoch-plugin.json) — Bundled plugin manifest: Lab.
 - [plugin-starters/skill-lab/instructions.md](../../plugin-starters/skill-lab/instructions.md) — On-demand lab skill instructions and API usage.
-- [plugin-starters/skill-logins/dot-plugin.json](../../plugin-starters/skill-logins/dot-plugin.json) — Bundled plugin manifest: Logins.
+- [plugin-starters/skill-logins/epoch-plugin.json](../../plugin-starters/skill-logins/epoch-plugin.json) — Bundled plugin manifest: Logins.
 - [plugin-starters/skill-logins/instructions.md](../../plugin-starters/skill-logins/instructions.md) — On-demand logins skill instructions and API usage.
-- [plugin-starters/skill-looks/dot-plugin.json](../../plugin-starters/skill-looks/dot-plugin.json) — Bundled plugin manifest: Looks.
+- [plugin-starters/skill-looks/epoch-plugin.json](../../plugin-starters/skill-looks/epoch-plugin.json) — Bundled plugin manifest: Looks.
 - [plugin-starters/skill-looks/instructions.md](../../plugin-starters/skill-looks/instructions.md) — On-demand looks skill instructions and API usage.
-- [plugin-starters/skill-settings/dot-plugin.json](../../plugin-starters/skill-settings/dot-plugin.json) — Bundled plugin manifest: Settings.
+- [plugin-starters/skill-settings/epoch-plugin.json](../../plugin-starters/skill-settings/epoch-plugin.json) — Bundled plugin manifest: Settings.
 - [plugin-starters/skill-settings/instructions.md](../../plugin-starters/skill-settings/instructions.md) — On-demand settings skill instructions and API usage.
-- [plugin-starters/skill-site-styles/dot-plugin.json](../../plugin-starters/skill-site-styles/dot-plugin.json) — Bundled plugin manifest: Site styles.
+- [plugin-starters/skill-site-styles/epoch-plugin.json](../../plugin-starters/skill-site-styles/epoch-plugin.json) — Bundled plugin manifest: Site styles.
 - [plugin-starters/skill-site-styles/instructions.md](../../plugin-starters/skill-site-styles/instructions.md) — On-demand site-styles skill instructions and API usage.
-- [plugin-starters/skill-watch/dot-plugin.json](../../plugin-starters/skill-watch/dot-plugin.json) — Bundled plugin manifest: Watch.
+- [plugin-starters/skill-watch/epoch-plugin.json](../../plugin-starters/skill-watch/epoch-plugin.json) — Bundled plugin manifest: Watch.
 - [plugin-starters/skill-watch/instructions.md](../../plugin-starters/skill-watch/instructions.md) — On-demand watch skill instructions and API usage.
 - [plugins.js](../../plugins.js) — Local shared library; all selections, settings, edits and undo stacks belong to the calling profile.
 <!-- generated:files:end -->

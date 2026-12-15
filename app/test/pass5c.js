@@ -154,7 +154,7 @@ async function worker(layer, code, files = []) {
     const unknown = structuredClone(m);
     unknown.entries.skill.apis = ['vault.reveal'];
     throws(() => F.manifest(unknown), /unknown/);
-    fs.writeFileSync(path.join(dev, 'dot-plugin.json'), JSON.stringify(m));
+    fs.writeFileSync(path.join(dev, 'epoch-plugin.json'), JSON.stringify(m));
     plugins.loadUnpacked(dev);
     plugins.of(P).set(m.id, { enabled: true });
     const owner = skills.session(P);

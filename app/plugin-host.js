@@ -4,25 +4,26 @@ const crypto = require('node:crypto'), F = require('./plugin-format'), plugins =
 const WORLD = 1005, MAX_MS = 10000, views = new Set(), transitions = new Map(), previews = new Map();
 const MIME = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', json: 'application/json', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', mp4: 'video/mp4', webm: 'video/webm', mp3: 'audio/mpeg', wav: 'audio/wav', woff2: 'font/woff2' };
 const BRIDGE = `(() => { const contexts = new Set(), settingsListeners = new Set(); let context = null;
-  const send = (type, value) => window.postMessage({dotPlugin:1,type,value}, '*');
-  window.dotPlugin = Object.freeze({ready:()=>send('ready'), done:()=>send('done'), openDashboard:name=>send('open',String(name).slice(0,64)), getContext:()=>context,
+  const send = (type, value) => window.postMessage({epochPlugin:1,type,value}, '*');
+  const api = Object.freeze({ready:()=>send('ready'), done:()=>send('done'), openDashboard:name=>send('open',String(name).slice(0,64)), getContext:()=>context,
     onContext: cb => {if(typeof cb!=='function')return ()=>{}; contexts.add(cb);if(context)cb(context);return ()=>contexts.delete(cb);},
     settings:()=>context?.settings || {}, onSettings:cb=>{if(typeof cb!=='function')return ()=>{};settingsListeners.add(cb);if(context)cb(context.settings);return ()=>settingsListeners.delete(cb);},log:v=>send('log',String(v).slice(0,300))});
-  addEventListener('message', e=>{if(e.source!==window || e.data?.dotHost!==1 || e.data.type!=='context')return;
+  window.epochPlugin = api; window.dotPlugin = api;
+  addEventListener('message', e=>{if(e.source!==window || (e.data?.epochHost!==1 && e.data?.dotHost!==1) || e.data.type!=='context')return;
     context=e.data.value;for(const cb of contexts)try{cb(context)}catch{};for(const cb of settingsListeners)try{cb(context.settings)}catch{};});
 })();`;
-const COLLECT = `(() => {if(window.__dotMessages)return;window.__dotMessages=[];addEventListener('message',e=>{
-  if(e.source!==window || e.data?.dotPlugin!==1 || !['ready','done','log','open'].includes(e.data.type) || window.__dotMessages.length>=16)return;
-  window.__dotMessages.push(e.data.type==='open'?{type:'open',value:String(e.data.value).slice(0,64)}:{type:e.data.type});});})()`;
+const COLLECT = `(() => {if(window.__epochMessages)return;window.__epochMessages=[];addEventListener('message',e=>{
+  if(e.source!==window || (e.data?.epochPlugin!==1 && e.data?.dotPlugin!==1) || !['ready','done','log','open'].includes(e.data.type) || window.__epochMessages.length>=16)return;
+  window.__epochMessages.push(e.data.type==='open'?{type:'open',value:String(e.data.value).slice(0,64)}:{type:e.data.type});});})()`;
 function allowed(url, id) { try { const u = new URL(url); return u.protocol === 'dot-plugin:' && u.hostname === id && !u.username && !u.password && !u.port; } catch { return false; } }
 function csp(id, nonce, sound) { return `default-src 'none'; script-src dot-plugin://${id} 'nonce-${nonce}'; style-src dot-plugin://${id} 'unsafe-inline'; img-src dot-plugin://${id} data:; font-src dot-plugin://${id}; media-src dot-plugin://${id}; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`; }
 function response(snapshot, request, { home = false, sound = false } = {}) {
   const id = snapshot.manifest.id;
   if (!allowed(request.url, id) || request.method && request.method !== 'GET') return new Response('forbidden', { status: 403 });
   let name; try { name = decodeURIComponent(new URL(request.url).pathname.slice(1)); } catch { return new Response('invalid path', { status: 400 }); }
-  if (name === '__dot_bridge__.js') return new Response(BRIDGE, { headers: { 'content-type': MIME.js, 'cache-control': 'no-store' } });
-  const dataPreview=name==='__dot_data_preview__.html';
-  if (name === '__dot_home__.html' && home) name = snapshot.manifest.entries.background;
+  if (name === '__epoch_bridge__.js' || name === '__dot_bridge__.js') return new Response(BRIDGE, { headers: { 'content-type': MIME.js, 'cache-control': 'no-store' } });
+  const dataPreview = name === '__epoch_data_preview__.html' || name === '__dot_data_preview__.html';
+  if ((name === '__epoch_home__.html' || name === '__dot_home__.html') && home) name = snapshot.manifest.entries.background;
   if (!dataPreview && (!F.fileName(name) || !Object.hasOwn(snapshot.files, name))) return new Response('not found', { status: 404 });
   const ext = name.split('.').at(-1), nonce = crypto.randomBytes(18).toString('base64'), policy = csp(id, nonce, sound);
   const dataText=dataPreview?JSON.stringify({manifest:snapshot.manifest,looks:Object.fromEntries(Object.entries(snapshot.files).filter(([f])=>/\.(json|css)$/.test(f)).map(([f,v])=>[f,Buffer.from(v,'base64').toString()]))},null,2):'';
@@ -30,10 +31,10 @@ function response(snapshot, request, { home = false, sound = false } = {}) {
   if (ext === 'html') {
     // The legacy road is copied byte for byte. Its delivered document is wrapped, never its source file edited.
     let html = data.toString('utf8').replace(/<script\b([^>]*)>/gi, (_m, attrs) => `<script nonce="${nonce}"${attrs.replace(/\snonce\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')}>`);
-    const script = `<script nonce="${nonce}" src="/__dot_bridge__.js"></script>`;
+    const script = `<script nonce="${nonce}" src="/__epoch_bridge__.js"></script>`;
     html = html.replace(/<head\b[^>]*>/i, m => m + script);
     if (!/<head\b/i.test(html)) html = script + html;
-    if (home) html += `<script nonce="${nonce}">if(typeof window.dotState!=='function'){let dashboard=null;window.dotState=()=>({mode:dashboard?'dash':'home',dashboard,time:'day',commands:['home','work','personal','studio'].map(c=>({c:'/'+c,d:c}))});window.dotRun=c=>{if(['/home','/work','/personal','/studio'].includes(c))dashboard=c==='/home'?null:c.slice(1);};}</script>`;
+    if (home) html += `<script nonce="${nonce}">if(typeof window.epochState!=='function'&&typeof window.dotState!=='function'){let dashboard=null;window.epochState=()=>({mode:dashboard?'dash':'home',dashboard,time:'day',commands:['home','work','personal','studio'].map(c=>({c:'/'+c,d:c}))});window.epochRun=c=>{if(['/home','/work','/personal','/studio'].includes(c))dashboard=c==='/home'?null:c.slice(1);};window.dotState=window.epochState;window.dotRun=window.epochRun;}</script>`;
     data = Buffer.from(html);
   }
   return new Response(data, { headers: { 'content-type': MIME[ext] || 'application/octet-stream', 'content-security-policy': policy, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'cross-origin-resource-policy': 'same-origin', 'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=()' } });
@@ -42,7 +43,7 @@ function make(P, id, slot, { preview = false, prefs = {}, context = {} } = {}) {
   const { session, WebContentsView } = require('electron'), store = plugins.of(P), state = store.state(id);
   const snapshot = preview ? store.edit(id).pending : store.current(id);
   if (!snapshot || !(slot==='data-preview'&&preview) && !snapshot.manifest.provides.includes(slot)) F.error('plugin does not provide this slot');
-  const ses = session.fromPartition('dot-plugin-' + crypto.randomUUID(), { cache: false });
+  const ses = session.fromPartition('epoch-plugin-' + crypto.randomUUID(), { cache: false });
   // The protocol callback closes over immutable, validated bytes, never a path supplied by a renderer.
   ses.protocol.handle('dot-plugin', req => response(snapshot, req, { home: slot === 'background', sound: state.sound && snapshot.manifest.capabilities.includes('sound') }));
   ses.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !allowed(d.url, id) }));
@@ -61,7 +62,7 @@ function make(P, id, slot, { preview = false, prefs = {}, context = {} } = {}) {
   const scene = () => ({ ...live(P, snapshot.manifest.capabilities.includes('scene'), (slot !== 'background' || view.getVisible()) && !rec.context.dashboard), visible: slot !== 'background' || view.getVisible(), from: String(rec.context.from || '').slice(0, 32), to: String(rec.context.to || '').slice(0, 32),
     timeOfDay: new Date().getHours() < 7 || new Date().getHours() >= 19 ? 'night' : new Date().getHours() >= 17 ? 'dusk' : 'day',
     profile: snapshot.manifest.capabilities.includes('scene') ? P.name : undefined, settings: Object.fromEntries(Object.entries(snapshot.manifest.settings).map(([k,def])=>{try{return [k,F.setting(def,store.state(id).settings[k] ?? def.default)];}catch{return [k,def.default];}})), interactive: store.state(id).interactive && snapshot.manifest.capabilities.includes('interactive') });
-  rec.update = () => { if (!closed && !wc.isDestroyed() && plugins.entries.has(id)) { wc.setAudioMuted(!(store.state(id).sound && snapshot.manifest.capabilities.includes('sound'))); return wc.executeJavaScript(`window.postMessage({dotHost:1,type:'context',value:${JSON.stringify(scene())}}, '*')`).catch(() => {}); } };
+  rec.update = () => { if (!closed && !wc.isDestroyed() && plugins.entries.has(id)) { wc.setAudioMuted(!(store.state(id).sound && snapshot.manifest.capabilities.includes('sound'))); return wc.executeJavaScript(`window.postMessage({epochHost:1,dotHost:1,type:'context',value:${JSON.stringify(scene())}}, '*')`).catch(() => {}); } };
   wc.on('dom-ready', () => { wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: COLLECT }]).then(() => rec.update()).catch(() => {}); });
   wc.on('did-finish-load', () => { if (preview) store.markPreview(id, snapshot); rec.update(); });
   let idleTicks = 0;
@@ -70,10 +71,10 @@ function make(P, id, slot, { preview = false, prefs = {}, context = {} } = {}) {
     if (!view.getVisible() && ++idleTicks % 13) return; // §211: hidden, it asks about once a second instead of 13 times
     polling = true;
     try {
-      const messages = await wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: 'window.__dotMessages?.splice(0) || []' }]);
+      const messages = await wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: 'window.__epochMessages?.splice(0) || []' }]);
       for (const m of messages || []) { if (m.type === 'ready') { rec.update(); rec.release?.(); } if (m.type === 'done' && slot === 'transition') rec.stop?.('done'); if (m.type === 'open') openFrom(rec, m.value); }
       if (slot==='background' && !preview && !rec.context.dashboard && view.getVisible()) {
-        const to=await wc.executeJavaScript(`(() => {const s=typeof dotState==='function'?dotState():null;return s&&typeof s.dashboard==='string'?s.dashboard.slice(0,32):'home';})()`);
+        const to=await wc.executeJavaScript(`(() => {const fn=typeof epochState==='function'?epochState:typeof dotState==='function'?dotState:null;const s=fn?fn():null;return s&&typeof s.dashboard==='string'?s.dashboard.slice(0,32):'home';})()`);
         const from=rec.dashboard || 'home'; rec.dashboard=to;
         if(from!==to && rec.context.to!==to) { rec.context={from,to}; rec.update(); startTransition(P,from,to); }
       }
@@ -84,7 +85,7 @@ function make(P, id, slot, { preview = false, prefs = {}, context = {} } = {}) {
   wc.on('render-process-gone', () => rec.stop?.('crash'));
   wc.on('did-fail-load', (_e, _code, _desc, _url, main) => { if (main) rec.stop?.('failed'); });
   views.add(rec); view.setBackgroundColor(slot === 'transition' ? '#00000000' : '#09090a');
-  rec.url = 'dot-plugin://' + id + '/' + (slot === 'background' ? '__dot_home__.html?embed=1' : slot==='data-preview' ? '__dot_data_preview__.html' : snapshot.manifest.entries[slot]);
+  rec.url = 'dot-plugin://' + id + '/' + (slot === 'background' ? '__epoch_home__.html?embed=1' : slot==='data-preview' ? '__epoch_data_preview__.html' : snapshot.manifest.entries[slot]);
   return rec;
 }
 /** Live scene fields: the time and date always; the weather and the profile's dashboard names only with the scene capability.
@@ -178,14 +179,29 @@ function register(c) {
 }
 module.exports = { WORLD, MAX_MS, BRIDGE, allowed, csp, response, make, background, startTransition, endTransition, preview, closePreview, closeProfile, layout, register, refresh, held, openFrom, transitions, previews };
 if (require.main === module) {
-  const a = require('node:assert/strict');
+  const a = require('node:assert/strict'), vm = require('node:vm');
   a.ok(allowed('dot-plugin://fade/transition.html', 'fade')); for (const u of ['https://fade/x', 'file:///tmp/x', 'dot-plugin://road/x', 'dot-plugin://fade:12/x']) a.ok(!allowed(u, 'fade'));
-  const s = { manifest: { id: 'fade', entries: { transition: 'x.html' } }, files: { 'x.html': Buffer.from('<head></head><script>dotPlugin.ready()</script>').toString('base64') } };
+  const s = { manifest: { id: 'fade', entries: { transition: 'x.html' } }, files: { 'x.html': Buffer.from('<head></head><script>epochPlugin.ready()</script>').toString('base64') } };
   a.equal(response(s, { url: 'dot-plugin://road/x.html' }).status, 403); a.equal(response(s, { url: 'dot-plugin://fade/../secret' }).status, 404);
   const r = response(s, { url: 'dot-plugin://fade/x.html' }); a.match(r.headers.get('content-security-policy'), /connect-src 'none'/); a.match(r.headers.get('content-security-policy'), /frame-src 'none'/);
+  a.equal(response(s, { url: 'dot-plugin://fade/__epoch_bridge__.js' }).status, 200);
+  a.equal(response(s, { url: 'dot-plugin://fade/__dot_bridge__.js' }).status, 200);
+  const sent = [], bListeners = [], sandbox = vm.createContext({ postMessage: d => sent.push(d), addEventListener: (t, fn) => { if (t === 'message') bListeners.push(fn); } });
+  const win = vm.runInContext(`window = this; ${BRIDGE}; window`, sandbox);
+  a.strictEqual(win.dotPlugin, win.epochPlugin);
+  win.epochPlugin.ready(); win.dotPlugin.done();
+  a.deepEqual(sent.map(d => [d.epochPlugin, d.type]), [[1, 'ready'], [1, 'done']]);
+  bListeners[0]({ source: win, data: { epochHost: 1, type: 'context', value: { settings: { ok: true } } } });
+  a.deepEqual(win.epochPlugin.getContext(), { settings: { ok: true } });
+  bListeners[0]({ source: win, data: { dotHost: 1, type: 'context', value: { settings: { legacy: true } } } });
+  a.deepEqual(win.dotPlugin.getContext(), { settings: { legacy: true } });
+  const cListeners = [], csandbox = vm.createContext({ addEventListener: (t, fn) => { if (t === 'message') cListeners.push(fn); } });
+  const cwin = vm.runInContext(`window = this; ${COLLECT}; window`, csandbox);
+  for (const d of [{ epochPlugin: 1, type: 'ready' }, { dotPlugin: 1, type: 'done' }]) cListeners[0]({ source: cwin, data: d });
+  a.deepEqual([...cwin.__epochMessages].map(x => ({ ...x })), [{ type: 'ready' }, { type: 'done' }]);
   // openDashboard: only a shown start-page background, right after a real click in it (the dashboard lookup comes last)
   const bg = { slot: 'background', preview: false, context: {}, view: { getVisible: () => true }, P: { id: 'x' }, clickAt: Date.now() };
   for (const r of [{ ...bg, slot: 'transition' }, { ...bg, preview: true }, { ...bg, context: { dashboard: true } }, { ...bg, clickAt: Date.now() - 2000 }, { ...bg, view: { getVisible: () => false } }]) a.equal(openFrom(r, 'work'), false);
   a.match(BRIDGE, /openDashboard:name=>send\('open'/); a.match(COLLECT, /'open'/);
-  r.text().then(html => { a.match(html, /__dot_bridge__/); a.match(html, /nonce=/); console.log('plugin-host self-check ok'); });
+  r.text().then(html => { a.match(html, /__epoch_bridge__/); a.match(html, /nonce=/); console.log('plugin-host self-check ok'); });
 }

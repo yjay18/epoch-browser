@@ -34,10 +34,10 @@ function selftest() {
   fails('unclassified file', f => f.set('new.js', '// New'), 'Unclassified source: new.js');
   fails('new runtime skill instructions', (f, c) => {
     f.set('plugin-starters/skill-browsing/instructions.md', '# Original\n');
-    c.areas.two.files.push('plugin-starters/skill-browsing/instructions.md', 'plugin-starters/skill-browsing/dot-plugin.json');
-    c.sourceFiles.push('plugin-starters/skill-browsing/dot-plugin.json');
+    c.areas.two.files.push('plugin-starters/skill-browsing/instructions.md', 'plugin-starters/skill-browsing/epoch-plugin.json');
+    c.sourceFiles.push('plugin-starters/skill-browsing/epoch-plugin.json');
     f.set('plugin-starters/skill-browsing/guide.md', '# New runtime instructions\n');
-    f.set('plugin-starters/skill-browsing/dot-plugin.json', JSON.stringify({ entries: { skill: { instructions: 'guide.md' } } }));
+    f.set('plugin-starters/skill-browsing/epoch-plugin.json', JSON.stringify({ entries: { skill: { instructions: 'guide.md' } } }));
   }, 'Unclassified source: plugin-starters/skill-browsing/guide.md');
   fails('double owner', (f, c) => c.areas.two.files.push('a.js'), 'Multiple area entries: a.js');
   fails('duplicate same owner', (f, c) => c.areas.one.files.push('a.js'), 'Multiple area entries: a.js');

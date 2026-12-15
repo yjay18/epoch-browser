@@ -197,7 +197,7 @@ if (require.main === module) {
   const proj = pathToFileURL(tabs.PROJECT_DIR).href;
   for (const u of ['https://a.example/', 'http://127.0.0.1:8080/doc.pdf', proj + '/gallery.html']) assert.ok(printable(u), u);
   for (const u of [tabs.HOME_URL, tabs.SETTINGS_URL, tabs.CHAT_URL, tabs.errorPageUrl({ kind: 'dns', code: -105, url: 'https://x.example/' }),
-    pathToFileURL(path.join(paths.PAGES_DIR, 'start.html')).href, 'dot-plugin://x/__dot_home__.html', 'file:///etc/hosts',
+    pathToFileURL(path.join(paths.PAGES_DIR, 'start.html')).href, 'dot-plugin://x/__epoch_home__.html', 'file:///etc/hosts',
     proj + '/../x.html', 'about:blank', 'data:text/html,x', '', null]) assert.ok(!printable(u), String(u));
 
   (async () => {

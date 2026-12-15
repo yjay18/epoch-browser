@@ -36,7 +36,7 @@ async function key(password, salt) {
 async function encrypt(data, password) {
   validate(data);
   const salt = crypto.randomBytes(16), iv = crypto.randomBytes(12), k = await key(password, salt);
-  try { const cipher = crypto.createCipheriv('aes-256-gcm', k, iv); cipher.setAAD(Buffer.from('Dot backup v1'));
+  try { const cipher = crypto.createCipheriv('aes-256-gcm', k, iv); cipher.setAAD(Buffer.from('Epoch backup v1'));
     const body = Buffer.concat([cipher.update(JSON.stringify(data)), cipher.final()]);
     return JSON.stringify({ v: 1, salt: salt.toString('base64'), iv: iv.toString('base64'), tag: cipher.getAuthTag().toString('base64'), body: body.toString('base64') });
   } finally { k.fill(0); }
@@ -46,9 +46,17 @@ async function decrypt(raw, password) {
   const a = JSON.parse(raw);
   if (a.v !== 1 || ['salt', 'iv', 'tag', 'body'].some(k => typeof a[k] !== 'string') || Buffer.from(a.salt, 'base64').length !== 16 || Buffer.from(a.iv, 'base64').length !== 12 || Buffer.from(a.tag, 'base64').length !== 16) throw new Error('Invalid archive');
   const k = await key(password, Buffer.from(a.salt, 'base64'));
-  try { const cipher = crypto.createDecipheriv('aes-256-gcm', k, Buffer.from(a.iv, 'base64')); cipher.setAAD(Buffer.from('Dot backup v1')); cipher.setAuthTag(Buffer.from(a.tag, 'base64'));
-    return validate(JSON.parse(Buffer.concat([cipher.update(Buffer.from(a.body, 'base64')), cipher.final()]).toString()));
+  const open = aad => {
+    const cipher = crypto.createDecipheriv('aes-256-gcm', k, Buffer.from(a.iv, 'base64'));
+    cipher.setAAD(Buffer.from(aad)); cipher.setAuthTag(Buffer.from(a.tag, 'base64'));
+    return JSON.parse(Buffer.concat([cipher.update(Buffer.from(a.body, 'base64')), cipher.final()]).toString());
+  };
+  let parsed;
+  try {
+    try { parsed = open('Epoch backup v1'); }
+    catch { parsed = open('Dot backup v1'); }
   } finally { k.fill(0); }
+  return validate(parsed);
 }
 function validate(data) {
   if (data?.v !== 1 || !Array.isArray(data.files) || data.files.length > 20000) throw new Error('Invalid archive');
@@ -89,7 +97,7 @@ async function collect(root, safe, secrets = false) {
         const link = /^Shared\/plugins\/[a-z0-9-]+$/.test(name) && readJson(path.join(dir, d.name, '.unpacked.json'), 8192);
         if (link?.path) {
           const snapshot = require('./plugin-format').snapshot(link.path);
-          for (const [entry, data] of Object.entries({ 'dot-plugin.json': Buffer.from(JSON.stringify(snapshot.manifest)).toString('base64'), ...snapshot.files })) { const fileName = name + '/' + entry; if (!allowed(fileName)) throw new Error('Unsupported plugin path'); size += Buffer.byteLength(data, 'base64'); if (size > MAX) throw new Error('Backup exceeds 192 MB'); files.push({ name: fileName, data, sealed: false }); }
+          for (const [entry, data] of Object.entries({ 'epoch-plugin.json': Buffer.from(JSON.stringify(snapshot.manifest)).toString('base64'), ...snapshot.files })) { const fileName = name + '/' + entry; if (!allowed(fileName)) throw new Error('Unsupported plugin path'); size += Buffer.byteLength(data, 'base64'); if (size > MAX) throw new Error('Backup exceeds 192 MB'); files.push({ name: fileName, data, sealed: false }); }
           continue;
         }
         if (['Profiles', 'Shared', 'Shared/plugins'].includes(name) || /^Profiles\/(default|[a-z0-9]{8})(\/plugin-versions|\/docs|\/docs\/assets|\/docs\/drawings|\/docs\/board-drafts|\/art|\/captures)?$/.test(name) || name.startsWith('Shared/plugins/')) await walk(path.join(dir, d.name), name + '/'); continue; }

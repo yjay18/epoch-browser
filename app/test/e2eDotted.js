@@ -87,7 +87,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, shell, invoke, BASE })
     } finally { wc.debugger.detach(); }
     await js('DotThemeHost.freeze(null)');
     await invoke('themes:set', shell, { patch: { theme: 'city' } });
-    await until(() => tabs.wcOf(next)?.getURL().startsWith('dot-plugin://road/__dot_home__.html'));
+    await until(() => tabs.wcOf(next)?.getURL().startsWith('dot-plugin://road/__epoch_home__.html'));
     check('City still uses the protected Road scene', (await tabs.homeState(next)).commands.some(c => c.c.startsWith('/car ')));
     check('Dotted moments have no console or shader errors', errors.length === 0, errors);
   } finally {
