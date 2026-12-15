@@ -535,15 +535,35 @@ void main() {
     x.beginPath(); x.arc(0, 0, R * 0.94, 0, TAU); x.stroke();
     x.lineWidth = S * 0.002;
     x.beginPath(); x.arc(0, 0, R * 0.9, 0, TAU); x.stroke();
-    // dot logo: solid circle with the wordmark
-    x.fillStyle = ink;
+    // Aperture E on the record label, drawn synchronously as part of the WebGL texture.
+    x.save();
+    x.translate(-R * 0.4, -R * 0.37);
+    x.scale(R * 0.24 / 128, R * 0.24 / 128);
+    x.translate(-64, -64);
+    const plate = x.createLinearGradient(64, 2, 64, 126);
+    plate.addColorStop(0, '#17171b');
+    plate.addColorStop(1, '#070709');
     x.beginPath();
-    x.arc(-R * 0.3, -R * 0.36, R * 0.085, 0, TAU);
+    x.roundRect(2, 2, 124, 124, 28);
+    x.fillStyle = plate;
     x.fill();
+    x.strokeStyle = 'rgba(255,255,255,0.14)';
+    x.lineWidth = 1.25;
+    x.stroke();
+    x.strokeStyle = '#ecebe6';
+    x.lineWidth = 11;
+    x.lineCap = 'round';
+    x.stroke(new Path2D('M 87.40 42.18 A 32 32 0 1 0 87.40 85.82 M 33 64 H 72.5'));
+    x.fillStyle = '#ff6a2b';
+    x.beginPath();
+    x.arc(96, 64, 6.5, 0, TAU);
+    x.fill();
+    x.restore();
+    x.fillStyle = ink;
     x.textAlign = 'left';
     x.textBaseline = 'middle';
-    x.font = `700 ${Math.round(R * 0.3)}px Inter, "Helvetica Neue", system-ui, sans-serif`;
-    x.fillText('dot', -R * 0.17, -R * 0.37);
+    x.font = `700 ${Math.round(R * 0.23)}px Inter, "Helvetica Neue", system-ui, sans-serif`;
+    x.fillText('Epoch', -R * 0.22, -R * 0.37);
     x.textAlign = 'center';
     x.font = `600 ${Math.round(R * 0.072)}px ui-monospace, Menlo, monospace`;
     x.fillText('SIDE A', 0, R * 0.2);
@@ -551,7 +571,7 @@ void main() {
     x.fillText('night drive mix', 0, R * 0.33);
     x.fillText('33⅓ rpm · stereo', 0, R * 0.44);
     // rim text
-    const rim = 'DOT RECORDS · HIGH FIDELITY · ℗ 2026 · ALL RIGHTS RESERVED · ';
+    const rim = 'EPOCH RECORDS · HIGH FIDELITY · ℗ 2026 · ALL RIGHTS RESERVED · ';
     x.font = `500 ${Math.round(R * 0.05)}px ui-monospace, Menlo, monospace`;
     const step = TAU / rim.length;
     for (let i = 0; i < rim.length; i++) {

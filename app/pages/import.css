@@ -21,7 +21,7 @@ button, select { font: inherit; color: inherit; }
 main { max-width: 800px; margin: 0 auto; padding: 52px 32px 96px; }
 .top { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding-bottom: 26px; border-bottom: 1px solid var(--line); }
 h1 { display: flex; align-items: center; gap: 14px; font: 500 22px/1.2 var(--sans); letter-spacing: -.01em; }
-.mark { width: 13px; height: 13px; flex: none; background: radial-gradient(circle, var(--accent) 1.2px, transparent 1.7px) 0 0 / 4.5px 4.5px; }
+.mark { width: 18px; height: 18px; flex: none; background: center / contain no-repeat url("epoch-aperture.svg"); }
 .addr { font: 12px var(--mono); color: var(--muted); }
 .note { margin-top: 20px; color: var(--warn); font: 12.5px var(--mono); }
 

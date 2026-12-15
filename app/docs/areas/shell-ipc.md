@@ -19,6 +19,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§427. Use the bundled Aperture E for the shell favicon, welcome card and mini-player fallback. Preserve site favicons and page-specific glyphs.
+
 §424. Take the instance lock before the packaged Mac data port. A blocked launch shows one dialog after ready and exits without loading profile modules or running quit-time writers.
 
 §413. Model list reads (`ai:providers` including the Settings-only agent projection, and `ai:models`) are passive. Opening a catalogue in a second window must not move the destination of the next shortcut or approval.
@@ -171,6 +173,7 @@ Settings → Outside agents lists the folders approved for each agent. Remove wi
 - [main.js](../../main.js) — Main process entry.
 - [minimal-start.js](../../minimal-start.js) — Fresh-install detection, sampled before migration creates a profile. Legacy upgrades never show welcome.
 - [motion.js](../../motion.js) — Native views move at their final size; layout always owns the destination.
+- [pages/epoch-aperture.svg](../../pages/epoch-aperture.svg) — Aperture E on the dark Epoch Browser plate, shared by packaging and the shell.
 - [pages/external-apps.js](../../pages/external-apps.js) — App handoffs live beside the site&#39;s other remembered permissions.
 - [pages/fonts.css](../../pages/fonts.css) — Geist 1.5.1, vercel/geist-font commit 3c80bfcc1ba4988ece0eda46a282e15d29e61bbf. License: fonts/OFL.txt.
 - [pages/link-rules.js](../../pages/link-rules.js) — Shared by Settings and main: ordered hostname rules, with no renderer or Electron authority.

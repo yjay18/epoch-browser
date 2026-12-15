@@ -75,7 +75,7 @@
   function show() {
     enter('welcome'); title.textContent = 'Welcome to Epoch';
     showCloseChoice();
-    const mark = el('span', 'welcome-mark', '●'); mark.setAttribute('aria-hidden', 'true');
+    const mark = el('span', 'welcome-mark'); mark.setAttribute('aria-hidden', 'true');
     title.before(mark);
     const choices = el('div', 'welcome-choices');
     for (const [id, name, text] of [['minimal', 'Minimal', 'A plain browser. No AI.'], ['ai', 'With AI', 'Chat, agents and page tools, using your own keys.']]) {

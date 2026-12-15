@@ -16,6 +16,8 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 ## Current rules
 
+§427. The Vinyl label draws the Aperture E and Epoch wordmark synchronously into its canvas texture.
+
 §417. After Escape dismisses an unused one-song search, a delayed audio frame can still report its revision. A fresh click starts a local read even before the next audio sample. Keep the existing revision for a chosen recording or file.
 
 §412. For changes to Paradox handovers run the continuous journey as well as still poses. Keep light, materials and camera motion continuous at the real cut, including on rates which never draw p = 1.

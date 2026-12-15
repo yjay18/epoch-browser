@@ -15611,3 +15611,9 @@ Use Epoch Browser in system surfaces and release files, Epoch in sentences and f
 Show `epoch://` in the address bar and accept existing `dot://` links, including saved Docs and drawing targets. Keep the existing private asset schemes, stored identifiers, archive authentication data and developer variables stable. New archives use the epochbackup extension. The picker also accepts previous archives.
 
 Check the Node gate, then run hidden navigation, settings, chat, outside-agent, launcher and update tests separately.
+
+## 427. Use the Aperture E for Epoch Browser
+
+The packaged SVG in `pages/epoch-aperture.svg` supplies the shell favicon, welcome mark, mini-player fallback and native icon generator. Centre its 124-unit near-black plate on the 824/1024 Apple grid before cropping the Windows icon. Keep the pale E and ember dot. The Vinyl texture draws the same geometry synchronously. Internal headings share the mark without changing their image policies.
+
+Check with the Node gate. Inspect the generated native sizes and the welcome and visualiser surfaces during native verification.

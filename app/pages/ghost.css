@@ -37,7 +37,7 @@ button:disabled { cursor: default; opacity: .48; }
 .bar { height: 100%; justify-content: space-between; }
 .top .actions { flex-shrink: 0; gap: 6px; }
 h1 { font: 550 15px/1 var(--sans); letter-spacing: -.01em; }
-.mark { width: 13px; height: 13px; flex: none; background: radial-gradient(circle, var(--accent) 1.2px, transparent 1.65px) 0 0 / 4.5px 4.5px; }
+.mark { width: 18px; height: 18px; flex: none; background: center / contain no-repeat url("epoch-aperture.svg"); }
 .count { font-size: 11px; color: var(--soft); }
 .count:not(:empty) { border-radius: 6px; background: var(--hover); padding: 4px 6px; }
 #waiting { color: var(--fg); }

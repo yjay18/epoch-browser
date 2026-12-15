@@ -16,6 +16,8 @@ Preserve fuses, notarization and Team ID/update gates. MCP names never substitut
 
 ## Current rules
 
+§427. Render the bundled Aperture E at each icon size with its 124-unit plate centred on the 824/1024 grid. The Windows icon still crops the transparent margin.
+
 §426. Package Epoch Browser as `com.yuuv.epochbrowser`. Development runs use `epoch-browser`. Unpack the `epoch` MCP connector and its tools together, discover the packaged data folder first, and keep tokens under `~/.config/epoch/mcp`. The external repository and developer settings retain their existing names.
 
 §425. Only `DOT_VMP=1` opts into VMP signing. Preserve platform signing and notarisation checks. Release and updates require no VMP marker.
@@ -73,7 +75,7 @@ Windows taskbar icon sizes use the full plate cropped from the macOS icon artwor
 - [build/electron-dist.js](../../build/electron-dist.js) — The castLabs Electron a build or a hidden test run uses for one CPU &#40;ARCHITECTURE.md 282&#41;. The Apple-chip copy is the installed…
 - [build/entitlements.mac.plist](../../build/entitlements.mac.plist) — Hardened-runtime entitlements used for application signing.
 - [build/installer.nsh](../../build/installer.nsh) — No leading header comment &#40;nsh&#41;.
-- [build/make-icon.js](../../build/make-icon.js) — Makes the app icon: &#96;electron build/make-icon.js&#96; -&#62; build/icon.iconset/&#42;.png -&#62; build/icon.icns &#40;macOS iconutil&#41;. A hidden offscreen page draws…
+- [build/make-icon.js](../../build/make-icon.js) — Makes the app icon: &#96;electron build/make-icon.js&#96; -&#62; build/icon.iconset/&#42;.png -&#62; build/icon.icns &#40;macOS iconutil&#41;. Draw the bundled Aperture E at…
 - [build/release.local.example.json](../../build/release.local.example.json) — No leading header comment &#40;json&#41;.
 - [build/verify-windows.js](../../build/verify-windows.js) — Release-only. Inspect the NSIS archive as data, without launching or installing it.
 - [mcp-server.js](../../mcp-server.js) — Local MCP endpoint inside Epoch: a Unix-domain socket that the stdio bridge &#40;bin/epoch-mcp.js&#41; connects to. Epoch speaks MCP here &#40;initialize,…

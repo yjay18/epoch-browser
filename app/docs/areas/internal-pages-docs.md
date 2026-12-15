@@ -24,6 +24,8 @@ Keep product Docs separate from repository docs. Check exact installed directory
 
 ## Current rules
 
+§427. Use the Aperture E for branded headings. Keep the embedded copy in settings.css in sync with pages/epoch-aperture.svg for pages that allow only data images.
+
 §426. Copy new document and drawing links with `epoch://`. Accept legacy links with the same ID, fragment and document-existence checks.
 
 §380. A delayed first section restore must not discard a live Settings search or reopen the old section. Test exact and partial queries separately.

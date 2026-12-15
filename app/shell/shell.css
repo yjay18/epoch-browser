@@ -828,7 +828,7 @@ html.bar-bottom .command-popover { top:auto; bottom:calc(100% + 6px); }
 #sidebarStrip #mediaSidebar button { width:28px; height:26px; border-radius:4px; }
 #sidebarStrip #mediaSidebar:not([hidden]) + #quickOpen { margin-top:0; }
 
-.mini-mark { color:var(--accent); font-size:14px; }
+.mini-mark { display:block; width:16px; height:16px; background:center / contain no-repeat url("../pages/epoch-aperture.svg"); }
 
 #wave3Import { position:fixed; top:var(--bar-h); bottom:0; left:0; right:0; overflow:auto; background:var(--bg); z-index:0; user-select:text; -webkit-app-region:no-drag; }
 :root.bar-bottom #wave3Import { top:0; bottom:var(--bar-h); }

@@ -13,6 +13,7 @@
   ],
   "sourceFiles": [
     "package.json",
+    "pages/epoch-aperture.svg",
     "bangs.LICENSE"
   ],
   "exclusions": [
@@ -96,6 +97,7 @@
         "main.js",
         "motion.js",
         "pages/external-apps.js",
+        "pages/epoch-aperture.svg",
         "pages/fonts.css",
         "pages/link-rules.js",
         "pages/local-settings.js",
@@ -4871,6 +4873,13 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "427": {
+      "summary": "Use the Aperture E for Epoch Browser",
+      "areas": ["build-install", "shell-ipc", "voice-media", "internal-pages-docs"],
+      "edges": [
+        {"kind": "amends", "target": "14", "scope": "Draw the Aperture E on the app icon grid"}
+      ]
+    },
     "426": {
       "summary": "Rename the product, internal links and outside agent connector",
       "areas": ["build-install", "shell-ipc", "tabs-navigation", "internal-pages-docs", "chat-agent", "storage-import-recovery", "extensions-plugins", "tests"],
@@ -5903,6 +5912,7 @@
     }
   },
   "fileSummaries": {
+    "pages/epoch-aperture.svg": "Aperture E on the dark Epoch Browser plate, shared by packaging and the shell.",
     "pages/local-settings.js": "Settings checkbox for the profile site-time journal.",
     "pages/motion.css": "Styles for motion.",
     "pages/panel-presets.css": "Styles for panel presets.",
