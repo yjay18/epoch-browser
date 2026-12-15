@@ -4870,6 +4870,13 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "422": {
+      "summary": "Real clicks for controls that ignore synthetic ones",
+      "areas": ["ghost-viewer", "build-install", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "420", "scope": "ghost_click real sends real mouse input; every other agent action stays synthetic"}
+      ]
+    },
     "421": {
       "summary": "Screenshot pages whose sibling-subdomain frames hold fields",
       "areas": ["ghost-viewer", "tests"],

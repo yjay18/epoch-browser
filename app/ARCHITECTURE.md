@@ -15566,3 +15566,13 @@ Checks: `node mcp-server.js`; the hidden `mcp` suite clicks a point through a 1.
 - `ghost_screenshot` now returns the capture's own reason (fields moved, no painted frame and so on) instead of "nothing painted yet".
 
 Checks: `node page-capture.js`; `node mcp-server.js`; the hidden `mcp` suite screenshots a page whose sibling-subdomain frame holds a field.
+
+## 422. Real clicks for controls that ignore synthetic ones
+
+- Google Flow's generate button ignores Dot's synthetic clicks and Enter, while every other Flow control accepts them; the owner's own click on the same prepared prompt generated at once. On 2026-12-15 the owner asked for Dot to make that click itself ("make dot do a real click for this one"), so §420's never-trusted-input rule gets one exception.
+- `ghost_click` takes `real: true`. The page resolves the target as for any click, with the same payment refusals and frame checks, then also refuses file fields and any control another element covers at its centre. It returns that point instead of dispatching events. If the document changes before the click, it is refused.
+- Dot then sends `Input.dispatchMouseEvent` (move, press, release) through the ghost's debugger at that point, in CSS pixels, so page zoom needs no conversion. File pickers are intercepted for 6 seconds, past the click's user activation (about 5 seconds), so a page cannot open a Finder window from a hidden tab.
+- Real input reaches Electron's `input-event`, which Dot reads as the owner's own input: owner moves, takeover pauses, https-only warnings, autofill evidence and extension gestures. `wire()` filters `input-event` on the ghost's web contents while its agent click is in flight, so none of them see it.
+- Only the MCP bridge passes `real`. The chat agent and /do keep synthetic input. Agents use it when a normal click did nothing, and the Flow recipe uses it for Start generation.
+
+Checks: `node mcp-server.js`; the hidden `mcp` suite real-clicks a button that ignores synthetic clicks, at 1× and 1.5× zoom. It checks that the owner's input count stays unchanged (it fails without the filter), and that a covered control, a file field and a payment button are refused. The file-picker interception has no end-to-end test, because a failing one would open a Finder window during tests.

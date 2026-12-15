@@ -247,6 +247,11 @@ function ghostTool(op, a) {
     const t = target();
     if (!t.el) return t;
     if (sensitive(t.act) || sensitive(t.el)) return REFUSED;
+    if (op === 'click' && a.real) { // §422: Dot clicks this spot with real input next, so it must land on this control
+      if (t.act.matches('input[type=file]') || t.act.control?.type === 'file') return { ok:false, error:'refused', message:'use ghost_upload for files' };
+      const hit = document.elementFromPoint(t.x, t.y);
+      return hit && t.act.contains(hit) ? { ok:true, x:t.x, y:t.y, clicked:label(t.act) } : { ok:false, error:'covered', message:'something covers it · take a new screenshot' };
+    }
     move(t.el, t.x, t.y);
     if (op === 'hover') {
       const others = n => all(n, CLICKABLE).filter(c => c !== t.act && !c.contains(t.el));
@@ -516,6 +521,9 @@ function wire(g) {
   on('destroyed', () => end(g, 'gone'));
   wc.setWindowOpenHandler(({ url } = {}) => { if (require('./external-apps').classify(url)) g.externalRefusal = require('./external-apps').OWNER; return { action: 'deny' }; }); // pop-ups: the AI navigates the ghost itself
   wc.setAudioMuted(true);
+  // §422: an agent's real click is never the owner's input (owner moves, takeover, https-only warnings, autofill, extension gestures)
+  const emit = wc.emit;
+  wc.emit = function (name, ...args) { return name === 'input-event' && g.agentInput ? false : emit.call(this, name, ...args); };
 }
 
 function handleOf(g) {
@@ -529,6 +537,25 @@ function handleOf(g) {
   // x, y from an agent are pixels of its latest screenshot; with none yet, of the one it would get now
   const point = at => (at ? { x: at.x, y: at.y, shot: g.shotW || Math.min(SHOT_W, g.view.getBounds().width) } : {});
   const exec = async (code, guard) => { await g.handle.ready; alive(); require('./agent').assertAgentSite(wc.getURL(), g.profile); require('./safe-browsing').assertPage(wc); await require('./safe-browsing').agentCheck(wc.getURL(), g.profile, wc); guard?.(); const result = await bounded(wc.executeJavaScriptInIsolatedWorld(1001, [{ code: String(code) }], true)); if (g.externalRefusal) { const message = g.externalRefusal; g.externalRefusal = ''; throw Error(message); } return result; };
+  // §422: real input for a control that ignores synthetic clicks (Google Flow's generate button). The page has just checked
+  // the spot (refusals, frames, nothing covering it); file pickers stay shut and wire()'s emit filter hides it from owner-input listeners.
+  const realClick = async (r, doc) => {
+    alive();
+    if (require('./page-document').track(wc).token !== doc) return { ok: false, error: 'changed', message: 'the page changed; read it again' };
+    const dbg = wc.debugger, send = (method, params) => bounded(dbg.sendCommand(method, params));
+    if (!dbg.isAttached()) dbg.attach();
+    await send('Page.setInterceptFileChooserDialog', { enabled: true });
+    clearTimeout(g.pickerTimer); // a page may open a picker until the click's activation expires (about 5 s)
+    g.pickerTimer = setTimeout(() => { if (!wc.isDestroyed() && dbg.isAttached()) dbg.sendCommand('Page.setInterceptFileChooserDialog', { enabled: false }).catch(() => {}); }, 6000);
+    const at = { x: r.x, y: r.y, button: 'left', clickCount: 1 };
+    g.agentInput = true;
+    try {
+      await send('Input.dispatchMouseEvent', { ...at, type: 'mouseMoved', button: 'none', clickCount: 0 });
+      await send('Input.dispatchMouseEvent', { ...at, type: 'mousePressed', buttons: 1 });
+      await send('Input.dispatchMouseEvent', { ...at, type: 'mouseReleased', buttons: 0 });
+    } finally { g.agentInput = false; }
+    return { ok: true, clicked: r.clicked };
+  };
   return {
     id: g.id, owner: g.owner, ownerKind: g.ownerKind, isGhost: true,
     isHome: false,
@@ -592,8 +619,13 @@ function handleOf(g) {
     devtools: () => { alive(); return wc; },
     capture: () => { alive(); return require('./page-capture').capture(wc); },
     frameUrls: () => { alive(); return wc.mainFrame.framesInSubtree.map(f => f.url); }, // view_page refuses embedded sign-in and payment frames
-    /** Click the visible link/button whose label matches text, or the point at {x, y} of the latest screenshot. Refuses payment actions. */
-    click: (text, within, at) => exec(inPage('click', { target: clip(text, 200), within: clip(within || '', 200), ...point(at) })),
+    /** Click the visible link/button whose label matches text, or the point at {x, y} of the latest screenshot. Refuses payment
+     * actions. real (§422): real input at the spot the page checked, for controls that ignore synthetic clicks. */
+    click: async (text, within, at, real) => {
+      const doc = require('./page-document').track(wc).token;
+      const r = await exec(inPage('click', { target: clip(text, 200), within: clip(within || '', 200), ...point(at), real: !!real }));
+      return real && r?.ok ? realClick(r, doc) : r;
+    },
     /** Pointer over a control or point -> {hovered, controls}: what its card shows on hover (ghost_click finds those next). */
     hover: (text, within, at) => exec(inPage('hover', { target: clip(text, 200), within: clip(within || '', 200), ...point(at) })),
     /** A key in the focused element, e.g. Escape or Shift+Enter. Refuses password and payment fields. */

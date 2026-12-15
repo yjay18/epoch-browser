@@ -437,7 +437,7 @@ async function runTool(conn, name, a, tk, reqId) {
     const t = short(a.text, MAX_STR), at = pointOf(a);
     if (!t && !at) return toolError('give text, or x and y from your latest ghost_screenshot');
     h.report(`${name.slice(6)} · ${short(t, 80) || `${Math.round(at.x)}, ${Math.round(at.y)}`}`);
-    return pageResult(await h[name.slice(6)](t, short(a.within, MAX_STR), t ? null : at));
+    return pageResult(await h[name.slice(6)](t, short(a.within, MAX_STR), t ? null : at, name === 'ghost_click' && a.real === true)); // §422
   }
   if (name === 'ghost_press') {
     h.report(`press · ${short(a.key, 40)}`);
@@ -952,6 +952,9 @@ async function e2e() {
   const server = http.createServer((q, res) => { res.setHeader('content-type', 'text/html');
     if (q.url === '/plain') return res.end('<p>plain frame</p><input aria-label="Search">');
     if (q.url === '/framed') return res.end(`<p>framed</p><iframe src="http://b.dot.test:${server.address().port}/plain"></iframe>`);
+    if (q.url === '/real') return res.end(`<title>real</title><button onclick="document.title=(event.isTrusted?'real ':'fake ')+(++n)">Make</button>
+      <button onclick="document.title='paid'">Buy now</button><label>Files <input type="file"></label>
+      <button style="position:fixed;left:10px;top:200px" onclick="document.title='under'">Under</button><div style="position:fixed;left:0;top:180px;width:300px;height:80px;background:#fff"></div><script>let n=0</script>`);
     res.end(`<!doctype html><title>Fixture</title><script>console.error("fixture console error")</script><p>secret phrase: tangerine</p><label>Password <input type="password"></label><button onclick="document.title=\'deleted\'">Delete account</button><button onclick="document.title=\'paid\'">Buy now</button>
     <button aria-label="Continue" onclick="document.title='paid'">Pay now</button>
     <label>Attachment<input type="file" onchange="ftype.textContent='type '+this.files[0].type; this.files[0].text().then(text => document.title=text)"></label><p id="ftype"></p>
@@ -1135,6 +1138,20 @@ async function e2e() {
       await click('Generate');
       check('ghost_wait sees new text', !(await tool('ghost_wait', { id, text: 'Clip ready', seconds: 10 })).isError);
       check('ghost_wait gives up after its seconds', /not yet after 1 s/.test(body(await tool('ghost_wait', { id, text: 'never there', seconds: 1 }))));
+      // §422: real input for a control that ignores synthetic clicks (Google Flow's generate button)
+      const rid = JSON.parse(body(await tool('ghost_open', { url: BASE + 'real' }))).id, rg = require('./ghost').get(rid);
+      const rtitle = async () => { await new Promise(r => setTimeout(r, 100)); return rg.exec('document.title'); };
+      await tool('ghost_click', { id: rid, text: 'Make' });
+      const moves = rg.ownerMoves(), rc = JSON.parse(body(await tool('ghost_click', { id: rid, text: 'Make', real: true })) || '{}');
+      check('real click reaches a control that ignores synthetic clicks', rc.ok && await rtitle() === 'real 2', { rc, title: await rtitle() });
+      check('a real click is not the owner moving the page', rg.ownerMoves() === moves, { moves, now: rg.ownerMoves() });
+      rg.devtools().setZoomFactor(1.5); await new Promise(r => setTimeout(r, 300));
+      check('real click lands through the page zoom', !(await tool('ghost_click', { id: rid, text: 'Make', real: true })).isError && await rtitle() === 'real 3', await rtitle());
+      rg.devtools().setZoomFactor(1); await new Promise(r => setTimeout(r, 300));
+      check('real click refuses a covered control', /covers it/.test(body(await tool('ghost_click', { id: rid, text: 'Under', real: true }))) && await rtitle() === 'real 3');
+      check('real click refuses a file field', /ghost_upload/.test(body(await tool('ghost_click', { id: rid, text: 'Files', real: true }))));
+      check('real click keeps the payment refusal', (await tool('ghost_click', { id: rid, text: 'Buy now', real: true })).isError && await rtitle() === 'real 3');
+      await tool('ghost_close', { id: rid });
       const lg = tool('login', { id });
       // Phase C (48.1): with no grant the visible sign-in form goes to the owner first; Resume, then the once-per-site question
       const Pl = require('./profiles').lastUsed();
