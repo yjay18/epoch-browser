@@ -1934,7 +1934,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       await required('Overlay uses built-in design defaults regardless of saved per-design options', () => lane.screen.executeJavaScript(`(() => {
         const glyph = DotViz.getSettings(DotViz.getDesign('glyph-rain'));
         const stars = DotViz.getSettings(DotViz.getDesign('constellation'));
-        return glyph.word === 'dot' && glyph.speed === 1 && stars.links === 'glow' && stars.nebula === true;
+        return glyph.word === 'epoch' && glyph.speed === 1 && stars.links === 'glow' && stars.nebula === true;
       })()`));
       check('Settings stays free of per-design controls after option patch', await ISettings(
         "!document.querySelector('#visualizer-word') && !document.querySelector('#visualizer-speed') && !document.querySelector('#visualizer-swirl')"
