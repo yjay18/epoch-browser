@@ -18,7 +18,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     plugins.configure({ theme: 'dot-dark' }); await until('W8 mention dark theme', () => wc.executeJavaScript("document.documentElement.dataset.epochTheme==='dot-dark'"));
     await fit(wc, tabs.viewOf(id).getBounds());
     await wc.executeJavaScript(`(async()=>{newChat();chatList.setOpen(false);mention.reset();$('mentionPicker').remove();
-      const demo=DotChatMention.mount({input:$('input'),api:{mentions:async()=>({ok:true,rows:${JSON.stringify(rows)}})},changed:()=>{}});
+      const demo=EpochChatMention.mount({input:$('input'),api:{mentions:async()=>({ok:true,rows:${JSON.stringify(rows)}})},changed:()=>{}});
       $('input').value='@';$('input').setSelectionRange(1,1);autosize();await demo.update();return true;})()`);
     await until('W8 mention all sections', () => wc.executeJavaScript("!$('mentionPicker').hidden&&$('mentionPicker').querySelectorAll('.mention-heading').length===5"));
     await sleep(settle); await shoot(p + 'w8-mention-picker-dark');

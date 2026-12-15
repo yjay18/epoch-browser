@@ -7,7 +7,7 @@ module.exports=async({p,profile,tabs,S,loaded,until,fit,unfit,shoot,sleep,settle
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const base='http://127.0.0.1:'+server.address().port;
  const recipe={urls:[base+'/source'],instructions:'Read the fixture',shape:'data'},runtime={status:'idle',hasValue:true,checkedAt:Date.now(),updatedAt:Date.now()},backed=(type,title,data,grid)=>({type,title,data,grid,recipe,schedule:0,runtime});
  try{
-  store.configure({paused:true,notifications:false});if(wr.dockOpen)await S('dot.chat.toggle()');d=store.create('Mixed widgets');
+  store.configure({paused:true,notifications:false});if(wr.dockOpen)await S('epoch.chat.toggle()');d=store.create('Mixed widgets');
   for(const w of [
    backed('stat','Reading',{value:1284,label:'Pages this month',previous:1100},{x:0,y:0,w:3,h:1}),
    backed('chart','Focus hours',{style:'bar',values:[3,5,4,7,6,8,5],labels:['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],unit:'Hours',xLabel:'Day'},{x:3,y:0,w:5,h:1}),
@@ -28,6 +28,6 @@ module.exports=async({p,profile,tabs,S,loaded,until,fit,unfit,shoot,sleep,settle
   const dash=store.get(d.id);store.save(d.id,{...dash,style:{}},store.state.revision);
   for(const mode of ['dark','light']){plugins.configure({theme:'dot-'+mode});await B('load()');await ready(mode);await B(`document.getElementById('layoutEdit').click();document.getElementById('layoutAdd').click();true`);await until('gallery previews',()=>B(`document.getElementById('layoutGallery').open&&document.querySelectorAll('#layoutGalleryItems .gallery-preview').length>10`));await sleep(settle);await shoot(p+'w28-gallery-'+mode);await B(`document.getElementById('layoutGallery').close();document.getElementById('layoutCancel').click();true`);await until('gallery closed',()=>B(`!document.body.classList.contains('layout-editing')`));}
  }finally{
-  if(wc&&!wc.isDestroyed())await unfit(wc).catch(()=>{});if(d&&store.get(d.id))store.remove(d.id,store.state.revision);wr.dashboardId=oldDashboard;store.configure(oldPrefs);plugins.configure({theme});if(tab&&tabs.has(tab))tabs.close(tab);if(tabs.has(previous))tabs.activate(previous);if(wasDock&&!wr.dockOpen)await S('dot.chat.open()');server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
+  if(wc&&!wc.isDestroyed())await unfit(wc).catch(()=>{});if(d&&store.get(d.id))store.remove(d.id,store.state.revision);wr.dashboardId=oldDashboard;store.configure(oldPrefs);plugins.configure({theme});if(tab&&tabs.has(tab))tabs.close(tab);if(tabs.has(previous))tabs.activate(previous);if(wasDock&&!wr.dockOpen)await S('epoch.chat.open()');server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
  }
 };

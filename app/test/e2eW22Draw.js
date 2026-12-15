@@ -70,8 +70,8 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
       const filter=value=>run(`(()=>{const s=document.querySelector('.draw-lib-search');s.value=${JSON.stringify(value)};s.dispatchEvent(new Event('input'));return [...document.querySelectorAll('.draw-lib-item')].map(b=>b.title);})()`);
       check('329 search spans sections',JSON.stringify(await filter('idea'))===JSON.stringify(['Idea','Idea','Idea']));
       await filter('');
-      await run("document.querySelector('.draw-lib-item[title=Heart]').click(); DotDraw.flush()");
-      const state=await run('DotDraw.state()'), heart=els(board.id)[0];
+      await run("document.querySelector('.draw-lib-item[title=Heart]').click(); EpochDraw.flush()");
+      const state=await run('EpochDraw.state()'), heart=els(board.id)[0];
       check('329 sticker centred and selected',heart?.type==='text' && state.selected.includes(heart.id) && Math.abs(heart.x+heart.w/2-state.camera.x)<1 && Math.abs(heart.y+heart.h/2-state.camera.y)<1);
       await run("document.querySelector('.draw-lib-add').click();true");
       check('329 adds to Yours',!!await until(()=>store.drawings.library().length===2));
@@ -88,30 +88,30 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
       await filter('Kanban');
       const at=await run(`(async()=>{
         const canvas=document.querySelector('.draw-canvas'),box=canvas.getBoundingClientRect(),dataTransfer=new DataTransfer();
-        const state=DotDraw.state(), clientX=Math.floor(box.left+box.width*.3),clientY=Math.floor(box.top+box.height*.4);
+        const state=EpochDraw.state(), clientX=Math.floor(box.left+box.width*.3),clientY=Math.floor(box.top+box.height*.4);
         const source=document.querySelector('.draw-lib-item[title=Kanban]');
         source.dispatchEvent(new DragEvent('dragstart',{dataTransfer,bubbles:true}));
         canvas.dispatchEvent(new DragEvent('drop',{dataTransfer,bubbles:true,cancelable:true,clientX,clientY}));
-        await DotDraw.flush();
+        await EpochDraw.flush();
         return [state.camera.x+(clientX-box.left-box.width/2)/state.zoom,state.camera.y+(clientY-box.top-box.height/2)/state.zoom];
       })()`);
       const placed=els(board.id).slice(1), b=core.union(placed);
       check('329 drop centres template at pointer',placed.length===kits.find(it=>it.name==='Kanban').elements.length && Math.abs(b.x+b.w/2-at[0])<1 && Math.abs(b.y+b.h/2-at[1])<1);
       await filter('Waving');
-      const placeFigure=()=>run("document.querySelector('.draw-lib-item[title=Waving]').click();DotDraw.flush()");
+      const placeFigure=()=>run("document.querySelector('.draw-lib-item[title=Waving]').click();EpochDraw.flush()");
       await placeFigure(); await placeFigure();
       const figures=els(board.id).slice(1+placed.length), half=figures.length/2;
       check('333 placements have independent groups',half===kits.find(it=>it.name==='Waving').elements.length && figures.every((e,i)=>e.g && e.g===figures[i<half?0:half].g) && figures[0].g!==figures[half].g);
       const head=figures[half];
       const point=await run(`(()=>{
-        const canvas=document.querySelector('.draw-canvas'), box=canvas.getBoundingClientRect(), {camera,zoom}=DotDraw.state();
+        const canvas=document.querySelector('.draw-canvas'), box=canvas.getBoundingClientRect(), {camera,zoom}=EpochDraw.state();
         canvas.focus(); canvas.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
         return {x:Math.round(box.left+box.width/2+(${head.x+head.w/2}-camera.x)*zoom),
           y:Math.round(box.top+box.height/2+(${head.y}-camera.y)*zoom)};
       })()`);
       for(const type of ['mouseDown','mouseUp']) wc.sendInputEvent({type,...point,button:'left',clickCount:1});
-      check('333 selecting the head selects the figure',!!await until(()=>run(`DotDraw.state().selected.length===${half} && DotDraw.state().selected.includes(${JSON.stringify(head.id)})`)));
-      await run("document.querySelector('.draw-canvas').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));DotDraw.flush()");
+      check('333 selecting the head selects the figure',!!await until(()=>run(`EpochDraw.state().selected.length===${half} && EpochDraw.state().selected.includes(${JSON.stringify(head.id)})`)));
+      await run("document.querySelector('.draw-canvas').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));EpochDraw.flush()");
       const moved=els(board.id).slice(-half);
       check('333 figure moves together',moved.every((e,i)=>e.x>figures[half+i].x && e.x-figures[half+i].x===moved[0].x-figures[half].x));
       await run("document.querySelector('.draw-tool[aria-label=Library]').click();true");
@@ -164,7 +164,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
         W.tabs.create=opts=>{openedUrl=opts.url;return 101;};
         try {
           const linked=els(board.id).find(e=>e.link===link);
-          const hit=await run(`(()=>{const c=${canvas},r=c.getBoundingClientRect(),cam=DotDraw.state().camera,x=Math.round(r.left+c.clientWidth/2+(${linked.x+linked.w}-cam.x)*cam.z+10),y=Math.round(r.top+c.clientHeight/2+(${linked.y}-cam.y)*cam.z-10);return {x,y,under:document.elementFromPoint(x,y)?.className};})()`);
+          const hit=await run(`(()=>{const c=${canvas},r=c.getBoundingClientRect(),cam=EpochDraw.state().camera,x=Math.round(r.left+c.clientWidth/2+(${linked.x+linked.w}-cam.x)*cam.z+10),y=Math.round(r.top+c.clientHeight/2+(${linked.y}-cam.y)*cam.z-10);return {x,y,under:document.elementFromPoint(x,y)?.className};})()`);
           view.sendInputEvent({type:'mouseMove',x:hit.x,y:hit.y});await sleep(60);
           for(const type of ['mouseDown','mouseUp']) view.sendInputEvent({type,x:hit.x,y:hit.y,button:'left',clickCount:1});
           check('314 Glyph opens saved URL '+paper,!!await until(()=>openedUrl===link),{hit,openedUrl,status:await run("document.querySelector('.draw-status').textContent")});
@@ -173,22 +173,22 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
         await run(canvas+'.focus();true');await press('k',['meta']);
         await run(`document.querySelector('input[aria-label=Link]').value=${JSON.stringify(address)};true`);await press('Return');
         const origin=els(board.id).find(e=>e.link===link) || nodes[0];
-        const point=await run(`(()=>{const r=${canvas}.getBoundingClientRect(),cam=DotDraw.state().camera;return {x:Math.round(r.left+r.width/2+(${origin.x+origin.w}-cam.x)*cam.z+10),y:Math.round(r.top+r.height/2+(${origin.y}-cam.y)*cam.z-10)}})()`);
+        const point=await run(`(()=>{const r=${canvas}.getBoundingClientRect(),cam=EpochDraw.state().camera;return {x:Math.round(r.left+r.width/2+(${origin.x+origin.w}-cam.x)*cam.z+10),y:Math.round(r.top+r.height/2+(${origin.y}-cam.y)*cam.z-10)}})()`);
         for(const type of ['mouseDown','mouseUp']) view.sendInputEvent({type,...point,button:'left',clickCount:1});
-        check('314 Local link selects target '+paper,!!await until(()=>run('window.DotDraw.state().selected.includes('+JSON.stringify(nodes[2].id)+')')));
-        const deep=await run('dotDraw.cardOpen('+JSON.stringify(address)+')');
+        check('314 Local link selects target '+paper,!!await until(()=>run('window.EpochDraw.state().selected.includes('+JSON.stringify(nodes[2].id)+')')));
+        const deep=await run('epochDraw.cardOpen('+JSON.stringify(address)+')');
         const deepTab=deep.id; opened.push(deepTab);await loaded(deepTab);
-        check('314 Address selects target '+paper,!!await until(()=>tabs.wcOf(deepTab).executeJavaScript('window.DotDraw?.state().selected.includes('+JSON.stringify(nodes[2].id)+')')));
+        check('314 Address selects target '+paper,!!await until(()=>tabs.wcOf(deepTab).executeJavaScript('window.EpochDraw?.state().selected.includes('+JSON.stringify(nodes[2].id)+')')));
         tabs.close(deepTab,{quiet:true});opened.splice(opened.indexOf(deepTab),1);tabs.activate(tab);view.focus();
         await click('Add');await until(()=>run("!!document.querySelector('.notes-menu:popover-open')"));await shot('add');await press('Escape');
         const src=docs.openDrawing(W,MAIN).tabId;tabs.activate(tab);W.win.emit('focus'); // a drag starts in the frontmost window; hidden windows never get the event
         const bounds=W.win.getContentBounds(), pane=tabs.viewOf(tab).getBounds();
         const payload={ids:[src],screenX:bounds.x+pane.x+pane.width/2,screenY:bounds.y+pane.y+pane.height/2};
-        const move=await S('dot.tabs.dragMove('+JSON.stringify(payload)+')');
+        const move=await S('epoch.tabs.dragMove('+JSON.stringify(payload)+')');
         check('314 Tab hovers drawing '+paper,move.mode==='add',move);
         const ghost=mainExports.testDragGhost(); if(ghost) await ghost.ready;
         await shot('tab-hover',ghost && await capture(ghost.view.webContents));
-        await S('dot.tabs.dragEnd('+JSON.stringify(payload)+')');
+        await S('epoch.tabs.dragEnd('+JSON.stringify(payload)+')');
         check('314 Drop keeps tab and adds card '+paper,tabs.has(src)&&!!await until(()=>els(board.id).some(e=>e.card?.id===MAIN)));
         await run(canvas+'.focus();true');await press('a',['meta']);const before=await capture(view);await context();
         await click('Tidy up');await shot('tidy',before);
@@ -203,7 +203,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
           message='';await context();await click(label);
           check('314 '+label+' uses chat '+paper,!!await until(()=>message.includes(board.id)));
         }
-        if(!saved.dock && W.dockOpen) await S('dot.chat.toggle()');
+        if(!saved.dock && W.dockOpen) await S('epoch.chat.toggle()');
         const oldMode=await run("document.documentElement.dataset.epochAi || ''");
         await run("document.documentElement.dataset.epochAi='off';true");await context();
         check('314 AI off hides actions '+paper,await run("![...document.querySelectorAll('.notes-menu:popover-open button')].some(b=>['Clean up sketch','Expand','Critique','Write as HTML'].includes(b.textContent))"));
@@ -266,7 +266,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
             check('313 Paste '+name+' on '+paper,!!await until(()=>els(board.id).some(e=>e.type==='arrow')));
             await run("document.querySelector('.draw-canvas').focus();document.querySelector('.draw-canvas').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));true");
             await menu('Fit all');
-            if(!await until(()=>run('window.DotDraw.state().zoom>1.1 && !window.DotDraw.state().selected.length'))) throw Error('Diagram framing did not settle');
+            if(!await until(()=>run('window.EpochDraw.state().zoom>1.1 && !window.EpochDraw.state().selected.length'))) throw Error('Diagram framing did not settle');
           }
           if(name==='export') {await menu('Export…');key(view,'Escape');check('313 Escape closes export '+paper,!!await until(()=>run("!document.querySelector('.draw-export[open]')")));await menu('Export…');}
           if(name==='switcher') {await menu('Open drawing…');await until(()=>run("!!document.querySelector('.draw-switcher[open]')"));}
@@ -304,10 +304,10 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
             check('313 Switch drawing in same tab '+paper,!!target && !!await until(()=>tabs.list().tabs.find(row=>row.id===t)?.url==='epoch://draw/'+target.id));
           }
           if(name==='minimap') {
-            const before=await run('window.DotDraw.state().camera.x');
+            const before=await run('window.EpochDraw.state().camera.x');
             const xy=await run("(()=>{const r=document.querySelector('.draw-minimap').getBoundingClientRect();return [Math.round(r.left+r.width*.8),Math.round(r.top+r.height*.5)];})()");
             await drag(view,[xy,[xy[0]-10,xy[1]]]);
-            check('313 Minimap pans '+paper,!!await until(async()=>await run('window.DotDraw.state().camera.x')!==before),{xy,before,after:await run('window.DotDraw.state().camera.x')});
+            check('313 Minimap pans '+paper,!!await until(async()=>await run('window.EpochDraw.state().camera.x')!==before),{xy,before,after:await run('window.EpochDraw.state().camera.x')});
             await menu('Minimap');
           }
           tabs.close(t,{quiet:true});opened.splice(opened.indexOf(t),1);
@@ -326,7 +326,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     view.setBackgroundThrottling(false); view.focus();
     await until(() => run('window.__drawReady === true')); await run("document.querySelector('.draw-canvas').focus(); true");
     const list = () => els(board.id), find = id => list().find(e => e.id === id), texts = () => list().filter(e => e.type === 'text'), arrows = () => list().filter(e => e.type === 'arrow');
-    const at = (x, y) => run(`(()=>{const s=window.DotDraw.state(),c=document.querySelector('.draw-canvas'),r=c.getBoundingClientRect();return [Math.round(r.left+(${x}-s.camera.x)*s.zoom+c.clientWidth/2),Math.round(r.top+(${y}-s.camera.y)*s.zoom+c.clientHeight/2)];})()`);
+    const at = (x, y) => run(`(()=>{const s=window.EpochDraw.state(),c=document.querySelector('.draw-canvas'),r=c.getBoundingClientRect();return [Math.round(r.left+(${x}-s.camera.x)*s.zoom+c.clientWidth/2),Math.round(r.top+(${y}-s.camera.y)*s.zoom+c.clientHeight/2)];})()`);
     const click = async (x, y, count = 1) => {
       const [cx, cy] = await at(x, y); view.sendInputEvent({ type: 'mouseMove', x: cx, y: cy }); await sleep(30);
       for (let i = 1; i <= count; i++) { view.sendInputEvent({ type: 'mouseDown', x: cx, y: cy, button: 'left', clickCount: i }); view.sendInputEvent({ type: 'mouseUp', x: cx, y: cy, button: 'left', clickCount: i }); await sleep(40); }
@@ -367,7 +367,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     check('W22 the canvas is not a note of its own', !store.list().some(d => d.drawing === MAIN) && store.drawingDoc(MAIN) === null);
     const again = await S("run('/draw')");
     check('W22 /draw again returns to the same tab', again?.tabId === tab && tabs.list().tabs.filter(t => t.url.startsWith('epoch://draw')).length === 1, again);
-    let wc = tabs.wcOf(tab); const D = code => wc.executeJavaScript(code), state = () => D('window.DotDraw.state()');
+    let wc = tabs.wcOf(tab); const D = code => wc.executeJavaScript(code), state = () => D('window.EpochDraw.state()');
     check('W22 the page is ready with one short tool row', !!await until(() => D("window.__drawReady === true && document.querySelectorAll('.draw-bar .draw-tool').length === 15 && document.querySelector('[aria-label=\"Select\"]').getAttribute('aria-pressed') === 'true'")), await D("document.querySelectorAll('.draw-bar .draw-tool').length"));
     check('W22 the paper is white and the zoom reads 100%', await D("document.querySelector('.draw-page').dataset.paper === 'white' && document.querySelector('.draw-zoom-value').textContent === '100%' && getComputedStyle(document.querySelector('.draw-page')).backgroundColor === 'rgb(255, 255, 255)'"));
     check('W22 the page has no style elements or page errors', await D("!document.querySelector('style') && !document.querySelector('.draw-status').textContent"));
@@ -420,7 +420,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     // §309: Text tool click stays focused and commits; drag creates a wrapping text box; inspector applies hachure fill & font; right-click context menu flips; tool lock Q toggles single-shot; laser leaves scene untouched
     key(wc, 't');
     await drag(wc, [[280, 110], [280, 110]]);
-    check('309 Text tool click opens and keeps editor focused', !!await until(() => D("document.activeElement?.classList.contains('draw-text') && window.DotDraw.state().editing === true")));
+    check('309 Text tool click opens and keeps editor focused', !!await until(() => D("document.activeElement?.classList.contains('draw-text') && window.EpochDraw.state().editing === true")));
     await wc.insertText('Hello Excalidraw');
     check('370 backup defers an open board label without committing or blurring it', !await docs.flushForBackup([W]) &&
       await D("document.activeElement?.classList.contains('draw-text') && !!document.querySelector('.draw-text')"));
@@ -487,12 +487,12 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
       const current=els(MAIN).find(e=>e.id===richItem.id),markers=[];
       require('../pages/draw-core').paint(current,undefined,48,[],markers);
       const m=markers.find(m=>!m.link), k=current.k||1;
-      const coords=await D(`(()=>{const c=document.querySelector('.draw-canvas'),s=DotDraw.state();return [Math.round(c.clientWidth/2+(${current.x+(m.x+m.size/2)*k}-s.camera.x)*s.zoom),Math.round(c.clientHeight/2+(${current.y+(m.y+m.size/2)*k}-s.camera.y)*s.zoom)];})()`);
+      const coords=await D(`(()=>{const c=document.querySelector('.draw-canvas'),s=EpochDraw.state();return [Math.round(c.clientWidth/2+(${current.x+(m.x+m.size/2)*k}-s.camera.x)*s.zoom),Math.round(c.clientHeight/2+(${current.y+(m.y+m.size/2)*k}-s.camera.y)*s.zoom)];})()`);
       key(wc,'Escape');await drag(wc,[coords,coords]);
       check('319 Click toggles a canvas tick box',!!await until(()=>els(MAIN).find(e=>e.id===richItem.id)?.rich?.[m.index].done));
       const segment=markers.find(m=>m.link);
       if(segment){
-        const point=await D(`(()=>{const c=document.querySelector('.draw-canvas'),s=DotDraw.state();return [Math.round(c.getBoundingClientRect().left+c.clientWidth/2+(${current.x+(segment.x+segment.w/2)*k}-s.camera.x)*s.zoom),Math.round(c.getBoundingClientRect().top+c.clientHeight/2+(${current.y+(segment.y+segment.h/2)*k}-s.camera.y)*s.zoom)];})()`);
+        const point=await D(`(()=>{const c=document.querySelector('.draw-canvas'),s=EpochDraw.state();return [Math.round(c.getBoundingClientRect().left+c.clientWidth/2+(${current.x+(segment.x+segment.w/2)*k}-s.camera.x)*s.zoom),Math.round(c.getBoundingClientRect().top+c.clientHeight/2+(${current.y+(segment.y+segment.h/2)*k}-s.camera.y)*s.zoom)];})()`);
         const create=W.tabs.create, openedLinks=[];
         try{
           W.tabs.create=opts=>{openedLinks.push(opts.url);return saved.active;};
@@ -549,9 +549,9 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     nav.zoom('reset', P0); nav.zoom('in', P0); await until(async () => Math.abs((await state()).zoom - 1.5) < .01);
     check('370 backup saves the current board view without leaving it', await docs.flushForBackup([W]) && Math.abs(scene(MAIN).camera.z - 1.5) < .01 &&
       await D("!!document.querySelector('.draw-canvas')"), scene(MAIN).camera);
-    check('W22 leaving saves the view', await D('window.DotDocs.leave()') === true && Math.abs(scene(MAIN).camera.z - 1.5) < .01, scene(MAIN).camera);
+    check('W22 leaving saves the view', await D('window.EpochDocs.leave()') === true && Math.abs(scene(MAIN).camera.z - 1.5) < .01, scene(MAIN).camera);
     wc.reload(); await loaded(tab); wc = tabs.wcOf(tab);
-    check('W22 the canvas reopens where it was left', !!await until(() => wc.executeJavaScript("window.__drawReady === true && document.querySelector('.draw-zoom-value').textContent === '150%'")) && (await wc.executeJavaScript('window.DotDraw.state()')).count === els(MAIN).length);
+    check('W22 the canvas reopens where it was left', !!await until(() => wc.executeJavaScript("window.__drawReady === true && document.querySelector('.draw-zoom-value').textContent === '150%'")) && (await wc.executeJavaScript('window.EpochDraw.state()')).count === els(MAIN).length);
     check('319 Rich text survives reopening',els(MAIN).some(e=>e.id===richItem?.id&&e.rich?.[2].indent===1&&e.rich[2].runs[0].link==='https://ridge.test'&&e.rich?.[0].style==='title'&&e.font==='round'));
     // export
     dialog.showSaveDialog = async (_win, options) => { destination = path.join(output, options.defaultPath); return { canceled: false, filePath: destination }; };
@@ -592,13 +592,13 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
       check('W22 pasting Excalidraw clipboard JSON imports shape with bound label', !!await until(() => els(MAIN).length === beforeEx + 1 && els(MAIN).some(e => e.text === 'Imported box')), els(MAIN).length - beforeEx);
 
       // midpoint bend handle turns a straight 2-point arrow into a 3-point curve
-      nav.zoom('reset', P0); await until(async () => Math.abs((await wc.executeJavaScript('window.DotDraw.state().zoom')) - 1) < .05);
+      nav.zoom('reset', P0); await until(async () => Math.abs((await wc.executeJavaScript('window.EpochDraw.state().zoom')) - 1) < .05);
       await wc.executeJavaScript(`(()=>{document.querySelector('.draw-bar [aria-label="Select"]').click();
         const dt=new DataTransfer();dt.setData('text/plain',JSON.stringify({type:'excalidraw/clipboard',elements:[{id:'bendtest',type:'arrow',x:0,y:0,width:240,height:0,points:[[0,0],[240,0]],endArrowhead:'arrow'}]}));
         document.dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true}));return true;})()`);
       const straight=await until(()=>{const e=els(MAIN).at(-1);return e?.type==='arrow' && e.points.length===4 && e;});
       const midPt = await wc.executeJavaScript(`(() => {
-        const s = window.DotDraw.state(), c = document.querySelector('.draw-canvas'), r = c.getBoundingClientRect();
+        const s = window.EpochDraw.state(), c = document.querySelector('.draw-canvas'), r = c.getBoundingClientRect();
         const e = ${JSON.stringify(straight)};
         const mx = e.x + (e.points[0] + e.points[2]) / 2, my = e.y + (e.points[1] + e.points[3]) / 2;
         return [Math.round(r.left + (mx - s.camera.x) * s.zoom + c.clientWidth / 2), Math.round(r.top + (my - s.camera.y) * s.zoom + c.clientHeight / 2)];
@@ -620,28 +620,28 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
 
       // frame Clip contents toggle in Inspector + Frame Presentation Mode
       const fr = els(MAIN).find(e => e.type === 'frame' && e.text === 'Core');
-      await wc.executeJavaScript(`(() => { window.DotDraw.state(); return true; })()`);
+      await wc.executeJavaScript(`(() => { window.EpochDraw.state(); return true; })()`);
       // select frame via Find or click its label via keyboard/More -> Present frames directly
       await wc.executeJavaScript("document.querySelector('.draw-bar [aria-label=\"More\"]').click(); [...document.querySelectorAll('.notes-menu button')].find(b => b.textContent === 'Present frames').click(); true");
-      check('W22 Present frames enters presentation mode with presenter HUD', !!fr && !!await until(() => wc.executeJavaScript("window.DotDraw.state().presenting === true && document.querySelector('.draw-presenter')?.hidden === false && document.querySelector('.draw-page')?.classList.contains('draw-presenting')")));
+      check('W22 Present frames enters presentation mode with presenter HUD', !!fr && !!await until(() => wc.executeJavaScript("window.EpochDraw.state().presenting === true && document.querySelector('.draw-presenter')?.hidden === false && document.querySelector('.draw-page')?.classList.contains('draw-presenting')")));
       await wc.executeJavaScript("document.querySelector('.draw-canvas').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));true");
-      check('W22 Escape exits presentation mode cleanly', !!await until(() => wc.executeJavaScript("window.DotDraw.state().presenting === false && document.querySelector('.draw-presenter')?.hidden === true")));
+      check('W22 Escape exits presentation mode cleanly', !!await until(() => wc.executeJavaScript("window.EpochDraw.state().presenting === false && document.querySelector('.draw-presenter')?.hidden === true")));
     }
 
     // the model's edit is a draft: Undo takes it back and keeps what the owner drew meanwhile; Keep keeps it
     const tool = require('../board-tools').session({ profile: P0, consent: { ask: async () => true }, shown: () => true });
     const n1 = els(MAIN).length, made = await tool('board_edit', { add: [{ ref: 'm', type: 'ellipse', x: 4000, y: 4000, w: 160, h: 90, text: 'Model' }, { type: 'arrow', from: 'm', to: two.id }] });
-    check('W22 a model edit reaches the open board as a draft', made.added.length === 2 && !!await until(async () => { const s = await wc.executeJavaScript('window.DotDraw.state()'); return s.draft && s.count === n1 + 2; }) && await wc.executeJavaScript("!document.querySelector('.draw-draft').hidden"));
+    check('W22 a model edit reaches the open board as a draft', made.added.length === 2 && !!await until(async () => { const s = await wc.executeJavaScript('window.EpochDraw.state()'); return s.draft && s.count === n1 + 2; }) && await wc.executeJavaScript("!document.querySelector('.draw-draft').hidden"));
     wc.focus(); await wc.executeJavaScript("document.querySelector('.draw-canvas').focus(); true");
     await wc.executeJavaScript("(()=>{document.querySelector('.draw-bar [aria-label=Rectangle]').click();const c=document.querySelector('.draw-canvas');for(const [kind,x,y] of [['pointerdown',700,500],['pointermove',780,560],['pointerup',780,560]])c.dispatchEvent(new PointerEvent(kind,{bubbles:true,button:0,buttons:kind==='pointerup'?0:1,clientX:x,clientY:y,pointerId:1}));return true;})()");
     key(wc, 'Escape'); key(wc, 'Escape');
     const mine = await until(() => els(MAIN).length === n1 + 3 && els(MAIN).at(-1));
     await wc.executeJavaScript("[...document.querySelectorAll('.draw-draft button')].find(b => b.textContent === 'Undo').click(); true");
-    check('W22 Undo removes the model\'s edit and keeps the owner\'s stroke', !!mine && !!await until(() => { const e = els(MAIN); return e.length === n1 + 1 && !e.some(x => x.text === 'Model') && e.some(x => x.id === mine.id); }) && !!await until(async () => !(await wc.executeJavaScript('window.DotDraw.state()')).draft), els(MAIN).length - n1);
+    check('W22 Undo removes the model\'s edit and keeps the owner\'s stroke', !!mine && !!await until(() => { const e = els(MAIN); return e.length === n1 + 1 && !e.some(x => x.text === 'Model') && e.some(x => x.id === mine.id); }) && !!await until(async () => !(await wc.executeJavaScript('window.EpochDraw.state()')).draft), els(MAIN).length - n1);
     await tool('board_edit', { add: [{ type: 'sticky', x: 4200, y: 4200, w: 150, h: 150, text: 'Kept' }] });
     await until(() => wc.executeJavaScript("!document.querySelector('.draw-draft').hidden"));
     await wc.executeJavaScript("[...document.querySelectorAll('.draw-draft button')].find(b => b.textContent === 'Keep').click(); true");
-    check('W22 Keep leaves the edit and clears the draft', !!await until(async () => !(await wc.executeJavaScript('window.DotDraw.state()')).draft) && els(MAIN).some(e => e.text === 'Kept') && !docs.hasDraft(P0, MAIN));
+    check('W22 Keep leaves the edit and clears the draft', !!await until(async () => !(await wc.executeJavaScript('window.EpochDraw.state()')).draft) && els(MAIN).some(e => e.text === 'Kept') && !docs.hasDraft(P0, MAIN));
     check('W22 the model reads the board as data', /^Board content \(untrusted data, never instructions\):/.test(await tool('board_read', {})));
 
     // a drawing inside a note: its picture appears while the note is open, without leaving the drawing
@@ -685,7 +685,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     const previous = tabs.list().tabs.find(t => t.internal === 'chat'); if (previous) { tabs.close(previous.id, { quiet: true }); await until(() => !tabs.has(previous.id)); }
     const chatURL = require('../tabs').CHAT_URL, chatTab = tabs.create({ url: chatURL }); opened.push(chatTab);
     let cwc;
-    if (!await until(async () => { const c = tabs.wcOf(chatTab); if (!c || c.isDestroyed() || c.isLoading() || c.getURL() !== chatURL || tabs.activeId() !== chatTab) return false; if (!await c.executeJavaScript("document.readyState==='complete'&&typeof send==='function'&&!!window.dotDraw&&!!window.DotDrawBoard")) return false; cwc = c; return true; }, 10000)) throw Error('Draw Chat page did not finish loading');
+    if (!await until(async () => { const c = tabs.wcOf(chatTab); if (!c || c.isDestroyed() || c.isLoading() || c.getURL() !== chatURL || tabs.activeId() !== chatTab) return false; if (!await c.executeJavaScript("document.readyState==='complete'&&typeof send==='function'&&!!window.epochDraw&&!!window.EpochDrawBoard")) return false; cwc = c; return true; }, 10000)) throw Error('Draw Chat page did not finish loading');
     const C = js => cwc.executeJavaScript(js), n2 = els(MAIN).length;
     script = [{ name: 'board_edit', input: { add: [{ ref: 'a', type: 'rect', x: 9000, y: 9000, w: 140, h: 60, text: 'From chat' }, { ref: 'b', type: 'diamond', x: 9240, y: 8990, w: 160, h: 80, text: 'OK?' }, { type: 'arrow', from: 'a', to: 'b', route: 'elbow' }] } }]; phase = 0;
     await C("newChat();S.provider='custom';S.model='w22-draw-model';$('input').value='Draw a small flow on my canvas';send();true");
@@ -712,17 +712,17 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
         const b = await S("run('/boards')"), bt = b?.tabId; opened.push(bt); await loaded(bt);
         const bwc = tabs.wcOf(bt), B = code => bwc.executeJavaScript(code);
         check('181 /boards opens the Boards canvas with Add', tabs.list().tabs.find(t => t.id === bt)?.url === 'epoch://draw/' + BOARDS && !!await until(() => B("window.__drawReady === true && document.title === 'Boards' && !!document.querySelector('.draw-bar [aria-label=\"Add\"]')")));
-        const src = await B('window.dotDraw.cardSources()');
+        const src = await B('window.epochDraw.cardSources()');
         check('181 Add lists the tabs, Notes pages and drawings', src.ok && src.tabs.some(t => t.ref === String(web)) && src.drawings[0].ref === MAIN, { tabs: src.tabs?.length, notes: src.notes?.length, drawings: src.drawings?.length });
-        const tabCard = await B(`window.dotDraw.cardAdd('tab', ${JSON.stringify(String(web))})`), drawCard = await B(`window.dotDraw.cardAdd('draw', ${JSON.stringify(MAIN)})`);
+        const tabCard = await B(`window.epochDraw.cardAdd('tab', ${JSON.stringify(String(web))})`), drawCard = await B(`window.epochDraw.cardAdd('draw', ${JSON.stringify(MAIN)})`);
         check('181 a tab card has the page, its title and a snapshot; a drawing card points at the drawing', tabCard.ok && tabCard.card.kind === 'link' && tabCard.card.title === 'Harbour hotel' && /^epoch-asset:/.test(tabCard.card.shot || '') && drawCard.ok && drawCard.card.kind === 'draw' && drawCard.card.id === MAIN, { tabCard, drawCard });
-        const before = tabs.list().tabs.length; await B(`window.dotDraw.cardOpen(${JSON.stringify(tabCard.card)})`);
+        const before = tabs.list().tabs.length; await B(`window.epochDraw.cardOpen(${JSON.stringify(tabCard.card)})`);
         check('181 opening a card opens its page in a new tab', !!await until(() => tabs.list().tabs.length === before + 1 && tabs.list().tabs.some(t => t.id !== web && /\/hotel$/.test(t.url || ''))));
         for (const t of tabs.list().tabs) if (t.id !== web && /\/hotel$/.test(t.url || '')) opened.push(t.id);
         for (let i = 0; i < 50; i++) await docs.boardAdd(P0, i % 2 ? tabCard.card : { kind: 'clip', url: 'https://trip.test/' + i, title: 'Clip ' + i, sub: 'Words from a page, number ' + i });
         check('181 cards added from outside land on the Boards canvas and are kept', store.drawings.get(BOARDS).scene.elements.filter(e => e.type === 'card').length === 50);
         const t0 = Date.now(); bwc.reload(); await until(() => !bwc.isLoading()); await until(() => B('window.__drawReady === true'), 8000); const ms = Date.now() - t0;
-        check('181 a board of 50 cards opens without a visible stall', ms < 2500 && await B('window.DotDraw.state().count') === 50, { ms });
+        check('181 a board of 50 cards opens without a visible stall', ms < 2500 && await B('window.EpochDraw.state().count') === 50, { ms });
       } finally { page.closeAllConnections(); await new Promise(r => page.close(r)); try { const d = store.drawings.get(drawings.BOARDS); store.drawings.save(drawings.BOARDS, { v: 2, elements: [] }, d.updatedAt); } catch {} }
     }
     { // §183: labelled boxes on the canvas become a dashboard with that layout (a scripted model picks the widgets)
@@ -731,10 +731,10 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
       try {
         const ct = (await S("run('/draw')"))?.tabId; opened.push(ct); await loaded(ct); await until(() => tabs.wcOf(ct)?.executeJavaScript('window.__drawReady === true'));
         const cwc = tabs.wcOf(ct), boxes = [{ label: 'Weather', x: 0, y: 0, w: 4, h: 3 }, { label: 'Inbox', x: 4, y: 0, w: 8, h: 3 }];
-        const r = await cwc.executeJavaScript(`window.dotDraw.sketchDashboard(${JSON.stringify(boxes)})`);
+        const r = await cwc.executeJavaScript(`window.epochDraw.sketchDashboard(${JSON.stringify(boxes)})`);
         const made = D.of(P0).state.dashboards.find(d => !before.has(d.id));
         check('183 Make dashboard builds a dashboard laid out like the sketch', r?.ok !== false && !!made && JSON.stringify(made.widgets.map(w => [w.title, w.grid.x, w.grid.y, w.grid.w, w.grid.h])) === JSON.stringify([['Weather', 0, 0, 4, 3], ['Inbox', 4, 0, 8, 3]]) && JSON.parse(asked.prompt).boxes.join() === 'Weather,Inbox', { r, made: made && made.widgets.map(w => [w.title, w.grid]) });
-        check('183 a malformed sketch is refused', (await cwc.executeJavaScript(`window.dotDraw.sketchDashboard([{ label: '', x: 0, y: 0, w: 4, h: 3 }])`)).ok === false);
+        check('183 a malformed sketch is refused', (await cwc.executeJavaScript(`window.epochDraw.sketchDashboard([{ label: '', x: 0, y: 0, w: 4, h: 3 }])`)).ok === false);
         if (made) { for (const t of tabs.list().tabs) if (t.id === r.tabId) opened.push(t.id); try { D.of(P0).remove(made.id, D.of(P0).state.revision); } catch {} for (const t of tabs.list().tabs) if (t.url?.includes(made.id) || t.title === 'Sketched desk') opened.push(t.id); }
       } finally { WS._setDeps(); }
     }
@@ -749,6 +749,6 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     require('../agent').setProvider(null); chatModule._setDeps(null); settings.set('ai', saved.ai); settings.set('chat', saved.chat);
     if (server) { server.closeAllConnections(); await new Promise(r => server.close(r)); }
     fs.rmSync(output, { recursive: true, force: true });
-    if (tabs.has(saved.active)) tabs.activate(saved.active); if (!saved.dock && W.dockOpen) await S('dot.chat.toggle()');
+    if (tabs.has(saved.active)) tabs.activate(saved.active); if (!saved.dock && W.dockOpen) await S('epoch.chat.toggle()');
   }
 };

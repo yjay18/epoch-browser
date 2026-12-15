@@ -40,5 +40,5 @@
     redo() { if (this.canRedo) this.at++; return this.current; }
   }
   const api = { dimensions, dotStyle, History, MAX_PIXELS };
-  if (typeof module === 'object') module.exports = api; else window.DotImageTools = api;
+  if (typeof module === 'object') module.exports = api; else window.EpochImageTools = api;
 })();

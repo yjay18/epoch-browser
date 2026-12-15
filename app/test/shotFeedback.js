@@ -33,7 +33,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     }
     if (fixture.posts.length) throw Error('Feedback capture submitted a request');
   } finally {
-    await S('window.dotFeedback.close(); true');
+    await S('window.epochFeedback.close(); true');
     await until('feedback capture modal released', () => !owner.feedbackModal && !owner.overlayOpen);
     for (const wc of [shell, id && tabs.wcOf(id)]) if (wc && !wc.isDestroyed() && wc.debugger.isAttached()) await unfit(wc);
     if (id && tabs.has(id)) tabs.close(id);

@@ -43,7 +43,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     const home = await js("document.getElementById('homeTheme').value");
     const setHome = value => js(`(()=>{const s=document.getElementById('homeTheme');s.value=${JSON.stringify(value)};s.dispatchEvent(new Event('change'));return true})()`);
     await setHome('dotted');
-    await until('W26 Home preview', () => js('DotLooksPreview.status().mounted'));
+    await until('W26 Home preview', () => js('EpochLooksPreview.status().mounted'));
     await sleep(settle * 2);
     await shoot(p + 'w26-settings-looks-preview-dark');
     await setHome(home);

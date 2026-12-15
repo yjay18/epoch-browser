@@ -16,11 +16,11 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     const ready = async (label, condition) => {
       try { await until(label, () => js(condition)); }
       catch (error) {
-        const observed = await js('({ frameReady: window.__frameReady ?? null, dotTheme: document.documentElement.dataset.epochTheme ?? null, status: window.DotThemeHost?.status() ?? null })').catch(error => ({ error: error.message }));
+        const observed = await js('({ frameReady: window.__frameReady ?? null, epochTheme: document.documentElement.dataset.epochTheme ?? null, status: window.EpochThemeHost?.status() ?? null })').catch(error => ({ error: error.message }));
         throw new Error(error.message + '; observed ' + JSON.stringify(observed), { cause: error });
       }
     };
-    await until('Dotted Home host', () => js('!!window.DotThemeHost && !!document.querySelector(".dotted-home")'));
+    await until('Dotted Home host', () => js('!!window.EpochThemeHost && !!document.querySelector(".dotted-home")'));
     await fit(wc, tabs.viewOf(tab).getBounds());
     await wc.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
     await js('document.fonts.ready.then(() => true)');
@@ -29,14 +29,14 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
       await require('../looks').apply(wc, profile, 'start');
       await ready(scene.name + ' Look', `document.documentElement.dataset.epochTheme === 'dot-${scene.look}'`);
       const args = { ...scene, shape: 1, state: 'start', time: Date.UTC(2026, 10, 5, 14, 22), weather: { temp: 12, condition: 'Light rain', icon: 'rain' } };
-      if (!await js(`DotThemeHost.freeze(${JSON.stringify(args)})`)) throw Error('Dotted freeze refused ' + scene.name);
+      if (!await js(`EpochThemeHost.freeze(${JSON.stringify(args)})`)) throw Error('Dotted freeze refused ' + scene.name);
       await ready(scene.name + ' ready', 'window.__frameReady === true');
-      if (await js('DotThemeHost.status().fallback')) throw Error('Dotted fallback in ' + scene.name);
+      if (await js('EpochThemeHost.status().fallback')) throw Error('Dotted fallback in ' + scene.name);
       await sleep(settle); await shoot(p + scene.name);
     }
   } finally {
     if (wc && !wc.isDestroyed()) {
-      await wc.executeJavaScript('DotThemeHost.freeze(null)').catch(() => {});
+      await wc.executeJavaScript('EpochThemeHost.freeze(null)').catch(() => {});
       await wc.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [] }).catch(() => {});
       await unfit(wc).catch(() => {});
     }

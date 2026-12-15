@@ -31,7 +31,7 @@ module.exports = async ({ S, check, until, sleep, tabs, loaded, P0, mainExports,
   const server = http.createServer((_req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<!doctype html><title>Web file boundary</title><p id="web">Web page</p>'); });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const base = 'http://127.0.0.1:' + server.address().port;
-  const make = async value => { const r = await S(`dot.tabs.new(${JSON.stringify(value)})`); if (!r.ok) throw Error('File fixture tab failed: ' + r.error); ids.push(r.id); await loaded(r.id); return r.id; };
+  const make = async value => { const r = await S(`epoch.tabs.new(${JSON.stringify(value)})`); if (!r.ok) throw Error('File fixture tab failed: ' + r.error); ids.push(r.id); await loaded(r.id); return r.id; };
   const click = async (wc, selector) => {
     const point = await wc.executeJavaScript(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()`);
     for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, ...point, button: 'left', clickCount: 1 });
@@ -40,7 +40,7 @@ module.exports = async ({ S, check, until, sleep, tabs, loaded, P0, mainExports,
   try {
     check('local file suite stays hidden', !mainExports.windowOf(P0).win.isVisible());
     const home = await make();
-    const opened = await S(`dot.nav.go(${JSON.stringify(file)})`);
+    const opened = await S(`epoch.nav.go(${JSON.stringify(file)})`);
     check('owner address path opens a file URL', opened.ok && opened.url === url, opened);
     const id = tabs.activeId(); ids.push(id); await loaded(id);
     // §160: a new tab is an ordinary tab, so the file opens in it; the space's own Home stays
@@ -63,17 +63,17 @@ module.exports = async ({ S, check, until, sleep, tabs, loaded, P0, mainExports,
     await click(wc, '#next');
     check('local relative link opens its sibling', !!await until(() => wc.getURL() === otherUrl && !wc.isLoading()));
     const beforeBack = historyOf(id);
-    await S('dot.nav.back()'); check('file back works', !!await until(() => tabs.wcOf(id).getURL() === url && !tabs.wcOf(id).isLoading()), { before: beforeBack, after: historyOf(id) });
-    await S('dot.nav.forward()'); check('file forward works', !!await until(() => tabs.wcOf(id).getURL() === otherUrl && !tabs.wcOf(id).isLoading()), historyOf(id));
+    await S('epoch.nav.back()'); check('file back works', !!await until(() => tabs.wcOf(id).getURL() === url && !tabs.wcOf(id).isLoading()), { before: beforeBack, after: historyOf(id) });
+    await S('epoch.nav.forward()'); check('file forward works', !!await until(() => tabs.wcOf(id).getURL() === otherUrl && !tabs.wcOf(id).isLoading()), historyOf(id));
     wc = tabs.wcOf(id);
     await click(wc, '#back');
     await until(() => wc.getURL() === url && !wc.isLoading());
-    await wc.executeJavaScript('window.runs=9;true'); await S('dot.nav.reload()');
+    await wc.executeJavaScript('window.runs=9;true'); await S('epoch.nav.reload()');
     check('file reload runs local scripts again', !!await until(() => wc.executeJavaScript('window.runs===1')));
     const isolated = await make(outside);
     check('another owner tab has a separate local partition and grants', tabs.wcOf(isolated).session !== wc.session && await wc.executeJavaScript(`fetch(${JSON.stringify(pathToFileURL(outside).href)}).then(r=>!r.ok,()=>true)`));
     const sid = await make(fake), swc = tabs.wcOf(sid);
-    check('lookalike pages/chat.html is an ordinary file with no Epoch bridges', !tabs.list().tabs.find(t => t.id === sid)?.internal && await swc.executeJavaScript('!Object.keys(window).some(k=>/^dot[A-Z]|^dot$/.test(k))'));
+    check('lookalike pages/chat.html is an ordinary file with no Epoch bridges', !tabs.list().tabs.find(t => t.id === sid)?.internal && await swc.executeJavaScript('!Object.keys(window).some(k=>/^(?:epoch|dot)[A-Z]|^(?:epoch|dot)$/.test(k))'));
     check('lookalike page cannot use privileged IPC', (await invoke('chat:list', swc)).error === 'forbidden');
     check('file agent navigation is refused', (await tabs.pageFor(sid).navigate(url)).error === 'blocked-url');
     // Owner file selections travel through webUtils in the shell preload; a page cannot forge this IPC sender.
@@ -96,14 +96,14 @@ module.exports = async ({ S, check, until, sleep, tabs, loaded, P0, mainExports,
     check('file pages can link out to the web in the profile session', !!await until(() => tabs.wcOf(id).getURL().startsWith(base) && !tabs.wcOf(id).isLoading()));
     wc = tabs.wcOf(id);
     check('web exit drops the local partition', wc.session === require('../spaces').of(P0).sessionFor(tabs.currentSpace()));
-    await S('dot.nav.back()');
+    await S('epoch.nav.back()');
     check('Back from web restores the file and its confined session', !!await until(() => tabs.wcOf(id).getURL() === url && !tabs.wcOf(id).isLoading()) && tabs.wcOf(id).session === localSession, historyOf(id));
-    await S('dot.nav.forward()');
+    await S('epoch.nav.forward()');
     check('Forward from file restores the web profile session', !!await until(() => tabs.wcOf(id).getURL().startsWith(base) && !tabs.wcOf(id).isLoading()) && tabs.wcOf(id).session === require('../spaces').of(P0).sessionFor(tabs.currentSpace()), historyOf(id));
     wc = tabs.wcOf(id);
     await wc.executeJavaScript(`location.href=${JSON.stringify(url)};true`); await sleep(300);
     check('leaving a file does not grant web content file access', wc.getURL().startsWith(base));
-    await S(`dot.nav.go(${JSON.stringify(url)})`); await until(() => tabs.wcOf(id).getURL() === url && !tabs.wcOf(id).isLoading()); wc = tabs.wcOf(id);
+    await S(`epoch.nav.go(${JSON.stringify(url)})`); await until(() => tabs.wcOf(id).getURL() === url && !tabs.wcOf(id).isLoading()); wc = tabs.wcOf(id);
     const session = require('../session'), saveDir = path.join(dir, 'session'); fs.mkdirSync(saveDir);
     const savedTab = Object.values(tabs.sessionSnapshot().spaces).flatMap(s => s.tabs).find(t => t.id === id);
     session.save(saveDir, { tabs: [savedTab], activeId: id });
@@ -112,7 +112,7 @@ module.exports = async ({ S, check, until, sleep, tabs, loaded, P0, mainExports,
     if (saved) { tabs.close(id, { quiet: true }); const restored = tabs.create({ url: saved.url, owner: false, fileRoots: require('../local-file-session').restoreRoots(saved.fileRoots, saved.url) }); ids.push(restored); await loaded(restored); check('restored file tab loads its script', !!await until(() => tabs.wcOf(restored).executeJavaScript('window.runs===1'))); }
     // The real internal chat still receives its bridge after all lookalike checks.
     const chat = tabs.openInternal('chat'); ids.push(chat); await loaded(chat);
-    check('real internal chat keeps its bridge', await tabs.wcOf(chat).executeJavaScript('typeof window.dotChat?.list === "function"'));
+    check('real internal chat keeps its bridge', await tabs.wcOf(chat).executeJavaScript('typeof window.epochChat?.list === "function"'));
   } finally {
     for (const id of ids.reverse()) if (!before.has(id) && tabs.wcOf(id)) tabs.close(id, { quiet: true });
     tabs.activate(active); await new Promise(r => server.close(r)); fs.rmSync(dir, { recursive: true, force: true });

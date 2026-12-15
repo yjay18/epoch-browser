@@ -21,11 +21,11 @@ async function renderer() {
   }
   const ids = Object.fromEntries(['side', 'sideBtn', 'new', 'chatListResize', 'chats'].map(k => [k, new Node()]));
   const document = new Node(); document.body = new Node(); document.documentElement = new Node(); document.getElementById = id => ids[id]; document.createElement = () => new Node();
-  const window = new Node(); window.dotPanelPresets = symbols;
+  const window = new Node(); window.epochPanelPresets = symbols;
   let saved = [], renamed, removed = 0;
   const api = { layout: async value => { if (value) saved.push(value); return { ok: true, value: { width: 252, open: true }, shortcut: true, symbols: require('../data/chat-ui-symbols.json') }; } };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../pages/chat-list.js'), 'utf8'), { window, document, innerWidth: 1100, innerHeight: 800, setTimeout: () => 1, clearTimeout() {} });
-  const ui = window.DotChatList.install({ api, dock: false, rename: (_li, c) => { renamed = c.title; }, remove: async () => { removed++; return true; }, status: text => { throw Error(text); } });
+  const ui = window.EpochChatList.install({ api, dock: false, rename: (_li, c) => { renamed = c.title; }, remove: async () => { removed++; return true; }, status: text => { throw Error(text); } });
   await ui.ready;
   assert.equal(ids.sideBtn.attrs['aria-expanded'], 'true');
   ids.sideBtn.click(); assert.equal(ui.isOpen(), false); assert.equal(ids.side.inert, true); assert.equal(saved.at(-1).open, false);
@@ -49,7 +49,7 @@ async function renderer() {
   button.click(); ren.click(); assert.equal(renamed, 'Owner title'); assert.equal(menu.hidden, true);
   button.click(); await del.onclick(); assert.equal(removed, 0); assert.equal(del.textContent, 'Delete?');
   await del.onclick(); assert.equal(removed, 1); assert.equal(menu.hidden, true);
-  const before = saved.length, dock = window.DotChatList.install({ api, dock: true, rename() {}, remove() {}, status() {} });
+  const before = saved.length, dock = window.EpochChatList.install({ api, dock: true, rename() {}, remove() {}, status() {} });
   await dock.ready; dock.setOpen(true); dock.width(300, true); dock.closeDrawer(); assert.equal(saved.length, before, 'docked drawer never saves full-tab visibility');
 }
 (async () => {

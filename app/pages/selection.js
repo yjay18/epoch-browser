@@ -1,5 +1,5 @@
 'use strict';
-const api = window.dotSelection, area = document.getElementById('area'), hint = document.getElementById('hint');
+const api = window.epochSelection, area = document.getElementById('area'), hint = document.getElementById('hint');
 const cancel = document.getElementById('cancel'), instruction = hint.textContent;
 let start = null, committing = false, probing = false, queued = null, generation = 0;
 const box = r => {

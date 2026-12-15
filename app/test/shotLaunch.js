@@ -378,7 +378,7 @@ module.exports = async ({ profile, win, shellView, tabs, layout, loaded, until, 
 
     setDock(true);
     const dwc = dockView().webContents, D = js => dwc.executeJavaScript(js, true);
-    await until('chat dock ready', () => !dwc.isLoading() && D('typeof dotChat === "object" && typeof renderLog === "function" && typeof selectModel === "function"'));
+    await until('chat dock ready', () => !dwc.isLoading() && D('typeof epochChat === "object" && typeof renderLog === "function" && typeof selectModel === "function"'));
     await looks.apply(dwc, profile, 'chat');
     await until('chat dock Smoked dark', () => D('document.documentElement.dataset.epochMaterial === "smoked" && document.documentElement.dataset.epochScheme === "dark"'));
     await fitWC(dwc, dockView().getBounds());
@@ -555,7 +555,7 @@ module.exports = async ({ profile, win, shellView, tabs, layout, loaded, until, 
       for (const type of ['keyDown', 'keyUp']) figWC.sendInputEvent({ type, keyCode: k, modifiers: m });
     }
     await until('note drawing preview saved', () => /^epoch-asset:/.test(docStore.drawings.get(fig.id).preview || ''), 15000);
-    await figWC.executeJavaScript('window.DotDocs.leave()');
+    await figWC.executeJavaScript('window.EpochDocs.leave()');
     await closeTabQuiet(figTab);
 
     const tripsFolder = docStore.folderAdd({ name: 'Trips' }); folderIds.push(tripsFolder.id);
@@ -587,7 +587,7 @@ module.exports = async ({ profile, win, shellView, tabs, layout, loaded, until, 
     await blurAll();
     await sleep(settle);
     await shoot('launch-4-notes');
-    await notesWC.executeJavaScript('window.DotDocs?.leave?.(); true').catch(() => {});
+    await notesWC.executeJavaScript('window.EpochDocs?.leave?.(); true').catch(() => {});
     await closeTabQuiet(notesTab);
 
     // =========================================================================
@@ -628,7 +628,7 @@ module.exports = async ({ profile, win, shellView, tabs, layout, loaded, until, 
     await looks.apply(drawWC, profile, 'draw');
     await fitWC(drawWC, tabs.viewOf(drawTab).getBounds());
     await until('Classic light /draw ready', () => drawWC.executeJavaScript(
-      `window.__drawReady === true && document.documentElement.dataset.epochTheme === 'dot-light' && window.DotDraw.state().count === ${builtBoard.elements.length}`
+      `window.__drawReady === true && document.documentElement.dataset.epochTheme === 'dot-light' && window.EpochDraw.state().count === ${builtBoard.elements.length}`
     ));
     await until('/draw canvas painted', () => drawWC.executeJavaScript(`(() => {
       const c = document.querySelector('.draw-canvas'), ctx = c.getContext('2d');
@@ -642,7 +642,7 @@ module.exports = async ({ profile, win, shellView, tabs, layout, loaded, until, 
     await blurAll();
     await sleep(settle + 200);
     await shoot('launch-5-draw');
-    await drawWC.executeJavaScript('window.DotDocs.leave()');
+    await drawWC.executeJavaScript('window.EpochDocs.leave()');
     await closeTabQuiet(drawTab);
 
     // =========================================================================
@@ -681,7 +681,7 @@ module.exports = async ({ profile, win, shellView, tabs, layout, loaded, until, 
     tabs.activate(essayTab);
     const essayWC = tabs.wcOf(essayTab);
     await until('reader button available on essay', () => S('!document.getElementById("readerBook").hidden'));
-    await S('dot.reading.reader()');
+    await S('epoch.reading.reader()');
     await until('reader mode active on essay', () => essayWC.executeJavaScript('!!document.querySelector("[data-epoch-reader]")'));
 
     const filmTab = await openWeb('https://studioreel.tv/northern-joinery', true);

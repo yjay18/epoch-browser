@@ -49,7 +49,7 @@ async function images() {
     let scrolled = 0;
     const img = { localName: 'img', isConnected: true, getBoundingClientRect: () => ({ ...rect, right: 90, bottom: 80 }), scrollIntoView: opts => { scrolled++; a.equal(opts.behavior, 'instant'); } };
     const page = { window: {}, document: { elementFromPoint: () => img }, innerWidth: 200, innerHeight: 100 };
-    vm.runInNewContext(`(${actions.imageElement})({x:10,y:30})`, page); a.equal(scrolled, 1); a.equal(page.window.__dotContextImage, img);
+    vm.runInNewContext(`(${actions.imageElement})({x:10,y:30})`, page); a.equal(scrolled, 1); a.equal(page.window.__epochContextImage, img);
   } finally { actions.close(owner); Object.assign(capture, { capture: saved.capture, attestation: saved.attestation }); source.fetchImage = saved.fetch; media.see = saved.see; if (electron) require.cache[electronPath] = electron; else delete require.cache[electronPath]; }
 }
 function fixture() {

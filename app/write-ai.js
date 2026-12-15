@@ -25,7 +25,7 @@ let ctx = null;
 
 /** Pin, revalidate and insert in one isolated-world operation, bound to a document and an element. */
 function fieldOp(op, max, guard, token, draft, expected) {
-  const S = window.__dotWrite || (window.__dotWrite = {});
+  const S = window.__epochWrite || (window.__epochWrite = {});
   if (op !== 'read' && (S.doc !== document || S.token !== token)) return { ok: false, message: 'The field changed · try again' };
   let el = op === 'read' ? document.activeElement : S.el;
   if (op === 'read') while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
@@ -190,7 +190,7 @@ async function askSpace(P, m, p) {
 /** Isolated world: the page's own caption track (a <track>, or YouTube's caption list for this video), fetched as the page. */
 async function captionSource(max, token) {
   const ctrl = new AbortController();
-  if (token) window.__dotCaptions = { token, ctrl };
+  if (token) window.__epochCaptions = { token, ctrl };
   try {
     const object = (text, at) => {
       let depth = 0, quoted = false;
@@ -233,7 +233,7 @@ async function captionSource(max, token) {
     if (!res.ok) return { ok: false, message: 'Captions did not load' };
     const v = document.querySelector('video');
     return { ok: true, text: (await res.text()).slice(0, max), duration: v && isFinite(v.duration) ? v.duration : 0, title: document.title };
-  } finally { if (token && window.__dotCaptions?.token === token) delete window.__dotCaptions; }
+  } finally { if (token && window.__epochCaptions?.token === token) delete window.__epochCaptions; }
 }
 const clock = t => { t = Math.floor(t); const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = String(t % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`; };
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': '\'', apos: '\'', nbsp: ' ' };
@@ -277,7 +277,7 @@ async function video(P, m) {
   const safe = await guard.check(m.pageFor(x.t.id), x.t.url).catch(() => false);
   if (states.get(P.id) !== s) return { ok: false, error: 'stopped' };
   if (!safe) { close(P); return { ok: false, error: 'refused', message: 'Not on sign-in, bank, payment or sensitive-field pages' }; }
-  s.cancelCaptions = () => { if (!x.wc.isDestroyed()) x.wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: `if (window.__dotCaptions?.token === ${JSON.stringify(s.token)}) window.__dotCaptions.ctrl.abort();` }]).catch(() => {}); };
+  s.cancelCaptions = () => { if (!x.wc.isDestroyed()) x.wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: `if (window.__epochCaptions?.token === ${JSON.stringify(s.token)}) window.__epochCaptions.ctrl.abort();` }]).catch(() => {}); };
   const raw = await x.wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: `(${captionSource})(${512 * 1024},${JSON.stringify(s.token)})` }]).catch(() => null);
   if (states.get(P.id) !== s) return { ok: false, error: 'stopped' };
   if (x.wc.isDestroyed() || x.wc.getURL() !== s.url) { close(P); return { ok: false, error: 'changed', message: 'The page changed' }; }

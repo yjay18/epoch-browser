@@ -7,7 +7,7 @@
  */
 (function () {
   'use strict';
-  const { clamp } = DotViz.util;
+  const { clamp } = EpochViz.util;
 
   const SCENE = `#version 300 es
 precision highp float;
@@ -305,7 +305,7 @@ void main() {
   const SHAPES = { hexagon: [6, 0.0], circle: [0, 0.0], square: [4, 0.0], 'twisted prism': [3, 0.16] };
   const EPOCH_LITE = [255, 236, 218];
 
-  DotViz.register({
+  EpochViz.register({
     id: 'tunnel',
     name: 'Tunnel',
     description: 'A neon tunnel locked to the tempo: rings flare on the beat, the build streaks, the drop goes to warp.',
@@ -350,14 +350,14 @@ void main() {
       let secName = '', secAge = 0;
       let wBuild = 0, wDrop = 0, wBreak = 0, tension = 0, warp = 0, rail = 0, hatE = 0, kickE = 0;
       let lastPhase = 0;
-      const lyr = globalThis.DotVizLyricA?.create(ctx, G, { font: 'sans', weight: 600, bold: 800, size: 100 }) || { active: false, cur: null, prev: null, fired: [], frame() {} };
+      const lyr = globalThis.EpochVizLyricA?.create(ctx, G, { font: 'sans', weight: 600, bold: 800, size: 100 }) || { active: false, cur: null, prev: null, fired: [], frame() {} };
       const wBox = new Float32Array(96), wA = new Float32Array(96), wZ = new Float32Array(24), wSpan = new Float32Array(24);
       const dimC = new Float32Array(3), onC = new Float32Array(3), glowC = new Float32Array(3), dimD = new Float32Array(3), onD = new Float32Array(3), glowD = new Float32Array(3);
       // A word is PASS ahead when it is sung and comes on at APPROACH; the hook portal is sung further out, then
       // the tunnel pulls you through it.
       const PASS = 2.0, PORTAL = 3.2, APPROACH = 5.5;
       function placeWords(slot, t, k, n) {
-        const TW = DotVizLyricA.TW, TH = DotVizLyricA.TH;
+        const TW = EpochVizLyricA.TW, TH = EpochVizLyricA.TH;
         const lineAt = lyr.lineAt(slot, t);
         const fadeOut = slot.gone < Infinity ? clamp(1 - (t - slot.gone) / 1.2) : 1;
         const arrive = clamp((t - slot.born) / 0.5);
@@ -529,7 +529,7 @@ void main() {
 
           // ---- bloom ----
           const bloomOn = S.bloom !== false && q !== 'tile';
-          if (bloomOn) DotVizBloom.blurBright(G, { bright, blur, rt, bA, bB, rw, rh, step: 1.5 });
+          if (bloomOn) EpochVizBloom.blurBright(G, { bright, blur, rt, bA, bB, rw, rh, step: 1.5 });
 
           // ---- post: warp zoom blur + chroma, bloom, tonemap ----
           gl.bindFramebuffer(gl.FRAMEBUFFER, null);

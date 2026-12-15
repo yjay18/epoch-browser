@@ -41,7 +41,7 @@ module.exports = async ({ verify } = {}) => {
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../pages/import-samples.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../pages/import.js'), 'utf8'), context);
   let finished = false;
-  const view = window.DotImportMount(root, api, (name, fn) => { events[name] = fn; }, () => { finished = true; }); await view.refresh();
+  const view = window.EpochImportMount(root, api, (name, fn) => { events[name] = fn; }, () => { finished = true; }); await view.refresh();
   assert.match($('browsers').children[0].style.animation,/page-row/);await view.refresh();assert.equal($('browsers').children[0].style.animation,undefined,'metadata refresh does not replay the initial row entry');
   await $('browsers').querySelector('button').click();
   assert.equal(requests[0].sourceProfile, 'Default', 'single profile uses its folder, never its display name');
@@ -94,13 +94,13 @@ module.exports = async ({ verify } = {}) => {
   // The shell controller must not detect browser metadata before the owner opens Import.
   const controllerEvents = {}, body = new Element('body'), head = new Element('head'); let current = { internal: '' }, mounts = 0, refreshes = 0;
   Element.prototype.attachShadow = function () { const n = new Element('shadow'); this.shadow = n; return n; };
-  const controllerWindow = { DotImportSamples: {}, DotImportMount: shadow => {
+  const controllerWindow = { EpochImportSamples: {}, EpochImportMount: shadow => {
     mounts++; const template = fs.readFileSync(path.join(__dirname, '../pages/import.html'), 'utf8');
     assert.equal(shadow.children[1].innerHTML, template.slice(template.indexOf('<main id="import">'), template.indexOf('</main>') + 7), 'shell template matches Import markup');
     return { refresh: () => { refreshes++; } };
   } };
   const controller = vm.createContext({ window: controllerWindow, document: { body, head, createElement: t => new Element(t) }, el: t => new Element(t),
-    location: { search: '' }, URLSearchParams, isRail: false, isSplit: false, active: () => current, syncOverlay() {}, dot: { import: api, on: (ch, fn) => { controllerEvents[ch] = fn; } } });
+    location: { search: '' }, URLSearchParams, isRail: false, isSplit: false, active: () => current, syncOverlay() {}, epoch: { import: api, on: (ch, fn) => { controllerEvents[ch] = fn; } } });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../shell/import-view.js'), 'utf8'), controller);
   assert.equal(mounts, 0); assert.equal(refreshes, 0);
   current = { internal: 'import' }; controllerEvents['tabs:update'](); assert.equal(mounts, 1); assert.equal(refreshes, 1);
@@ -117,7 +117,7 @@ module.exports.selectFixtureFiles = async (shell, fx) => {
   const debug = shell.debugger, attached = debug.isAttached();
   if (!attached) debug.attach();
   try {
-    const { result } = await debug.sendCommand('Runtime.evaluate', {expression:"dotWave3Import.query('#importFiles')",objectGroup:'import-fixture'});
+    const { result } = await debug.sendCommand('Runtime.evaluate', {expression:"epochWave3Import.query('#importFiles')",objectGroup:'import-fixture'});
     assert.ok(result?.objectId);
     await debug.sendCommand('DOM.setFileInputFiles', {objectId:result.objectId,files:[fx.htmlPath, large]});
   } finally {

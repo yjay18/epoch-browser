@@ -1,6 +1,6 @@
 'use strict';
 (async () => {
-  const api = window.dotInternal, $ = id => document.getElementById(id);
+  const api = window.epochInternal, $ = id => document.getElementById(id);
   const say = (area, r, text) => { $(area + 'Status').textContent = r.ok ? text || '' : r.message || 'Could not complete'; };
   async function run(area, work, text) { try { const r = await work(); say(area, r, text); return r; } catch { say(area, { ok: false }, ''); return { ok: false }; } }
   async function memories() {

@@ -15,8 +15,8 @@ module.exports = async ({ check, until, P0, tabs, mainExports, invoke }) => {
     check('W6 Mem fresh profile has exactly Bar and Home WebContents', JSON.stringify(expected) === JSON.stringify(fresh) && !W.win.isVisible() && !W.dock && !W.ghostView && !W.tabRail && !W.panels?.size, { expected, fresh });
     memory._setDelays({ chat: 25, panel: 25 }, P);
     const initial = ids();
-    await S('dot.chat.open()'); await until(() => W.dock && !W.dock.webContents.isLoading() && W.dock.webContents.getURL().includes('chat.html'));
-    await S('dot.chat.toggle()'); await until(async () => { await memory.tick(); return !W.dock; });
+    await S('epoch.chat.open()'); await until(() => W.dock && !W.dock.webContents.isLoading() && W.dock.webContents.getURL().includes('chat.html'));
+    await S('epoch.chat.toggle()'); await until(async () => { await memory.tick(); return !W.dock; });
     await until(() => ids() === initial, 3000); // a released view's WebContents closes asynchronously
     check('W6 Mem chat close and idle release return to the initial set', ids() === initial, { initial, now: ids(), urls: webContents.getAllWebContents().map(wc => wc.id + ' ' + wc.getType() + ' ' + (wc.isDestroyed() ? 'destroyed' : wc.getURL().replace(/^file:.*\/app\//, '')).slice(0, 80)) });
     const page = m.create({ url: base + '/page' }); await until(() => !m.wcOf(page).isLoading() && m.wcOf(page).getURL() === base + '/page');
@@ -33,7 +33,7 @@ module.exports = async ({ check, until, P0, tabs, mainExports, invoke }) => {
     check('W6 Mem sleeping side panel reopens at its remembered URL', W.panels.get(panel.id).webContents !== original);
     store.set('sidebar', { enabled: true, panels: [{ ...panel, keepRunning: true }] }); await invoke('sidebar:close', shell); await new Promise(resolve => setTimeout(resolve, 60)); await memory.tick();
     check('W6 Mem Keep running retains a hidden panel', W.panels.has(panel.id) && !W.panels.get(panel.id).webContents.isDestroyed());
-    await invoke('tasks:open', shell); await until(() => S("!!window.DotMemoryUI && document.querySelectorAll('.memory-table tbody').length >= 2"));
+    await invoke('tasks:open', shell); await until(() => S("!!window.EpochMemoryUI && document.querySelectorAll('.memory-table tbody').length >= 2"));
     const result = await invoke('tasks:list', shell), wanted = ['Bar', 'Side panel: Mail', 'Tab: Memory fixture'];
     check('W6 Mem task manager lists Bar, Side panel and Tab with MB values', wanted.every(title => result.items.some(r => r.title === title && Number.isFinite(r.memory))) && result.items.some(r => r.title === 'Epoch' && !r.canEnd));
     check('W6 Mem task manager total counts each OS process once', result.items.reduce((n, r) => n + r.memory, 0) === result.total && new Set(result.items.map(r => r.pid)).size === result.items.length);

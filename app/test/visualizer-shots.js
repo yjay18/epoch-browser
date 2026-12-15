@@ -27,7 +27,7 @@ app.whenReady().then(async () => {
     const pageErrors = [];
     contents.on('console-message', e => { if (e.level === 'error') pageErrors.push(e.message); });
     await win.loadFile(file, { query: { shots: '1' }, hash: 't=12&section=calm' });
-    const designs = await contents.executeJavaScript('DotViz.designs.map(item => item.id)');
+    const designs = await contents.executeJavaScript('EpochViz.designs.map(item => item.id)');
     if (designs.length !== 10) throw Error('Expected ten designs');
     let captures = 0;
     for (const design of designs) {
@@ -84,10 +84,10 @@ app.whenReady().then(async () => {
         width: 960, height: 540, deviceScaleFactor: 1, mobile: false
       });
       await homeWC.executeJavaScript(`(async () => {
-        while (!window.DotThemeHost || !document.querySelector('.dotted-clock')) await new Promise(requestAnimationFrame);
+        while (!window.EpochThemeHost || !document.querySelector('.dotted-clock')) await new Promise(requestAnimationFrame);
         await document.fonts.ready;
-        DotThemeHost.configure({ theme: 'dotted', current: 'weather', look: 'dark', visible: true, testing: true });
-        if (!DotThemeHost.freeze({ design: 'weather', look: 'dark', moment: 'launch', t: 1, shape: 1, state: 'start',
+        EpochThemeHost.configure({ theme: 'dotted', current: 'weather', look: 'dark', visible: true, testing: true });
+        if (!EpochThemeHost.freeze({ design: 'weather', look: 'dark', moment: 'launch', t: 1, shape: 1, state: 'start',
           time: ${Date.UTC(2026, 10, 5, 14, 22)}, weather: { temp: 12, condition: 'Light rain', icon: 'rain' } })) {
           throw Error('Dotted Home freeze failed');
         }

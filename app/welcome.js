@@ -8,8 +8,8 @@ function prepare(W) {
   require('./navigation').close(W, false, false);
   reveal(W);
 }
-const show = W => W.shellReady.then(async () => { prepare(W); await W.shellView.webContents.executeJavaScript("window.dotWelcome.show(); true"); W.shellView.webContents.focus(); });
-const tour = W => W.shellReady.then(async () => { prepare(W); await W.shellView.webContents.executeJavaScript('window.dotWelcome.start(); true'); W.shellView.webContents.focus(); });
+const show = W => W.shellReady.then(async () => { prepare(W); await W.shellView.webContents.executeJavaScript("window.epochWelcome.show(); true"); W.shellView.webContents.focus(); });
+const tour = W => W.shellReady.then(async () => { prepare(W); await W.shellView.webContents.executeJavaScript('window.epochWelcome.start(); true'); W.shellView.webContents.focus(); });
 function register({ handle, settings, reveal: showShell = () => {} }) {
   reveal = showShell;
   handle('welcome:visible', ({ open }, m) => {

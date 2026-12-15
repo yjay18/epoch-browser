@@ -56,5 +56,5 @@
     };
     return { dirty, busy: () => working };
   }
-  window.DotRoutineEditor = { trigger, soon, caps, triggers, session };
+  window.EpochRoutineEditor = { trigger, soon, caps, triggers, session };
 })();

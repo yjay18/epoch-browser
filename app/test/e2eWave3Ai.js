@@ -41,9 +41,9 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
   try {
     store.set('ai', { provider: 'openai-compatible', baseUrl: base + '/v1', model: 'w3', mode: 'paid' }); chat.setModel('custom', 'w3');
     store.set('recall', { enabled: false, paused: false, days: 90, excluded: [], offered: false });
-    await until(() => S('!!window.dotAi'));
+    await until(() => S('!!window.epochAi'));
     // ---- C6 recall ----
-    const offer = await S(`dot.recall.suggest('what did I read about tides')`);
+    const offer = await S(`epoch.recall.suggest('what did I read about tides')`);
     check('W3 recall is off by default and the bar offers it once', offer.ok && offer.items.length === 1 && offer.items[0].offer === true && (await R.of(P0).status()).count === 0);
     const article = await open('/w3/article'); tabs.activate(article); await sleep(900);
     check('W3 recall off saves nothing', (await R.of(P0).status()).count === 0);
@@ -53,15 +53,15 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
     tabs.activate(article);
     check('W3 a page visible past the dwell is saved, encrypted', !!await until(async () => (await R.of(P0).status()).count === 1, 8000)
       && !require('node:fs').readdirSync(require('node:path').join(P0.dir, 'recall')).some(f => require('node:fs').readFileSync(require('node:path').join(P0.dir, 'recall', f), 'utf8').includes('Fresnel')));
-    const rows = await S(`dot.recall.suggest('fresnel lens')`);
+    const rows = await S(`epoch.recall.suggest('fresnel lens')`);
     check('W3 bar shows Recall rows with snippet and highlight', rows.ok && rows.items[0]?.kind === 'recall' && rows.items[0].source === 'page' && rows.items[0].snippet.includes('Fresnel') && rows.items[0].marks.length > 0);
     await S(`(() => { const c = document.querySelector('#cmd'); c.focus(); c.value = 'fresnel lens'; c.dispatchEvent(new InputEvent('input', { inputType: 'insertText', data: 's' })); return true; })()`);
     check('W3 Recall row renders in the bar suggestions', !!await until(() => S(`[...document.querySelectorAll('#suggest li[data-kind=recall]')].some(li => li.querySelector('mark') && li.textContent.includes('Recall'))`)));
     await S(`closeSuggest(); document.querySelector('#cmd').blur(); restoreBar(true); true`);
-    const page = await S(`dot.recall.open('ledger')`); ids.push(page.id); await loaded(page.id);
+    const page = await S(`epoch.recall.open('ledger')`); ids.push(page.id); await loaded(page.id);
     const pw = W(page.id);
     check('W3 epoch://recall is a protected internal page with highlighted results', !!await until(() => pw.executeJavaScript(`document.querySelectorAll('#recallResults .recall-row').length > 0 && !!document.querySelector('#recallResults mark') && document.querySelector('#recallQuery').value === 'ledger'`))
-      && tabs.pageFor(page.id) === null && await pw.executeJavaScript(`typeof dot === 'undefined' && typeof dotInternal === 'undefined'`));
+      && tabs.pageFor(page.id) === null && await pw.executeJavaScript(`typeof epoch === 'undefined' && typeof epochInternal === 'undefined'`));
     const before = tabs.list().tabs.length;
     await pw.executeJavaScript(`document.querySelector('.recall-open').click(); true`);
     check('W3 opening a result goes through the normal tab guards', !!await until(() => tabs.list().tabs.length === before + 1 && tabs.list().tabs.some(t => t.url === base + '/w3/article' && t.id !== article)));
@@ -78,7 +78,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
     check('W3 chat without recall: no tool, one-line offer once', off.ok && !requests[n].tools.some(t => t.function.name === 'recall_search') && /Recall is off/.test(offMsg.note || '') && store.get('recall').offered === true);
     store.set('recall', { ...store.get('recall'), enabled: true });
     // Settings › Recall: exclusions apply to saved pages at once; Clear all asks twice
-    const st = await S(`dot.settings.open('recall')`); ids.push(st.id); await loaded(st.id); const sw = W(st.id);
+    const st = await S(`epoch.settings.open('recall')`); ids.push(st.id); await loaded(st.id); const sw = W(st.id);
     await until(() => sw.executeJavaScript(`document.querySelector('#recallEnabled').checked === true`));
     await sw.executeJavaScript(`document.querySelector('#recallSite').value = 'https://127.0.0.1/x'; document.querySelector('#recallExclude').requestSubmit(); true`);
     check('W3 Settings excludes a site and hides its saved pages', !!await until(() => store.get('recall').excluded.includes('127.0.0.1')) && (await R.of(P0).search('fresnel')).length === 0);
@@ -104,15 +104,15 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
     const form = await open('/w3/form'); tabs.activate(form); const fw = W(form);
     n = requests.length;
     await fw.executeJavaScript(`document.querySelector('#pw').focus(); true`);
-    await S(`dot.writeAi.open()`);
+    await S(`epoch.writeAi.open()`);
     check('W3 Rewrite refuses password fields without a model call', !!await until(() => S(`!document.querySelector('#aiPopover').hidden && document.querySelector('#aiMessage').textContent.includes('password')`)) && requests.length === n);
-    await S('dotAi.close()');
+    await S('epochAi.close()');
     await fw.executeJavaScript(`document.querySelector('#code').focus(); true`);
-    check('W3 Rewrite refuses one-time-code fields', !(await S(`dot.writeAi.open()`)).ok); await S('dotAi.close()');
+    check('W3 Rewrite refuses one-time-code fields', !(await S(`epoch.writeAi.open()`)).ok); await S('epochAi.close()');
     check('W3 the page menu offers Rewrite with AI in editable spots', require('../nav-extras').contextMenuItems(form, { isEditable: true, editFlags: {} }, P0).some(i => i.label === 'Rewrite with AI')
       && !require('../nav-extras').contextMenuItems(form, { isEditable: true, formControlType: 'input-password', editFlags: {} }, P0).some(i => i.label === 'Rewrite with AI'));
     await fw.executeJavaScript(`document.querySelector('#note').focus(); true`);
-    await S(`dot.shortcuts.run('/rewrite')`);
+    await S(`epoch.shortcuts.run('/rewrite')`);
     check('W3 ⌘J opens the rewrite presets for the focused field', !!await until(() => visible('#aiPresets')) && await S(`document.querySelector('#aiScope').textContent.startsWith('Whole field')`));
     check('202 the card names the field Accept will write into', await S(`document.querySelector('#aiScope').textContent.includes('into “Note to the team” on 127.0.0.1')`), await S(`document.querySelector('#aiScope').textContent`));
     await S(`document.querySelector('#aiPresets [data-preset=grammar]').click(); true`);
@@ -126,14 +126,14 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
     fw.undo();
     check('W3 undo restores the original text', !!await until(() => fw.executeJavaScript(`document.querySelector('#note').value === 'helo wrld'`)));
     await fw.executeJavaScript(`const s = document.querySelector('#subject'); s.focus(); s.setSelectionRange(6, 11); true`);
-    const opened = await S(`dot.writeAi.open()`);
+    const opened = await S(`epoch.writeAi.open()`);
     await S(`document.querySelector('#aiInstruction').value = 'Make it louder'; document.querySelector('#aiCustom').requestSubmit(); true`);
     await until(() => visible('#aiActions'));
     const custom = JSON.parse(requests.at(-1).messages.at(-1).content);
     await S(`document.querySelector('#aiAccept').click(); true`);
     check('W3 a selection sends and replaces only the selection', opened.ok && custom.untrusted_text === 'hello' && custom.instruction === 'Make it louder'
       && !!await until(() => fw.executeJavaScript(`document.querySelector('#subject').value === 'quick Hello world there'`)));
-    await fw.executeJavaScript(`document.querySelector('#note').focus(); true`); await S(`dot.writeAi.open()`);
+    await fw.executeJavaScript(`document.querySelector('#note').focus(); true`); await S(`epoch.writeAi.open()`);
     await S(`document.querySelector('#aiPresets [data-preset=shorter]').click(); true`); await until(() => visible('#aiActions'));
     await fw.executeJavaScript(`document.querySelector('#note').value = 'typed meanwhile'; true`);
     await S(`document.querySelector('#aiAccept').click(); true`);
@@ -141,7 +141,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
     await S(`document.querySelector('#aiDiscard').click(); true`);
     check('W3 Discard closes the card', await S(`document.querySelector('#aiPopover').hidden`));
     // Accept inserts only into the pinned field: a focus handler that moves focus elsewhere makes it refuse
-    await fw.executeJavaScript(`(n => { n.value = 'helo wrld'; n.focus(); return true; })(document.querySelector('#note'))`); await S(`dot.writeAi.open()`);
+    await fw.executeJavaScript(`(n => { n.value = 'helo wrld'; n.focus(); return true; })(document.querySelector('#note'))`); await S(`epoch.writeAi.open()`);
     await S(`document.querySelector('#aiPresets [data-preset=grammar]').click(); true`); await until(() => visible('#aiActions'));
     await fw.executeJavaScript(`(n => { n.addEventListener('focus', () => document.querySelector('#subject').focus()); n.blur(); return true; })(document.querySelector('#note'))`);
     const subjectBefore = await fw.executeJavaScript(`document.querySelector('#subject').value`);
@@ -168,8 +168,8 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
     check('W3 the transcript comes from the page track', /\[0:20\] The tide turns/.test(vreq.untrusted_transcript));
     await S(`document.querySelectorAll('#aiList .ai-point')[1].click(); true`);
     check('W3 a timestamp seeks the video', !!await until(() => W(vid).executeJavaScript(`document.querySelector('video').currentTime === 20`)));
-    check('W3 a seek outside the video is refused', !(await S(`dot.writeAi.seek('x', 20)`)).ok);
-    await S('dotAi.close()');
+    check('W3 a seek outside the video is refused', !(await S(`epoch.writeAi.seek('x', 20)`)).ok);
+    await S('epochAi.close()');
     const byFeature = require('../usage').breakdown('feature');
     check('W3 usage records rewrite, space and video like chat', ['rewrite', 'space', 'video'].every(f => Object.hasOwn(byFeature, f)));
 
@@ -187,7 +187,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
   } finally {
     R._setDwell(dwell);
     if (inc && !inc.win.isDestroyed()) inc.win.close();
-    await S('dotAi.close()').catch(() => {});
+    await S('epochAi.close()').catch(() => {});
     for (const id of ids) if (tabs.has(id)) tabs.close(id);
     if (tabs.has(initial)) tabs.activate(initial);
     await R.of(P0).clear().catch(() => {});

@@ -3,10 +3,10 @@
 const a = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), vm = require('node:vm'), { EventEmitter } = require('node:events');
 const T = require('../pages/docs-editor-tools'), M = require('../pages/docs-blocks'), markdown = require('../pages/chat-markdown');
 const { Node, document, window } = require('./docs-dom-fixture')();
-window.DotChatMarkdown = { render: (md, opts) => markdown.render(md, { ...opts, document }) };
+window.EpochChatMarkdown = { render: (md, opts) => markdown.render(md, { ...opts, document }) };
 vm.runInNewContext(fs.readFileSync(require.resolve('../pages/docs-block-editor'), 'utf8'), { window, document, structuredClone });
 const parent = new Node('main'), root = new Node('article'); parent.append(root); let changes = 0;
-const editor = window.DotDocsBlockEditor.mount(root, { change: () => changes++, docExists: () => false, link() {} });
+const editor = window.EpochDocsBlockEditor.mount(root, { change: () => changes++, docExists: () => false, link() {} });
 const select = (start, end, block = 0) => editor.restore({ anchor: { block, offset: start }, focus: { block, offset: end } });
 for (const [key, shiftKey, tag, source] of [['b', false, 'strong', '**word**'], ['i', false, 'em', '*word*'], ['x', true, 's', '~~word~~'], ['e', false, 'code', '`word`'], ['h', true, 'mark', '==word==']]) {
   editor.set('word'); select(0, 4); const event = { key, shiftKey, metaKey: true, target: root, preventDefault() {}, stopPropagation() {} }; root.onkeydown(event); a.ok(root.querySelector(tag)); a.equal(editor.markdown, source); select(0, 4); root.onkeydown(event); a.equal(editor.markdown, 'word', 'mark toggles off');
@@ -86,7 +86,7 @@ for (const kind of ['keyword', 'string', 'number', 'function', 'property', 'comm
 async function nativeFindRoute() {
   const source = fs.readFileSync(require.resolve('../main'), 'utf8'), start = source.indexOf('async function focusShell('), end = source.indexOf('// ---- one-time key import', start);
   let focused, handled = true, sameFocus = true, queried = 0, shellFocus = 0, sent = 0;
-  const installed = { isDestroyed: () => false, isFocused: () => sameFocus, executeJavaScript: async code => { a.equal(code, 'window.DotDocs?.findFocused() === true'); queried++; return handled; } };
+  const installed = { isDestroyed: () => false, isFocused: () => sameFocus, executeJavaScript: async code => { a.equal(code, 'window.EpochDocs?.findFocused() === true'); queried++; return handled; } };
   const shell = { isDestroyed: () => false, focus: () => shellFocus++ }, W = { profile:{id:'notes'}, tabs: { internalContents: name => name === 'docs' ? [installed] : [] }, shellView: { webContents: shell } };
   let transitions = 0;
   const pluginHost = { endTransition(profile, reason, owner) {
@@ -112,7 +112,7 @@ async function toolsUI() {
   Node.prototype.scrollIntoView = function() { this.scrolled = true; };
   const host = new Node('main'), title = new Node('input'), body = new Node('article'); host.append(title, body);
   host.getBoundingClientRect = () => hostRect; body.getBoundingClientRect = () => columnRect;
-  let commits = 0; const block = window.DotDocsBlockEditor.mount(body, { change: () => commits++, link() {}, docExists: () => false });
+  let commits = 0; const block = window.EpochDocsBlockEditor.mount(body, { change: () => commits++, link() {}, docExists: () => false });
   const ui = T.mount(host, body, block, title); block.set('hello target target\n\n```js\nconst n = 42;\n```'); block.restore({ anchor: { block: 0, offset: 0 }, focus: { block: 0, offset: 5 } });
   const tick = () => { const work = [...timers.values()]; timers.clear(); work.forEach(fn => fn()); };
   const event = (key, target = body, extra = {}) => ({ key, target, preventDefault() { this.prevented = true; }, stopImmediatePropagation() {}, ...extra });

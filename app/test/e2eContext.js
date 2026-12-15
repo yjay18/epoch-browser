@@ -44,9 +44,9 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
     settings.set('ai', { provider: 'openai-compatible', model: 'context-chat', baseUrl: base + '/v1', mode: 'paid' });
     settings.set('chat.readPages', true);
     const tab = tabs.create({ url: base + '/fixture' }); opened.push(tab); await loaded(tab);
-    if (!wr.dockOpen) await S('dot.chat.open()');
+    if (!wr.dockOpen) await S('epoch.chat.open()');
     const D = js => wr.dock.webContents.executeJavaScript(js, true);
-    await until(() => !wr.dock.webContents.isLoading() && D(`typeof send === 'function' && typeof dotChat === 'object'`));
+    await until(() => !wr.dock.webContents.isLoading() && D(`typeof send === 'function' && typeof epochChat === 'object'`));
     const say = async (text, declineRead = false) => {
       await D(`(() => { newChat(); S.provider = 'custom'; S.model = 'context-chat'; const t = document.getElementById('input'); t.value = ${JSON.stringify(text)}; send(); return true; })()`);
       if (declineRead) {
@@ -69,7 +69,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
 
     settings.set('sidebar', { enabled: true, width: 400, panels: [{ id: 'contextfixture', name: 'WhatsApp', url: base + '/panel' }] });
     const oldPrefs = wr.phasePrefs; wr.phasePrefs = { ...oldPrefs, offscreen: true };
-    try { await S(`dot.sidebar.open('contextfixture')`); } finally { wr.phasePrefs = oldPrefs; }
+    try { await S(`epoch.sidebar.open('contextfixture')`); } finally { wr.phasePrefs = oldPrefs; }
     const panelWC = wr.panels.get('contextfixture').webContents;
     await until(() => !panelWC.isLoading() && panelWC.getURL() === base + '/panel');
     await D(`newChat(); true`);
@@ -92,7 +92,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
     await panelWC.executeJavaScript(`document.querySelector('input').remove(); document.body.insertAdjacentHTML('beforeend', '<input autocomplete="cc-number">'); true`);
     replies.push({ text: 'The panel has a payment field.' }); await say('@panel read it');
     check('panel context: payment fields remain refused', JSON.stringify(requests.at(-1)).includes('payment field') && !JSON.stringify(requests.at(-1)).includes('panel-only-kiwi'));
-    await S(`dot.sidebar.close()`);
+    await S(`epoch.sidebar.close()`);
     replies.push({ text: 'No panel is open.' }); await say('@panel read it');
     check('panel context: a closed panel cannot be read', JSON.stringify(requests.at(-1)).includes('no open side panel') && !JSON.stringify(requests.at(-1)).includes('panel-only-kiwi'));
     settings.set('sidebar', savedSidebar); settings.set('chat.readPages', true);
@@ -198,7 +198,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
     settings.set('ai', savedAI); settings.set('chat', savedChat); settings.set('sidebar', savedSidebar);
     for (const id of opened) tabs.close(id);
     tabs.activate(active);
-    if (!dockOpen && wr.dockOpen) await S('dot.chat.toggle()');
+    if (!dockOpen && wr.dockOpen) await S('epoch.chat.toggle()');
     server.closeAllConnections(); embed.closeAllConnections(); // a Chromium socket kept open would hold close() forever
     await new Promise(r => server.close(r));
     await new Promise(r => embed.close(r));

@@ -6,7 +6,7 @@ const root={classList:{toggle(){}}},window={matchMedia:()=>({addEventListener:(_
 const style={getPropertyValue(name){return name==='--motion-k'?String(k):name.startsWith('--ease')?'cubic-bezier(.2,0,0,1)':reduced?'0ms':`calc(${name==='--t-quick'?120:name==='--t-slow'?240:170}ms * ${k})`;}};
 const node=()=>({animate(frames,options){const call={frames,options,cancelled:false};calls.push(call);return {cancel(){call.cancelled=true;},finished:Promise.resolve()};}});
 vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../pages/motion.js'),'utf8'),{window,document:{documentElement:root,addEventListener(){}},getComputedStyle:()=>style,matchMedia:()=>({addEventListener:(_,fn)=>onReduced=fn}),WeakSet,WeakMap});
-const M=window.DotPageMotion;
+const M=window.EpochPageMotion;
 a.equal(M.time('--t-base'),170);k=12;a.equal(M.time('--t-base'),2040);k=1;
 const list={children:Array.from({length:10},node)};M.rows(list);a.equal(calls.length,8);a.equal(calls[7].options.delay,126);M.rows(list);a.equal(calls.length,8,'a refresh cannot replay the open stagger');M.rows(list,false);a.equal(calls.length,16,'explicit reopen can stagger again');
 const card={...node(),getBoundingClientRect(){events.push('read');return rect;}};
@@ -22,13 +22,13 @@ a.equal(calls.at(-2).frames[1].transform,'translateY(-4px)');a.equal(calls.at(-1
 for(const name of fs.readdirSync(path.join(__dirname,'../pages')).filter(n=>n.endsWith('.html'))){const html=fs.readFileSync(path.join(__dirname,'../pages',name),'utf8');a.ok(html.indexOf('href="motion.css"')<html.indexOf('href="'+name.replace('.html','.css')+'"')||['resume.html','tasks.html','reading-list.html'].includes(name),name+' links shared tokens before page CSS');a.equal((html.match(/href="motion.css"/g)||[]).length,1);}
 // Exercise the production log renderer: histories and subsequent paints stay still, only announced inserts enter.
 const chatSource=fs.readFileSync(path.join(__dirname,'../pages/chat.js'),'utf8'),entered=[],messages=[{id:'old'},{id:'user'},{id:'reply'}],log={replaceChildren(...rows){this.children=rows;},scrollHeight:100};
-const renderLog=vm.runInNewContext(chatSource.slice(chatSource.indexOf('function renderLog('),chatSource.indexOf('function renderSpend('))+';renderLog',{S:{messages},$:()=>log,msgNode:m=>({id:m.id}),emptyEl:{},renderSpend(){},window:{DotPageMotion:{animate:n=>entered.push(n.id)}}});
+const renderLog=vm.runInNewContext(chatSource.slice(chatSource.indexOf('function renderLog('),chatSource.indexOf('function renderSpend('))+';renderLog',{S:{messages},$:()=>log,msgNode:m=>({id:m.id}),emptyEl:{},renderSpend(){},window:{EpochPageMotion:{animate:n=>entered.push(n.id)}}});
 renderLog();a.equal(entered.length,0,'history does not animate');renderLog(messages.slice(1));a.deepEqual(entered,['user','reply']);renderLog();a.equal(entered.length,2,'a re-render does not replay message entry');
 // New ghost cards reveal once; polling keeps existing DOM in place instead of restarting the insertion.
 const ghostSource=fs.readFileSync(path.join(__dirname,'../pages/ghost.js'),'utf8'),cards=new Map(),timers=[],ghostIds=new Map();let inserts=0;
 const ghostList={children:[],insertBefore(n,next){const old=this.children.indexOf(n);if(old>=0)this.children.splice(old,1);const i=next?this.children.indexOf(next):this.children.length;this.children.splice(i,0,n);inserts++;}};
 for(const id of ['count','waiting','empty','normal','peekbar'])ghostIds.set(id,{textContent:'',setAttribute(k,v){this[k]=v;}});ghostIds.set('list',ghostList);
-const ghostContext=vm.createContext({cards,ghosts:[{id:1}],peekId:null,filtering:false,$:id=>ghostIds.get(id),window:{DotPageMotion:{rows(){},pop(){},time:()=>240}},setTimeout:fn=>timers.push(fn),card(g){if(!cards.has(g.id)){const classes=new Set(),li={classes,classList:{add:c=>classes.add(c),remove:c=>classes.delete(c)},remove(){ghostList.children.splice(ghostList.children.indexOf(this),1);}};cards.set(g.id,{li,attention:g.waiting});}return cards.get(g.id).li;}});
+const ghostContext=vm.createContext({cards,ghosts:[{id:1}],peekId:null,filtering:false,$:id=>ghostIds.get(id),window:{EpochPageMotion:{rows(){},pop(){},time:()=>240}},setTimeout:fn=>timers.push(fn),card(g){if(!cards.has(g.id)){const classes=new Set(),li={classes,classList:{add:c=>classes.add(c),remove:c=>classes.delete(c)},remove(){ghostList.children.splice(ghostList.children.indexOf(this),1);}};cards.set(g.id,{li,attention:g.waiting});}return cards.get(g.id).li;}});
 const bodyClasses = new Set();
 ghostContext.document = { body: { classList: { contains: name => bodyClasses.has(name) } } };
 const drawStart=ghostSource.indexOf('function draw()'), drawEnd=ghostSource.indexOf('/** takeover:update');

@@ -1,6 +1,6 @@
 // Shared names and help for the bar and the model's command index.
 'use strict';
-const DotCommands = [
+const EpochCommands = [
   { c: '/feedback', d: 'Send feedback', secret: true, group: 'Help', feedback: true },
   { c: '/tour', d: 'Take the tour', secret: true, group: 'Help' },
   { c: '/new doc', d: 'New doc', secret: true },
@@ -22,7 +22,7 @@ const DotCommands = [
   { c: '/zoom in', d: 'Zoom in', secret: true, shortcut: 'CmdOrCtrl+Plus', group: 'Page' },
   { c: '/zoom out', d: 'Zoom out', secret: true, shortcut: 'CmdOrCtrl+-', group: 'Page' },
   { c: '/zoom reset', d: 'Actual size', secret: true, shortcut: 'CmdOrCtrl+0', group: 'Page' },
-  { c: '/fullscreen', d: 'Full screen', secret: true, shortcut: (typeof process !== 'undefined' ? process.platform : (window.dot?.platform || window.dotInternal?.platform)) !== 'darwin' ? 'F11' : 'CmdOrCtrl+Ctrl+F', group: 'Page' },
+  { c: '/fullscreen', d: 'Full screen', secret: true, shortcut: (typeof process !== 'undefined' ? process.platform : (window.epoch?.platform || window.epochInternal?.platform)) !== 'darwin' ? 'F11' : 'CmdOrCtrl+Ctrl+F', group: 'Page' },
   { c: '/devtools', d: 'Developer tools', secret: true, shortcut: 'CmdOrCtrl+Alt+I', group: 'Page' },
   { c: '/start', d: 'Start page settings', secret: true },
   { c: '/space delete', d: 'Delete a space', opt: 'space', secret: true, changes: true },
@@ -311,7 +311,7 @@ const DotCommands = [
   { c: '/restyle', d: 'Restyle this page', opt: 'change', secret: true }
 ];
 const AI_COMMANDS = new Set('/model|/key clear|/files|/watch|/dash new|/rewrite|/ask space|/summarise video|/teach|/run|/translate|/ask|/do|/tldr|/chat|/ghosts|/pause|/see|/usage|/key|/captions|/meeting notes|/screenshot ask|/sketch|/art|/describe images|/talk|/schedules|/restyle|/rehearse|/widget|/dash|/look|/lab|/skills|/memory'.split('|'));
-for (const row of DotCommands) if (AI_COMMANDS.has(row.c)) row.ai = true;
-Object.defineProperty(DotCommands, 'available', { value: (on, feedback = false) => DotCommands.filter(row => (!['/lab', '/files'].includes(row.c) || (typeof process !== 'undefined' ? process.platform : (window.dot?.platform || window.dotInternal?.platform)) !== 'win32') && (on || !row.ai) && (!row.feedback || feedback)) });
-Object.freeze(DotCommands);
-if (typeof module !== 'undefined') module.exports = DotCommands;
+for (const row of EpochCommands) if (AI_COMMANDS.has(row.c)) row.ai = true;
+Object.defineProperty(EpochCommands, 'available', { value: (on, feedback = false) => EpochCommands.filter(row => (!['/lab', '/files'].includes(row.c) || (typeof process !== 'undefined' ? process.platform : (window.epoch?.platform || window.epochInternal?.platform)) !== 'win32') && (on || !row.ai) && (!row.feedback || feedback)) });
+Object.freeze(EpochCommands);
+if (typeof module !== 'undefined') module.exports = EpochCommands;

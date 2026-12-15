@@ -4,9 +4,9 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const DotViz = { util: { lerp: (a,b,t) => a+(b-a)*t } };
-vm.runInNewContext(fs.readFileSync(require.resolve('../pages/visualizer/paradox-act2'), 'utf8'), { DotViz });
-const { braidFrame, threadAt, stoneAt } = DotViz._paradoxBraid;
+const EpochViz = { util: { lerp: (a,b,t) => a+(b-a)*t } };
+vm.runInNewContext(fs.readFileSync(require.resolve('../pages/visualizer/paradox-act2'), 'utf8'), { EpochViz });
+const { braidFrame, threadAt, stoneAt } = EpochViz._paradoxBraid;
 const tau = 2 * Math.PI;
 const close = (x, y) => assert.ok(Math.abs(x - y) < 1e-10, x + ' != ' + y);
 let samples = 0;

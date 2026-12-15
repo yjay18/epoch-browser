@@ -32,5 +32,5 @@
         wordSync: true, words: entry.words }
     };
   }
-  root.DotVizLyricFixture = { state, LINES, HOOK };
+  root.EpochVizLyricFixture = { state, LINES, HOOK };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

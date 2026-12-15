@@ -121,7 +121,7 @@ const review = {
         const ownerRun = (op, a = {}) => vm.runInContext(owner._src(op, a), q.c);
         const hit = ownerRun('focus'); // §174: a code box may list mail codes, never addresses or cards
         assert.ok(hit === null || hit.otp === true && hit.token === 'one-time-code' && !hit.card, label + source + ' owner focus');
-        q.c.window.__dotFillField = pw;
+        q.c.window.__epochFillField = pw;
         assert.equal(ownerRun('fill', { values: { email: 'owner@example.test' } }).filled, 0, label + source + ' owner fill');
         assert.equal(pw.value, 'account-password');
         const captured = vm.runInContext(`((fill, kind) => fill('capture', {form: document.querySelector('form')}, kind))(${owner.PAGE_ARGS})`, q.c);

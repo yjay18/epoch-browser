@@ -23,7 +23,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     const W = require('../profiles').windowOf(profile), viewer = require('../chat-viewer').session(profile, chatId, W, wc);
     const first = viewer.open(base + '/guide'); await first.navigate(base + '/guide');
     for (const path of ['/sources', '/agentops', '/braintrust', '/opik', '/langfuse']) await viewer.open(base + path, true).navigate(base + path);
-    await wc.executeJavaScript(`dotChat.viewer({chatId:'${chatId}',action:'select',id:${first.tabId}})`);
+    await wc.executeJavaScript(`epochChat.viewer({chatId:'${chatId}',action:'select',id:${first.tabId}})`);
     const page = require('../ghost').contents(first.id, profile); pageWC = page.wc;
     await until('W8 chatview six tabs and pane', () => page.view.getVisible() && wc.executeJavaScript("$('viewerTabs').querySelectorAll('[role=tab]').length===6&&document.body.classList.contains('viewer-open')"));
     await fit(pageWC, page.view.getBounds()); await sleep(settle); await shoot(p + 'w8-chatview-open-dark', [page.view]);

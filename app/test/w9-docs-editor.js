@@ -22,10 +22,10 @@ module.exports = async () => {
   require('./docs-editor-fixture')(window);
   vm.runInNewContext(fs.readFileSync(require.resolve('../pages/docs'), 'utf8'), { window, document, URL, setTimeout: (fn, ms) => { const id = ++seq; timers.set(id, { fn, ms }); return id; }, clearTimeout: id => timers.delete(id) });
   const root = new Node('main'); root.closest = selector => selector === '#docsPage' ? root : null;
-  const host = window.DotDocs.mount(root, api), [bar, title, editor, history, status] = root.children;
+  const host = window.EpochDocs.mount(root, api), [bar, title, editor, history, status] = root.children;
   await host.load(d.id); a.equal(title.value, d.title); a.equal(editor.hidden, false); a.equal(editor.textContent, d.markdown);
   a.equal(document.title, d.title, 'a document tab keeps its document title');
-  const pane = window.DotDocs.mount(new Node('aside'), api); document.title = 'Chat'; await pane.load(d.id);
+  const pane = window.EpochDocs.mount(new Node('aside'), api); document.title = 'Chat'; await pane.load(d.id);
   a.equal(document.title, 'Chat', 'the compact chat pane leaves its host title alone'); await pane.dispose();
   a.equal(editor.hidden, false);
   editor.textContent = '# Owner'; editor.oninput(); a.equal(s.editing(d.id), true); a.equal([...timers.values()][0].ms, 600);
@@ -56,5 +56,5 @@ module.exports = async () => {
   // Clear the local conflict by reloading in this test; dispose releases the main-process lock.
   await host.dispose(); a.equal(root.removed, true); a.equal(s.editing(d.id), false);
   a.ok(locks.includes(true) && locks.includes(false));
-  const missingRoot = new Node('main'), missing = window.DotDocs.mount(missingRoot, { ...api, get: async () => ({ ok: false, message: 'Doc not found' }) }); await missing.load('missing'); a.equal(missingRoot.children[0].hidden, true); await missing.dispose();
+  const missingRoot = new Node('main'), missing = window.EpochDocs.mount(missingRoot, { ...api, get: async () => ({ ok: false, message: 'Doc not found' }) }); await missing.load('missing'); a.equal(missingRoot.children[0].hidden, true); await missing.dispose();
 };

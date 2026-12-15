@@ -156,7 +156,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports }) => {
     const plain = tabs.create({ url: base + '/a' }); open.push(plain); await loaded(plain); tabs.activate(plain);
     const blurOf = id => tabs.wcOf(id).executeJavaScript('getComputedStyle(document.documentElement).filter');
     W.shellView.webContents.executeJavaScript('true'); // the bar is up
-    await S(`dot.presentation.set(true)`);
+    await S(`epoch.presentation.set(true)`);
     check('199 /present: the bar says Presenting and only the shown tab keeps its title', !!await until(() => S(`document.documentElement.classList.contains('presenting') && !document.getElementById('presentChip').hidden && getComputedStyle(document.querySelector('.tab[data-id="${lg}"] .t')).visibility === 'hidden' && getComputedStyle(document.querySelector('.tab[data-id="${plain}"] .t')).visibility === 'visible'`), 3000));
     check('199 a page with a password field is blurred, an ordinary one is not', !!await until(async () => /blur/.test(await blurOf(lg)), 3000) && await blurOf(plain) === 'none', [await blurOf(lg), await blurOf(plain)]);
     check('199 notifications wait while presenting', pres.anyOn() && pres.onFor(P0));
@@ -171,10 +171,10 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports }) => {
     plugins.of(P0).configure({ layout: { position: 'top', verticalTabs: true, autoHide: true, compact: false } });
     check('191 auto-hide narrows the tab rail to its edge', !!await until(() => W.tabRail?.getVisible() && W.tabRail.getBounds().width === 4, 5000), W.tabRail?.getBounds());
     const page = tabs.viewOf(tabs.activeId()).getBounds().x;
-    await until(() => W.tabRail.webContents.executeJavaScript('!!window.dot').catch(() => false), 5000);
-    await W.tabRail.webContents.executeJavaScript('dot.ui.revealRail(true)');
+    await until(() => W.tabRail.webContents.executeJavaScript('!!window.epoch').catch(() => false), 5000);
+    await W.tabRail.webContents.executeJavaScript('epoch.ui.revealRail(true)');
     check('191 revealed, it lies over the page without moving it', !!await until(() => W.tabRail.getBounds().width === 184, 3000) && tabs.viewOf(tabs.activeId()).getBounds().x === page, { rail: W.tabRail.getBounds(), page });
-    await W.tabRail.webContents.executeJavaScript('dot.ui.revealRail(false)');
+    await W.tabRail.webContents.executeJavaScript('epoch.ui.revealRail(false)');
     check('191 and goes back to its edge', !!await until(() => W.tabRail.getBounds().width === 4, 3000));
   } finally {
     plugins.of(P0).configure({ layout: savedLayout });

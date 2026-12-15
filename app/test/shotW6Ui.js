@@ -3,7 +3,7 @@
 module.exports = async ({ p, profile, tabs, loaded, until, shoot, sleep, settle, shell }) => {
   const fx = require('../importers/fixture').fixture({ extensionStates: true, repeatedHistory: true }), importer = require('../importers');
   const plugins = require('../plugins').of(profile), theme = plugins.data.theme, main = require('../main'), before = tabs.activeId();
-  const S = code => shell.executeJavaScript(code), Q = code => S(`(()=>{const q=s=>dotWave3Import.query(s);${code}})()`);
+  const S = code => shell.executeJavaScript(code), Q = code => S(`(()=>{const q=s=>epochWave3Import.query(s);${code}})()`);
   let ip, pending, stop;
   const fs = require('node:fs'), path = require('node:path'), { DatabaseSync } = require('node:sqlite');
   // Keep this fixture small enough to show bookmarks, history, cards and extension badges together.
@@ -18,11 +18,11 @@ module.exports = async ({ p, profile, tabs, loaded, until, shoot, sleep, settle,
   }
   try {
     importer._setOverrides({ appSupport: fx.appSupport, secretProvider: () => fx.secret });
-    await until('consent module', () => S('!!window.dotConsent'));
+    await until('consent module', () => S('!!window.epochConsent'));
     for (const mode of ['dark', 'light']) {
       plugins.configure({ theme: 'dot-' + mode });
       stop = new AbortController(); pending = main.promptIn(profile, { kind: 'extension', origin: 'Clear view', text: 'add to Epoch? It can read and change everything on every site, including your sign-in cookies', choices: [{ id: 'add', label: 'Add' }, { id: 'cancel', label: 'Cancel' }], safe: 'cancel' }, { timeoutMs: 0, signal: stop.signal });
-      await until('extension consent sheet', () => S(`window.dotConsent.open() && document.querySelectorAll('.consent-permissions li').length===2`));
+      await until('extension consent sheet', () => S(`window.epochConsent.open() && document.querySelectorAll('.consent-permissions li').length===2`));
       await sleep(settle); await shoot(p + 'w6-ui-consent-' + mode);
       await S(`replyPrompt(shownPrompt,shownPrompt.safe);true`); await pending; pending = null;
     }

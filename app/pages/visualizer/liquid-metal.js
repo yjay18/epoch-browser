@@ -8,7 +8,7 @@
  */
 (function () {
   'use strict';
-  const { clamp } = DotViz.util;
+  const { clamp } = EpochViz.util;
 
   const EPOCH_LITE = [255, 240, 225];
   const MAXB = 14; // 8 body blobs + 6 droplets
@@ -497,7 +497,7 @@ void main() {
     }
   }
 
-  DotViz.register({
+  EpochViz.register({
     id: 'liquid-metal',
     name: 'Liquid metal',
     description: 'Raymarched chrome that merges on kicks, splits on snares and bursts into droplets on the drop.',
@@ -601,7 +601,7 @@ void main() {
       let first = true;
 
       // ---- lyrics: chrome letters from distance fields, rasterised only when a line or hook word changes ----
-      const track = globalThis.DotVizLyricC?.createTrack(ctx);
+      const track = globalThis.EpochVizLyricC?.createTrack(ctx);
       const EDT = { f: new Float64Array(641), d: new Float64Array(641), v: new Int32Array(641), z: new Float64Array(642) };
       const gOut = new Float64Array(640 * 200), gIn = new Float64Array(640 * 200);
       const col = new Int8Array(640);
@@ -1241,7 +1241,7 @@ void main() {
 
           // ---- bloom ----
           const bloomOn = S.bloom !== false && q !== 'tile';
-          if (bloomOn) DotVizBloom.blurBright(G, { bright, blur, rt, bA, bB, rw, rh, step: 1 });
+          if (bloomOn) EpochVizBloom.blurBright(G, { bright, blur, rt, bA, bB, rw, rh, step: 1 });
 
           // ---- composite to screen ----
           gl.bindFramebuffer(gl.FRAMEBUFFER, null);

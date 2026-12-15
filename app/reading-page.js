@@ -1,7 +1,7 @@
 // Self-contained owner reading runtime, injected only into world 1009. No page-world bridge or IPC.
 'use strict';
 function readingPage(op, arg = {}) {
-  let state = window.__dotReading;
+  let state = window.__epochReading;
   if (!state) {
     const blocked = 'input,textarea,select,option,[contenteditable]:not([contenteditable="false"]),pre,code,script,style,noscript,template,iframe,object,embed,svg,canvas,[autocomplete^="cc-"],[data-epoch-reader]';
     const records = new Map(), nodes = new WeakMap(), roots = new Set();
@@ -202,7 +202,7 @@ function readingPage(op, arg = {}) {
       return { title: heading?.textContent?.trim().slice(0, 500) || document.title,
         byline: (author?.textContent || document.querySelector('meta[name="author"]')?.content || '').trim().slice(0, 300), content: [...best.childNodes].flatMap(copy) };
     }
-    state = window.__dotReading = { article, start, stop, batch, apply, restyle,
+    state = window.__epochReading = { article, start, stop, batch, apply, restyle,
       snapshot() {
         const a = overlay ? savedArticle : article(); if (!a) return null;
         let text = '', count = 0;

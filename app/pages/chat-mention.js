@@ -114,7 +114,7 @@
       if (!menu.hidden) {
         anchor();
         const options = menu.querySelectorAll('[role="option"]');
-        highlight(); if (first) root.DotPageMotion?.rows({ children: options }, false);
+        highlight(); if (first) root.EpochPageMotion?.rows({ children: options }, false);
       }
     }
     async function update() {
@@ -160,5 +160,5 @@
   }
   const api = { filter, score, tokens, mount };
   if (typeof module !== 'undefined') module.exports = api;
-  else root.DotChatMention = api;
+  else root.EpochChatMention = api;
 })(typeof window === 'undefined' ? globalThis : window);

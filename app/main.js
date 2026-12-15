@@ -848,7 +848,7 @@ async function focusShell(W, target, text) {
     const focused = require('electron').webContents.getFocusedWebContents();
     const notes = [...W.tabs.internalContents('docs'), ...W.tabs.internalContents('chat'), W.notesView?.webContents];
     if (focused && notes.includes(focused) && !focused.isDestroyed()) {
-      try { if (await focused.executeJavaScript('window.DotDocs?.findFocused() === true')) return; } catch {}
+      try { if (await focused.executeJavaScript('window.EpochDocs?.findFocused() === true')) return; } catch {}
       if (!focused.isFocused()) return;
     }
   }
@@ -1566,7 +1566,7 @@ function runSmoke(W) {
       checks.shell = await S("document.querySelectorAll('#tabs .tab').length > 0") === true;
       if (!checks.shell) await new Promise(r => setTimeout(r, 50));
     }
-    checks.preload = await S("typeof window.dot?.nav?.go === 'function'") === true;
+    checks.preload = await S("typeof window.epoch?.nav?.go === 'function'") === true;
     // --bar-h matches the bar, and the one bar (address, search, Ask, commands) sits in row 2, below the tabs, inside the bar
     checks.barH = await S(`(() => {
       const c = document.querySelector('#cmd')?.getBoundingClientRect(), a = document.querySelector('.row1')?.getBoundingClientRect();
@@ -1577,7 +1577,7 @@ function runSmoke(W) {
     checks.home = !!row?.homeItem;
     // A deliberately lazy background Home has no document to inspect yet.
     if (row?.lazy) checks.homeRun = true;
-    else if (row?.internal === 'dashboard') checks.homeRun = await W.tabs.wcOf(home).executeJavaScript("typeof dotDashboard?.current==='function'");
+    else if (row?.internal === 'dashboard') checks.homeRun = await W.tabs.wcOf(home).executeJavaScript("typeof epochDashboard?.current==='function'");
     else {
       const state = await W.tabs.homeState(home);
       checks.homeRun = !!state && Array.isArray(state.commands) && state.commands.length > 0;
@@ -2117,7 +2117,7 @@ async function finishTabDrag(W, { ids, gid, x, y, pinned } = {}) {
   const hit = hitTargetWindow(W, x, y);
   if (hit) {
     let slot = null;
-    try { slot = await hit.view.webContents.executeJavaScript(`window.__dotDropSlot?.(${Math.round(hit.localX)}, ${Math.round(hit.localY)}, ${pinned === true}, ${!!g})`); } catch {}
+    try { slot = await hit.view.webContents.executeJavaScript(`window.__epochDropSlot?.(${Math.round(hit.localX)}, ${Math.round(hit.localY)}, ${pinned === true}, ${!!g})`); } catch {}
     const res = tabActions.moveToWindow(W.profile, W, hit.W, moveIds, {
       group: g,
       ...(Number.isInteger(slot?.index) ? { index: slot.index } : {}),

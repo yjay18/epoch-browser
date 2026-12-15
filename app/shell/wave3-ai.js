@@ -12,13 +12,13 @@
   }
   function openCard() {
     closeShield(); closeMenu(); closeSuggest(); closeList(); closePanel(); closeStartPanel(); closeProfileMenu(); closeTabSearch();
-    window.dotApps?.closePhone(); window.dotPhaseA?.closePanelEditor(); window.dotPhaseA?.closeQuick();
+    window.epochApps?.closePhone(); window.epochPhaseA?.closePanelEditor(); window.epochPhaseA?.closeQuick();
     pop.hidden = false; syncOverlay();
   }
   function close() {
     if (pop.hidden) return;
     const was = token, kind = mode; seq++; token = ''; mode = ''; pop.hidden = true; syncOverlay();
-    call(kind === 'rewrite' && was ? dot.writeAi.discard(was) : dot.writeAi.close());
+    call(kind === 'rewrite' && was ? epoch.writeAi.discard(was) : epoch.writeAi.close());
   }
   /** Text with highlighted ranges, as text nodes and <mark> only. */
   function marked(tag, cls, text, ranges) {
@@ -61,7 +61,7 @@
   async function rewrite(request) {
     if (!token || mode !== 'rewrite') return;
     const n = ++seq; say('Rewriting…'); draft.hidden = true; visible('#aiActions', false);
-    const r = await call(dot.writeAi.rewrite(token, request));
+    const r = await call(epoch.writeAi.rewrite(token, request));
     if (n !== seq) return r;
     if (!r.ok) { say(r.message || errText(r)); return r; }
     say(''); showChange(typeof r.original === 'string' ? r.original : '', r.draft); draft.hidden = false; visible('#aiActions', true); $('#aiAccept').focus();
@@ -75,12 +75,12 @@
   $('#aiCustom').addEventListener('submit', e => { e.preventDefault(); const v = $('#aiInstruction').value.trim(); if (v) rewrite({ instruction: v }); });
   $('#aiAccept').onclick = async () => {
     const was = token; if (!was) return;
-    const r = await call(dot.writeAi.accept(was));
+    const r = await call(epoch.writeAi.accept(was));
     if (r.ok) { token = ''; mode = ''; pop.hidden = true; syncOverlay(); } else say(r.message || errText(r));
   };
   $('#aiDiscard').onclick = close;
   $('#aiClose').onclick = close;
-  dot.on('write-ai:show', d => {
+  epoch.on('write-ai:show', d => {
     if (d?.mode !== 'rewrite') return;
     reset('rewrite', 'Rewrite with AI'); openCard();
     if (typeof d.token !== 'string') { say(typeof d.message === 'string' ? d.message : 'Click into a text field first'); $('#aiClose').focus(); return; }
@@ -95,14 +95,14 @@
   async function askSpace(question) {
     reset('space', 'Ask about this space'); openCard();
     $('#aiQuestion').textContent = question; visible('#aiQuestion', true); say('Reading tabs…'); $('#aiClose').focus();
-    const n = seq, r = await call(dot.writeAi.space(question));
+    const n = seq, r = await call(epoch.writeAi.space(question));
     if (n !== seq) return r;
     if (!r.ok) { say(r.message || errText(r)); return r; }
     token = r.token; say(''); draft.replaceChildren(...citedNodes(String(r.answer || ''), r.links)); draft.hidden = false; // §205
     list.replaceChildren(...r.sources.map(s => {
       const b = el('button', 'ai-source'); b.type = 'button';
       b.append(el('span', 'n', '[' + s.n + ']'), el('span', 't', s.title || s.host), el('span', 'u', s.host));
-      b.onclick = () => { close(); call(dot.tabs.activate(s.tabId)); };
+      b.onclick = () => { close(); call(epoch.tabs.activate(s.tabId)); };
       const li = el('li'); li.append(b); return li;
     }));
     return r;
@@ -111,7 +111,7 @@
   // ---- summarise video ----
   async function video() {
     reset('video', 'Video summary'); openCard(); say('Reading captions…'); $('#aiClose').focus();
-    const n = seq, r = await call(dot.writeAi.video());
+    const n = seq, r = await call(epoch.writeAi.video());
     if (n !== seq) return r;
     if (!r.ok) { say(r.message || errText(r)); return r; }
     token = r.token; say('');
@@ -119,7 +119,7 @@
     list.replaceChildren(...r.points.map(p => {
       const b = el('button', 'ai-point'); b.type = 'button';
       b.append(el('span', 'n', p.label), el('span', 't', p.text));
-      b.onclick = async () => { const x = await call(dot.writeAi.seek(token, p.t)); if (!x.ok) say(x.message || errText(x)); };
+      b.onclick = async () => { const x = await call(epoch.writeAi.seek(token, p.t)); if (!x.ok) say(x.message || errText(x)); };
       const li = el('li'); li.append(b); return li;
     }));
     return r;
@@ -132,5 +132,5 @@
     const i = items.indexOf(document.activeElement), next = e.shiftKey ? (i <= 0 ? items.length - 1 : i - 1) : (i + 1) % items.length;
     e.preventDefault(); items[next].focus();
   });
-  window.dotAi = { close, askSpace, video, recallRow, open: () => call(dot.writeAi.open()), state: () => ({ open: !pop.hidden, mode, token: !!token }) };
+  window.epochAi = { close, askSpace, video, recallRow, open: () => call(epoch.writeAi.open()), state: () => ({ open: !pop.hidden, mode, token: !!token }) };
 })();

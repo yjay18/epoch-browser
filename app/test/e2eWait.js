@@ -49,7 +49,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
       return id;
     };
     await open('/logo');
-    if (!wr.dockOpen) await S('dot.chat.open()');
+    if (!wr.dockOpen) await S('epoch.chat.open()');
     const D = js => wr.dock.webContents.executeJavaScript(js, true);
     await until(() => !wr.dock.webContents.isLoading() && D(`typeof send === 'function'`));
     const notes = []; let stopAvailable = false;
@@ -127,7 +127,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
     settings.set('ai', savedAI); settings.set('chat', savedChat);
     for (const id of opened) tabs.close(id);
     tabs.activate(active);
-    if (!dockOpen && wr.dockOpen) await S('dot.chat.toggle()');
+    if (!dockOpen && wr.dockOpen) await S('epoch.chat.toggle()');
     server.closeAllConnections();
     await new Promise(r => server.close(r));
   }

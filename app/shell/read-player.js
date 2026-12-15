@@ -1,10 +1,10 @@
 // Playback belongs to a trusted Epoch document, never to the website. Nothing persists beyond this view.
 'use strict';
 (async () => {
-  const api = window.dotRead, media = window.dotMedia, $ = id => document.getElementById(id), core = window.DotReadAloud;
+  const api = window.epochRead, media = window.epochMedia, $ = id => document.getElementById(id), core = window.EpochReadAloud;
   const data = await api.data(); if (!data.ok) return api.close();
-  window.dotPanelPresets.addMasks(data.symbols);
-  const icon = (id, name) => { $(id).innerHTML = window.dotPanelPresets.symbol(name); };
+  window.epochPanelPresets.addMasks(data.symbols);
+  const icon = (id, name) => { $(id).innerHTML = window.epochPanelPresets.symbol(name); };
   for (const [id, name] of [['readGlyph', 'voice-mic'], ['readBack', 'voice-back'], ['readNext', 'voice-next']]) icon(id, name);
   $('readTitle').textContent = 'Read aloud'; $('readTitle').title = data.title;
   $('readSpeed').value = data.settings.speed;
@@ -45,7 +45,7 @@
         if (turn !== generation) return;
         if (!r.ok) { pause(); status(r.message); await media.stop(); return; }
         if (at + 1 < chunks.length) next = { at: at + 1, promise: request(at + 1) };
-        player = window.DotAudio.play(r.audio); if (paused) player.pause(); await player.finished;
+        player = window.EpochAudio.play(r.audio); if (paused) player.pause(); await player.finished;
       } else {
         const ok = await new Promise(resolve => {
           speechResolve = resolve;

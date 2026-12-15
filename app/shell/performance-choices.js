@@ -103,5 +103,5 @@
     } };
   }
   const api = { ramChoices, nearest, bind };
-  if (typeof module === 'object') module.exports = api; else window.dotPerformanceChoices = api;
+  if (typeof module === 'object') module.exports = api; else window.epochPerformanceChoices = api;
 })();

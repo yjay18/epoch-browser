@@ -2,7 +2,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 const trustedPage = ipcRenderer.sendSync('epoch:internal-page');
 if (trustedPage === 'pages/sketch.html') {
-  contextBridge.exposeInMainWorld('dotSketch', {
+  contextBridge.exposeInMainWorld('epochSketch', {
     done: p => ipcRenderer.invoke('sketch:done', p),
     onShow: cb => ipcRenderer.on('sketch:show', (_e, p) => cb(p))
   });

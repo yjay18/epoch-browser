@@ -13,14 +13,14 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, PB, mainExports, in
     const id = await make('/app'), wc = tabs.wcOf(id);
     const target = { tabId: id, url: base + '/app' };
     check('W2 app and phone channels refuse page senders', (await invoke('site-apps:edit', wc, target)).error === 'forbidden' && (await invoke('phone:send', wc, target)).error === 'forbidden' && (await invoke('media:state', wc)).error === 'forbidden');
-    let r = await S(`dot.siteApps.edit(${JSON.stringify(target)})`);
+    let r = await S(`epoch.siteApps.edit(${JSON.stringify(target)})`);
     check('W2 install uses the shared icon dialog', r.ok && !!await until(() => S(`!document.getElementById('panelEditor').hidden && document.getElementById('panelEditorTitle').textContent === 'Install as app'`)));
     await S(`document.getElementById('panelEditorName').value = 'Wave 2 fixture'; document.querySelector('#panelIconPicker [data-icon=music]').click(); document.getElementById('panelEditorSave').click(); true`);
     check('W2 install persists an app and creates a hidden site window', !!await until(() => store.get('siteApps').some(a => a.name === 'Wave 2 fixture')));
     const a = store.get('siteApps').find(a => a.name === 'Wave 2 fixture'); if (!a) throw Error('Site app was not installed'); appIds.push(a.id);
     const rec = apps.live.get(P0.id + ':' + a.id); await until(() => rec && !rec.view.webContents.isLoading() && rec.view.webContents.getURL() === a.url);
     check('W2 launcher stays in the temporary Applications folder', apps.bundlePath(P0, a).startsWith(require('electron').app.getPath('userData') + path.sep) && fs.existsSync(path.join(apps.bundlePath(P0, a), 'Contents/MacOS/launch')));
-    check('W2 apps share profile sign-ins and have no tab/agent target', rec.view.webContents.session === wc.session && tabs.idOf(rec.view.webContents) == null && !rec.win.isVisible() && await rec.chrome.webContents.executeJavaScript(`typeof window.dotSiteApp?.action === 'function'`) && await rec.view.webContents.executeJavaScript(`typeof window.dotSiteApp === 'undefined' && typeof window.dot === 'undefined'`)); // the bridge is the bar's only
+    check('W2 apps share profile sign-ins and have no tab/agent target', rec.view.webContents.session === wc.session && tabs.idOf(rec.view.webContents) == null && !rec.win.isVisible() && await rec.chrome.webContents.executeJavaScript(`typeof window.epochSiteApp?.action === 'function'`) && await rec.view.webContents.executeJavaScript(`typeof window.epochSiteApp === 'undefined' && typeof window.epoch === 'undefined'`)); // the bridge is the bar's only
     check('W2 site-app controls refuse pages and subframes', (await invoke('site-app:action', rec.view.webContents, { op: 'reload' })).ok === false);
     await rec.view.webContents.executeJavaScript(`localStorage.setItem('site-app-fixture','kept'); true`);
     check('W2 site-app storage is shared with normal Epoch', await wc.executeJavaScript(`localStorage.getItem('site-app-fixture') === 'kept'`));
@@ -32,7 +32,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, PB, mainExports, in
     check('W2 external sites open in normal Epoch', !!await until(() => tabs.list().tabs.some(t => t.url.includes('/elsewhere'))) && reopened.view.webContents.getURL() === a.url);
     for (const t of tabs.list().tabs.filter(t => t.url.includes('/elsewhere'))) ids.push(t.id);
     tabs.activate(id);
-    check('W2 app ids reject traversal', !(await S(`dot.siteApps.edit({tabId:${id},url:'file:///tmp/x'})`)).ok && !(await apps.manage(Wr, { op: 'open', id: '../x' })).ok);
+    check('W2 app ids reject traversal', !(await S(`epoch.siteApps.edit({tabId:${id},url:'file:///tmp/x'})`)).ok && !(await apps.manage(Wr, { op: 'open', id: '../x' })).ok);
     r = await apps.manage(Wr, { id: a.id, op: 'rename', name: 'Renamed fixture' });
     check('W2 app rename updates launcher and profile store', r.ok && store.get('siteApps').find(x => x.id === a.id)?.name === 'Renamed fixture' && settings.of(PB).get('siteApps').length === 0);
     const set = tabs.openSettings('apps'); ids.push(set); await loaded(set);
@@ -45,7 +45,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, PB, mainExports, in
     const qr = !!await until(() => S(`!document.getElementById('phonePopover').hidden && !document.getElementById('phoneQR').hidden && document.getElementById('phoneQR').width > 0`));
     check('W2 Send to phone renders a QR code', qr && phone.state() === a.url,
       { qr, published: phone.state() === a.url, selected: tabs.activeId() === id, ok: share?.ok, error: share?.error });
-    check('W2 phone rejects stale targets and long QR URLs', !(await S(`dot.phone.send({tabId:${id},url:'https://stale.test/'})`)).ok);
+    check('W2 phone rejects stale targets and long QR URLs', !(await S(`epoch.phone.send({tabId:${id},url:'https://stale.test/'})`)).ok);
     await make('/next'); check('W2 changing tabs invalidates the QR popover', !!await until(() => S(`document.getElementById('phonePopover').hidden`)));
     await incognito.open(P0); privateP = incognito.childOf(P0); if (privateP) {
       const Wi = mainExports.windowOf(privateP), ci = Wi.tabs.create({ url: base + '/private' }); await until(() => !Wi.tabs.wcOf(ci).isLoading());
@@ -77,7 +77,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, PB, mainExports, in
     check('W2 Uninstall removes launcher, clears storage and queues partition cleanup', r.ok && !fs.existsSync(apps.bundlePath(P0, { ...a, name: 'Renamed fixture' })) && fs.readFileSync(path.join(P0.dir, 'site-app-trash.json'), 'utf8').includes(a.id));
   } finally {
     for (const id of appIds) await apps.manage(Wr, { id, op: 'uninstall', confirmed: true }).catch(() => {});
-    await S(`dotApps.closePhone(); dotPhaseA.closePanelEditor(); true`).catch(() => {});
+    await S(`epochApps.closePhone(); epochPhaseA.closePanelEditor(); true`).catch(() => {});
     if (privateP) mainExports.windowOf(privateP)?.win.close();
     sidebar.close(Wr); store.set('sidebar', saved); for (const id of ids) if (tabs.has(id)) tabs.close(id); if (tabs.has(active)) tabs.activate(active); server.closeAllConnections?.(); await new Promise(resolve => server.close(resolve));
   }

@@ -17,7 +17,7 @@ if (['pages/docs.html', 'pages/notes-panel.html'].includes(ipcRenderer.sendSync(
       for (const fn of suggestionResults) fn({ ok: false, message: 'Doc could not be saved' });
     } finally { button.disabled = false; }
   }, true);
-  contextBridge.exposeInMainWorld('dotDocs', {
+  contextBridge.exposeInMainWorld('epochDocs', {
     dismissSuggestion: (id, suggestion) => call('suggestion-dismiss', { id, suggestion }), onSuggestionResult: fn => { suggestionResults.add(fn); return () => suggestionResults.delete(fn); },
     pin: (id, pinned) => call('pin', { id, pinned }), tags: () => call('tags', {}), linkedFrom: id => call('linked-from', { id }),
     trash: () => call('trash', {}), trashRestore: id => call('trash-restore', { id }), hardDelete: id => call('hard-delete', { id, confirmed: true }), emptyTrash: () => call('empty-trash', { confirmed: true }),

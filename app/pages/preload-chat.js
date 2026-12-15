@@ -10,7 +10,7 @@ if (trustedPage === 'pages/chat.html') {
   const call = (channel, payload) => ipcRenderer.invoke(channel, payload);
   const s = v => (typeof v === 'string' ? v : undefined);
   const selectionRequest = n => Number.isSafeInteger(n) && n > 0 ? n : undefined;
-  contextBridge.exposeInMainWorld('dotChat', {
+  contextBridge.exposeInMainWorld('epochChat', {
     platform: process.platform,
     // send streams 'chat:delta' events, then resolves with the reply's cost; opts: { chatId?, provider, model, nonce? }
     send: (text, opts = {}) => {
@@ -60,7 +60,7 @@ if (trustedPage === 'pages/chat.html') {
     closeConsent: chatId => call('chat:consent-close', { chatId }),
     layout: value => call('chat:layout', value === undefined ? {} : { value }),
     on(event, cb) {
-      if (!EVENTS.includes(event)) throw new Error('dotChat.on: unknown event ' + event);
+      if (!EVENTS.includes(event)) throw new Error('epochChat.on: unknown event ' + event);
       const handler = (_e, data) => cb(data);
       ipcRenderer.on(event, handler);
       return () => ipcRenderer.removeListener(event, handler);
@@ -72,7 +72,7 @@ if (trustedPage === 'pages/chat.html') {
 
 // Wave 5 media bridge: fixed channels only; main validates the exact sender and every payload.
 if ((trustedPage?.startsWith('shell/') || ['pages/settings.html', 'pages/chat.html', 'pages/dashboard.html'].includes(trustedPage))) {
-  contextBridge.exposeInMainWorld('dotMedia', {
+  contextBridge.exposeInMainWorld('epochMedia', {
     sttStart: p => ipcRenderer.invoke('media:stt-start', p),
     sttAudio: p => ipcRenderer.invoke('media:stt-audio', p),
     sttCommit: (id, drain = false) => ipcRenderer.invoke('media:stt-commit', { id, drain }),
@@ -100,7 +100,7 @@ if ((trustedPage?.startsWith('shell/') || ['pages/settings.html', 'pages/chat.ht
 
 if (trustedPage === 'pages/chat.html') {
   const call = (name, p) => ipcRenderer.invoke('docs:' + name, p);
-  contextBridge.exposeInMainWorld('dotDocs', {
+  contextBridge.exposeInMainWorld('epochDocs', {
     linkedFrom: id => call('linked-from', { id }),
     drawingCreate: () => call('drawing-create', {}), drawingOpen: id => call('drawing-open', { id }), drawingRead: id => call('drawing-preview', { id }),
     list: query => call('list', query === undefined ? {} : { query }), get: id => call('get', { id }), create: p => call('create', p), update: p => call('update', p),
@@ -109,7 +109,7 @@ if (trustedPage === 'pages/chat.html') {
     onChange(fn) { const cb = (_e, p) => fn(p); ipcRenderer.on('docs:changed', cb); return () => ipcRenderer.removeListener('docs:changed', cb); }
   });  // 161: the whiteboard shown in the viewer while the model draws; the same channels as the draw page, minus opening tabs
   const draw = (name, p) => ipcRenderer.invoke('draw:' + name, p);
-  contextBridge.exposeInMainWorld('dotDraw', {
+  contextBridge.exposeInMainWorld('epochDraw', {
     get: id => draw('get', { id }), save: (id, scene, expected, preview) => draw('save', preview === undefined ? { id, scene, expected } : { id, scene, expected, preview }),
     rename: (id, title) => draw('rename', { id, title }), draft: (id, what) => draw('draft', { id, what }), imageAdd: (id, bytes) => draw('image-add', { id, bytes }), imageRead: reference => draw('image-read', { reference }),
     copy: data => draw('copy', { data }), export: (id, format, extra = {}) => draw('export', { id, format, ...extra }),

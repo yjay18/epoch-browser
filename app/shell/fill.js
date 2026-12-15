@@ -10,7 +10,7 @@ const row = (it, i) => {
   li.append(t, s);
   return li;
 };
-window.dotFill.on(d => {
+window.epochFill.on(d => {
   if (Array.isArray(d && d.items)) list.replaceChildren(...d.items.map(row));
   for (const li of list.children) li.setAttribute('aria-selected', String(Number(li.dataset.i) === d.sel));
   list.children[d.sel]?.scrollIntoView({ block: 'nearest' });
@@ -19,5 +19,5 @@ list.addEventListener('mousedown', e => {
   const li = e.target.closest('li');
   if (!li || li.getAttribute('role') === 'separator' || e.button !== 0) return;
   e.preventDefault();
-  window.dotFill.pick(Number(li.dataset.i));
+  window.epochFill.pick(Number(li.dataset.i));
 });

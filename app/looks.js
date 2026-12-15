@@ -173,7 +173,7 @@ if (require.main === module) {
       plugins.init(tmp); const store = plugins.of(profile);
       const document = { hidden: true, documentElement: { dataset: {} }, body: { dataset: {}, prepend() {} },
         createElement: () => ({ setAttribute() {} }), getElementById: () => null, querySelector: () => null, addEventListener() {} };
-      const runtime = { document, window: { DotThemeRegistry: require('./theme-registry') }, matchMedia: () => ({ matches: false, addEventListener() {} }),
+      const runtime = { document, window: { EpochThemeRegistry: require('./theme-registry') }, matchMedia: () => ({ matches: false, addEventListener() {} }),
         addEventListener() {}, setInterval: () => 0, cancelAnimationFrame() {} };
       vm.createContext(runtime); vm.runInContext(fs.readFileSync(path.join(__dirname, 'pages/themes/host.js'), 'utf8'), runtime);
       const hm = { exports: {} }, lm = { exports: {} }, homeState = require('./home-themes').create();

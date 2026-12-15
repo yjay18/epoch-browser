@@ -31,7 +31,7 @@ async function siteEdit(patch, source) {
   if (!sameTarget(siteTarget) || shieldMenu.hidden) return;
   const target = siteTarget, request = siteRequest;
   if (source) source.disabled = true;
-  const r = await call(dot.site.set(target, patch));
+  const r = await call(epoch.site.set(target, patch));
   if (request !== siteRequest || !sameTarget(target) || shieldMenu.hidden) return;
   // Read back the saved choice even on failure. Never leave a refused grant
   // selected, or a failed removal looking like a successful one.
@@ -41,7 +41,7 @@ async function siteReload(button, patch) {
   const target = siteTarget, request = siteRequest;
   if (!sameTarget(target) || button.disabled || shieldMenu.hidden) return;
   button.disabled = true;
-  const result = await call(dot.site.set(target, patch));
+  const result = await call(epoch.site.set(target, patch));
   button.disabled = false;
   if (request !== siteRequest || !sameTarget(target) || shieldMenu.hidden) return;
   if (result.ok) return closeShield();
@@ -76,7 +76,7 @@ async function loadSite({ open = false, result, from } = {}) {
   for (const b of document.querySelectorAll('#shieldMenu .site-switch, #siteBroken')) b.disabled = true;
   $('#siteHidden').replaceChildren();
   if (!target) return;
-  const r = await call(dot.site.get(target));
+  const r = await call(epoch.site.get(target));
   if (request !== siteRequest || shieldMenu.hidden || !sameTarget(target)) return;
   siteMessage(result && !result.ok ? result : r);
   if (!r.ok) return;
@@ -187,9 +187,9 @@ function renderSidebar(s) {
   $('#sidebarToggle').setAttribute('aria-pressed', String(s.enabled));
   $('#panelPins').replaceChildren(...s.panels.map(p => {
     const b = el('button', 'icon'); b.type = 'button'; b.title = p.name; b.setAttribute('aria-label', p.name); b.setAttribute('aria-pressed', String(p.id === s.active));
-    dotPanelPresets.paintIcon(b, p);
+    epochPanelPresets.paintIcon(b, p);
     if (p.unread) { const badge = el('span', 'panel-unread', p.unread > 99 ? '99+' : String(p.unread)); b.append(badge); b.setAttribute('aria-label', p.name + ' · ' + p.unread + ' unread'); }
-    b.onclick = () => call(dot.sidebar.open(p.id)); b.oncontextmenu = e => { e.preventDefault(); call(dot.sidebar.menu(p.id)); }; return b;
+    b.onclick = () => call(epoch.sidebar.open(p.id)); b.oncontextmenu = e => { e.preventDefault(); call(epoch.sidebar.menu(p.id)); }; return b;
   }));
   const panel = s.panels.find(p => p.id === s.active);
   $('#panelName').textContent = s.active === '$performance' ? 'Performance' : panel?.name || '';
@@ -206,33 +206,33 @@ function renderSidebar(s) {
   }
 }
 async function configure(key, value) {
-  const r = await call(dot.sidebar.configure(key, value));
+  const r = await call(epoch.sidebar.configure(key, value));
   $('#quickMessage').textContent = r.ok ? '' : refusal(r);
   if (r.ok && !quick.hidden) await refreshQuick();
   return r;
 }
-$('#sidebarToggle').onclick = () => call(dot.sidebar.toggle());
+$('#sidebarToggle').onclick = () => call(epoch.sidebar.toggle());
 $('#panelAdd').onclick = () => openSettings('sidebar');
-$('#quickOpen').onclick = () => call(dot.sidebar.quick());
-$('#performanceOpen').onclick = () => call(dot.sidebar.open('$performance'));
-$('#quickPerformance').onclick = () => { closeQuick(); call(dot.sidebar.open('$performance')); };
-$('#panelPin').onclick = () => call(dot.sidebar.action('pin'));
-$('#panelMore').onclick = () => call(dot.sidebar.action('menu'));
-$('#siteAddPanel').onclick = () => { const target = pageTarget(); closeShield(); if (target) call(dot.sidebar.edit(target)); };
-if (surface === 'panelframe') addEventListener('pointerdown', () => { if (!sidebarState?.pinned) call(dot.sidebar.close()); });
-$('#panelClose').onclick = () => call(dot.sidebar.close());
+$('#quickOpen').onclick = () => call(epoch.sidebar.quick());
+$('#performanceOpen').onclick = () => call(epoch.sidebar.open('$performance'));
+$('#quickPerformance').onclick = () => { closeQuick(); call(epoch.sidebar.open('$performance')); };
+$('#panelPin').onclick = () => call(epoch.sidebar.action('pin'));
+$('#panelMore').onclick = () => call(epoch.sidebar.action('menu'));
+$('#siteAddPanel').onclick = () => { const target = pageTarget(); closeShield(); if (target) call(epoch.sidebar.edit(target)); };
+if (surface === 'panelframe') addEventListener('pointerdown', () => { if (!sidebarState?.pinned) call(epoch.sidebar.close()); });
+$('#panelClose').onclick = () => call(epoch.sidebar.close());
 function closeQuick() {
   if (quick.hidden) return;
-  quick.hidden = true; window.dotQuickSettings?.close(); syncOverlay();
+  quick.hidden = true; window.epochQuickSettings?.close(); syncOverlay();
 }
 async function refreshQuick() {
-  window.dotQuickSettings?.paint(); window.dotQuickSettings?.refreshSaved();
-  const r = await call(dot.limiter.status());
+  window.epochQuickSettings?.paint(); window.epochQuickSettings?.refreshSaved();
+  const r = await call(epoch.limiter.status());
   if (!r.ok || quick.hidden) return;
   resourceState = r;
   const t = active();
   $('#quickBlock').checked = t?.blocking === true; $('#quickBlock').disabled = typeof t?.blocking !== 'boolean';
-  window.dotReading?.refreshQuick();
+  window.epochReading?.refreshQuick();
   $('#quickSchedules').checked = r.schedules.paused;
   $('#quickTeach').checked = r.teaching.recording; $('#quickAgent').checked = r.backgroundAgent.enabled;
 }
@@ -250,15 +250,15 @@ $('#quickSchedules').onchange = e => resourceState && configure('schedules', { .
 $('#quickTeach').onchange = e => configure('teaching', { recording: e.target.checked });
 $('#quickAgent').onchange = e => configure('backgroundAgent', { enabled: e.target.checked });
 async function refreshPerformance() {
-  const request = ++performanceRequest, r = await call(dot.limiter.status());
+  const request = ++performanceRequest, r = await call(epoch.limiter.status());
   if (request !== performanceRequest || !sidebarState?.showing || sidebarState.active !== '$performance') return;
   $('#performanceMessage').textContent = r.ok ? '' : refusal(r);
   if (!r.ok) return;
   resourceState = r;
-  $('#ramGauge').innerHTML = dotPerformance.dial('ramDial', r.ramMB / (r.totalGB * 1024));
-  $('#cpuGauge').innerHTML = dotPerformance.dial('cpuDial', r.cpu / 100);
+  $('#ramGauge').innerHTML = epochPerformance.dial('ramDial', r.ramMB / (r.totalGB * 1024));
+  $('#cpuGauge').innerHTML = epochPerformance.dial('cpuDial', r.cpu / 100);
   $('#ramUsage').textContent = `Epoch uses ${(r.ramMB / 1024).toFixed(1)} of ${r.totalGB.toFixed(0)} GB`;
-  globalThis.DotMemoryUI?.breakdown(r.breakdown);
+  globalThis.EpochMemoryUI?.breakdown(r.breakdown);
   $('#cpuUsage').textContent = `${r.cpu.toFixed(1)}%`;
   performanceLimits.update(r);
   renderPerformanceTabs(r.top);
@@ -271,31 +271,31 @@ function renderPerformanceTabs(top) {
       if (op === 'sleep' && !t.canSleep) continue;
       const b = el('button', '', op === 'sleep' ? 'Sleep' : 'Close'); b.type = 'button';
       b.setAttribute('aria-label', (op === 'sleep' ? 'Sleep ' : 'Close ') + t.title);
-      b.onclick = async () => { b.disabled = true; const result = await call(dot.limiter.action(t.id, op)); if (!result.ok) $('#performanceMessage').textContent = refusal(result); await refreshPerformance(); };
+      b.onclick = async () => { b.disabled = true; const result = await call(epoch.limiter.action(t.id, op)); if (!result.ok) $('#performanceMessage').textContent = refusal(result); await refreshPerformance(); };
       row.append(b);
     }
     return row;
   }));
 }
-const performanceLimits = dotPerformanceChoices.bind($, async (key, value) => {
+const performanceLimits = epochPerformanceChoices.bind($, async (key, value) => {
   if (!resourceState) return;
   const limiter = { ...resourceState.limiter, [key]: value };
   resourceState = { ...resourceState, limiter };
   ++performanceRequest; // a status read already in flight predates this edit; it must not put the old value back
-  const r = await call(dot.sidebar.configure('limiter', limiter));
+  const r = await call(epoch.sidebar.configure('limiter', limiter));
   $('#performanceMessage').textContent = r.ok ? '' : refusal(r);
   await refreshPerformance();
-}, dotPanelPresets);
+}, epochPanelPresets);
 let panelDraft, panelIcon;
 const editor = $('#panelEditor');
 function closePanelEditor() {
   if (editor.hidden) return;
-  const app = panelDraft?.siteApp; editor.hidden = true; panelDraft = null; call(app ? dot.siteApps.cancel() : dot.sidebar.cancelEdit()); syncOverlay();
+  const app = panelDraft?.siteApp; editor.hidden = true; panelDraft = null; call(app ? epoch.siteApps.cancel() : epoch.sidebar.cancelEdit()); syncOverlay();
 }
 function paintPanelEditor() {
   for (const b of $('#panelIconPicker').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.icon === (panelIcon?.kind === 'glyph' ? panelIcon.value : panelIcon?.kind || 'original')));
   $('#panelColorRow').hidden = !$('#panelColorEnabled').checked;
-  dotPanelPresets.paintIcon($('#panelIconPreview'), { ...panelDraft.panel, icon: panelIcon, color: $('#panelColorEnabled').checked ? $('#panelColor').value : undefined });
+  epochPanelPresets.paintIcon($('#panelIconPreview'), { ...panelDraft.panel, icon: panelIcon, color: $('#panelColorEnabled').checked ? $('#panelColor').value : undefined });
 }
 function openPanelEditor(draft) {
   closeQuick(); closeShield(); closeMenu(); closeSuggest(); closeList(); closePanel(); closeStartPanel(); closeProfileMenu(); closeTabSearch();
@@ -305,10 +305,10 @@ function openPanelEditor(draft) {
   $('#panelEditorName').value = draft.panel.name; $('#panelEditorUrl').textContent = draft.panel.url;
   $('#panelEditorMessage').textContent = ''; $('#panelEmoji').value = panelIcon?.kind === 'emoji' ? panelIcon.value : '';
   $('#panelColorEnabled').checked = !!draft.panel.color; $('#panelColor').value = draft.panel.color || '#ff6a2b';
-  const choices = [['original', 'Original', draft.siteApp ? draft.panel.icon : undefined], ...Object.keys(dotPanelPresets.glyphs).map(id => [id, id[0].toUpperCase() + id.slice(1), { kind: 'glyph', value: id }]), ...(draft.favicon && !(draft.siteApp && draft.panel.icon?.kind === 'favicon') ? [['favicon', 'Favicon', { kind: 'favicon', value: draft.favicon }]] : [])]; // a site app's original already is its favicon
+  const choices = [['original', 'Original', draft.siteApp ? draft.panel.icon : undefined], ...Object.keys(epochPanelPresets.glyphs).map(id => [id, id[0].toUpperCase() + id.slice(1), { kind: 'glyph', value: id }]), ...(draft.favicon && !(draft.siteApp && draft.panel.icon?.kind === 'favicon') ? [['favicon', 'Favicon', { kind: 'favicon', value: draft.favicon }]] : [])]; // a site app's original already is its favicon
   $('#panelIconPicker').replaceChildren(...choices.map(([id, label, icon]) => {
     const b = el('button'); b.type = 'button'; b.dataset.icon = id; b.title = label; b.setAttribute('aria-label', label);
-    dotPanelPresets.paintIcon(b, { ...draft.panel, icon, color: undefined });
+    epochPanelPresets.paintIcon(b, { ...draft.panel, icon, color: undefined });
     b.onclick = () => { panelIcon = icon; paintPanelEditor(); }; return b;
   }));
   paintPanelEditor(); syncOverlay(); $('#panelEditorName').focus();
@@ -325,26 +325,26 @@ $('#panelEmoji').oninput = () => { panelIcon = { kind: 'emoji', value: $('#panel
 $('#panelColor').oninput = $('#panelColorEnabled').onchange = paintPanelEditor;
 $('#panelEditorForm').onsubmit = async e => {
   e.preventDefault(); if (!panelDraft) return;
-  if (panelIcon && !dotPanelPresets.validIcon(panelIcon)) { $('#panelEditorMessage').textContent = 'Choose one emoji or an icon from the picker.'; return; }
+  if (panelIcon && !epochPanelPresets.validIcon(panelIcon)) { $('#panelEditorMessage').textContent = 'Choose one emoji or an icon from the picker.'; return; }
   const draft = panelDraft, b = $('#panelEditorSave'); b.disabled = true;
   try {
     const value = { name: $('#panelEditorName').value.trim(), icon: panelIcon || (draft.siteApp ? draft.panel.icon : undefined), color: $('#panelColorEnabled').checked ? $('#panelColor').value : undefined };
-    const r = await call(draft.siteApp ? dot.siteApps.install({ ...value, png: await iconPng(value) }) : dot.sidebar.save(value));
+    const r = await call(draft.siteApp ? epoch.siteApps.install({ ...value, png: await iconPng(value) }) : epoch.sidebar.save(value));
     if (panelDraft !== draft) return;
     if (r.ok) closePanelEditor(); else $('#panelEditorMessage').textContent = refusal(r);
   } catch { $('#panelEditorMessage').textContent = 'Could not install app'; } finally { b.disabled = false; }
 };
-dot.on('site-apps:edit', openPanelEditor);
-dot.on('sidebar:edit', openPanelEditor);
-dot.on('sidebar:update', renderSidebar);
-dot.on('sidebar:quick', openQuick);
-dot.on('tabs:update', () => { if (!quick.hidden) refreshQuick(); if (!sameTarget(siteTarget)) { ++siteRequest; $('#siteClearConfirm').hidden = true; if (!shieldMenu.hidden) loadSite(); } });
-call(dot.sidebar.state()).then(r => { if (r.ok) renderSidebar(r); });
-window.dotPhaseA = { loadSite, closeQuick, openQuick, closePanelEditor, openPanelEditor };
+epoch.on('site-apps:edit', openPanelEditor);
+epoch.on('sidebar:edit', openPanelEditor);
+epoch.on('sidebar:update', renderSidebar);
+epoch.on('sidebar:quick', openQuick);
+epoch.on('tabs:update', () => { if (!quick.hidden) refreshQuick(); if (!sameTarget(siteTarget)) { ++siteRequest; $('#siteClearConfirm').hidden = true; if (!shieldMenu.hidden) loadSite(); } });
+call(epoch.sidebar.state()).then(r => { if (r.ok) renderSidebar(r); });
+window.epochPhaseA = { loadSite, closeQuick, openQuick, closePanelEditor, openPanelEditor };
 
-function panelLooks(look) { dotPanelPresets.setSymbols(look.panelSymbols); if (sidebarState) renderSidebar(sidebarState); }
-dot.on('looks:update', panelLooks);
-call(dot.looks.get()).then(r => { if (r.ok) panelLooks(r); });
+function panelLooks(look) { epochPanelPresets.setSymbols(look.panelSymbols); if (sidebarState) renderSidebar(sidebarState); }
+epoch.on('looks:update', panelLooks);
+call(epoch.looks.get()).then(r => { if (r.ok) panelLooks(r); });
 
 // Like the split divider, this trusted view covers the content while the pointer is captured.
 if (surface === 'panelresize') {
@@ -354,26 +354,26 @@ if (surface === 'panelresize') {
   const end = () => {
     if (!dragging) return;
     dragging = false; cancelAnimationFrame(frame); frame = 0; root.classList.remove('dragging');
-    call(dot.sidebar.resize(x ?? width, false)); x = null; place();
+    call(epoch.sidebar.resize(x ?? width, false)); x = null; place();
   };
   addEventListener('pointerdown', e => {
     if (e.button !== 0 || dragging) return;
     dragging = true; x = null; root.classList.add('dragging'); root.setPointerCapture(e.pointerId);
-    call(dot.sidebar.resize(undefined, true)); place();
+    call(epoch.sidebar.resize(undefined, true)); place();
   });
   addEventListener('pointermove', e => {
     if (!dragging) return;
     if (!(e.buttons & 1)) return end();
     if (innerWidth <= 6) return;
     x = e.clientX;
-    if (!frame) frame = requestAnimationFrame(() => { frame = 0; if (dragging && x != null) call(dot.sidebar.resize(x)); });
+    if (!frame) frame = requestAnimationFrame(() => { frame = 0; if (dragging && x != null) call(epoch.sidebar.resize(x)); });
   });
   for (const event of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur']) addEventListener(event, end);
-  addEventListener('dblclick', () => call(dot.sidebar.resize(0, false)));
+  addEventListener('dblclick', () => call(epoch.sidebar.resize(0, false)));
   handle.addEventListener('keydown', e => {
-    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home') { e.preventDefault(); call(dot.sidebar.resize(e.key === 'Home' ? 0 : width + (e.key === 'ArrowLeft' ? -20 : 20), false)); }
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home') { e.preventDefault(); call(epoch.sidebar.resize(e.key === 'Home' ? 0 : width + (e.key === 'ArrowLeft' ? -20 : 20), false)); }
   });
-  dot.on('sidebar:resize', s => { width = s.width; handle.setAttribute('aria-valuemax', String(s.max)); place(); });
+  epoch.on('sidebar:resize', s => { width = s.width; handle.setAttribute('aria-valuemax', String(s.max)); place(); });
   addEventListener('resize', place); place();
 }
 
@@ -383,7 +383,7 @@ async function iconPng(value) {
   const icon = value.icon;
   if (icon.kind === 'glyph') {
     g.fillStyle = value.color || '#ff6a2b';
-    for (const [x, y] of dotPanelPresets.dots(icon.value)) { g.beginPath(); g.arc(8 + x * 8, 8 + y * 8, 5.5, 0, Math.PI * 2); g.fill(); }
+    for (const [x, y] of epochPanelPresets.dots(icon.value)) { g.beginPath(); g.arc(8 + x * 8, 8 + y * 8, 5.5, 0, Math.PI * 2); g.fill(); }
   } else if (icon.kind === 'emoji') { g.font = '88px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(icon.value, 64, 68); }
   else { const image = new Image(); image.src = icon.value; await image.decode(); g.drawImage(image, 16, 16, 96, 96); }
   if (value.color && icon.kind !== 'glyph') { g.globalCompositeOperation = 'source-in'; g.fillStyle = value.color; g.fillRect(0, 0, 128, 128); }

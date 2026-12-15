@@ -3,15 +3,15 @@
 const a = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
 function fixture(controller = false) {
   const f = require('./docs-dom-fixture')(), { Node, document, window } = f;
-  let renders = 0; window.DotChatMarkdown = { render(md, options) { renders++; return require('../pages/chat-markdown').render(md, { ...options, document }); } };
+  let renders = 0; window.EpochChatMarkdown = { render(md, options) { renders++; return require('../pages/chat-markdown').render(md, { ...options, document }); } };
   window.addEventListener = window.removeEventListener = () => {};
   const run = file => vm.runInNewContext(fs.readFileSync(require.resolve('../pages/' + file), 'utf8'), { window, document, structuredClone, setTimeout: () => 1, clearTimeout() {} });
   run('docs-block-editor');
   const parent = new Node('main'), root = new Node('article'); parent.append(root);
   let editor, undo;
   if (!controller) {
-    undo = new window.DotDocsBlocks.History({ title: '', markdown: '' });
-    editor = window.DotDocsBlockEditor.mount(root, { docExists: () => true, link() {}, breakGroup: () => undo.breakGroup(), change: group => undo.record({ title: '', markdown: editor.markdown, selection: editor.selection() }, group) });
+    undo = new window.EpochDocsBlocks.History({ title: '', markdown: '' });
+    editor = window.EpochDocsBlockEditor.mount(root, { docExists: () => true, link() {}, breakGroup: () => undo.breakGroup(), change: group => undo.record({ title: '', markdown: editor.markdown, selection: editor.selection() }, group) });
   }
   const key = (key, extra = {}) => root.onkeydown({ key, target: root, preventDefault() {}, stopPropagation() {}, ...extra });
   const caret = (block, offset, extra = {}) => editor.restore({ block, offset, ...extra });
@@ -42,22 +42,22 @@ const tests = {
   3() {
     const f = fixture(), raw = 'a`'.repeat(150000); f.editor.set('~~~\n' + raw + '\n~~~'); f.caret(0, raw.length); f.type('!'); a.ok(f.editor.markdown.startsWith('```\n'));
     const code = f.document.createElement('code'); code.textContent = raw;
-    a.ok(f.window.DotDocsBlocks.domInline(code).startsWith('`` '));
-    a.ok(f.window.DotDocsBlocks.pasteHTML('<code>' + raw + '</code>').startsWith('`` '));
+    a.ok(f.window.EpochDocsBlocks.domInline(code).startsWith('`` '));
+    a.ok(f.window.EpochDocsBlocks.pasteHTML('<code>' + raw + '</code>').startsWith('`` '));
   },
   async 4() {
     const f = fixture(true); f.run('docs'); let writes = 0, saved, fail = false;
     const doc = { id: 'aaaaaaaaaaaaaaaa', title: 'IME', markdown: '', updatedAt: 1 };
     const api = { list: async () => ({ ok: true, docs: [doc] }), get: async () => ({ ok: true, doc }), onChange: () => () => {}, lock: async () => {}, update: async input => { writes++; saved = input.markdown; return fail ? { ok: false } : { ok: true, doc: { ...doc, markdown: saved, updatedAt: writes + 1 } }; } };
-    const host = f.window.DotDocs.mount(f.parent, api); await host.load(doc.id);
+    const host = f.window.EpochDocs.mount(f.parent, api); await host.load(doc.id);
     const body = f.parent.querySelector('.doc-editor'); body.focus();
     body.oncompositionstart(); body.children[0].textContent = '日本'; const text = body.children[0].firstChild;
     f.window.getSelection().setBaseAndExtent(text, 2, text, 2); body.oninput({ target: body, isComposing: true });
     a.equal(host.pending(), true, 'composition is pending before compositionend');
-    a.equal(await f.window.DotDocs.leave(), true); a.equal(writes, 1); a.equal(saved, '日本'); body.oncompositionend(); a.equal(host.markdown, '日本');
-    f.window.DotDocs.resume(); fail = true; body.oncompositionstart(); text.textContent = '日本語'; const live = body.children[0].firstChild; live.textContent = '日本語';
+    a.equal(await f.window.EpochDocs.leave(), true); a.equal(writes, 1); a.equal(saved, '日本'); body.oncompositionend(); a.equal(host.markdown, '日本');
+    f.window.EpochDocs.resume(); fail = true; body.oncompositionstart(); text.textContent = '日本語'; const live = body.children[0].firstChild; live.textContent = '日本語';
     f.window.getSelection().setBaseAndExtent(live, 3, live, 3); body.oninput({ target: body, isComposing: true });
-    a.equal(await f.window.DotDocs.leave(), false); a.equal(body.contentEditable, 'true'); a.equal(host.markdown, '日本語');
+    a.equal(await f.window.EpochDocs.leave(), false); a.equal(body.contentEditable, 'true'); a.equal(host.markdown, '日本語');
     fail = false; body.oncompositionstart(); live.textContent = '途中'; f.window.getSelection().setBaseAndExtent(live, 2, live, 2); body.oninput({ target: body, isComposing: true });
     await host.flush(); a.equal(host.pending(), true, 'autosave cannot end a native composition'); live.textContent = '途中の続き'; f.window.getSelection().setBaseAndExtent(live, 5, live, 5); body.oninput({ target: body, isComposing: true });
     body.oncompositionend(); await host.flush(); a.equal(saved, '途中の続き'); a.equal(host.pending(), false);
@@ -81,7 +81,7 @@ const tests = {
     const text = f.root.children[0].firstChild; f.window.getSelection().setBaseAndExtent(text, 0, text, 4);
     f.key('k', { metaKey: true }); const dialog = f.parent.querySelector('.doc-link-dialog'); dialog.querySelector('input').value = 'https://example.test/a)'; dialog.querySelector('form').onsubmit({ preventDefault() {} });
     f.caret(0, f.root.children[0].textContent.length); f.type('!'); f.editor.set(f.editor.markdown); a.equal(f.root.querySelector('a').getAttribute('href'), 'https://example.test/a)'); a.equal(f.root.children[0].textContent, 'link tail!');
-    for (const href of ['https://example.test/a(', 'https://example.test/a(b)c)', 'https://example.test/(a)']) { f.editor.set('[link](' + f.window.DotDocsBlocks.destination(href) + ')'); a.equal(f.root.querySelector('a').getAttribute('href'), href); }
+    for (const href of ['https://example.test/a(', 'https://example.test/a(b)c)', 'https://example.test/(a)']) { f.editor.set('[link](' + f.window.EpochDocsBlocks.destination(href) + ')'); a.equal(f.root.querySelector('a').getAttribute('href'), href); }
   },
   10() {
     const f = fixture(); f.editor.set('- [ ] Task'); const box = f.root.querySelector('input'); f.caret(0, 0); box.checked = true; f.root.oninput({ target: box }); box.onchange(); a.equal(f.editor.markdown, '- [x] Task'); a.equal(f.root.querySelector('input').checked, true);
@@ -97,8 +97,8 @@ const tests = {
     f.editor.set('- Parent *x\n  - Child'); const child = f.root.querySelector('[data-block="1"]'); f.caret(0, 9); f.type('*'); a.equal(f.root.querySelector('[data-block="1"]'), child, 'parent inline conversion retains its nested list');
     f.editor.set('| A | B |\n| --- | --- |\n| x | y |'); const table = f.root.children[0], otherCell = f.root.querySelectorAll('td')[1]; f.caret(0, 1, { row: 1, col: 0 }); f.type(' **bold**'); a.equal(f.root.children[0], table); a.equal(f.root.querySelectorAll('td')[1], otherCell); a.ok(f.root.querySelector('strong'));
     f.editor.set('First\n\n**Second**\n\nLast');
-    let synced = 0; const domInline = f.window.DotDocsBlocks.domInline; f.window.DotDocsBlocks.domInline = (...args) => { if (args[0] === f.root.children[1] || args[0] === f.root.children[2]) synced++; return domInline(...args); };
-    try { f.caret(0, 6); f.type('?'); void f.editor.markdown; a.equal(synced, 0, 'unaffected blocks are never synchronized'); } finally { f.window.DotDocsBlocks.domInline = domInline; }
+    let synced = 0; const domInline = f.window.EpochDocsBlocks.domInline; f.window.EpochDocsBlocks.domInline = (...args) => { if (args[0] === f.root.children[1] || args[0] === f.root.children[2]) synced++; return domInline(...args); };
+    try { f.caret(0, 6); f.type('?'); void f.editor.markdown; a.equal(synced, 0, 'unaffected blocks are never synchronized'); } finally { f.window.EpochDocsBlocks.domInline = domInline; }
   },
   R1() {
     const f = fixture();
@@ -139,7 +139,7 @@ const tests = {
   },
   async R4() {
     const f = fixture(true); f.run('docs'); const doc = { id: 'aaaaaaaaaaaaaaaa', title: 'History', markdown: 'one', updatedAt: 1 };
-    const host = f.window.DotDocs.mount(f.parent, { list: async () => ({ ok: true, docs: [doc] }), get: async () => ({ ok: true, doc }), onChange: () => () => {}, lock: async () => {} }); await host.load(doc.id);
+    const host = f.window.EpochDocs.mount(f.parent, { list: async () => ({ ok: true, docs: [doc] }), get: async () => ({ ok: true, doc }), onChange: () => () => {}, lock: async () => {} }); await host.load(doc.id);
     const body = f.parent.querySelector('.doc-editor'), text = body.children[0].firstChild; body.focus(); f.window.getSelection().setBaseAndExtent(text, 3, text, 3);
     body.onkeydown({ key: 'Enter', target: body, preventDefault() {}, stopPropagation() {} }); const empty = body.children[1]; empty.textContent = 'two'; f.window.getSelection().setBaseAndExtent(empty.firstChild, 3, empty.firstChild, 3); body.oninput({ target: body });
     f.parent.onkeydown({ key: 'z', metaKey: true, target: body, preventDefault() {}, stopPropagation() {} });
@@ -178,7 +178,7 @@ const tests = {
   },
   async C() {
     const f = fixture(true); f.run('docs'); let copied, doc = { id: 'aaaaaaaaaaaaaaaa', title: 'Copy', markdown: '# Heading\n\n**Strong** `code`\n\n- [ ] Task', updatedAt: 1 };
-    const host = f.window.DotDocs.mount(f.parent, { list: async () => ({ ok: true, docs: [doc] }), get: async () => ({ ok: true, doc }), onChange: () => () => {}, lock: async () => {}, update: async p => ({ ok: true, doc: doc = { ...doc, markdown: p.markdown, updatedAt: doc.updatedAt + 1 } }), copy: async (id, markdown) => { a.equal(id, doc.id); copied = markdown; return { ok: true }; } }); await host.load(doc.id);
+    const host = f.window.EpochDocs.mount(f.parent, { list: async () => ({ ok: true, docs: [doc] }), get: async () => ({ ok: true, doc }), onChange: () => () => {}, lock: async () => {}, update: async p => ({ ok: true, doc: doc = { ...doc, markdown: p.markdown, updatedAt: doc.updatedAt + 1 } }), copy: async (id, markdown) => { a.equal(id, doc.id); copied = markdown; return { ok: true }; } }); await host.load(doc.id);
     const body = f.parent.querySelector('.doc-editor'), box = body.querySelector('input'); box.checked = true; box.onchange(); await host.flush();
     const range = f.document.createRange(); range.selectNodeContents(body); f.window.getSelection().removeAllRanges(); f.window.getSelection().addRange(range);
     let serialized; body.oncopy({ preventDefault() {}, clipboardData: { setData: (_, text) => serialized = text } });

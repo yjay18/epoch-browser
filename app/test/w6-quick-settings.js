@@ -45,18 +45,18 @@ async function selftest() {
   for (const [id, text] of [['quickPerformance', 'Performance'], ['quickManage', 'Manage panels'], ['quickReadingSave', 'Save to reading list'], ['', 'Reading list']]) make('button', id, browser, text);
   let tab = { id: 1, url: 'epoch://home', isHome: true }, bookmark = null, translated = false, savedItems = [], adds = [], saves = 0, downloads = 0, pending;
   const events = {}, incog = { on: false }, symbols = require('../pages/panel-presets');
-  const dot = { on: (name, fn) => { (events[name] ||= []).push(fn); }, sidebar: { state: async () => ({ ok: true, quickSymbols: require('../data/quick-settings-symbols.json') }) }, readAloud: { start() {} },
+  const epoch = { on: (name, fn) => { (events[name] ||= []).push(fn); }, sidebar: { state: async () => ({ ok: true, quickSymbols: require('../data/quick-settings-symbols.json') }) }, readAloud: { start() {} },
     reading: { state: async () => ({ ok: true, readable: true, translating: translated, preferences: { size: 19, width: 720, language: 'en' } }), translate: async () => { translated = !translated; return { ok: true }; } },
     bookmarks: { list: async () => ({ ok: true, items: [ ...(bookmark ? [bookmark] : []), { folder: 'Reading' }] }), add: async (url, title, folder = '') => { adds.push(folder); bookmark = { id: 1, url, folder }; return { ok: true }; }, remove: async () => { bookmark = null; return { ok: true }; } },
     readingList: { list: () => pending || Promise.resolve({ ok: true, items: savedItems }), save: async () => { saves++; return { ok: true }; } } };
-  const window = { dotDownloadsPanel: { show() { downloads++; } }, dotPhaseA: { closeQuick() {} } };
-  const ctx = vm.createContext({ window, document, el, $, dot, surface: null, isRail: false, isSplit: false, active: () => tab, activeId: 1, incog, dotPanelPresets: symbols, URL, Intl, Map, Event: class { constructor(type) { this.type = type; } }, call: async p => p, echo() {}, refusal: () => 'Unavailable' });
+  const window = { epochDownloadsPanel: { show() { downloads++; } }, epochPhaseA: { closeQuick() {} } };
+  const ctx = vm.createContext({ window, document, el, $, epoch, surface: null, isRail: false, isSplit: false, active: () => tab, activeId: 1, incog, epochPanelPresets: symbols, URL, Intl, Map, Event: class { constructor(type) { this.type = type; } }, call: async p => p, echo() {}, refusal: () => 'Unavailable' });
   const run = file => vm.runInContext(fs.readFileSync(path.join(__dirname, '../shell', file), 'utf8'), ctx);
   run('reading.js'); run('quick-settings.js');
   const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
   await flush();
   assert.equal($('#quickPage').hidden, true); assert.equal($('#quickPageControls').hidden, true);
-  tab = { id: 1, url: 'https://gamespot.com/article', title: 'Article' }; await window.dotReading.refreshQuick();
+  tab = { id: 1, url: 'https://gamespot.com/article', title: 'Article' }; await window.epochReading.refreshQuick();
   assert.equal($('#quickPageLegend').textContent, 'This page · gamespot.com'); assert.equal($('#quickPage').hidden, false);
   assert.equal($('#quickTranslate').tagName, 'BUTTON'); await $('#quickTranslate').onclick(); assert.equal($('#quickTranslate').textContent, 'Show original');
   assert.equal($('#bookmarkFolder').tagName, 'SELECT'); assert.equal($('#bookmarkFolderButton').parent.hidden, true);
@@ -69,22 +69,22 @@ async function selftest() {
   $('#bookmarkFolder').value = '\u0000new'; await $('#bookmarkFolder').onchange(); assert.equal($('#quickNewFolder').hidden, false); assert.equal($('#bookmarkFolder').value, '');
   $('#quickFolderName').value = 'Design'; await $('#quickNewFolder').onsubmit({ preventDefault() {} }); assert.equal(adds.at(-1), 'Design'); assert.equal(bookmark.folder, 'Design');
   await $('#quickBookmark').onclick(); assert.equal(bookmark, null); assert.equal($('#bookmarkFolderButton').parent.hidden, true);
-  let savedResolve; pending = new Promise(r => { savedResolve = r; }); const staleSave = window.dotQuickSettings.refreshSaved();
+  let savedResolve; pending = new Promise(r => { savedResolve = r; }); const staleSave = window.epochQuickSettings.refreshSaved();
   await $('#quickReadingSave').onclick(); savedResolve({ ok: true, items: [] }); await staleSave; pending = null; assert.equal(saves, 1); assert.equal($('#quickReadingSave').textContent, 'Saved to reading list');
   const tiles = $('#quickTiles'); assert.equal(tiles.children.length, 4); assert.deepEqual(tiles.children.map(b => b.textContent), ['Performance', 'Manage panels', 'Reading list', 'Downloads']);
   tiles.children[0].focus(); key(tiles, 'ArrowDown'); assert.equal(document.activeElement, tiles.children[2]); $('#quickDownloads').onclick(); assert.equal(downloads, 1);
-  incog.on = true; window.dotQuickSettings.paint(); await $('#quickReadingSave').onclick(); await $('#quickBookmark').onclick(); assert.equal(saves, 1); assert.equal(bookmark, null); assert.equal($('#quickReadingSave').hidden, true);
+  incog.on = true; window.epochQuickSettings.paint(); await $('#quickReadingSave').onclick(); await $('#quickBookmark').onclick(); assert.equal(saves, 1); assert.equal(bookmark, null); assert.equal($('#quickReadingSave').hidden, true);
   incog.on = false;
-  let resolve; pending = new Promise(r => { resolve = r; }); const late = window.dotQuickSettings.refreshSaved();
-  tab = { id: 2, url: 'epoch://settings', internal: 'settings' }; window.dotQuickSettings.paint(); resolve({ ok: true, items: [{ url: 'https://gamespot.com/article' }] }); await late;
+  let resolve; pending = new Promise(r => { resolve = r; }); const late = window.epochQuickSettings.refreshSaved();
+  tab = { id: 2, url: 'epoch://settings', internal: 'settings' }; window.epochQuickSettings.paint(); resolve({ ok: true, items: [{ url: 'https://gamespot.com/article' }] }); await late;
   assert.equal($('#quickPageControls').hidden, true); assert.equal($('#quickReadingSave').textContent, 'Save to reading list');
   tab = { id: 3, url: 'https://www.gamespot.com/next' }; ctx.activeId = 3;
-  await window.dotReading.refreshQuick();
+  await window.epochReading.refreshQuick();
   assert.equal($('#quickPageLegend').textContent, 'This page · gamespot.com');
   await $('#quickBookmark').onclick(); assert.equal(bookmark.url, tab.url);
   tab = { id: 4, url: 'https://gamespot.com/fresh' }; ctx.activeId = 4;
   await $('#quickBookmark').onclick(); assert.equal(bookmark.url, tab.url, 'an early click refreshes its bookmark target');
-  window.dotQuickSettings.newFolder(); $('#quickFolderName').value = 'Stale folder'; const writes = adds.length;
+  window.epochQuickSettings.newFolder(); $('#quickFolderName').value = 'Stale folder'; const writes = adds.length;
   tab = { id: 5, url: 'epoch://settings', internal: 'settings' }; ctx.activeId = 5;
   await $('#quickNewFolder').onsubmit({ preventDefault() {} }); assert.equal(adds.length, writes, 'a stale folder form cannot write another tab');
   for (const mask of Object.values(require('../data/quick-settings-symbols.json'))) assert.ok(mask.length === 7 && mask.every(row => /^[.#]{7}$/.test(row)));

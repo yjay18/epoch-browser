@@ -24,5 +24,5 @@
     return out;
   }
   const api = { DEFAULTS, MODELS, VOICES, validate };
-  if (typeof module === 'object') module.exports = api; else window.DotMediaConfig = api;
+  if (typeof module === 'object') module.exports = api; else window.EpochMediaConfig = api;
 })();

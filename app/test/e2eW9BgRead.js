@@ -66,7 +66,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     settings.set('ai', { ...saved.ai, provider: 'openai-compatible', model: 'claude-w9-bgread', baseUrl: `http://127.0.0.1:${port}/v1`, mode: 'paid' }); // claude-*: view_page is offered
     settings.set('chat.readPages', true); settings.set('backgroundAgent', { ...(saved.bg || {}), enabled: true });
     owner = tabs.create({ url: at('owner.test') }); await loaded(owner);
-    if (!W.dockOpen) await S('dot.chat.open()');
+    if (!W.dockOpen) await S('epoch.chat.open()');
     await until(() => W.dock && !W.dock.webContents.isLoading() && W.dock.webContents.executeJavaScript("typeof send==='function'")); wc = W.dock.webContents;
     const ask = 'check their websites etc, do a research on features they offer, scale, different analysis types they provide etc';
     const browsing = { name: 'use_skill', input: { name: 'browsing' } };
@@ -178,7 +178,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     for (const id of chatIds) { await chat.stop(id); await chat.remove(id); }
     chatModule._setDeps(null); settings.set('ai', saved.ai); settings.set('chat', saved.chat); settings.set('backgroundAgent', saved.bg);
     for (const t of Object.values(tabs.listAll().spaces).flatMap(s => s.tabs)) if (/\.test:/.test(t.url || '') && tabs.has(t.id)) tabs.close(t.id);
-    if (tabs.has(saved.active)) tabs.activate(saved.active); if (!saved.dock && W.dockOpen) await S('dot.chat.toggle()');
+    if (tabs.has(saved.active)) tabs.activate(saved.active); if (!saved.dock && W.dockOpen) await S('epoch.chat.toggle()');
     server.closeAllConnections(); await new Promise(r => server.close(r));
   }
 };

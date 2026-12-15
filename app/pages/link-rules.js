@@ -32,5 +32,5 @@
   }
   const api = { domain, webUrl, rules, match };
   if (typeof module === 'object' && module.exports) module.exports = api;
-  else root.DotLinkRules = api;
+  else root.EpochLinkRules = api;
 })(typeof window === 'object' ? window : globalThis);

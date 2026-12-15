@@ -15,7 +15,7 @@ async function renderer() {
   const pane = new Node(); document.createElement = () => new Node();
   document.querySelector = () => pane; document.getElementById = id => pane.children.find(n => n.id === id);
   const window = {}; require('node:vm').runInNewContext(fs.readFileSync(path.join(__dirname, '../pages/ai-reasoning.js'), 'utf8'), { document, window });
-  const ui = window.DotReasoning, cat = { reasoning: 'auto', providers: [{ id: 'p', models: [{ id: 'yes', reasoning: true }, { id: 'no', reasoning: false }] }] };
+  const ui = window.EpochReasoning, cat = { reasoning: 'auto', providers: [{ id: 'p', models: [{ id: 'yes', reasoning: true }, { id: 'no', reasoning: false }] }] };
   let selected;
   ui.picker(cat, 'p', 'yes', async level => { selected = level; return { ok: true }; });
   const row = pane.children[0], group = row.children[1], buttons = group.children;

@@ -54,17 +54,17 @@ module.exports = async ({ p, profile, until, shoot, sleep, settle, owner, fit })
     await click('Next'); await click('Next');
     await until('AI Ask spotlight', () => S("document.getElementById('welcomeOverlay').dataset.target==='ask'"));
     await capture('tour-ai');
-    await S("window.dotWelcome.close(false, false).then(() => true)");
+    await S("window.epochWelcome.close(false, false).then(() => true)");
     store.set('aiFeatures', { enabled: false });
     await until('minimal tour mode', () => S("document.documentElement.dataset.epochAi==='off'"));
-    await S("window.dotWelcome.start();true");
+    await S("window.epochWelcome.start();true");
     looks.configure({ theme: 'dot-light' });
     await until('tour light look', () => S("document.documentElement.dataset.epochTheme==='dot-light'"));
     await capture('tour-quick');
-    await S("window.dotWelcome.close(false, false).then(() => true)");
+    await S("window.epochWelcome.close(false, false).then(() => true)");
     await until('welcome DOM hidden and native modal released', () => S("document.getElementById('welcomeOverlay').hidden").then(hidden => hidden && !owner.welcomeModal));
   } finally {
-    await S("window.dotWelcome.close(false, false).then(() => true)").catch(() => {});
+    await S("window.epochWelcome.close(false, false).then(() => true)").catch(() => {});
     owner.win.setContentSize(...savedSize); owner.win.setMinimumSize(...savedMinimum); owner.win.emit('resize');
     await fit(owner.shellView.webContents,owner.shellView.getBounds());
     looks.configure(savedLook);

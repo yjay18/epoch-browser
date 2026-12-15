@@ -7,12 +7,12 @@
     pin = document.createElement('button'); pin.type = 'button'; pin.className = 'icon'; pin.id = 'schedulesOpen';
     pin.title = 'Schedules'; pin.setAttribute('aria-label', 'Schedules');
     document.getElementById('panelPins').after(pin);
-    pin.onclick = () => dot.schedules.open();
+    pin.onclick = () => epoch.schedules.open();
   }
   function update(s) {
-    if (pin) { pin.hidden = !!s.private; dotPanelPresets.addMasks(s.scheduleSymbols); pin.innerHTML = dotPanelPresets.symbol('schedule'); }
+    if (pin) { pin.hidden = !!s.private; epochPanelPresets.addMasks(s.scheduleSymbols); pin.innerHTML = epochPanelPresets.symbol('schedule'); }
     pin?.setAttribute('aria-pressed', String(s.active === '$schedules'));
     if (s.active === '$schedules' && surface === 'panelbar') { document.getElementById('panelName').textContent = 'Schedules'; document.getElementById('panelMore').hidden = true; }
   }
-  dot.on('sidebar:update', update); dot.sidebar.state().then(r => { if (r.ok) update(r); });
+  epoch.on('sidebar:update', update); epoch.sidebar.state().then(r => { if (r.ok) update(r); });
 })();

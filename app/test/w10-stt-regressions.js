@@ -50,17 +50,17 @@ function audioFixture(pill = false) {
     createGain() { return { ...node(), gain: { value: 0 } }; }
     async resume() {} async close() {}
   }
-  const document = { documentElement: { dataset: { dotAi: 'on' } }, hidden: false, hasFocus: () => true, head: node(), body: node(), createElement: node, getElementById: () => node(), addEventListener() {} };
+  const document = { documentElement: { dataset: { epochAi: 'on' } }, hidden: false, hasFocus: () => true, head: node(), body: node(), createElement: node, getElementById: () => node(), addEventListener() {} };
   const media = { capabilities: async () => ({ ok: true, stt: true, isTest: false, symbols: {} }), confirm: async () => ({ ok: true }), armMic: async () => ({ ok: true }), onSTT: fn => { listener = fn; return () => listener = null; }, sttStart: async () => ({ ok: true, id: 'session' }), sttAudio: async p => { audio.push(p); return { ok: true }; }, sttCommit: (id, wait) => { commits.push({ id, wait }); return wait ? drain.promise : Promise.resolve({ ok: true }); }, sttStop: async () => sessionStops++, stop: async () => {}, transcribe: async p => { uploads.push(p); return { ok: true, text: 'the remaining words' }; } };
-  const window = { dotMedia: media, addEventListener() {}, dotPanelPresets: { addMasks() {}, symbol: () => '' } };
-  const dot = { on: (name, fn) => handlers[name] = fn, voice: { state: async () => ({}), prepare: async text => { prepared.push(text); return { ok: true, route: { kind: 'ignore' } }; } } };
-  const sandbox = { window, document, dot, syncOverlay() {}, location: { search: '' }, URLSearchParams, navigator: { mediaDevices: { getUserMedia: async () => stream } }, AudioContext: Context, MediaRecorder: Recorder, performance: { now: () => now }, requestAnimationFrame: fn => { frame = fn; return 1; }, cancelAnimationFrame() {}, Uint8Array, Int16Array, ArrayBuffer, DataView, Blob, Float32Array, queueMicrotask, setTimeout, clearTimeout };
+  const window = { epochMedia: media, addEventListener() {}, epochPanelPresets: { addMasks() {}, symbol: () => '' } };
+  const epoch = { on: (name, fn) => handlers[name] = fn, voice: { state: async () => ({}), prepare: async text => { prepared.push(text); return { ok: true, route: { kind: 'ignore' } }; } } };
+  const sandbox = { window, document, epoch, syncOverlay() {}, location: { search: '' }, URLSearchParams, navigator: { mediaDevices: { getUserMedia: async () => stream } }, AudioContext: Context, MediaRecorder: Recorder, performance: { now: () => now }, requestAnimationFrame: fn => { frame = fn; return 1; }, cancelAnimationFrame() {}, Uint8Array, Int16Array, ArrayBuffer, DataView, Blob, Float32Array, queueMicrotask, setTimeout, clearTimeout };
   vm.createContext(sandbox); vm.runInContext(source('pages/audio-capture.js'), sandbox);
   if (pill) vm.runInContext(source('shell/voice-pill.js'), sandbox);
   return { window, commits, prepared, recorders, audio, uploads, drain, stopped: () => stopped, sessionStops: () => sessionStops,
     emit: p => listener?.({ id: 'session', ...p }),
     tick(value) { level = value; now += 100; for (const r of recorders) if (r.state === 'recording') r.samples.push(value); processor?.onaudioprocess?.({ inputBuffer: { getChannelData: () => new Float32Array(2400).fill(value) } }); frame?.(); },
-    close() { drain.resolve({ ok: true }); if (pill) window.dotVoicePill.stop(); window.DotAudio.close(); } };
+    close() { drain.resolve({ ok: true }); if (pill) window.epochVoicePill.stop(); window.EpochAudio.close(); } };
 }
 
 test('1 navigation, reload and destruction during connection cancel the original authorization', async () => {
@@ -79,8 +79,8 @@ test('1 navigation, reload and destruction during connection cancel the original
 test('2 hold release stops hardware and PCM immediately while keeping the session for final results', async () => {
   const f = audioFixture(true);
   try {
-    await f.window.dotVoicePill.start(true); f.tick(.3); await settle();
-    const release = f.window.dotVoicePill.release();
+    await f.window.epochVoicePill.start(true); f.tick(.3); await settle();
+    const release = f.window.epochVoicePill.release();
     assert.equal(f.stopped(), 1, 'release must stop hardware before awaiting a transcript');
     assert.equal(f.sessionStops(), 0, 'the transcription connection must remain open');
     const sent = f.audio.length; f.tick(.4); await settle(); assert.equal(f.audio.length, sent, 'PCM forwarding must also stop'); assert.equal(f.commits.at(-1).wait, true);
@@ -92,9 +92,9 @@ test('2 hold release stops hardware and PCM immediately while keeping the sessio
 test('3 held text waits for the committed tail and all pending turns before interpretation', async () => {
   const f = audioFixture(true);
   try {
-    await f.window.dotVoicePill.start(true); f.tick(.3); await settle();
+    await f.window.epochVoicePill.start(true); f.tick(.3); await settle();
     f.emit({ item_id: 'a', text: 'Search for cats', done: true }); f.emit({ item_id: 'b', text: 'Actually dogs', done: false });
-    const release = f.window.dotVoicePill.release(); await settle();
+    const release = f.window.epochVoicePill.release(); await settle();
     assert.equal(f.commits.at(-1)?.wait, true, 'release must commit even with an earlier final'); assert.equal(f.prepared.length, 0);
     f.emit({ item_id: 'b', text: 'Actually dogs', done: true }); assert.equal(f.prepared.length, 0);
     f.emit({ item_id: 'c', text: 'with spots', done: true }); f.drain.resolve({ ok: true }); await release;
@@ -103,9 +103,9 @@ test('3 held text waits for the committed tail and all pending turns before inte
   for (const cancel of [false, true]) {
     const failed = audioFixture(true);
     try {
-      await failed.window.dotVoicePill.start(true); failed.emit({ text: 'An incomplete command', done: true });
-      const release = failed.window.dotVoicePill.release(); await settle();
-      if (cancel) failed.window.dotVoicePill.stop();
+      await failed.window.epochVoicePill.start(true); failed.emit({ text: 'An incomplete command', done: true });
+      const release = failed.window.epochVoicePill.release(); await settle();
+      if (cancel) failed.window.epochVoicePill.stop();
       failed.drain.resolve({ ok: cancel }); await release;
       assert.equal(failed.prepared.length, 0, 'a cancelled or incomplete drain must never execute partial text');
     } finally { failed.close(); }
@@ -114,7 +114,7 @@ test('3 held text waits for the committed tail and all pending turns before inte
 test('4 mid-utterance fallback retains recorded speech before and after the handoff', async () => {
   const f = audioFixture(), delivered = [];
   try {
-    const c = await f.window.DotAudio.transcribingMic({ onSpeechEnd: blob => { if (blob) delivered.push(blob); } });
+    const c = await f.window.EpochAudio.transcribingMic({ onSpeechEnd: blob => { if (blob) delivered.push(blob); } });
     for (let i = 0; i < 4; i++) f.tick(.3);
     f.emit({ fallback: true }); for (let i = 0; i < 4; i++) f.tick(.4); for (let i = 0; i < 8; i++) f.tick(0);
     assert.equal(delivered.length, 1, 'fallback must finish the utterance already in progress');
@@ -125,7 +125,7 @@ test('4 mid-utterance fallback retains recorded speech before and after the hand
   } finally { f.close(); }
   const silent = audioFixture(), silence = [];
   try {
-    await silent.window.DotAudio.transcribingMic({ onSpeechEnd: blob => silence.push(blob) });
+    await silent.window.EpochAudio.transcribingMic({ onSpeechEnd: blob => silence.push(blob) });
     silent.tick(0); silent.emit({ fallback: true });
     for (const r of silent.recorders) r.stop();
     assert.equal(silence.length, 0, 'a buffered silence-only recording is not an utterance');
@@ -201,7 +201,7 @@ test('11 non-held voice waits for real speech end and drains every completed ite
   for (const outcome of ['success', 'failed', 'cancelled']) {
     const f = audioFixture(true);
     try {
-      await f.window.dotVoicePill.start();
+      await f.window.epochVoicePill.start();
       for (let i = 0; i < 150; i++) { f.tick(.3); await settle(); }
       f.emit({ item_id: 'first', text: 'Search for cats', done: true }); await settle();
       assert.equal(f.stopped(), 0, 'a 15-second commit must keep the microphone open'); assert.equal(f.prepared.length, 0);
@@ -210,7 +210,7 @@ test('11 non-held voice waits for real speech end and drains every completed ite
       for (let i = 0; i < 9; i++) { f.tick(0); await settle(); }
       assert.equal(f.stopped(), 1); assert.equal(f.commits.at(-1)?.wait, true); assert.equal(f.prepared.length, 0);
       f.emit({ item_id: 'tail', text: 'with spots', done: true });
-      if (outcome === 'cancelled') f.window.dotVoicePill.stop();
+      if (outcome === 'cancelled') f.window.epochVoicePill.stop();
       f.drain.resolve({ ok: outcome !== 'failed' }); await settle();
       assert.deepEqual(f.prepared, outcome === 'success' ? ['Search for cats Actually dogs with spots'] : []);
     } finally { f.close(); }
@@ -230,8 +230,8 @@ test('12 fallback trims at the finalized commit boundary, preserving audio recor
   for (const fake of [false, true]) for (const finish of [false, true]) {
     const f = audioFixture(), blobs = [];
     try {
-      if (fake) f.window.DotAudio.fake();
-      const mic = await f.window.DotAudio.transcribingMic({ capture: finish, onSpeechEnd: blob => { if (blob) blobs.push(blob); } });
+      if (fake) f.window.EpochAudio.fake();
+      const mic = await f.window.EpochAudio.transcribingMic({ capture: finish, onSpeechEnd: blob => { if (blob) blobs.push(blob); } });
       const tick = async value => { if (fake) mic.push(value); else f.tick(value); await settle(); };
       for (let i = 0; i < 4; i++) await tick(.3);
       const boundary = f.audio.reduce((n, p) => n + p.audio.byteLength, 0);
@@ -257,7 +257,7 @@ test('13 notes reconcile fallback while the microphone is opening before reporti
   const host = node(), document = { body: node(), createElement: node, createTextNode: text => ({ textContent: text }), getElementById: id => id === 'listenSurface' ? host : null, addEventListener() {} };
   const initial = { mode: 'notes', title: 'Meeting', active: true, ready: true, includeMic: true, streaming: true, lines: [], symbols: {} };
   const api = { state: async () => initial, on: (name, fn) => handlers[name] = fn, micReady: async () => { events.push('ready'); return { ok: true }; }, micFailed: () => events.push('failed'), stop() {} };
-  const window = { dotListen: api, dotMedia: { armMic: async () => ({ ok: true }) }, DotAudio: { openMic: () => { events.push('opening'); return opening.promise; }, close() {} }, dotPanelPresets: { addMasks() {}, symbol: () => '' } };
+  const window = { epochListen: api, epochMedia: { armMic: async () => ({ ok: true }) }, EpochAudio: { openMic: () => { events.push('opening'); return opening.promise; }, close() {} }, epochPanelPresets: { addMasks() {}, symbol: () => '' } };
   vm.runInNewContext(source('shell/captions.js'), { window, document, location: { search: '' }, URLSearchParams, addEventListener() {}, setTimeout, clearTimeout });
   await settle(); assert.deepEqual(events, ['opening']);
   handlers['listen:update']({ ...initial, streaming: false });
@@ -269,13 +269,13 @@ test('14 voice fallback combines finalized text with only the tail, including a 
   for (const held of [false, true]) for (const hasTail of [false, true]) {
     const f = audioFixture(true);
     try {
-      await f.window.dotVoicePill.start(held);
+      await f.window.epochVoicePill.start(held);
       for (let i = 0; i < 4; i++) { f.tick(.3); await settle(); }
       f.emit({ item_id: 'first', text: 'Search for dogs', done: true, audioEndBytes: f.audio.reduce((n, p) => n + p.audio.byteLength, 0) });
       f.emit({ fallback: true });
       if (hasTail) for (let i = 0; i < 4; i++) { f.tick(.4); await settle(); }
       for (let i = 0; i < 9; i++) { f.tick(0); await settle(); }
-      if (held) { assert.equal(f.prepared.length, 0); await f.window.dotVoicePill.release(); }
+      if (held) { assert.equal(f.prepared.length, 0); await f.window.epochVoicePill.release(); }
       await settle();
       assert.deepEqual(f.prepared, ['Search for dogs' + (hasTail ? ' the remaining words' : '')]);
       assert.equal(f.uploads.length, hasTail ? 1 : 0);

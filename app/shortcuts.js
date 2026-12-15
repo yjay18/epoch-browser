@@ -1,7 +1,7 @@
 // One command table drives menu accelerators, recording and the shell's shortcut hints.
 'use strict';
 (function (root) {
-  const commands = typeof module !== 'undefined' ? require('./command-list') : DotCommands;
+  const commands = typeof module !== 'undefined' ? require('./command-list') : EpochCommands;
   const rows = commands.filter(c => c.shortcut).map(c => ({ id: c.c, title: c.d, group: c.group || 'Navigation', default: c.shortcut, fallback: !!c.shortcutFallback }));
   const reserved = new Set(['CmdOrCtrl+Q', 'CmdOrCtrl+H', 'CmdOrCtrl+M', 'CmdOrCtrl+C', 'CmdOrCtrl+V', 'CmdOrCtrl+X', 'CmdOrCtrl+A', 'CmdOrCtrl+Z', 'CmdOrCtrl+Shift+Z', 'CmdOrCtrl+Alt+H']);
   function normalize(value) {
@@ -71,5 +71,5 @@
     return platform === 'win32' ? text.replace(/⌘/g, 'Ctrl+').replace(/⇧/g, 'Shift+').replace(/⌥/g, 'Alt+').replace(/⌃/g, 'Ctrl+') : text;
   }
   const api = { display, get rows() { return visibleRows(); }, normalize, validate, effective, fromEvent, match, label };
-  if (typeof module !== 'undefined') module.exports = api; else root.DotShortcuts = api;
+  if (typeof module !== 'undefined') module.exports = api; else root.EpochShortcuts = api;
 })(typeof window === 'undefined' ? globalThis : window);

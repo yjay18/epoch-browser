@@ -382,7 +382,7 @@ function pageTool(op, a) {
     const kind = kindOfEl(el);
     if (kind !== 'secret') el.setAttribute('data-epoch-agent', a.token);
     const form = formOf(el), search = searchOf(el, form);
-    const state = globalThis.__dotAgentForms ||= { ids: new WeakMap(), seq: 0 };
+    const state = globalThis.__epochAgentForms ||= { ids: new WeakMap(), seq: 0 };
     if (!state.doc) { state.origin = location.origin; state.doc = String(Date.now()) + Math.random(); }
     if (!state.ids.has(form)) state.ids.set(form, ++state.seq);
     const heading = form.querySelector('legend, h1, h2, h3');
@@ -399,7 +399,7 @@ function pageTool(op, a) {
     el.removeAttribute('data-epoch-agent');
     if (kindOfEl(el) === 'secret') return { ok: false, error: 'refused: password or payment field' };
     const form = formOf(el);
-    const state = globalThis.__dotAgentForms;
+    const state = globalThis.__epochAgentForms;
     if (a.search !== undefined && searchOf(el, form) !== a.search) return { ok: false, error: 'the field changed; read the page again' };
     if (a.form && (!state || state.origin !== location.origin || a.form !== state.doc + ':' + state.ids.get(form))) return { ok: false, error: 'the form changed; read the page again' };
     if (fieldOf(el) !== a.field || kindOfEl(el) !== a.kind) return { ok: false, error: 'the field changed; read the page again' };
@@ -2037,7 +2037,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     const page = {
       isHome: false, url: () => 'https://shop.test/', title: () => 'Shop',
       async exec(code) {
-        if (code === require('./trusted-signin').source()) return { dotVerification: true, kind: null, payment: false, submittable: true };
+        if (code === require('./trusted-signin').source()) return { epochVerification: true, kind: null, payment: false, submittable: true };
         const [op, arg] = JSON.parse('[' + code.slice(PAGE_SRC.length + 3, -1) + ']');
         ops.push({ op, arg });
         if (op === 'read') return { url: 'https://shop.test/', title: 'Shop', text: 'Socks. Buy now. Details.', clickables: ['Buy now', 'Details'] };
@@ -2267,7 +2267,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     const page2 = {
       isHome: false, url: () => at, title: () => 'Shop',
       async exec(code) {
-        if (code === require('./trusted-signin').source()) return { dotVerification: true, kind: null, payment: false, submittable: true };
+        if (code === require('./trusted-signin').source()) return { epochVerification: true, kind: null, payment: false, submittable: true };
         const [op, arg] = JSON.parse('[' + code.slice(PAGE_SRC.length + 3, -1) + ']');
         ops2.push({ op, arg });
         if (op === 'mark') return { found: true, label: arg.text, submit: false, href: LINKS[arg.text] || '' };
@@ -2952,7 +2952,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
         const g = { id, isGhost: true, isHome: false, url: () => at, title: () => 'G' + id, reports: [], costs: [], closed: false, gate: null,
           setGate(fn) { g.gate = fn; }, report(t) { g.reports.push(t); }, setCost(u) { g.costs.push(u); }, close() { g.closed = true; },
           async exec(code) {
-        if (code === require('./trusted-signin').source()) return { dotVerification: true, kind: null, payment: false, submittable: true };
+        if (code === require('./trusted-signin').source()) return { epochVerification: true, kind: null, payment: false, submittable: true };
             if (code.startsWith('(function outline')) { gops.push({ id, op: 'outline' }); return gm.outline(at); } // takeover's snapshot read
             const [op, arg] = JSON.parse('[' + code.slice(PAGE_SRC.length + 3, -1) + ']');
             if (op === 'secret') return false; // §154's field scan beside each read: not part of the sequences asserted below

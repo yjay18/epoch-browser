@@ -84,7 +84,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     const forbidden = await invoke('chat:viewer', tabs.wcOf(other), { chatId, action: 'bind' });
     check('W8 Chatview rejects a web sender', forbidden.error === 'forbidden');
     tabs.activate(other);
-    await S('dot.chat.open()'); await until(() => W.dock && !W.dock.webContents.isLoading() && W.dock.webContents.executeJavaScript("typeof send==='function'"));
+    await S('epoch.chat.open()'); await until(() => W.dock && !W.dock.webContents.isLoading() && W.dock.webContents.executeJavaScript("typeof send==='function'"));
     phase = 0; dockPhase = true; const count = tabs.list().tabs.length;
     await W.dock.webContents.executeJavaScript("newChat();S.provider='custom';S.model='w8-chatview-model';$('input').value='Visit the fixture page and describe its content';send();true");
     await until(() => W.dock.webContents.executeJavaScript('!!S.chatId&&!S.busy&&!S.live'), 30000); ids.push(await W.dock.webContents.executeJavaScript('S.chatId'));
@@ -101,7 +101,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
       if (!await until(() => !tabs.has(id))) closeError ||= Error('Chatview tab did not finish closing: ' + id);
     }
     if (tabs.has(saved.active)) tabs.activate(saved.active);
-    if (!saved.dock && W.dockOpen) await S('dot.chat.toggle()');
+    if (!saved.dock && W.dockOpen) await S('epoch.chat.toggle()');
     chatModule._setDeps(null); settings.set('ai', saved.ai); settings.set('chat', saved.chat); settings.set('chatViewerRatio', saved.ratio);
     server.closeAllConnections(); await new Promise(r => server.close(r));
     if (closeError) throw closeError;

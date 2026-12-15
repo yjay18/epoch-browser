@@ -13,7 +13,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports, invoke }) =>
     await until(() => W.schedulesView && !W.schedulesView.webContents.isLoading());
     const wc = W.schedulesView.webContents, D = js => wc.executeJavaScript(js), row = '#scheduleList [data-id="' + r.id + '"]';
     const open = () => D(`document.querySelector(${JSON.stringify(row + ' button')}).click();true`);
-    await until(() => D("!!window.DotSchedules && document.getElementById('scheduleList').textContent.includes('W6 panel fixture')"));
+    await until(() => D("!!window.EpochSchedules && document.getElementById('scheduleList').textContent.includes('W6 panel fixture')"));
     check('W6 Schedules panel opens with the saved schedule and dot pin', W.panelId === '$schedules' && !!await until(() => W.sidebarView.webContents.executeJavaScript("document.querySelector('#schedulesOpen svg circle') !== null")));
     await open();
     await D("document.querySelector('#routineTriggers select').value='daily';document.querySelector('#routineTriggers select').dispatchEvent(new Event('change'));document.querySelector('#routineTriggers [data-key=time]').value='10:30';true");
@@ -49,13 +49,13 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports, invoke }) =>
     check('W6 Schedules panel Runs shows shared results', await D("!document.getElementById('scheduleRunsView').hidden && document.getElementById('scheduleRuns').textContent.includes('Fixture reviewed')"));
     check('W6 Schedules panel channels refuse shell and Settings callers', (await invoke('schedules:pause', W.shellView.webContents, { id: r.id, version: store.get(r.id).version, paused: false })).error === 'forbidden' && (await invoke('schedules:run-now', sw, { id: r.id, version: store.get(r.id).version, confirmed: true })).error === 'forbidden');
     check('W6 Schedules panel cannot use ordinary shell channels', (await invoke('routines:run', wc, { id: r.id })).error === 'forbidden' && (await invoke('nav:go', wc, { text: 'https://example.test' })).error === 'forbidden');
-    await D("DotSchedules.edit();document.getElementById('scheduleChat').click();true");
+    await D("EpochSchedules.edit();document.getElementById('scheduleChat').click();true");
     await until(() => W.dock && !W.dock.webContents.isLoading());
     check('W6 Schedules panel chat hint prefills the composer', !!await until(() => W.dock.webContents.executeJavaScript("document.getElementById('input').value.startsWith('Schedule: ')")));
   } finally {
     require('../sidebar').close(W); for (const id of ids) if (store.get(id)) store.remove(id);
     agent.setProvider(null); agent.setGhost(ghosts);
-    if (!wasGhosts && W.ghostsOpen) await S('dot.ghosts.open()'); if (!wasDock && W.dockOpen) await S('dot.chat.toggle()');
+    if (!wasGhosts && W.ghostsOpen) await S('epoch.ghosts.open()'); if (!wasDock && W.dockOpen) await S('epoch.chat.toggle()');
     if (settingsId && tabs.has(settingsId)) tabs.close(settingsId); if (tabs.has(active)) tabs.activate(active);
     settings.set('sidebar', saved.sidebar); settings.set('ai', saved.ai); settings.set('backgroundAgent', saved.background);
   }

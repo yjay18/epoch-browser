@@ -182,7 +182,7 @@ const docs = require('../docs'), folders = require('../docs-folders'), tools = r
     await require('./w10-notes-preload')();
     const commands = require('../command-list'); a.ok(commands.some(c => c.c === '/notes' && c.d === 'Notes')); a.ok(commands.some(c => c.c === '/meetings' && c.d === 'Meeting notes'));
     const shell = fs.readFileSync(require.resolve('../shell/shell'), 'utf8'), source = shell.slice(shell.indexOf("  '/notes':"), shell.indexOf("  '/screenshot ask':")); const routed = [];
-    const handlersUI = vm.runInNewContext('({' + source + '})', { window: { dot: { docs: { workspace: () => routed.push('workspace') } }, dotListen: { openNotes: () => routed.push('meetings') } } }); handlersUI['/notes'](); handlersUI['/meetings'](); a.deepEqual(routed, ['workspace', 'meetings']);
+    const handlersUI = vm.runInNewContext('({' + source + '})', { window: { epoch: { docs: { workspace: () => routed.push('workspace') } }, epochListen: { openNotes: () => routed.push('meetings') } } }); handlersUI['/notes'](); handlersUI['/meetings'](); a.deepEqual(routed, ['workspace', 'meetings']);
     let active; const W = { profile: { incognito: true }, tabs: { list: () => ({ tabs: [{ id: 7, url: 'epoch://docs/' + 'a'.repeat(16) }] }), activate: id => active = id } }; a.equal(docs.workspace(W).tabId, 7); a.equal(active, 7);
     const workspace = fs.readFileSync(require.resolve('../pages/docs-workspace'), 'utf8'); a.match(workspace, /document.getElementById\('docsPage'\)/); a.ok(!fs.readFileSync(require.resolve('../pages/chat.html'), 'utf8').includes('docs-workspace.js'));
     await require('./w10-notes-workspace')();

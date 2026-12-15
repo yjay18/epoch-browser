@@ -9,7 +9,7 @@ async function connect({ url, token, session, event, signal }) {
   const close = () => { if (closed) return; closed = true; clearInterval(timer); signal?.removeEventListener('abort', close); if (!view.webContents.isDestroyed()) view.webContents.close(); };
   signal?.addEventListener('abort', close, { once: true });
   wc.setWindowOpenHandler(() => ({ action: 'deny' })); wc.on('will-navigate', e => e.preventDefault());
-  const call = (op, arg) => wc.executeJavaScript(`window.dotSocket(${JSON.stringify(op)},${JSON.stringify(arg)})`);
+  const call = (op, arg) => wc.executeJavaScript(`window.epochSocket(${JSON.stringify(op)},${JSON.stringify(arg)})`);
   try {
     await wc.loadFile(require('node:path').join(__dirname, 'pages/transport/transcription-socket.html'));
     if (signal?.aborted || closed) throw Error('Stopped');

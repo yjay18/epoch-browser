@@ -8,7 +8,7 @@
 const profiles = require('./profiles');
 const { isSensitiveField, describeField } = require('./credential-fields');
 
-// A page's submitted-credential capture lives in its own isolated world (WORLD) as window.__dotLastSubmit; main takes
+// A page's submitted-credential capture lives in its own isolated world (WORLD) as window.__epochLastSubmit; main takes
 // it when the tab starts its next navigation or changes URL in-page. WORLD is not the agent's 1001, so no agent or MCP
 // page snippet can ever read a captured password. At navigation start Electron defers isolated-world scripts until
 // the load ends (the old document is gone by then), so main asks through a main-world bridge instead: it dispatches a
@@ -16,7 +16,7 @@ const { isSensitiveField, describeField } = require('./credential-fields');
 // see that answer, but it is the page's own form it already holds; nothing reaches a model or another origin.
 // Payment forms are ignored (never offer to save, never fill). These regexes classify field names/labels/autocomplete.
 // The same hook also captures a submitted address or card for the owner's own autofill (owner-fill.js 'capture', ARCHITECTURE.md
-// 42): window.__dotLastForm, taken with the login capture and offered by wallet.offerSave. Never the CVV.
+// 42): window.__epochLastForm, taken with the login capture and offered by wallet.offerSave. Never the CVV.
 const WORLD = 1003;
 const PAYMENT = /card.?(num|no)|credit.?card|cvv|cvc|csc|\bexp(iry|iration)?\b|iban|routing|account.?number|\bcc-|card.?holder|name.?on.?card|valid.?thru|mm ?\/ ?yy|(^|[^a-z])cc.?(num|name|exp|month|year)|\bpan\b|exp(iry|iration)?.?(date|month|year)/i;
 const USERNAME = /user|email|login|account|phone/i;
@@ -67,15 +67,15 @@ function inPage(op, a, classify, describe, fill, kind) {
   };
 
   const takeIt = () => { // { login, form }: each null when there is none or it is over 2 minutes old
-    const fresh = c => (c && Date.now() - c.at < 120000 ? c : null), out = { login: fresh(window.__dotLastSubmit), form: fresh(window.__dotLastForm) };
-    window.__dotLastSubmit = window.__dotLastForm = null;
+    const fresh = c => (c && Date.now() - c.at < 120000 ? c : null), out = { login: fresh(window.__epochLastSubmit), form: fresh(window.__epochLastForm) };
+    window.__epochLastSubmit = window.__epochLastForm = null;
     return out;
   };
   if (op === 'hook') { // the save-offer capture, once per document
-    if (window.__dotHooked) return true;
-    window.__dotHooked = true;
+    if (window.__epochHooked) return true;
+    window.__epochHooked = true;
     document.addEventListener(a.nonce, e => { // main's bridge, at navigation start
-      window.__dotNativeSubmit?.();
+      window.__epochNativeSubmit?.();
       const c = takeIt();
       if ((c.login || c.form) && e.relatedTarget && e.relatedTarget.setAttribute) e.relatedTarget.setAttribute('data-v', JSON.stringify(c));
     }, true);
@@ -105,7 +105,7 @@ function inPage(op, a, classify, describe, fill, kind) {
       if (!scope || payIn(document) || outcome() === 'success') return;
       rememberUser(scope);
       const pws = inputs(scope).filter(el => password(el) && usable(el));
-      const gen = window.__dotGenForms?.get(scope) || window.__dotGenForms?.get(document);
+      const gen = window.__epochGenForms?.get(scope) || window.__epochGenForms?.get(document);
       const genPws = Array.isArray(gen) ? gen.filter(el => el.isConnected && password(el) && usable(el) && el.value && (scope === document || !scope.contains || scope.contains(el))) : [];
       let pw = null;
       if (genPws.length && genPws.every(el => el.value === genPws[0].value)) {
@@ -122,11 +122,11 @@ function inPage(op, a, classify, describe, fill, kind) {
         flow && flow === remembered.flow && remembered.scope.isConnected === false && !flow.contains(remembered.scope));
       const username = u ? u.value.trim() : continued ? remembered.value : '';
       if (!username) return;
-      const login = { origin: location.origin, username, password: pw.value, at: Date.now(), owner: window.__dotOwnerUntil > Date.now(),
+      const login = { origin: location.origin, username, password: pw.value, at: Date.now(), owner: window.__epochOwnerUntil > Date.now(),
         action: pw.form ? pw.form.action : location.href,
         fieldNames: inputs(scope).filter(el => el.type !== 'hidden' && !excluded(el)).flatMap(names).slice(0, 80) };
       candidate = { login, pw, scope, nativeEvent, response: false };
-      window.__dotAuthenticatedPath = null;
+      window.__epochAuthenticatedPath = null;
     };
     for (const event of ['input', 'change']) window.addEventListener(event, e => {
       const scope = scopeOf(e.target);
@@ -138,7 +138,7 @@ function inPage(op, a, classify, describe, fill, kind) {
       const label = clean(button.innerText || button.value || button.getAttribute('aria-label'));
       if (/cancel|close|dismiss|back/i.test(label)) { candidate = null; return; }
       if (/^(sign[ -]?in|log[ -]?in|continue|next|submit)\b/i.test(label) ||
-          (window.__dotGenForms?.has(scopeOf(button)) && /^(sign[ -]?up|register|create|save|change|update)\b/i.test(label))) attempt(scopeOf(button));
+          (window.__epochGenForms?.has(scopeOf(button)) && /^(sign[ -]?up|register|create|save|change|update)\b/i.test(label))) attempt(scopeOf(button));
     }, true);
     window.addEventListener('keydown', e => {
       if (e.key === 'Escape') candidate = null;
@@ -155,10 +155,10 @@ function inPage(op, a, classify, describe, fill, kind) {
         return /^(?:sign[ -]?out|log[ -]?out)$/i.test(label) && el.matches('a[href], button, [role=button]') ||
           /^all vaults$/i.test(label) && el.matches('h1, h2, [role=heading]');
       });
-      return authenticated || window.__dotAuthenticatedPath === location.href ? 'success' : 'unknown';
+      return authenticated || window.__epochAuthenticatedPath === location.href ? 'success' : 'unknown';
     };
-    window.__dotOutcome = outcome;
-    window.__dotRequest = request => {
+    window.__epochOutcome = outcome;
+    window.__epochRequest = request => {
       if (!candidate || candidate.request != null || Date.now() - candidate.login.at > 1500) return;
       try {
         const url = new URL(request.url);
@@ -170,13 +170,13 @@ function inPage(op, a, classify, describe, fill, kind) {
         candidate.earlySuccess = outcome() === 'success';
       } catch {}
     };
-    window.__dotResponse = response => {
+    window.__epochResponse = response => {
       if (!candidate || candidate.request == null || candidate.request !== response.id) return false;
       if (response.statusCode < 200 || response.statusCode >= 300) { candidate = null; return false; }
       candidate.response = true;
       return true;
     };
-    window.__dotHistory = href => {
+    window.__epochHistory = href => {
       if (!candidate || candidate.request == null) return;
       try {
         const url = new URL(href), before = new URL(candidate.requestURL);
@@ -184,18 +184,18 @@ function inPage(op, a, classify, describe, fill, kind) {
             !/(?:sign[\s_.-]?in|log[\s_.-]?in|auth|session|token|password|register|sign[\s_.-]?up|verif|challenge|2fa|mfa|otp|sso|recover|reset)/i.test(decodeURIComponent(url.pathname))) candidate.history = url.href;
       } catch {}
     };
-    window.__dotSPA = () => {
+    window.__epochSPA = () => {
       if (!candidate || !candidate.response || Date.now() - candidate.login.at > 120000 || payIn(document)) return;
       const result = outcome();
       if (result === 'error') { candidate = null; return; }
       if ((result === 'success' && !candidate.earlySuccess || candidate.history === location.href) && (candidate.pw.isConnected === false || !visible(candidate.pw))) {
-        window.__dotAuthenticatedPath = candidate.history || null;
-        window.__dotLastSubmit = { ...candidate.login, spa: true }; candidate = null;
+        window.__epochAuthenticatedPath = candidate.history || null;
+        window.__epochLastSubmit = { ...candidate.login, spa: true }; candidate = null;
       }
     };
-    window.__dotNativeSubmit = () => {
+    window.__epochNativeSubmit = () => {
       if (candidate?.nativeEvent && !candidate.nativeEvent.defaultPrevented) {
-        window.__dotLastSubmit = candidate.login; candidate = null;
+        window.__epochLastSubmit = candidate.login; candidate = null;
       }
     };
     window.addEventListener('submit', e => {
@@ -203,16 +203,16 @@ function inPage(op, a, classify, describe, fill, kind) {
     }, true);
     window.addEventListener('submit', e => { // an address or card for the owner's autofill: this world only, never the CVV
       if (!(e.target instanceof HTMLFormElement) || typeof fill !== 'function') return;
-      try { const got = fill('capture', { form: e.target }, kind); if (got && (got.address || got.card)) window.__dotLastForm = { origin: location.origin, at: Date.now(), ...got }; } catch {}
+      try { const got = fill('capture', { form: e.target }, kind); if (got && (got.address || got.card)) window.__epochLastForm = { origin: location.origin, at: Date.now(), ...got }; } catch {}
     }, true);
     return true;
   }
-  if (op === 'request') { window.__dotRequest?.(a); return; }
-  if (op === 'response') return window.__dotResponse?.(a) === true;
-  if (op === 'history') { window.__dotHistory?.(a.href); return; }
-  if (op === 'spa') { if (a.historyHref) window.__dotHistory?.(a.historyHref); window.__dotSPA?.(); return takeIt(); }
-  if (op === 'take') { window.__dotNativeSubmit?.(); return takeIt(); }
-  if (op === 'owner') { window.__dotOwnerUntil = Date.now() + 30000; return true; }
+  if (op === 'request') { window.__epochRequest?.(a); return; }
+  if (op === 'response') return window.__epochResponse?.(a) === true;
+  if (op === 'history') { window.__epochHistory?.(a.href); return; }
+  if (op === 'spa') { if (a.historyHref) window.__epochHistory?.(a.historyHref); window.__epochSPA?.(); return takeIt(); }
+  if (op === 'take') { window.__epochNativeSubmit?.(); return takeIt(); }
+  if (op === 'owner') { window.__epochOwnerUntil = Date.now() + 30000; return true; }
 
   // the vault's site key (vault.siteKeyOf): this exact host and port
   const here = location.host.toLowerCase().replace(/\.(?=:|$)/, '');
@@ -224,7 +224,7 @@ function inPage(op, a, classify, describe, fill, kind) {
   if (op === 'code') {
     const field = inputs(document).find(el => usable(el) && !/secret[\s_-]*key|account[\s_-]*key/i.test(names(el).join(' ')) && /one-time-code|\botp\b|totp|one.?time|verification.?code|\b2fa\b|\bmfa\b/i.test(names(el).join(' ')));
     if (!field || !validAction(field.form)) return { ok: false, error: 'no-code-field' };
-    window.__dotOwnerUntil = 0; field.setAttribute('autocomplete', 'one-time-code'); field.style.webkitTextSecurity = 'disc';
+    window.__epochOwnerUntil = 0; field.setAttribute('autocomplete', 'one-time-code'); field.style.webkitTextSecurity = 'disc';
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, a.code);
     field.dispatchEvent(new Event('input', { bubbles: true })); field.dispatchEvent(new Event('change', { bubbles: true }));
     if (payIn(document) || !validAction(field.form)) return { ok: false, error: 'off-site' };
@@ -237,9 +237,9 @@ function inPage(op, a, classify, describe, fill, kind) {
   const user = userOf(scope, pw, false);
   if (!pw && user && user.form) scope = user.form;
   if (!validAction((pw || user)?.form)) return { ok: false, error: 'off-site' };
-  if (op === 'probe') return { ok: true, loginOutcome: window.__dotOutcome?.(), password: !!pw, passwordVisible: inputs(document).some(el => password(el) && visible(el)), username: !!user, code: inputs(document).some(el => usable(el) && !/secret[\s_-]*key|account[\s_-]*key/i.test(names(el).join(' ')) && /one-time-code|\botp\b|totp|verification.?code/i.test(names(el).join(' '))), payment: payIn(scope) };
+  if (op === 'probe') return { ok: true, loginOutcome: window.__epochOutcome?.(), password: !!pw, passwordVisible: inputs(document).some(el => password(el) && visible(el)), username: !!user, code: inputs(document).some(el => usable(el) && !/secret[\s_-]*key|account[\s_-]*key/i.test(names(el).join(' ')) && /one-time-code|\botp\b|totp|verification.?code/i.test(names(el).join(' '))), payment: payIn(scope) };
   if (op === 'fill') {
-    window.__dotOwnerUntil = 0;
+    window.__epochOwnerUntil = 0;
     if (payIn(scope)) return { ok: false, error: 'payment' };
     if (!pw && !user) return { ok: false, error: 'no-form' };
     if (a.password && !pw) return { ok: false, error: 'no-password-field' };

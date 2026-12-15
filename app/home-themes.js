@@ -17,7 +17,7 @@ function backgroundId(P) { return registry.bundles.find(b => b.id === of(P).stat
 function background(P, prefs) { const id = module.exports.backgroundId(P); return id ? require('./plugin-host').background(P, prefs, id) : null; }
 function run(wc, method, ...args) {
   if (wc.isDestroyed()) return Promise.resolve(null);
-  return wc.executeJavaScript(`window.DotThemeHost?.${method}(...${JSON.stringify(args)})`).catch(() => null);
+  return wc.executeJavaScript(`window.EpochThemeHost?.${method}(...${JSON.stringify(args)})`).catch(() => null);
 }
 function available(r) {
   try { if (!r.wc.isDestroyed() && !r.win.isDestroyed?.()) return true; } catch {}

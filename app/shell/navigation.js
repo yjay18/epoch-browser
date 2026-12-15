@@ -1,7 +1,7 @@
 // Trusted navigation chrome; page pixels live in a separate sandboxed view.
 'use strict';
 const $ = id => document.getElementById(id);
-window.dot.on('navigation:update', data => {
+window.epoch.on('navigation:update', data => {
   for (const mode of ['peek', 'hover', 'swipe']) $(mode).hidden = data.mode !== mode;
   if (data.mode === 'peek') {
     const b = data.bounds;
@@ -18,6 +18,6 @@ window.dot.on('navigation:update', data => {
     $('arrow').setAttribute('d', data.direction === 'back' ? 'M29 18L21 26L29 34M21 26H35' : 'M23 18L31 26L23 34M31 26H17');
   }
 });
-for (const id of ['backdrop', 'close']) $(id).onclick = () => window.dot.navigation.close();
-$('promote').onclick = () => window.dot.navigation.promote();
-document.addEventListener('keydown', e => { if (e.key === 'Escape') window.dot.navigation.close(); });
+for (const id of ['backdrop', 'close']) $(id).onclick = () => window.epoch.navigation.close();
+$('promote').onclick = () => window.epoch.navigation.promote();
+document.addEventListener('keydown', e => { if (e.key === 'Escape') window.epoch.navigation.close(); });

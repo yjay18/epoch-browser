@@ -887,7 +887,7 @@ void main(){
  color=vec4(mix(base,vec3(dot(base,vec3(.27,.64,.09))),mono),1.);
 }`;
   function create(ctx){
-    const drawLyrics=globalThis.DotVizParadoxLyrics?.create(ctx,7)||(()=>{});
+    const drawLyrics=globalThis.EpochVizParadoxLyrics?.create(ctx,7)||(()=>{});
     const G=ctx.gl,gl=G.gl,hash=new URLSearchParams(location.hash.slice(1));
     const edition=ctx.rand()*13;
     const fixed=new URLSearchParams(location.search).get('shots')==='1' && hash.has('t');
@@ -1052,5 +1052,5 @@ void main(){
     };
   }
   if(typeof module!=='undefined' && module.exports)module.exports={chapters,bars,cue,camera,prologue,epilogue,closing,linkage,fold,gutterV,gutterBox,scene};
-  if(typeof DotViz!=='undefined')(DotViz._paradoxActs=DotViz._paradoxActs||{}).act7={create};
+  if(typeof EpochViz!=='undefined')(EpochViz._paradoxActs=EpochViz._paradoxActs||{}).act7={create};
 })();

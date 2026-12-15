@@ -139,7 +139,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports }) => {
     const ds = docs.of(P0), d = ds.drawings.add(), box = { id: 'p9box001', type: 'rect', x: 0, y: 0, w: 400, h: 200, stroke: 'ink', width: 2, rough: 0, seed: 3 };
     ds.drawings.save(d.id, { ...d.scene, elements: [box] }, d.updatedAt);
     const DT = docs.openDrawing(win, d.id).tabId; open.push(DT); await loaded(DT);
-    await until(() => tabs.wcOf(DT).executeJavaScript(`typeof window.DotBoards?.picture === 'function'`), 5000);
+    await until(() => tabs.wcOf(DT).executeJavaScript(`typeof window.EpochBoards?.picture === 'function'`), 5000);
     const pic = await until(() => docs.boardPicture(P0, d.id), 5000);
     const img = pic && require('electron').nativeImage.createFromDataURL(pic), size = img?.getSize();
     check('214 the board is drawn as a picture for the model', !!size && size.width > 100 && size.height > 40 && size.width / size.height > 1.5, size);
@@ -149,8 +149,8 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports }) => {
     let releaseImage, releaseSave, requested = 0;
     board.executeJavaScript = async function(code, ...args) {
       const result = await execute.call(this,code,...args);
-      if (code.includes('DotBoards?.picture') && ++requested === 1) await new Promise(resolve=>{ releaseImage=resolve; });
-      if (code.includes('DotDocs?.leave')) await new Promise(resolve=>{ releaseSave=resolve; });
+      if (code.includes('EpochBoards?.picture') && ++requested === 1) await new Promise(resolve=>{ releaseImage=resolve; });
+      if (code.includes('EpochDocs?.leave')) await new Promise(resolve=>{ releaseSave=resolve; });
       return result;
     };
     try {
@@ -174,18 +174,18 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports }) => {
     await until(() => D(`window.__drawReady === true`), 8000);
     const drag = async pts => { wc.sendInputEvent({ type: 'mouseMove', x: pts[0][0], y: pts[0][1] }); await sleep(30); wc.sendInputEvent({ type: 'mouseDown', x: pts[0][0], y: pts[0][1], button: 'left', clickCount: 1 }); await sleep(30);
       for (const [x, y] of pts.slice(1)) { wc.sendInputEvent({ type: 'mouseMove', x, y, button: 'left' }); await sleep(20); } const [x, y] = pts.at(-1); wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 }); await sleep(80); };
-    let last = ''; await until(async () => { const now = JSON.stringify(await D('window.DotDraw.state().camera')); const same = now === last; last = now; await sleep(250); return same; }, 5000); // the page settles its view first
-    const view = await D(`(() => { const s = window.DotDraw.state(), r = document.querySelector('.draw-canvas').getBoundingClientRect(); return { cam: s.camera, l: r.left, t: r.top, w: r.width, h: r.height }; })()`);
+    let last = ''; await until(async () => { const now = JSON.stringify(await D('window.EpochDraw.state().camera')); const same = now === last; last = now; await sleep(250); return same; }, 5000); // the page settles its view first
+    const view = await D(`(() => { const s = window.EpochDraw.state(), r = document.querySelector('.draw-canvas').getBoundingClientRect(); return { cam: s.camera, l: r.left, t: r.top, w: r.width, h: r.height }; })()`);
     const at = (x, y) => [Math.round(view.l + (x - view.cam.x) * view.cam.z + view.w / 2), Math.round(view.t + (y - view.cam.y) * view.cam.z + view.h / 2)];
     const one = () => ds.drawings.get(t.id).scene.elements[0];
     await drag([at(100, 50), at(100, 50)]); // a click selects it
     const [rx, ry] = at(200, 50);
     await drag([[rx + 5, ry], [rx + 45, ry], [rx + 85, ry]]);
-    check('215 the right side handle widens the shape and leaves its height', !!await until(() => one().w > 200 + 60 / view.cam.z && Math.abs(one().h - 100) < 1e-6 && Math.abs(one().x) < 1e-6, 5000), { el: one(), view, state: await D('window.DotDraw.state()'), rx, ry });
+    check('215 the right side handle widens the shape and leaves its height', !!await until(() => one().w > 200 + 60 / view.cam.z && Math.abs(one().h - 100) < 1e-6 && Math.abs(one().x) < 1e-6, 5000), { el: one(), view, state: await D('window.EpochDraw.state()'), rx, ry });
     const b = one(), c = { x: b.x + b.w / 2, y: b.y + b.h / 2 }, [cx, cy] = at(c.x, c.y), top = at(c.x, b.y + b.h)[1] + 36;
     await drag([[cx, top], [cx - 40, top - 10], [cx - 80, cy + 20], [cx - 100, cy]]);
     check('215 the turn handle turns it, settling on a quarter turn', !!await until(() => Math.abs((one().r || 0) - Math.PI / 2) < 1e-6, 5000), { el: one(), cx, cy, top });
-    check('215 a turned shape is drawn turned on the board', await D(`(() => { const s = window.DotDraw.state(); return s.selected.length === 1; })()`) && C215(await docs.boardPicture(P0, t.id)), null);
+    check('215 a turned shape is drawn turned on the board', await D(`(() => { const s = window.EpochDraw.state(); return s.selected.length === 1; })()`) && C215(await docs.boardPicture(P0, t.id)), null);
     await D(`document.querySelector('.draw-bar [aria-label="More"]').click(); true`);
     await D(`[...document.querySelectorAll('.notes-menu button')].find(b => b.textContent === 'Hand-drawn font').click(); true`);
     check('215 the hand-drawn font switch is saved with the drawing', !!await until(() => ds.drawings.get(t.id).scene.hand === true && D(`document.querySelector('.draw-page').classList.contains('draw-hand')`), 5000));

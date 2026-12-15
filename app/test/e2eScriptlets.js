@@ -74,7 +74,7 @@ module.exports = async h => {
       && document.getElementById('content').className === 'content' && document.getElementById('lazy').getAttribute('data-loaded') === 'true'
       && document.getElementById('out').getAttribute('href') === 'https://dest.test/x'`), 6000), await L(`document.body.innerHTML.slice(-260)`));
     check('33 set-cookie', await L(`document.cookie.includes('consent=accepted')`), await L('document.cookie'));
-    check('33 the page sees no trace in its own globals (no kit, no names)', await L(`typeof K === 'undefined' && typeof S === 'undefined' && !Object.keys(window).some(k => /^dot/.test(k))`));
+    check('33 the page sees no trace in its own globals (no kit, no names)', await L(`typeof K === 'undefined' && typeof S === 'undefined' && !Object.keys(window).some(k => /^(?:epoch|dot)/.test(k))`));
 
     check('33 a real line from the shipped uBlock filters, mapped to a fixture host, takes effect', !!real && await (async () => {
       const R = open(at('real.test', '/sl/real')); await loaded(R);

@@ -54,7 +54,7 @@
     const titleOnly = get('sheet-title-only');
     let live, song, revision, request = 0, pending = false, correcting = false, following = true, edited = false, searching = false;
     let activeRow, rows = [], marks = [], captionId, captionMarks, lastSecond, lastWave = 0;
-    const call = (op, data) => root.dotViz.lyrics({ op, revision, ...data }).catch(() => null);
+    const call = (op, data) => root.epochViz.lyrics({ op, revision, ...data }).catch(() => null);
     const motion = () => document.body.classList.contains('calm') || matchMedia('(prefers-reduced-motion: reduce)').matches;
     const readable = data => data?.state === 'plain' || data?.state === 'synced';
     const note = text => { notice.hidden = !text; notice.textContent = text; };
@@ -473,5 +473,5 @@
     }
     return { update, close, launch, get open() { return sheet.open; }, get revision() { return revision; } };
   }
-  root.DotVizLyricSheet = { create };
+  root.EpochVizLyricSheet = { create };
 })(globalThis);

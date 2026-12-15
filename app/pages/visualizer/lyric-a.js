@@ -42,7 +42,7 @@ void main(){
   function create(ctx, G, style) {
     const gl = G.gl;
     const family = FONTS[style.font] || FONTS.sans;
-    const timer = root.DotVizLyricTimer?.createTimer({ onsets: false });
+    const timer = root.EpochVizLyricTimer?.createTimer({ onsets: false });
     let prog = null, uni = null, vao = null, sample = null, sg = null;
     const pool = [];
     let cur = null, prev = null, chorusDone = false, lastUntimed = -9, untimedN = 0, wasOn = false;
@@ -216,7 +216,7 @@ void main(){
             retire(t);
             if (line) {
               cur = raster(slotFor(line.id), line.words.map(w => ({ text: w.text, content: w.content })), {});
-              cur.captionBorn = t - root.DotVizLyricTimer.entranceOffset(line);
+              cur.captionBorn = t - root.EpochVizLyricTimer.entranceOffset(line);
               cur.born = t; cur.chorus = !!line.chorus; cur.untimed = false;
               cur.at = line.words.map(w => w.at);
               if (!line.chorus) chorusDone = false;
@@ -314,5 +314,5 @@ void main(){
     return api;
   }
 
-  root.DotVizLyricA = { create, MAXW, TW, TH, bare };
+  root.EpochVizLyricA = { create, MAXW, TW, TH, bare };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

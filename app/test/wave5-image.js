@@ -11,7 +11,7 @@ async function main() {
   a.notDeepEqual(T.dotStyle(pixels, 32, 32, 'S'), T.dotStyle(pixels, 32, 32, 'L'));
   const transparent = T.dotStyle(new Uint8ClampedArray(8 * 8 * 4).fill(0), 8, 8); a(transparent.every((v, i) => v === (i % 4 === 3 ? 255 : 0)));
   a.throws(() => T.dimensions(8192, 8192)); a.throws(() => T.dotStyle(pixels, 32, 32, 'XL'));
-  const browser = { window: {} }; vm.runInNewContext(fs.readFileSync(require.resolve('../image-tools'), 'utf8'), browser); a.deepEqual([...browser.window.DotImageTools.dotStyle(pixels, 32, 32)], [...dots]);
+  const browser = { window: {} }; vm.runInNewContext(fs.readFileSync(require.resolve('../image-tools'), 'utf8'), browser); a.deepEqual([...browser.window.EpochImageTools.dotStyle(pixels, 32, 32)], [...dots]);
   const glyphs = require('../data/page-glyphs.json'), tabSource = fs.readFileSync(require.resolve('../tabs'), 'utf8');
   const internal = tabSource.slice(tabSource.indexOf('const INTERNAL = {'), tabSource.indexOf('const CHAT_URL'));
   const ids = [...internal.matchAll(/^  (?:'([^']+)'|([a-z-]+)):\s*\{/gm)].map(m => m[1] || m[2]);
@@ -53,7 +53,7 @@ async function main() {
   const document = { images: [normal, withAlt, img(220, { role: 'presentation' }), img(310, { alt: '' }), img(600, {}, 80), img(710, {}, 32), img(810, {}, 80, 1)], querySelectorAll: () => [field] }, window = {};
   const sandbox = { document, window, innerWidth: 1200, innerHeight: 800, getComputedStyle: () => ({ visibility: 'visible', display: 'block', opacity: '1' }) };
   const filtered = vm.runInNewContext(`(${D.probe})(${require('../takeover').captureClassifierSource()})`, sandbox);
-  a.deepEqual(Array.from(filtered, r => r.x), [10, 110]); a.equal(window.__dotImages.images[0].el, normal);
+  a.deepEqual(Array.from(filtered, r => r.x), [10, 110]); a.equal(window.__epochImages.images[0].el, normal);
   document.images = Array.from({ length: 30 }, (_, i) => img(10 + i)); document.querySelectorAll = () => [];
   a.equal(vm.runInNewContext(`(${D.probe})(${require('../takeover').captureClassifierSource()})`, sandbox).length, 20);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-image-')), P = { id: 'syntheticimage', dir }, Pi = { id: 'privateimage', incognito: true, dir: path.join(dir, 'must-not-exist') };
@@ -162,7 +162,7 @@ async function main() {
   const capture = require('../page-capture'), plugins = require('../plugins'), originals = { scan: capture.scan, capture: capture.capture, see: media.see, estimate: media.estimateSee, look: plugins.look };
   try {
     const images = Array.from({ length: 6 }, (_, i) => ({ n: i + 1, x: 0, y: 0, width: 80, height: 80, visible: true }));
-    const wc = { isDestroyed: () => false, getURL: () => 'https://fixture.test/', getZoomFactor: () => 1, executeJavaScriptInIsolatedWorld: async (_world, scripts) => scripts[0].code.includes('window.__dotImages?.images[') ? { x: 0, y: 0, width: 80, height: 80 } : scripts[0].code.startsWith('(function probe') ? images : true };
+    const wc = { isDestroyed: () => false, getURL: () => 'https://fixture.test/', getZoomFactor: () => 1, executeJavaScriptInIsolatedWorld: async (_world, scripts) => scripts[0].code.includes('window.__epochImages?.images[') ? { x: 0, y: 0, width: 80, height: 80 } : scripts[0].code.startsWith('(function probe') ? images : true };
     capture.scan = async () => ({ masks: [] }); capture.capture = async () => ({ getSize: () => ({ width: 100, height: 100 }), crop: () => ({ toPNG: () => PNG }) }); plugins.look = () => ({ tokens: {} }); media.estimateSee = () => .12;
     let active = 0, peak = 0, calls = 0, confirmations = 0;
     media.see = async (_P, opts) => { a.equal(opts.feature, 'image'); a.equal(opts.maxTokens, 160); calls++; active++; peak = Math.max(peak, active); await new Promise(r => setTimeout(r, 2)); active--; return { ok: true, text: 'Synthetic description', untrusted: true }; };

@@ -56,9 +56,9 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
       }
     } finally { agent.setProvider(null); }
     web = tabs.create({ url: base + '/site' }); opened.push(web); await loaded(web);
-    if (!W.dockOpen) await S('dot.chat.open()'); wc = W.dock.webContents;
+    if (!W.dockOpen) await S('epoch.chat.open()'); wc = W.dock.webContents;
     const C = js => wc.executeJavaScript(js), page = js => tabs.wcOf(web).executeJavaScript(js);
-    await until(() => !wc.isLoading() && C("typeof send === 'function' && !!window.DotChatConsent"));
+    await until(() => !wc.isLoading() && C("typeof send === 'function' && !!window.EpochChatConsent"));
     const begin = async text => {
       await C(`newChat();S.provider='custom';S.model='w7-yescards-model';$('input').value=${JSON.stringify(text)};send();true`);
       await until(() => C("!!document.querySelector('.chat-consent-actions button')"), 30000);
@@ -112,7 +112,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     chatModule._setDeps(null); settings.set('ai', saved.ai); settings.set('chat', saved.chat);
     for (const id of opened) if (tabs.has(id)) tabs.close(id);
     if (tabs.has(saved.active)) tabs.activate(saved.active);
-    if (!saved.dock && W.dockOpen) await S('dot.chat.toggle()');
+    if (!saved.dock && W.dockOpen) await S('epoch.chat.toggle()');
     server.closeAllConnections(); await new Promise(r => server.close(r));
   }
 };

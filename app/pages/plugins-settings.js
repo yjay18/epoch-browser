@@ -1,8 +1,8 @@
 // Settings-only controls. Package/model text always becomes text nodes, never HTML.
 (() => {
   'use strict';
- const sentence=window.DotCopy?.sentence||(text=>text);
-  const api = window.dotInternal; if (!api?.plugins) return;
+ const sentence=window.EpochCopy?.sentence||(text=>text);
+  const api = window.epochInternal; if (!api?.plugins) return;
   const $ = id => document.getElementById(id), node = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
   let state, homeTheme, updating = false, queued = false;
   const status = (r, id = 'pluginStatus') => { $(id).textContent = r?.ok ? 'Saved' : sentence(r?.message || r?.error || 'Could not save'); };
@@ -71,7 +71,7 @@
   }
   function render() {
     if (homeTheme) {
-      window.DotLooksPreview?.update({ theme: homeTheme.theme, design: homeTheme.pinned || homeTheme.current });
+      window.EpochLooksPreview?.update({ theme: homeTheme.theme, design: homeTheme.pinned || homeTheme.current });
       pick('homeTheme', homeTheme.bundles, homeTheme.theme);
       pick('homeDesign', [{ id: '', name: 'Shuffle' }, ...homeTheme.designs], homeTheme.pinned || (!homeTheme.shuffle ? homeTheme.current : '') || '');
       $('dottedControls').hidden = homeTheme.theme === 'city';
@@ -97,7 +97,7 @@
     if (palette) for (const [id, key] of [['lookMain', 'main'], ['lookSecond', 'second']]) {
       if (document.activeElement !== $(id)) $(id).value = colourPending[o.theme]?.[key] || palette[key];
     }
-    window.DotSettingsControls?.syncWells();
+    window.EpochSettingsControls?.syncWells();
     $('lookReset').hidden = $('lookResetLabel').hidden = !palette || !Object.keys(o.colors?.[o.theme] || {}).length;
     pick('lookBackground', state.plugins.filter(p => p.provides?.includes('background')), o.background, true); pick('transitionDefault', transitions, o.transitions.default, true);
     $('lookPosition').value = o.layout.position; $('lookAutoHide').checked = o.layout.autoHide; $('lookVertical').checked = o.layout.verticalTabs; $('lookCompact').checked = o.layout.compact;

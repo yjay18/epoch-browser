@@ -30,7 +30,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     check('W6 Aiset refresh shows counts and prices', !!await until(() => I("(()=>{const c=document.querySelector('#provList > [data-provider=commandcode]');return c?.querySelector('.ai-models')?.open && /models · [1-9]\\d* free/.test(c.querySelector('.ai-catalog-status').textContent) && [...c.querySelectorAll('.price')].some(p=>p.textContent==='$0.50 / $1.50')})()"), 30000));
     check('W6 Aiset refresh runs the existing price lookup', providers.cache().commandcode.models.find(m => m.id === 'plain-model')?.priceSource === 'pricing-page');
     // Start from an explicit empty set so the owner-starred model is the first recommendation.
-    await I("(async()=>{for(const m of (await dotInternal.ai.providers()).presets.find(p=>p.id==='commandcode').models)await dotInternal.ai.recommended('commandcode',m.id,false);await loadProviders();return true})()");
+    await I("(async()=>{for(const m of (await epochInternal.ai.providers()).presets.find(p=>p.id==='commandcode').models)await epochInternal.ai.recommended('commandcode',m.id,false);await loadProviders();return true})()");
     await I("document.querySelector('.ai-models[data-provider=commandcode]').open=true;document.querySelector('.ai-models[data-provider=commandcode] [data-model=\"plain-model\"]').click();true");
     await until(() => ai.recommended('commandcode', P0).includes('plain-model'));
     chat = tabs.openChat(); await loaded(chat); D = code => tabs.wcOf(chat).executeJavaScript(code);
@@ -70,7 +70,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
         S.presets.push({ id:'offline', label:'Old server', keySet:false, at:0, needsKey:false,
           models:[{id:'cached-price-only', priceSource:'manual', inPrice:1, outPrice:2}] });
         S.agentDefault = choice;
-        DotAISettings.defaults();
+        EpochAISettings.defaults();
         run.compact = !aiOtherDefaults.open && button('agent').checkVisibility();
         run.folded = !button('dashboard').checkVisibility() && button('dashboard').closest('details') === aiOtherDefaults;
         run.provider = button('agent').previousElementSibling.querySelector('.ai-source').textContent === 'Studio South';
@@ -100,7 +100,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
         const stale = menu().querySelector('[role=option]');
         S.presets = [S.presets[0]];
         S.agentDefault = { preset: 'first', model: 'local-free' };
-        DotAISettings.defaults();
+        EpochAISettings.defaults();
         stale.click();
         run.stale = !menu() && document.activeElement === button('agent') && button('agent').textContent === 'Saved · commandcode · plain-model' &&
           document.querySelector('[data-job=agent] .ai-source').textContent === 'Using Studio North · local-free';
@@ -113,7 +113,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
         return run;
       } finally {
         S.presets = presets; S.agentDefault = active;
-        openSettingsSection('ai'); DotAISettings.defaults();
+        openSettingsSection('ai'); EpochAISettings.defaults();
       }
     })()`);
     for (const [name, ok] of Object.entries(picker)) check('413 model picker ' + name, ok, picker);
@@ -126,7 +126,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
       const owner = S.presets.find(p => p.id === 'commandcode'), original = owner.models;
       try {
         owner.models = original.concat(Array.from({ length: 10 }, (_, n) => ({ id: 'alternate-' + n })));
-        DotAISettings.defaults();
+        EpochAISettings.defaults();
         document.querySelector('[data-job=agent] .ai-pick').click();
         const search = document.querySelector('.ai-pick-menu:popover-open .ai-filter');
         search.value = 'commandcode plain-model';
@@ -142,7 +142,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     const shell = mainExports.windowOf(P0).shellView.webContents;
     web = tabs.create({ url: fake.base + '/fixture' }); await loaded(web);
     for (const sender of [shell, tabs.wcOf(web)]) check('W6 Aiset recommendation write refuses ' + (sender === shell ? 'shell' : 'web'), (await invoke('ai:recommended', sender, { provider: 'commandcode', reset: true })).error === 'forbidden');
-    check('W6 Aiset no secret in renderer catalog', !JSON.stringify(await I('dotInternal.ai.providers()')).includes('oc-aiset-synthetic-'));
+    check('W6 Aiset no secret in renderer catalog', !JSON.stringify(await I('epochInternal.ai.providers()')).includes('oc-aiset-synthetic-'));
     // Same provider, two models. The priced one must be absent in every Free picker, including Agent.
     providers._setBase('groq', { baseUrl: fake.base + '/groq/v1' });
     providers.setPrice({ provider: 'groq', model: 'studio-plus', inPrice: 2, outPrice: 8, free: false });

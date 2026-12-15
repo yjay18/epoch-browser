@@ -42,7 +42,7 @@ module.exports = async ({ check, until, tabs, loaded, P0 }) => {
     check('221 a dropped PDF is attached without a thumbnail', !!await until(async () => (await chip())?.name === 'report.pdf' && (await chip()).images === 0, 5000), await chip());
     n = requests.length;
     check('400 an attached PDF has no inline document renderer', await C(`(async () =>
-      !$('selectionChip').querySelector('button.attachment-open') && !(await dotChat.selectionAction(selection.id, 'preview')).ok)()`));
+      !$('selectionChip').querySelector('button.attachment-open') && !(await epochChat.selectionAction(selection.id, 'preview')).ok)()`));
     const refused = await chat.send({ provider: 'custom', model: 'claude-p10', text: 'Summarize the PDF', selectionId: await C('selection.id') });
     check('221 an OpenAI-compatible Claude cannot receive PDFs and sends nothing', !refused.ok && refused.message === 'this model can’t read PDFs · pick another' && requests.length === n, refused);
 

@@ -164,7 +164,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     const I = code => tabs.wcOf(settingsTab).executeJavaScript(code);
     await I("openSettingsSection('about', false);document.getElementById('takeTour').click();true");
     check('Settings reopens the tour', await mode('tour'));
-    await S("window.dotWelcome.close();true");
+    await S("window.epochWelcome.close();true");
     await mainExports.showMinimalStart(owner);
     await S("document.getElementById('welcomeCard').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));true");
     check('welcome Escape keeps AI on with no tour', await mode('') && require('../settings-store').aiOn());
@@ -181,7 +181,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
       !!await mode('') && !owner.welcomeModal && !require('../settings-store').aiOn());
     check('welcome checks ran to the end', true);
   } finally {
-    await S("window.dotWelcome.close(false);true").catch(() => {});
+    await S("window.epochWelcome.close(false);true").catch(() => {});
     store.set('ai', savedChoice); store.set('aiFeatures', savedAI); store.set('tour', savedTour);
     for (const t of tabs.list().tabs) if (!beforeTabs.has(t.id) && !t.isHome) tabs.close(t.id);
     if (tabs.has(previousTab)) tabs.activate(previousTab);

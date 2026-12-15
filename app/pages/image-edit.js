@@ -1,7 +1,7 @@
 // Local canvas tools, bounded in-memory undo/redo and explicit AI edits. No file or network renderer access.
 'use strict';
 (() => {
-  const api = window.dotImage, T = window.DotImageTools, $ = id => document.getElementById(id), canvas = $('canvas'), history = new T.History();
+  const api = window.epochImage, T = window.EpochImageTools, $ = id => document.getElementById(id), canvas = $('canvas'), history = new T.History();
   let config, busy = false, ready = false, cropArea, start, sequence = 0;
   const say = text => { $('status').textContent = text || ''; };
   const png = () => Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]), c => c.charCodeAt(0));
@@ -50,5 +50,5 @@
   document.addEventListener('keydown', e => { if (e.key === 'Escape') stop(); if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !e.target.matches('input,textarea')) { e.preventDefault(); $(e.shiftKey ? 'redo' : 'undo').click(); } });
   document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); }); window.addEventListener('pagehide', stop); window.addEventListener('resize', drawCrop);
   api.onSource(() => { sequence++; busy = false; source(); });
-  api.config().then(async r => { if (!r.ok) return say(r.message); config = r; window.dotPanelPresets.addMasks(r.glyphs); $('glyph').innerHTML = window.dotPanelPresets.symbol('capture'); $('aiTools').hidden = r.private || !r.imageEdit; $('library').hidden = r.private; if (!r.private && r.imageEdit) { const price = ' · est. $' + r.prices.editPerImage.toFixed(2); $('remove').textContent += price; $('upscale').textContent += price; $('promptEdit').textContent += price; } controls(); await source(); }).catch(() => say('Image editor could not open'));
+  api.config().then(async r => { if (!r.ok) return say(r.message); config = r; window.epochPanelPresets.addMasks(r.glyphs); $('glyph').innerHTML = window.epochPanelPresets.symbol('capture'); $('aiTools').hidden = r.private || !r.imageEdit; $('library').hidden = r.private; if (!r.private && r.imageEdit) { const price = ' · est. $' + r.prices.editPerImage.toFixed(2); $('remove').textContent += price; $('upscale').textContent += price; $('promptEdit').textContent += price; } controls(); await source(); }).catch(() => say('Image editor could not open'));
 })();

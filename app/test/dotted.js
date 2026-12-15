@@ -62,13 +62,13 @@ const context = { window: {}, document: { createElement: () => ({ width: 16, hei
 vm.createContext(context);
 for (const file of ['gpu', 'field', ...R.designs.map(d => d.id)]) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../pages/themes', file + '.js'), 'utf8'), context);
-  if (file === 'gpu') { context.DotThemeGPU = context.window.DotThemeGPU; }
+  if (file === 'gpu') { context.EpochThemeGPU = context.window.EpochThemeGPU; }
 }
 for (const { id, durations, clock, coverage } of R.designs) {
   console.log('Dotted lifecycle and Look:', id);
   a.ok(clock && (clock.hidden || clock.left && clock.top && clock.size), id + ' declares its prototype clock');
   for (const key of ['area', 'tiles', 'width', 'height']) a.ok(coverage[key] > 0 && coverage[key] <= 1, id + ' spatial ' + key);
-  const design = context.window.DotDesigns[id]();
+  const design = context.window.EpochDesigns[id]();
   for (const method of R.lifecycle) a.equal(typeof design[method], 'function', `${id}.${method}`);
   for (const shape of id === 'kinetic' ? [1, 2, 3, 4, 5] : [1]) {
     design.mount({ canvas: { width: 320, height: 240, before() {}, getContext: () => gl }, shape });
@@ -122,7 +122,7 @@ for (let axis = 0; axis < 3; axis++) {
 }
 // Exercise the original lower-range fallback as well as HDR-capable hardware.
 floatTargets = false;
-const fallback = context.window.DotDesigns.nebula();
+const fallback = context.window.EpochDesigns.nebula();
 fallback.mount({ canvas: { width: 320, height: 240, getContext: () => gl } });
 fallback.resize({ width: 320, height: 240, ratio: 1.5 });
 a.equal(uniforms.get('uHDR'), 0);
@@ -161,12 +161,12 @@ console.log('Dotted selection, persistence and design contract checks ok');
     addEventListener: (name, fn) => events.set(name, fn) };
   const media = { matches: false, addEventListener: (name, fn) => mediaEvents.set(name, fn) };
   const make = () => ({ mount() { mounted++; }, resize() {}, theme(value) { themes.push(value); }, moment() {}, frame(frame) { frames.push(frame); }, pointer() {}, reducedMotion() {}, dispose() { disposed++; } });
-  const runtime = { window: { DotThemeRegistry: R, DotDesigns: Object.fromEntries(R.designs.map(d => [d.id, make])) }, document: doc, matchMedia: () => media, MutationObserver: FakeMutationObserver,
+  const runtime = { window: { EpochThemeRegistry: R, EpochDesigns: Object.fromEntries(R.designs.map(d => [d.id, make])) }, document: doc, matchMedia: () => media, MutationObserver: FakeMutationObserver,
     innerWidth: 2560, innerHeight: 1600, devicePixelRatio: 2, console, performance: { now: () => now },
     setInterval: () => 1, clearInterval() {}, addEventListener() {},
     requestAnimationFrame(fn) { callbacks.set(++serial, fn); return serial; }, cancelAnimationFrame(id) { callbacks.delete(id); } };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../pages/themes/host.js'), 'utf8'), runtime);
-  const host = runtime.window.DotThemeHost;
+  const host = runtime.window.EpochThemeHost;
   const step = (ms = 16) => { now += ms; const pending = [...callbacks.values()]; callbacks.clear(); for (const fn of pending) fn(now); };
   a.equal(host.freeze({}), false, 'production cannot freeze');
   host.configure({ current: 'kinetic', theme: 'dotted', shape: 3, visible: false }); a.equal(mounted, 0);
@@ -334,7 +334,7 @@ console.log('Dotted host visibility, freeze and reduced-motion checks ok');
     let look, lookWaited = false, applied = 0;
     const renderer = { document: { documentElement: { dataset: {} }, querySelector: () => ({}), fonts: { ready: Promise.resolve() } }, __frameReady: false };
     renderer.window = renderer;
-    renderer.DotThemeHost = {
+    renderer.EpochThemeHost = {
       freeze(args) {
         if (!args) return true;
         a.equal(renderer.document.documentElement.dataset.epochTheme, 'dot-' + args.look);
@@ -357,7 +357,7 @@ console.log('Dotted host visibility, freeze and reduced-motion checks ok');
         if (label.endsWith(' Look')) lookWaited = true;
       }
     });
-    if (failure) await a.rejects(run, error => /timed out waiting/.test(error.message) && error.message.includes('"frameReady":false') && error.message.includes('"dotTheme":"dot-dark"') && error.message.includes('"status":{"fallback":false,"frozen":true}'));
+    if (failure) await a.rejects(run, error => /timed out waiting/.test(error.message) && error.message.includes('"frameReady":false') && error.message.includes('"epochTheme":"dot-dark"') && error.message.includes('"status":{"fallback":false,"frozen":true}'));
     else { await run; a.equal(applied, shots.length); a.deepEqual(captured, shots.map(scene => scene.name)); }
   }
   console.log('Dotted shot Look ordering and timeout diagnostics checks ok');

@@ -32,7 +32,7 @@ module.exports = async h => {
     );
     check(
       '5c lab UI has no raw Node',
-      await L(`typeof require==='undefined'&&typeof process==='undefined'&&typeof dotLab.run==='function'`)
+      await L(`typeof require==='undefined'&&typeof process==='undefined'&&typeof epochLab.run==='function'`)
     );
     const unrelated = mainExports.promptIn(P0, {
       kind: 'data',
@@ -88,7 +88,7 @@ module.exports = async h => {
     r = await invoke('lab:run', W(tab), {
       workspace: 'native',
       layer: 'javascript',
-      code: 'return {node:typeof require,process:typeof process,preload:typeof dotLab};'
+      code: 'return {node:typeof require,process:typeof process,preload:typeof epochLab};'
     });
     check(
       '5c code worker has no Node or privileged preload',
@@ -340,7 +340,7 @@ module.exports = async h => {
     chatTab = tabs.openChat();
     await loaded(chatTab);
     r = await W(chatTab).executeJavaScript(
-      `dotChat.send('List the workspace files',{provider:'custom',model:'skill-chat',lab:true})`
+      `epochChat.send('List the workspace files',{provider:'custom',model:'skill-chat',lab:true})`
     );
     check(
       '5c real streamed chat loads and calls a skill',
@@ -353,7 +353,7 @@ module.exports = async h => {
         wire[0].tools.map(t => t.function.name).join(',') === [...require('../skills').DEVTOOLS_TOOLS.map(t => t.name), 'read_page', 'remember', 'skill_call', 'use_skill', ...require('../schedules-chat').TOOLS.map(t => t.name), ...require('../docs-tools').TOOLS.map(t => t.name)].sort().join(','),
       wire.map(q => (q.tools || []).map(t => t.function.name).join(','))
     );
-    r = await W(chatTab).executeJavaScript(`dotChat.get(${JSON.stringify(r.chatId)})`);
+    r = await W(chatTab).executeJavaScript(`epochChat.get(${JSON.stringify(r.chatId)})`);
     check('5c native chat Lab switch is saved per chat', r.chat.lab === true, r);
     // Ask mode changes only plain words: addresses and slash commands keep their existing routing.
 
@@ -428,7 +428,7 @@ module.exports = async h => {
       '5c slash commands retain their bar behavior in Ask',
       !!(await until(() => S(`!document.getElementById('downloadsPanel').hidden&&askMode`))) // §82: /downloads opens the Downloads popover
     );
-    await S(`window.dotDownloadsPanel.hide();setAskMode(false);true`);
+    await S(`window.epochDownloadsPanel.hide();setAskMode(false);true`);
     tabs.close(barPage);
     const commandSession = skills.session(P0);
     await commandSession.call('use_skill', { name: 'commands' });
@@ -450,7 +450,7 @@ module.exports = async h => {
       r.ok && !!(await until(() => S(`!document.getElementById('downloadsPanel').hidden`))),
       r
     );
-    await S('window.dotDownloadsPanel.hide();true');
+    await S('window.epochDownloadsPanel.hide();true');
     let refused = false;
     try {
       await commandSession.call('skill_call', {

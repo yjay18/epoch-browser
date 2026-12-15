@@ -11,8 +11,8 @@ const status = { ok: true, totalGB: 16, ramMB: 3174, cpu: 24, limiter: { ramGB: 
   { title: 'Background tab', ramMB: 100, shared: false, canSleep: true },
   { title: 'Sleeping tab', ramMB: 0, shared: false, canSleep: false, sleeping: true }
 ] };
-const context = vm.createContext({ $, document, performanceLimits, addPanel() {}, surface: 'performance', dotPanelPresets: { render() {} }, dotPerformance: gauges,
-  call: x => x, dot: { limiter: { status() { polls++; return new Promise(resolve => { pending = resolve; }); } } },
+const context = vm.createContext({ $, document, performanceLimits, addPanel() {}, surface: 'performance', epochPanelPresets: { render() {} }, epochPerformance: gauges,
+  call: x => x, epoch: { limiter: { status() { polls++; return new Promise(resolve => { pending = resolve; }); } } },
   el: (_tag, _class, textContent) => ({ textContent, children: [], append(...n) { this.children.push(...n); }, setAttribute() {} }), refusal: r => r.error,
   setInterval(fn, ms) { assert.equal(ms, 1500); intervals.set(++timer, fn); return timer; }, clearInterval(id) { intervals.delete(id); } });
 const state = showing => ({ enabled: true, active: '$performance', pinned: false, showing, panels: [] });

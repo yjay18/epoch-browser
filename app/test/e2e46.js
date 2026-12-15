@@ -19,13 +19,13 @@ module.exports = async function pass46(h) {
     fetched.push(url);
     return new URL(url).hostname === '127.0.0.1' ? realFetch(u, init) : Promise.reject(new TypeError('e2e: no real network'));
   };
-  const SET = (await S(`dot.settings.open()`)).id; await loaded(SET);
+  const SET = (await S(`epoch.settings.open()`)).id; await loaded(SET);
   const I = js => W(SET).executeJavaScript(js);
   await I(`openSettingsSection('ai'); openSettingsSection('spending'); openSettingsSection('usage'); true`);
-  await until(() => I(`typeof dotInternal === 'object'`));
+  await until(() => I(`typeof epochInternal === 'object'`));
   const CT = tabs.openChat(); await loaded(CT);
   const D = js => W(CT).executeJavaScript(js, true);
-  await until(() => D(`typeof dotChat === 'object' && typeof loadModels === 'function'`));
+  await until(() => D(`typeof epochChat === 'object' && typeof loadModels === 'function'`));
   // ---------------- 0. the start-page panel marks what the scene shows now, and Show in bar is a switch ----------------
   const home = tabs.homeTab({ create: true });
   tabs.activate(home); await loaded(home);
@@ -42,13 +42,13 @@ module.exports = async function pass46(h) {
     pullRow: (r => r && new Set([...r.querySelectorAll('.sp-chip')].map(b => Math.round(b.getBoundingClientRect().top))).size)([...document.querySelectorAll('#startBody .sp-row')].find(r => r.querySelector('.l').textContent === 'Cursor')) })`);
   check('Cursor label, no filler footer, Show in bar switch and one row of cursor choices', lay.labels.includes('Cursor') && !lay.labels.includes('Pull')
     && lay.foot === '' && lay.sw && !lay.chip && lay.pullRow === 1, lay);
-  const other = (await S(`dot.startPage.get()`)).options.car.find(c => c !== sceneCar);
-  await S(`dot.startPage.set('car', ${JSON.stringify(other)})`);
+  const other = (await S(`epoch.startPage.get()`)).options.car.find(c => c !== sceneCar);
+  await S(`epoch.startPage.set('car', ${JSON.stringify(other)})`);
   check('choosing another car moves the mark with the scene', !!await until(async () => JSON.stringify(await pressed('car')) === JSON.stringify([other[0].toUpperCase()+other.slice(1)])), await pressed('car'));
-  await S(`dot.startPage.set('car', null)`);
+  await S(`epoch.startPage.set('car', null)`);
   check('a reset marks the page\'s own car again (after the home tab reloads)', !!await until(async () => JSON.stringify(await pressed('car')) === JSON.stringify([sceneCar[0].toUpperCase()+sceneCar.slice(1)]), 8000), await pressed('car'));
   esc(); await until(async () => !await visible('#startPanel'));
-  await S(`dot.tabs.activate(${F})`);
+  await S(`epoch.tabs.activate(${F})`);
 
   const ocReqs = () => fake.requests.filter(q => q.path.startsWith('/oc/'));
   const sid = q => q.headers['x-opencode-session'];
@@ -56,18 +56,18 @@ module.exports = async function pass46(h) {
     // ---------------- 1. OpenCode: x-opencode-session on every request, one stable id per conversation ----------------
     providers._setBase('opencode', { baseUrl: FB + '/oc/openai/v1', modelsUrl: FB + '/oc/v1/models', messagesUrl: FB + '/oc/anthropic/v1/messages' });
     providers._setBase('commandcode', { baseUrl: FB + '/cc/v1', pricingUrl: FB + '/plans', pricingAlt: FB + '/pricing-limits' });
-    await I(`dotInternal.ai.mode('paid')`); await until(() => providers.mode(P0) === 'paid');
+    await I(`epochInternal.ai.mode('paid')`); await until(() => providers.mode(P0) === 'paid');
     for (const [p, k] of [['opencode', 'oc-fake-'], ['commandcode', 'cc-fake-']]) {
-      r = await I(`dotInternal.keys.set(${JSON.stringify(k + 'k'.repeat(30))}, '${p}')`);
+      r = await I(`epochInternal.keys.set(${JSON.stringify(k + 'k'.repeat(30))}, '${p}')`);
       await until(() => ((providers.cache()[p] || {}).at || 0) > 0, 8000);
     }
     const raw = await realFetch(FB + '/oc/openai/v1/chat/completions', { method: 'POST', headers: { authorization: 'Bearer x', 'content-type': 'application/json' }, body: '{"model":"m","messages":[]}' });
     check('pass 4.6: the fake OpenCode answers a request without x-opencode-session with its real 400', raw.status === 400
       && JSON.stringify(await raw.json()) === JSON.stringify(MISSING_SESSION));
     const n0 = ocReqs().length;
-    const c1 = await D(`dotChat.send('PONG one', { provider: 'opencode', model: 'plain-model' })`);
-    const c2 = await D(`dotChat.send('PONG two', { chatId: ${JSON.stringify(c1.chatId)}, provider: 'opencode', model: 'claude-haiku-5-5' })`);
-    const c3 = await D(`dotChat.send('PONG elsewhere', { provider: 'opencode', model: 'plain-model' })`);
+    const c1 = await D(`epochChat.send('PONG one', { provider: 'opencode', model: 'plain-model' })`);
+    const c2 = await D(`epochChat.send('PONG two', { chatId: ${JSON.stringify(c1.chatId)}, provider: 'opencode', model: 'claude-haiku-5-5' })`);
+    const c3 = await D(`epochChat.send('PONG elsewhere', { provider: 'opencode', model: 'plain-model' })`);
     const q = ocReqs().slice(n0);
     check('chat: every OpenCode request carries x-opencode-session, streaming, on both routes', c1.ok && c2.ok && c3.ok && q.length === 3 && q.every(x => /^[0-9a-f-]{36}$/.test(sid(x)) && x.body.stream === true)
       && q[0].path.endsWith('/chat/completions') && q[1].path.endsWith('/messages'), { c1, c2, c3, q: q.map(x => [x.path, sid(x)]) });
@@ -79,14 +79,14 @@ module.exports = async function pass46(h) {
     await D(`openChat(${JSON.stringify(c1.chatId)})`);
     check('the chat shows "· plan" per message and on its counter', !!await until(async () => /· plan$/.test(await D(`document.querySelector('#spend').textContent`))
       && (await D(`[...document.querySelectorAll('.msg.ai .meta')].map(n => n.textContent)`)).every(t => / · plan$/.test(t))), await D(`document.querySelector('#spend').textContent`));
-    r = await I(`dotInternal.usage.plans()`);
+    r = await I(`epochInternal.usage.plans()`);
     check('Plans & usage counts the allowance OpenCode reports for its plan', r.ok && r.plans.opencode.reported === true && r.plans.opencode.spent > 0 && r.plans.commandcode.reported === false, r.plans);
     r = await I(`(async () => { await loadPlans(); await loadUsage(); return { plan: [...document.querySelectorAll('#plans .plan')].map(n => n.textContent).join(' | '), spend: document.querySelector('#spendTop').textContent }; })()`);
     check('settings says so: "as the provider reports", spend tagged plan', /OpenCode[\s\S]*as the provider reports/.test(r.plan) && /plan/.test(r.spend), r);
     // /do on OpenCode: one session for the whole task (several calls), the agent panel shows the plan tag
     agent.setProvider(null);
     agent.setGhost(null); // Epoch's /do works in a ghost tab
-    r = await I(`dotInternal.ai.setModel('opencode', 'plain-model')`);
+    r = await I(`epochInternal.ai.setModel('opencode', 'plain-model')`);
     const n1 = ocReqs().length;
     const d1 = await S(`agent('do', 'find the copper kettle')`);
     const dq = ocReqs().slice(n1);
@@ -94,7 +94,7 @@ module.exports = async function pass46(h) {
     check('/do: the result and the agent panel say "· plan"', !!d1.spend && d1.spend.planUsd > 0 && !!await until(() => S(`/· plan/.test(document.querySelector('#agent .out .meta')?.textContent || '')`)), d1.spend);
     await S(`closePanel(); true`);
     // ---------------- 3. free models show only "free" ----------------
-    const fr = await D(`dotChat.send('PONG free', { provider: 'opencode', model: 'beam-free' })`);
+    const fr = await D(`epochChat.send('PONG free', { provider: 'opencode', model: 'beam-free' })`);
     await D(`openChat(${JSON.stringify(fr.chatId)})`);
     const fmeta = await until(() => D(`(n => n && !S.live ? n.textContent : null)(document.querySelector('.msg.ai .meta'))`));
     check('a free model\'s reply: "free", never a price', fr.ok && fr.free === true && fr.usd === 0 && / · free$/.test(fmeta) && !/\$/.test(fmeta)
@@ -110,16 +110,16 @@ module.exports = async function pass46(h) {
     const bf = rows.find(x => x.id === 'beam-free'), pm = rows.find(x => x.id === 'plain-model');
     check('settings model list: a free model shows only "free"; an estimate is labelled', !!bf && bf.free && !bf.price && !bf.src && !!pm && /^\$[\d.]+ \/ \$[\d.]+ est\.$/.test(pm.price), rows); // §92: no explanatory tooltip on prices
     // ---------------- 4. price lookup: Command Code's plans-only page yields nothing, so the docs page is read ----------------
-    r = await I(`dotInternal.ai.refreshModels('commandcode')`);
+    r = await I(`epochInternal.ai.refreshModels('commandcode')`);
     const ccPlain = ((providers.cache().commandcode || {}).models || []).find(m => m.id === 'plain-model') || {};
     check('pricing lookup falls back from the plans-only page to the next one', r.ok && r.lookup && r.lookup.ok && r.lookup.updated >= 1 && r.lookup.source === FB + '/pricing-limits'
       && ccPlain.priceSource === 'pricing-page' && ccPlain.inPrice === 0.5 && ccPlain.source === FB + '/pricing-limits', { lookup: r.lookup, ccPlain });
     check('its ghost tab is gone after', ghost.list().length === 0);
 
     // ---------------- 5. long tasks: check-ins never pause; the step cap pauses until the owner answers ----------------
-    r = await I(`dotInternal.settings.set('agent', { steps: 12, checkIn: 5 })`);
+    r = await I(`epochInternal.settings.set('agent', { steps: 12, checkIn: 5 })`);
     check('the step cap and check-ins are settings (this profile)', r.ok && r.value.steps === 12 && r.value.checkIn === 5, r);
-    r = await I(`dotInternal.settings.set('agent', { steps: 5, checkIn: 5 })`);
+    r = await I(`epochInternal.settings.set('agent', { steps: 5, checkIn: 5 })`);
     check('a step cap under 10 is refused', r.ok === false && r.error === 'bad-input', r);
     // pass 4.6 review: a check-in never sits in front of a card that asks (the spend cap, a confirm, a takeover request)
     const kindNow = () => S(`document.querySelector('#prompt').hidden ? '' : document.querySelector('#prompt').dataset.kind`);
@@ -136,7 +136,7 @@ module.exports = async function pass46(h) {
     agent.setProvider({ name: 'fake', available: () => true, async complete() { // a little slow, so each check-in card is on screen a while
       calls++; await sleep(50); return { stop_reason: 'tool_use', usage: { inTokens: 50, outTokens: 5 }, content: [{ type: 'tool_use', id: 'z' + calls, name: 'read_page', input: {} }] }; } });
     const nOff = mainExports.notified.length;
-    const run = S(`dot.agent.do('read the page again and again', false, true)`); // Background on: the ghost panel shows it
+    const run = S(`epoch.agent.do('read the page again and again', false, true)`); // Background on: the ghost panel shows it
     const ci = await until(async () => (await kindNow()) === 'checkin' && card(), 8000);
     check('a check-in card every 5 steps: continue / take over / stop', !!ci && /^Check-in\s+Epoch agent Has taken (5|10) steps on “read the page again and again” · .+ so far · still working$/.test(ci.text)
       && JSON.stringify(ci.choices.map(x => x.split(':')[0])) === '["continue","takeover","stop"]', ci);
@@ -151,7 +151,7 @@ module.exports = async function pass46(h) {
     await answerCard('continue');
     const sc2 = await until(async () => (await kindNow()) === 'steps' && card(), 15000);
     check('continue gives 50 more steps, then it pauses again', !!sc2 && calls === 62 && /62-step cap/.test(sc2.text), { calls });
-    await S(`dot.ghosts.open()`);
+    await S(`epoch.ghosts.open()`);
     const GP = mainExports.windowOf(P0).ghostView.webContents; await until(() => !GP.isLoading());
     const G = js => GP.executeJavaScript(js, true);
     const waitLine = await until(() => G(`(li => li && li.querySelector('.step').textContent)(document.querySelector('#list li'))`).then(t => (t === 'Paused at the step cap · answer in the bar' ? t : null)), 8000);
@@ -170,7 +170,7 @@ module.exports = async function pass46(h) {
       && gcard.step === 'Paused · you’re driving' && gcard.hand === 'Hand back · +50 steps' && gcard.take === true && JSON.stringify(gcard.modes) === '["pause:true","see:false"]'
       && JSON.stringify(gcard.ends) === '["Keep tab, end task","Stop"]', gcard);
 
-    await S(`dot.takeover.handBack({})`);
+    await S(`epoch.takeover.handBack({})`);
     const sc3 = await until(async () => (await kindNow()) === 'steps' && card(), 15000);
     check('hand back adds 50 steps and the task goes on', !!sc3 && calls === 112, { calls });
     await answerCard('stop');
@@ -180,13 +180,13 @@ module.exports = async function pass46(h) {
   } finally {
     agent.setProvider(agent.providers.anthropic);
     agent.setGhost(false);
-    await I(`dotInternal.settings.set('agent', { steps: 100, checkIn: 30 })`).catch(() => {});
-    await I(`dotInternal.ai.mode('free')`).catch(() => {});
+    await I(`epochInternal.settings.set('agent', { steps: 100, checkIn: 30 })`).catch(() => {});
+    await I(`epochInternal.ai.mode('free')`).catch(() => {});
     for (const id of ['opencode', 'commandcode']) { try { await keys.clear(providers.slotOf(id)); } catch {} providers._setBase(id, null); }
     check('pass 4.6 made no real network call from main', fetched.every(u => new URL(u).hostname === '127.0.0.1'), fetched.filter(u => new URL(u).hostname !== '127.0.0.1'));
     globalThis.fetch = realFetch;
     tabs.close(CT); tabs.close(SET);
-    await S(`dot.tabs.activate(${F})`);
+    await S(`epoch.tabs.activate(${F})`);
     await fake.close();
   }
 };

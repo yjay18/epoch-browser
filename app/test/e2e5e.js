@@ -24,7 +24,7 @@ module.exports = async h => {
     web = tabs.create({ url: BASE + '/next?suggest' }); await loaded(web);
 
     // ============ frecency: typed beats clicked, recency decays, bookmarks are boosted ============
-    await S(`dot.nav.go(${JSON.stringify(Z + 'typed')})`); await until(() => urlOf(web) === Z + 'typed'); await loaded(web);
+    await S(`epoch.nav.go(${JSON.stringify(Z + 'typed')})`); await until(() => urlOf(web) === Z + 'typed'); await loaded(web);
     for (let i = 0; i < 2; i++) { // two link visits (a page's own navigation, not the bar)
       await W(web).executeJavaScript(`location.href = ${JSON.stringify(Z + 'clicked')}; true`);
       await until(() => !W(web).isLoading() && W(web).getURL() === Z + 'clicked'); await sleep(150);
@@ -33,12 +33,12 @@ module.exports = async h => {
     H.importMany([{ url: Z + 'old', title: 'Old zephyr', count: 30, last: Date.now() - 200 * 86400000 }], 'home');
     const rec = u => H._entries.get(u) || {};
     check('5e a bar visit weighs 4, a link click 1', Math.abs(rec(Z + 'typed').f - 4) < 0.01 && Math.abs(rec(Z + 'clicked').f - 2) < 0.01, [rec(Z + 'typed').f, rec(Z + 'clicked').f]);
-    let r = await S(`dot.omni.suggest('zephyr')`);
+    let r = await S(`epoch.omni.suggest('zephyr')`);
     const order = r.ok ? r.items.filter(i => i.kind !== 'search').map(i => i.url) : [];
     check('5e one typed visit beats two clicks, and 30 visits 200 days ago rank last', r.ok && r.items[0].kind === 'search'
       && JSON.stringify(order) === JSON.stringify([Z + 'typed', Z + 'clicked', Z + 'old']), r.items);
-    await S(`dot.bookmarks.add(${JSON.stringify(Z + 'clicked')}, 'Zephyr bookmark')`);
-    r = await S(`dot.omni.suggest('zephyr')`);
+    await S(`epoch.bookmarks.add(${JSON.stringify(Z + 'clicked')}, 'Zephyr bookmark')`);
+    r = await S(`epoch.omni.suggest('zephyr')`);
     const bm = r.ok ? r.items.filter(i => i.kind !== 'search') : [];
     check('5e a bookmark is boosted above the typed page, shown with its own title', bm[0] && bm[0].kind === 'bookmark' && bm[0].url === Z + 'clicked' && bm[0].title === 'Zephyr bookmark', r.items);
 
@@ -88,7 +88,7 @@ module.exports = async h => {
     press('Return');
     check('5e Enter on it switches to that tab', !!await until(() => tabs.activeId() === other), tabs.activeId());
     await until(async () => !(await bar()).focused);
-    r = await S(`dot.omni.suggest('quokka')`);
+    r = await S(`epoch.omni.suggest('quokka')`);
     check('5e the active tab is never offered as Switch to tab', r.ok && !r.items.some(i => i.kind === 'tab') && r.items.some(i => i.kind === 'history'), r.items);
     tabs.activate(web); await until(() => tabs.activeId() === web);
 
@@ -127,7 +127,7 @@ module.exports = async h => {
     await S('setAskMode(false); true');
 
     // ============ imported history, profile isolation, speed in Electron's own V8 ============
-    r = await S(`dot.omni.suggest('news')`);
+    r = await S(`epoch.omni.suggest('news')`);
     check('5e history imported from another browser completes and ranks', r.ok && r.items[0] && r.items[0].complete === true && r.items[0].url === 'https://news.test/' && r.items[0].inline === 'news.test', r.items);
     if (PB) {
       const mine = H.suggest('zephyr', { space: 'home' }).filter(i => i.kind !== 'search').map(i => i.url), theirs = [...history.of(PB).suggest('zephyr', { space: 'home' }), ...history.of(PB).suggest('quokka', { space: 'home' })].filter(i => i.kind !== 'search').map(i => i.url);
@@ -137,7 +137,7 @@ module.exports = async h => {
     check('5e 50 000 pages: suggestion work stays within the calibrated complexity bound', work.every(r => r.large <= r.budget), work);
   } finally {
     await S('setAskMode(false); document.activeElement.blur(); true').catch(() => {});
-    await S(`dot.bookmarks.remove(${JSON.stringify(Z + 'clicked')})`).catch(() => {});
+    await S(`epoch.bookmarks.remove(${JSON.stringify(Z + 'clicked')})`).catch(() => {});
     for (const id of [other, blank]) if (id) tabs.close(id);
     if (web) tabs.close(web);
     if (emulating) { try { shell.debugger.detach(); } catch {} }

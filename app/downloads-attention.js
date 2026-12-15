@@ -39,5 +39,5 @@
     };
   }
   if (typeof module === 'object' && module.exports) module.exports = { create };
-  else root.DotDownloadsAttention = { create };
+  else root.EpochDownloadsAttention = { create };
 })(typeof window === 'object' ? window : globalThis);

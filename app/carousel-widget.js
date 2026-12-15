@@ -46,10 +46,10 @@
  }
  function render(w,doc,act,now,K){
   const el=(tag,cls,text)=>{const n=doc.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
-  const T=typeof module!=='undefined'?require('./widget-templates'):root.DotWidgetTemplates,template=T.selected(w);
+  const T=typeof module!=='undefined'?require('./widget-templates'):root.EpochWidgetTemplates,template=T.selected(w);
   const d=w.data,outer=el('div','carousel'),track=el('div','carousel-track');
-  const P=typeof module!=='undefined'?require('./pages/panel-presets'):root.dotPanelPresets;
-  P?.addMasks(typeof module!=='undefined'?require('./data/widget-glyphs.json'):root.dotWidgetGlyphs||{});
+  const P=typeof module!=='undefined'?require('./pages/panel-presets'):root.epochPanelPresets;
+  P?.addMasks(typeof module!=='undefined'?require('./data/widget-glyphs.json'):root.epochWidgetGlyphs||{});
   const symbol=name=>{const svg=doc.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 14 14');svg.setAttribute('aria-hidden','true');for(const [x,y]of P?.dots(name)||[]){const dot=doc.createElementNS(svg.namespaceURI,'circle');dot.setAttribute('cx',x);dot.setAttribute('cy',y);dot.setAttribute('r','.8');dot.setAttribute('fill','currentColor');svg.append(dot);}return svg;};
   const icon=name=>{const n=el('span','carousel-symbol');n.append(symbol(name));return n;};
   outer.setAttribute('data-template',template);outer.setAttribute('data-aspect',d.aspect||'3:4');track.setAttribute('role','list');track.setAttribute('aria-label',w.title||'Carousel');track.tabIndex=0;outer.append(track);
@@ -78,5 +78,5 @@
   if(!d.items.length)outer.append(el('p','widget-meta','No items yet'));
   return outer;
  }
- const api={data,fields,date,dateInfo,group,grouped,cover,render};if(typeof module!=='undefined')module.exports=api;else root.DotCarousel=api;
+ const api={data,fields,date,dateInfo,group,grouped,cover,render};if(typeof module!=='undefined')module.exports=api;else root.EpochCarousel=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

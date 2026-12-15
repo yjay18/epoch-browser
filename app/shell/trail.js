@@ -21,13 +21,13 @@
     for (const r of rows) {
       const b = document.createElement('button'); b.type = 'button'; b.className = 'trail-row' + (r.onLine ? ' on' : ''); b.textContent = r.title; b.title = r.host;
       if (r.current) b.setAttribute('aria-current', 'page');
-      b.onclick = () => { close(); call(dot.trail.go(r.id)); };
+      b.onclick = () => { close(); call(epoch.trail.go(r.id)); };
       list.append(b);
     }
     pop.replaceChildren(list);
   }
   async function open() {
-    const r = await dot.trail.get(); if (!r?.ok || r.rows.length < 2) return;
+    const r = await epoch.trail.get(); if (!r?.ok || r.rows.length < 2) return;
     render(r.rows);
     const b = back.getBoundingClientRect(), bottom = document.documentElement.classList.contains('bar-bottom');
     pop.style.left = Math.max(8, b.left) + 'px'; pop.style.top = bottom ? 'auto' : b.bottom + 6 + 'px'; pop.style.bottom = bottom ? innerHeight - b.top + 6 + 'px' : 'auto';
@@ -46,5 +46,5 @@
   });
   document.addEventListener('pointerdown', e => { if (!pop.hidden && !pop.contains(e.target) && e.target !== back) close(); }, true);
   window.addEventListener('blur', close);
-  window.dotTrail = { open, close, isOpen: () => !pop.hidden };
+  window.epochTrail = { open, close, isOpen: () => !pop.hidden };
 })();

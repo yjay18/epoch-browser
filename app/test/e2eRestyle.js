@@ -20,7 +20,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
   try {
     settings.set('ai', { provider: 'openai-compatible', model: 'restyle-chat', baseUrl: base + '/v1', mode: 'paid' }); settings.set('chat.readPages', true);
     const tab = tabs.create({ url: base + '/style' }); opened.push(tab); await loaded(tab);
-    if (!W.dockOpen) await S('dot.chat.open()');
+    if (!W.dockOpen) await S('epoch.chat.open()');
     const D = js => W.dock.webContents.executeJavaScript(js, true), wc = tabs.wcOf(tab), page = js => wc.executeJavaScript(js, true);
     await until(() => !W.dock.webContents.isLoading() && D(`typeof send === 'function'`));
     const say = async text => {
@@ -64,10 +64,10 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
     const sid = tabs.openSettings(); opened.push(sid); await loaded(sid); const settingsPage = js => tabs.wcOf(sid).executeJavaScript(js, true);
     await settingsPage(`loadSiteStyles();openSettingsSection('permissions');true`);
     check('restyle: Settings Sites lists the saved exact host', !!await until(() => settingsPage(`document.getElementById('siteStyles').textContent.includes(${JSON.stringify(host)})`)));
-    check('restyle: website sender has no style API', await page(`typeof window.dot==='undefined'&&typeof window.dotInternal==='undefined'`));
+    check('restyle: website sender has no style API', await page(`typeof window.epoch==='undefined'&&typeof window.epochInternal==='undefined'`));
   } finally {
     await styles.resolve(host, 'remove'); for (const id of ids) if (id) await chats.remove(id);
     settings.set('ai', savedAI); settings.set('chat', savedChat); for (const id of opened) tabs.close(id); tabs.activate(active);
-    if (!dockOpen && W.dockOpen) await S('dot.chat.toggle()'); server.closeAllConnections(); await new Promise(r => server.close(r));
+    if (!dockOpen && W.dockOpen) await S('epoch.chat.toggle()'); server.closeAllConnections(); await new Promise(r => server.close(r));
   }
 };

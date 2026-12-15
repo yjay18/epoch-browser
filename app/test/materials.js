@@ -96,8 +96,8 @@ function materialRegressions(sheets) {
   assert.ok(entries(sheets.ink).some(rule => rule.selector === ':root[data-epoch-material="ink"] .xbadge' && /color: var\(--fg\);/.test(rule.body)), 'Ink badge text ignores extension accent');
 }
 function smokedMapping(sheets) {
-  // Fixed §228 declaration fingerprint, before extraction. Expanding new aliases must
-  // retain every old selector/declaration (including duplicate rule order and focus).
+  // Fixed §228 declaration fingerprint, updated only for the data-epoch-*/.epoch-* selector rename (paint declarations are identical).
+  // Expanding new aliases retains every old selector/declaration (including duplicate rule order and focus).
   const original = new Set(['--m-bar','--m-pop','--m-card','--m-ring','--m-shadow','--m-quiet','--m-row','--r-pop','--r-row','--r-field']);
   const aliases = variables(sheets.smoked);
   const expand = value => value.replace(/var\((--[\w-]+)\)/g, (match, key) => !original.has(key) && aliases[key] ? expand(aliases[key]) : match);
@@ -111,7 +111,7 @@ function smokedMapping(sheets) {
     mapping.set(key, [...mapping.get(key) || [], declarations]);
   }
   const hash = require('node:crypto').createHash('sha256').update(JSON.stringify([...mapping].sort(([a], [b]) => a.localeCompare(b)))).digest('hex');
-  assert.equal(hash, '9f438da6099c3e662936cb38817a020348640c0c42e181ff240b3d8b508189e0', 'Smoked selector/declaration mapping stays identical to §228');
+  assert.equal(hash, 'e477a26a6389dd4c0c7f0f6375f8ebac79482b8b6e80cdc991ce0d5c669ff8f0', 'Smoked selector/declaration mapping stays identical to §228');
 }
 function contrast(sheets) {
   const rgb = hex => { const h = hex.slice(1); return (h.length <= 4 ? [...h].map(c => c + c).join('') : h).match(/../g).slice(0, 3).map(n => parseInt(n, 16)); };
@@ -273,9 +273,9 @@ async function shots(fail = false) {
   const debugger0 = { isAttached: () => false, attach() {}, sendCommand: async () => {} };
   const wc = { isDestroyed: () => false, isLoading: () => false, debugger: debugger0, getBackgroundThrottling: () => true, setBackgroundThrottling: value => throttling.push(value),
     executeJavaScript: async script => {
-      const hangs = { loaded: '!!window.DotThemeHost', look: 'dataset.dottedLook ===', fonts: 'document.fonts.status', freeze: 'DotThemeHost.freeze({', frame: 'window.__frameReady' };
+      const hangs = { loaded: '!!window.EpochThemeHost', look: 'dataset.dottedLook ===', fonts: 'document.fonts.status', freeze: 'EpochThemeHost.freeze({', frame: 'window.__frameReady' };
       if (hangs[fail] && script.includes(hangs[fail]) && (fail !== 'fonts' || urls.get(active) === 'fixture-home')) return new Promise(() => {});
-      if (script.includes('DotThemeHost.freeze(')) {
+      if (script.includes('EpochThemeHost.freeze(')) {
         freezes.push(script);
         if (script.includes('freeze({')) assert.ok(script.includes('look: document.documentElement.dataset.dottedLook'), 'freeze uses the verified live host look');
         return true;

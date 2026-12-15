@@ -2,7 +2,7 @@
 (function (root) {
   'use strict';
 
-  const U = root.DotViz.util;
+  const U = root.EpochViz.util;
   const clamp = U.clamp;
   const fract = U.fract;
   const n3 = U.noise3;
@@ -870,7 +870,7 @@
       if (A.pulse < 0.01) A.pulse = 0;
     }
 
-    if (typeof root.DotVizLyrics?.onFrame === 'function') root.DotVizLyrics.onFrame(A);
+    if (typeof root.EpochVizLyrics?.onFrame === 'function') root.EpochVizLyrics.onFrame(A);
 
     return A;
   }
@@ -938,7 +938,7 @@
     }
     return { push, setDelay, clear, get delay() { return delay / 1000; } };
   }
-  root.DotVizAudio = {
+  root.EpochVizAudio = {
     update, idle, createFrameQueue,
     attach(context, node) {
       SR = context.sampleRate;

@@ -152,7 +152,7 @@ async function passkeyWrapper(privateWindow) {
     // An ungranted login(site) hands a visible sign-in form to the owner; a page without one is not held.
     let pw = true; const formGate = () => true;
     const loginPage = { id: 2, isGhost: true, getGate: () => formGate, setGate() {}, url: () => pw ? 'https://account.test/login' : 'https://account.test/home',
-      exec: async () => ({ dotVerification: true, kind: null, login: pw, submittable: true }) };
+      exec: async () => ({ epochVerification: true, kind: null, login: pw, submittable: true }) };
     const tk2 = takeover.task({ profile: P, tabs: () => [loginPage], images: () => true });
     const first = signin.ownerFirst(loginPage, tk2);
     await new Promise(r => setImmediate(r)); a.equal(tk2.state(), 'paused'); pw = false;

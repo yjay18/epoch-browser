@@ -2,7 +2,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 const trustedPage = ipcRenderer.sendSync('epoch:internal-page');
 if (trustedPage === 'pages/tile-pick.html') {
-  contextBridge.exposeInMainWorld('dotTile', {
+  contextBridge.exposeInMainWorld('epochTile', {
     done: p => ipcRenderer.invoke('tile:done', p),
     onShow: cb => ipcRenderer.on('tile:show', (_e, p) => cb(p))
   });

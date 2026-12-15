@@ -1,7 +1,7 @@
 // Calm AI settings over the existing secure key forms and profile settings.
 'use strict';
 (async () => {
-  const api = window.dotInternal, input = document.getElementById('aiFeatures');
+  const api = window.epochInternal, input = document.getElementById('aiFeatures');
   const error = document.getElementById('aiFeaturesError');
   let confirmed;
   const apply = value => {
@@ -31,7 +31,7 @@
   input.disabled = confirmed === undefined;
   if (input.disabled) { error.textContent = 'Couldn’t read AI settings'; error.hidden = false; }
 })();
-window.DotAISettings = (() => {
+window.EpochAISettings = (() => {
   const $ = id => document.getElementById(id);
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const button = (text, fn, cls = 'btn quiet small') => { const b = el('button', cls, text); b.type = 'button'; b.onclick = fn; return b; };
@@ -44,7 +44,7 @@ window.DotAISettings = (() => {
   const age = at => !at ? 'Not refreshed' : Date.now() - at < 60000 ? 'Updated just now' : Date.now() - at < 3600000
     ? `Updated ${Math.floor((Date.now() - at) / 60000)} min ago` : `Updated ${new Date(at).toLocaleDateString()}`;
   const summary = p => `${p.models.length} model${p.models.length === 1 ? '' : 's'} · ${p.models.filter(free).length} free`;
-  function close() { if (popup) { const menu = popup; popup = null; menu._trigger.setAttribute('aria-expanded', 'false'); menu.inert = true; menu.hidePopover(); setTimeout(() => menu.remove(), window.DotPageMotion?.time('--t-quick') || 0); } }
+  function close() { if (popup) { const menu = popup; popup = null; menu._trigger.setAttribute('aria-expanded', 'false'); menu.inert = true; menu.hidePopover(); setTimeout(() => menu.remove(), window.EpochPageMotion?.time('--t-quick') || 0); } }
   function disclosure(node) {
     node.addEventListener('keydown', e => {
       if (e.key === 'Escape' && node.open) { e.preventDefault(); e.stopPropagation(); node.open = false; node.querySelector('summary').focus(); }
@@ -155,7 +155,7 @@ window.DotAISettings = (() => {
         if (e.newState !== 'closed') return;
         if (popup === menu) popup = null;
         if (popup?._trigger !== trigger) trigger.setAttribute('aria-expanded', 'false');
-        setTimeout(() => menu.remove(), window.DotPageMotion?.time('--t-quick') || 0);
+        setTimeout(() => menu.remove(), window.EpochPageMotion?.time('--t-quick') || 0);
       });
       menu.addEventListener('keydown', e => {
         if (e.isComposing || e.keyCode === 229) return;
@@ -314,7 +314,7 @@ window.DotAISettings = (() => {
     const jobs = rows.map((row, i) => {
       const job = ['chat', 'agent', 'translation', 'dashboard'][i], box = el('div', 'ai-job');
       box.dataset.job = job;
-      const control = window.DotReasoning.control(S.settings.reasoning?.[job] || 'auto', async level => {
+      const control = window.EpochReasoning.control(S.settings.reasoning?.[job] || 'auto', async level => {
         const r = await env.call(env.api.settings.set('reasoning', { ...S.settings.reasoning, [job]: level }));
         if (!r.ok) env.fail('ai', r); else S.settings.reasoning = r.value;
         return r;
@@ -356,7 +356,7 @@ window.DotAISettings = (() => {
           p.rec = new Set(r.recommended); draw(); list.querySelector(`[data-model="${CSS.escape(m.id)}"]`)?.focus(); defaults();
         }, 'btn quiet small ai-star');
         star.dataset.model = m.id; star.setAttribute('aria-label', `Recommend ${m.id}`); star.setAttribute('aria-pressed', String(p.rec.has(m.id)));
-        const icon = el('span'); icon.innerHTML = window.dotPanelPresets.symbol('ai-recommended'); star.append(icon);
+        const icon = el('span'); icon.innerHTML = window.epochPanelPresets.symbol('ai-recommended'); star.append(icon);
         const cost = el('span', 'price mono', free(m) ? 'Free' : `${price(m.inPrice)} / ${price(m.outPrice)}${m.est ? ' est.' : ''}`);
         if (free(m)) cost.className = 'badge free';
         row.append(star, el('span', 'mid mono', m.id), cost);

@@ -67,7 +67,7 @@ module.exports = async ({check,until,tabs,loaded,P0,mainExports,BASE}) => {
         store.set('aiFeatures',{enabled});await wait("AI feature state",()=>S(`document.documentElement.dataset.epochAi==='${enabled?'on':'off'}'`));
         const before=store.all(), ids=m.list().tabs.map(t=>t.id), steps=model.steps(enabled);
         if(!enabled)stopRecording=await recordQuick();
-        await S('window.dotWelcome.start();true');
+        await S('window.epochWelcome.start();true');
         let demoId;
         for(let i=0;i<steps.length;i++) {
           const step=steps[i], label=`${crowded?'crowded':'fresh'} ${enabled?'AI':'quick'} step ${i+1}: ${step.title}`;
@@ -107,7 +107,7 @@ module.exports = async ({check,until,tabs,loaded,P0,mainExports,BASE}) => {
         }
         // Skip and Escape must also remove the example, including a pending restyle.
         for(const how of ['Skip','Escape']) {
-          await S('window.dotWelcome.start();true');
+          await S('window.epochWelcome.start();true');
           const end=steps.findIndex(s=>s.route===(enabled && how==='Escape'?'restyle':'shield'));
           for(let i=0;i<end;i++){await settled(i);await click('Next');}await settled(end);
           if(how==='Skip')await S("document.getElementById('tourSkip').click();true");
@@ -119,7 +119,7 @@ module.exports = async ({check,until,tabs,loaded,P0,mainExports,BASE}) => {
     }
     mainExports.newWindow(P0,x=>x.create({homeDefault:false}));second=mainExports.windowOf(P0);await second.shellReady;
     const T=code=>second.shellView.webContents.executeJavaScript(code);
-    await T('window.dotWelcome.start();true');
+    await T('window.epochWelcome.start();true');
     const shieldIndex=model.steps(true).findIndex(s=>s.route==='shield');
     for(let i=0;i<shieldIndex;i++) {
       await wait("second window tour step "+i,()=>T(`document.getElementById('welcomeOverlay').dataset.step==='${i}' && !document.getElementById('tourNext').disabled`));
@@ -130,7 +130,7 @@ module.exports = async ({check,until,tabs,loaded,P0,mainExports,BASE}) => {
     check('tour targets checks ran to the end',true);
   } finally {
     if(stopRecording)await stopRecording();
-    await S('window.dotWelcome.close(false,false).then(()=>true)').catch(()=>{});
+    await S('window.epochWelcome.close(false,false).then(()=>true)').catch(()=>{});
     if(second&&!second.win.isDestroyed())second.win.close();
     shellWC.setBackgroundThrottling(throttled);
     example.end(owner);store.set('aiFeatures',savedAI);store.set('sidebar',savedSidebar);store.set('tour',savedTour);

@@ -51,5 +51,5 @@
       e.preventDefault(); buttons[(index + (['ArrowUp', 'ArrowLeft'].includes(e.key) ? buttons.length - 1 : 1)) % buttons.length]?.focus();
     };
   }
-  window.DotMemoryUI = { tasks, breakdown };
+  window.EpochMemoryUI = { tasks, breakdown };
 })();

@@ -4,7 +4,7 @@ function captionText(s) { return s.site ? s.siteText || '' : s.interim || s.line
 if (typeof module === 'object') module.exports = { captionText };
 else (() => {
   const menuOnly = new URLSearchParams(location.search).has('menu');
-  const api = window.dotListen, host = document.getElementById('listenSurface'); if (!api || !host) return;
+  const api = window.epochListen, host = document.getElementById('listenSurface'); if (!api || !host) return;
   const el = (tag, cls, text) => { const n = document.createElement(tag); n.className = cls || ''; if (text !== undefined) n.textContent = text; return n; };
   const button = (label, fn, cls = 'btn small') => { const b = el('button', cls, label); b.type = 'button'; b.onclick = fn; return b; };
   let state, plate, lines, original, message, transcript, menu, mic, captureReady = false, openingMic = false, micQueue = [], mixQueue = Promise.resolve(), generation = 0, closed = false;
@@ -38,12 +38,12 @@ else (() => {
       host.replaceChildren(); plate = el('article', 'listen-plate epoch-floating'); plate.id = 'captionPlate'; host.append(plate);
       if (s.mode === 'sheet') {
         plate.classList.add('listen-start'); plate.setAttribute('role','dialog'); plate.setAttribute('aria-label','Take meeting notes');
-        const icon = el('span','listen-symbol'); window.dotPanelPresets.addMasks(s.symbols); icon.innerHTML = window.dotPanelPresets.symbol('notes');
+        const icon = el('span','listen-symbol'); window.epochPanelPresets.addMasks(s.symbols); icon.innerHTML = window.epochPanelPresets.symbol('notes');
         const heading = el('h1','','Take meeting notes'), head = el('div','epoch-card-header'); icon.classList.add('epoch-card-glyph'); head.append(icon, heading); plate.append(head, el('p','sub',s.title));
         const include = check(plate,'Include my microphone','notesIncludeMic',true), save = check(plate,'Save transcript','notesSaveTranscript',s.saveTranscript);
         const actions = el('div','actions'); actions.append(button('Cancel',()=>api.stop()),button('Start notes',()=>api.confirmNotes({ includeMic: include.checked, saveTranscript: save.checked }).then(r=>{if(!r.ok)message.textContent=r.message||'Could not start notes';}),'btn primary')); plate.append(actions); message=el('p','listen-message'); plate.append(message); return;
       }
-      const header = el('header','epoch-card-header'), dot = el('i','listen-dot'), title = el('strong','title',s.mode === 'notes' ? 'Taking notes · '+s.title : s.site ? 'Epoch captions' : 'Live captions'); header.id = 'captionDrag'; dot.hidden = !!s.site; const glyph=el('i','epoch-card-glyph'); window.dotPanelPresets.addMasks(s.symbols);glyph.innerHTML=window.dotPanelPresets.symbol(s.mode==='notes'?'notes':'captions');header.append(glyph,dot,title);
+      const header = el('header','epoch-card-header'), dot = el('i','listen-dot'), title = el('strong','title',s.mode === 'notes' ? 'Taking notes · '+s.title : s.site ? 'Epoch captions' : 'Live captions'); header.id = 'captionDrag'; dot.hidden = !!s.site; const glyph=el('i','epoch-card-glyph'); window.epochPanelPresets.addMasks(s.symbols);glyph.innerHTML=window.epochPanelPresets.symbol(s.mode==='notes'?'notes':'captions');header.append(glyph,dot,title);
       const more = button('Options',()=> { api.options({menu:!state.menu}); }); more.id='captionMenuButton';
       if (s.mode === 'captions') header.append(more); header.append(button('Stop',()=>api.stop())); plate.append(header);
       if(s.mode==='notes') { transcript=el('div','listen-transcript');transcript.id='liveTranscript';transcript.setAttribute('aria-live','polite');plate.append(transcript); }
@@ -70,13 +70,13 @@ else (() => {
   }
   async function startMic(){
     openingMic=true;const turn=generation;
-    try { const r=await window.dotMedia.armMic();if(!r.ok)throw Error(r.message||'Microphone unavailable');if(turn!==generation)return;
-      const c=await window.DotAudio.openMic({...(state.streaming?{onPCM:audio=>api.pcm({audio})}:{}),chunkMs:10000,onChunk:blob=>{micQueue.push(blob);if(micQueue.length>3)micQueue.shift();},onClose:()=>{if(state?.active && !closed)api.stop();}});
+    try { const r=await window.epochMedia.armMic();if(!r.ok)throw Error(r.message||'Microphone unavailable');if(turn!==generation)return;
+      const c=await window.EpochAudio.openMic({...(state.streaming?{onPCM:audio=>api.pcm({audio})}:{}),chunkMs:10000,onChunk:blob=>{micQueue.push(blob);if(micQueue.length>3)micQueue.shift();},onClose:()=>{if(state?.active && !closed)api.stop();}});
       if(turn!==generation||closed||!state?.active){c.close();return;}if(!state.streaming)c.fallback();mic=c;plate.querySelector('header').append(c.meter);const ready=await api.micReady();if(!ready.ok)throw Error();
     }catch{message.textContent='Microphone unavailable · check System Settings › Privacy & Security';api.micFailed();}
     finally{openingMic=false;}
   }
-  function stopMic(){generation++;const c=mic;mic=null;c?.close();window.DotAudio?.close();micQueue=[];}
+  function stopMic(){generation++;const c=mic;mic=null;c?.close();window.EpochAudio?.close();micQueue=[];}
   async function mix(p){
     if(closed||!state?.active)return;
     if(typeof state.isTest!=='boolean')throw Error('Audio mode unavailable');
@@ -97,7 +97,7 @@ else (() => {
   }
   api.on('listen:flush-mic',async()=>{await mic?.flush?.();await api.micFlushed();});
   api.on('listen:update',paint);api.on('listen:audio',p=>{mixQueue=mixQueue.then(()=>mix(p)).catch(()=>{api.stop();});});api.state().then(paint);
-  function leave(){closed=true;if(menuOnly)return;stopMic();if(state?.active)api.stop();window.dotMedia.stop();}
+  function leave(){closed=true;if(menuOnly)return;stopMic();if(state?.active)api.stop();window.epochMedia.stop();}
   addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();if(menuOnly||state?.menu){api.options({menu:false});return;}mic?.flush?.();api.stop();}},true);addEventListener('pagehide',leave);addEventListener('beforeunload',leave);
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&mic)api.stop();});
 })();

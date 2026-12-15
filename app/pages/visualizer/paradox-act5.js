@@ -35,7 +35,7 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) module.exports = { chapters, cue, shot, basis, cityPoint, engravingCamera };
-  if (typeof DotViz === 'undefined') return;
+  if (typeof EpochViz === 'undefined') return;
 
   const shared = `#version 300 es
 precision highp float;
@@ -1205,12 +1205,12 @@ out vec4 o;
 uniform sampler2D uImage;
 void main() { o=texture(uImage,v_uv); }`;
 
-  (DotViz._paradoxActs = DotViz._paradoxActs || {}).act5 = {
+  (EpochViz._paradoxActs = EpochViz._paradoxActs || {}).act5 = {
     warmShaders(G) {
       return [sceneFS, volumeFS, presentFS, displayFS].every(src => G.prepareProgram(G.FULLSCREEN_VERT, src));
     },
     create(ctx) {
-      const drawLyrics = globalThis.DotVizParadoxLyrics?.create(ctx, 5) || (() => {});
+      const drawLyrics = globalThis.EpochVizParadoxLyrics?.create(ctx, 5) || (() => {});
       const G = ctx.gl, gl = G.gl;
       function program(src) {
         const p = G.createFullscreenProgram(src), u = {};
@@ -1269,7 +1269,7 @@ void main() { o=texture(uImage,v_uv); }`;
             // we pass through it so the arch enters at the viewport edges.
             // The front plane of the glass is .14 ahead of the rose
             // wall. Match the watch's outer tooth, including that depth.
-            const lens=4.02/((12-.14-4.57)*DotViz._paradoxMovement.escapeRadius);
+            const lens=4.02/((12-.14-4.57)*EpochViz._paradoxMovement.escapeRadius);
             camera=[eye,aim,lerp(lens,dawn[2],pull),0,0,0,lerp(12,108,riseOut),0,1,dawn[9]*pull];
             roseLift=8.67+riseOut*7.8;
             roseRadius=lerp(4.02,.08,smooth((riseOut-.48)/.52));

@@ -1,10 +1,10 @@
 // Isolated world 1009, beside Reader's closed root. No website bridge, attributes, control values or HTML sinks.
 'use strict';
 function readAloudPage(op, arg = {}) {
-  let s = window.__dotReadAloud;
+  let s = window.__epochReadAloud;
   if (op === 'extract') {
     s?.stop();
-    const root = window.__dotReading?.readAloudRoot?.() || document.querySelector('article,main,[role="main"]') || document.body;
+    const root = window.__epochReading?.readAloudRoot?.() || document.querySelector('article,main,[role="main"]') || document.body;
     const blocked = 'input,textarea,select,option,button,form,[contenteditable]:not([contenteditable="false"]),script,style,noscript,template,iframe,frame,object,embed,svg,canvas,nav,header,footer,[hidden],[aria-hidden="true"],[autocomplete],[data-epoch-read-control]';
     const safe = e => {
       for (let p = e; p; p = p.parentElement) {
@@ -50,7 +50,7 @@ function readAloudPage(op, arg = {}) {
     window.addEventListener('scroll',drawHighlight,true); window.addEventListener('resize',drawHighlight);
     const clicked = e => { if (!e.isTrusted) return; const p = paragraphs.find(p => p.element === e.target || p.element.contains(e.target)); if (p) jump = p.start; };
     root.addEventListener('click', clicked, true);
-    s = window.__dotReadAloud = { text, nodes,
+    s = window.__epochReadAloud = { text, nodes,
       highlight(a, b) {
         const from = nodes.find(p => a >= p.start && a < p.end), to = nodes.find(p => b > p.start && b <= p.end);
         if (!from || !to || !from.node.isConnected || !to.node.isConnected || from.node.textContent !== from.value || to.node.textContent !== to.value || !safe(from.node.parentElement) || !safe(to.node.parentElement)) return false;
@@ -71,6 +71,6 @@ function readAloudPage(op, arg = {}) {
   }
   if (op === 'highlight') return s?.highlight(arg.start, arg.end) || false;
   if (op === 'poll') return s?.poll() ?? null;
-  if (op === 'stop') { s?.stop(); delete window.__dotReadAloud; return true; }
+  if (op === 'stop') { s?.stop(); delete window.__epochReadAloud; return true; }
 }
 module.exports = { readAloudPage };

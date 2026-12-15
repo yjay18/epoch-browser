@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  const api = window.dotInternal;
+  const api = window.epochInternal;
   if (!api?.skills) return;
   const root = document.getElementById('skillList');
   if (!root) return;

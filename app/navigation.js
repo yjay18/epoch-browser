@@ -266,7 +266,7 @@ function watch(W, id, wc) {
     timer = null;
     if (disposed || wc.isDestroyed() || W.tabs.activeId() !== id) return;
     try {
-      const queue = await wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: 'globalThis.__dotNavigation ? globalThis.__dotNavigation.take() : []' }]);
+      const queue = await wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: 'globalThis.__epochNavigation ? globalThis.__epochNavigation.take() : []' }]);
       if (disposed || W.tabs.wcOf(id) !== wc || W.tabs.activeId() !== id || !Array.isArray(queue)) return;
       for (const input of queue.slice(0, 32)) {
         if (input?.kind === 'peek' && rules.webUrl(input.url)) peekLink(W.tabs, input.url, W.tabs.spaceOf(id));

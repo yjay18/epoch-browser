@@ -58,7 +58,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     safe._fixtures({ urls: { urlhaus: at('127.0.0.1', '/lists/urlhaus'), openphish: at('127.0.0.1', '/lists/openphish') }, google: at('127.0.0.1', '/google/') });
     await safe.refresh(P0);
     check('safe without a saved key only local lists run', posts.length === 0);
-    const keySaved = await S(`dot.keys.set('fake-google-key-for-safe-e2e', 'google-safe-browsing')`);
+    const keySaved = await S(`epoch.keys.set('fake-google-key-for-safe-e2e', 'google-safe-browsing')`);
     check('safe Google key uses the existing encrypted key slot', keySaved.ok && !JSON.stringify(keySaved).includes('fake-google-key'));
     await safe.refresh(P0);
     const id = open(); await loaded(id);
@@ -177,7 +177,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     check('safe a flagged download is cancelled with a line in Downloads', !!await until(() => downloads.of(P0).list().some(d => d.filename === 'download.txt' && d.state === 'interrupted' && /Blocked.*URLhaus/.test(d.error)), 8000));
 
     const settingsId = tabs.openSettings(), swc = tabs.wcOf(settingsId);
-    await until(() => !swc.isLoading() && swc.executeJavaScript('typeof dotInternal === "object" && document.getElementById("safeOn")?.checked === true'));
+    await until(() => !swc.isLoading() && swc.executeJavaScript('typeof epochInternal === "object" && document.getElementById("safeOn")?.checked === true'));
     await swc.executeJavaScript('document.getElementById("safeOn").click(); true');
     check('safe Settings › Privacy switch turns protection off', !!await until(() => settings.get('safeBrowsing').enabled === false));
     const off = open(at('url.safe.test', '/malware'));
@@ -194,7 +194,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     for (const id of opened) { try { tabs.close(id); } catch {} }
     try { tabs.activate(active); } catch {}
     safe._fixtures(null); // turns all external list/provider network off again in this test process
-    await S(`dot.keys.clear('google-safe-browsing')`);
+    await S(`epoch.keys.clear('google-safe-browsing')`);
     await new Promise(r => server.close(r));
   }
 };

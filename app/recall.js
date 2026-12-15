@@ -223,7 +223,7 @@ async function read(P, m, id, url) {
   const wc = m.wcOf(id);
   let timer, pending, invalid = false;
   const notify = (event, _level, message) => {
-    if ((event?.message || message) !== '__dotRecallSensitive:' + token) return;
+    if ((event?.message || message) !== '__epochRecallSensitive:' + token) return;
     invalid = true; store.revoke(url).catch(() => {});
   };
   const frameChanged = () => { try { if (pg.url() === url && guard.frames(pg)) { invalid = true; store.revoke(url).catch(() => {}); } } catch {} };

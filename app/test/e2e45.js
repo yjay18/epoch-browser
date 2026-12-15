@@ -53,7 +53,7 @@ module.exports = async function pass45(h) {
   settings.of(P0).set('search', { engine: 'custom', custom: 'https://search.test/?q=%s' });
   const asked = [];
   agent.setProvider({ name: 'fake', available: () => true, async complete(req) { asked.push(req); return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'answer' }] }; } });
-  await S(`dot.tabs.activate(${F})`); await loaded(F);
+  await S(`epoch.tabs.activate(${F})`); await loaded(F);
   const html = fs.readFileSync(path.join(APP, 'shell', 'index.html'), 'utf8');
   check('the one bar reads search-first, and there is no second field', html.includes('Search or enter address · / for commands') && !html.includes('id="address"'));
   const urlOf = id => (tabs.list().tabs.find(t => t.id === id) || {}).url;
@@ -71,22 +71,22 @@ module.exports = async function pass45(h) {
   check('the chat icon closes it', !!await until(() => !mainExports.dockOpen()));
   await S(`document.querySelector('#chat').click()`);
   check('and opens it again', !!await until(() => mainExports.dockOpen()));
-  await S(`dot.chat.toggle()`); await until(() => !mainExports.dockOpen());
+  await S(`epoch.chat.toggle()`); await until(() => !mainExports.dockOpen());
   r = await S(`run('/ask what is on this page?')`);
   check('/ask still asks the agent (explicitly)', r && r.ok && asked.length === 1, r);
   await S(`closePanel()`);
   settings.of(P0).set('search', { engine: 'duckduckgo', custom: '' });
-  await S(`dot.nav.go(${JSON.stringify(BASE + '/')})`); await loaded(F);
+  await S(`epoch.nav.go(${JSON.stringify(BASE + '/')})`); await loaded(F);
 
   // =================================== C. start-page commands hidden; the start-page panel ===================================
-  r = await S(`dot.sources.set('start-page', false)`);
+  r = await S(`epoch.sources.set('start-page', false)`);
   check('Show in bar off again (the default)', r.ok && r.sources.find(s => s.id === 'start-page').showInBar === false, r);
-  const homeId = tabs.homeTab({ create: true }); await S(`dot.tabs.activate(${homeId})`); await loaded(homeId);
+  const homeId = tabs.homeTab({ create: true }); await S(`epoch.tabs.activate(${homeId})`); await loaded(homeId);
   const H = js => W(homeId).executeJavaScript(js, true);
-  const t0 = (await S(`dot.home.state()`)).state.time;
+  const t0 = (await S(`epoch.home.state()`)).state.time;
   await S(`run('/time ${t0 === 'dusk' ? 'day' : 'dusk'}')`);
   check('a hidden start-page command shows the hint, runs nothing', /^Start-page command · turn on Show in bar in Settings › Start page/.test(await S(`document.querySelector('#cmd').placeholder`))
-    && (await S(`dot.home.state()`)).state.time === t0, await S(`document.querySelector('#cmd').placeholder`));
+    && (await S(`epoch.home.state()`)).state.time === t0, await S(`document.querySelector('#cmd').placeholder`));
   await S(`focusCmd('/')`);
   let items = await S(`[...document.querySelectorAll('#menu li .c')].map(n => n.textContent)`);
   check('the / menu lists the dashboards and Epoch\'s commands, never a hidden one', items.includes('/work') && items.includes('/home') && items.includes('/pause')
@@ -95,18 +95,18 @@ module.exports = async function pass45(h) {
   const note = await S(`[...document.querySelectorAll('#menu li.note')].map(n => n.textContent)`);
   check('typing a hidden command\'s prefix shows the hint row', note.length === 1 && /Show in bar/.test(note[0]), note);
   await S(`(c => { c.value = ''; c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return true; })(document.querySelector('#cmd'))`);
-  r = await S(`dot.home.command('/weather rain')`);
+  r = await S(`epoch.home.command('/weather rain')`);
   check('main refuses a hidden command too (hidden-command)', r.error === 'hidden-command' && r.message === M('start-page').HINT, r);
-  r = await S(`dot.home.command('/home')`);
+  r = await S(`epoch.home.command('/home')`);
   check('dashboard commands still run', r.ok, r);
-  r = await S(`dot.sources.set('start-page', true)`);
+  r = await S(`epoch.sources.set('start-page', true)`);
   await until(() => S(`srcs.get('start-page')?.on === true`));
   await S(`focusCmd('/ti')`);
   items = await S(`[...document.querySelectorAll('#menu li .c')].map(n => n.textContent)`);
   await S(`(c => { c.value = ''; c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return true; })(document.querySelector('#cmd'))`);
   await S(`run('/weather fog')`);
   check('Show in bar on: listed and runs', r.ok && items.includes('/time day') && !!await until(async () => (await H('S.weather')) === 'fog'), items);
-  r = await S(`dot.sources.set('start-page', false)`);
+  r = await S(`epoch.sources.set('start-page', false)`);
   check('Show in bar is saved per profile', r.ok && JSON.parse(fs.readFileSync(path.join(pdir, 'start-page.json'), 'utf8')).showInBar === false);
   // the panel: on the home tab only; every hidden command's function is here
   check('the Start page bar button is removed', await S(`!document.getElementById('startpage')`));
@@ -114,26 +114,26 @@ module.exports = async function pass45(h) {
   check('it opens the start page panel (overlay)', !!await until(async () => await visible('#startPanel') && shellH() > 400 && await S(`document.querySelectorAll('#startBody .sp-row').length >= 9`)));
   esc();
   check('Esc closes it', !!await until(async () => !await visible('#startPanel') && shellH() === 81));
-  const unset = await S(`dot.startPage.get()`); // 44: opening the panel writes nothing; with no saved speed the scene runs at Epoch's 2.5×
+  const unset = await S(`epoch.startPage.get()`); // 44: opening the panel writes nothing; with no saved speed the scene runs at Epoch's 2.5×
   check('opening the panel saves no speed and the scene runs at the 2.5× default', unset.ok && unset.prefs.speed === null && !!await until(async () => (await H('S.speed')) === 2.5), unset.prefs);
-  r = await S(`dot.startPage.get()`);
+  r = await S(`epoch.startPage.get()`);
   const opt = r.ok && r.options, car = opt && opt.car.find(c => c !== 'retro'), accent = opt && opt.accents[1];
   check('startpage:get reads the page\'s options', !!car && !!accent && opt.time.includes('night') && opt.speed && opt.speed.max > opt.speed.min, r);
-  r = await S(`dot.startPage.set('car', ${JSON.stringify(car)})`);
+  r = await S(`epoch.startPage.set('car', ${JSON.stringify(car)})`);
   check('the panel sets the car on the home tab', r.ok && r.prefs.car === car && !!await until(async () => (await H('S.car')) === car), r);
-  r = await S(`dot.startPage.set('speed', 1.5)`);
-  const r2 = await S(`dot.startPage.set('accent', ${JSON.stringify(accent)})`);
+  r = await S(`epoch.startPage.set('speed', 1.5)`);
+  const r2 = await S(`epoch.startPage.set('accent', ${JSON.stringify(accent)})`);
   check('tweak values reach the page\'s own inputs (speed, accent)', r.ok && r2.ok && !!await until(async () => (await H('S.speed')) === 1.5 && (await H('S.accent')).toLowerCase() === accent), [r, r2]);
-  r = await S(`dot.startPage.set('car', '<img src=x onerror=alert(1)>')`);
+  r = await S(`epoch.startPage.set('car', '<img src=x onerror=alert(1)>')`);
   check('only the page\'s own choices are accepted', r.error === 'bad-input', r);
   check('start-page.json keeps the prefs per profile', JSON.parse(fs.readFileSync(path.join(pdir, 'start-page.json'), 'utf8')).prefs.car === car);
-  const home2 = (await S(`dot.tabs.new()`)).id; await loaded(home2);
+  const home2 = (await S(`epoch.tabs.new()`)).id; await loaded(home2);
   check('a new tab shows Home with the saved prefs', home2 !== homeId && !!await until(async () => (await W(home2).executeJavaScript('S.car')) === car && (await W(home2).executeJavaScript('S.speed')) === 1.5));
   tabs.close(home2);
-  r = await S(`dot.startPage.set('car', null)`);
+  r = await S(`epoch.startPage.set('car', null)`);
   check('reset gives the page\'s own default back', r.ok && r.prefs.car === null && !!await until(async () => (await W(homeId).executeJavaScript('S.car').catch(() => '')) === 'retro', 8000));
-  await S(`dot.startPage.set('speed', null)`); await S(`dot.startPage.set('accent', null)`);
-  await S(`dot.tabs.activate(${F})`);
+  await S(`epoch.startPage.set('speed', null)`); await S(`epoch.startPage.set('accent', null)`);
+  await S(`epoch.tabs.activate(${F})`);
   check('the Start page button stays absent off home', await S(`!document.getElementById('startpage')`));
 
   // =================================== A. agent takeover ===================================
@@ -154,15 +154,15 @@ module.exports = async function pass45(h) {
   agent.setGhost(null); // these runs use Background on: the ghost path of pass 4.5 (front screen is the default since pass 6)
   const use = (id, name, input) => ({ type: 'tool_use', id, name, input });
   const goF = async p => { T.navigate(F, SHOPB + p); await until(() => T.wcOf(F).getURL().startsWith(SHOPB + p) && !T.wcOf(F).isLoading()); T.activate(F); };
-  await S(`window.__asks = []; dot.on('prompt:ask', p => __asks.push(p)); true`);
+  await S(`window.__asks = []; epoch.on('prompt:ask', p => __asks.push(p)); true`);
   try {
     // ---- 1. See: paused while a reply with two tool calls is in flight; the owner drives; hand back with a note ----
     await goF('/shop');
     replies = [gate({ stop_reason: 'tool_use', content: [use('a1', 'read_page', {}), use('a2', 'navigate', { url: SHOPB + '/plain?held' })] })];
-    const run1 = S(`dot.agent.do('look at my cart', false, true)`);
+    const run1 = S(`epoch.agent.do('look at my cart', false, true)`);
     await until(() => reqs.length === 1 && ghost.list().length === 1);
     check('the bar shows one Take over while the task runs (its menu: pause, or show the agent what I do)', !!await until(async () => await visible('#takeOver') && !await visible('#pause') && !await visible('#see')));
-    r = await S(`dot.takeover.pause('see')`);
+    r = await S(`epoch.takeover.pause('see')`);
     check('pause while the model reply is in flight: pausing', r && r.ok && r.tasks[0].state === 'pausing' && r.tasks[0].mode === 'see', r);
     gateOpen();
     const tv = await until(() => takeover.list(P).find(t => t.state === 'paused' && t.tabs.length));
@@ -224,13 +224,13 @@ module.exports = async function pass45(h) {
       await goF(page);
       reqs.length = 0;
       replies = [gate({ stop_reason: 'tool_use', content: [use('s1', 'read_page', {})] })];
-      const run = S(`dot.agent.do('read it', false, true)`);
+      const run = S(`epoch.agent.do('read it', false, true)`);
       await until(() => reqs.length === 1 && ghost.list().length === 1 && ghost.list()[0].url.endsWith(page));
-      await S(`dot.takeover.pause()`); gateOpen();
+      await S(`epoch.takeover.pause()`); gateOpen();
       const t = await until(() => takeover.list(P).find(x => x.state === 'paused' && x.tabs.length));
       if (change && t) { T.navigate(t.tabs[0], SHOPB + change); await until(() => T.wcOf(t.tabs[0]).getURL().endsWith(change) && !T.wcOf(t.tabs[0]).isLoading()); }
       await sleep(400);
-      await S(`dot.takeover.handBack({})`);
+      await S(`epoch.takeover.handBack({})`);
       await run;
       const u = (reqs[1] && reqs[1].at(-1).content) || [];
       const imgs = u.filter(b => b.type === 'image');
@@ -243,18 +243,18 @@ module.exports = async function pass45(h) {
     reqs.length = 0;
     replies = [{ stop_reason: 'tool_use', content: [use('q1', 'request_takeover', { reason: 'sign in to shop.test: no saved login' })] }];
     await S(`__asks.length = 0; true`);
-    const run2 = S(`dot.agent.do('order socks', false, true)`);
+    const run2 = S(`epoch.agent.do('order socks', false, true)`);
     const ask = await until(() => S(`__asks.find(a => a.kind === 'takeover') || null`));
     check('request_takeover shows "needs you" with take over / later', !!ask && ask.origin === 'Epoch agent' && ask.text === 'needs you to sign in to shop.test (no saved login)'
       && ask.safe === 'later' && JSON.stringify(ask.choices.map(c => c.id)) === '["takeover","later"]', ask);
     check('the screen is not taken before "take over"; the task is paused already', T.activeId() === F && ghost.list().length === 1 && ghost.list()[0].shownAs === undefined
       && takeover.list(P).some(t => t.state === 'paused' && t.why === 'request'), ghost.list());
     await sleep(600);
-    await S(`dot.prompt.reply(${JSON.stringify(ask && ask.id)}, 'takeover')`);
+    await S(`epoch.prompt.reply(${JSON.stringify(ask && ask.id)}, 'takeover')`);
     const shown = await until(() => ghost.list()[0] && ghost.list()[0].shownAs);
     check('take over brings the ghost forward as a tab', !!shown && T.activeId() === shown);
     await sleep(200);
-    await S(`dot.takeover.handBack({})`);
+    await S(`epoch.takeover.handBack({})`);
     const out2 = await run2;
     const u2 = reqs[1] && reqs[1].at(-1).content;
     check('the agent continues by itself after hand back', out2.ok && u2 && u2.length === 1 && /^the owner handed back\n\n\[hand-back\]/.test(u2[0].content), { out2, u2 });
@@ -263,30 +263,30 @@ module.exports = async function pass45(h) {
     await goF('/shop');
     reqs.length = 0;
     replies = [gate({ stop_reason: 'tool_use', content: [use('p1', 'read_page', {})] })];
-    const run3 = S(`dot.agent.do('panel test', false, true)`);
+    const run3 = S(`epoch.agent.do('panel test', false, true)`);
     await until(() => reqs.length === 1 && ghost.list().length === 1);
     const g3 = ghost.list()[0].id;
-    await S(`dot.ghosts.open()`);
+    await S(`epoch.ghosts.open()`);
     const GP = mainExports.windowOf(P0).ghostView.webContents; await until(() => !GP.isLoading());
     const GW = js => GP.executeJavaScript(js, true);
-    await until(() => GW(`typeof dotGhost === 'object'`));
-    r = await GW(`dotGhost.pause(${g3}, 'pause')`);
+    await until(() => GW(`typeof epochGhost === 'object'`));
+    r = await GW(`epochGhost.pause(${g3}, 'pause')`);
     check('the ghost panel\'s take over pauses that ghost\'s task', r && r.ok && r.tasks.some(t => t.ghosts.includes(g3)), r);
     gateOpen();
-    const listed = await until(async () => { const l = await GW(`dotGhost.list()`); const x = l.ghosts.find(y => y.id === g3); return x && x.paused && x.shownAs ? x : null; });
+    const listed = await until(async () => { const l = await GW(`epochGhost.list()`); const x = l.ghosts.find(y => y.id === g3); return x && x.paused && x.shownAs ? x : null; });
     check('the panel list says paused, with the tab it shows as', !!listed && typeof listed.task === 'string', listed);
-    r = await GW(`dotGhost.tasks()`);
-    check('a panel opened mid-pause can read the tasks (dotGhost.tasks)', r.ok && r.tasks.some(t => t.state === 'paused'), r);
-    r = await GW(`dotGhost.handBack(${g3}, 'from the panel')`);
+    r = await GW(`epochGhost.tasks()`);
+    check('a panel opened mid-pause can read the tasks (epochGhost.tasks)', r.ok && r.tasks.some(t => t.state === 'paused'), r);
+    r = await GW(`epochGhost.handBack(${g3}, 'from the panel')`);
     const out3 = await run3;
     check('hand back from the panel resumes the run', r && r.ok && out3.ok && /from the panel/.test(JSON.stringify(reqs[1])), { r, out3 });
     // keep this tab, end task: pass 4's take over
     T.activate(F);
     replies = [{ stop_reason: 'tool_use', content: [use('h1', 'read_page', {})] }, { gate: new Promise(() => {}), reply: null }];
     reqs.length = 0;
-    const run4 = S(`dot.agent.do('hang in a ghost', false, true)`);
+    const run4 = S(`epoch.agent.do('hang in a ghost', false, true)`);
     await until(() => reqs.length === 2 && ghost.list().length === 1);
-    r = await GW(`dotGhost.takeOver(${ghost.list()[0].id})`);
+    r = await GW(`epochGhost.takeOver(${ghost.list()[0].id})`);
     const out4 = await run4;
     check('"keep this tab, end task": the ghost becomes a normal tab, the run ends', r && r.ok && r.adopted === true && out4.error === 'stopped' && T.list().tabs.some(t => t.id === r.tabId), { r, out4 });
     if (r && r.tabId) T.close(r.tabId);
@@ -296,35 +296,35 @@ module.exports = async function pass45(h) {
     await goF('/shop');
     reqs.length = 0;
     replies = [gate({ stop_reason: 'tool_use', content: [use('t1', 'read_page', {})] })];
-    const run5 = S(`dot.agent.do('look again', false, true)`);
+    const run5 = S(`epoch.agent.do('look again', false, true)`);
     await until(() => reqs.length === 1);
-    await S(`dot.takeover.pause()`); gateOpen();
+    await S(`epoch.takeover.pause()`); gateOpen();
     const t5 = await until(() => takeover.list(P).find(t => t.state === 'paused' && t.tabs.length));
-    r = await S(`dot.takeover.stop(${JSON.stringify(t5 && t5.id)})`);
+    r = await S(`epoch.takeover.stop(${JSON.stringify(t5 && t5.id)})`);
     const out5 = await run5;
     check('stop while paused ends the run; the tab the owner drives stays', r.ok && out5.error === 'stopped' && reqs.length === 1 && !!t5 && T.list().tabs.some(t => t.id === t5.tabs[0]) && ghost.list().length === 0, { r, out5 });
     if (t5) T.close(t5.tabs[0]);
     T.activate(F);
     reqs.length = 0;
     replies = [gate({ stop_reason: 'tool_use', content: [use('k1', 'read_page', {})] }), { stop_reason: 'tool_use', content: [use('k2', 'read_page', {})] }];
-    const run6 = S(`dot.agent.do('keep going', false, true)`);
+    const run6 = S(`epoch.agent.do('keep going', false, true)`);
     await until(() => reqs.length === 1);
-    await S(`dot.takeover.pause()`); gateOpen();
+    await S(`epoch.takeover.pause()`); gateOpen();
     const t6 = await until(() => takeover.list(P).find(t => t.state === 'paused' && t.tabs.length));
-    await S(`dot.takeover.handBack({ keepTab: true })`);
+    await S(`epoch.takeover.handBack({ keepTab: true })`);
     const out6 = await run6;
     const k2 = reqs[2] && reqs[2].at(-1).content[0];
     check('keep this tab: the agent goes on in the visible tab, which outlives the task', out6.ok && !!k2 && !k2.is_error && /Your cart/.test(k2.content)
       && !!t6 && T.list().tabs.some(t => t.id === t6.tabs[0]) && ghost.list().length === 0 && takeover.list(P).length === 0, { out6, k2 });
     if (t6) T.close(t6.tabs[0]);
     T.activate(F);
-    check('pause with nothing running says so', (await S(`dot.takeover.pause()`)).error === 'not-found');
+    check('pause with nothing running says so', (await S(`epoch.takeover.pause()`)).error === 'not-found');
   } catch (e) { check('takeover checks ran to the end', false, e.stack); }
-  finally { agent.setProvider(agent.providers.anthropic); agent.setGhost(false); site.close(); await S(`dot.tabs.activate(${F})`); }
+  finally { agent.setProvider(agent.providers.anthropic); agent.setGhost(false); site.close(); await S(`epoch.tabs.activate(${F})`); }
 
   // =================================== D. profiles ===================================
   const nWin = () => BaseWindow.getAllWindows().length;
-  r = await S(`dot.profiles.create({ name: 'Work two' })`);
+  r = await S(`epoch.profiles.create({ name: 'Work two' })`);
   const PB = r.ok && profiles.get(r.id);
   const WB = PB && await until(() => mainExports.windowOf(PB));
   check('profiles:create makes a profile and opens its own window', !!PB && /^[a-z0-9]{8}$/.test(PB.id) && !!WB && nWin() === 2 && WB.win.getTitle() === 'Epoch Browser · Work two', r);
@@ -334,9 +334,9 @@ module.exports = async function pass45(h) {
   check('the new profile starts with one space and a fresh home tab', JSON.stringify(mB.spaces.ids()) === '["home"]' && mB.list().tabs.length === 1 && mB.list().tabs[0].isHome);
   check('its partitions never share a name with the first profile\'s', mB.spaces.partitionOf('home') === `persist:p-${PB.id}-home` && tabs.spaces.partitionOf('home') === 'persist:space-home');
   check('its folder is its own', PB.dir === path.join(userData, 'Profiles', PB.id) && fs.existsSync(path.join(PB.dir, 'profile.json')));
-  r = await S(`dot.profiles.open(${JSON.stringify(PB.id)})`);
+  r = await S(`epoch.profiles.open(${JSON.stringify(PB.id)})`);
   check('opening an open profile focuses it (never two windows for one profile)', r.ok && nWin() === 2, r);
-  r = await S(`dot.profiles.list()`);
+  r = await S(`epoch.profiles.list()`);
   check('the profile menu lists both, this window\'s marked', r.ok && r.current === P0.id && r.profiles.length === 2 && r.profiles.find(p => p.id === PB.id).open === true && !JSON.stringify(r).includes(pdir), r);
   check('each bar shows its own profile badge', !!await until(async () => /main/.test(await S(`document.querySelector('#profile').textContent`)) && /Work two/.test(await SB(`document.querySelector('#profile').textContent`))));
   await S(`document.querySelector('#profile').click()`);
@@ -350,10 +350,10 @@ module.exports = async function pass45(h) {
     shell.sendInputEvent({ type: 'keyUp', keyCode });
   };
   const focusedAction = () => S(`document.activeElement.closest('#profileMenu li')?.dataset.act`);
-  await S(`dot.profiles.list().then(setProfiles)`);
+  await S(`epoch.profiles.list().then(setProfiles)`);
   press('Up');
   check('ArrowUp wraps from the first profile to Settings', !!await until(async () => await focusedAction() === 'settings'));
-  await S(`dot.profiles.list().then(setProfiles)`);
+  await S(`epoch.profiles.list().then(setProfiles)`);
   check('a profile list refresh preserves keyboard focus on Settings', await focusedAction() === 'settings');
   press('Down');
   check('ArrowDown wraps back to the first profile', !!await until(() => S(`document.activeElement === document.querySelector('#profileMenu button')`)));
@@ -389,39 +389,39 @@ module.exports = async function pass45(h) {
   tabs.close(managed); tabs.activate(menuTab);
 
   // isolation: cookies, history, bookmarks, settings, vault, chats, MCP approvals
-  const tA = (await S(`dot.tabs.new(${JSON.stringify(BASE + '/?iso-a')})`)).id; await loaded(tA);
+  const tA = (await S(`epoch.tabs.new(${JSON.stringify(BASE + '/?iso-a')})`)).id; await loaded(tA);
   await W(tA).executeJavaScript(`document.cookie = 'who=profileA; max-age=600'; true`);
-  const tB = (await SB(`dot.tabs.new(${JSON.stringify(BASE + '/?iso-b')})`)).id;
+  const tB = (await SB(`epoch.tabs.new(${JSON.stringify(BASE + '/?iso-b')})`)).id;
   await until(() => mB.wcOf(tB) && !mB.wcOf(tB).isLoading() && mB.wcOf(tB).getURL());
   check('a cookie set in A\'s home is invisible in B\'s home (page and server)', /who=profileA/.test(await W(tA).executeJavaScript('document.cookie'))
     && await mB.wcOf(tB).executeJavaScript('document.cookie') === '' && hits.filter(x => x.url === '/?iso-b').every(x => !x.cookie.includes('profileA'))
     && mB.wcOf(tB).session !== W(tA).session);
-  r = await SB(`dot.history.search('')`);
-  const rA = await S(`dot.history.search('iso-a')`);
+  r = await SB(`epoch.history.search('')`);
+  const rA = await S(`epoch.history.search('iso-a')`);
   check('history never crosses: B sees only its own visits', r.ok && r.items.some(i => i.url === BASE + '/?iso-b') && !r.items.some(i => /iso-a|\/next/.test(i.url)) && rA.items.some(i => i.url === BASE + '/?iso-a'), r.items.map(i => i.url));
-  await S(`dot.bookmarks.add(${JSON.stringify(BASE + '/?bm-a')}, 'A only')`);
-  r = await SB(`dot.bookmarks.list()`);
+  await S(`epoch.bookmarks.add(${JSON.stringify(BASE + '/?bm-a')}, 'A only')`);
+  r = await SB(`epoch.bookmarks.list()`);
   check('bookmarks never cross', r.ok && !JSON.stringify(r).includes('bm-a') && bookmarks.of(P0).list().some(b => b.url === BASE + '/?bm-a'), r);
-  r = await SB(`dot.spaces.list()`);
+  r = await SB(`epoch.spaces.list()`);
   check('B\'s bar sees only B\'s spaces and tabs', r.ok && JSON.stringify(r.spaces.map(s => s.name)) === '["home"]' && mB.list().tabs.every(t => !/iso-a/.test(t.url)), r);
   settings.of(P0).set('search', { engine: 'kagi', custom: '' });
   check('settings never cross (each window searches with its own engine)', settings.of(PB).get('search').engine === 'duckduckgo'
     && mB.normalizeInput('dot art').url.startsWith('https://duckduckgo.com/') && tabs.normalizeInput('dot art').url.startsWith('https://kagi.com/'));
   settings.of(P0).set('search', { engine: 'duckduckgo', custom: '' });
-  const setB = (await SB(`dot.settings.open()`)).id;
+  const setB = (await SB(`epoch.settings.open()`)).id;
   await until(() => mB.wcOf(setB) && !mB.wcOf(setB).isLoading());
   const IB = js => mB.wcOf(setB).executeJavaScript(js, true);
   await IB(`openSettingsSection('profiles'); openSettingsSection('startpage'); true`);
-  await until(() => IB(`typeof dotInternal === 'object'`));
-  r = await IB(`dotInternal.settings.get()`);
+  await until(() => IB(`typeof epochInternal === 'object'`));
+  r = await IB(`epochInternal.settings.get()`);
   check('B\'s settings page reads B\'s profile', r.ok && r.profile.id === PB.id && r.profile.name === 'Work two' && r.settings.search.engine === 'duckduckgo', r.profile);
-  check('A has a saved login from earlier; B\'s vault is empty', vault.of(P0).listFor(BASE).length > 0 && (await IB(`dotInternal.vault.list()`)).logins.length === 0);
+  check('A has a saved login from earlier; B\'s vault is empty', vault.of(P0).listFor(BASE).length > 0 && (await IB(`epochInternal.vault.list()`)).logins.length === 0);
   const isoToken = agentsRegistry.newToken();
   agentsRegistry.of(P0).approve({ name: 'iso agent', tokenHash: agentsRegistry.hashToken(isoToken) });
-  r = await IB(`dotInternal.mcp.list()`);
+  r = await IB(`epochInternal.mcp.list()`);
   check('MCP approvals never cross; a token names its own profile', r.ok && !r.agents.some(a => a.name === 'iso agent') && agentsRegistry.of(P0).list().some(a => a.name === 'iso agent')
     && (agentsRegistry.verifyAny(isoToken) || {}).profile === P0, r);
-  r = await IB(`dotInternal.permissions.list()`);
+  r = await IB(`epochInternal.permissions.list()`);
   check('site permissions never cross', r.ok && JSON.stringify(r.origins) === '{}', r);
   // chats: one in A through a local fake Anthropic server; B's chat panel lists none
   const { fakeServers } = M('test/real-keys.js');
@@ -430,46 +430,46 @@ module.exports = async function pass45(h) {
   const KA = 'sk-ant-fake-shared' + 'a'.repeat(24), KB = 'sk-ant-fake-profb' + 'b'.repeat(24);
   try {
     // shared keys, and a per-profile override
-    const SET = (await S(`dot.settings.open()`)).id; await loaded(SET);
+    const SET = (await S(`epoch.settings.open()`)).id; await loaded(SET);
     const IA = js => W(SET).executeJavaScript(js, true);
     await IA(`openSettingsSection('profiles'); openSettingsSection('startpage'); true`);
-    await until(() => IA(`typeof dotInternal === 'object'`));
-    r = await IA(`dotInternal.keys.set(${JSON.stringify(KA)}, 'anthropic')`);
-    let rb = await IB(`dotInternal.keys.status('anthropic')`);
+    await until(() => IA(`typeof epochInternal === 'object'`));
+    r = await IA(`epochInternal.keys.set(${JSON.stringify(KA)}, 'anthropic')`);
+    let rb = await IB(`epochInternal.keys.status('anthropic')`);
     check('AI keys are shared: a key saved in A is set in B', r.ok && r.scope === 'shared' && rb.ok && rb.set === true && rb.scope === 'shared' && keys.keyFor('anthropic', PB) === KA, [r, rb]);
-    rb = await IB(`dotInternal.keys.set(${JSON.stringify(KB)}, 'anthropic', 'profile')`);
-    const ra = await IA(`dotInternal.keys.status('anthropic')`);
+    rb = await IB(`epochInternal.keys.set(${JSON.stringify(KB)}, 'anthropic', 'profile')`);
+    const ra = await IA(`epochInternal.keys.status('anthropic')`);
     check('B can override it with its own key; A keeps the shared one', rb.ok && rb.scope === 'profile' && ra.scope === 'shared' && keys.keyFor('anthropic', PB) === KB && keys.keyFor('anthropic', P0) === KA, [rb, ra]);
     const bKeys = path.join(PB.dir, 'keys.bin');
     check('the override is encrypted in B\'s own folder, owner-only', fs.existsSync(bKeys) && (fs.statSync(bKeys).mode & 0o777) === 0o600 && !fs.readFileSync(bKeys).includes(KB));
     check('no key result ever carries a key', !JSON.stringify([r, rb, ra]).includes(KA) && !JSON.stringify([r, rb, ra]).includes(KB));
     settings.of(P0).set('ai.mode', 'paid');
-    await S(`dot.chat.open()`);
+    await S(`epoch.chat.open()`);
     const dock = () => mainExports.windowOf(P0).dock.webContents;
-    await until(() => !dock().isLoading() && dock().executeJavaScript(`typeof dotChat === 'object'`));
-    r = await dock().executeJavaScript(`dotChat.send('PONG from A', { provider: 'anthropic', model: 'claude-haiku-5-5' })`);
-    await SB(`dot.chat.open()`);
-    await until(() => WB.dock && !WB.dock.webContents.isLoading() && WB.dock.webContents.executeJavaScript(`typeof dotChat === 'object'`));
-    const lb = await WB.dock.webContents.executeJavaScript(`dotChat.list()`);
-    const la = await dock().executeJavaScript(`dotChat.list()`);
+    await until(() => !dock().isLoading() && dock().executeJavaScript(`typeof epochChat === 'object'`));
+    r = await dock().executeJavaScript(`epochChat.send('PONG from A', { provider: 'anthropic', model: 'claude-haiku-5-5' })`);
+    await SB(`epoch.chat.open()`);
+    await until(() => WB.dock && !WB.dock.webContents.isLoading() && WB.dock.webContents.executeJavaScript(`typeof epochChat === 'object'`));
+    const lb = await WB.dock.webContents.executeJavaScript(`epochChat.list()`);
+    const la = await dock().executeJavaScript(`epochChat.list()`);
     check('chats never cross: A\'s chat is A\'s only', r.ok && la.ok && la.chats.length >= 1 && lb.ok && lb.chats.length === 0, { r: r.ok || r, a: la.chats && la.chats.length, b: lb.chats && lb.chats.length });
-    await SB(`dot.chat.toggle()`); await S(`dot.chat.toggle()`);
-    rb = await IB(`dotInternal.keys.clear('anthropic', 'profile')`);
+    await SB(`epoch.chat.toggle()`); await S(`epoch.chat.toggle()`);
+    rb = await IB(`epochInternal.keys.clear('anthropic', 'profile')`);
     check('"use the shared key" drops B\'s override', rb.ok && rb.scope === 'shared' && keys.keyFor('anthropic', PB) === KA, rb);
-    await IA(`dotInternal.keys.clear('anthropic')`);
+    await IA(`epochInternal.keys.clear('anthropic')`);
     settings.of(P0).set('ai.mode', 'free');
     // the whole-browser cap covers every profile together; usage shows each profile's share
     const month = usage.totals({ by: 'month' }).usd;
-    await IA(`dotInternal.usage.caps({ task: 0.25, month: 0, browser: ${month + 0.05} })`);
+    await IA(`epochInternal.usage.caps({ task: 0.25, month: 0, browser: ${month + 0.05} })`);
     usage.record({ provider: 'fake', model: 'm', feature: 'chat', usd: 0.03, profile: P0.id });
     check('under the browser cap with one profile\'s spend', !usage.checkCap({ kind: 'chat', provider: 'fake', usd: 0.001 }));
     usage.record({ provider: 'fake', model: 'm', feature: 'chat', usd: 0.03, profile: PB.id });
     const hit = usage.checkCap({ kind: 'chat', provider: 'fake', usd: 0.001 });
-    rb = await SB(`dot.usage.get()`);
+    rb = await SB(`epoch.usage.get()`);
     check('the browser cap counts both profiles together', !!hit && hit.cap === 'browser', hit);
     check('usage shows a per-profile breakdown and this profile\'s share', rb.ok && rb.byProfile[P0.id].usd >= 0.03 && rb.byProfile[PB.id].usd >= 0.03
       && rb.profile && rb.profile.month.usd >= 0.03 && rb.profile.month.usd < rb.month.usd, { byProfile: rb.byProfile, profile: rb.profile });
-    await IA(`dotInternal.usage.caps({ task: 0.25, month: 0, browser: 0 })`);
+    await IA(`epochInternal.usage.caps({ task: 0.25, month: 0, browser: 0 })`);
     tabs.close(SET);
   } catch (e) { check('profile isolation checks ran to the end', false, e.stack); }
   finally { providers._setBase('anthropic', null); await fk.close(); }
@@ -480,37 +480,37 @@ module.exports = async function pass45(h) {
   r = await invoke('history:search', shellB, { text: 'iso-a' });
   check('a call from B\'s bar answers from B\'s stores only', r.ok && r.items.length === 0, r);
   // rename and recolour from settings; the window title follows
-  r = await IB(`dotInternal.profiles.update(${JSON.stringify(PB.id)}, { name: 'Side job', color: '#7bc47f' })`);
+  r = await IB(`epochInternal.profiles.update(${JSON.stringify(PB.id)}, { name: 'Side job', color: '#7bc47f' })`);
   check('rename and recolour; the window title follows', r.ok && r.profile.name === 'Side job' && PB.color === '#7bc47f' && WB.win.getTitle() === 'Epoch Browser · Side job', r);
   // the Touch ID lock (mocked): off by default; no Touch ID -> refused; declined -> stays locked; a locked profile opens only after Touch ID
-  r = await IB(`dotInternal.profiles.update(${JSON.stringify(PB.id)}, { locked: true })`);
+  r = await IB(`epochInternal.profiles.update(${JSON.stringify(PB.id)}, { locked: true })`);
   check('no Touch ID on this machine (test mode): the lock is refused', r.error === 'no-touch-id' && PB.locked === false, r);
   let touch = true; const touchAsked = [];
   profiles._setTouchId(async reason => { touchAsked.push(reason); return touch; });
-  r = await IB(`dotInternal.profiles.update(${JSON.stringify(PB.id)}, { locked: true })`);
+  r = await IB(`epochInternal.profiles.update(${JSON.stringify(PB.id)}, { locked: true })`);
   check('lock on after Touch ID (mocked)', r.ok && PB.locked === true && JSON.parse(fs.readFileSync(path.join(PB.dir, 'profile.json'), 'utf8')).locked === true && touchAsked.length === 1, r);
   const closedB = new Promise(res => WB.win.once('closed', res));
   WB.win.close(); await closedB;
   check('closing its window closes it and locks it again', nWin() === 1 && !mainExports.windowOf(PB) && !profiles.isUnlocked(PB));
   touch = false;
-  r = await S(`dot.profiles.open(${JSON.stringify(PB.id)})`);
+  r = await S(`epoch.profiles.open(${JSON.stringify(PB.id)})`);
   check('a declined Touch ID opens no window', r.error === 'locked' && nWin() === 1, r);
   touch = true;
-  r = await S(`dot.profiles.open(${JSON.stringify(PB.id)})`);
+  r = await S(`epoch.profiles.open(${JSON.stringify(PB.id)})`);
   const WB2 = await until(() => mainExports.windowOf(PB));
   check('Touch ID confirmed: its window opens with its tabs restored', r.ok && !!WB2 && nWin() === 2
     && !!await until(() => WB2.tabs.list().tabs.some(t => t.url === BASE + '/?iso-b')), r);
   const setB2 = WB2.tabs.openSettings();
-  await until(() => WB2.tabs.wcOf(setB2) && !WB2.tabs.wcOf(setB2).isLoading() && WB2.tabs.wcOf(setB2).executeJavaScript(`typeof dotInternal === 'object'`));
-  r = await WB2.tabs.wcOf(setB2).executeJavaScript(`dotInternal.profiles.update(${JSON.stringify(PB.id)}, { locked: false })`, true);
+  await until(() => WB2.tabs.wcOf(setB2) && !WB2.tabs.wcOf(setB2).isLoading() && WB2.tabs.wcOf(setB2).executeJavaScript(`typeof epochInternal === 'object'`));
+  r = await WB2.tabs.wcOf(setB2).executeJavaScript(`epochInternal.profiles.update(${JSON.stringify(PB.id)}, { locked: false })`, true);
   check('lock off again (Touch ID first)', r.ok && PB.locked === false, r);
   WB2.tabs.close(setB2);
   // delete: two steps in settings, the folder to the (fake) Trash, its partitions queued; never the shared keys
-  const SETd = (await S(`dot.settings.open()`)).id; await loaded(SETd);
+  const SETd = (await S(`epoch.settings.open()`)).id; await loaded(SETd);
   const ID = js => W(SETd).executeJavaScript(js, true);
   await ID(`openSettingsSection('profiles'); openSettingsSection('startpage'); true`);
-  await until(() => ID(`typeof dotInternal === 'object'`));
-  r = await ID(`dotInternal.profiles.create({ name: 'Temp' })`);
+  await until(() => ID(`typeof epochInternal === 'object'`));
+  r = await ID(`epochInternal.profiles.create({ name: 'Temp' })`);
   const PC = r.ok && profiles.get(r.id);
   check('a profile made in settings opens no window unless asked', !!PC && nWin() === 2 && fs.existsSync(PC.dir), r);
   const binned = [], trashDir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-e2e-trash-'));
@@ -524,7 +524,7 @@ module.exports = async function pass45(h) {
     check('a profile window that will not close stops the delete', !!PW && refused.error === 'busy' && !!profiles.get(PC.id) && fs.existsSync(PC.dir) && !binned.length, { opened: opened.ok, refused });
     PW?.win.removeListener('close', hold);
   }
-  r = await ID(`dotInternal.profiles.remove(${JSON.stringify(PC.id)})`);
+  r = await ID(`epochInternal.profiles.remove(${JSON.stringify(PC.id)})`);
   const reg = JSON.parse(fs.readFileSync(path.join(userData, 'profiles.json'), 'utf8'));
   check('delete moves the folder to the Trash and queues its partitions, never rm', r.ok && !profiles.get(PC.id) && !fs.existsSync(PC.dir)
     && JSON.stringify(binned) === JSON.stringify([path.join('Profiles', PC.id)]) && reg.trash.includes(`Partitions/p-${PC.id}-home`)
@@ -532,7 +532,7 @@ module.exports = async function pass45(h) {
   profiles._setTrash(null); profiles._setTouchId(null);
   fs.rmSync(trashDir, { recursive: true, force: true });
   tabs.close(SETd); tabs.close(tA);
-  await S(`dot.tabs.activate(${F})`);
+  await S(`epoch.tabs.activate(${F})`);
   return { PB };
 };
 

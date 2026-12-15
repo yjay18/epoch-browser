@@ -2,10 +2,10 @@
 'use strict';
 const a = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
 const { Node, document, window } = require('./docs-dom-fixture')();
-window.DotChatMarkdown = { render: (md, opts) => require('../pages/chat-markdown').render(md, { ...opts, document }) };
+window.EpochChatMarkdown = { render: (md, opts) => require('../pages/chat-markdown').render(md, { ...opts, document }) };
 vm.runInNewContext(fs.readFileSync(require.resolve('../pages/docs-block-editor'), 'utf8'), { window, document, structuredClone });
 const parent = new Node('main'), root = new Node('article'); parent.append(root); const changes = [], links = []; let docExists = false;
-const editor = window.DotDocsBlockEditor.mount(root, { change: group => changes.push(group), docExists: () => docExists, link: url => links.push(url) });
+const editor = window.EpochDocsBlockEditor.mount(root, { change: group => changes.push(group), docExists: () => docExists, link: url => links.push(url) });
 const key = (key, extra = {}) => { const e = { key, target: root, preventDefault() { this.prevented = true; }, stopPropagation() {}, ...extra }; root.onkeydown(e); return e; };
 const set = md => editor.set(md), caret = (block, offset = 0, extra = {}) => editor.restore({ block, offset, ...extra });
 const type = text => { const s = window.getSelection(), n = s.anchorNode === root ? root.children[0] : (s.anchorNode.nodeType === 3 ? s.anchorNode.parentElement : s.anchorNode).closest('[data-leaf]') || (s.anchorNode.nodeType === 3 ? s.anchorNode.parentElement : s.anchorNode).closest('[data-block]'); n.textContent = text; window.getSelection().setBaseAndExtent(n.firstChild || n, text.length, n.firstChild || n, text.length); root.oninput(); };

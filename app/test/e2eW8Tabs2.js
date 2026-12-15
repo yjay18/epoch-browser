@@ -52,7 +52,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     for (const type of ['keyDown', 'keyUp']) settingsWC.sendInputEvent({ type, keyCode: 'Left' });
     check('W8 Tabs2 disabling fading restores awake appearance', !!await until(async () => !settings.get('fadeSleepingTabs') && JSON.stringify(await opacity()) === '[1,1]'));
     tabs.activate(front);
-    if (!W.dockOpen) await S('dot.chat.open()');
+    if (!W.dockOpen) await S('epoch.chat.open()');
     await until(() => W.dock && !W.dock.webContents.isLoading() && W.dock.webContents.executeJavaScript("typeof send==='function'")); wc = W.dock.webContents;
     const researchChat = await begin('Open colour and type research sources in two tabs');
     await until(() => C('!S.busy&&!S.live'), 30000);
@@ -83,7 +83,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
       tabs.activate(ids[0]);
       const members = tabs.groupOf(group.id).tabs, before = nav.of(P0).closed.slice();
       check('W8 Tabs2 research close fixture includes the active tab and sleeping tab', members.includes(tabs.activeId()) && tabs.list().tabs.some(t => t.id === ids[1] && t.sleeping));
-      const opened = await S(`dot.groups.menu(${group.id})`), menu = actions._lastMenu(), close = menu?.find(i => i.label === 'Close group');
+      const opened = await S(`epoch.groups.menu(${group.id})`), menu = actions._lastMenu(), close = menu?.find(i => i.label === 'Close group');
       check('W8 Tabs2 group menu records a Close group click', opened.ok && !!close);
       close?.click();
       check('W8 Tabs2 Close group removes every member and the group', members.every(id => !tabs.has(id)) && !tabs.groupOf(group.id));
@@ -102,6 +102,6 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     if (tabs.has(saved.active)) tabs.activate(saved.active);
     tabs.restoreActivity(Object.values(saved.activity.spaces).flatMap(s => s.tabs));
     chatModule._setDeps(null); settings.set('ai', saved.ai); settings.set('chat', saved.chat); settings.set('fadeSleepingTabs', saved.fade);
-    if (!saved.dock && W.dockOpen) await S('dot.chat.toggle()'); server.closeAllConnections(); await new Promise(r => server.close(r));
+    if (!saved.dock && W.dockOpen) await S('epoch.chat.toggle()'); server.closeAllConnections(); await new Promise(r => server.close(r));
   }
 };

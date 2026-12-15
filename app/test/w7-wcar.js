@@ -26,7 +26,7 @@ class Node{
 }
 const doc={createElement:t=>new Node(t),createElementNS:(_ns,t)=>new Node(t),activeElement:null};
 const walk=n=>[n,...n.children.flatMap(x=>typeof x==='object'?walk(x):[])],events=[];
-globalThis.dotWidgetGlyphs=require('../data/widget-glyphs.json');
+globalThis.epochWidgetGlyphs=require('../data/widget-glyphs.json');
 const w={type:'carousel',title:'Releases',source:{kind:'epoch',data:'bookmarks'},data:{items:[...sample.items,{title:'<img src=x onerror=bad()>',date:'2027-01-11'}]}};
 const body=K.render(w,doc,(...args)=>events.push(args),now),all=walk(body),track=all.find(n=>n.className==='carousel-track'),cards=all.filter(n=>n.className==='carousel-open');
 a.ok(walk(K.render({...w,display:'table'},doc)).some(n=>n.tagName==='table'));a.equal(cards.length,2);a.ok(all.some(n=>n.className==='carousel-title'&&n.textContent.includes('<img')));const img=all.find(n=>n.tagName==='img');a.equal(img.referrerPolicy,'no-referrer');a.equal(img.loading,'lazy');a.equal(img.alt,'');img.onload();a.equal(img.parentElement.dataset.state,'loaded');img.onerror();a.equal(img.parentElement.dataset.state,'error');a.ok(img.hidden);
@@ -73,4 +73,4 @@ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'epoch-w7-wcar-')),fetch=globalTh
  for(const source of ['history','bookmarks','downloads','reading-list'])a.equal(K.widget({id:'fixed',type:'carousel',source:{kind:'epoch',data:source}}).source.data,source);
  const saved=JSON.parse(fs.readFileSync(path.join(P.dir,'dashboards.json')));a.equal(saved.dashboards.find(x=>x.id===d.id).widgets.find(x=>x.id===original.id).display,'table');
  console.log('w7-wcar self-check ok · bounded data, mapping, dates, dot covers, grouping, input, draft switching and recipe media');
- }finally{service._setDeps({});globalThis.fetch=fetch;delete globalThis.dotWidgetGlyphs;fs.rmSync(tmp,{recursive:true,force:true});}})().catch(e=>{console.error(e);process.exitCode=1;});
+ }finally{service._setDeps({});globalThis.fetch=fetch;delete globalThis.epochWidgetGlyphs;fs.rmSync(tmp,{recursive:true,force:true});}})().catch(e=>{console.error(e);process.exitCode=1;});

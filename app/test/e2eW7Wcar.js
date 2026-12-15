@@ -55,7 +55,7 @@ module.exports=async({S,check,until,tabs,loaded,P0,mainExports,invoke})=>{
   if(tab)await require('./home-harness').closeDashboard(tabs,tab);
   if(chatId)await chat.remove(chatId);if(d&&store.draftOf(d.id))store.discard(d.id);if(d&&store.get(d.id))store.remove(d.id,store.state.revision);
   settings.set('ai',oldAI);settings.set('chat',oldChat);store.configure(oldPrefs);wr.dashboardId=oldDashboard;
-  for(const t of [...tabs.resourceTabs()])if(!initialTabs.has(t.id)&&tabs.has(t.id))tabs.close(t.id);if(tabs.has(previous))tabs.activate(previous);if(!wasDock&&wr.dockOpen)await S('dot.chat.toggle()');
+  for(const t of [...tabs.resourceTabs()])if(!initialTabs.has(t.id)&&tabs.has(t.id))tabs.close(t.id);if(tabs.has(previous))tabs.activate(previous);if(!wasDock&&wr.dockOpen)await S('epoch.chat.toggle()');
   server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
  }
 };

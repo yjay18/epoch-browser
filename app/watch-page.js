@@ -23,8 +23,8 @@ function watchPage(op, arg = {}) {
     return {css:path(e),tag:e.localName,attrs,anchor:anchor?value(anchor):'',pattern:m?{kind:'number',prefix:m[1].slice(0,80),suffix:m[3].slice(0,80)}:{kind:'text',prefix:v.slice(0,60),suffix:''}};
   };
   const query = s => {try{return [...document.querySelectorAll(s)].slice(0,100);}catch{return [];}};
-  if(op==='cleanup'){window.__dotWatchPicker?.cleanup();delete window.__dotWatchPicker;return true;}
-  if(op==='result')return window.__dotWatchPicker?.result||null;
+  if(op==='cleanup'){window.__epochWatchPicker?.cleanup();delete window.__epochWatchPicker;return true;}
+  if(op==='result')return window.__epochWatchPicker?.result||null;
   if(op==='outline'){
     // An RSS/Atom feed has no laid-out text: Chromium shows application/rss+xml as plain text and text/xml in its XML
     // viewer (the source nodes are kept, unrendered). Its items by title, date, summary and link.
@@ -50,14 +50,14 @@ function watchPage(op, arg = {}) {
   }
   if(op==='candidate'){const es=query(arg.css).filter(e=>value(e)!==null);return es.length===1?{value:value(es[0]),locator:locator(es[0])}:null;}
   if(op==='pick') {
-    window.__dotWatchPicker?.cleanup();
+    window.__epochWatchPicker?.cleanup();
     const colors=arg.colors||{},accent=typeof colors.accent==='string'?colors.accent:'#ff6a2b',bg=typeof colors.panel==='string'?colors.panel:'#151516',fg=typeof colors.fg==='string'?colors.fg:'#ecebe6';
     const host=document.createElement('div');host.dataset.epochWatchUi='true';host.style.cssText='all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483647';
     const root=host.attachShadow({mode:'closed'}),outline=document.createElement('div'),label=document.createElement('div');
     outline.style.cssText='position:fixed;border:2px solid;border-radius:4px;box-sizing:border-box;pointer-events:none';outline.style.borderColor=accent;
     label.style.cssText='position:fixed;top:14px;left:14px;padding:12px 16px;font:12px ui-monospace,monospace;border-radius:8px;pointer-events:none';label.style.background=bg;label.style.color=fg;label.textContent='Watch · Click a value · Esc cancels';
     root.append(outline,label);document.documentElement.append(host);
-    const state={result:null,cleanup(){if(frame&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(frame);frame=0;document.removeEventListener('pointermove',move,true);document.removeEventListener('click',click,true);document.removeEventListener('keydown',key,true);host.remove();}};window.__dotWatchPicker=state;
+    const state={result:null,cleanup(){if(frame&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(frame);frame=0;document.removeEventListener('pointermove',move,true);document.removeEventListener('click',click,true);document.removeEventListener('keydown',key,true);host.remove();}};window.__epochWatchPicker=state;
     const box=n=>{const b=n.getBoundingClientRect();if(b.width||b.height||!document.createRange)return b;const r=document.createRange();r.selectNodeContents(n);return r.getBoundingClientRect();};
     // The value under the pointer, even when it takes no pointer events, sits under an overlay or is split into digit spans (§170).
     // shortcut: scans at most 5000 elements per move, index the boxes once if large pages feel slow.

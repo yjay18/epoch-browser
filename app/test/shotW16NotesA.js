@@ -11,7 +11,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     await until('W16 dark editor', () => C("document.documentElement.dataset.epochTheme==='dot-dark'&&!!document.querySelector('.doc-word-count')&&!!document.querySelector('.doc-editor mark')"));
     await C("(()=>{const e=document.querySelector('.doc-editor'),n=e.querySelector('p').firstChild;e.focus();getSelection().setBaseAndExtent(n,0,n,6);return true})()");
     await until('W16 formatting bar', () => C("!document.querySelector('.doc-format-bar').hidden")); await sleep(settle); await shoot(p + 'w16-notes-tools-dark');
-    await C("getSelection().collapseToEnd();document.querySelector('.doc-title').focus();DotDocs.findFocused();const q=document.querySelector('.doc-find-query');q.value='thought';q.dispatchEvent(new Event('input'));true");
+    await C("getSelection().collapseToEnd();document.querySelector('.doc-title').focus();EpochDocs.findFocused();const q=document.querySelector('.doc-find-query');q.value='thought';q.dispatchEvent(new Event('input'));true");
     await until('W16 find matches', () => C("CSS.highlights.get('doc-find')?.size>0")); await sleep(settle); await shoot(p + 'w16-notes-find-dark');
     plugins.configure({ theme: 'dot-light' }); await looks.apply(wc, profile, 'docs'); await until('W16 light editor', () => C("document.documentElement.dataset.epochTheme==='dot-light'"));
     await C("document.querySelector('[aria-label=\"Close find\"]').click();document.querySelector('#docsPage').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',metaKey:true,shiftKey:true,bubbles:true,cancelable:true}));true");
@@ -22,7 +22,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     await selectPanelNote(nwc, doc.id, until); await looks.apply(nwc, profile, 'docs');
     await until('W16 panel editor', () => N("!!window.docsEditor&&!!document.querySelector('.doc-find-bar')"));
     for (const view of [W.notesView, W.panelBar, W.panelFrame, W.panelDivider, W.sidebarView]) if (view?.getVisible()) { await fit(view.webContents, view.getBounds()); fitted.push(view.webContents); }
-    await N("document.querySelector('.doc-title').focus();DotDocs.findFocused();const q=document.querySelector('.doc-find-query');q.value='thought';q.dispatchEvent(new Event('input'));document.querySelector('.doc-find-row button[aria-expanded]').click();true");
+    await N("document.querySelector('.doc-title').focus();EpochDocs.findFocused();const q=document.querySelector('.doc-find-query');q.value='thought';q.dispatchEvent(new Event('input'));document.querySelector('.doc-find-row button[aria-expanded]').click();true");
     await until('W16 panel light find', () => N("document.documentElement.dataset.epochTheme==='dot-light'&&!document.querySelector('.doc-replace-row').hidden")); await sleep(settle); await shoot(p + 'w16-notes-panel-light');
   } finally {
     for (const wc of fitted) if (!wc.isDestroyed()) { await wc.executeJavaScript('document.activeElement?.blur();true').catch(() => {}); await unfit(wc).catch(() => {}); }

@@ -14,7 +14,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
   const final = (p, js) => p.view.webContents.executeJavaScript(js).catch(e => { if (!/disposed/.test(e.message)) throw e; return { ok: true, closed: true }; });
   try {
     await loaded(tab, url); const wc = tabs.wcOf(tab);
-    await S('dot.chat.open()'); await until(() => W.dock && !W.dock.webContents.isLoading()); const chat = W.dock.webContents, C = js => chat.executeJavaScript(js);
+    await S('epoch.chat.open()'); await until(() => W.dock && !W.dock.webContents.isLoading()); const chat = W.dock.webContents, C = js => chat.executeJavaScript(js);
     check('D: composer has an accessible + menu and shortcut', await C(`document.querySelector('#addAttachment').getAttribute('aria-controls')==='attachmentMenu' && document.querySelector('#selectPage').textContent.includes('⌘⇧S')`));
     await C(`document.querySelector('#addAttachment').click(); true`);
     check('D: + opens Select on page', await C(`!document.querySelector('#attachmentMenu').hidden`));
@@ -66,7 +66,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
         return !S.busy && $('send').disabled && !$('attachmentWait').hidden &&
           $('attachmentProgress').textContent === 'Preparing selection…' && $('input').value === 'open example.com';
       })()`));
-      check('399 an old request cannot stop the pending capture', !(await C('dotChat.cancelSelection(999999)')).ok && !signal.aborted);
+      check('399 an old request cannot stop the pending capture', !(await C('epochChat.cancelSelection(999999)')).ok && !signal.aborted);
       await C(`$('cancelAttachment').click(); true`);
       const aborted = !!await until(() => signal.aborted);
       release();
@@ -88,11 +88,11 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
       return !!first && selection?.id === first && !$('selectionChip').hidden && $('attachmentWait').hidden && $('input').value === 'My draft';
     })()`));
     await C('newChat()');
-    pickerPromise = C('dotChat.selectPage()');
+    pickerPromise = C('epochChat.selectPage()');
     await until(() => selection.pending.has(W)); let p = selection.pending.get(W);
     if (!p) throw new Error('no picker: ' + JSON.stringify(await Promise.race([pickerPromise, new Promise(r => setTimeout(r, 2000, 'pending'))])));
     await until(() => !p.view.webContents.isLoading());
-    check('D: picker has a separate WebContents and page cannot read it', p.view.webContents !== wc && await wc.executeJavaScript(`!window.dotSelection && !document.querySelector('#area')`));
+    check('D: picker has a separate WebContents and page cannot read it', p.view.webContents !== wc && await wc.executeJavaScript(`!window.epochSelection && !document.querySelector('#area')`));
     check('399 a picker without a draft control has its own Cancel', !!await until(() => p.view.webContents.executeJavaScript(`
       document.getElementById('page').naturalWidth > 0 && !document.getElementById('cancel').hidden &&
       document.getElementById('cancel').getBoundingClientRect().width > 0`)));
@@ -101,7 +101,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
     if (!closed) p.end();
     const cancelled = await pickerPromise;
     check('D: cancelling leaves no attachment or overlay', closed && cancelled.error === 'cancelled' && !selection.pending.has(W));
-    pickerPromise = C('dotChat.selectPage()'); await until(() => selection.pending.has(W)); p = selection.pending.get(W);
+    pickerPromise = C('epochChat.selectPage()'); await until(() => selection.pending.has(W)); p = selection.pending.get(W);
     await until(() => !p.view.webContents.isLoading());
     const point = await wc.executeJavaScript(`(b=>({x:(b.x+5)*devicePixelRatio/devicePixelRatio,y:(b.y+5)}))(document.querySelector('#metric').getBoundingClientRect())`);
     const picker = p.view.webContents;
@@ -155,7 +155,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
       if (id === archive && n === 2 && miss) { miss = false; return null; }
       return originalFrame(id, n);
     };
-    await S('dot.ghosts.open()'); await until(() => W.ghostView && !W.ghostView.webContents.isLoading()); const G = js => W.ghostView.webContents.executeJavaScript(js);
+    await S('epoch.ghosts.open()'); await until(() => W.ghostView && !W.ghostView.webContents.isLoading()); const G = js => W.ghostView.webContents.executeJavaScript(js);
     // The test window is never shown, so the panel would report document.hidden and never poll replays; keep it 'visible'.
     replayThrottling = W.ghostView.webContents.getBackgroundThrottling();
     W.ghostView.webContents.setBackgroundThrottling(false);
@@ -167,7 +167,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
       await G(`replayLinks.get(${g.id}) === ${JSON.stringify(recording.id)}`));
     const route = () => require('../ghost').list(P0).find(row => row.id === g.id);
     const space = route().space, oldLabel = tabs.spaces.labelOf(space);
-    const rename = label => S(`dot.spaces.rename(${JSON.stringify(space)}, ${JSON.stringify(label)})`);
+    const rename = label => S(`epoch.spaces.rename(${JSON.stringify(space)}, ${JSON.stringify(label)})`);
     try {
       await rename('Rail planning');
       check('a running task shows the renamed space and keeps its original route', !!await until(() =>
@@ -295,16 +295,16 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
       check('355 background Ghost replay, frame and task reads leave the active window alone',
         other!==W && mainExports.windowOf(P0)===other && polls.length===4 && polls.every(Boolean), polls);
       const read = await W.shellView.webContents.executeJavaScript(`Promise.all([
-        dot.feedback.status(),dot.sidebar.state(),dotExternalApps.state(),dot.extensions.bar(),
-        dot.sources.commands(),dot.trail.get(),dot.downloads.list(),dot.voice.state()
+        epoch.feedback.status(),epoch.sidebar.state(),epochExternalApps.state(),epoch.extensions.bar(),
+        epoch.sources.commands(),epoch.trail.get(),epoch.downloads.list(),epoch.voice.state()
       ]).then(a=>a.map(x=>x.ok))`);
       check('388 background bar refreshes leave shortcuts and agent prompts in the current window',
         mainExports.windowOf(P0)===other && require('../tabs').of(P0)===other.tabs && read.every(Boolean), read);
-      const models = await W.shellView.webContents.executeJavaScript(`Promise.all([dot.ai.providers(),dot.ai.models()]).then(a=>a.map(x=>x.ok))`);
+      const models = await W.shellView.webContents.executeJavaScript(`Promise.all([epoch.ai.providers(),epoch.ai.models()]).then(a=>a.map(x=>x.ok))`);
       check('413 background model lists keep shortcuts and prompts in the current window',
         models.every(Boolean) && mainExports.windowOf(P0)===other && require('../tabs').of(P0)===other.tabs, models);
       // Force the retained dashboard's 30-second poll, independent of how fast this machine loads a second window.
-      const board = await tabs.wcOf(watched.tabId).executeJavaScript('dotDashboard.current().then(r=>r.ok && r.id)');
+      const board = await tabs.wcOf(watched.tabId).executeJavaScript('epochDashboard.current().then(r=>r.ok && r.id)');
       check('401 refreshing a retained dashboard leaves shortcuts and agent prompts in the active window',
         board===dashboard.id && mainExports.windowOf(P0)===other && require('../tabs').of(P0)===other.tabs,
         { rightBoard: board===dashboard.id, rightWindow: mainExports.windowOf(P0)===other });
@@ -317,7 +317,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
     check('355 closing Ghost tabs stops polling and pauses replay, even when the retained view reports visible',
       !!await until(()=>G("!panelOpen && !replayTimer && !runsTimer && [...players.values()].every(p=>!p.playing && !p.loading && !p.img.hasAttribute('src'))")));
     check('355 closing the panel does not end the live task', (await replays.of(P0).list()).some(r=>r.id===recording.id && r.live));
-    await S("dot.ghosts.open()");
+    await S("epoch.ghosts.open()");
     check('355 reopening restarts one set of updates and preserves the paused player',
       !!await until(()=>G("!!(panelOpen && replayTimer && runsTimer && [...players.values()].some(p=>p.run.owner==='Phase D fixture' && !p.playing))")));
     await until(() => player('return !!p.shown && !p.loading'));
@@ -334,7 +334,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
     try {
       W.panelReplay = receipt;
       check('387 switching recording off revokes even the latest command shortcut',
-        wasLinked && !replays.recordings(receipt, P0).length && (await S('dot.agent.replay(900002)')).error === 'unavailable');
+        wasLinked && !replays.recordings(receipt, P0).length && (await S('epoch.agent.replay(900002)')).error === 'unavailable');
     } finally { W.panelReplay = previous; }
     await G('refreshReplays(true)');
     check('turning replay off removes all links and decoded frames', await G(`!replayLinks.size && !players.size && !replayRows.size &&
@@ -344,8 +344,8 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
   } finally {
     if (originalFrame) replays.of(P0).frame = originalFrame;
     selection.pending.get(W)?.end(); if (pickerPromise) await pickerPromise.catch(() => {}); g?.close();
-    settings.set('ghost', oldGhost); if (W.ghostsOpen) await S('dot.ghosts.open()');
+    settings.set('ghost', oldGhost); if (W.ghostsOpen) await S('epoch.ghosts.open()');
     if (replayThrottling !== undefined && !W.ghostView.webContents.isDestroyed()) W.ghostView.webContents.setBackgroundThrottling(replayThrottling);
-    if (!oldDock && W.dockOpen) await S('dot.chat.toggle()'); tabs.close(tab); if (tabs.wcOf(oldActive)) tabs.activate(oldActive); server.close();
+    if (!oldDock && W.dockOpen) await S('epoch.chat.toggle()'); tabs.close(tab); if (tabs.wcOf(oldActive)) tabs.activate(oldActive); server.close();
   }
 };

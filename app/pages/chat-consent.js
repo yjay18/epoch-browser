@@ -2,7 +2,7 @@
 'use strict';
 (() => {
   const node = (tag, cls, text) => { const e = document.createElement(tag); e.className = cls; if (text) e.textContent = text; return e; };
-  window.DotChatConsent = {
+  window.EpochChatConsent = {
     render(message, chatId, previous) {
       return (message.consentCards || []).map(card => {
         const old = previous?.querySelector(`[data-consent="${CSS.escape(card.id)}"]`);
@@ -23,7 +23,7 @@
           async function answer(yes) {
             for (const b of actions.children) b.disabled = true;
             try {
-              const r = await window.dotChat.consent(chatId, message.id, card.id, yes);
+              const r = await window.epochChat.consent(chatId, message.id, card.id, yes);
               if (!r.ok) { box.append(node('span', 'err', 'Card expired')); }
             } catch { box.append(node('span', 'err', 'Could not answer')); }
             document.getElementById('input').focus();
@@ -41,7 +41,7 @@
             }
           };
         }
-        if (!old) window.DotPageMotion?.animate(box, [{ opacity: 0, transform: 'translateY(4px) scale(.98)' }, { opacity: 1, transform: 'none' }], '--t-base');
+        if (!old) window.EpochPageMotion?.animate(box, [{ opacity: 0, transform: 'translateY(4px) scale(.98)' }, { opacity: 1, transform: 'none' }], '--t-base');
         return box;
       });
     }

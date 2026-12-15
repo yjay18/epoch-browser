@@ -20,12 +20,12 @@
     const p = target(), seq = ++request;
     if (!p || ownerTarget && ownerTarget.tabId !== p.tabId && !comparing) render(null);
     if (!p) return;
-    const s = await call(dot.siteStyles.state(p));
+    const s = await call(epoch.siteStyles.state(p));
     if (seq === request && matches(p)) render(s.ok ? s : null);
   }
   async function resolve(op) {
     const p = ownerTarget || target(); if (!p) return;
-    const r = await call(dot.siteStyles.resolve(p, op, ['keep', 'undo', 'compare'].includes(op) ? draftId : undefined));
+    const r = await call(epoch.siteStyles.resolve(p, op, ['keep', 'undo', 'compare'].includes(op) ? draftId : undefined));
     if (!r.ok) echo(errText(r));
     refresh();
   }
@@ -40,6 +40,6 @@
   $('#siteStyleUndo').onclick = () => resolve('undo');
   $('#siteStyleRemove').onclick = () => resolve('remove');
   $('#siteStyleEnabled').onchange = e => resolve(e.target.value);
-  dot.on('site-styles:update', s => { if (matches(s) || comparing && s?.tabId === ownerTarget?.tabId) refresh(); });
-  dot.on('tabs:update', refresh); dot.on('tab:active', refresh); refresh();
+  epoch.on('site-styles:update', s => { if (matches(s) || comparing && s?.tabId === ownerTarget?.tabId) refresh(); });
+  epoch.on('tabs:update', refresh); epoch.on('tab:active', refresh); refresh();
 })();

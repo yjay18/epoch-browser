@@ -32,7 +32,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
       const current = tabs.wcOf(tab);
       if (!current || current.isDestroyed() || current.isLoading() || current.getURL() !== chatURL || tabs.activeId() !== tab) return false;
       const frame = current.mainFrame;
-      if (!await current.executeJavaScript("document.readyState==='complete'&&typeof send==='function'&&!!window.dotDocs&&!!window.DotDocs")) return false;
+      if (!await current.executeJavaScript("document.readyState==='complete'&&typeof send==='function'&&!!window.epochDocs&&!!window.EpochDocs")) return false;
       if (tabs.wcOf(tab) !== current || current.isDestroyed() || current.isLoading() || current.getURL() !== chatURL || current.mainFrame !== frame || tabs.activeId() !== tab) return false;
       wc = current; return true;
     }, 10000)) throw Error('Docs Chat page did not finish loading');
@@ -55,7 +55,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     const paneId = viewer.session(P0, chatId, W, wc).state().pages.find(p => p.docId === docId).id;
     await invoke('chat:viewer', wc, { chatId, action: 'promote', id: paneId }); docTab = tabs.list().tabs.find(t => t.url === lastLink)?.id; await loaded(docTab);
     const dwc = tabs.wcOf(docTab), D = js => dwc.executeJavaScript(js); await until(() => D("!!window.docsEditor&&!!document.querySelector('.doc-markdown h1')"));
-    check('W9 Docs Open as tab opens the doc route', !!docTab && await D("!!window.dotDocs&&!window.dotChat&&document.title==='Research report'"));
+    check('W9 Docs Open as tab opens the doc route', !!docTab && await D("!!window.epochDocs&&!window.epochChat&&document.title==='Research report'"));
     check('W11 Docs opens directly into its in-place editor', await D("document.querySelector('.doc-editor').isContentEditable&&!document.querySelector('textarea.doc-editor')&&![...document.querySelectorAll('.docs-actions button')].some(b=>b.textContent==='Edit')"));
     await D(replace('.doc-editor', '# Owner edit\n\nAutosaved', true));
     const call = require('../docs-tools').session({ profile: P0, chatId });
@@ -87,12 +87,12 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     const owner = store.add({ title: 'Owner attachment', markdown: 'owner-attachment-evidence' }); ids.push(owner.id);
     const rows = await invoke('chat:mentions', wc, {}); check('W9 Docs metadata inventory contains titles only', rows.rows.some(r => r.id === owner.id && r.kind === 'doc' && r.markdown === undefined));
     const attachText = '@Owner attachment Summarise this doc'; phase = 0; script = [{ name: 'doc_update', input: { id: owner.id, append: '\nAttached turn update' } }];
-    await C(`$('input').value=${JSON.stringify(attachText)};dotChat.send($('input').value,{chatId:S.chatId,provider:'custom',model:'w9-docs-model',mentions:[{kind:'doc',id:'${owner.id}'}],mentionSpans:[{start:0,end:17}]});true`);
+    await C(`$('input').value=${JSON.stringify(attachText)};epochChat.send($('input').value,{chatId:S.chatId,provider:'custom',model:'w9-docs-model',mentions:[{kind:'doc',id:'${owner.id}'}],mentionSpans:[{start:0,end:17}]});true`);
     check('W9 Docs attached owner doc reaches the model and edits without a card', !!await until(() => store.get(owner.id).markdown.includes('Attached turn update'), 30000) && requests.some(r => JSON.stringify(r.messages).includes('owner-attachment-evidence')));
     await until(() => C('!S.busy'), 10000);
     const badTab = tabs.create({ url: base + '/web' }); await loaded(badTab);
     for (const channel of ['docs:list', 'docs:get', 'docs:update', 'docs:save', 'docs:lock']) check('W9 Docs rejects web sender ' + channel, (await invoke(channel, tabs.wcOf(badTab), { id: docId })).error === 'forbidden'); tabs.close(badTab, { quiet: true });
-    await S('dot.chat.open()'); await until(() => W.dock && !W.dock.webContents.isLoading() && W.dock.webContents.executeJavaScript("typeof send==='function'&&!!window.dotDocs"));
+    await S('epoch.chat.open()'); await until(() => W.dock && !W.dock.webContents.isLoading() && W.dock.webContents.executeJavaScript("typeof send==='function'&&!!window.epochDocs"));
     const K = js => W.dock.webContents.executeJavaScript(js); script = [{ name: 'doc_create', input: { title: 'Dock report', markdown: '# Dock report\n\nLocal evidence.' } }]; phase = 0;
     await K("newChat();S.provider='custom';S.model='w9-docs-model';$('input').value='Write a short doc about the fixture';send();true");
     await until(() => K('!!S.chatId&&!S.busy&&!S.live'), 30000); const dockId = await K('S.chatId'); chats.push(dockId); const dockDoc = (await chat.getChat(dockId)).chat.messages.at(-1).docs?.[0]?.id; ids.push(dockDoc);
@@ -121,7 +121,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
       const d = store.add({ title: 'Teardown ' + kind + action, markdown: 'Before' }); ids.push(d.id);
       const id = tabs.create({ url: kind === 'docs' ? require('../tabs').normalizeInput(docs.link(d.id)).url : require('../tabs').CHAT_URL }); ids.push({ tab: id }); await loaded(id);
       const twc = tabs.wcOf(id), T = js => twc.executeJavaScript(js);
-      await until(() => T(kind === 'docs' ? '!!window.docsEditor' : '!!window.DotDocs&&!!window.dotDocs'));
+      await until(() => T(kind === 'docs' ? '!!window.docsEditor' : '!!window.EpochDocs&&!!window.epochDocs'));
       const selector = kind === 'chat' ? '#viewerContent .docs-host:not([hidden]) .doc-editor' : '.doc-editor';
       if (kind === 'chat') {
         await T(`openChat('${chatId}').then(()=>true)`);
@@ -157,7 +157,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     check('W9 Docs stopped permission releases the standalone run', (await S("agent('do','Continue the report')")).ok);
     agent.setProvider(null);
     await S('closePanel();true');
-    await S('dot.incognito.open()'); privateP = await until(() => incognito.childOf(P0)); privateW = mainExports.windowOf(privateP);
+    await S('epoch.incognito.open()'); privateP = await until(() => incognito.childOf(P0)); privateW = mainExports.windowOf(privateP);
     const ps = docs.of(privateP), privateTool = require('../docs-tools').session({ profile: privateP, chatId: 'eeeeeeeeeeeeeeee' }), beforeFiles = fs.readdirSync(path.join(P0.dir, 'docs')).sort();
     const pd = await privateTool('doc_create', { title: 'Private report', markdown: 'private-memory-evidence' }); await privateTool('doc_update', { id: pd.id, append: '\nPrivate update' });
     check('W9 Docs private window uses only its memory store', !privateW.win.isVisible() && ps.get(pd.id).markdown.includes('Private update') && !store.has(pd.id) && JSON.stringify(beforeFiles) === JSON.stringify(fs.readdirSync(path.join(P0.dir, 'docs')).sort()));
@@ -184,7 +184,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
       tabs.close(id, { quiet: true });
       if (!await until(() => !tabs.has(id))) closeError ||= Error('Docs tab did not finish closing: ' + id);
     }
-    if (tabs.has(saved.active)) tabs.activate(saved.active); if (!saved.dock && W.dockOpen) await S('dot.chat.toggle()');
+    if (tabs.has(saved.active)) tabs.activate(saved.active); if (!saved.dock && W.dockOpen) await S('epoch.chat.toggle()');
     agent.setProvider(null); chatModule._setDeps(null); settings.set('ai', saved.ai); settings.set('chat', saved.chat); settings.set('backgroundAgent', saved.backgroundAgent); server.closeAllConnections(); await new Promise(r => server.close(r));
     if (closeError) throw closeError;
   }

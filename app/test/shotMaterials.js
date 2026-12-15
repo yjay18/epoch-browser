@@ -57,7 +57,7 @@ module.exports = async ({ p, profile, until, fit, unfit, shoot, sleep, settle })
     }
     const home = tabs.create({ homeDefault: false }); homeWC = tabs.wcOf(home);
     homeThrottling = homeWC.getBackgroundThrottling();
-    await until('material Home loaded', () => !homeWC.isLoading() && execute(homeWC, '!!window.DotThemeHost && !!document.querySelector(".dotted-clock")'));
+    await until('material Home loaded', () => !homeWC.isLoading() && execute(homeWC, '!!window.EpochThemeHost && !!document.querySelector(".dotted-clock")'));
     const homeLook = async (theme, look) => {
       await until('material Home live look ' + theme, () => execute(homeWC, `document.documentElement.dataset.epochTheme === ${JSON.stringify(theme)} && document.documentElement.dataset.dottedLook === ${JSON.stringify(look)}`));
     };
@@ -67,13 +67,13 @@ module.exports = async ({ p, profile, until, fit, unfit, shoot, sleep, settle })
       await until('material Home fonts ' + name, () => execute(homeWC, 'document.fonts.status === "loaded"'));
       try {
         // Hidden hosts release their canvas; freeze renders synchronously without animation frames.
-        await until('material Home freeze ' + name, () => execute(homeWC, `DotThemeHost.freeze({ design: 'kinetic', look: document.documentElement.dataset.dottedLook, moment: 'launch', t: 1, shape: 1, state: 'start', time: ${Date.UTC(2026, 10, 5, 14, 22)} })`));
-        await until('material Home frozen frame ' + name, () => execute(homeWC, 'window.__frameReady === true && DotThemeHost.status().mounted && !!document.querySelector(".dotted-clock").textContent'));
-        if (await execute(homeWC, 'DotThemeHost.status().fallback')) throw Error('material Home fallback ' + name);
+        await until('material Home freeze ' + name, () => execute(homeWC, `EpochThemeHost.freeze({ design: 'kinetic', look: document.documentElement.dataset.dottedLook, moment: 'launch', t: 1, shape: 1, state: 'start', time: ${Date.UTC(2026, 10, 5, 14, 22)} })`));
+        await until('material Home frozen frame ' + name, () => execute(homeWC, 'window.__frameReady === true && EpochThemeHost.status().mounted && !!document.querySelector(".dotted-clock").textContent'));
+        if (await execute(homeWC, 'EpochThemeHost.status().fallback')) throw Error('material Home fallback ' + name);
         await fit(shell, owner.shellView.getBounds()); fitted.add(shell);
         await sleep(settle); await shoot(p + `materials-${name}-7-home`, [], { on: owner });
       } finally { // an active, unthrottled Home keeps drawing its art and starves the shell in the full run
-        await execute(homeWC, 'DotThemeHost.freeze(null)').catch(() => {}); homeWC.setBackgroundThrottling(homeThrottling); tabs.activate(ids.white);
+        await execute(homeWC, 'EpochThemeHost.freeze(null)').catch(() => {}); homeWC.setBackgroundThrottling(homeThrottling); tabs.activate(ids.white);
       }
     };
     for (const material of MATERIALS) {

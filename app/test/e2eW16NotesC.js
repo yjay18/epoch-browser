@@ -35,7 +35,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     for (const channel of ['docs:image-add', 'docs:image-read', 'docs:export']) await verify('W16C web sender blocked ' + channel, (await invoke(channel, web, {})).error === 'forbidden');
     tabs.activate(tab);
     for (const type of ['image/jpeg', 'image/webp', 'image/gif']) {
-      const r = await N(`(async()=>{const canvas=document.createElement('canvas');canvas.width=canvas.height=2;const url=canvas.toDataURL(${JSON.stringify(type)});const bytes=${type === 'image/gif' ? "Uint8Array.from(atob('R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw=='),c=>c.charCodeAt(0))" : "Uint8Array.from(atob(url.split(',')[1]),c=>c.charCodeAt(0))"};return dotDocs.imageAdd(${JSON.stringify(d.id)},bytes);})()`);
+      const r = await N(`(async()=>{const canvas=document.createElement('canvas');canvas.width=canvas.height=2;const url=canvas.toDataURL(${JSON.stringify(type)});const bytes=${type === 'image/gif' ? "Uint8Array.from(atob('R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw=='),c=>c.charCodeAt(0))" : "Uint8Array.from(atob(url.split(',')[1]),c=>c.charCodeAt(0))"};return epochDocs.imageAdd(${JSON.stringify(d.id)},bytes);})()`);
       await verify('W16C still image re-encodes ' + type, !!r?.ok && r.reference.endsWith('.png'), { type, result: r });
       if (r?.ok) store.purgeTrash();
     }
@@ -47,12 +47,12 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
       currentView = view;
       await renderer(view)(`(()=>{const e=document.querySelector('.doc-editor');e.focus();const r=document.createRange();r.selectNodeContents(e);r.collapse(false);getSelection().removeAllRanges();getSelection().addRange(r);const dt=new DataTransfer();dt.items.add(new File([Uint8Array.from(${JSON.stringify([...png])})],'fixture.png',{type:'image/png'}));e.dispatchEvent(${kind === 'paste' ? "new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true})" : "new DragEvent('drop',{dataTransfer:dt,bubbles:true,cancelable:true})"});return true;})()`);
       await verify('W16C ' + surface + ' imports and paints an image', !!await until(() => renderer(view)("!!document.querySelector('.doc-image img')?.naturalWidth")));
-      await renderer(view)('window.DotDocs.leave()'); await renderer(view)('window.DotDocs.resume();true');
+      await renderer(view)('window.EpochDocs.leave()'); await renderer(view)('window.EpochDocs.resume();true');
       const reference = assets.refs(store.get(d.id).markdown).at(-1); if (reference) refs.push(assets.reference(reference));
       await verify('W16C ' + surface + ' saves only the asset reference', !!reference && !store.get(d.id).markdown.includes('base64'));
       await renderer(view)("document.querySelector('.doc-image').focus();true"); view.sendInputEvent({ type: 'keyDown', keyCode: 'Backspace' }); view.sendInputEvent({ type: 'keyUp', keyCode: 'Backspace' });
       await verify('W16C ' + surface + ' Backspace deletes image block', !!await until(() => renderer(view)("!document.querySelector('.doc-image')")));
-      await renderer(view)('window.DotDocs.leave()'); await renderer(view)('window.DotDocs.resume();true');
+      await renderer(view)('window.EpochDocs.leave()'); await renderer(view)('window.EpochDocs.resume();true');
       // Give the other live editor a saved revision before continuing.
       await until(() => (surface === 'tab' ? panel : wc).executeJavaScript(`window.docsEditor?.markdown===${JSON.stringify(store.get(d.id).markdown)}`));
     }

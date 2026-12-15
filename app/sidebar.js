@@ -270,7 +270,7 @@ function register(c) {
       const result = settings.of(P).set('sidebar', { ...config(P), notes: p.enabled, ...(p.enabled ? { enabled: true } : {}) });
       sync(W); ctx.layoutWindow(W); return result;
     } finally {
-      for (const wc of views) if (!wc.isDestroyed()) wc.executeJavaScript('window.DotDocs?.resume(); true').catch(() => {});
+      for (const wc of views) if (!wc.isDestroyed()) wc.executeJavaScript('window.EpochDocs?.resume(); true').catch(() => {});
     }
   });
   c.handle('sidebar:notes-open', (p, { W }) => {

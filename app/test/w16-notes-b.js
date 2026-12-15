@@ -21,28 +21,28 @@ async function workspaceRegression(panel) {
   document.querySelector = s => s === '#docsPage' ? root : s.startsWith('.notes-tree ') ? root.querySelector('.notes-tree').querySelector(s.slice(12)) : root.querySelector(s);
   document.querySelectorAll = s => root.querySelectorAll(s);
   window.addEventListener = window.removeEventListener = () => {};
-  window.DotNotesSyntax = syntax;
-  window.DotChatMarkdown = { render: (md, options) => require('../pages/chat-markdown').render(md, { ...options, document }) };
+  window.EpochNotesSyntax = syntax;
+  window.EpochChatMarkdown = { render: (md, options) => require('../pages/chat-markdown').render(md, { ...options, document }) };
   const store = docs.create({ incognito: true });
   try {
     const note = store.add({ title: 'Selection fixture', markdown: '#tag [[Target]]' });
     const ok = fn => async (...args) => ({ ok: true, ...fn(...args) });
     let delayId, release, organising; const exports = [];
     const loading = new Promise(resolve => { release = resolve; });
-    window.dotDocs = { export: async p => { exports.push(p); return { ok: true }; }, pin: ok((id, pinned) => ({ doc: store.pin(id, pinned) })), templateSave: ok(id => ({ template: store.templates.add(store.get(id).title, store.get(id).markdown) })), list: ok(() => ({ docs: store.list() })), workspace: ok(() => store.workspace()), tags: ok(() => ({ tags: store.tags() })), linkedFrom: ok(id => ({ docs: store.linkedFrom(id) })), get: async id => { if (id === delayId) await loading; return { ok: true, doc: store.get(id), canSave: !panel }; }, create: ok(p => { const doc = store.add(p); delayId = doc.id; return { doc }; }), lock: async () => {}, onChange: fn => store.onChange((id, event) => fn({ id, ...event })), onSuggestionResult() {} };
+    window.epochDocs = { export: async p => { exports.push(p); return { ok: true }; }, pin: ok((id, pinned) => ({ doc: store.pin(id, pinned) })), templateSave: ok(id => ({ template: store.templates.add(store.get(id).title, store.get(id).markdown) })), list: ok(() => ({ docs: store.list() })), workspace: ok(() => store.workspace()), tags: ok(() => ({ tags: store.tags() })), linkedFrom: ok(id => ({ docs: store.linkedFrom(id) })), get: async id => { if (id === delayId) await loading; return { ok: true, doc: store.get(id), canSave: !panel }; }, create: ok(p => { const doc = store.add(p); delayId = doc.id; return { doc }; }), lock: async () => {}, onChange: fn => store.onChange((id, event) => fn({ id, ...event })), onSuggestionResult() {} };
     const location = { href: 'file:///test/docs.html' }, history = { replaceState: (_s, _t, url) => { location.href = url; } };
     const context = vm.createContext({ window, document, location, history, URL, Event: class { constructor(type) { this.type = type; } }, structuredClone, innerWidth: 1000, innerHeight: 800, setTimeout: () => 1, clearTimeout() {} });
     for (const file of ['notes-organise', 'docs-block-editor', 'docs', 'docs-workspace']) {
       await vm.runInContext(fs.readFileSync(require.resolve('../pages/' + file), 'utf8'), context);
-      if (file === 'notes-organise') { const editor = window.DotNotesOrganise.editor; window.DotNotesOrganise.editor = options => (organising = editor(options)); }
+      if (file === 'notes-organise') { const editor = window.EpochNotesOrganise.editor; window.EpochNotesOrganise.editor = options => (organising = editor(options)); }
     }
     const tick = async () => { for (let i = 0; i < 8; i++) await new Promise(r => setImmediate(r)); };
     root.querySelectorAll('.notes-tree-row').find(n => n.dataset.id === note.id).onclick();
-    a.equal(await window.DotDocs.leave(), true);
+    a.equal(await window.EpochDocs.leave(), true);
     a.equal(new URL(location.href).searchParams.get('id'), note.id, 'production workspace selects the clicked note');
     a.equal(root.querySelector('.doc-title').value, note.title);
     a.ok(window.docsEditor);
-    window.DotDocs.resume();
+    window.EpochDocs.resume();
     const moreButtons = root.querySelector('.docs-actions').children.filter(n => n.textContent === 'More');
     a.equal(moreButtons.length, 1, 'editor tools and organisation share one More button');
     const more = moreButtons[0], menu = root.querySelector('.doc-more-menu');
@@ -54,7 +54,7 @@ async function workspaceRegression(panel) {
     more.onclick(); await menu.children[1].onclick(); await tick(); a.equal(store.get(note.id).pinned, true);
     more.onclick(); a.equal(menu.children[1].textContent, 'Unpin'); await menu.children[2].onclick(); a.ok(store.templates.list().some(t => !t.builtin && t.title === note.title));
     if (!panel) { more.onclick(); await menu.children[3].onclick(); a.deepEqual(structuredClone(exports[0]), { id: note.id, title: note.title, markdown: note.markdown, format: 'pdf', folder: false }); }
-    document.documentElement = { dataset: { dotTheme: 'dot-light' } };
+    document.documentElement = { dataset: { epochTheme: 'dot-light' } };
     document.activeElement = null;
     const { renderer, releasePanel, selectPanelNote } = require('./notes-harness'), wc = { isDestroyed: () => false, executeJavaScript: async code => vm.runInContext(code, context) };
     const run = renderer(wc);
@@ -168,9 +168,9 @@ async function workspaceRegression(panel) {
     const grant = tools.session({ profile: {}, store: authority, notesGrant: 'notes-panel' }); await grant('doc_update', { id: target.id, title: 'Changed' }); a.equal(authority.get(linked.id).markdown, '[[Changed]]'); a.match(tools.INSTRUCTIONS, /Links grant no read or edit access/);
     const scale = make({ incognito: true }); for (let i = 0; i < 1000; i++) scale.add({ title: 'Note ' + i, markdown: '#group/' + i % 10 + ' [[Note 0]]' }); const start = performance.now(); for (let i = 0; i < 100; i++) { a.equal(scale.list('#group/1').length, 100); a.equal(scale.tags().length, 10); } a.ok(performance.now() - start < 5000, '1000-note index queries stay bounded');
     // Production inline renderer and editor preserve syntax while rendering inert chips and links.
-    const { Node, document, window } = require('./docs-dom-fixture')(); window.DotNotesSyntax = syntax; window.DotChatMarkdown = { render: (md, options) => require('../pages/chat-markdown').render(md, { ...options, document }) };
+    const { Node, document, window } = require('./docs-dom-fixture')(); window.EpochNotesSyntax = syntax; window.EpochChatMarkdown = { render: (md, options) => require('../pages/chat-markdown').render(md, { ...options, document }) };
     vm.runInNewContext(fs.readFileSync(require.resolve('../pages/docs-block-editor'), 'utf8'), { window, document, structuredClone }); const host = new Node('main'), root = new Node('article'); host.append(root); const opened = [];
-    const editor = window.DotDocsBlockEditor.mount(root, { change() {}, noteTitles: () => [{ title: 'Changed' }], noteLink: title => opened.push(title) }); editor.set('#tag [[Changed]] `#skip` [#skip](https://x.test)'); a.equal(root.querySelectorAll('.doc-tag').length, 1); a.equal(root.querySelectorAll('.doc-wikilink').length, 1); a.equal(editor.markdown, '#tag [[Changed]] `#skip` [#skip](https://x.test)'); root.onclick({ target: root.querySelector('.doc-wikilink'), preventDefault() {} }); a.deepEqual(opened, ['Changed']);
+    const editor = window.EpochDocsBlockEditor.mount(root, { change() {}, noteTitles: () => [{ title: 'Changed' }], noteLink: title => opened.push(title) }); editor.set('#tag [[Changed]] `#skip` [#skip](https://x.test)'); a.equal(root.querySelectorAll('.doc-tag').length, 1); a.equal(root.querySelectorAll('.doc-wikilink').length, 1); a.equal(editor.markdown, '#tag [[Changed]] `#skip` [#skip](https://x.test)'); root.onclick({ target: root.querySelector('.doc-wikilink'), preventDefault() {} }); a.deepEqual(opened, ['Changed']);
     editor.set('[[Changed]] outside'); const oldLink = root.querySelector('.doc-wikilink');
     a.deepEqual(oldLink.querySelectorAll('.doc-wiki-delimiter').map(n => n.textContent), ['[[', ']]']); a.equal(oldLink.childNodes[1].textContent, 'Changed');
     editor.restore({ block: 0, offset: 5 }); a.equal(oldLink.dataset.editing, 'true', 'caret inside reveals delimiters'); a.equal(editor.markdown, '[[Changed]] outside');

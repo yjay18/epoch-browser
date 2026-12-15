@@ -21,7 +21,7 @@ for (const file of ['phase-a.js', 'reading.js']) {
   for (const [, id] of js.matchAll(/\$\('(#[-a-zA-Z0-9]+)'\)/g)) assert.ok(index.includes(`id="${id.slice(1)}"`), `${file} refers to ${id}`);
 }
 let bridge; const ipc = [];
-vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../preload-shell.js'), 'utf8'), { process: { platform: 'darwin' }, require: () => ({ contextBridge: { exposeInMainWorld: (name, api) => { if (name === 'dot') bridge = api; } }, ipcRenderer: { sendSync: () => 'shell/index.html', invoke: (...args) => { ipc.push(args); } } }) });
+vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../preload-shell.js'), 'utf8'), { process: { platform: 'darwin' }, require: () => ({ contextBridge: { exposeInMainWorld: (name, api) => { if (name === 'epoch') bridge = api; } }, ipcRenderer: { sendSync: () => 'shell/index.html', invoke: (...args) => { ipc.push(args); } } }) });
 bridge.sidebar.quick(); bridge.sidebar.edit({ tabId: 7, url: 'https://a.test/' }); bridge.sidebar.save({ name: 'A' }); bridge.limiter.action(7, 'sleep');
 assert.equal(JSON.stringify(ipc), JSON.stringify([['sidebar:quick', {}], ['sidebar:edit', { tabId: 7, url: 'https://a.test/' }], ['sidebar:save', { name: 'A' }], ['limiter:action', { id: 7, op: 'sleep' }]]));
 class Node {
@@ -54,7 +54,7 @@ try {
 } finally { if (priorDocument === undefined) delete global.document; else global.document = priorDocument; }
 const source = fs.readFileSync(path.join(__dirname, '../pages/ghost.js'), 'utf8');
 const list = new Node('div'), calls = [], decodes = [];
-const context = vm.createContext({ window: { DotCopy: copy }, document: { createElement: tag => new Node(tag) }, $: () => list,
+const context = vm.createContext({ window: { EpochCopy: copy }, document: { createElement: tag => new Node(tag) }, $: () => list,
   ghosts: [], taskRecordings: null,
   api: { replayFrame: (id, n) => new Promise(resolve => calls.push({ id, n, resolve })) },
   Image: class { decode() { return new Promise((resolve, reject) => decodes.push({ resolve, reject })); } }, setTimeout, clearTimeout });

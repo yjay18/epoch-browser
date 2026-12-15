@@ -154,7 +154,7 @@ for (let frame = 0; frame <= 180 * 30; frame++) {
 }
 assert.deepEqual(crossings, ['screen', 'stairs']);
 // Use the browser fixture itself, with a stub for its unrelated energy noise.
-const window = { DotViz: { util: {
+const window = { EpochViz: { util: {
   clamp: (x, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, x)),
   fract: x => x - Math.floor(x),
   noise3: () => 0,
@@ -164,7 +164,7 @@ const musical = scoreClock(), quiet = scoreClock();
 let barPhase = 0;
 const fixtureDrops = [];
 for (let frame=0;frame<=10800;frame++) {
-  const audio=window.DotVizAudio.fixture(frame/60,null);
+  const audio=window.EpochVizAudio.fixture(frame/60,null);
   if(audio.drop) fixtureDrops.push(frame/30);
   const bar=audio.barPhase<barPhase-.5;
   barPhase=audio.barPhase;

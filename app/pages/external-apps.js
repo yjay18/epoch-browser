@@ -1,7 +1,7 @@
 // App handoffs live beside the site's other remembered permissions.
 'use strict';
 (() => {
-  const root = document.getElementById('perms')?.parentElement; if (!root || !window.dotExternalApps) return;
+  const root = document.getElementById('perms')?.parentElement; if (!root || !window.epochExternalApps) return;
   const heading = document.createElement('h3'); heading.textContent = 'Open other apps';
   const list = document.createElement('ul'); list.id = 'externalAppAllows'; list.className = 'rows';
   const empty = document.createElement('p'); empty.className = 'empty'; empty.textContent = 'No allowed apps';
@@ -9,7 +9,7 @@
   let version = 0;
   async function load() {
     const request = ++version;
-    const r = await dotExternalApps.list(); if (request !== version || !r.ok) return;
+    const r = await epochExternalApps.list(); if (request !== version || !r.ok) return;
     list.replaceChildren(...r.items.map(item => {
       const row = document.createElement('li'); row.className = 'perm';
       const origin = document.createElement('span'); origin.className = 'origin mono'; origin.textContent = item.origin;
@@ -26,7 +26,7 @@
       remove.onclick = async () => {
         const index = [...list.children].indexOf(row);
         remove.disabled = true;
-        const result = await dotExternalApps.remove(item.origin, item.scheme);
+        const result = await epochExternalApps.remove(item.origin, item.scheme);
         if (result.ok || result.error === 'save') {
           await load();
           const target = list.children[index] || list.lastElementChild;
@@ -43,5 +43,5 @@
   });
   heading.tabIndex = -1;
   document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
-  window.addEventListener('focus', load); window.dotExternalAppSettings = { load }; load();
+  window.addEventListener('focus', load); window.epochExternalAppSettings = { load }; load();
 })();

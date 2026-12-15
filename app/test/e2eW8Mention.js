@@ -39,7 +39,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     space = spaces.create('Mention fixture'); tabs.setSpace(space); require('../plugin-host').endTransition(P0);
     for (const page of ['claude', 'models', 'notes']) { const id = tabs.create({ url: base + '/' + page }); opened.push(id); await loaded(id); }
     const group = tabs.group(opened.slice(0, 2), { name: 'AI' }); tabs.activate(opened[2]);
-    if (!W.dockOpen) await S('dot.chat.open()');
+    if (!W.dockOpen) await S('epoch.chat.open()');
     await until(() => W.dock && !W.dock.webContents.isLoading() && W.dock.webContents.executeJavaScript("typeof mention!=='undefined'&&!!mention"));
     wc = W.dock.webContents; C = code => wc.executeJavaScript(code);
     await C("newChat();true"); await type('@cl');
@@ -77,7 +77,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
       for (const t of mine) if (tabs.has(t.id)) tabs.close(t.id, { quiet: true });
     }
     if (tabs.has(saved.active)) tabs.activate(saved.active);
-    if (!saved.dock && W.dockOpen) await S('dot.chat.toggle()');
+    if (!saved.dock && W.dockOpen) await S('epoch.chat.toggle()');
     module._setDeps(null); settings.set('ai', saved.ai); settings.set('chat', saved.chat);
     server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
   }

@@ -1,22 +1,22 @@
 // epoch://chat and the docked chat panel (?dock=1): history sidebar, one model button (Free/Paid follows Settings), streaming replies,
 // safe Markdown, code copy, per-message cost, a pinned per-chat spend counter, opt-in @page / @tab n context.
-// Talks to main only through window.dotChat (preload-chat.js). OWNER: CHAT builder (pass 4). Contract: ../ARCHITECTURE.md 16.3.
+// Talks to main only through window.epochChat (preload-chat.js). OWNER: CHAT builder (pass 4). Contract: ../ARCHITECTURE.md 16.3.
 // Safety: model, page and chat text only ever go into the DOM as textContent / createElement nodes, never as HTML.
 'use strict';
 let selection = null;
 let attachmentJob = null, attachmentSerial = 0;
-const sentence=window.DotCopy?.sentence||(text=>text);
+const sentence=window.EpochCopy?.sentence||(text=>text);
 
-const api = window.dotChat;
+const api = window.epochChat;
 if (api.platform === 'win32') {
   document.getElementById('labFiles').hidden = true;
   document.getElementById('lab').closest('label').hidden = true;
   const hint = document.querySelector('#selectPage .mono');
-  hint.textContent = window.DotShortcuts.display(hint.textContent, api.platform);
+  hint.textContent = window.EpochShortcuts.display(hint.textContent, api.platform);
 }
 let docIds = new Set(); const docTitles = new Map();
-const refreshDocs = async () => { const r = await window.dotDocs?.list(); if (!r?.ok) return; docIds = new Set(r.docs.map(d => d.id)); for (const d of r.docs) docTitles.set(d.id, d.title); for (const m of S.messages) { const node = replyNode(m.id); if (m.role === 'assistant' && node) fillReply(node, m); } };
-window.dotDocs?.onChange(refreshDocs); refreshDocs();
+const refreshDocs = async () => { const r = await window.epochDocs?.list(); if (!r?.ok) return; docIds = new Set(r.docs.map(d => d.id)); for (const d of r.docs) docTitles.set(d.id, d.title); for (const m of S.messages) { const node = replyNode(m.id); if (m.role === 'assistant' && node) fillReply(node, m); } };
+window.epochDocs?.onChange(refreshDocs); refreshDocs();
 const $ = id => document.getElementById(id);
 let mention;
 const DOCK = new URLSearchParams(location.search).get('dock') === '1';
@@ -47,7 +47,7 @@ function button(text, cls, label, onClick) {
 const call = async p => { try { return await p; } catch { return { ok: false, error: 'internal' }; } };
 const errText = r => (r && (r.message || ERRORS[r.error] || r.error)) || 'Something went wrong';
 const status = (text, err) => { const p = $('status'); p.textContent = sentence(text || ''); p.classList.toggle('err', !!err); };
-const viewer = window.DotChatViewer?.install({ api, dock: DOCK, status });
+const viewer = window.EpochChatViewer?.install({ api, dock: DOCK, status });
 
 // ---------- money and numbers ----------
 // money and spend words: pages/spend-words.js, the one formatter main and every page use
@@ -80,14 +80,14 @@ function link(text, url) {
 function codeBlock(lang, text) {
   const copy = button('Copy', 'copy mono', 'Copy code', async () => {
     try { await navigator.clipboard.writeText(text); copy.textContent = 'Copied'; copy.dataset.copied='true'; }
-    catch { const r = document.createRange(); r.selectNodeContents(pre); getSelection().removeAllRanges(); getSelection().addRange(r); copy.textContent = window.DotShortcuts.display('Press ⌘C', api.platform); }
+    catch { const r = document.createRange(); r.selectNodeContents(pre); getSelection().removeAllRanges(); getSelection().addRange(r); copy.textContent = window.EpochShortcuts.display('Press ⌘C', api.platform); }
     setTimeout(() => { copy.textContent = 'Copy'; delete copy.dataset.copied; }, 1500);
   });
   const pre = el('pre', null, null, el('code', null, text));
   return el('div', 'code', null, el('div', 'code-head', null, el('span', 'lang mono', lang || 'Code'), copy), pre);
 }
 function md(src, streaming = false) {
-  return window.DotChatMarkdown.render(src, { docExists: id => docIds.has(id), document, link, codeBlock, streaming });
+  return window.EpochChatMarkdown.render(src, { docExists: id => docIds.has(id), document, link, codeBlock, streaming });
 }
 
 // ---------- messages ----------
@@ -147,7 +147,7 @@ function fillReply(node, m) {
   const body = el('div', 'md');
   // §173: notes the owner sent while this reply ran sit where the model read them (or at the end until it does)
   const notes = Array.isArray(m.steers) ? m.steers.filter(n => n && typeof n.text === 'string') : [];
-  const cards = window.DotChatConsent.render(m, S.chatId, node);
+  const cards = window.EpochChatConsent.render(m, S.chatId, node);
   const anchors = [...cards.map((element, i) => ({ at: m.consentCards[i].at, order: m.consentCards[i].order ?? -1, element })),
     ...notes.map(n => {
       const queued = m.streaming && !Number.isInteger(n.at);
@@ -184,10 +184,10 @@ function fillReply(node, m) {
   for (const id of m.memories || []) {
     if (undoneMemories.has(id)) { body.append(el('p', 'page-read mono', 'Memory removed')); continue; }
     const line = el('p', 'page-read mono', 'Saved to memory '), undo = el('button', 'btn quiet', 'Undo');
-    undo.onclick = async () => { const r = await window.dotChat.undoMemory(id); if (r.ok) { undoneMemories.add(id); line.textContent = 'Memory removed'; undo.disabled = true; } };
+    undo.onclick = async () => { const r = await window.epochChat.undoMemory(id); if (r.ok) { undoneMemories.add(id); line.textContent = 'Memory removed'; undo.disabled = true; } };
     line.append(undo); body.append(line);
   }
-  body.append(...window.DotChatSchedules.render(m, S.chatId, node));
+  body.append(...window.EpochChatSchedules.render(m, S.chatId, node));
   if (!m.streaming && m.recordedTabs) {
     const chatId = S.chatId;
     const button = el('button', 'btn small replay-result', m.recordedTabs === 1 ? 'Replay task' : 'Replay ' + m.recordedTabs + ' tabs');
@@ -202,9 +202,9 @@ function fillReply(node, m) {
     body.append(button);
   }
   body.append(...anchors.filter(a => !Number.isInteger(a.at)).map(a => a.element));
-  const steps = window.DotChatSteps.render(m, node);
+  const steps = window.EpochChatSteps.render(m, node);
   const live = liveNode(m);
-  node.replaceChildren(...(steps ? [steps] : []), body, ...window.DotChatContext.render(m, async button => {
+  node.replaceChildren(...(steps ? [steps] : []), body, ...window.EpochChatContext.render(m, async button => {
     if (S.busy) return;
     const previous = S.chatId, request = S.messages.filter(x => x.role === 'user').at(-1)?.text;
     if (!previous || !request) return;
@@ -218,13 +218,13 @@ const replyNode = id => document.querySelector(`.msg.ai[data-id="${CSS.escape(id
 let emptyEl = null; // the "ask anything" note, shown while a chat has no messages
 function renderLog(inserted = []) {
   const log = $('log');
-  log.replaceChildren(...(S.messages.length ? S.messages.map(m=>{const node=msgNode(m);if(inserted.includes(m))window.DotPageMotion?.animate(node,[{opacity:0,transform:'translateY(6px)'},{opacity:1,transform:'none'}]);return node;}) : [emptyEl]));
+  log.replaceChildren(...(S.messages.length ? S.messages.map(m=>{const node=msgNode(m);if(inserted.includes(m))window.EpochPageMotion?.animate(node,[{opacity:0,transform:'translateY(6px)'},{opacity:1,transform:'none'}]);return node;}) : [emptyEl]));
   log.scrollTop = log.scrollHeight;
   renderSpend();
 }
 function renderSpend() {
   // each message at its own model's prices (a chat may switch models), as main recorded it
-  const badge=$('spend'),value=spendText(spendOf(S.messages)),changed=badge.textContent&&badge.textContent!==value;badge.textContent=value;if(changed)window.DotPageMotion?.pop(badge);
+  const badge=$('spend'),value=spendText(spendOf(S.messages)),changed=badge.textContent&&badge.textContent!==value;badge.textContent=value;if(changed)window.EpochPageMotion?.pop(badge);
 }
 const near = () => { const l = $('log'); return l.scrollHeight - l.scrollTop - l.clientHeight < 80; };
 
@@ -268,7 +268,7 @@ function renderList() {
     chatList.rowMenu(li, c);
     return li;
   }));
-  window.DotPageMotion?.rows(ul);
+  window.EpochPageMotion?.rows(ul);
 }
 function renameRow(li, c) {
   const f = el('input', 'field');
@@ -406,7 +406,7 @@ async function newChat() {
   return bound;
 }
 // Main awaits this result before moving the docked conversation's research tabs.
-window.dotShowChat = async ({ chatId, draft }) => {
+window.epochShowChat = async ({ chatId, draft }) => {
   const ok = chatId ? await openChat(chatId) : await newChat();
   if (ok) draftIn(draft);
   return ok === true;
@@ -451,7 +451,7 @@ function renderPick() {
   const b = $('modelBtn'), p = S.cat && S.cat.providers.find(x => x.id === S.provider), add = !p && !menuProvider();
   const setup = add && S.cat?.paidKey;
   b.classList.toggle('nokey', add);
-  b.querySelector('.mn').textContent = p && S.model ? shortId(S.model) + (window.DotReasoning?.suffix(S.cat, S.provider, S.model) || '') : setup ? 'Choose a paid model' : add ? 'Add a key' : 'Pick a model';
+  b.querySelector('.mn').textContent = p && S.model ? shortId(S.model) + (window.EpochReasoning?.suffix(S.cat, S.provider, S.model) || '') : setup ? 'Choose a paid model' : add ? 'Add a key' : 'Pick a model';
   b.querySelector('.mp').textContent = p ? p.label : '';
   b.title = p && S.model ? `${S.model} · ${p.label}` : add ? modelNeeded() : 'Choose a model';
   b.setAttribute('aria-label', setup ? b.title : add ? 'Add an API key in Settings' : 'Model: ' + b.title);
@@ -459,7 +459,7 @@ function renderPick() {
   renderAction();
 }
 function renderReasoning() {
-  window.DotReasoning?.picker(S.cat, S.provider, S.model, async level => {
+  window.EpochReasoning?.picker(S.cat, S.provider, S.model, async level => {
     const r = await call(api.ai.reasoning(level));
     if (!r.ok) status(errText(r), true);
     else { S.cat.reasoning = level; renderPick(); }
@@ -484,7 +484,7 @@ function openMenu() {
   const trigger = $('modelBtn').getBoundingClientRect(), menu = $('modelMenu').getBoundingClientRect();
   $('modelMenu').style.transformOrigin = `${Math.max(0, Math.min(menu.width, trigger.left + trigger.width / 2 - menu.left))}px bottom`;
   renderMenu();
-  window.DotPageMotion?.rows($('provPane'),false);window.DotPageMotion?.rows($('modelPane'),false);
+  window.EpochPageMotion?.rows($('provPane'),false);window.EpochPageMotion?.rows($('modelPane'),false);
   ($('provPane').querySelector('li[aria-selected="true"]') || $('provPane').querySelector('li[role="option"]'))?.focus();
 }
 function closeMenu(refocus) {
@@ -812,8 +812,8 @@ function listen() {
       if (!S.live && !startingChat) setBusy(false);
     }
     if (d.kind === 'start' && d.chatId === S.chatId && d.nonce !== S.nonce) return openChat(S.chatId, true); // sent from the other view
-    if (d.kind === 'show' && typeof d.chatId === 'string' && /^[a-f0-9]{16}$/.test(d.chatId)) return window.dotShowChat(d); // 70: a Recall result; §121: the chat moving between dock and tab
-    if (d.kind === 'show-new') return window.dotShowChat({ chatId: null, draft: d.draft });
+    if (d.kind === 'show' && typeof d.chatId === 'string' && /^[a-f0-9]{16}$/.test(d.chatId)) return window.epochShowChat(d); // 70: a Recall result; §121: the chat moving between dock and tab
+    if (d.kind === 'show-new') return window.epochShowChat({ chatId: null, draft: d.draft });
     if (d.kind === 'mode' || d.kind === 'models') return loadModels(true); // a key added or cleared, a list refreshed
     if (d.kind === 'list' && d.deleted) {
       if (d.deleted === S.chatId) await newChat();
@@ -846,7 +846,7 @@ function autosize() {
   t.style.height='auto';t.style.height=Math.min(t.scrollHeight,Math.min(220,innerHeight*.3))+'px';
   const after = box.getBoundingClientRect();
   if (stick && before.height !== after.height) $('log').scrollTop = $('log').scrollHeight;
-  if (before.top !== after.top) window.DotPageMotion?.animate(box,[{translate:'0px '+(before.top-after.top)+'px'},{translate:'0px 0px'}],'--t-base','--ease-std');
+  if (before.top !== after.top) window.EpochPageMotion?.animate(box,[{translate:'0px '+(before.top-after.top)+'px'},{translate:'0px 0px'}],'--t-base','--ease-std');
 }
 function openSide() { chatList.setOpen(true); }
 function closeSide() { chatList.closeDrawer(); }
@@ -1020,7 +1020,7 @@ async function selectOnPage() {
 
 let mediaStt = false;
 // Re-read on show and on key changes: a key added while this panel is open must reveal voice without a reload.
-const readMedia = () => window.dotMedia?.capabilities().then(c => { mediaStt = !!(c?.ok && c.stt); renderAction(); }).catch(() => {});
+const readMedia = () => window.epochMedia?.capabilities().then(c => { mediaStt = !!(c?.ok && c.stt); renderAction(); }).catch(() => {});
 readMedia(); document.addEventListener('visibilitychange', () => { if (!document.hidden) readMedia(); });
 let dictationAvailable = false, dictationHelp = '', dictationTimer, utterance, dictationCapture, dictationStarting = false, dictationGeneration = 0;
 function renderAction() {
@@ -1046,28 +1046,28 @@ function renderAction() {
   const quick = !ready && !S.busy && !selection && QUICK.test($('input').value);
   $('send').disabled = !!attachmentJob || !!warning || !ready && !S.busy && !quick;
   $('send').title = warning || (attachmentJob ? 'Finish or cancel the attachment' : $('send').disabled ? modelNeeded() : label + ' (Enter)');
-  $('voice').hidden = !!attachmentJob || S.busy || text || !(dictationAvailable || mediaStt) || !ready && !window.dotVoiceChat?.canStartWithoutModel?.();
+  $('voice').hidden = !!attachmentJob || S.busy || text || !(dictationAvailable || mediaStt) || !ready && !window.epochVoiceChat?.canStartWithoutModel?.();
   if ($('voiceEngineButton')) $('voiceEngineButton').hidden = !!attachmentJob || S.busy || !!text || !(dictationAvailable || mediaStt);
 }
 function stopDictation() {
   dictationGeneration++; dictationStarting = false; clearTimeout(dictationTimer);
-  const capture = dictationCapture; dictationCapture = null; capture?.close(); window.DotAudio?.close(); $('voiceState').hidden = true;
+  const capture = dictationCapture; dictationCapture = null; capture?.close(); window.EpochAudio?.close(); $('voiceState').hidden = true;
 }
 // The native call cannot report success: if no text arrives within 8 s, stop and say where dictation is turned on.
 async function dictate() {
   if (dictationCapture || dictationStarting) { stopDictation(); return false; }
   const generation = ++dictationGeneration; dictationStarting = true;
-  const caps = await window.dotMedia.capabilities(); if (generation !== dictationGeneration) return false;
+  const caps = await window.epochMedia.capabilities(); if (generation !== dictationGeneration) return false;
   if (caps.stt) {
-    const r = await window.dotMedia.confirm('transcribe'); if (generation !== dictationGeneration) return false; if (!r.ok) { dictationStarting = false; status(r.message, true); return false; }
-    const armed = await window.dotMedia.armMic(r.confirmationToken); if (generation !== dictationGeneration) return false; if (!armed.ok) { dictationStarting = false; status(armed.message, true); return false; }
+    const r = await window.epochMedia.confirm('transcribe'); if (generation !== dictationGeneration) return false; if (!r.ok) { dictationStarting = false; status(r.message, true); return false; }
+    const armed = await window.epochMedia.armMic(r.confirmationToken); if (generation !== dictationGeneration) return false; if (!armed.ok) { dictationStarting = false; status(armed.message, true); return false; }
     let prefix = $('input').value;
     const insert = (text, done) => { if (generation !== dictationGeneration) return; clearTimeout(dictationTimer); dictationTimer = setTimeout(stopDictation, 120000); $('input').value = prefix + (prefix && !/\s$/.test(prefix) ? ' ' : '') + text; if (done) prefix = $('input').value; $('input').dispatchEvent(new Event('input', { bubbles: true })); };
     try {
-      const capture = await window.DotAudio.transcribingMic({ confirmationToken: r.confirmationToken,
+      const capture = await window.EpochAudio.transcribingMic({ confirmationToken: r.confirmationToken,
         onTranscript: p => insert(p.text, p.done), onStatus: text => status(text),
-        onSpeechEnd: async blob => { const result = await window.dotMedia.transcribe({ audio: new Uint8Array(await blob.arrayBuffer()), mime: blob.type || 'audio/webm', feature: 'voice', confirmationToken: r.confirmationToken }); if (result.ok) insert(result.text, true); else { status(result.message, true); dictationCapture?.close(); } },
-        onClose: () => { if (generation !== dictationGeneration) return; dictationGeneration++; dictationCapture = null; dictationStarting = false; clearTimeout(dictationTimer); $('voiceState').hidden = true; window.dotMedia.stop(); } });
+        onSpeechEnd: async blob => { const result = await window.epochMedia.transcribe({ audio: new Uint8Array(await blob.arrayBuffer()), mime: blob.type || 'audio/webm', feature: 'voice', confirmationToken: r.confirmationToken }); if (result.ok) insert(result.text, true); else { status(result.message, true); dictationCapture?.close(); } },
+        onClose: () => { if (generation !== dictationGeneration) return; dictationGeneration++; dictationCapture = null; dictationStarting = false; clearTimeout(dictationTimer); $('voiceState').hidden = true; window.epochMedia.stop(); } });
       if (generation !== dictationGeneration) { capture.close(); return false; } dictationCapture = capture; dictationStarting = false; $('voiceState').prepend(capture.meter); $('voiceState').hidden = false; dictationTimer = setTimeout(stopDictation, 120000);
       return true;
     } catch (e) { if (generation === dictationGeneration) { dictationStarting = false; status(e.voiceMessage || 'Microphone could not start', true); } return false; }
@@ -1081,7 +1081,7 @@ async function dictate() {
   dictationTimer = setTimeout(() => { if ($('input').value === before) { voice.stop(); status(dictationHelp, true); } }, 8000);
   return true;
 }
-const dictationVoice = window.DotVoice.create({
+const dictationVoice = window.EpochVoice.create({
   input: () => $('input').value,
   listen: dictate,
   stopListening: () => { stopDictation(); $('input').blur(); },
@@ -1089,16 +1089,16 @@ const dictationVoice = window.DotVoice.create({
   cancelSpeech: () => window.speechSynthesis?.cancel(),
   state: active => { $('voiceState').hidden = !active; },
   speak: text => new Promise(async resolve => {
-    if ((await window.dotMedia?.capabilities())?.isTest) return resolve(true);
+    if ((await window.epochMedia?.capabilities())?.isTest) return resolve(true);
     const synth = window.speechSynthesis, local = synth?.getVoices().find(v => v.localService);
     if (!local) return resolve(false);
     utterance = new SpeechSynthesisUtterance(text); utterance.voice = local;
     utterance.onend = () => resolve(true); utterance.onerror = () => resolve(false); synth.speak(utterance);
   })
 });
-const voice = window.DotVoiceHost ? window.DotVoiceHost.install({ legacy: dictationVoice, input: $('input'), send, cancelSend: stop, state: active => { $('voiceState').hidden = !active; }, status, chatId: () => S.chatId, busy: () => S.busy, onEngineChange: renderAction, onCaps: c => { mediaStt = !!(c?.ok && c.stt); renderAction(); } }) : dictationVoice;
-window.dotVoiceChat = voice;
-const chatList = window.DotChatList.install({ api, dock: DOCK, rename: renameRow, status, remove: async c => {
+const voice = window.EpochVoiceHost ? window.EpochVoiceHost.install({ legacy: dictationVoice, input: $('input'), send, cancelSend: stop, state: active => { $('voiceState').hidden = !active; }, status, chatId: () => S.chatId, busy: () => S.busy, onEngineChange: renderAction, onCaps: c => { mediaStt = !!(c?.ok && c.stt); renderAction(); } }) : dictationVoice;
+window.epochVoiceChat = voice;
+const chatList = window.EpochChatList.install({ api, dock: DOCK, rename: renameRow, status, remove: async c => {
   const r = await call(api.delete(c.id));
   if (!r.ok) { status(errText(r), true); return false; }
   if (S.chatId === c.id) await newChat();
@@ -1121,7 +1121,7 @@ function init() {
   let searchTimer = 0;
   $('search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadList, 150); });
   wireMenu();
-  mention = window.DotChatMention.mount({ input: $('input'), api, enabled: () => !S.busy, changed: () => { autosize(); previewContext(); } });
+  mention = window.EpochChatMention.mount({ input: $('input'), api, enabled: () => !S.busy, changed: () => { autosize(); previewContext(); } });
   $('addPage').addEventListener('click', () => {
     $('attachmentMenu').hidden = true; $('addAttachment').setAttribute('aria-expanded', 'false');
     const t = $('input');

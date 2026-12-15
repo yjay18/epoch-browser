@@ -20,9 +20,9 @@ module.exports = async ({ S, check, until, P0, mainExports }) => {
   try {
     settings.set('ai', { provider: 'openai-compatible', model: 'w6-markdown-model', baseUrl: 'http://127.0.0.1:' + server.address().port + '/v1', mode: 'paid' });
     settings.set('chat.readPages', false);
-    if (!wr.dockOpen) await S('dot.chat.open()');
+    if (!wr.dockOpen) await S('epoch.chat.open()');
     D = js => wr.dock.webContents.executeJavaScript(js);
-    await until(() => !wr.dock.webContents.isLoading() && D("typeof send==='function' && !!window.DotChatMarkdown"));
+    await until(() => !wr.dock.webContents.isLoading() && D("typeof send==='function' && !!window.EpochChatMarkdown"));
     await D("newChat();S.provider='custom';S.model='w6-markdown-model';$('input').value='Compare the two model modes';send();true");
     started = true;
     await until(() => finish && D("document.querySelector('.msg.ai .markdown-raw')?.textContent.includes('Terra @ effort max')"), 20000);
@@ -41,7 +41,7 @@ module.exports = async ({ S, check, until, P0, mainExports }) => {
     if (D && started) { chatId ||= await D('S.chatId').catch(() => null); await D('newChat();true').catch(() => {}); }
     if (chatId) await store.remove(chatId);
     settings.set('ai', oldAI); settings.set('chat', oldChat);
-    if (!wasDock && wr.dockOpen) await S('dot.chat.toggle()');
+    if (!wasDock && wr.dockOpen) await S('epoch.chat.toggle()');
     server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
   }
 };

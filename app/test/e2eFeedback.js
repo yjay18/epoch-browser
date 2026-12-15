@@ -205,19 +205,19 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     await F.open(IW);
     if (!await until(() => I("!document.getElementById('feedbackOverlay').hidden&&document.getElementById('feedbackOverlay').dataset.ready==='true'"))) throw Error('Private feedback preparation did not finish');
     check('private feedback hides screenshot, address and recent errors', await I("document.getElementById('feedbackScreenshotRow').hidden&&document.getElementById('feedbackAddressRow').hidden&&document.getElementById('feedbackErrorsRow').hidden"));
-    const sent = await I("dot.feedback.send({note:'Private fixture',screenshot:true,address:true,errors:true})");
+    const sent = await I("epoch.feedback.send({note:'Private fixture',screenshot:true,address:true,errors:true})");
     check('private sends strip image, URL and errors while keeping ID', sent.ok && Object.keys(fixture.posts.at(-1).body).sort().join(',') === 'arch,id,note,os,version' && F.REPORT_ID_RE.test(fixture.posts.at(-1).body.id));
-    await I('window.dotFeedback.close();true');
+    await I('window.epochFeedback.close();true');
     await F.open(owner); if (!await until(ready)) throw Error('Isolation feedback preparation did not finish');
     await S("document.getElementById('feedbackErrors').checked=true;document.getElementById('feedbackErrors').dispatchEvent(new Event('change'));true");
     const scopedErrors = await S("document.getElementById('feedbackErrorsText').textContent");
     check('normal profile recent errors exclude private-window and other-profile lines', typeof scopedErrors === 'string' && scopedErrors.includes('uncaughtException') && !scopedErrors.includes('private-check-error') && scopedErrors.includes('owner-oom (5)') && !scopedErrors.includes('priv-crashed') && !scopedErrors.includes('other-profile-crashed'));
-    await S('window.dotFeedback.close();true'); await closed();
+    await S('window.epochFeedback.close();true'); await closed();
     check('feedback checks ran to the end', true);
   } finally {
     F._setCapture(null);
     F._clearErrors();
-    await S('window.dotFeedback.close();true');
+    await S('window.epochFeedback.close();true');
     if (IW && !IW.win.isDestroyed()) IW.win.close();
     for (const t of [longPathTab, longQueryTab, tab]) if (t && tabs.has(t)) tabs.close(t);
     if (tabs.has(before)) tabs.activate(before);

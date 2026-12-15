@@ -9,9 +9,9 @@ window.decodeNoteImage = async source => {
 };
 window.renderNote = async ({ title, markdown, images }) => {
   document.querySelector('#title').textContent = title;
-  const body = document.querySelector('#body'), pending = [], model = window.DotDocsBlocks.parse(markdown);
+  const body = document.querySelector('#body'), pending = [], model = window.EpochDocsBlocks.parse(markdown);
   let blocks = [];
-  const flush = trailing => { if (blocks.length) body.append(window.DotChatMarkdown.render(window.DotDocsBlocks.serialize({ blocks, trailing }), { notesSyntax: window.DotNotesSyntax })); blocks = []; };
+  const flush = trailing => { if (blocks.length) body.append(window.EpochChatMarkdown.render(window.EpochDocsBlocks.serialize({ blocks, trailing }), { notesSyntax: window.EpochNotesSyntax })); blocks = []; };
   body.replaceChildren();
   for (const b of model.blocks) {
     const id = b.type === 'image' && /^(?:epoch|dot)-asset:/.test(b.text) && b.text.replace(/^(?:epoch|dot)-asset:/, '');

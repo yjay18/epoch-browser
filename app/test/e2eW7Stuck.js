@@ -27,7 +27,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     chatModule._setDeps({ keys: { get: () => 'synthetic-stuck-key', readyFor: async () => {} } });
     settings.set('ai', { ...saved.ai, provider: 'openai-compatible', model: 'w7-stuck-model', baseUrl: base + '/v1', mode: 'paid' }); settings.set('chat.readPages', true);
     web = tabs.create({ url: base + '/site' }); opened.push(web); await loaded(web); tabs.activate(web);
-    if (!W.dockOpen) await S('dot.chat.open()'); wc = W.dock.webContents;
+    if (!W.dockOpen) await S('epoch.chat.open()'); wc = W.dock.webContents;
     const C = js => wc.executeJavaScript(js), page = js => tabs.wcOf(web).executeJavaScript(js);
     await until(() => !wc.isLoading() && C("typeof send === 'function' && typeof stop === 'function'"));
     const begin = async (text, lab = false) => {
@@ -94,6 +94,6 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     await styles.resolve(host, 'remove').catch(() => {});
     chatModule._setDeps(null); settings.set('ai', saved.ai); settings.set('chat', saved.chat);
     for (const id of opened) if (tabs.has(id)) { if (id !== web) tabs.wcOf(id)?.forcefullyCrashRenderer(); tabs.close(id); } if (tabs.has(saved.active)) tabs.activate(saved.active);
-    if (!saved.dock && W.dockOpen) await S('dot.chat.toggle()'); server.closeAllConnections(); await new Promise(r => server.close(r));
+    if (!saved.dock && W.dockOpen) await S('epoch.chat.toggle()'); server.closeAllConnections(); await new Promise(r => server.close(r));
   }
 };

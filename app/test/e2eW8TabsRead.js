@@ -38,9 +38,9 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     tabs.group(opened.slice(0, 4), { name: 'AI' });
     const billing = tabs.create({ url: base + '/settings/billing' }); opened.push(billing); await loaded(billing);
     dashboard = dashboards.create('Tab reading fixture', []); dashboardTab = D.open(P0, dashboard.id).tabId; opened.push(dashboardTab); await loaded(dashboardTab); require('../plugin-host').endTransition(P0);
-    if (!W.dockOpen) await S('dot.chat.open()'); wc = W.dock.webContents;
+    if (!W.dockOpen) await S('epoch.chat.open()'); wc = W.dock.webContents;
     const C = js => wc.executeJavaScript(js);
-    await until(() => !wc.isLoading() && C("typeof send === 'function' && !!window.DotChatConsent"));
+    await until(() => !wc.isLoading() && C("typeof send === 'function' && !!window.EpochChatConsent"));
     const number = id => {
       const policy = require('../page-context'), { AUTH_SITES, AUTH_HOSTS } = require('../blocker'), sites = [...AUTH_SITES, ...AUTH_HOSTS, ...policy.BANK_SITES];
       return tabs.list().tabs.filter(t => !t.internal && !t.isHome && !t.error && !t.incognito && /^https?:/.test(t.url) && !policy.refusal(t, sites, true, policy.BANK_SITES)).slice(0, 20).findIndex(t => t.id === id) + 1;
@@ -81,7 +81,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     chatModule._setDeps(null); settings.set('ai', saved.ai); settings.set('chat', saved.chat); dashboards.configure(saved.prefs); W.dashboardId = saved.dashboard;
     for (const id of opened) if (tabs.has(id)) tabs.close(id);
     if (dashboard && dashboards.get(dashboard.id)) dashboards.remove(dashboard.id, dashboards.state.revision);
-    if (tabs.has(saved.active)) tabs.activate(saved.active); if (!saved.dock && W.dockOpen) await S('dot.chat.toggle()');
+    if (tabs.has(saved.active)) tabs.activate(saved.active); if (!saved.dock && W.dockOpen) await S('epoch.chat.toggle()');
     server.closeAllConnections(); await new Promise(r => server.close(r));
   }
 };

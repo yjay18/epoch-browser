@@ -10,5 +10,5 @@
   }
   const model = { save };
   if (typeof module !== 'undefined') module.exports = model;
-  else root.DotProviderKey = model;
+  else root.EpochProviderKey = model;
 })(typeof window === 'undefined' ? globalThis : window);

@@ -37,14 +37,14 @@ function uiChecks() {
   const items = [{ id: 'a', title: 'Bar', group: 'Epoch', kind: 'Epoch', memory: 78, cpu: 1 }, { id: 'b', title: '<script>page</script>', group: 'Tabs', kind: 'Tabs', memory: 100, cpu: 2, canEnd: true, action: 'Close tab' }, { id: 'c', title: 'Side panel: Mail', group: 'Panels', kind: 'Panels', memory: 50, cpu: 0, canEnd: true, action: 'Sleep' }];
   let ended, sort;
   const options = { sort: 'memory', ascending: false, sortBy: key => { sort = key; }, end: id => { ended = id; } };
-  window.DotMemoryUI.tasks(page, items, options);
+  window.EpochMemoryUI.tasks(page, items, options);
   assert.equal(doc.getElementById('taskTotal').textContent, '228 MB total'); assert(page.textContent.includes('<script>page</script>'));
   const groups = page.children[1].children.slice(1).map(b => b.children[0].textContent); assert.deepEqual(groups, ['Tabs · 100 MB', 'Epoch · 78 MB', 'Panels · 50 MB']);
   const buttons = page.querySelectorAll('button'), end = buttons.find(b => b.dataset.task === 'b'); end.onclick(); assert.equal(ended, 'b');
   buttons[0].onclick(); assert.equal(sort, 'title'); buttons[0].focus(); let prevented = false;
   page.onkeydown({ key: 'ArrowDown', preventDefault() { prevented = true; } }); assert(prevented); assert.equal(doc.activeElement, buttons[1]);
   page.onkeydown({ key: 'Escape', preventDefault() {} }); assert.equal(doc.activeElement, cmd);
-  window.DotMemoryUI.breakdown({ Tabs: 270, Epoch: 410, Panels: 250, Extensions: 90 }); assert.equal(doc.getElementById('memoryBreakdown').textContent, 'Tabs 270 MB · Epoch 410 MB · Panels 250 MB · Extensions 90 MB');
+  window.EpochMemoryUI.breakdown({ Tabs: 270, Epoch: 410, Panels: 250, Extensions: 90 }); assert.equal(doc.getElementById('memoryBreakdown').textContent, 'Tabs 270 MB · Epoch 410 MB · Panels 250 MB · Extensions 90 MB');
 }
 async function main() {
   uiChecks();

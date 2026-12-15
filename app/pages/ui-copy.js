@@ -32,5 +32,5 @@
     return sentence(text);
   }
   const api={sentence,toolStatus,toolWords};
-  if(typeof module!=='undefined')module.exports=api;else root.DotCopy=api;
+  if(typeof module!=='undefined')module.exports=api;else root.EpochCopy=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

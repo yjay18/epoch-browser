@@ -30,11 +30,11 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
       await new Promise(r => { release = r; });
       return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Done.' }] };
     } });
-    await S(`window.__askEvents = []; window.__askOff = dot.on('agent:confirm', req => {
+    await S(`window.__askEvents = []; window.__askOff = epoch.on('agent:confirm', req => {
       __askEvents.push(req);
       if (!req.settled && !req.focus) { window.__earlyAt = performance.now() - pendingAt; document.querySelector('#allow').click(); }
     }); true`);
-    run = S(`dot.agent.do('fill the email field, use this tab')`);
+    run = S(`epoch.agent.do('fill the email field, use this tab')`);
     await until(() => Wr.pending.size === 1 && S(`pending !== null && !document.querySelector('#confirm').hidden`));
     check('asks Yes click within 400 ms is ignored', await S(`__earlyAt < 400 && pending !== null`) && Wr.pending.size === 1);
     check('asks form card names personal kinds without values', await S(`document.querySelector('#confirmWhat').textContent.includes('Includes your email and phone.') && !document.querySelector('#confirmWhat').textContent.includes('fixture@example.test')`));
@@ -53,7 +53,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
         sent.push(JSON.stringify(req.messages));
         return {stop_reason:'end_turn',content:[{type:'text',text:'No page content.'}]};
       } });
-      const answer = await S("dot.agent.ask('What is available?')");
+      const answer = await S("epoch.agent.ask('What is available?')");
       check('356 /ask leaves refused addresses, query strings, titles and body out of the model request',
         answer.ok && sent.length===1 && sent[0].includes('Page 1 could not be read.') &&
         !/127\.0\.0\.1|fixture-id|opaque_token|fixture-01234|fixture-hash|Ask fixture|Show orders|Search now/.test(sent[0]));
@@ -174,7 +174,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
     await S("agent('do','Inspect the fixture form');agentFollowInput.value='Leave the form alone';agentFollowInput.focus();true");
     await until(() => Wr.pending.size === 1);
     check('340 steering spells out the effect on the pending request', !!await until(() => S('agentSubmit.textContent==="Decline & steer"')));
-    check('A note for the previous panel task cannot affect this approval', (await S("dot.agent.steer('Old correction',agentTurn-1)")).error==='not-running' && Wr.pending.size===1);
+    check('A note for the previous panel task cannot affect this approval', (await S("epoch.agent.steer('Old correction',agentTurn-1)")).error==='not-running' && Wr.pending.size===1);
     await sleep(450);
     check('An incoming approval leaves the steering field focused', await S("document.activeElement===agentFollowInput && agentFollowInput.value==='Leave the form alone'"));
     for (const type of ['keyDown', 'char', 'keyUp']) Wr.shellView.webContents.sendInputEvent({ type, keyCode: 'Return' });
@@ -187,7 +187,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
       await S("agent('do','Inspect the fixture form in the background');true");
       if (!await until(() => Wr.pending.size === 1, 12000)) throw Error('Background approval did not appear');
       const request = [...Wr.pending.keys()][0];
-      await S('dot.ghosts.open()');
+      await S('epoch.ghosts.open()');
       const wc = Wr.ghostView.webContents, G = code => wc.executeJavaScript(code);
       const row = () => G("document.querySelector('#list li .phase')?.textContent");
       await until(() => !wc.isLoading() && row());
@@ -211,7 +211,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
           check('415 toolbar Review returns to No in the owning window without answering',
             !!await until(() => mainExports.windowOf(P0) === Wr && S("document.activeElement===document.getElementById('deny')")) &&
             Wr.pending.has(request) && !other.pending.size && calls === 1);
-          await other.shellView.webContents.executeJavaScript('dot.ghosts.open()');
+          await other.shellView.webContents.executeJavaScript('epoch.ghosts.open()');
           const second = other.ghostView.webContents;
           if (!await until(() => !second.isLoading() && second.executeJavaScript('!!' + review))) throw Error('Approval missing from second window');
           await second.executeJavaScript(review + '.click();true');
@@ -223,7 +223,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
           await until(() => mainExports.windowOf(P0) === Wr);
         }
       }
-      if (Wr.ghostsOpen) await S('dot.ghosts.open()');
+      if (Wr.ghostsOpen) await S('epoch.ghosts.open()');
       await S("agentFollowInput.value='Leave the form alone';agentFollow.requestSubmit();true");
       check('367 declining from the original panel settles only that task', !!await until(() => !Wr.pending.size && S('!agentBusy')) &&
         await W(id).executeJavaScript('window.submits') === 0);
@@ -253,7 +253,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
     settings.set('agentSites.neverOpen', []); await browser.close(); browser = null; ghost.close(); ghost = null;
 
     // Chat-origin action cards use the same safe keyboard focus and arm time.
-    await S(`window.__promptOff = dot.on('prompt:ask', p => { if (p.kind === 'action') { window.__promptEarly = performance.now() - promptAt; promptChoices.querySelector('[data-choice=yes]').click(); } }); true`);
+    await S(`window.__promptOff = epoch.on('prompt:ask', p => { if (p.kind === 'action') { window.__promptEarly = performance.now() - promptAt; promptChoices.querySelector('[data-choice=yes]').click(); } }); true`);
     let choice;
     const prompt = mainExports.promptIn(P0, { kind: 'action', origin: 'Epoch chat', text: 'Fill the form?', choices: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }], safe: 'no' }).then(x => { choice = x; });
     await until(() => S(`shownPrompt?.kind === 'action'`));
@@ -263,7 +263,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
     await Promise.race([prompt, sleep(3000)]);
     check('asks chat card Enter answers after arming', choice === 'yes');
     await S(`__promptOff(); true`);
-    if (!Wr.dockOpen) await S('dot.chat.toggle()');
+    if (!Wr.dockOpen) await S('epoch.chat.toggle()');
     const D = code => Wr.dock.webContents.executeJavaScript(code, true);
     await until(() => !Wr.dock.webContents.isLoading() && D(`typeof api !== 'undefined'`));
     await D(`window.__cardOff = api.on('prompt:ask', p => { if (p.kind === 'action') { window.__earlyChat = true; document.querySelector('[data-prompt="' + p.id + '"] button').click(); } }); true`);
@@ -276,8 +276,8 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
     check('asks mirrored chat card answers after arming and settles the bar', choice === 'yes' && !!await until(() => S('shownPrompt === null')));
     await D(`__cardOff(); true`);
   } finally {
-    if (run) { if (release) release(); await S('dot.agent.stop()'); await run.catch(() => {}); }
-    if (!wasDockOpen && Wr.dockOpen) await S('dot.chat.toggle()');
+    if (run) { if (release) release(); await S('epoch.agent.stop()'); await run.catch(() => {}); }
+    if (!wasDockOpen && Wr.dockOpen) await S('epoch.chat.toggle()');
     for (const k of ['isFocused', 'isVisible', 'show', 'restore', 'focus']) delete Wr.win[k];
     delete Wr.shellView.webContents.focus;
     ghost?.close(); await browser?.close(); mainExports.setTestNotification(null); agent.setProvider(null); settings.set('agentSites', saved);

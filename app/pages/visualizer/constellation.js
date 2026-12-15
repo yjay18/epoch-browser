@@ -5,7 +5,7 @@
  */
 (function () {
   'use strict';
-  const { TAU, clamp, lerp } = DotViz.util;
+  const { TAU, clamp, lerp } = EpochViz.util;
 
   // ---------- tiny mat4 helpers (column-major, write into preallocated arrays) ----------
   function persp(o, fovy, asp, n, f) {
@@ -36,7 +36,7 @@
 
   // ---------- post: HDR scene -> (trails) -> 2-level bloom -> ACES composite ----------
   const FS_COMP = `#version 300 es
-${DotVizBloom.HDR}uniform sampler2D u_scene, u_b1, u_b2; uniform float u_k1, u_k2, u_exp, u_time, u_asp; uniform vec3 u_bg;
+${EpochVizBloom.HDR}uniform sampler2D u_scene, u_b1, u_b2; uniform float u_k1, u_k2, u_exp, u_time, u_asp; uniform vec3 u_bg;
 vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14), 0.0, 1.0); }
 void main(){
   vec3 c = texture(u_scene, v_uv).rgb + texture(u_b1, v_uv).rgb * u_k1 + texture(u_b2, v_uv).rgb * u_k2;
@@ -206,7 +206,7 @@ void main(){ o = vec4(texture(u_neb, v_uv).rgb * u_on, 1.0); }`;
   const MAXL = 420, MAXB = 240, WRAP = 44, BZ0 = 3, BZ1 = 27, MAXM = 4;
   const EPOCH_CREAM = [255, 240, 228];
 
-  DotViz.register({
+  EpochViz.register({
     id: 'constellation',
     name: 'Constellation',
     description: 'A deep starfield that links into constellations on the beat and draws one great figure on the drop.',
@@ -222,7 +222,7 @@ void main(){ o = vec4(texture(u_neb, v_uv).rgb * u_on, 1.0); }`;
       const G = ctx.gl;
       const gl = G.gl;
       const rand = ctx.rand;
-      const post = DotVizBloom.makePost(G, FS_COMP);
+      const post = EpochVizBloom.makePost(G, FS_COMP);
       const pStar = G.createProgram(VS_STAR, FS_STAR);
       const pLine = G.createProgram(VS_LINE, FS_LINE);
       const pNeb = G.createFullscreenProgram(FS_NEB);
@@ -262,7 +262,7 @@ void main(){ o = vec4(texture(u_neb, v_uv).rgb * u_on, 1.0); }`;
 
 
       // ----- lyrics (§285): every word is a constellation; its lines draw in the instant it is sung -----
-      const lyr = globalThis.DotVizLyricA?.create(ctx, G, { font: 'serif', italic: true, weight: 500, bold: 600, size: 104 }) || { active: false, cur: null, prev: null, fired: [], frame() {} };
+      const lyr = globalThis.EpochVizLyricA?.create(ctx, G, { font: 'serif', italic: true, weight: 500, bold: 600, size: 104 }) || { active: false, cur: null, prev: null, fired: [], frame() {} };
       const MAXLS = 6600, MAXLL = 3200;
       const lsData = new Float32Array(MAXLS * 8), llData = new Float32Array(MAXLL * 12);
       const lsbo = G.createBuffer();
@@ -279,7 +279,7 @@ void main(){ o = vec4(texture(u_neb, v_uv).rgb * u_on, 1.0); }`;
       function skyOf(slot) {
         if (slot.cache.sky) return slot.cache.sky;
         const d = lyr.bitmap(slot), SW = lyr.SW, SH = lyr.SH;
-        const yEnd = Math.min(SH, Math.ceil((slot.usedH * SH) / DotVizLyricA.TH));
+        const yEnd = Math.min(SH, Math.ceil((slot.usedH * SH) / EpochVizLyricA.TH));
         const ink = (x, y) => x >= 0 && y >= 0 && x < SW && y < yEnd && d[(y * SW + x) * 4] > 90;
         const near = (x, y) => ink(x, y) || ink(x + 1, y) || ink(x - 1, y) || ink(x, y + 1) || ink(x, y - 1);
         const cand = [];
@@ -290,7 +290,7 @@ void main(){ o = vec4(texture(u_neb, v_uv).rgb * u_on, 1.0); }`;
           cand.push(c + rand() * 0.9, x, y);
         }
         const order = Array.from({ length: cand.length / 3 }, (_, i) => i).sort((a, b) => cand[b * 3] - cand[a * 3]);
-        const sp = Math.max(4, ((slot.size * SW) / DotVizLyricA.TW) * 0.19), cell = Math.ceil(sp);
+        const sp = Math.max(4, ((slot.size * SW) / EpochVizLyricA.TW) * 0.19), cell = Math.ceil(sp);
         const gw = Math.ceil(SW / cell) + 1, grid = new Map();
         const sx = [], sy = [], sw = [];
         for (const o of order) {
@@ -720,7 +720,7 @@ void main(){ o = vec4(texture(u_neb, v_uv).rgb * u_on, 1.0); }`;
           const cur = lyr.cur;
           if (cur && cur.hook >= 0 && (!hookFig || hookFig.line !== cur)) {
             const until = cur.at[cur.hook] - lyr.lineAt(cur, t);
-            if (until <= 0.9) hookFig = { line: cur, index: cur.hook, slot: lyr.word(DotVizLyricA.bare(cur.words[cur.hook].text)), t0: t - Math.max(0, .9 - until) };
+            if (until <= 0.9) hookFig = { line: cur, index: cur.hook, slot: lyr.word(EpochVizLyricA.bare(cur.words[cur.hook].text)), t0: t - Math.max(0, .9 - until) };
           }
           let hookW = 0;
           if (hookFig) {

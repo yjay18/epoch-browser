@@ -34,7 +34,7 @@ const context = vm.createContext({ $, window: {}, document: { body: new Node(), 
   shortcutText: text => require("../shortcuts").display(text, "darwin"),
   el: () => new Node(), getComputedStyle: () => ({ transitionDuration: computed, getPropertyValue: () => 'cubic-bezier(.2,0,0,1)' }),
   setTimeout: (fn, ms) => { assert.ok(ms >= 0); timers.set(++timer, fn); return timer; }, clearTimeout: id => timers.delete(id),
-  call: x => x, dot: { ui: { overlay: (...args) => calls.push(args) } },
+  call: x => x, epoch: { ui: { overlay: (...args) => calls.push(args) } },
   menu: $('#menu'), panel: $('#agent'), suggest: $('#suggest'), list: $('#list'), profileMenu: $('#profileMenu'), startPanel: $('#startPanel'), shieldMenu: $('#shieldMenu'), takeOverMenu: $('#takeOverMenu'), tabSearch: $('#tabSearch'),
   overlayOn: false, overlayPage: false, drag: null, tabsEl: new Node(), tabNodes: new Map(), labelNodes: new Map(), groupList: [], tabs: [], activeId: 0, shownActive: 0,
   editing: 0, editPending: 0, reordering: false, settle: null, isRail: false, PIN_STEP: 32, picked: new Set(), // §190
@@ -52,9 +52,9 @@ run('menu.hidden=true;syncOverlay();syncOverlay()'); assert.equal(timers.size, 1
 run('suggest.hidden=false;syncOverlay()'); clock(); assert.equal(calls.at(-1)[0], true, 'reopening cancels the pending shrink');
 run('suggest.hidden=true;syncOverlay()'); clock(); assert.deepEqual(calls.at(-1), [false, false]);
 computed = '0s'; run('menu.hidden=false;syncOverlay();menu.hidden=true;syncOverlay()'); assert.equal(timers.size, 0); assert.equal(calls.at(-1)[0], false, 'reduced motion closes immediately'); computed = '.12s';
-context.window.dotWave2 = { sheetOpen: () => false, pageOpen: () => true };
+context.window.epochWave2 = { sheetOpen: () => false, pageOpen: () => true };
 run('syncOverlay()'); assert.deepEqual(calls.at(-1), [true, true]); run('menu.hidden=false;syncOverlay()'); assert.deepEqual(calls.at(-1), [true, false]);
-context.window.dotWave2 = undefined; run('menu.hidden=true;syncOverlay()'); clock();
+context.window.epochWave2 = undefined; run('menu.hidden=true;syncOverlay()'); clock();
 vm.runInContext(part('function renderTabs()', 'const PIN_STEP ='), context);
 context.tabsEl.clientWidth = 175;
 run('layoutPins(2)');

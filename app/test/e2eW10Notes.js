@@ -42,7 +42,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     chatModule._setDeps({ keys: { get: () => 'synthetic-notes-key', readyFor: async () => {} } }); settings.set('ai', { ...saved.ai, provider: 'openai-compatible', model: 'w10-notes-model', baseUrl: 'http://127.0.0.1:' + server.address().port + '/v1', mode: 'paid' }); settings.set('chat.readPages', false);
     const previous = tabs.list().tabs.find(t => t.internal === 'chat'); if (previous) { tabs.close(previous.id, { quiet: true }); if (!await until(() => !tabs.has(previous.id))) throw Error('Previous Chat did not close'); }
     chatTab = tabs.create({ url: require('../tabs').CHAT_URL }); await loaded(chatTab); const cwc = tabs.wcOf(chatTab), C = code => cwc.executeJavaScript(code);
-    await until(() => C("typeof send==='function'&&!!window.DotDocs"));
+    await until(() => C("typeof send==='function'&&!!window.EpochDocs"));
     await C("newChat();S.provider='custom';S.model='w10-notes-model';$('input').value='Create research in Notes';send();true");
     await until(() => C('!!S.chatId&&!S.busy&&!S.live'), 30000); chatId = await C('S.chatId'); const ai = await until(() => store.list().find(d => d.title === title));
     check('W10 missing AI folder stays Unsorted with a suggestion', !!ai && ai.folderId === null && ai.folderSuggestion === suggestedPath && !store.workspace().folders.some(f => f.name === 'W10 suggested research'));
@@ -70,8 +70,8 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     webTab = tabs.create({ url: 'http://127.0.0.1:' + server.address().port + '/' });
     for (const channel of ['docs:workspace', 'docs:preferences', 'docs:folder-create', 'docs:folder-update', 'docs:folder-delete', 'docs:move', 'docs:undo', 'docs:meetings', 'docs:suggestion-approve', 'docs:suggestion-dismiss']) check('W10 rejects web sender ' + channel, (await invoke(channel, tabs.wcOf(webTab), {})).error === 'forbidden');
     // Docked chat over Notes can edit the owner's open note, retaining its prior version.
-    tabs.activate(notesTab); await S('dot.chat.open()');
-    await until(() => W.dock && !W.dock.webContents.isLoading() && W.dock.webContents.executeJavaScript("typeof send==='function'&&!!window.dotDocs"));
+    tabs.activate(notesTab); await S('epoch.chat.open()');
+    await until(() => W.dock && !W.dock.webContents.isLoading() && W.dock.webContents.executeJavaScript("typeof send==='function'&&!!window.epochDocs"));
     const K = code => W.dock.webContents.executeJavaScript(code), beforeEdit = store.get(doc.id), requestAt = requests.length;
     agentEdit = { name: 'doc_update', arguments: JSON.stringify({ id: doc.id, markdown: '# Notes\n\nA tighter second section.' }) }; phase = 0;
     await K("newChat();S.provider='custom';S.model='w10-notes-model';$('input').value='Tighten the second section';send();true");
@@ -95,7 +95,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     for (const d of store.list()) if (!saved.docs.has(d.id)) store.remove(d.id);
     for (const f of store.workspace().folders.slice().reverse()) if (!saved.folders.has(f.id)) store.folderDelete(f.id);
     store.preferences(saved.prefs); settings.set('ai', saved.ai); settings.set('chat', saved.chat); chatModule._setDeps(null); if (tabs.has(saved.active)) tabs.activate(saved.active);
-    if (!saved.dock && W.dockOpen) await S('dot.chat.toggle()');
+    if (!saved.dock && W.dockOpen) await S('epoch.chat.toggle()');
     server.closeAllConnections(); await new Promise(r => server.close(r));
   }
 };

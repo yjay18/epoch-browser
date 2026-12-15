@@ -193,10 +193,10 @@ function ghostTool(op, a) {
       if (!hit.el) return hit.error === 'not-found' && document.querySelector('iframe,frame')
         ? { ok:false, error:'For a field in a frame, use request_takeover' } : hit;
       if (hit.el.disabled || sensitive(hit.el) || (!hit.el.multiple && a.count > 1)) return { ok:false, error:'File input unavailable' };
-      globalThis.dotUpload = { el:hit.el, token:a.token, count:a.count, url:location.href, transfer:new DataTransfer() };
+      globalThis.epochUpload = { el:hit.el, token:a.token, count:a.count, url:location.href, transfer:new DataTransfer() };
       return { ok:true };
     }
-    const pending = globalThis.dotUpload;
+    const pending = globalThis.epochUpload;
     if (!pending || pending.token !== a.token || pending.url !== location.href || hit.el !== pending.el ||
         hit.el.disabled || (!hit.el.multiple && pending.count > 1) || sensitive(hit.el)) return stale;
     if (op === 'upload-stage') {
@@ -205,7 +205,7 @@ function ghostTool(op, a) {
       for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
       pending.transfer.items.add(new File([bytes], a.name, { type: a.type || '' })); // sites check the type, as a picked file has it
     } else {
-      delete globalThis.dotUpload;
+      delete globalThis.epochUpload;
       hit.el.files = pending.transfer.files;
       for (const event of ['input','change']) hit.el.dispatchEvent(new Event(event,{bubbles:true}));
     }
@@ -220,11 +220,11 @@ function ghostTool(op, a) {
     { bubbles: !/enter|leave/.test(type), cancelable: !/enter|leave/.test(type), composed: true, view: window, clientX: x, clientY: y, button: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true, ...extra })); };
   const chain = el => { const c = []; for (let n = el; n; n = n.parentElement) c.push(n); return c; };
   function move(el, x, y) { // a real pointer leaves the last element and enters each new ancestor once
-    const prev = globalThis.dotPointer?.isConnected ? globalThis.dotPointer : null, was = prev ? chain(prev) : [], now = chain(el);
+    const prev = globalThis.epochPointer?.isConnected ? globalThis.epochPointer : null, was = prev ? chain(prev) : [], now = chain(el);
     if (prev && prev !== el) { send(prev, ['pointerout', 'mouseout'], x, y); for (const n of was) if (!now.includes(n)) send(n, ['pointerleave', 'mouseleave'], x, y); }
     if (prev !== el) { send(el, ['pointerover', 'mouseover'], x, y); for (const n of now) if (!was.includes(n)) send(n, ['pointerenter', 'mouseenter'], x, y); }
     send(el, ['pointermove', 'mousemove'], x, y);
-    globalThis.dotPointer = el;
+    globalThis.epochPointer = el;
   }
   function target() {
     if (Number.isFinite(a.x) && Number.isFinite(a.y)) {
@@ -235,7 +235,7 @@ function ghostTool(op, a) {
     }
     const usable = el => !el.matches(':disabled,[aria-disabled=true]') && !(el.control && ready(el.control) && el.control.matches(radio + ',input[type=checkbox]'));
     // controls a hover revealed (CSS :hover never applies to synthetic events, so they stay hidden) count in the hovered card
-    const card = globalThis.dotHover?.isConnected ? globalThis.dotHover : null;
+    const card = globalThis.epochHover?.isConnected ? globalThis.epochHover : null;
     let hit = card && resolve(all(card, CLICKABLE).filter(el => el.getClientRects().length && usable(el)), a.target, clickNames, a.within);
     if (!hit?.el) hit = resolve(all(document, CLICKABLE).filter(el => shown(el) && usable(el)), a.target, clickNames, a.within);
     if (!hit.el) return hit;
@@ -257,8 +257,8 @@ function ghostTool(op, a) {
       const others = n => all(n, CLICKABLE).filter(c => c !== t.act && !c.contains(t.el));
       let card = t.el;
       while (card.parentElement && card !== document.body && !others(card).length) card = card.parentElement;
-      globalThis.dotHover = card === document.body || card === document.documentElement ? null : card;
-      return { ok:true, hovered:label(t.act), controls:globalThis.dotHover ? others(card).filter(c => c.getClientRects().length).slice(0, 20)
+      globalThis.epochHover = card === document.body || card === document.documentElement ? null : card;
+      return { ok:true, hovered:label(t.act), controls:globalThis.epochHover ? others(card).filter(c => c.getClientRects().length).slice(0, 20)
         .map(c => label(c) + (shown(c) ? '' : ' (shows on hover)')) : [] };
     }
     send(t.el, ['pointerdown', 'mousedown'], t.x, t.y, { buttons:1 });

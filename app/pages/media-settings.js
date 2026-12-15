@@ -1,11 +1,11 @@
 // Foundation controls and the three lane-owned settings slots. Register callbacks receive checked settings, never keys.
 'use strict';
 (() => {
-  const api = window.dotInternal, media = window.dotMedia, config = window.DotMediaConfig;
+  const api = window.epochInternal, media = window.epochMedia, config = window.EpochMediaConfig;
   const slots = new Map(), $ = id => document.getElementById(id);
   let value, capabilities, generation = 0, player, speaking = false;
   function renderSlots() { if (value) for (const [id, render] of slots) render($(id), { settings: { ...value }, capabilities, save }); }
-  window.DotMediaSettings = { register(id, render) {
+  window.EpochMediaSettings = { register(id, render) {
     if (!['media-voice', 'media-listen', 'media-image'].includes(id) || typeof render !== 'function') throw Error('Unknown media settings slot');
     slots.set(id, render); if (value) renderSlots();
   } };
@@ -35,7 +35,7 @@
   async function refresh() {
     const [s, c] = await Promise.all([api.settings.get(), media.capabilities()]);
     if (s.ok) value = s.settings.media;
-    if (c.ok) { capabilities = c; window.dotPanelPresets.addMasks(c.symbols); for (const node of document.querySelectorAll('.media-section-icon')) node.innerHTML = window.dotPanelPresets.symbol('media'); }
+    if (c.ok) { capabilities = c; window.epochPanelPresets.addMasks(c.symbols); for (const node of document.querySelectorAll('.media-section-icon')) node.innerHTML = window.epochPanelPresets.symbol('media'); }
     $('mediaAddKey').hidden = !!capabilities?.stt;
     render();
   }
@@ -54,7 +54,7 @@
       const r = await media.speak({ text: sample, voice: value.voice, speed: value.speed, feature: 'voice' });
       if (turn !== generation) return;
       if (!r.ok) { status(r.message); return; }
-      player = window.DotAudio.play(r.audio); await player.finished;
+      player = window.EpochAudio.play(r.audio); await player.finished;
     } catch { status('The sample could not play'); }
     finally { if (turn === generation) $('mediaSample').disabled = false; }
   };

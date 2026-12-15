@@ -10,7 +10,7 @@ module.exports=async({check,until,tabs,loaded,P0,mainExports,invoke})=>{
     id=tabs.openSettings();await loaded(id);const wc=tabs.wcOf(id);
     const status=await invoke('updates:status',wc,{});
     check('feed status needs no token and exposes no token field',status.ok&&!('token' in status)&&status.source==='feed');
-    check('updates:token handler and bridge are retired',!require('electron').ipcMain._invokeHandlers.has('updates:token')&&await wc.executeJavaScript("typeof dotInternal.updates.token==='undefined'"));
+    check('updates:token handler and bridge are retired',!require('electron').ipcMain._invokeHandlers.has('updates:token')&&await wc.executeJavaScript("typeof epochInternal.updates.token==='undefined'"));
     const r=await invoke('updates:check',wc,{});check('feed-mode check refuses bad manifest',!r.ok&&/manifest/i.test(r.message||''));
     check('feed-mode refusal fetched only manifest',fixture.gets.length===1&&fixture.gets[0]===`/feed/epoch-update-${process.arch}.json`);
     check('settings About hides token UI and shows Early builds switch and history',await wc.executeJavaScript("openSettingsSection('about',false);true")&&await until(()=>wc.executeJavaScript("!document.getElementById('updateCheck').disabled && !document.getElementById('updateToken') && !document.getElementById('updateEarlyRow').hidden && document.querySelectorAll('#updateHistory li').length > 0")));

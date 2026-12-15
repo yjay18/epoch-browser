@@ -46,8 +46,8 @@ function runPreload(file, url) {
   return exposed;
 }
 for (const file of preloads) for (const target of ['pages/docs.html', 'pages/chat.html', 'pages/settings.html', 'pages/import.html', 'pages/dashboard.html', 'pages/art.html', 'pages/image-edit.html', 'pages/downloads.html', 'pages/ghost.html', 'pages/captions.html', 'pages/notes.html', 'pages/recall.html', 'pages/resume.html', 'pages/selection.html', 'pages/lab.html', 'pages/schedules-panel.html', 'shell/index.html', 'shell/read-player.html', 'shell/fill.html', 'shell/site-app.html']) a.deepEqual(runPreload(file, 'file:///tmp/x/' + target), [], path.basename(file) + ': ' + target);
-a.ok(runPreload(path.join(P.PAGES_DIR, 'preload-chat.js'), real).includes('dotChat'));
-a.ok(runPreload(path.join(P.APP_DIR, 'preload-shell.js'), pathToFileURL(path.join(P.APP_DIR, 'shell/index.html')).href).includes('dot'));
+a.ok(runPreload(path.join(P.PAGES_DIR, 'preload-chat.js'), real).includes('epochChat'));
+a.ok(runPreload(path.join(P.APP_DIR, 'preload-shell.js'), pathToFileURL(path.join(P.APP_DIR, 'shell/index.html')).href).includes('epoch'));
 // The session preload must not inject identity, scriptlets or any bridge into local documents.
 const handlers = {}, win = {}, ipc = [];
 vm.runInNewContext(fs.readFileSync(path.join(P.APP_DIR, 'preload-page.js'), 'utf8'), { window: Object.assign(win, { top: win }), location: new URL(local), addEventListener: (n, fn) => handlers[n] = fn,
@@ -104,26 +104,26 @@ try {
 
 // Every embedded internal surface still receives its own bridge, including query-string variants.
 const surfaces = [
-  ['pages/preload-visualizer.js', 'pages/visualizer.html', '?design=orbit', 'dotViz'],
-  ['pages/preload-visualizer.js', 'pages/visualizer/listener.html', '', 'dotViz'],
-  ['preload-shell.js', 'shell/index.html', '?rail=1', 'dot'],
-  ...['sidebar', 'panelbar', 'panelresize', 'panelframe', 'performance'].map(surface => ['preload-shell.js', 'shell/index.html', '?surface=' + surface, 'dot']),
-  ['preload-shell.js', 'shell/index.html', '?split=1', 'dot'],
-  ['preload-shell.js', 'shell/navigation.html', '', 'dot'],
-  ['preload-shell.js', 'pages/schedules-panel.html', '?surface=schedules', 'dot'],
-  ['pages/preload-docs.js', 'pages/docs.html', '?id=' + 'a'.repeat(16) + '#editor', 'dotDocs'],
-  ['pages/preload-chat.js', 'pages/chat.html', '?dock=1', 'dotChat'],
-  ['pages/preload-chat.js', 'pages/chat.html', '?dock=1', 'dotDocs'],
-  ['pages/preload-chat.js', 'pages/chat.html', '', 'dotDocs'],
-  ['pages/preload-chat.js', 'pages/chat.html', '?dock=1#voice', 'dotMedia'],
-  ['pages/preload-chat.js', 'pages/chat.html', '#voice', 'dotMedia'],
-  ['pages/preload-ghost.js', 'pages/ghost.html', '', 'dotGhost'],
-  ['pages/preload-listen.js', 'pages/captions.html', '?menu=1', 'dotListen'],
-  ['pages/preload-dashboard.js', 'pages/dashboard.html', '?dashboard=fixture', 'dotDashboard'],
-  ['pages/preload-selection.js', 'pages/selection.html', '', 'dotSelection'],
-  ['shell/preload-fill.js', 'shell/fill.html', '', 'dotFill'],
-  ['shell/preload-read-player.js', 'shell/read-player.html', '', 'dotRead'],
-  ['preload-site-app.js', 'shell/site-app.html', '', 'dotSiteApp']
+  ['pages/preload-visualizer.js', 'pages/visualizer.html', '?design=orbit', 'epochViz'],
+  ['pages/preload-visualizer.js', 'pages/visualizer/listener.html', '', 'epochViz'],
+  ['preload-shell.js', 'shell/index.html', '?rail=1', 'epoch'],
+  ...['sidebar', 'panelbar', 'panelresize', 'panelframe', 'performance'].map(surface => ['preload-shell.js', 'shell/index.html', '?surface=' + surface, 'epoch']),
+  ['preload-shell.js', 'shell/index.html', '?split=1', 'epoch'],
+  ['preload-shell.js', 'shell/navigation.html', '', 'epoch'],
+  ['preload-shell.js', 'pages/schedules-panel.html', '?surface=schedules', 'epoch'],
+  ['pages/preload-docs.js', 'pages/docs.html', '?id=' + 'a'.repeat(16) + '#editor', 'epochDocs'],
+  ['pages/preload-chat.js', 'pages/chat.html', '?dock=1', 'epochChat'],
+  ['pages/preload-chat.js', 'pages/chat.html', '?dock=1', 'epochDocs'],
+  ['pages/preload-chat.js', 'pages/chat.html', '', 'epochDocs'],
+  ['pages/preload-chat.js', 'pages/chat.html', '?dock=1#voice', 'epochMedia'],
+  ['pages/preload-chat.js', 'pages/chat.html', '#voice', 'epochMedia'],
+  ['pages/preload-ghost.js', 'pages/ghost.html', '', 'epochGhost'],
+  ['pages/preload-listen.js', 'pages/captions.html', '?menu=1', 'epochListen'],
+  ['pages/preload-dashboard.js', 'pages/dashboard.html', '?dashboard=fixture', 'epochDashboard'],
+  ['pages/preload-selection.js', 'pages/selection.html', '', 'epochSelection'],
+  ['shell/preload-fill.js', 'shell/fill.html', '', 'epochFill'],
+  ['shell/preload-read-player.js', 'shell/read-player.html', '', 'epochRead'],
+  ['preload-site-app.js', 'shell/site-app.html', '', 'epochSiteApp']
 ];
 for (const [preload, page, query, bridge] of surfaces) {
   const url = pathToFileURL(path.join(P.APP_DIR, page)).href + query;

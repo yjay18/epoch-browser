@@ -23,9 +23,9 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports, invoke }) =>
   try {
     settings.set('ai', { provider: 'openai-compatible', model: 'w6-steps-model', baseUrl: base + '/v1', mode: 'paid' }); settings.set('chat.readPages', true);
     tab = tabs.create({ url: base + '/fixture?secret=hidden#private' }); await loaded(tab);
-    if (!wr.dockOpen) await S('dot.chat.open()');
+    if (!wr.dockOpen) await S('epoch.chat.open()');
     D = js => wr.dock.webContents.executeJavaScript(js);
-    await until(() => !wr.dock.webContents.isLoading() && D("typeof send === 'function' && !!window.DotChatSteps"));
+    await until(() => !wr.dock.webContents.isLoading() && D("typeof send === 'function' && !!window.EpochChatSteps"));
     await D("newChat();S.provider='custom';S.model='w6-steps-model';$('input').value='Read the current page five times and finish';send();true");
     await until(() => finish && D("document.querySelector('.tool-steps-earlier')?.textContent === '+1 earlier'"), 20000);
     check('W6 Steps streaming block is open above the reply', await D("(()=>{const n=document.querySelector('.msg.ai'),b=n.querySelector('.tool-steps');return n.firstElementChild===b&&b.nextElementSibling.classList.contains('md')&&b.dataset.open==='true'&&b.querySelectorAll('.tool-step').length===4&&!!b.querySelector('.tool-step-current .dots')})()"));
@@ -49,7 +49,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports, invoke }) =>
     if (D) await D('newChat();true').catch(() => {});
     settings.set('ai', oldAI); settings.set('chat', oldChat);
     if (tab && tabs.has(tab)) tabs.close(tab); if (tabs.has(previous)) tabs.activate(previous);
-    if (!wasDock && wr.dockOpen) await S('dot.chat.toggle()');
+    if (!wasDock && wr.dockOpen) await S('epoch.chat.toggle()');
     server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
   }
 };

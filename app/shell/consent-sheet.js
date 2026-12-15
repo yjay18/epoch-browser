@@ -51,8 +51,8 @@
       promptEl.classList.add('consent-install');
       meta = el('div', 'consent-details');
       const head = el('div', 'consent-heading'), glyph = el('span', 'consent-icon'), title = el('div');
-      window.dotPanelPresets.addMasks(p.symbols);
-      glyph.innerHTML = window.dotPanelPresets.symbol('consent-extension');
+      window.epochPanelPresets.addMasks(p.symbols);
+      glyph.innerHTML = window.epochPanelPresets.symbol('consent-extension');
       if (/^data:image\/png;base64,[a-zA-Z0-9+/]+={0,2}$/.test(p.icon || '') && p.icon.length <= 256 * 1024) {
         const img = el('img'); img.alt = ''; img.width = img.height = 32;
         img.onload = () => glyph.replaceChildren(img); img.src = p.icon;
@@ -76,8 +76,8 @@
     const stride = grid && (e.key === 'ArrowDown' || e.key === 'ArrowUp') ? 2 : 1;
     buttons[(i + (back ? -stride : stride) + buttons.length) % buttons.length]?.focus();
   });
-  window.dotConsent = { sync, open: () => sheet && !promptEl.hidden };
+  window.epochConsent = { sync, open: () => sheet && !promptEl.hidden };
   addEventListener('resize', () => sync(current));
-  dot.on('layout:update', place);
+  epoch.on('layout:update', place);
   sync(shownPrompt);
 })();

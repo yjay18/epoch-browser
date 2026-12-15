@@ -1,8 +1,8 @@
 // Isolate the save/lifecycle controller from block layout; block rendering has its own production-handler tests.
 'use strict';
 module.exports = window => {
-  window.DotDocsBlocks = require('../pages/docs-blocks');
-  window.DotDocsBlockEditor = { mount(element, { change }) {
+  window.EpochDocsBlocks = require('../pages/docs-blocks');
+  window.EpochDocsBlockEditor = { mount(element, { change }) {
     element.contentEditable = 'true'; element.oninput = () => change('typing');
     return {
       get markdown() { return element.textContent; },

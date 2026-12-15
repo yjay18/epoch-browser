@@ -1,7 +1,7 @@
 // Local controls use the dashboard's narrow owner-action bridge.
 'use strict';
-window.dotWidgetGlyphs={};
-window.dotLocalControls=(card,w,act)=>{
+window.epochWidgetGlyphs={};
+window.epochLocalControls=(card,w,act)=>{
  if(!['stat','chart','packages'].includes(w.type)||w.watch)return;
  const details=document.createElement('details'),summary=document.createElement('summary'),rule=document.createElement('select'),threshold=document.createElement('input'),save=document.createElement('button');
  details.className='widget-editor local-alert';summary.textContent='Alert';details.append(summary);rule.setAttribute('aria-label','Alert rule');

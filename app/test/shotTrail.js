@@ -14,10 +14,10 @@ module.exports = async ({ p, tabs, loaded, until, shoot, sleep, settle, S }) => 
     wc.navigationHistory.goBack(); await until('trail back', () => wc.getURL() === at('guide') && !wc.isLoading());
     await go('times'); await go('fares');
     tabs.activate(tab); await until('trail back button', () => S('!document.getElementById("back").disabled'));
-    await S('window.dotTrail.open()'); await until('trail open', () => S('window.dotTrail.isOpen()'));
+    await S('window.epochTrail.open()'); await until('trail open', () => S('window.epochTrail.isOpen()'));
     await sleep(settle); await shoot(p + 'trail-map-dark');
   } finally {
-    await S('window.dotTrail.close(); true').catch(() => {});
+    await S('window.epochTrail.close(); true').catch(() => {});
     if (tab && tabs.has(tab)) tabs.close(tab, { quiet: true });
     if (tabs.has(previous)) tabs.activate(previous);
     server.closeAllConnections(); await new Promise(r => server.close(r));

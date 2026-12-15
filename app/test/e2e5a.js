@@ -17,7 +17,7 @@ module.exports = async h => {
   const write = (f,s) => fs.writeFileSync(path.join(root,f),s);
   const html = '<!doctype html><head><title>Fixture art</title></head><body><p>local art</p><script>window.pluginContexts=[];epochPlugin.onContext(c=>{pluginContexts.push(c);window.pluginContext=c;});epochPlugin.ready();</script></body>';
   write('epoch-plugin.json',JSON.stringify(m));write('tokens.json',fs.readFileSync(path.join(__dirname,'../plugin-starters/dot-dark/tokens.json')));for(const surface of Object.keys(m.entries.skin))write(surface+'.css','.probe { color: #123456; }');write('art.html',html);write('transition.html','<!doctype html><head></head><body><canvas></canvas><script src="transition.js"></script></body>');write('transition.js',"let started=false;epochPlugin.onContext(c=>{window.pluginContext=c;if(!started){started=true;setTimeout(()=>epochPlugin.done(),c.settings.seconds*1000)}});epochPlugin.ready();");
-  await S(`closePanel(); dot.ui.overlay(false)`);
+  await S(`closePanel(); epoch.ui.overlay(false)`);
   let chatServer, preview;
   try {
     let r = await invoke('plugins:load',W(F),{folder:root});check('plugins: web sender cannot load a package',r.error==='forbidden');
@@ -25,19 +25,19 @@ module.exports = async h => {
     write('epoch-plugin.json',JSON.stringify({...m,entries:{...m.entries,background:'../road.html'}}));r=await invoke('plugins:load',W(SET),{folder:root});check('plugins: traversal manifest rejected',!r.ok && /entry|path/.test(r.message));
     write('epoch-plugin.json',JSON.stringify(m));fs.symlinkSync(path.join(__dirname,'../main.js'),path.join(root,'escape.js'));write('epoch-plugin.json',JSON.stringify({...m,assets:[...m.assets,'escape.js']}));r=await invoke('plugins:load',W(SET),{folder:root});check('plugins: symlink assets rejected',!r.ok && /symlink/.test(r.message));write('epoch-plugin.json',JSON.stringify(m));
     r=await invoke('plugins:load',W(SET),{folder:root});check('plugins: local package loads into the shared library',r.ok && fs.existsSync(path.join(mainExports.windowOf(P0).profile.dir,'../../Shared/plugins/fixture-art/.unpacked.json')),r);
-    r=await I(`dotInternal.plugins.set('fixture-art',{enabled:true})`);check('plugins: enabled per profile',r.ok && store.state(m.id).enabled && (!PB || !plugins.of(PB).state(m.id).enabled));
+    r=await I(`epochInternal.plugins.set('fixture-art',{enabled:true})`);check('plugins: enabled per profile',r.ok && store.state(m.id).enabled && (!PB || !plugins.of(PB).state(m.id).enabled));
     await until(()=>S(`pluginCmds.some(c=>c.c==='/fixture-art')`));r=await S(`run('/fixture-art')`);check('plugin commands hidden from execution and menu by default',!store.state(m.id).settings.flag && !await S(`commands().some(c=>c.c==='/fixture-art')`));
-    await I(`dotInternal.plugins.set('fixture-art',{showInBar:true})`);await until(()=>S(`commands().some(c=>c.c==='/fixture-art')`));await S(`run('/fixture-art')`);check('Show in bar enables a validated plugin setting command',store.state(m.id).settings.flag);
-    await I(`dotInternal.plugins.configure({theme:'fixture-art',background:'fixture-art'})`);
+    await I(`epochInternal.plugins.set('fixture-art',{showInBar:true})`);await until(()=>S(`commands().some(c=>c.c==='/fixture-art')`));await S(`run('/fixture-art')`);check('Show in bar enables a validated plugin setting command',store.state(m.id).settings.flag);
+    await I(`epochInternal.plugins.configure({theme:'fixture-art',background:'fixture-art'})`);
     const home=tabs.homeTab({create:true});tabs.activate(home);await loaded(home);await until(()=>W(home).executeJavaScript(`!!window.pluginContext`));const hw=W(home);
     const preferences=hw.getLastWebPreferences();check('plugin view: sandbox, isolation, no Node, no preload, separate renderer',preferences.sandbox && preferences.contextIsolation && !preferences.nodeIntegration && !preferences.preload && hw.getProcessId()!==shell.getProcessId());
-    r=await hw.executeJavaScript(`({require:typeof require,process:typeof process,ipc:typeof ipcRenderer,dot:typeof dot,internal:typeof dotInternal,context:pluginContext})`);
+    r=await hw.executeJavaScript(`({require:typeof require,process:typeof process,ipc:typeof ipcRenderer,dot:typeof epoch,internal:typeof epochInternal,context:pluginContext})`);
     check('hostile plugin has no Node, IPC or browser bridges',r.require==='undefined'&&r.process==='undefined'&&r.ipc==='undefined'&&r.dot==='undefined'&&r.internal==='undefined');
     check('plugin context is only scene names, profile name and its own settings',r.context.profile===P0.name&&r.context.settings.flag===true&&!JSON.stringify(r.context).match(/history|vault|keys|cookies|Profiles\//));
-    check('plugin sound starts muted',hw.isAudioMuted());await I(`dotInternal.plugins.set('fixture-art',{sound:true})`);check('requested sound can be enabled by the owner',!hw.isAudioMuted());await I(`dotInternal.plugins.set('fixture-art',{sound:false})`);check('sound can be silenced again',hw.isAudioMuted());
-    await I(`dotInternal.plugins.set('fixture-art',{settings:{flag:false}})`);check('onContext/settings receive live profile plugin settings',!!await until(()=>hw.executeJavaScript(`pluginContext.settings.flag===false && epochPlugin.settings().flag===false && dotPlugin === epochPlugin && typeof epochPlugin.onSettings==='function'`)));await I(`dotInternal.plugins.set('fixture-art',{settings:{flag:true}})`);
+    check('plugin sound starts muted',hw.isAudioMuted());await I(`epochInternal.plugins.set('fixture-art',{sound:true})`);check('requested sound can be enabled by the owner',!hw.isAudioMuted());await I(`epochInternal.plugins.set('fixture-art',{sound:false})`);check('sound can be silenced again',hw.isAudioMuted());
+    await I(`epochInternal.plugins.set('fixture-art',{settings:{flag:false}})`);check('onContext/settings receive live profile plugin settings',!!await until(()=>hw.executeJavaScript(`pluginContext.settings.flag===false && epochPlugin.settings().flag===false && dotPlugin === epochPlugin && typeof epochPlugin.onSettings==='function'`)));await I(`epochInternal.plugins.set('fixture-art',{settings:{flag:true}})`);
     await hw.executeJavaScript(`window.pluginClicks=0;document.addEventListener('click',()=>pluginClicks++);true`);
-    const click=()=>{for(const type of ['mouseDown','mouseUp'])hw.sendInputEvent({type,x:20,y:20,button:'left',clickCount:1});};click();await sleep(200);const clicks=await hw.executeJavaScript('pluginClicks');await I(`dotInternal.plugins.set('fixture-art',{interactive:false})`);click();await sleep(200);check('interactive features are stopped by native input interception',clicks>0&&await hw.executeJavaScript('pluginClicks')===clicks);await I(`dotInternal.plugins.set('fixture-art',{interactive:true})`);
+    const click=()=>{for(const type of ['mouseDown','mouseUp'])hw.sendInputEvent({type,x:20,y:20,button:'left',clickCount:1});};click();await sleep(200);const clicks=await hw.executeJavaScript('pluginClicks');await I(`epochInternal.plugins.set('fixture-art',{interactive:false})`);click();await sleep(200);check('interactive features are stopped by native input interception',clicks>0&&await hw.executeJavaScript('pluginClicks')===clicks);await I(`epochInternal.plugins.set('fixture-art',{interactive:true})`);
     const beforeHits=hits.length;
     r=await hw.executeJavaScript(`Promise.all(${JSON.stringify([BASE+'/plugin-exfil','file:///etc/passwd','dot-plugin://road/background.html','dot-plugin://fixture-art/../../Profiles/default/history.json'])}.map(async u=>{try{const r=await fetch(u);return r.ok}catch{return false}}))`);
     await sleep(200);check('hostile plugin cannot fetch network, files, another plugin or profile',r.every(x=>!x)&&hits.length===beforeHits,r);
@@ -50,28 +50,28 @@ module.exports = async h => {
     const newTokens=JSON.parse(fs.readFileSync(path.join(root,'tokens.json')));newTokens.accent='#d57031';write('tokens.json',JSON.stringify(newTokens));
     check('debounced unpacked token edits apply live',!!await until(async()=>await css(shell,'accent')==='#d57031'));
     check('theme tokens reach settings, chat tab, ghosts and import',!!await until(async()=>{for(const id of [SET,CT,GT,IT])if(await css(W(id),'accent')!=='#d57031')return false;return true;}));
-    await S(`dot.chat.open()`);const dock=mainExports.windowOf(P0).dock;await until(()=>!dock.webContents.isLoading());check('theme reaches docked chat',!!await until(async()=>await css(dock.webContents,'accent')==='#d57031'));
-    await I(`dotInternal.plugins.configure({skins:{bar:['fixture-art'],tabs:['fixture-art'],search:['fixture-art'],chat:['fixture-art'],ghosts:['fixture-art'],settings:['fixture-art'],cards:['fixture-art']}})`);
+    await S(`epoch.chat.open()`);const dock=mainExports.windowOf(P0).dock;await until(()=>!dock.webContents.isLoading());check('theme reaches docked chat',!!await until(async()=>await css(dock.webContents,'accent')==='#d57031'));
+    await I(`epochInternal.plugins.configure({skins:{bar:['fixture-art'],tabs:['fixture-art'],search:['fixture-art'],chat:['fixture-art'],ghosts:['fixture-art'],settings:['fixture-art'],cards:['fixture-art']}})`);
     for(const id of [SET,CT,GT,IT])await W(id).executeJavaScript(`const probe=document.createElement('div');probe.className='probe';document.body.append(probe);true`);
     check('skins apply to each selected internal surface',!!await until(async()=>{for(const id of [SET,CT,GT,IT]){if(id===IT)continue;if(await W(id).executeJavaScript(`getComputedStyle(document.querySelector('.probe')).color`)!=='rgb(18, 52, 86)')return false;}return true;}));
-    r=await I(`dotInternal.plugins.patch('fixture-art',{css:{bar:'.bar { position: fixed; height: 0; }'}})`);check('skin geometry changes rejected',!r.ok && /layout/.test(r.message));
-    await I(`dotInternal.plugins.patch('fixture-art',{css:{bar:'.bar { color: #123456; }',tabs:'.tab { color: #234567; }'}})`);
+    r=await I(`epochInternal.plugins.patch('fixture-art',{css:{bar:'.bar { position: fixed; height: 0; }'}})`);check('skin geometry changes rejected',!r.ok && /layout/.test(r.message));
+    await I(`epochInternal.plugins.patch('fixture-art',{css:{bar:'.bar { color: #123456; }',tabs:'.tab { color: #234567; }'}})`);
     check('skin rules are scoped to their shell surfaces',!!await until(()=>S(`getComputedStyle(document.querySelector('.bar')).color==='rgb(18, 52, 86)' && getComputedStyle(document.querySelector('.tab:not(.leaving)')).color==='rgb(35, 69, 103)' && getComputedStyle(document.body).color!=='rgb(18, 52, 86)'`)));
     tabs.activate(SET); // epoch://import (opened last) is painted in the shell over the page area, which fills the window (71)
-    const baseLayout={position:'bottom',autoHide:false,verticalTabs:true,compact:false};await I(`dotInternal.plugins.configure({layout:${JSON.stringify(baseLayout)}})`);
+    const baseLayout={position:'bottom',autoHide:false,verticalTabs:true,compact:false};await I(`epochInternal.plugins.configure({layout:${JSON.stringify(baseLayout)}})`);
     check('rail combines navigation and address into a 45px bar', !!await until(()=>win.barH===45 && S(`document.querySelector('.row1').contains(document.querySelector('.row2')) && document.querySelector('#cmd').getBoundingClientRect().top - document.querySelector('.bar').getBoundingClientRect().top < 44`)), { barH: win.barH, dom: await S(`({ inRow: document.querySelector('.row1').contains(document.querySelector('.row2')), cmdTop: document.querySelector('#cmd').getBoundingClientRect().top, barTop: document.querySelector('.bar').getBoundingClientRect().top })`) }); // the bottom bar sits low in a taller shell view, so measure from the bar
     check('bottom bar moves native bounds and vertical tabs reserve a side rail',!!await until(()=>win.shellView.getBounds().y===win.win.getContentSize()[1]-win.barH && tabs.viewOf(tabs.activeId()).getBounds().x===184 && win.tabRail?.getBounds().width===184),{shell:win.shellView.getBounds(),size:win.win.getContentSize(),barH:win.barH,view:tabs.viewOf(tabs.activeId())?.getBounds(),rail:win.tabRail?.getBounds(),active:tabs.list().tabs.find(t=>t.id===tabs.activeId())?.url});
-    const rail=win.tabRail.webContents;check('vertical tab list keeps activation behavior',!!await until(()=>rail.executeJavaScript(`document.querySelectorAll('#tabs .tab:not(.leaving)').length>0`)));await rail.executeJavaScript(`dot.tabs.activate(${home})`);check('vertical tabs activate the same tab ids',tabs.activeId()===home);
-    await I(`dotInternal.plugins.configure({layout:${JSON.stringify({...baseLayout,autoHide:true})}})`);await S(`dot.ui.revealBar(false)`);check('auto-hide leaves an edge target',!!await until(()=>win.shellView.getBounds().height===4),win.shellView.getBounds());await S(`dot.ui.revealBar(true)`);check('bar can be revealed without a new shortcut',win.shellView.getBounds().height===win.barH);
-    await I(`dotInternal.plugins.configure({layout:{position:'top',autoHide:false,verticalTabs:false,compact:true}})`);check('compact mode sizes the bar and content together',!!await until(()=>win.barH===72 && tabs.viewOf(tabs.activeId()).getBounds().y===72));check('horizontal layout restores the address after the tab row',await S(`document.querySelector('.row1').nextElementSibling.classList.contains('row2')`));{const probe=tabs.create({regular:true,activate:false});check('compact tabs fit their row',!!await until(()=>S(`document.querySelector('.row1').offsetHeight===34 && document.querySelector('.tab:not(.leaving):not([hidden])')?.offsetHeight===32`)));tabs.close(probe,{quiet:true});}if(process.platform==='darwin')check('compact traffic lights follow the shorter row',win.win.getWindowButtonPosition().y===11);await I(`dotInternal.plugins.configure({layout:${JSON.stringify(saved.layout)}})`);
+    const rail=win.tabRail.webContents;check('vertical tab list keeps activation behavior',!!await until(()=>rail.executeJavaScript(`document.querySelectorAll('#tabs .tab:not(.leaving)').length>0`)));await rail.executeJavaScript(`epoch.tabs.activate(${home})`);check('vertical tabs activate the same tab ids',tabs.activeId()===home);
+    await I(`epochInternal.plugins.configure({layout:${JSON.stringify({...baseLayout,autoHide:true})}})`);await S(`epoch.ui.revealBar(false)`);check('auto-hide leaves an edge target',!!await until(()=>win.shellView.getBounds().height===4),win.shellView.getBounds());await S(`epoch.ui.revealBar(true)`);check('bar can be revealed without a new shortcut',win.shellView.getBounds().height===win.barH);
+    await I(`epochInternal.plugins.configure({layout:{position:'top',autoHide:false,verticalTabs:false,compact:true}})`);check('compact mode sizes the bar and content together',!!await until(()=>win.barH===72 && tabs.viewOf(tabs.activeId()).getBounds().y===72));check('horizontal layout restores the address after the tab row',await S(`document.querySelector('.row1').nextElementSibling.classList.contains('row2')`));{const probe=tabs.create({regular:true,activate:false});check('compact tabs fit their row',!!await until(()=>S(`document.querySelector('.row1').offsetHeight===34 && document.querySelector('.tab:not(.leaving):not([hidden])')?.offsetHeight===32`)));tabs.close(probe,{quiet:true});}if(process.platform==='darwin')check('compact traffic lights follow the shorter row',win.win.getWindowButtonPosition().y===11);await I(`epochInternal.plugins.configure({layout:${JSON.stringify(saved.layout)}})`);
     // Code changes remain invisible until a rendered preview is explicitly applied.
     const old=store.current(m.id).files['art.html'];write('art.html',html.replace('local art','new code preview'));check('hot code edit is staged',!!await until(()=>!!store.edit(m.id).pending));check('running background retains the old code',store.current(m.id).files['art.html']===old);
-    r=await I(`dotInternal.plugins.resolve('fixture-art',true)`);check('Apply requires opening the code preview first',!r.ok&&/preview/.test(r.message));
-    await I(`dotInternal.plugins.preview('fixture-art')`);preview=host.previews.get(P0.id);await until(()=>preview && !preview.view.webContents.isLoading());await until(()=>store.edit(m.id).previewed);check('code preview uses another sandboxed view',preview.view.webContents!==W(home) && await preview.view.webContents.executeJavaScript(`document.body.textContent.includes('new code preview')`));await S(`dot.plugins.resolvePreview(false)`);check('Discard keeps the old code',store.current(m.id).files['art.html']===old&&!store.edit(m.id).pending);
-    const patchResult=await I(`dotInternal.plugins.patch('fixture-art',{files:{'art.html':${JSON.stringify(html.replace('local art','applied code'))}}})`);
-    const previewResult=await I(`dotInternal.plugins.preview('fixture-art')`);
+    r=await I(`epochInternal.plugins.resolve('fixture-art',true)`);check('Apply requires opening the code preview first',!r.ok&&/preview/.test(r.message));
+    await I(`epochInternal.plugins.preview('fixture-art')`);preview=host.previews.get(P0.id);await until(()=>preview && !preview.view.webContents.isLoading());await until(()=>store.edit(m.id).previewed);check('code preview uses another sandboxed view',preview.view.webContents!==W(home) && await preview.view.webContents.executeJavaScript(`document.body.textContent.includes('new code preview')`));await S(`epoch.plugins.resolvePreview(false)`);check('Discard keeps the old code',store.current(m.id).files['art.html']===old&&!store.edit(m.id).pending);
+    const patchResult=await I(`epochInternal.plugins.patch('fixture-art',{files:{'art.html':${JSON.stringify(html.replace('local art','applied code'))}}})`);
+    const previewResult=await I(`epochInternal.plugins.preview('fixture-art')`);
     const previewReady=!!await until(()=>store.edit(m.id).previewed);
-    const versionCount=store.edit(m.id).versions.length, previousVersion=store.edit(m.id).versions.at(-1)?.id, applyResult=await S(`dot.plugins.resolvePreview(true)`);
+    const versionCount=store.edit(m.id).versions.length, previousVersion=store.edit(m.id).versions.at(-1)?.id, applyResult=await S(`epoch.plugins.resolvePreview(true)`);
     let observed;
     const applied=!!await until(async()=>{
       const wc=W(home), edit=store.edit(m.id);
@@ -80,10 +80,10 @@ module.exports = async h => {
       return applyResult?.ok && observed.latestVersion!==previousVersion && observed.latestLabel==='applied preview' && observed.codeChanged && observed.body?.includes('applied code');
     });
     check('Apply creates a version and updates the background',applied,observed);
-    await I(`dotInternal.plugins.undo('fixture-art')`);check('one-click undo restores code',store.current(m.id).files['art.html']===old);
+    await I(`epochInternal.plugins.undo('fixture-art')`);check('one-click undo restores code',store.current(m.id).files['art.html']===old);
     // Transitions: pair override, a random set, done, both skip paths, crash and a genuine main-process 10s deadline.
     store.configure({transitions:{default:'fade',random:['fade','dot-dissolve'],pairs:{'a>b':'fixture-art','b>a':''}}});check('transition pair beats default and random',plugins.transition(P0,'a','b')===m.id && plugins.transition(P0,'b','a')===null);check('random transition mix selects the configured set',plugins.transition(P0,'x','y',()=>0)==='fade'&&plugins.transition(P0,'x','y',()=>.99)==='dot-dissolve');
-    const originalSpace=tabs.currentSpace(), target=tabs.spaces.ids().find(id=>id!==originalSpace);store.configure({transitions:{default:'fade',random:[],pairs:{}}});tabs.setSpace(target);check('real space switches run a transition and reveal their destination',tabs.currentSpace()===target&&host.transitions.has(P0.id));await S(`dot.transition.skip()`);tabs.setSpace(originalSpace);host.endTransition(P0);store.configure({transitions:{default:'fade',random:['fade','dot-dissolve'],pairs:{'a>b':'fixture-art','b>a':''}}});
+    const originalSpace=tabs.currentSpace(), target=tabs.spaces.ids().find(id=>id!==originalSpace);store.configure({transitions:{default:'fade',random:[],pairs:{}}});tabs.setSpace(target);check('real space switches run a transition and reveal their destination',tabs.currentSpace()===target&&host.transitions.has(P0.id));await S(`epoch.transition.skip()`);tabs.setSpace(originalSpace);host.endTransition(P0);store.configure({transitions:{default:'fade',random:['fade','dot-dissolve'],pairs:{'a>b':'fixture-art','b>a':''}}});
     let tr=host.startTransition(P0,'a','b');await until(()=>tr.view.webContents.executeJavaScript(`!!window.pluginContext`));r=await tr.view.webContents.executeJavaScript('pluginContext');check('transition gets from, to and the scene context',r.from==='a'&&r.to==='b'&&r.profile===P0.name&&r.settings.flag);check('transition done reveals the destination',!!await until(()=>!host.transitions.has(P0.id)));
     store.set(m.id,{settings:{seconds:10}});tr=host.startTransition(P0,'a','b');tr.view.webContents.sendInputEvent({type:'keyDown',keyCode:'Escape'});check('Esc always skips a transition',!!await until(()=>!host.transitions.has(P0.id)));
     tr = host.startTransition(P0, 'a', 'b');
@@ -96,7 +96,7 @@ module.exports = async h => {
     check('the first Escape dismisses the command menu', !!await until(() => S("menu.hidden && document.activeElement !== cmd")));
     tr=host.startTransition(P0,'a','b');await S(`document.querySelector('#skipTransition').click()`);check('trusted skip button ends a transition',!!await until(()=>!host.transitions.has(P0.id)));
     tr=host.startTransition(P0,'a','b');await until(()=>!tr.view.webContents.isLoading());tr.view.webContents.forcefullyCrashRenderer();check('crashed transition still shows the destination',!!await until(()=>!host.transitions.has(P0.id)));
-    store.patch(m.id,{files:{'transition.js':'while(true) {}'}});await I(`dotInternal.plugins.preview('fixture-art')`);await until(()=>store.edit(m.id).previewed);await S(`dot.plugins.resolvePreview(true)`);
+    store.patch(m.id,{files:{'transition.js':'while(true) {}'}});await I(`epochInternal.plugins.preview('fixture-art')`);await until(()=>store.edit(m.id).previewed);await S(`epoch.plugins.resolvePreview(true)`);
     const began=Date.now(),destination=tabs.activeId();host.startTransition(P0,'a','b');const ended=await until(()=>!host.transitions.has(P0.id),13000);check('hung plugin ends at hard 10s timeout with destination intact',ended&&Date.now()-began>=9800&&Date.now()-began<13000&&tabs.activeId()===destination);store.undo(m.id);
     // Core theme switching is evaluated live against local time and the existing macOS appearance.
     store.configure({auto:{mode:'time',day:'dot-light',night:'dot-dark',schedule:[]}});check('time-of-day theme switching',plugins.look(P0,new Date(2026,1,1,12),false).theme==='dot-light'&&plugins.look(P0,new Date(2026,1,1,23),false).theme==='dot-dark');
@@ -124,7 +124,7 @@ module.exports = async h => {
       }
       store.configure({ theme: 'dot-phosphor', mode: 'dark', colors: {} });
       const stock = plugins.look(P0, new Date(), true).tokens.accent;
-      await I(`dotInternal.plugins.configure({colors:{'dot-phosphor':{main:'#2f6fed'}}})`);
+      await I(`epochInternal.plugins.configure({colors:{'dot-phosphor':{main:'#2f6fed'}}})`);
       const custom = plugins.look(P0, new Date(), true).tokens.accent;
       check('Phosphor owner main colour reaches the shell', custom !== stock && !!await until(async () => await css(shell, 'accent') === custom));
       check('material Settings exposes Mode and colour pickers', !!await until(() => I(`['lookMode','lookMain','lookSecond','lookReset'].every(id=>!document.getElementById(id).hidden)`)));
@@ -142,9 +142,9 @@ module.exports = async h => {
     r=await agent.run({goal:'change the look use this tab',page:tabs.pageFor(F),inTab:true,profile:P0,log:()=>{},confirm:async()=>false});check('agent change_look tool uses the same validated path',r.ok&&plugins.look(P0).tokens.accent==='#ba6532');
     // Chat's real SSE tool path, on a loopback fake, on the selected profile only.
     chatServer=http.createServer((req,res)=>{req.resume();req.on('end',()=>{res.writeHead(200,{'content-type':'text/event-stream'});const arg=JSON.stringify({id:m.id,patch:'{"tokens":{"accent":"#a65e36"}}'});res.end('data: '+JSON.stringify({choices:[{delta:{tool_calls:[{index:0,function:{name:'change_look',arguments:arg}}]},finish_reason:'tool_calls'}]})+'\n\ndata: '+JSON.stringify({choices:[],usage:{prompt_tokens:40,completion_tokens:20}})+'\n\ndata: [DONE]\n\n');});});await new Promise(resolve=>chatServer.listen(0,'127.0.0.1',resolve));
-    await I(`dotInternal.ai.mode('paid')`);await I(`dotInternal.ai.setModel('openai-compatible','look-model','http://127.0.0.1:${chatServer.address().port}/v1')`);r=await W(CT).executeJavaScript(`dotChat.send('change the look to a muted orange',{provider:'custom',model:'look-model'})`);check('chat change_look tool applies from real fake SSE',r.ok&&plugins.look(P0).tokens.accent==='#a65e36');
+    await I(`epochInternal.ai.mode('paid')`);await I(`epochInternal.ai.setModel('openai-compatible','look-model','http://127.0.0.1:${chatServer.address().port}/v1')`);r=await W(CT).executeJavaScript(`epochChat.send('change the look to a muted orange',{provider:'custom',model:'look-model'})`);check('chat change_look tool applies from real fake SSE',r.ok&&plugins.look(P0).tokens.accent==='#a65e36');
     store.configure({liveEditing:false});const v=store.edit(m.id).versions.length;r=await S(`run('/look red')`);check('AI live editing toggle blocks edits',!r.ok&&store.edit(m.id).versions.length===v);store.configure({liveEditing:true});
-    await I(`dotInternal.plugins.set('fixture-art',{settings:{flag:false}})`);const version=store.edit(m.id).versions.at(-2).id;await I(`dotInternal.plugins.restore('fixture-art',${JSON.stringify(version)})`);check('any retained plugin version can be restored',store.edit(m.id).versions.at(-1).label.startsWith('restored'));
+    await I(`epochInternal.plugins.set('fixture-art',{settings:{flag:false}})`);const version=store.edit(m.id).versions.at(-2).id;await I(`epochInternal.plugins.restore('fixture-art',${JSON.stringify(version)})`);check('any retained plugin version can be restored',store.edit(m.id).versions.at(-1).label.startsWith('restored'));
     check('plugin text stays literal in Settings',await I(`!![...document.querySelectorAll('#pluginLibrary p')].find(e=>e.textContent.includes('<script>hostile text</script>')) && !document.querySelector('#pluginLibrary img')`));
     if(PB)check('enabled flags, settings, look edits and versions stay per profile',!plugins.of(PB).state(m.id).enabled&&!plugins.of(PB).state(m.id).settings.flag&&plugins.of(PB).current(m.id).files['tokens.json']!==store.current(m.id).files['tokens.json']);
     // Road settings still use the original bridge and saved tweak inputs.
@@ -154,28 +154,28 @@ module.exports = async h => {
     const roadReady=await until(async()=>{
       const wc=W(home);if(!wc.getURL().startsWith('dot-plugin://road/')||wc.isLoading()||!await wc.executeJavaScript(roadScene))return false;
       const scene=await wc.executeJavaScript(`({car:S.car,cars:dotState().commands.filter(c=>c.c.startsWith('/car ')).map(c=>c.c.slice(5))})`);
-      r=await S(`dot.startPage.get()`);
+      r=await S(`epoch.startPage.get()`);
       return r.ok&&r.current?.car===scene.car&&JSON.stringify(r.options?.car)===JSON.stringify(scene.cars);
     },15000);
     check('Road options and current values belong to the loaded scene',!!roadReady,r);
     if(!roadReady)throw new Error('Road options did not reach the loaded scene');
     const choices=store.current('road').manifest.settings.car.enum;
     const car=r.options.car.find(x=>x!==r.current.car&&choices.includes(x));
-    const setR=await I(`dotInternal.plugins.set('road',{settings:{car:${JSON.stringify(car)}}})`);
+    const setR=await I(`epochInternal.plugins.set('road',{settings:{car:${JSON.stringify(car)}}})`);
     check('wrapped Road plugin settings drive its unchanged dotRun/dotState scene',setR.ok&&!!await until(async()=>{
-      const applied=await S(`dot.startPage.get()`);
+      const applied=await S(`epoch.startPage.get()`);
       return applied.prefs.car===car&&applied.current?.car===car&&W(home).executeJavaScript(`${roadScene} && S.car===${JSON.stringify(car)}`);
     },15000),{car,setR,current:r.current,scene:await W(home).executeJavaScript('typeof S==="object"?S.car:null').catch(e=>String(e))});
-    await I(`dotInternal.plugins.configure({background:''})`);check('disabling the background shows a core home with working commands',!!await until(()=>W(home).executeJavaScript(`typeof epochState==='function' && !document.querySelector('canvas')`)));
+    await I(`epochInternal.plugins.configure({background:''})`);check('disabling the background shows a core home with working commands',!!await until(()=>W(home).executeJavaScript(`typeof epochState==='function' && !document.querySelector('canvas')`)));
     store.configure({background:'fixture-art'});await until(()=>W(home).getURL().startsWith('dot-plugin://fixture-art/')&&!W(home).isLoading());W(home).forcefullyCrashRenderer();check('a crashed background falls back to a working core home',!!await until(()=>W(home).getURL().includes('/pages/start.html')&&!W(home).isLoading()));
     store.configure({background:'fixture-art'});await until(()=>W(home).getURL().startsWith('dot-plugin://fixture-art/'));
-    r=await I(`dotInternal.plugins.remove('fixture-art')`);check('removing an active background returns to a working core home',r.ok&&!!await until(()=>W(home).getURL().includes('/pages/start.html')));check('remove moves library metadata to fake Trash and leaves unpacked source intact',!plugins.entries.has(m.id)&&fs.existsSync(root)&&fs.readdirSync(path.join(profiles.windowOf(P0).profile.dir,'../../plugin-test-trash')).some(x=>x.startsWith(m.id)));
+    r=await I(`epochInternal.plugins.remove('fixture-art')`);check('removing an active background returns to a working core home',r.ok&&!!await until(()=>W(home).getURL().includes('/pages/start.html')));check('remove moves library metadata to fake Trash and leaves unpacked source intact',!plugins.entries.has(m.id)&&fs.existsSync(root)&&fs.readdirSync(path.join(profiles.windowOf(P0).profile.dir,'../../plugin-test-trash')).some(x=>x.startsWith(m.id)));
     for(const id of [CT,GT,IT])tabs.close(id);
   } finally {
     host.endTransition(P0);host.closePreview(P0);agent.setProvider(null);if(chatServer)await new Promise(resolve=>chatServer.close(resolve));
     require('../settings-store').of(P0).set('ai',oldAI);
     Object.assign(store.data,saved);store.save();require('../looks').refresh(P0);tabs.refreshBackgrounds();
     if(plugins.entries.has(m.id))await plugins.remove(m.id);fs.rmSync(root,{recursive:true,force:true});
-    tabs.activate(F);if(!W(SET)?.isDestroyed())tabs.close(SET);if(mainExports.windowOf(P0).dockOpen)await S(`dot.chat.toggle()`);
+    tabs.activate(F);if(!W(SET)?.isDestroyed())tabs.close(SET);if(mainExports.windowOf(P0).dockOpen)await S(`epoch.chat.toggle()`);
   }
 };

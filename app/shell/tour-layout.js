@@ -22,5 +22,5 @@
   }
   const model = { place };
   if (typeof module !== 'undefined') module.exports = model;
-  else root.DotTourLayout = model;
+  else root.EpochTourLayout = model;
 })(typeof window === 'undefined' ? globalThis : window);

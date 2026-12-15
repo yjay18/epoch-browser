@@ -6,7 +6,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0 }) => {
   const server = http.createServer((_req, res) => { res.setHeader('content-type', 'text/html'); res.end('<title>Quick settings fixture</title><article><h1>Quiet reading</h1><p>' + 'A local article for testing page actions. '.repeat(30) + '</p></article>'); });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${server.address().port}/article`;
-  const open = async () => { await S('dotPhaseA.closeQuick(); dot.sidebar.quick()'); await until(() => S('!!window.dotQuickSettings && !document.getElementById("quickSettings").hidden')); };
+  const open = async () => { await S('epochPhaseA.closeQuick(); epoch.sidebar.quick()'); await until(() => S('!!window.epochQuickSettings && !document.getElementById("quickSettings").hidden')); };
   const key = (id, key) => S(`document.getElementById(${JSON.stringify(id)}).dispatchEvent(new KeyboardEvent('keydown',{key:${JSON.stringify(key)},bubbles:true,cancelable:true})); true`);
   try {
     const home = tabs.create({ homeDefault: false }); made.push(home); await loaded(home); tabs.activate(home); await open();
@@ -33,11 +33,11 @@ module.exports = async ({ S, check, until, tabs, loaded, P0 }) => {
     check('W6 Quick settings tile arrows follow the grid', await S(`document.activeElement.id === 'quickReadingList'`));
     await S(`document.getElementById('quickDownloads').click(); true`);
     check('W6 Quick settings Downloads opens the downloads panel', !!await until(() => S(`!document.getElementById('downloadsPanel').hidden && document.getElementById('quickSettings').hidden`)));
-    await S('dotDownloadsPanel.hide(); true'); await open();
+    await S('epochDownloadsPanel.hide(); true'); await open();
     await S(`document.getElementById('quickBookmark').click(); true`);
     check('W6 Quick settings hides folders after removing a bookmark', !!await until(() => S(`document.getElementById('quickBookmark').getAttribute('aria-pressed') === 'false' && document.getElementById('bookmarkFolderButton').closest('.quick-picker').hidden`)));
   } finally {
-    await S('dotPhaseA.closeQuick(); window.dotDownloadsPanel?.hide(); true').catch(() => {});
+    await S('epochPhaseA.closeQuick(); window.epochDownloadsPanel?.hide(); true').catch(() => {});
     bookmarks.remove(url, tabs.currentSpace()); for (const item of list.list().filter(b => b.url === url)) list.remove(item.id);
     for (const id of made) if (tabs.has(id)) tabs.close(id); if (tabs.has(previous)) tabs.activate(previous);
     await new Promise(r => server.close(r));

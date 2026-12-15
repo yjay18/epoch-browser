@@ -1,6 +1,6 @@
 // 70: epoch://recall. Results are the owner's own text from main; every string is a text node, highlights are <mark>.
 'use strict';
-const api = window.dotRecall, $ = id => document.getElementById(id);
+const api = window.epochRecall, $ = id => document.getElementById(id);
 const node = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
 const KIND = { page: 'Page', chat: 'Chat', history: 'History', notes: 'Meeting notes', highlight: 'Highlight' };
 function marked(tag, cls, text, ranges) {
@@ -28,7 +28,7 @@ async function search() {
     open.onclick = async () => { const x = await api.open(item.kind, item.id); if (!x.ok) $('recallStatus').textContent = x.message || 'That result is gone'; };
     open.title=item.title;li.append(open); list.append(li);
   }
-  window.DotPageMotion?.rows(list);
+  window.EpochPageMotion?.rows(list);
 }
 $('recallForm').onsubmit = e => { e.preventDefault(); clearTimeout(timer); search(); };
 $('recallQuery').oninput = () => { clearTimeout(timer); timer = setTimeout(search, 150); };

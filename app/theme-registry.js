@@ -93,5 +93,5 @@
   const moments = Object.freeze(['launch', 'open', 'home', 'switch', 'frompage', 'topage']);
   const lifecycle = Object.freeze(['mount', 'resize', 'theme', 'moment', 'frame', 'pointer', 'reducedMotion', 'dispose']);
   const api = { designs, bundles, moments, lifecycle };
-  if (typeof module === 'object') module.exports = api; else root.DotThemeRegistry = api;
+  if (typeof module === 'object') module.exports = api; else root.EpochThemeRegistry = api;
 })(globalThis);

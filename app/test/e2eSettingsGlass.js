@@ -28,7 +28,7 @@ module.exports = async ({ mainExports, loaded, check, until }) => {
       )
     );
     await run("document.querySelector('#settingsSections [data-page=looks]').click()");
-    check('Looks mounts the Dotted preview', !!(await until(() => run('DotLooksPreview.status().mounted'))));
+    check('Looks mounts the Dotted preview', !!(await until(() => run('EpochLooksPreview.status().mounted'))));
     await run("document.querySelector('.thumb[data-material=smoked]').click()");
     check(
       'Theme thumbnail selects Smoked',
@@ -74,7 +74,7 @@ module.exports = async ({ mainExports, loaded, check, until }) => {
     check('354 actual tab preferences precede space status counts', await run(
       "!document.querySelector('#s-profiles [data-search-selected]') && !!document.querySelector('#s-browsing [data-search-selected]')"));
     await search('');
-    const initial = await run("dotInternal.usage.caps().then(r=>r.caps)");
+    const initial = await run("epochInternal.usage.caps().then(r=>r.caps)");
     try {
       await run("openSettingsSection('spending');true");
       check('354 saved zero is explicitly No limit and never a zero dollar amount', !!await until(()=>run(
@@ -85,18 +85,18 @@ module.exports = async ({ mainExports, loaded, check, until }) => {
         "['0','0.001'].every(v=>{capTask.value=v;return !capsForm.checkValidity()})"));
       await run("capTask.value='1.25';capMonthMode.value='amount';capMonthMode.dispatchEvent(new Event('change'));true");
       check('354 choosing a limit prompts for an amount', await run("!capMonth.disabled && document.activeElement===capMonth && !capsForm.checkValidity()"));
-      await run("dotInternal.usage.caps({browser:31})");
+      await run("epochInternal.usage.caps({browser:31})");
       await run("capMonth.value='4.05';capsForm.requestSubmit();true");
       check('354 saving edits retains a total changed by another writer', !!await until(()=>run(
-        "capBrowser.value==='31.00' && dotInternal.usage.caps().then(r=>r.caps.task===1.25 && r.caps.month===4.05 && r.caps.browser===31)")));
+        "capBrowser.value==='31.00' && epochInternal.usage.caps().then(r=>r.caps.task===1.25 && r.caps.month===4.05 && r.caps.browser===31)")));
       await run("capTaskMode.value='none';capTaskMode.dispatchEvent(new Event('change'));capsForm.requestSubmit();true");
       check('354 explicit No limit clears just the chosen budget', !!await until(()=>run(
-        "capTask.disabled && !capsSave.disabled && dotInternal.usage.caps().then(r=>r.caps.task===0 && r.caps.month===4.05 && r.caps.browser===31)")));
+        "capTask.disabled && !capsSave.disabled && epochInternal.usage.caps().then(r=>r.caps.task===0 && r.caps.month===4.05 && r.caps.browser===31)")));
       await search('monthly per provider');
       check('354 a filtered cap can still be saved', await run(
         "settingsTitle.textContent==='1 setting' && !!capsSave.offsetWidth && !!capMonth.offsetWidth && !capTaskMode.offsetWidth && !capBrowserMode.offsetWidth"));
       await search('');
-    } finally { await run("dotInternal.usage.caps("+JSON.stringify(initial)+")"); }
+    } finally { await run("epochInternal.usage.caps("+JSON.stringify(initial)+")"); }
     check(
       'Settings field has painted pixels',
       await run("settingsField.getContext('2d').getImageData(0,0,64,64).data.some(v=>v>0)")

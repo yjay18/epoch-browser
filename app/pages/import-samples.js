@@ -19,5 +19,5 @@
     return { title: s.title && !/^https?:\/\//i.test(s.title) ? s.title : where, detail: [cat === 'bookmarks' && s.folder, where].filter(Boolean).join(' · ') };
   }
   const api = { host, distinct, describe };
-  if (typeof module === 'object') module.exports = api; else window.DotImportSamples = api;
+  if (typeof module === 'object') module.exports = api; else window.EpochImportSamples = api;
 })();

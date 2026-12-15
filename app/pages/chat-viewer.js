@@ -1,6 +1,6 @@
 // The pane is HTML chrome; main places one sandboxed ghost view over its content rectangle.
 'use strict';
-window.DotChatViewer = { install({ api, dock, status }) {
+window.EpochChatViewer = { install({ api, dock, status }) {
   if (dock || !api.viewer) return { bind() { return true; }, hasDocs: () => false };
   const node = (tag, id, label) => { const e = document.createElement(tag); if (id) e.id = id; if (label) e.setAttribute('aria-label', label); return e; };
   const workspace = node('div', 'chatWorkspace'), app = document.getElementById('app');
@@ -74,16 +74,16 @@ window.DotChatViewer = { install({ api, dock, status }) {
     if (focused) (strip.querySelector(`[data-id="${focused}"]`) || strip.querySelector('[aria-selected=true]'))?.focus({ preventScroll: true });
     const active = data.pages.find(p => p.id === data.active);
     for (const host of hosts.values()) host.root.hidden = true;
-    if (active?.docId && window.dotDocs) {
+    if (active?.docId && window.epochDocs) {
       let host = hosts.get(active.docId);
-      if (!host) { const root = node('div'); content.append(root); const editor = window.DotDocs.mount(root, window.dotDocs, { open: id => api.openLink('epoch://docs/' + id, chatId), removed: () => api.viewer({ chatId, action: 'close', id: active.id }) }); host = { root, editor }; hosts.set(active.docId, host); editor.load(active.docId); }
+      if (!host) { const root = node('div'); content.append(root); const editor = window.EpochDocs.mount(root, window.epochDocs, { open: id => api.openLink('epoch://docs/' + id, chatId), removed: () => api.viewer({ chatId, action: 'close', id: active.id }) }); host = { root, editor }; hosts.set(active.docId, host); editor.load(active.docId); }
       host.root.hidden = false;
     }
-    if (active?.drawId && window.dotDraw && window.DotDrawBoard) { // 161: the whiteboard the model is drawing on
+    if (active?.drawId && window.epochDraw && window.EpochDrawBoard) { // 161: the whiteboard the model is drawing on
       let host = hosts.get(active.drawId);
       if (!host) {
         const root = node('div'); root.className = 'viewer-board'; content.append(root);
-        const ready = window.DotDrawBoard.mount(root, window.dotDraw, active.drawId).catch(() => null);
+        const ready = window.EpochDrawBoard.mount(root, window.epochDraw, active.drawId).catch(() => null);
         host = { root, editor: { flush: async () => (await ready)?.flush() ?? true, dispose: async () => { const board = await ready, ok = board ? await board.dispose() : true; if (ok) root.remove(); return ok; } } };
         hosts.set(active.drawId, host);
       }
@@ -134,13 +134,13 @@ window.DotChatViewer = { install({ api, dock, status }) {
       if (id === chatId) return true;
       binding = true;
       try {
-        if (hosts.size && !await window.DotDocs.leave()) return false;
+        if (hosts.size && !await window.EpochDocs.leave()) return false;
         const r = await api.viewer({ chatId: id, action: 'bind' });
         if (!r.ok) { status(r.message || 'Viewer action failed', true); return false; }
         for (const host of hosts.values()) if (!await host.editor.dispose()) return false;
         hosts.clear(); chatId = id; lastLayout = '';
         paint(r); return true;
-      } finally { binding = false; window.DotDocs?.resume(); }
+      } finally { binding = false; window.EpochDocs?.resume(); }
     }
   };
 } };

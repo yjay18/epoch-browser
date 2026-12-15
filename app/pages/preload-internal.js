@@ -184,17 +184,17 @@ if (page) {
   const EVENTS = page === 'import' ? ['import:update', 'profiles:update']
     : ['looks:update', 'settings:section', 'routines:update', 'settings:changed', 'usage:update', 'key:expiring', 'key:rejected', 'keys:update', 'mcp:update', 'profiles:update', 'sources:update', 'startpage:update', 'themes:update', 'plugins:update', 'dashboards:update', 'extensions:update', 'accounts:update', 'updates:ready', 'updates:changed', 'backup:changed', 'onepassword:copy-progress'];
   api.on = (event, cb) => {
-    if (!EVENTS.includes(event)) throw new Error('dotInternal.on: unknown event ' + event);
+    if (!EVENTS.includes(event)) throw new Error('epochInternal.on: unknown event ' + event);
     const handler = (_e, data) => cb(data);
     ipcRenderer.on(event, handler);
     return () => ipcRenderer.removeListener(event, handler);
   };
-  contextBridge.exposeInMainWorld('dotInternal', api);
+  contextBridge.exposeInMainWorld('epochInternal', api);
 }
 
 // Wave 5 media bridge: fixed channels only; main validates the exact sender and every payload.
 if ((trustedPage?.startsWith('shell/') || ['pages/settings.html', 'pages/chat.html', 'pages/dashboard.html'].includes(trustedPage))) {
-  contextBridge.exposeInMainWorld('dotMedia', {
+  contextBridge.exposeInMainWorld('epochMedia', {
     sttStart: p => ipcRenderer.invoke('media:stt-start', p),
     sttAudio: p => ipcRenderer.invoke('media:stt-audio', p),
     sttCommit: (id, drain = false) => ipcRenderer.invoke('media:stt-commit', { id, drain }),
@@ -212,7 +212,7 @@ if ((trustedPage?.startsWith('shell/') || ['pages/settings.html', 'pages/chat.ht
   });
 }
 
-if (page === 'settings') contextBridge.exposeInMainWorld('dotExternalApps', {
+if (page === 'settings') contextBridge.exposeInMainWorld('epochExternalApps', {
   list: () => ipcRenderer.invoke('external-apps:list', {}),
   remove: (origin, scheme) => ipcRenderer.invoke('external-apps:remove', { origin, scheme })
 });

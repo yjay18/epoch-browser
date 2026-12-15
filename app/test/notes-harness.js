@@ -24,8 +24,8 @@ function renderer(wc) {
 }
 async function selectPanelNote(wc, id, wait) {
   const run = renderer(wc);
-  await wait('Notes panel workspace', () => run("!!window.DotDocs&&!!document.querySelector('.notes-back')"));
-  await run('window.DotDocs.resume();true');
+  await wait('Notes panel workspace', () => run("!!window.EpochDocs&&!!document.querySelector('.notes-back')"));
+  await run('window.EpochDocs.resume();true');
   await run("if(document.querySelector('#docsPage').classList.contains('notes-focus')) document.querySelector('#docsPage').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',metaKey:true,shiftKey:true,bubbles:true,cancelable:true}));true");
   await run("document.querySelector('.notes-back').onclick()");
   await wait('Notes panel back to tree', () => run("!window.docsEditor&&!document.querySelector('.notes-sidebar').hidden"));
@@ -38,8 +38,8 @@ async function selectPanelNote(wc, id, wait) {
 async function releasePanel(wc) {
   const run = renderer(wc);
   try {
-    if (!await run('document.activeElement?.blur();window.DotDocs.leave()')) throw Error('Notes panel did not save :: ' + JSON.stringify(await state(wc)));
-  } finally { await run('window.DotDocs.resume();true'); }
+    if (!await run('document.activeElement?.blur();window.EpochDocs.leave()')) throw Error('Notes panel did not save :: ' + JSON.stringify(await state(wc)));
+  } finally { await run('window.EpochDocs.resume();true'); }
   await run("document.querySelector('.notes-back').onclick()");
 }
 module.exports = { renderer, state, selectPanelNote, releasePanel };

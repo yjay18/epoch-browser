@@ -47,7 +47,7 @@ const of = profiles.scoped(create);
 /** Runs in the page's isolated world. op: grab | paint | at | remove. Never edits the DOM. */
 function page(op, a, NAME, CONTEXT, QUOTE) {
   const norm = s => String(s || '').replace(/\s+/g, ' ');
-  const reg = window.__dotHighlights || (window.__dotHighlights = new Map());
+  const reg = window.__epochHighlights || (window.__epochHighlights = new Map());
   const show = () => { if (!window.CSS || !CSS.highlights || typeof Highlight !== 'function') return false; if (reg.size) CSS.highlights.set(NAME, new Highlight(...reg.values())); else CSS.highlights.delete(NAME); return true; };
   if (op === 'grab') {
     const sel = getSelection();

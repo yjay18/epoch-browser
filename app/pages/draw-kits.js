@@ -1,7 +1,7 @@
 // Editable Library pieces in board coordinates.
 (function (root) {
 'use strict';
-const C = typeof module === 'object' ? require('./draw-core') : root.DotDrawCore;
+const C = typeof module === 'object' ? require('./draw-core') : root.EpochDrawCore;
 const kits = [];
 let section;
 function add(name, elements, tags=[]) {
@@ -298,5 +298,5 @@ add('Gantt',[...table([['Task','M','T','W','T','F'],['Plan','','','','',''],['Bu
 tiers('Class inheritance',[['Circle','Square'],['Shape']],[[0,2,{hb:'triangle_outline'}],[1,2,{hb:'triangle_outline'}]]);
 diagram('Sequence with three actors','sequenceDiagram\n  Client->>API: Request\n  API->>Store: Read\n  Store-->>API: Result\n  API-->>Client: Reply');
 add('Star network',network([node(0,0,'Hub'),...radial(['A','B','C','D','E','F'],144,108)],Array.from({length:6},(_,i)=>[0,i+1])));
-if(typeof module==='object') module.exports=kits; else root.DotDrawKits=kits;
+if(typeof module==='object') module.exports=kits; else root.EpochDrawKits=kits;
 })(globalThis);

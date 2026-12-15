@@ -5,7 +5,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
   let id, wc;
   try {
     id = tabs.openChat(); await loaded(id); wc = tabs.wcOf(id);
-    await until('W6 chat renderer', () => wc.executeJavaScript("typeof renderLog === 'function' && !!window.DotChatContext"));
+    await until('W6 chat renderer', () => wc.executeJavaScript("typeof renderLog === 'function' && !!window.EpochChatContext"));
     await fit(wc, tabs.viewOf(id).getBounds());
     for (const mode of ['dark', 'light']) {
       plugins.configure({ theme: 'dot-' + mode });

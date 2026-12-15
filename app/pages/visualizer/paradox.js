@@ -28,7 +28,7 @@
  */
 (function () {
   'use strict';
-  const { clamp, lerp, createRng } = DotViz.util;
+  const { clamp, lerp, createRng } = EpochViz.util;
   const PI = Math.PI, TAU = PI * 2, ISO = Math.atan(1 / Math.SQRT2);
   const ease = (x) => { x = clamp(x); return x * x * (3 - 2 * x); };
   const ease5 = (x) => { x = clamp(x); return x * x * x * (x * (x * 6 - 15) + 10); };
@@ -554,8 +554,8 @@ void main() {
   };
   const EPOCH_LITE = [255, 236, 218];
 
-  DotViz._paradoxActs = DotViz._paradoxActs || {};
-  DotViz._paradoxActs.act1 = {
+  EpochViz._paradoxActs = EpochViz._paradoxActs || {};
+  EpochViz._paradoxActs.act1 = {
     create(ctx) {
       const G = ctx.gl, gl = G.gl;
       const rand = createRng(Math.floor(ctx.rand() * 4294967295));
@@ -2020,7 +2020,7 @@ void main() {
         const sets=SA.map(s=>({n:s.n,d:s.d.slice(0,s.n*STR)}));
         const {yaw,elev,tx,ty,tz}=cam, sin=Math.sin(yaw),cos=Math.cos(yaw);
         const slots=[], source=[], path=[];
-        const {braidFrame,threadAt}=DotViz._paradoxBraid;
+        const {braidFrame,threadAt}=EpochViz._paradoxBraid;
         const frame=braidFrame(.394,aspect);
         const d=sets[0].d;
         for(let i=0;i<sets[0].n;i++) {
@@ -2054,7 +2054,7 @@ void main() {
       }
       function weaveFrame(p,aspect) {
         loom ||= threadBuilding(aspect);
-        const pose=DotViz._paradoxBraid.braidFrame(p,aspect);
+        const pose=EpochViz._paradoxBraid.braidFrame(p,aspect);
         const lift=ease5(p/.42);
         const size=cam.size*Math.max(1,1.6/aspect);
         if(cam.wat) {
@@ -2073,7 +2073,7 @@ void main() {
       }
       function threadPiece(slot,frame) {
         const {p,pose,scale}=frame, {a}=slot;
-        const {threadAt}=DotViz._paradoxBraid;
+        const {threadAt}=EpochViz._paradoxBraid;
         const lag=.06+.058*Math.sin(a*.666-.43);
         const travel=ease5((p-lag)/.335);
         const bind=ease5((p-lag-.067)/.21);
@@ -2752,7 +2752,7 @@ void main() {
       }
 
       // ---------------------------------------------------------------- lyrics: painted letters that extrude as they are sung
-      const timer = globalThis.DotVizLyricTimer ? globalThis.DotVizLyricTimer.createTimer({ onsets: false }) : null;
+      const timer = globalThis.EpochVizLyricTimer ? globalThis.EpochVizLyricTimer.createTimer({ onsets: false }) : null;
       const FONT = '-apple-system, "SF Pro Display", system-ui, "Segoe UI", sans-serif';
       function mkSlot(w, h) {
         return { cv: null, g: null, w, h, tex: null, n: 0, rect: new Float32Array(64), lit: new Float32Array(16), born: -9, died: -9, live: false, chorus: false };
@@ -2843,7 +2843,7 @@ void main() {
         if (id !== lineId) {
           // A whole row folds like a staircase. Fit the last step inside the preview
           // and release the back row before new letters occupy the same surface.
-          const born = t - (words ? globalThis.DotVizLyricTimer.entranceOffset(line) : 0);
+          const born = t - (words ? globalThis.EpochVizLyricTimer.entranceOffset(line) : 0);
           if (slots[cs].live) slots[cs].died = Math.min(slots[cs].died, born);
           lineId = id;
           hook = null;

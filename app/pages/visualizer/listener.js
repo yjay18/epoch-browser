@@ -32,7 +32,7 @@ function analysisInput(context, analyser, output) {
     schedule(buffer);
   };
 }
-dotViz.onConfig(async ({ mic, muted, fixture, fallback, full = true }) => {
+epochViz.onConfig(async ({ mic, muted, fixture, fallback, full = true }) => {
   const context = new AudioContext({ sinkId: { type: 'none' } });
   let stream, playback, timer, active, lastClip = 0, disposed = false;
   let policy = { enabled: false };
@@ -47,7 +47,7 @@ dotViz.onConfig(async ({ mic, muted, fixture, fallback, full = true }) => {
     clearTimeout(clip.timer);
     if (clip.rec.state !== 'inactive') clip.rec.stop();
   }
-  dotViz.onLyricsPolicy(value => {
+  epochViz.onLyricsPolicy(value => {
     cancelClip();
     policy = value;
     lastClip = 0;
@@ -80,7 +80,7 @@ dotViz.onConfig(async ({ mic, muted, fixture, fallback, full = true }) => {
         if (!blob.size || blob.size > 1024 * 1024) return;
         const bytes = new Uint8Array(await blob.arrayBuffer());
         if (policy.enabled && clip.generation === policy.generation) {
-          dotViz.clip({ bytes, mime, generation: clip.generation, drop: clip.drop, seconds, startedAt: clip.startedAt });
+          epochViz.clip({ bytes, mime, generation: clip.generation, drop: clip.drop, seconds, startedAt: clip.startedAt });
         }
       };
       rec.start();
@@ -98,7 +98,7 @@ dotViz.onConfig(async ({ mic, muted, fixture, fallback, full = true }) => {
       ? (Number.isFinite(trackLatency) && trackLatency > 0 ? Math.min(0.25, Math.max(0.01, trackLatency)) : 0.045)
       : 0;
     if (!stream || mic || fixture || fallback) {
-      dotViz.latency?.({ capture, output: 0, base: 0 });
+      epochViz.latency?.({ capture, output: 0, base: 0 });
       return;
     }
     probing = true;
@@ -114,17 +114,17 @@ dotViz.onConfig(async ({ mic, muted, fixture, fallback, full = true }) => {
       }
       const base = Number.isFinite(probe.baseLatency) && probe.baseLatency >= 0 ? Math.min(0.2, probe.baseLatency) : 0;
       const output = Number.isFinite(probe.outputLatency) && probe.outputLatency >= 0 ? Math.min(0.5, probe.outputLatency) : 0;
-      if (!disposed) dotViz.latency?.({ capture, output, base });
+      if (!disposed) epochViz.latency?.({ capture, output, base });
     } catch {
-      if (!disposed) dotViz.latency?.({ capture, output: 0, base: 0 });
+      if (!disposed) epochViz.latency?.({ capture, output: 0, base: 0 });
     } finally {
       probing = false;
       probe?.close().catch(() => {});
     }
   }
   const onDeviceChange = () => { void reportLatency(); };
-  dotViz.onAnalysis(value => { full = value; resetRate?.(); });
-  dotViz.onMute(value => { muted = value; if (playback) playback.muted = value; });
+  epochViz.onAnalysis(value => { full = value; resetRate?.(); });
+  epochViz.onMute(value => { muted = value; if (playback) playback.muted = value; });
   function dispose() {
     disposed = true;
     clearTimeout(timer);
@@ -149,7 +149,7 @@ dotViz.onConfig(async ({ mic, muted, fixture, fallback, full = true }) => {
       tone.start();
       stream = output.stream;
     } else if (!fallback) {
-      const id = mic ? null : await dotViz.captureId();
+      const id = mic ? null : await epochViz.captureId();
       if (!mic && !id) throw Error('Tab capture unavailable');
       stream = await navigator.mediaDevices.getUserMedia(mic ? { audio: true } : {
         audio: { mandatory: { chromeMediaSource: 'tab', chromeMediaSourceId: id } },
@@ -160,7 +160,7 @@ dotViz.onConfig(async ({ mic, muted, fixture, fallback, full = true }) => {
       context.createMediaStreamSource(stream).connect(analyser);
       stream.getAudioTracks()[0].addEventListener('ended', () => {
         dispose();
-        dotViz.status('failed');
+        epochViz.status('failed');
       }, { once: true });
     }
     if (stream && !mic && !fixture) {
@@ -171,10 +171,10 @@ dotViz.onConfig(async ({ mic, muted, fixture, fallback, full = true }) => {
       await playback.play();
     }
     const output = fallback ? context.createMediaStreamDestination() : null;
-    if (fallback) dotViz.onPCM(analysisInput(context, analyser, output));
+    if (fallback) epochViz.onPCM(analysisInput(context, analyser, output));
     await context.resume();
-    DotVizAudio.attach(context, analyser);
-    dotViz.status('live');
+    EpochVizAudio.attach(context, analyser);
+    epochViz.status('live');
     navigator.mediaDevices?.addEventListener?.('devicechange', onDeviceChange);
     void reportLatency();
     const events = { beat: 0, drop: 0, kick: 0, snare: 0, hat: 0, vocal: 0 };
@@ -192,17 +192,17 @@ dotViz.onConfig(async ({ mic, muted, fixture, fallback, full = true }) => {
         const beat = now - lastBeat > 220 && level > average * 1.42 + 0.03;
         if (beat) lastBeat = now;
         average += (level - average) * 0.14;
-        dotViz.frame({ level, beat });
+        epochViz.frame({ level, beat });
         return;
       }
       const now = performance.now() / 1000;
-      const audio = DotVizAudio.update(now, Math.min(0.1, now - last));
+      const audio = EpochVizAudio.update(now, Math.min(0.1, now - last));
       last = now;
       for (const key of Object.keys(events)) {
         if (audio[key]?.hit || audio[key] === true) events[key]++;
       }
       record(audio, stream || output?.stream);
-      dotViz.frame({ ...audio, events });
+      epochViz.frame({ ...audio, events });
     };
     let nextTick = 0;
     const schedule = () => {
@@ -226,6 +226,6 @@ dotViz.onConfig(async ({ mic, muted, fixture, fallback, full = true }) => {
     resetRate();
   } catch {
     dispose();
-    dotViz.status('failed');
+    epochViz.status('failed');
   }
 });

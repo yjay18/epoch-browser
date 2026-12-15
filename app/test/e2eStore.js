@@ -190,7 +190,7 @@ module.exports = async h => {
     await wc.executeJavaScript(swap); await wc.mainFrame.frames[0].executeJavaScript(swap);
     const SET = tabs.openSettings(); opened.add(SET); await loaded(SET);
     ext._setPicker(() => cdir);
-    r = await W(SET).executeJavaScript('dotInternal.extensions.loadUnpacked()');
+    r = await W(SET).executeJavaScript('epochInternal.extensions.loadUnpacked()');
     const CID = r && r.id;
     check('34 (an extension whose externally_connectable lets the store connect loads)', !!CID && !!await until(() => ses.extensions.getExtension(CID)), r);
     await sleep(800);
@@ -206,7 +206,7 @@ module.exports = async h => {
     check('34 … and in frames on the store\'s origin, no chrome.management and no browser at all', [r.frame, r.freshFrame].every(x => x.browser === 'undefined' && x.webstore === 'undefined' && x.management === 'none' && x.pinned), r);
     check('34 … while the store still reaches that extension as in Chrome (chrome.runtime, bound by Chromium on the fixed object)', r.top.runtime === 'function' && r.fresh.runtime === 'function', r);
     check('34 a load from Settings reaches the store pages as onInstalled', !!await until(async () => (await logOf(wc2)).includes('installed:' + CID) && (await logOf(wc)).includes('installed:' + CID), 3000));
-    r = await W(SET).executeJavaScript(`dotInternal.extensions.remove(${JSON.stringify(CID)})`);
+    r = await W(SET).executeJavaScript(`epochInternal.extensions.remove(${JSON.stringify(CID)})`);
     check('34 … and a removal from Settings as onUninstalled', r.ok && !!await until(async () => (await logOf(wc2)).includes('uninstalled:' + CID), 3000), await logOf(wc2));
     ext._setPicker(null); tabs.close(RC); opened.delete(RC);
 
@@ -219,7 +219,7 @@ module.exports = async h => {
     const gShim = gwc && await gwc.executeJavaScript(SHIM);
     check('34 never in a ghost tab', !!gwc && r && r.ok && gShim === 'undefined|undefined' && ext.storeFrame(gwc, gwc.mainFrame) === null, { r, gShim });
     g.close();
-    await S(`dot.incognito.open()`);
+    await S(`epoch.incognito.open()`);
     const Pi = await until(() => incognito.childOf(P0)), IW = Pi && mainExports.windowOf(Pi);
     if (IW) {
       await IW.shellReady;

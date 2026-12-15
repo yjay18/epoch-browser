@@ -38,8 +38,8 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-wave2-'));
     assert.equal(build([{ ...source, fmt: ['url_encode_space_to_plus'] }]).entries[0][4], 1);
     const browserKeywords = { URL };
     vm.runInNewContext(fs.readFileSync(require.resolve('../site-keywords'), 'utf8'), browserKeywords);
-    assert.equal(browserKeywords.DotKeywords.resolve('!imdb dune', []), null, 'browser script has no bundle');
-    assert.ok(browserKeywords.DotKeywords.resolve('yt cats', table).url.includes('youtube.com'));
+    assert.equal(browserKeywords.EpochKeywords.resolve('!imdb dune', []), null, 'browser script has no bundle');
+    assert.ok(browserKeywords.EpochKeywords.resolve('yt cats', table).url.includes('youtube.com'));
 
     for (const text of ['/yt cats', '/new !yt', 'cats!yt', 'cats !unknown', 'yt', '!yt', 'https://example.test/?q=cats !yt']) assert.equal(keywords.resolve(text, table), null);
     for (const row of [{ keyword: '/new', template: 'https://x.test/%s' }, { keyword: '!yt', template: 'https://x.test/%s' }, { keyword: 'yt', template: 'http://x.test/%s' }, { keyword: 'yt', template: 'https://u:p@x.test/%s' }, { keyword: 'yt', template: 'https://x.test/%s/%s' }, { keyword: 'yt', template: 'https://x.test/no' }, { keyword: 'yt', template: 'https://x.test/%s\n' }]) {
@@ -170,7 +170,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-wave2-'));
     current = 'https://reading.test/changed'; assert.equal((await require('../reading').snapshot(A, { tabId: 1 }, manager)).url, current, 'same-document routes return the current address');
     current = 'https://other.test/changed'; assert.equal(await require('../reading').snapshot(A, { tabId: 1 }, manager), null, 'a different origin cannot attest the selected document');
     // Use the runtime's own article data: no image URLs or card-like text enter the saved copy.
-    const context = vm.createContext({ window: { __dotReading: { snapshot: () => ({ title: 'Runtime', text: 'Body' }) } } });
+    const context = vm.createContext({ window: { __epochReading: { snapshot: () => ({ title: 'Runtime', text: 'Body' }) } } });
     assert.equal(vm.runInContext(`(${require('../reading-page').readingPage})('snapshot')`, context).text, 'Body');
     // Shared metrics repeat process totals, including other profiles' share; no fake per-tab CPU figures.
     const fakeWC = (id, pid, ses, url = '') => ({ id, isDestroyed: () => false, getOSProcessId: () => pid, getProcessId: () => pid + 100, session: ses, getURL: () => url, getTitle: () => 'Panel' });

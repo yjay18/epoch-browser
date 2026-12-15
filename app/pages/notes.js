@@ -1,7 +1,7 @@
 // Model and transcript content always render as text, never HTML.
 'use strict';
 (() => {
- const api=window.dotNotes,$=id=>document.getElementById(id),el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
+ const api=window.epochNotes,$=id=>document.getElementById(id),el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
  const button=(text,fn)=>{const n=el('button',text,'btn');n.type='button';n.onclick=fn;return n;};let selected;
  async function show(id){selected=id;const r=await api.get(id);if(selected!==id)return;if(!r.ok){$('notesStatus').textContent='Note unavailable';return;}
   const n=r.note,view=$('noteView');view.hidden=false;view.replaceChildren(el('h2',n.title),el('p',new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}).format(new Date(n.date))+' · '+n.host+' · '+Math.round(n.duration/60000)+' min','sub'));

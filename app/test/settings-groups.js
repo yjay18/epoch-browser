@@ -6,9 +6,9 @@ const { nodes, groups, globals, element, glyphs } = require('./settings-dom')();
 const saved = [],
   events = {},
   window = {
-    DotSettingsGlyphs: glyphs,
+    EpochSettingsGlyphs: glyphs,
     addEventListener: (k, fn) => (events[k] = fn),
-    dotInternal: {
+    epochInternal: {
       on: (k, fn) => (events[k] = fn),
       settings: {
         sections: async (ids) => {
@@ -111,7 +111,7 @@ press('Escape');
   fresh.globals.location.hash = '#looks';
   let restore;
   const settings = { sections: ids => ids ? Promise.resolve() : { then: fn => { restore = fn; } } };
-  const page = { DotSettingsGlyphs: fresh.glyphs, addEventListener() {}, dotInternal: { on() {}, settings } };
+  const page = { EpochSettingsGlyphs: fresh.glyphs, addEventListener() {}, epochInternal: { on() {}, settings } };
   vm.runInNewContext(fs.readFileSync(require.resolve('../pages/settings-groups'), 'utf8'), { window: page, ...fresh.globals });
   const box = fresh.nodes.get('settingsSearch');
   box.value = 'browsing'; box.dispatchEvent(new Event('input'));

@@ -1,10 +1,10 @@
 // Runs only in an isolated world of an owner's tab. Native events wake main; there is no page IPC.
 'use strict';
 function install() {
-  if (globalThis.__dotNavigation) return;
+  if (globalThis.__epochNavigation) return;
   let queue = [];
   const push = v => { if (queue.length < 32) queue.push(v); };
-  Object.defineProperty(globalThis, '__dotNavigation', { value: { take() { const result = queue; queue = []; return result; } } });
+  Object.defineProperty(globalThis, '__epochNavigation', { value: { take() { const result = queue; queue = []; return result; } } });
   document.addEventListener('click', e => {
     if (!e.isTrusted || !e.shiftKey || e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey) return;
     const link = e.composedPath().find(n => n instanceof Element && n.matches('a[href], area[href]'));

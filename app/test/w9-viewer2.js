@@ -12,7 +12,7 @@ class Contents extends EventEmitter {
   isAudioMuted() { return false; } getZoomFactor() { return 1; } setWindowOpenHandler() {} focus() {} send() {} setZoomFactor() {} stop() {} setAudioMuted() {}
   loadURL(url) { loads++; this.url = url; this.history = this.history.slice(0, this.index + 1).concat(url); this.index = this.history.length - 1; return Promise.resolve(); } loadFile(file) { this.url = require('node:url').pathToFileURL(file).href; return Promise.resolve(); }
   reload() { loads++; queueMicrotask(() => this.emit('did-stop-loading')); }
-  executeJavaScript(code) { assert.equal(code, 'window.DotDocs?.leave() ?? true'); return Promise.resolve(true); }
+  executeJavaScript(code) { assert.equal(code, 'window.EpochDocs?.leave() ?? true'); return Promise.resolve(true); }
   close() { this.destroyed = true; this.emit('destroyed'); }
 }
 class View {
@@ -515,7 +515,7 @@ async function ghostRegressions() {
   assert.ok(slice.length > 100, 'expand carries the chat');
   const sends = [], activated = [], closed = [], collapsed = [], docked = [];
   const wcFake = (loading = false) => Object.assign(new EventEmitter(), { isDestroyed: () => false, isLoading: () => loading, getURL: () => loading ? '' : 'epoch://chat', send: (ch, d) => sends.push(d),
-    executeJavaScript: async code => { const p = JSON.parse(code.slice('window.dotShowChat('.length, -1)); sends.push({ kind: p.chatId ? 'show' : 'show-new', ...p }); return canBind; } });
+    executeJavaScript: async code => { const p = JSON.parse(code.slice('window.epochShowChat('.length, -1)); sends.push({ kind: p.chatId ? 'show' : 'show-new', ...p }); return canBind; } });
   let canLeave = true, canBind = true;
   let shownIn = null, opened2 = 0; const tabWc = { 30: wcFake(), 31: wcFake(true), 12: wcFake() };
   const fakeTabs = { openChat: () => { opened2++; return 30; }, activate: id => activated.push(id), wcOf: id => tabWc[id], idOf: () => 12, activeId: () => 12, lastWebTab: () => 5, has: () => true, close: id => closed.push(id) };

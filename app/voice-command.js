@@ -21,7 +21,7 @@
     if (/^(?:what(?:'s| is) this page about|summari[sz]e (?:this|this page)|explain this page|read this page to me)$/i.test(q)) return { kind: 'page', text };
     return { kind: 'agent', goal: text, text };
   }
-  if (typeof module === 'object') module.exports = { routeUtterance, register, input }; else root.DotVoiceCommand = { routeUtterance };
+  if (typeof module === 'object') module.exports = { routeUtterance, register, input }; else root.EpochVoiceCommand = { routeUtterance };
   function input(W, e, i) {
     if (!W?.shellView || W.win.isDestroyed()) return;
     const saved = require('./settings-store').of(W.profile).get('shortcuts'), shortcuts = require('./shortcuts');

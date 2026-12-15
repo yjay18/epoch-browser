@@ -112,7 +112,7 @@ module.exports = async h => {
     const full = '4242424242424242';
     check('the settings page never holds the full number after saving', !await I(`document.documentElement.outerHTML.includes('${full}') || document.getElementById('cNumber').value !== ''`)
       && store.cards().length === 1 && store.cardSecret(store.cards()[0].id).number === full);
-    let r = await I('dotInternal.wallet.list()');
+    let r = await I('epochInternal.wallet.list()');
     check('wallet:list gives cards as last 4 and expiry only', r.ok && r.cards.length === 1 && r.cards[0].last4 === '4242' && !JSON.stringify(r).includes(full), r);
     const edit = await I(`[...document.querySelectorAll('#cards button')].find(b => b.textContent === 'Edit').click();
       [document.getElementById('cNumber').value, document.getElementById('cNumber').placeholder, document.getElementById('cName').value]`);
@@ -121,10 +121,10 @@ module.exports = async h => {
     const cid = store.cards()[0].id;
     check('editing a card without typing a number keeps it', !!await until(() => store.cards()[0].nickname === 'Work card') && store.cards()[0].expMonth === 5
       && store.cardSecret(cid).number === full);
-    r = await I(`dotInternal.wallet.saveCard({ id: ${JSON.stringify(cid)}, number: '4000 0566 5566 5556', expMonth: 4, expYear: 2030, name: 'Ann Lee', nickname: 'Work' })`);
+    r = await I(`epochInternal.wallet.saveCard({ id: ${JSON.stringify(cid)}, number: '4000 0566 5566 5556', expMonth: 4, expYear: 2030, name: 'Ann Lee', nickname: 'Work' })`);
     check('a typed number replaces it; the answer has only the last 4', r.ok && r.card.last4 === '5556' && !JSON.stringify(r).includes('4000056655665556') && store.cardSecret(cid).number === '4000056655665556', r);
-    r = await I(`dotInternal.wallet.saveCard({ id: ${JSON.stringify(cid)}, number: '${full}', expMonth: 4, expYear: 2030, name: 'Ann Lee', nickname: 'Work' })`);
-    r = await I(`dotInternal.wallet.saveCard({ number: '4242 4242 4242 4241', expMonth: 4, expYear: 2030 })`);
+    r = await I(`epochInternal.wallet.saveCard({ id: ${JSON.stringify(cid)}, number: '${full}', expMonth: 4, expYear: 2030, name: 'Ann Lee', nickname: 'Work' })`);
+    r = await I(`epochInternal.wallet.saveCard({ number: '4242 4242 4242 4241', expMonth: 4, expYear: 2030 })`);
     check('a number failing Luhn is refused', !r.ok && r.error === 'bad-input' && store.cards().length === 1, r);
     await I(`document.getElementById('addAddress').click(); const v = (id, x) => { document.getElementById(id).value = x; };
       v('aLabel', 'Home'); v('aName', 'Ann Lee'); v('aStreet', '1 High St\\nFlat 2'); v('aCity', 'Leeds'); v('aPostcode', 'LS1 1AA'); v('aCountry', 'GB');
@@ -305,8 +305,8 @@ module.exports = async h => {
     const ho = await open(at('127.0.0.1', '/d3/hold')), HW = tabs.wcOf(ho);
     await HW.executeJavaScript(`(v => { for (const [n, x] of Object.entries(v)) document.querySelector('[name=' + n + ']').value = x; })({ ccname: 'Di Hold', ccnumber: '6011 1111 1111 1117', ccexp: '01/29', cccsc: '321' });
       document.querySelector('form').requestSubmit(); true`);
-    const cap = await until(() => HW.executeJavaScriptInIsolatedWorld(1003, [{ code: 'window.__dotLastForm || null' }]));
-    const leak = [await tabs.pageFor(ho).exec('typeof window.__dotLastForm'), await HW.executeJavaScript('typeof window.__dotLastForm')];
+    const cap = await until(() => HW.executeJavaScriptInIsolatedWorld(1003, [{ code: 'window.__epochLastForm || null' }]));
+    const leak = [await tabs.pageFor(ho).exec('typeof window.__epochLastForm'), await HW.executeJavaScript('typeof window.__epochLastForm')];
     check('a submitted card is captured in world 1003 without its CVC', !!cap && cap.card.number === '6011111111111117' && cap.card.expMonth === 1 && cap.card.expYear === 29
       && !JSON.stringify({ ...cap, at: 0, origin: '' }).includes('321'), cap); // the timestamp and port may hold 321 by chance
     check('an agent snippet (world 1001) and the page cannot read the capture', JSON.stringify(leak) === '["undefined","undefined"]', leak);
@@ -535,7 +535,7 @@ else process.exit(1);
       await I(`document.getElementById('opAccount').value = 'account1'; document.getElementById('opAccount').dispatchEvent(new Event('change')); true`);
       check('vault dropdown loads Personal and Work vaults on refresh', !!await until(() => I(`[...document.getElementById('opVault').options].some(o => o.textContent === 'Work')`), 6000));
       await I(`window.copyCounts = [];
-        window.stopCopyCounts = dotInternal.on('onepassword:copy-progress', p => copyCounts.push(p));
+        window.stopCopyCounts = epochInternal.on('onepassword:copy-progress', p => copyCounts.push(p));
         document.getElementById('opTransfer').click(); true`);
       check('active copy offers cancellation', !!await until(() => I(`document.getElementById('opTransfer').textContent === 'Cancel'`)));
       check('the copy starts on the selected Settings tab', tabs.activeId() === sid, { visibility: await I('document.visibilityState'), active: tabs.activeId(), sid });

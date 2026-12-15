@@ -34,7 +34,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     settings.set('ai', { ...saved.ai, provider: 'openai-compatible', model: 'gpt-4o-restyle-fixture', baseUrl: base + '/v1', mode: 'paid' }); settings.set('chat.readPages', true);
     const web = tabs.create({ url: base + '/story' }); opened.push(web); await loaded(web);
     const page = js => tabs.wcOf(web).executeJavaScript(js);
-    await S('dot.chat.open()'); const C = js => W.dock.webContents.executeJavaScript(js);
+    await S('epoch.chat.open()'); const C = js => W.dock.webContents.executeJavaScript(js);
     await until(() => !W.dock.webContents.isLoading() && C("typeof send==='function'"));
     flow(); const r = await S("run('/restyle make this whole page cleaner')");
     check('W8 Restyle chat drafts have no card', r.ok && await C('!S.messages.at(-1).consentCards?.length'));
@@ -114,7 +114,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     await styles.resolve(host, 'remove');
     settings.set('ai', saved.ai); settings.set('chat', saved.chat); chatModule._setDeps(null);
     for (const id of opened) if (tabs.has(id)) tabs.close(id); if (tabs.has(saved.active)) tabs.activate(saved.active);
-    if (W.dockOpen !== saved.dock) await S('dot.chat.toggle()'); await S('unecho();true');
+    if (W.dockOpen !== saved.dock) await S('epoch.chat.toggle()'); await S('unecho();true');
     server.closeAllConnections(); await new Promise(r => server.close(r));
   }
 };

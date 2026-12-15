@@ -1,7 +1,7 @@
 // 70: Settings › Recall through the existing validated settings writer; Clear all asks twice.
 'use strict';
 (() => {
-  const api = window.dotInternal, $ = id => document.getElementById(id);
+  const api = window.epochInternal, $ = id => document.getElementById(id);
   let prefs = null;
   const say = text => { $('recallStatus').textContent = text || ''; };
   const size = n => n < 1024 * 1024 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1024 / 1024).toFixed(1) + ' MB';

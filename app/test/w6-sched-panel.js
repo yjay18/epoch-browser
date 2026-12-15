@@ -83,7 +83,7 @@ async function renderer() {
   const listeners = {}, events = {}, history = [{ id: 'run', routine: 'routine-' + 'a'.repeat(36), name: 'Panel fixture', status: 'done', at: 100, cost: .004, summary: '<script>safe text</script>', replays: [] }];
   let r = { ...Q.draft(input), id: history[0].routine, version: 1, clocks: [{ next: Date.now() + 3 * 3600e3 + 1000 }], triggerText: 'Weekdays at 9:00' }, runs = 0, removes = 0, saves = 0, saved;
   const copy = x => structuredClone(x);
-  const window = { DotScheduleFields: fields, scrollTo() {}, dot: { routines: {
+  const window = { EpochScheduleFields: fields, scrollTo() {}, epoch: { routines: {
     list: async () => ({ ok: true, routines: r ? [copy(r)] : [], zone: 'Europe/Lisbon', paused: false }), runs: async () => ({ ok: true, runs: copy(history) }),
     test: async () => ({ ok: true }), save: async (value, id, version) => { saves++; saved = value; a.equal(version, r.version); r = { ...r, ...value, version: version + 1 }; return { ok: true, routine: copy(r) }; },
     remove: async () => { removes++; r = null; return { ok: true }; }
@@ -91,7 +91,7 @@ async function renderer() {
   document = { createElement: tag => new Node(tag), getElementById: $, activeElement: null, addEventListener: (name, fn) => { listeners[name] = fn; } };
   const context = vm.createContext({ window, document, structuredClone, setInterval() {}, URL, Intl });
   for (const file of ['routines-editor.js', 'schedules-panel.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '../pages', file), 'utf8'), context);
-  await window.DotSchedules.refresh();
+  await window.EpochSchedules.refresh();
   const row = () => $('scheduleList').querySelector('[data-id]'), key = (k, target) => listeners.keydown({ key: k, target, preventDefault() {} });
   a.ok(row().textContent.includes('Panel fixture')); a.ok(row().textContent.includes('In 4 h · Done'), row().textContent + ': a row reads name, next run and a quiet status');
   a.equal(row().querySelector('input').checked, true);
@@ -112,7 +112,7 @@ async function renderer() {
   $('routineMaxSpend').value = '0.5'; $('routineMaxSteps').value = '40'; root.events.input({ target: $('routineMaxSpend') });
   await $('routineTest').onclick(); await root.onsubmit({ preventDefault() {} }); a.equal(saves, 2); a.deepEqual({ ...saved.budgets }, { steps: 40, minutes: null, spend: 0.5, daily: null });
   a.equal($('scheduleLimitsText').textContent, '$0.50 a run · 40 steps');
-  window.DotSchedules.show('list');
+  window.EpochSchedules.show('list');
   // The row menu: Run now and Delete both confirm first; Escape returns focus to the menu button.
   const more = () => row().querySelector('.schedule-more');
   more().onclick(); a.equal($('scheduleMenu').hidden, false); a.equal(document.activeElement, $('scheduleRunNow')); a.equal(more().getAttribute('aria-expanded'), 'true');
@@ -123,19 +123,19 @@ async function renderer() {
   more().onclick(); $('scheduleDelete').onclick(); a.equal(removes, 0); $('scheduleCancel').onclick(); a.equal(removes, 0);
   more().onclick(); $('scheduleRunNow').onclick(); await $('scheduleAccept').onclick(); a.equal(runs, 1); a.ok($('scheduleStatus').textContent.includes('test mode'));
   more().onclick(); $('scheduleEdit').onclick(); a.equal($('scheduleDetail').hidden, false); a.equal($('routineGoal').value, 'Review the fixture. Then report');
-  window.DotSchedules.show('list'); const toggle = row().querySelector('input'); toggle.checked = false; await toggle.onchange();
+  window.EpochSchedules.show('list'); const toggle = row().querySelector('input'); toggle.checked = false; await toggle.onchange();
   a.equal(r.paused, true); a.ok($('scheduleList').textContent.includes('Paused'));
-  window.DotSchedules.show('runs'); a.ok($('scheduleRuns').textContent.includes('<script>safe text</script>'));
+  window.EpochSchedules.show('runs'); a.ok($('scheduleRuns').textContent.includes('<script>safe text</script>'));
   const run = $('scheduleRuns').querySelector('.run-open'), detail = $('scheduleRuns').querySelector('.run-detail');
   a.ok(run.textContent.includes('Done') && run.textContent.includes('$0.0040')); a.equal(detail.hidden, true); run.onclick(); a.equal(detail.hidden, false); a.equal(run.getAttribute('aria-expanded'), 'true');
-  window.DotSchedules.show('list'); more().onclick(); $('scheduleDelete').onclick(); await $('scheduleAccept').onclick(); a.equal(removes, 1); a.ok($('scheduleList').textContent.includes('No schedules yet'));
+  window.EpochSchedules.show('list'); more().onclick(); $('scheduleDelete').onclick(); await $('scheduleAccept').onclick(); a.equal(removes, 1); a.ok($('scheduleList').textContent.includes('No schedules yet'));
 }
 async function editor() {
   const elements = Object.fromEntries(['routineTest', 'routineSave'].map(id => [id, { disabled: false }])), listeners = {}, status = {}, window = {};
   const root = { querySelector: s => elements[s.slice(1)], reportValidity: () => true, addEventListener: (name, fn) => { listeners[name] = fn; } };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../pages/routines-editor.js'), 'utf8'), { window, document: {} });
   let value = { goal: 'Original' }, resolve, saves = 0;
-  const session = window.DotRoutineEditor.session({ root, status, current: () => ({ id: 'fixture', version: 2 }), value: () => value,
+  const session = window.EpochRoutineEditor.session({ root, status, current: () => ({ id: 'fixture', version: 2 }), value: () => value,
     api: { test: () => new Promise(r => { resolve = r; }), save: async (v, id, version) => { saves++; a.equal(id, 'fixture'); a.equal(version, 2); return { ok: true }; } }, saved() {} });
   const first = elements.routineTest.onclick(); a.equal(session.busy(), true); value = { goal: 'Edited while testing' }; listeners.input(); resolve({ ok: true }); await first; a.equal(elements.routineSave.disabled, true);
   const second = elements.routineTest.onclick(); resolve({ ok: true }); await second; a.equal(elements.routineSave.disabled, false);

@@ -20,7 +20,7 @@ const DOT_GLYPHS = {
   bar: ['#####', '.....', '.....', '.....', '.....'],
   motion: ['#....', '.#...', '..#..', '...#.', '....#']
 };
-window.DotSettingsGlyphs = {
+window.EpochSettingsGlyphs = {
   svg(name, size = 14) {
     const make = (tag) => document.createElementNS('http://www.w3.org/2000/svg', tag);
     const svg = make('svg');

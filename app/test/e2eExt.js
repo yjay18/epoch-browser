@@ -91,10 +91,10 @@ module.exports = async h => {
     await I("document.getElementById('extDeveloper').open = false; true");
 
     // ---- Load unpacked ----
-    let r = await I(`dotInternal.extensions.loadUnpacked()`);
+    let r = await I(`epochInternal.extensions.loadUnpacked()`);
     const ID = r && r.id;
     check('31 Load unpacked loads the folder into the profile', r.ok && crx.ID_RE.test(ID) && r.name === 'Epoch test extension', r);
-    r = await I(`dotInternal.extensions.list()`);
+    r = await I(`epochInternal.extensions.list()`);
     const row = r.ok && r.items[0];
     check('31 the list: name, version, unpacked, on, not pinned, its icon, an options page', r.items.length === 1 && row.id === ID && row.version === '1.0.0' && row.kind === 'unpacked'
       && row.enabled && !row.pinned && row.icon.startsWith('data:image/png;base64,') && row.options && !row.error, row);
@@ -112,7 +112,7 @@ module.exports = async h => {
       await I("document.querySelector('#extList [data-control=pin]').click(); true");
       const reported = await until(() => I("document.getElementById('st-extensions').textContent === 'Could not save extension settings'"));
       check('394 A failed pin reports the problem and leaves the toolbar untouched', !!reported &&
-        !(await I('dotInternal.extensions.list()')).items[0].pinned &&
+        !(await I('epochInternal.extensions.list()')).items[0].pinned &&
         await I("document.querySelector('#extList [data-control=pin]').textContent === 'Pin to toolbar'"));
     } finally { fs.rmdirSync(obstructed); }
     const pinInSettings = async title => {
@@ -121,8 +121,8 @@ module.exports = async h => {
         JSON.stringify(title) + " && document.querySelector('#extList details').open"));
     };
     check('394 Pin and unpin preserve focus and the expanded requests',
-      await pinInSettings('Unpin from toolbar') && (await I('dotInternal.extensions.list()')).items[0].pinned &&
-      await pinInSettings('Pin to toolbar') && !(await I('dotInternal.extensions.list()')).items[0].pinned &&
+      await pinInSettings('Unpin from toolbar') && (await I('epochInternal.extensions.list()')).items[0].pinned &&
+      await pinInSettings('Pin to toolbar') && !(await I('epochInternal.extensions.list()')).items[0].pinned &&
       await I("!document.getElementById('st-extensions').textContent"));
     await I("document.querySelector('#extList details').open = false; true");
     const saved = JSON.parse(fs.readFileSync(path.join(P0.dir, 'extensions.json'), 'utf8'));
@@ -141,7 +141,7 @@ module.exports = async h => {
       { fileMark, url: W(TF).getURL(), same: W(TF).session === ses, space: tabs.spaceOf(TF), cur: tabs.currentSpace() });
     check('31 never in Epoch\'s settings page', await I(`document.documentElement.dataset.epochExt || null`) === null && W(SET).session !== ses);
     tabs.activate(T1); // Options opens in the window's current space: home, beside the tabs above
-    const OPT = (await I(`dotInternal.extensions.options(${JSON.stringify(ID)})`)).id; opened.add(OPT);
+    const OPT = (await I(`epochInternal.extensions.options(${JSON.stringify(ID)})`)).id; opened.add(OPT);
     check('31 Options opens the extension\'s page in a tab', !!OPT && !!await until(() => W(OPT) && W(OPT).getURL() === `chrome-extension://${ID}/options.html` && !W(OPT).isLoading()));
     const E = js => W(OPT).executeJavaScript(js), optLog = consoleOf(W(OPT));
     r = await E(`(async () => { const q = await chrome.tabs.query({}); return q.map(t => t.url); })()`);
@@ -268,19 +268,19 @@ module.exports = async h => {
     for (const [n, u] of [['owner', at('/')], ['back', at('/')], ['dup', at('/')]]) await ses.cookies.remove(u, n);
 
     // an extension turned on while a shared ghost works waits until that ghost ends
-    await I(`dotInternal.extensions.set(${JSON.stringify(ID)}, { enabled: false })`);
+    await I(`epochInternal.extensions.set(${JSON.stringify(ID)}, { enabled: false })`);
     const g2 = ghost.open({ owner: 'extension test 2', ownerKind: 'plugin', profile: P0, space: 'home' });
     await g2.navigate(at('/x/page?t=shared'));
     check('31 with every extension off, a ghost shares the space\'s session', twinOf(at('/x/page?t=shared')) === undefined
       && webContents.getAllWebContents().some(w => w.getURL() === at('/x/page?t=shared') && w.session === ses));
-    await I(`dotInternal.extensions.set(${JSON.stringify(ID)}, { enabled: true })`);
+    await I(`epochInternal.extensions.set(${JSON.stringify(ID)}, { enabled: true })`);
     await sleep(500); await g2.navigate(at('/x/page?t=shared2')); await sleep(400);
     check('31 … turning one on then does not load it into the ghost\'s session', !ses.extensions.getExtension(ID) && await g2.exec('document.documentElement.dataset.epochExt || null') === null);
     g2.close();
     check('31 … it loads once the ghost ends', !!await until(() => ses.extensions.getExtension(ID)));
 
     // incognito: off (Electron cannot load an extension into an in-memory session; Epoch never tries)
-    r = await S(`dot.incognito.open()`);
+    r = await S(`epoch.incognito.open()`);
     const Pi = await until(() => incognito.childOf(P0)), IW = Pi && mainExports.windowOf(Pi);
     if (IW) {
       await IW.shellReady;
@@ -288,7 +288,7 @@ module.exports = async h => {
       await until(() => m.wcOf(iid) && !m.wcOf(iid).isLoading(), 8000); await sleep(400);
       const mark = await m.wcOf(iid).executeJavaScript(`document.documentElement.dataset.epochExt || null`);
       check('31 never in an incognito window', mark === null && m.wcOf(iid).session.extensions.getAllExtensions().length === 0, mark);
-      r = await IW.shellView.webContents.executeJavaScript(`dot.extensions.bar()`);
+      r = await IW.shellView.webContents.executeJavaScript(`epoch.extensions.bar()`);
       check('31 an incognito bar shows no extensions and no Add to Epoch (the channel is refused there)', !r.ok && r.error === 'incognito'
         && await IW.shellView.webContents.executeJavaScript(`document.querySelector('#exts').hidden && document.querySelector('#extMenu').hidden && document.querySelector('#extAdd').hidden`), r);
       const gone = new Promise(res => IW.win.once('closed', res)); IW.win.close(); await gone; await sleep(600);
@@ -296,7 +296,7 @@ module.exports = async h => {
 
     // ---- the bar: badge, pin, pop-up, the menu ----
     check('31 no extensions button in the bar; an unpinned extension has no button', !!await until(async () => { const b = await bar(); return !b.menu && !b.shown; }), await bar());
-    r = await I(`dotInternal.extensions.set(${JSON.stringify(ID)}, { pinned: true })`);
+    r = await I(`epochInternal.extensions.set(${JSON.stringify(ID)}, { pinned: true })`);
     const pinned = await until(async () => { const b = await bar(); return b.shown && b.exts.length === 1 && b.exts[0].badge === '7' && b; });
     check('31 pinned: its action button, icon and the badge its service worker set', r.ok && !!pinned && pinned.exts[0].id === ID && pinned.exts[0].title === 'Epoch test · extension badge: 7' && pinned.exts[0].label === pinned.exts[0].title
       && pinned.exts[0].img === 'data:image/png;base64,', pinned || await bar());
@@ -329,7 +329,7 @@ module.exports = async h => {
     if (pop) pop.destroy();
     // Both bars belong to this profile, but only one tab has a different badge.
     let second;
-    const optionsId = (await I(`dotInternal.extensions.options(${JSON.stringify(ID)})`)).id;
+    const optionsId = (await I(`epochInternal.extensions.options(${JSON.stringify(ID)})`)).id;
     try {
       await loaded(optionsId);
       if (!mainExports.newWindow(P0, () => {}).ok) throw Error('missing second extension window');
@@ -341,7 +341,7 @@ module.exports = async h => {
       await W(optionsId).executeJavaScript(`chrome.action.setBadgeText({tabId:${wc.id},text:'2'}).then(()=>true)`);
       const badges = await until(async () =>
         (await read("document.querySelector('#exts .xbadge')?.textContent"))==='2' && (await bar()).exts[0]?.badge==='ok');
-      const first=await shell.executeJavaScript('dot.extensions.bar()'), next=await read('dot.extensions.bar()');
+      const first=await shell.executeJavaScript('epoch.extensions.bar()'), next=await read('epoch.extensions.bar()');
       check('388 badge changes reach every window with its own active tab without changing the shortcut target',
         badges && first.items[0]?.badge==='ok' && next.items[0]?.badge==='2' && mainExports.windowOf(P0)===second,
         {first:first.items[0]?.badge,second:next.items[0]?.badge,rendered:!!badges,current:mainExports.windowOf(P0)===second});
@@ -368,28 +368,28 @@ module.exports = async h => {
       && !!await until(() => (tabs.list().tabs.find(t => t.id === TR) || {}).blocked > 0) && trackHits() === th0, hits.slice(-3));
 
     // ---- disable, enable, remove ----
-    r = await I(`dotInternal.extensions.set(${JSON.stringify(ID)}, { enabled: false })`);
+    r = await I(`epochInternal.extensions.set(${JSON.stringify(ID)}, { enabled: false })`);
     check('394 Inactive tools are absent when the extension is off', !!await until(() => I(
       "!document.querySelector('#extList .switch').checked && !document.querySelector('#extList [data-control=pin], #extList [data-control=options]') && !!document.querySelector('#extList [data-control=remove]')")));
     const T3 = open(at('/x/page?t=off'));
     check('31 off: unloaded, no content script, no button', r.ok && !ses.extensions.getExtension(ID) && await marked(T3) === null
       && !!await until(async () => { const b = await bar(); return !b.shown && !b.menu; }), await bar());
-    r = await I(`dotInternal.extensions.set(${JSON.stringify(ID)}, { enabled: true })`);
+    r = await I(`epochInternal.extensions.set(${JSON.stringify(ID)}, { enabled: true })`);
     tabs.reload(T3);
     check('31 on again: it runs again', r.ok && await ranIn(T3));
-    r = await I(`dotInternal.extensions.remove(${JSON.stringify(ID)})`);
+    r = await I(`epochInternal.extensions.remove(${JSON.stringify(ID)})`);
     const T4 = open(at('/x/page?t=gone'));
     check('31 remove: gone from the list, the session and the bar; the unpacked folder stays', r.ok && !ses.extensions.getExtension(ID) && await marked(T4) === null
-      && (await I(`dotInternal.extensions.list()`)).items.length === 0 && fs.existsSync(path.join(dir, 'manifest.json'))
+      && (await I(`epochInternal.extensions.list()`)).items.length === 0 && fs.existsSync(path.join(dir, 'manifest.json'))
       && !!await until(async () => !(await bar()).menu));
 
     // a manifest as Chromium reads it: a byte order mark and comments are fine
     const odd = path.join(root, 'ext-odd');
     fs.rmSync(odd, { recursive: true, force: true }); fs.mkdirSync(odd);
     fs.writeFileSync(path.join(odd, 'manifest.json'), '﻿{ // a note\n "manifest_version": 3, /* the name */ "name": "Odd manifest", "version": "2.0" }');
-    pick = odd; r = await I(`dotInternal.extensions.loadUnpacked()`);
+    pick = odd; r = await I(`epochInternal.extensions.loadUnpacked()`);
     check('31 Load unpacked reads a manifest with a byte order mark and comments', r.ok && r.name === 'Odd manifest', r);
-    if (r.ok) await I(`dotInternal.extensions.remove(${JSON.stringify(r.id)})`);
+    if (r.ok) await I(`epochInternal.extensions.remove(${JSON.stringify(r.id)})`);
 
     // ---- the store: Add to Epoch from a store page (a local fixture store) ----
     const sdir = path.join(root, 'ext-store-src');
@@ -427,10 +427,10 @@ module.exports = async h => {
       && /Add to Epoch\? It can read and change everything on every site, including your sign-in cookies/.test(c.text) && c.choices.some(x => x.startsWith('add:')) && c.choices.some(x => x.startsWith('cancel:')), c);
     await answerCard('cancel');
     check('31 Cancel installs nothing and leaves no files', !!await until(async () => !await card()) && !fs.existsSync(path.join(P0.dir, 'Extensions', SID))
-      && !(await I(`dotInternal.extensions.list()`)).items.length);
+      && !(await I(`epochInternal.extensions.list()`)).items.length);
     await S(`document.querySelector('#extAdd').click(); true`);
     c = await until(card, 8000); await answerCard('add');
-    const added = await until(async () => (await I(`dotInternal.extensions.list()`)).items.find(x => x.id === SID));
+    const added = await until(async () => (await I(`epochInternal.extensions.list()`)).items.find(x => x.id === SID));
     const inst = path.join(P0.dir, 'Extensions', SID, '1.0.0_0');
     check('31 Add installs it per profile, with the store key that keeps its id', !!added && added.kind === 'store' && added.version === '1.0.0'
       && JSON.parse(fs.readFileSync(path.join(inst, 'manifest.json'), 'utf8')).key === crx.parse(v1.crx).key && !!await until(() => ses.extensions.getExtension(SID)), added);
@@ -468,9 +468,9 @@ module.exports = async h => {
     const twinDir = path.join(root, 'ext-same-key');
     fs.rmSync(twinDir, { recursive: true, force: true }); fs.cpSync(sdir, twinDir, { recursive: true });
     fs.writeFileSync(path.join(twinDir, 'manifest.json'), JSON.stringify({ ...smf, key: crx.parse(v1.crx).key }));
-    pick = twinDir; r = await I(`dotInternal.extensions.loadUnpacked()`);
+    pick = twinDir; r = await I(`epochInternal.extensions.loadUnpacked()`);
     check('31 an unpacked folder with an installed store extension\'s key is refused, the store one untouched', !r.ok && /from the store/.test(r.message)
-      && ses.extensions.getExtension(SID)?.path === inst && (await I(`dotInternal.extensions.list()`)).items.length === 1, { r, path: ses.extensions.getExtension(SID)?.path });
+      && ses.extensions.getExtension(SID)?.path === inst && (await I(`epochInternal.extensions.list()`)).items.length === 1, { r, path: ses.extensions.getExtension(SID)?.path });
 
     // updates
     check('31 no update offered: nothing changes', JSON.stringify(await ext.checkUpdates(P0)) === '[]' && fs.existsSync(inst));
@@ -499,7 +499,7 @@ module.exports = async h => {
     { const pending = ext.checkUpdates(P0); if (await until(card, 3000)) await answerCard('update'); r = await pending; } // asked first when it reaches more (§176)
     check('31 an update that fails to load rolls back: the old version stays loaded, the new folder goes', JSON.stringify(r) === '[]'
       && ses.extensions.getExtension(SID)?.version === '1.0.1' && fs.existsSync(inst2) && !fs.existsSync(path.join(P0.dir, 'Extensions', SID, '1.0.3_0'))
-      && (await I(`dotInternal.extensions.list()`)).items[0].version === '1.0.1', r);
+      && (await I(`epochInternal.extensions.list()`)).items[0].version === '1.0.1', r);
     await S(`document.querySelector('#extMenu').click(); true`); menu = ext._lastMenu();
     menu.find(x => x.label === 'Epoch store test').submenu.find(x => x.label === 'Remove…').click();
     c = await until(card, 6000);
@@ -509,8 +509,8 @@ module.exports = async h => {
     tabs.close(ST); opened.delete(ST);
 
     // left installed and pinned for the relaunch child (e2e.js): it must come back on its own
-    pick = dir; r = await I(`dotInternal.extensions.loadUnpacked()`);
-    await I(`dotInternal.extensions.set(${JSON.stringify(ID)}, { pinned: true })`);
+    pick = dir; r = await I(`epochInternal.extensions.loadUnpacked()`);
+    await I(`epochInternal.extensions.set(${JSON.stringify(ID)}, { pinned: true })`);
     check('31 loaded again for the relaunch check', r.ok && r.id === ID && !!await until(() => ses.extensions.getExtension(ID)));
     return { extId: ID };
   } finally {

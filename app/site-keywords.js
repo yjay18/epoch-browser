@@ -66,5 +66,5 @@ function resolve(input, rows) {
   return { url, query, title: 'Search ' + (builtin?.name || new URL(url).hostname.replace(/^www\./, '')) + ' for ' + query };
 }
 const api = { BUILTINS, validate, validateTemplate, resolve };
-if (typeof module !== 'undefined') module.exports = api; else root.DotKeywords = api;
+if (typeof module !== 'undefined') module.exports = api; else root.EpochKeywords = api;
 })(typeof window === 'undefined' ? globalThis : window);

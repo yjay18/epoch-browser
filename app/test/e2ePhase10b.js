@@ -17,8 +17,8 @@ module.exports = async ({ check, until, tabs, loaded, P0 }) => {
       tabs.activate(id);
       const wc = tabs.wcOf(id), D = js => wc.executeJavaScript(js); wc.focus();
       let last = '';
-      await until(async () => { const now = JSON.stringify(await D('window.DotDraw.state().camera')); const same = now === last; last = now; await sleep(250); return same; }, 5000);
-      const view = await D(`(() => { const s = window.DotDraw.state(), r = document.querySelector('.draw-canvas').getBoundingClientRect(); return { cam: s.camera, l: r.left, t: r.top, w: r.width, h: r.height }; })()`);
+      await until(async () => { const now = JSON.stringify(await D('window.EpochDraw.state().camera')); const same = now === last; last = now; await sleep(250); return same; }, 5000);
+      const view = await D(`(() => { const s = window.EpochDraw.state(), r = document.querySelector('.draw-canvas').getBoundingClientRect(); return { cam: s.camera, l: r.left, t: r.top, w: r.width, h: r.height }; })()`);
       const at = (x, y) => [Math.round(view.l + (x - view.cam.x) * view.cam.z + view.w / 2), Math.round(view.t + (y - view.cam.y) * view.cam.z + view.h / 2)];
       for (const type of ['keyDown', 'char', 'keyUp']) wc.sendInputEvent({ type, keyCode: 'r' });
       await sleep(30);
@@ -32,7 +32,7 @@ module.exports = async ({ check, until, tabs, loaded, P0 }) => {
     await drawIn(B, 80, -60, 220, 60);
     const els = () => ds.drawings.get(d.id)?.scene?.elements || [];
     check('224 two views of one drawing keep both edits', !!await until(async () => { await docs.flushBoards(P0, d.id); const e = els(); return e.length === 2 && e.every(x => x.type === 'rect'); }, 8000), els());
-    const counts = async () => [await tabs.wcOf(A).executeJavaScript('window.DotDraw.state().count'), await tabs.wcOf(B).executeJavaScript('window.DotDraw.state().count')];
+    const counts = async () => [await tabs.wcOf(A).executeJavaScript('window.EpochDraw.state().count'), await tabs.wcOf(B).executeJavaScript('window.EpochDraw.state().count')];
     check("224 each view shows the other view's edit", !!await until(async () => { const [a, b] = await counts(); return a === 2 && b === 2; }, 8000), await counts());
 
     // the parts of dot:page-policy (cloudflare.js), timed on a real frame

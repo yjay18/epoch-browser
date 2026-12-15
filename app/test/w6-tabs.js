@@ -101,7 +101,7 @@ assert.equal(state.decide(empty, page({ duration: 1 }), true, 0, 10000).eligible
     assert.ok(!(await media.setPlayback(wc, 'play', () => true)).ok, 'source changed between showing the button and resuming it');
     element.currentSrc = 'fixture';
     const epoch = state.epoch(wc);
-    isolatedPage.__dotPlayer.epoch = epoch + 1;
+    isolatedPage.__epochPlayer.epoch = epoch + 1;
     assert.ok(!(await media.setPlayback(wc, 'play', () => true)).ok && clicks===1, 'a command reaching a new document is inert');
     isolatedPage.document.querySelectorAll = () => [element];
     element.paused = false; await state.reconcile(wc); assert.equal(received.at(-1).playing, true);

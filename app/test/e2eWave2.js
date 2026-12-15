@@ -10,10 +10,10 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
   clipboard.readText = async () => clipboardText; // Native key route, in-memory clipboard only.
   try {
     settings.set('shortcuts', {});
-    await until(() => S('!!window.dotWave2'));
-    const yt = await S(`dot.omni.suggest('yt cats')`), bang = await S(`dot.omni.suggest('cats !yt')`);
+    await until(() => S('!!window.epochWave2'));
+    const yt = await S(`epoch.omni.suggest('yt cats')`), bang = await S(`epoch.omni.suggest('cats !yt')`);
     check('W2 keyword and bang suggestions preview the same site query', yt.items?.[0]?.title === 'Search YouTube for cats' && yt.items[0].url === bang.items?.[0]?.url);
-    const imdb = await S(`dot.omni.suggest('!imdb dune')`);
+    const imdb = await S(`epoch.omni.suggest('!imdb dune')`);
     check('W33 bundled IMDB bang suggestion', imdb.items?.[0]?.title === 'Search IMDB for dune' && new URL(imdb.items[0].url).hostname.endsWith('imdb.com'));
     const recent = [];
     for (const label of ['a', 'b', 'c']) {
@@ -41,7 +41,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     check('W33 Home leaves the clipboard unchanged', await clipboard.readText() === copied);
     tabs.activate(c);
     check('W2 site searches resolve before navigation', tabs.normalizeInput('gh dot').url === 'https://github.com/search?q=dot' && tabs.normalizeInput('w bridges').url.includes('search=bridges') && tabs.normalizeInput('/new !yt').error === 'command');
-    const st = await S(`dot.settings.open('search')`); ids.push(st.id); await loaded(st.id); const swc = W(st.id), js = code => swc.executeJavaScript(code);
+    const st = await S(`epoch.settings.open('search')`); ids.push(st.id); await loaded(st.id); const swc = W(st.id), js = code => swc.executeJavaScript(code);
     await until(() => js(`document.querySelectorAll('#siteKeywords .keyword-row').length === 8`));
     await js(`document.querySelector('#keywordKey').value='docs';document.querySelector('#keywordTemplate').value='https://docs.test/search?q=%s';document.querySelector('#keywordForm').requestSubmit();true`);
     check('W2 Settings adds a profile-scoped keyword', !!await until(() => settings.get('siteKeywords').some(r => r.keyword === 'docs')) && (!PB || !require('../settings-store').of(PB).get('siteKeywords').some(r => r.keyword === 'docs')));
@@ -63,22 +63,22 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     const added = tabs.activeId(); ids.push(added); tabs.activate(st.id);
     await js(`document.querySelector('[data-command="/new"]').closest('.shortcut-row').querySelectorAll('button')[1].click();true`);
     check('W2 row reset restores the native accelerator', !!await until(() => !settings.get('shortcuts')['/new']) && require('electron').Menu.getApplicationMenu().getMenuItemById('shortcut:/new').accelerator === 'CmdOrCtrl+T');
-    await js(`dotInternal.settings.set('shortcuts',{'/new':'CmdOrCtrl+Alt+N'})`); await js(`document.querySelector('#shortcutResetAll').click();true`);
+    await js(`epochInternal.settings.set('shortcuts',{'/new':'CmdOrCtrl+Alt+N'})`); await js(`document.querySelector('#shortcutResetAll').click();true`);
     check('W2 reset all restores every shortcut', !!await until(() => Object.keys(settings.get('shortcuts')).length === 0));
     await S(`run('/shortcuts');true`);
     check('W2 shortcut sheet is searchable and grouped', !!await until(() => S(`!document.querySelector('#shortcutSheet').hidden && document.querySelectorAll('#shortcutSheet h2').length>1`)));
     // The native shell expands asynchronously after the sheet requests its overlay.
     check('motion shortcut sheet leaves bottom clearance and has an icon close', !!await until(() => S(`(()=>{const n=document.getElementById('shortcutSheet'),r=n.getBoundingClientRect(),b=n.querySelector('.close-button');return r.bottom<=innerHeight-12&&b.getAttribute('aria-label')==='Close'&&b.title==='Close (Esc)';})()`)));
     await S(`document.querySelector('#shortcutSearch').value='reader';document.querySelector('#shortcutSearch').dispatchEvent(new Event('input'));true`);
-    check('W2 shortcut sheet filters commands', await S(`document.querySelectorAll('#shortcutSheet .cheat-row').length===1 && document.querySelector('#shortcutSheet .cheat-row').textContent.includes('Reader mode')`)); await S('dotWave2.closeCheat()');
+    check('W2 shortcut sheet filters commands', await S(`document.querySelectorAll('#shortcutSheet .cheat-row').length===1 && document.querySelector('#shortcutSheet .cheat-row').textContent.includes('Reader mode')`)); await S('epochWave2.closeCheat()');
     const web = tabs.create({ url: base + '/wave2-article' }); ids.push(web); await loaded(web); await until(() => !tabs.list().tabs.find(t => t.id === web)?.loading);
-    const captured = await S('dotWave2.save()');
-    check('W2 saves reader text locally without granting the page IPC', captured.ok && store.get(captured.id)?.text.includes('The harbour') && await W(web).executeJavaScript(`typeof dot === 'undefined' && typeof dotInternal === 'undefined'`));
-    check('W2 stale capture is refused', !(await S(`dot.readingList.save({tabId:${web},url:'https://stale.test/'})`)).ok);
-    const list = await S('dot.readingList.open()'); ids.push(list.id); await loaded(list.id);
-    check('W2 reading list opens as a protected internal tab', await until(() => S(`!document.querySelector('#wave2Page').hidden && document.querySelectorAll('#readingItems .reading-row').length>0`)) && tabs.pageFor(list.id) === null && await W(list.id).executeJavaScript(`typeof dot === 'undefined' && typeof dotInternal === 'undefined'`));
+    const captured = await S('epochWave2.save()');
+    check('W2 saves reader text locally without granting the page IPC', captured.ok && store.get(captured.id)?.text.includes('The harbour') && await W(web).executeJavaScript(`typeof epoch === 'undefined' && typeof epochInternal === 'undefined'`));
+    check('W2 stale capture is refused', !(await S(`epoch.readingList.save({tabId:${web},url:'https://stale.test/'})`)).ok);
+    const list = await S('epoch.readingList.open()'); ids.push(list.id); await loaded(list.id);
+    check('W2 reading list opens as a protected internal tab', await until(() => S(`!document.querySelector('#wave2Page').hidden && document.querySelectorAll('#readingItems .reading-row').length>0`)) && tabs.pageFor(list.id) === null && await W(list.id).executeJavaScript(`typeof epoch === 'undefined' && typeof epochInternal === 'undefined'`));
     network = W(web).session; network.enableNetworkEmulation({ offline: true });
-    await S(`dotWave2.openItem(${captured.id})`);
+    await S(`epochWave2.openItem(${captured.id})`);
     check('W2 saved articles open offline and become read', await S(`document.querySelector('#savedArticle').textContent.includes('The harbour') && document.querySelector('#wave2Page a').href===${JSON.stringify(base + '/wave2-article')}`) && store.get(captured.id).read);
     await S(`document.querySelector('#wave2Page').scrollTop=420;document.querySelector('#wave2Page').dispatchEvent(new Event('scroll'));true`);
     check('W2 scroll position is saved', !!await until(() => store.get(captured.id).scroll >= 400));
@@ -93,32 +93,32 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     check('W2 an article can be marked unread again', !!await until(() => !store.get(captured.id).read));
     await S(`document.querySelector('#readingItems .reading-row>button:last-child').click();true`);
     check('W2 removal deletes the saved copy', !!await until(() => !store.get(captured.id)));
-    const tm = await S('dot.taskManager.open()'); ids.push(tm.id); await loaded(tm.id);
-    check('W2 task manager lists tabs with metrics and starts one poller', !!await until(() => S(`document.querySelectorAll('.task-table tbody tr').length>0 && dotWave2.polling()`)) && tabs.pageFor(tm.id) === null);
-    const rows = await S('dot.taskManager.list()');
+    const tm = await S('epoch.taskManager.open()'); ids.push(tm.id); await loaded(tm.id);
+    check('W2 task manager lists tabs with metrics and starts one poller', !!await until(() => S(`document.querySelectorAll('.task-table tbody tr').length>0 && epochWave2.polling()`)) && tabs.pageFor(tm.id) === null);
+    const rows = await S('epoch.taskManager.list()');
     check('W2 task manager reports every tab in the profile', tabs.resourceTabs().filter(t => t.wc.getOSProcessId() > 0).every(t => rows.items.some(r => r.pid === t.wc.getOSProcessId())) && rows.items.every(r => typeof r.title === 'string' && (r.memory === null || r.memory >= 0)));
     settings.set('sidebar', { ...saved.sidebar, enabled: true, panels: [...saved.sidebar.panels.filter(p => p.id !== 'w2panel'), { id: 'w2panel', name: 'Reading panel', url: base + '/wave2-article', showUnread: false }] });
-    await S(`dot.sidebar.open('w2panel')`);
+    await S(`epoch.sidebar.open('w2panel')`);
     await until(() => win.panels?.get('w2panel') && !win.panels.get('w2panel').webContents.isLoading());
-    await S('dot.sidebar.close()');
-    const panelRows = await S('dot.taskManager.list()'), panel = panelRows.items.find(r => r.id === 'panel:' + win.win.id + ':w2panel');
+    await S('epoch.sidebar.close()');
+    const panelRows = await S('epoch.taskManager.list()'), panel = panelRows.items.find(r => r.id === 'panel:' + win.win.id + ':w2panel');
     check('W2 task manager includes retained panels', !!panel);
-    if (panel) check('W2 Sleep removes a panel renderer', (await S(`dot.taskManager.end(${JSON.stringify(panel.id)})`)).ok && !win.panels.has('w2panel'));
+    if (panel) check('W2 Sleep removes a panel renderer', (await S(`epoch.taskManager.end(${JSON.stringify(panel.id)})`)).ok && !win.panels.has('w2panel'));
     background = require('../ghost').open({ owner: 'Wave 2 fixture', ownerKind: 'plugin', isolated: true, profile: P0 });
     await background.navigate(base + '/wave2-article');
-    const ghostRows = await S('dot.taskManager.list()');
+    const ghostRows = await S('epoch.taskManager.list()');
     check('W2 task manager includes ghost processes', ghostRows.items.some(r => r.id === 'ghost:' + background.id));
-    check('W2 task manager protects a running ghost', !(await S(`dot.taskManager.end('ghost:${background.id}')`)).ok && require('../ghost').list(P0).some(r => r.id === background.id)); require('../ghost').close(background.id, 'Fixture finished', P0); background = null;
+    check('W2 task manager protects a running ghost', !(await S(`epoch.taskManager.end('ghost:${background.id}')`)).ok && require('../ghost').list(P0).some(r => r.id === background.id)); require('../ghost').close(background.id, 'Fixture finished', P0); background = null;
     const foreign = PB && require('../tabs').allManagers().find(m => m.profile === PB)?.resourceTabs()[0];
-    if (foreign) check('W2 cannot End another profile tab', !(await S(`dot.taskManager.end('tab:${foreign.id}')`)).ok);
-    await S('dotWave2.refreshTasks()');
+    if (foreign) check('W2 cannot End another profile tab', !(await S(`epoch.taskManager.end('tab:${foreign.id}')`)).ok);
+    await S('epochWave2.refreshTasks()');
     await S(`document.querySelector('.task-table th button').click();true`);
     check('W2 task sorting responds to the header', await S(`document.querySelector('.task-table th').getAttribute('aria-sort')==='ascending'`));
-    const ended = await S(`dot.taskManager.end('tab:${web}')`);
+    const ended = await S(`epoch.taskManager.end('tab:${web}')`);
     check('W2 End closes its target tab', ended.ok && !tabs.has(web));
-    check('W2 End refuses arbitrary PIDs and vanished IDs', !(await S(`dot.taskManager.end(${process.pid})`)).ok && !(await S(`dot.taskManager.end('tab:99999999')`)).ok);
+    check('W2 End refuses arbitrary PIDs and vanished IDs', !(await S(`epoch.taskManager.end(${process.pid})`)).ok && !(await S(`epoch.taskManager.end('tab:99999999')`)).ok);
     tabs.activate(st.id);
-    check('W2 task polling stops when its tab is not active', !!await until(() => S('!dotWave2.polling()')));
+    check('W2 task polling stops when its tab is not active', !!await until(() => S('!epochWave2.polling()')));
     for (const [channel, payload] of [['shortcuts:get', {}], ['shortcuts:run', { id: '/new' }], ['reading-list:list', {}], ['reading-list:get', { id: 1 }], ['reading-list:save', {}], ['reading-list:update', { id: 1, patch: { read: true } }], ['reading-list:remove', { id: 1 }], ['tasks:list', {}], ['tasks:end', { id: 'tab:1' }]]) {
       check('W2 ' + channel + ' refuses internal-tab senders', (await invoke(channel, swc, payload)).error === 'forbidden');
     }
@@ -130,14 +130,14 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
       await until(() => pwc.getURL() === base + '/wave2-article#private' && !pwc.isLoading()); pwc.focus();
       press(pwc, 'C', ['meta', 'shift']);
       check('W33 copy link works in a private window', !!await until(async () => await clipboard.readText() === base + '/wave2-article#private'));
-      check('W2 private windows cannot read or store offline copies', (await I('dot.readingList.list()')).error === 'incognito' && (await I('dot.readingList.save()')).error === 'incognito');
+      check('W2 private windows cannot read or store offline copies', (await I('epoch.readingList.list()')).error === 'incognito' && (await I('epoch.readingList.save()')).error === 'incognito');
     } else check('W2 private window opens for isolation check', false);
   } finally {
     Object.assign(clipboard, realClipboard);
     win.tabs.endRecentCycle();
     network?.disableNetworkEmulation(); background?.close();
     if (inc) inc.win.close();
-    await S('dotWave2?.closeCheat()').catch(() => {});
+    await S('epochWave2?.closeCheat()').catch(() => {});
     for (const id of ids.reverse()) if (tabs.has(id)) tabs.close(id);
     if (tabs.has(initial)) tabs.activate(initial);
     settings.set('siteKeywords', saved.keywords); settings.set('shortcuts', saved.shortcuts); settings.set('sidebar', saved.sidebar);

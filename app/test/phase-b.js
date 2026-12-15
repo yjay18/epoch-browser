@@ -77,7 +77,7 @@ function fixture() {
     const articleContext = vm.createContext({ window: {}, document: { title: 'Fallback', querySelectorAll: q => q === 'p' ? [p] : [article], querySelector: () => null,
       documentElement: { lang: 'en' }, createElement: () => { throw new Error('extraction created a live element'); } },
       getComputedStyle: () => ({ visibility: 'visible', display: 'block' }), location: { href: 'https://example.test/' }, URL });
-    const extracted = vm.runInContext(`(${readingPage})('probe'); window.__dotReading.article()`, articleContext);
+    const extracted = vm.runInContext(`(${readingPage})('probe'); window.__epochReading.article()`, articleContext);
     assert.equal(extracted.title, 'A <title>'); assert.equal(extracted.byline, 'An author');
     assert.ok(!/A <title>|An author/.test(JSON.stringify(extracted.content)), 'title and byline appear only once');
     assert.equal(extracted.content[1].tag, 'PRE'); assert.equal(extracted.content[1].children[0].children[0].text, '<safe & code>');

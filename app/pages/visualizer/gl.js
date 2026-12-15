@@ -1,10 +1,10 @@
 /*
- * DotViz Shared WebGL2 Engine (engine/gl.js)
+ * EpochViz Shared WebGL2 Engine (engine/gl.js)
  * ============================================================================
  * Maintains a SINGLE offscreen WebGL2 context shared by all `kind: 'gl'`
  * designs so browser WebGL context limits are never hit.
  *
- * Provides per-design resource scoping (`DotVizGL.createScope()`), readable
+ * Provides per-design resource scoping (`EpochVizGL.createScope()`), readable
  * shader compile/link errors, fullscreen triangle rendering, float/half-float
  * render targets with automatic fallback, ping-pong buffers, 2D-canvas texture
  * upload, and full GL state reset between renders.
@@ -72,14 +72,14 @@ void main() {
         contextLost = true;
         emptyVao = null;
         for (const fn of [...lostListeners]) {
-          try { fn(); } catch (err) { console.error('[DotVizGL] context lost listener error:', err); }
+          try { fn(); } catch (err) { console.error('[EpochVizGL] context lost listener error:', err); }
         }
       });
       glCanvas.addEventListener('webglcontextrestored', () => {
         contextLost = false;
         setupContext();
         for (const fn of [...restoredListeners]) {
-          try { fn(); } catch (err) { console.error('[DotVizGL] context restored listener error:', err); }
+          try { fn(); } catch (err) { console.error('[EpochVizGL] context restored listener error:', err); }
         }
       });
       return true;
@@ -154,7 +154,7 @@ void main() {
       })
       .filter((_, idx) => errorLines.size === 0 || [...errorLines].some((e) => Math.abs(e - (idx + 1)) <= 3))
       .join('\n');
-    return `[DotVizGL] ${kind} shader compile failed:\n${log.trim()}\n${numbered}`;
+    return `[EpochVizGL] ${kind} shader compile failed:\n${log.trim()}\n${numbered}`;
   }
 
   function resolveTargetFormats(preferred) {
@@ -189,7 +189,7 @@ void main() {
 
   function createScope() {
     if (!isSupported()) {
-      throw new Error('[DotVizGL] WebGL2 is not supported or context is lost.');
+      throw new Error('[EpochVizGL] WebGL2 is not supported or context is lost.');
     }
 
     const resources = {
@@ -209,14 +209,14 @@ void main() {
 
     function checkShader(sh, type, source) {
       if (gl.getShaderParameter(sh, gl.COMPILE_STATUS)) return;
-      if (isLost()) throw new Error('[DotVizGL] WebGL2 context lost.');
+      if (isLost()) throw new Error('[EpochVizGL] WebGL2 context lost.');
       const log = gl.getShaderInfoLog(sh) || 'Unknown shader compile error';
       throw new Error(formatShaderError(type === gl.VERTEX_SHADER ? 'VERTEX' : 'FRAGMENT', log, source));
     }
     function compileShader(type, source, check = true) {
-      if (isLost()) throw new Error('[DotVizGL] WebGL2 context lost.');
+      if (isLost()) throw new Error('[EpochVizGL] WebGL2 context lost.');
       const sh = gl.createShader(type);
-      if (!sh) throw new Error('[DotVizGL] WebGL2 context lost.');
+      if (!sh) throw new Error('[EpochVizGL] WebGL2 context lost.');
       gl.shaderSource(sh, source);
       gl.compileShader(sh);
       if (check) {
@@ -234,7 +234,7 @@ void main() {
         vs = compileShader(gl.VERTEX_SHADER, vertSrc, false);
         fs = compileShader(gl.FRAGMENT_SHADER, fragSrc, false);
         prog = gl.createProgram();
-        if (!prog) throw new Error('[DotVizGL] WebGL2 context lost.');
+        if (!prog) throw new Error('[EpochVizGL] WebGL2 context lost.');
         gl.attachShader(prog, vs);
         gl.attachShader(prog, fs);
         gl.linkProgram(prog);
@@ -242,9 +242,9 @@ void main() {
         if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
           checkShader(vs, gl.VERTEX_SHADER, vertSrc);
           checkShader(fs, gl.FRAGMENT_SHADER, fragSrc);
-          if (isLost()) throw new Error('[DotVizGL] WebGL2 context lost.');
+          if (isLost()) throw new Error('[EpochVizGL] WebGL2 context lost.');
           const log = gl.getProgramInfoLog(prog) || 'Unknown program link error';
-          throw new Error('[DotVizGL] Program link failed:\n' + log.trim());
+          throw new Error('[EpochVizGL] Program link failed:\n' + log.trim());
         }
         return track('programs', prog);
       } catch (error) {
@@ -471,7 +471,7 @@ void main() {
     };
   }
 
-  root.DotVizGL = {
+  root.EpochVizGL = {
     isSupported,
     isLost,
     onContextLost,

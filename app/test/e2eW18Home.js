@@ -72,7 +72,7 @@ module.exports = async ({ S, check, until, mainExports, invoke, BASE, child }) =
         next.launch.home.tabs.at(-1)?.url===heavy.at(-1).url,{count:next.launch?.home?.tabs.length});
     }
 
-    const made = await S("dot.profiles.create({name:'Persistent Home fixture'})"); P = profiles.get(made.id);
+    const made = await S("epoch.profiles.create({name:'Persistent Home fixture'})"); P = profiles.get(made.id);
     const W = await until(() => mainExports.windowOf(P)); await W.shellReady;
     const m = W.tabs, shell = W.shellView.webContents, C = code => shell.executeJavaScript(code, true);
     const loaded = id => until(() => m.wcOf(id)?.getURL() && !m.wcOf(id).isLoading(), 10000);

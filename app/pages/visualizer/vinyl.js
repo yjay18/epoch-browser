@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const { TAU, clamp } = DotViz.util;
+  const { TAU, clamp } = EpochViz.util;
 
   // The whole turntable is ray-cast analytically in one fragment shader: plinth plane,
   // platter cylinder with strobe dots, record disc with anisotropic groove sheen, label,
@@ -523,7 +523,7 @@ void main() {
     g.addColorStop(1, 'rgba(0,0,0,0.16)');
     x.fillStyle = g;
     x.fillRect(-R, -R, S, S);
-    const rng = DotViz.util.createRng('vinyl-label');
+    const rng = EpochViz.util.createRng('vinyl-label');
     for (let i = 0; i < 2600; i++) {
       const a = rng() * TAU, rr = Math.sqrt(rng()) * R;
       x.fillStyle = rng() > 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.06)';
@@ -587,7 +587,7 @@ void main() {
     x.restore();
   }
 
-  DotViz.register({
+  EpochViz.register({
     id: 'vinyl',
     name: 'Vinyl',
     description: 'A turntable under a warm key light; the grooves glow as a spectrum and the drop scratches back.',
@@ -668,7 +668,7 @@ void main() {
       }
       let lyTex0 = lyTexture(), lyTex1 = lyTexture();
       const hookTex = lyTexture();
-      const track = globalThis.DotVizLyricC?.createTrack(ctx);
+      const track = globalThis.EpochVizLyricC?.createTrack(ctx);
       const wl = new Float32Array(16), wf = new Float32Array(16);
       let ly0a = 0, ly1a = 0, ly1rot = 0, lyRev = 0, lyN = 0, lyChorus = 0, lyShown = false, lyHold = -1;
       let hookA = 0, hookF = 0, hookRot = 0, hookOn = false, hookWord = '', nd = 0;

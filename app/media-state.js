@@ -5,7 +5,7 @@ const records = new WeakMap();
 let nextEpoch = 0;
 function probe(sessionMetadata = false, previouslyPlayed = false, epoch) {
   let playing = false, paused = false;
-  const saved = globalThis.__dotPlayer;
+  const saved = globalThis.__epochPlayer;
   const previous = saved?.epoch === epoch ? saved?.ref?.deref() : null;
   let primary, recent;
   const metadata = sessionMetadata || !!navigator.mediaSession?.metadata, media = document.querySelectorAll('audio,video');
@@ -25,7 +25,7 @@ function probe(sessionMetadata = false, previouslyPlayed = false, epoch) {
   // Keep the element and its address inside this isolated world. A queued
   // action can run after navigation, so only this document may accept its epoch.
   const player = primary || recent;
-  globalThis.__dotPlayer = { epoch, ref:player && new WeakRef(player), url:player?.currentSrc };
+  globalThis.__epochPlayer = { epoch, ref:player && new WeakRef(player), url:player?.currentSrc };
   return { playing, paused, elements: media.length > 0 };
 }
 function decide(previous, page, audible, audibleAt, now, wasPlaying = false) {

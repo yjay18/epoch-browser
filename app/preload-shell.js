@@ -26,7 +26,7 @@ const box = r => (r && typeof r === 'object' ? { x: +r.x, y: +r.y, width: +r.wid
 // A dropped File -> its absolute path (webUtils); never a path a page's text supplied. Guarded for older runtimes.
 const pathOf = f => { try { return webUtils && f ? webUtils.getPathForFile(f) : ''; } catch { return ''; } };
 
-if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.html') contextBridge.exposeInMainWorld('dot', {
+if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.html') contextBridge.exposeInMainWorld('epoch', {
   visualize: command => call('visualizer:open', { command }),
   visualizerVisibility: hidden => ipcRenderer.send('viz:visibility', hidden === true),
   docs: { workspace: () => ipcRenderer.invoke('docs:workspace-open', {}), new: () => ipcRenderer.invoke('docs:new', {}), draw: () => ipcRenderer.invoke('draw:new', {}), boards: () => ipcRenderer.invoke('draw:boards', {}), open: id => ipcRenderer.invoke('docs:open', id === undefined ? {} : { id }) },
@@ -271,7 +271,7 @@ if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.
   },
   // Returns an unsubscribe function. The raw IPC event object never reaches the page.
   on(event, cb) {
-    if (!EVENTS.includes(event)) throw new Error('dot.on: unknown event ' + event);
+    if (!EVENTS.includes(event)) throw new Error('epoch.on: unknown event ' + event);
     const handler = (_e, data) => cb(data);
     ipcRenderer.on(event, handler);
     return () => ipcRenderer.removeListener(event, handler);
@@ -281,7 +281,7 @@ if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.
 
 // Wave 5 media bridge: fixed channels only; main validates the exact sender and every payload.
 if ((trustedPage?.startsWith('shell/') || ['pages/settings.html', 'pages/chat.html', 'pages/dashboard.html'].includes(trustedPage))) {
-  contextBridge.exposeInMainWorld('dotMedia', {
+  contextBridge.exposeInMainWorld('epochMedia', {
     sttStart: p => ipcRenderer.invoke('media:stt-start', p),
     sttAudio: p => ipcRenderer.invoke('media:stt-audio', p),
     sttCommit: (id, drain = false) => ipcRenderer.invoke('media:stt-commit', { id, drain }),
@@ -302,7 +302,7 @@ if ((trustedPage?.startsWith('shell/') || ['pages/settings.html', 'pages/chat.ht
 // Wave 5: owner-only listening surfaces.
 if (trustedPage?.startsWith('shell/')) {
 const listenCall = (channel, payload = {}) => ipcRenderer.invoke(channel, payload);
-contextBridge.exposeInMainWorld('dotListen', {
+contextBridge.exposeInMainWorld('epochListen', {
   state: () => listenCall('listen:state'), start: p => listenCall('listen:start', p), stop: () => listenCall('listen:stop'),
   confirmNotes: p => listenCall('listen:confirm-notes', p), options: p => listenCall('listen:options', p), copy: () => listenCall('listen:copy'),
   micReady: () => listenCall('listen:mic-ready'), micFailed: () => listenCall('listen:mic-failed'), micFlushed: () => listenCall('listen:mic-flushed'), chunk: p => listenCall('listen:chunk', p),
@@ -312,7 +312,7 @@ contextBridge.exposeInMainWorld('dotListen', {
 }
 
 // Owner consent bridge; web and extension preloads never expose it.
-if (trustedPage?.startsWith('shell/')) contextBridge.exposeInMainWorld('dotExternalApps', {
+if (trustedPage?.startsWith('shell/')) contextBridge.exposeInMainWorld('epochExternalApps', {
   state: () => call('external-apps:state', {}),
   reply: (token, open, remember = false) => call('external-apps:reply', { token, open, remember })
 });

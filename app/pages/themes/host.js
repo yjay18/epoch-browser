@@ -1,7 +1,7 @@
 // One lifecycle/timeline for every built-in design. Only installed, trusted home/dashboard pages load this host.
 (() => {
   'use strict';
-  const registry = window.DotThemeRegistry, media = matchMedia('(prefers-reduced-motion: reduce)');
+  const registry = window.EpochThemeRegistry, media = matchMedia('(prefers-reduced-motion: reduce)');
   const durations = Object.freeze({ launch: 1.3, open: 1.75, home: 1.55, switch: .92, frompage: 1.7, topage: .36 });
   const smooth = p => { p = Math.max(0, Math.min(1, p)); return p * p * p * (p * (p * 6 - 15) + 10); };
   const stage = document.createElement('div'); stage.className = 'dotted-stage'; stage.setAttribute('aria-hidden', 'true'); document.body.prepend(stage);
@@ -35,7 +35,7 @@
     if (design && mountedKey === key) return true;
     release();
     canvas = document.createElement('canvas'); canvas.className = 'dotted-art'; canvas.dataset.freeze = String(!!frozen); stage.append(canvas);
-    design = window.DotDesigns[id]?.();
+    design = window.EpochDesigns[id]?.();
     if (!design || registry.lifecycle.some(method => typeof design[method] !== 'function')) throw Error('Invalid Dotted design contract');
     try { design.mount({ canvas, shape }); resize(); } catch (error) {
       design.dispose(); design = null; canvas.remove(); canvas = document.createElement('canvas'); stage.append(canvas);
@@ -113,7 +113,7 @@
     if (state === 'home' || animation) mount(); design?.theme(frozen?.look || config.look || 'dark'); design?.reducedMotion(reduced);
     placeClock(); minute = ''; clock(); wake();
   }
-  window.DotThemeHost = {
+  window.EpochThemeHost = {
     configure, play, rects,
     dashboardRendered() { if (animation?.to.state === 'dashboard') { animation.to.rects = rects(); design?.moment(animation.name, animation.from, animation.to, timing()); } wake(); },
     settle(origin = config.origin) { if (origin < (config.origin || 0)) return; config.origin = origin; animation = null; elapsed = 0; if (content) content.style.opacity = ''; if (state !== 'home') { release(); stage.hidden = true; } else wake(); },
@@ -154,8 +154,8 @@
   const ticker = setInterval(clock, 1000);
   media.addEventListener('change', () => { reduced = media.matches || config.fallback; design?.reducedMotion(reduced); pointer.strength = 0; wake(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && !frozen) { if (animation) state = animation.to.state; animation = null; release(); if (content) content.style.opacity = ''; } else { placeClock(); minute = ''; clock(); wake(); } });
-  addEventListener('resize', () => { window.DotThemeHost.dashboardRendered(); resize(); wake(); });
+  addEventListener('resize', () => { window.EpochThemeHost.dashboardRendered(); resize(); wake(); });
   addEventListener('pointermove', event => { if (reduced || frozen || state !== 'home' || event.pointerType === 'touch') return; pointer = { x: event.clientX, y: event.clientY, strength: .6 }; pointerAt = idle; wake(); }, { passive: true });
   addEventListener('pointerleave', () => { pointer.strength = 0; });
-  addEventListener('pagehide', () => window.DotThemeHost.dispose(), { once: true });
+  addEventListener('pagehide', () => window.EpochThemeHost.dispose(), { once: true });
 })();

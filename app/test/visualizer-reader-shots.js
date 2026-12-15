@@ -52,16 +52,16 @@ async function renderTiles() {
     { a: 'gears', at: 12, lift: .2 }, { a: 'orrery', at: 9 },
     { a: 'rose', p: .54 }, { a: 'colour', p: .54 }, { a: 'city', p: .66 }, { a: 'relief', p: .58 }
   ];
-  const list = [...DotViz.designs.map(d => [d.id, ...looks[d.id]]),
+  const list = [...EpochViz.designs.map(d => [d.id, ...looks[d.id]]),
     ...poses.map((pose, i) => ['paradox', 'epoch', 'calm', { act: i + 1, ...pose }])];
   if (list.length !== 18 || poses.length !== act.length) throw Error('Update the gallery for the new designs');
   for (const [index, [id, paletteId, section, pose]] of list.entries()) {
-    DotViz.setPalette(paletteId);
-    view.set(DotViz.getDesign(id));
+    EpochViz.setPalette(paletteId);
+    view.set(EpochViz.getDesign(id));
     if (pose) view.inst.pose(pose);
     const end = pose ? 120 : id === 'constellation' ? 510 : id === 'ink' ? 264 : 372;
     for (let i = 0; i <= end; i += 3) {
-      view.render(DotVizAudio.fixture(i / 60, section), i / 60, { fixedClock: true, skipBlit: i !== end });
+      view.render(EpochVizAudio.fixture(i / 60, section), i / 60, { fixedClock: true, skipBlit: i !== end });
     }
     if (!view.inst || view.needsFallback || !view.w) throw Error('Failed to render ' + id);
     context.drawImage(canvas, index % 6 * 320, Math.floor(index / 6) * 180, 320, 180);
@@ -105,7 +105,7 @@ app.whenReady().then(async () => {
         'if (performance.now() > limit) throw Error("Art did not initialize"); await new Promise(requestAnimationFrame); }' +
         'configure(' + JSON.stringify({ mode: 'full', quality: 'full', lyricsAvailable: true, pipAvailable: true,
           settings: { palette, design, intensity: 1, lyrics: true } }) + ');' +
-        'controls.style.visibility = ""; showControls(); window.packet = { audio: DotVizAudio.fixture(6.2, "build"), lyrics: ' +
+        'controls.style.visibility = ""; showControls(); window.packet = { audio: EpochVizAudio.fixture(6.2, "build"), lyrics: ' +
         JSON.stringify(lyrics) + ' }; receive(packet); return true; })()');
     }
     async function capture(name) {
@@ -161,7 +161,7 @@ app.whenReady().then(async () => {
     const onScreen = await run(`(() => {
       const row = document.querySelector('#lyric-script.long:not([hidden])');
       const word = row?.querySelector('.singing')?.getBoundingClientRect();
-      return !!word && !DotVizLyrics.getState().enabled && row.textContent === packet.lyrics.line.text &&
+      return !!word && !EpochVizLyrics.getState().enabled && row.textContent === packet.lyrics.line.text &&
         word.top >= row.getBoundingClientRect().top - 1 && word.bottom <= row.getBoundingClientRect().bottom + 1;
     })()`);
     if (!onScreen) throw Error('Long lyric is missing or its current word is outside the visible line');

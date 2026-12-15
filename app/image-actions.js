@@ -70,8 +70,8 @@ async function fullPage(W) {
 const STITCH = { height: 15000, slices: 40 }; // CSS px and captures: longer pages stop at 15 000 px
 const HIDE_FIXED = `(() => { const hidden = []; for (const el of document.querySelectorAll('body *')) { const p = getComputedStyle(el).position;
   if ((p === 'fixed' || p === 'sticky') && el.getBoundingClientRect().height < innerHeight * .6) { hidden.push([el, el.style.getPropertyValue('visibility'), el.style.getPropertyPriority('visibility')]); el.style.setProperty('visibility', 'hidden', 'important'); } }
-  window.__dotStitchHidden = hidden; return hidden.length; })()`;
-function restoreFixed() { for (const [el, v, p] of window.__dotStitchHidden || []) { if (v) el.style.setProperty('visibility', v, p); else el.style.removeProperty('visibility'); } window.__dotStitchHidden = null; }
+  window.__epochStitchHidden = hidden; return hidden.length; })()`;
+function restoreFixed() { for (const [el, v, p] of window.__epochStitchHidden || []) { if (v) el.style.setProperty('visibility', v, p); else el.style.removeProperty('visibility'); } window.__epochStitchHidden = null; }
 /** slices: [{ bitmap (BGRA), size, y (device px from the top) }], each as wide as the first; later slices win where they overlap. -> PNG */
 function stitch(slices, height, nativeImage = require('electron').nativeImage) {
   const width = slices[0].size.width, rows = Math.max(1, Math.min(height, Math.max(...slices.map(s => s.y + s.size.height)))), out = Buffer.alloc(width * rows * 4);
@@ -120,12 +120,12 @@ async function ask(W, token, question, ocr = false) {
 // Retain the actual element only in the isolated world; never decode or fetch its original source for AI.
 function imageElement(p, check = false) {
   if (check) {
-    const e = window.__dotContextImage; if (!e?.isConnected) return null;
+    const e = window.__epochContextImage; if (!e?.isConnected) return null;
     const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height };
   }
   let e = document.elementFromPoint(p.x, p.y);
   if (e?.localName !== 'img') return null;
-  window.__dotContextImage = e;
+  window.__epochContextImage = e;
   let b = e.getBoundingClientRect();
   if (b.x < 0 || b.y < 0 || b.right > innerWidth || b.bottom > innerHeight) e.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
   b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height };

@@ -17,7 +17,7 @@ class Node {
   focus() { document.activeElement = this; }
 }
 const input = new Node('textarea'), document = { createElement: tag => new Node(tag), getElementById: () => input };
-const window = { DotChatConsent: { render: () => [] }, DotToolSteps: steps, dotPanelPresets: require('../pages/panel-presets'), DotChatContext: { render: () => [el('p', 'context-summary', 'Summary')] }, DotChatSchedules: { render: () => [el('div', 'schedule-card', 'Schedule')] } };
+const window = { EpochChatConsent: { render: () => [] }, EpochToolSteps: steps, epochPanelPresets: require('../pages/panel-presets'), EpochChatContext: { render: () => [el('p', 'context-summary', 'Summary')] }, EpochChatSchedules: { render: () => [el('div', 'schedule-card', 'Schedule')] } };
 const el = (tag, cls = '', text, ...nodes) => { const node = document.createElement(tag); node.className = cls; if (text) node.textContent = text; node.append(...nodes); return node; };
 const S = { messages: [] };
 const context = vm.createContext({ window, document, el, S, md: text => el('span', '', text), noteOf: () => '', metaOf: () => 'Model · 10 tokens', liveNode: () => null, undoneMemories: new Set() });

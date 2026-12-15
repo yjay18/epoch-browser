@@ -193,7 +193,7 @@ Settings → Outside agents lists the folders approved for each agent. Remove wi
 - [pages/settings-preview.js](../../pages/settings-preview.js) — The same trusted design factories and GPU helpers used by Home.
 - [pages/settings.css](../../pages/settings.css) — epoch://settings.
 - [pages/settings.html](../../pages/settings.html) — Markup for Settings.
-- [pages/settings.js](../../pages/settings.js) — epoch://settings. Talks to main only through window.dotInternal &#40;preload-internal.js&#41;; main checks the sender too.
+- [pages/settings.js](../../pages/settings.js) — epoch://settings. Talks to main only through window.epochInternal &#40;preload-internal.js&#41;; main checks the sender too.
 - [pages/tour-example/article.html](../../pages/tour-example/article.html) — No leading header comment &#40;html&#41;.
 - [pages/tour-example/plain.css](../../pages/tour-example/plain.css) — No leading header comment &#40;css&#41;.
 - [pages/tour-example/restyled.css](../../pages/tour-example/restyled.css) — User origin important rules beat the linked plain sheet without altering saved site styles.

@@ -15,11 +15,11 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
       store.state.runs.push({ id, routine: routine.id, name: routine.name, version: routine.version, at: at - (i + 1) * 5 * 3600000, ended: at - (i + 1) * 5 * 3600000 + 30000, status, cost, summary, replays: [] });
     }
     store.flush();
-    await S("dot.schedules.open()"); await until('W6 schedule panel loaded', () => W.schedulesView && !W.schedulesView.webContents.isLoading()); wc = W.schedulesView.webContents;
-    await until('W6 schedule panel renderer', () => wc.executeJavaScript("!!window.DotSchedules && document.getElementById('scheduleList').textContent.includes('Morning orders')"));
+    await S("epoch.schedules.open()"); await until('W6 schedule panel loaded', () => W.schedulesView && !W.schedulesView.webContents.isLoading()); wc = W.schedulesView.webContents;
+    await until('W6 schedule panel renderer', () => wc.executeJavaScript("!!window.EpochSchedules && document.getElementById('scheduleList').textContent.includes('Morning orders')"));
     if (!await wc.executeJavaScript("!document.querySelector('footer, #scheduleConfirmNote, .schedule-save .quiet') && document.getElementById('scheduleChat').textContent === 'Ask chat'")) throw Error('Schedules panel contains helper copy');
     const refit = async () => { for (const view of [W.schedulesView, W.panelFrame, W.panelBar, W.panelDivider, W.sidebarView, tabs.viewOf(tabs.activeId())]) if (view?.getVisible()) { await fit(view.webContents, view.getBounds()); fitted.add(view.webContents); } };
-    const width = async w => { await S(`dot.sidebar.resize(${w}, false)`); await require('../motion').settled(); await refit(); };
+    const width = async w => { await S(`epoch.sidebar.resize(${w}, false)`); await require('../motion').settled(); await refit(); };
     // §164: nothing is ever wider than the panel, so the left edge can never scroll out of view.
     const flat = async name => { const [scroll, client] = await wc.executeJavaScript('[document.documentElement.scrollWidth, document.documentElement.clientWidth]'); if (scroll > client) throw Error(name + ' is wider than its panel: ' + scroll + ' > ' + client); };
     const shot = async (js, name) => { await wc.executeJavaScript(js + ';true'); await sleep(settle); await flat(name); await shoot(p + name); };
@@ -27,26 +27,26 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     for (const theme of ['dark', 'light']) {
       plugins.configure({ theme: 'dot-' + theme });
       await until('W6 schedule panel theme', () => wc.executeJavaScript(`document.documentElement.dataset.epochTheme === 'dot-${theme}'`));
-      await shot("DotSchedules.show('list');DotSchedules.refresh()", 'w6-sched-panel-list-' + theme);
+      await shot("EpochSchedules.show('list');EpochSchedules.refresh()", 'w6-sched-panel-list-' + theme);
       if (theme === 'dark') {
         await shot(`document.querySelector('[data-id="${r.id}"] .schedule-open').click()`, 'w6-sched-panel-detail-dark');
-        await shot("DotSchedules.show('runs');document.querySelector('#scheduleRuns .run-open').click()", 'w6-sched-panel-runs-dark');
+        await shot("EpochSchedules.show('runs');document.querySelector('#scheduleRuns .run-open').click()", 'w6-sched-panel-runs-dark');
         await width(360);
-        await shot("DotSchedules.edit()", 'w6-sched-panel-new-narrow-dark');
-        await shot(`DotSchedules.show('list');document.querySelector('[data-id="${r.id}"] .schedule-more').click()`, 'w6-sched-panel-menu-narrow-dark');
-        await shot(`document.getElementById('scheduleEdit').click();DotSchedules.edit(${JSON.stringify(store.get(capped.id))});document.getElementById('scheduleLimits').open=true;document.getElementById('scheduleLimits').scrollIntoView()`, 'w6-sched-panel-limits-narrow-dark');
+        await shot("EpochSchedules.edit()", 'w6-sched-panel-new-narrow-dark');
+        await shot(`EpochSchedules.show('list');document.querySelector('[data-id="${r.id}"] .schedule-more').click()`, 'w6-sched-panel-menu-narrow-dark');
+        await shot(`document.getElementById('scheduleEdit').click();EpochSchedules.edit(${JSON.stringify(store.get(capped.id))});document.getElementById('scheduleLimits').open=true;document.getElementById('scheduleLimits').scrollIntoView()`, 'w6-sched-panel-limits-narrow-dark');
         await width(0);
       } else {
         await width(360);
-        await shot("DotSchedules.edit()", 'w6-sched-panel-new-narrow-light');
-        await shot("DotSchedules.show('runs')", 'w6-sched-panel-runs-narrow-light');
+        await shot("EpochSchedules.edit()", 'w6-sched-panel-new-narrow-light');
+        await shot("EpochSchedules.show('runs')", 'w6-sched-panel-runs-narrow-light');
         await width(4000);
-        await shot("DotSchedules.edit()", 'w6-sched-panel-new-wide-light');
+        await shot("EpochSchedules.edit()", 'w6-sched-panel-new-wide-light');
         await width(0);
       }
     }
   } finally {
-    if (W.panelId === '$schedules') await S('dot.sidebar.resize(0, false)').catch(() => {});
+    if (W.panelId === '$schedules') await S('epoch.sidebar.resize(0, false)').catch(() => {});
     sidebar.close(W); for (const view of fitted) if (!view.isDestroyed()) await unfit(view).catch(() => {});
     for (const id of ids) if (store.get(id)) store.remove(id); store.state.runs = store.state.runs.filter(r => !runIds.includes(r.id)); store.flush();
     settings.set('sidebar', old.sidebar); plugins.configure({ theme: old.theme });

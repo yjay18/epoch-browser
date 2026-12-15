@@ -7,7 +7,7 @@ if (trustedPage === 'pages/ghost.html') {
   // ghost list changes, per-ghost live thumbnails, and (pass 4.5) which tasks are paused
   const EVENTS = ['routines:update', 'ghosts:view', 'ghosts:update', 'ghosts:thumb', 'takeover:update', 'schedules:replay'];
   const call = (channel, payload) => ipcRenderer.invoke(channel, payload);
-  contextBridge.exposeInMainWorld('dotGhost', {
+  contextBridge.exposeInMainWorld('epochGhost', {
     schedules: () => call('schedules:open', { view: 'settings' }),
     runs: () => call('routines:runs', {}),
     replays: () => call('replays:list', {}),
@@ -25,7 +25,7 @@ if (trustedPage === 'pages/ghost.html') {
     tasks: () => call('takeover:list', {}),   // pass 4.5: this profile's paused/pausing tasks, for a panel opened mid-pause
     show: taskId => call('takeover:show', { taskId: typeof taskId === 'string' ? taskId : '' }), // a paused task's tab to the front
     on(event, cb) {
-      if (!EVENTS.includes(event)) throw new Error('dotGhost.on: unknown event ' + event);
+      if (!EVENTS.includes(event)) throw new Error('epochGhost.on: unknown event ' + event);
       const handler = (_e, data) => cb(data);
       ipcRenderer.on(event, handler);
       return () => ipcRenderer.removeListener(event, handler);

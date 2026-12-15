@@ -81,10 +81,10 @@ async function renderer() {
   }
   const nodes = Object.fromEntries(['input', 'scheduleThis', 'attachmentMenu', 'addAttachment'].map(k => [k, new Node('div')]));
   const document = { createElement: tag => new Node(tag), getElementById: id => nodes[id], activeElement: null };
-  const window = { dotPanelPresets: { addMasks() {}, symbol: () => '<svg></svg>' }, dotChat: { schedule: async () => { calls++; return { ok: true }; } } };
+  const window = { epochPanelPresets: { addMasks() {}, symbol: () => '<svg></svg>' }, epochChat: { schedule: async () => { calls++; return { ok: true }; } } };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../pages/chat-schedules.js'), 'utf8'), { window, document, CSS: { escape: x => x }, Event: class {} });
   const value = Q.draft(input), message = { id: 'm', scheduleCards: [{ token: 'a'.repeat(48), action: 'create_schedule', name: '<script>untrusted</script>', goal: value.goal, trigger: Q.phrase(value.triggers[0]), caps: Q.capsText(value.budgets), tainted: true, status: 'pending', symbols: Q.SYMBOLS }] };
-  const [box] = window.DotChatSchedules.render(message, 'chat'), buttons = box.querySelectorAll('button');
+  const [box] = window.EpochChatSchedules.render(message, 'chat'), buttons = box.querySelectorAll('button');
   a.equal(buttons[0].textContent, 'Save schedule'); a.equal(buttons[1].textContent, 'Cancel');
   a.ok(box.children.some(n => n.textContent === Q.TAINT));
   a.ok(!box.children.some(n => n.className === 'schedule-note'));

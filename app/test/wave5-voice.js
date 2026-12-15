@@ -109,11 +109,11 @@ async function voiceLoop() {
 async function noDevices() {
   const events = {}; let microphones = 0, sounds = 0;
   const node = () => ({ children: [], style: { setProperty() {} }, classList: { toggle() {} }, setAttribute() {}, append(n) { this.children.push(n); }, remove() {} });
-  const window = { dotMedia: { capabilities: async () => ({ ok: true, isTest: true }), stop: async () => ({ ok: true }) }, addEventListener: (n, f) => events[n] = f };
+  const window = { epochMedia: { capabilities: async () => ({ ok: true, isTest: true }), stop: async () => ({ ok: true }) }, addEventListener: (n, f) => events[n] = f };
   const sandbox = { window, document: { hidden: false, createElement: node, body: { append() {} }, addEventListener: (n, f) => events[n] = f }, Blob, Uint8Array, ArrayBuffer, queueMicrotask, setTimeout, clearTimeout,
     navigator: { mediaDevices: { getUserMedia() { microphones++; throw Error(); } } }, Audio: function () { sounds++; throw Error(); } };
   vm.runInNewContext(fs.readFileSync(require.resolve('../pages/audio-capture'), 'utf8'), sandbox);
-  const c = await window.DotAudio.openMic({ capture: true }); assert(c.fake); assert((await c.finish()).size); await window.DotAudio.play(new Uint8Array([1])).finished;
+  const c = await window.EpochAudio.openMic({ capture: true }); assert(c.fake); assert((await c.finish()).size); await window.EpochAudio.play(new Uint8Array([1])).finished;
   events.pagehide(); assert.equal(microphones, 0); assert.equal(sounds, 0);
 }
 function dependencies() {

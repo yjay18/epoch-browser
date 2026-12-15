@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const { TAU, clamp } = DotViz.util;
+  const { TAU, clamp } = EpochViz.util;
 
   // Shards live in log-polar space inside one mirrored wedge, so they shrink toward the
   // centre forever (crisp at every depth). A feedback buffer, zoomed and twisted each
@@ -360,7 +360,7 @@ void main() {
     return L;
   }
 
-  DotViz.register({
+  EpochViz.register({
     id: 'kaleidoscope',
     name: 'Kaleidoscope',
     description: 'Infinite mirrored shards that spin on the kick, re-tile on the snare and burst on the drop.',
@@ -386,7 +386,7 @@ void main() {
 
       // Lyrics (§285): the sung word becomes a mandala of mirrored letters that the feedback spirals inward;
       // a clean leaded-glass copy of the line sits across the centre.
-      const LB = globalThis.DotVizLyricB?.create(ctx, { family: '"Avenir Next", Futura, "Century Gothic", system-ui, "Segoe UI", sans-serif',
+      const LB = globalThis.EpochVizLyricB?.create(ctx, { family: '"Avenir Next", Futura, "Century Gothic", system-ui, "Segoe UI", sans-serif',
         weight: 700, upper: true, tracking: 0.04, blur: 0.1, maxSize: 0.34 });
       const lyrTex = LB ? LB.canvases.map(cv => G.createTextureFromCanvas(cv)) : [];
       const wBox = new Float32Array(4), wGeo = new Float32Array(4), wGeo2 = new Float32Array(4), wCol = new Float32Array(3);

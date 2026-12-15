@@ -33,7 +33,7 @@
   return value;
  }
  function canSwitch(w){if(w.type==='carousel')return true;if(w.type==='table'){const m=columns(w.data);return m.title>=0&&m.date>=0&&(w.data.rows||[]).length<=60;}return ['list','feed','links'].includes(w.type)&&(w.data.items||[]).length<=60&&!!w.data.items?.length&&w.data.items.every(x=>x.title&&x.date);}
- function display(w,value){if(!['carousel','table'].includes(value)||!canSwitch(w))throw Object.assign(new Error('Choose a table or list with titles and dates'),{code:'bad-input'});const K=typeof module!=='undefined'?require('./widget-kit'):root.DotWidgets;K.data('carousel',toCarousel(w.type,w.data));return value;}
+ function display(w,value){if(!['carousel','table'].includes(value)||!canSwitch(w))throw Object.assign(new Error('Choose a table or list with titles and dates'),{code:'bad-input'});const K=typeof module!=='undefined'?require('./widget-kit'):root.EpochWidgets;K.data('carousel',toCarousel(w.type,w.data));return value;}
  const api={columns,tags,toCarousel,toTable,view,canSwitch,display,presentation,sourceView};
- if(typeof module!=='undefined')module.exports=api;else root.DotCarouselMap=api;
+ if(typeof module!=='undefined')module.exports=api;else root.EpochCarouselMap=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

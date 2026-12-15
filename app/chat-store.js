@@ -1821,7 +1821,7 @@ function create(c = {}) {
     let bound = false;
     try {
       if (wc.isLoading() || !wc.getURL()) await wait(wc, 'did-finish-load', { signal: controller.signal, cancel: ['destroyed', 'render-process-gone', 'did-fail-load'] });
-      bound = await wait(wc, () => wc.executeJavaScript(`window.dotShowChat(${JSON.stringify({ chatId, draft })})`), { signal: controller.signal });
+      bound = await wait(wc, () => wc.executeJavaScript(`window.epochShowChat(${JSON.stringify({ chatId, draft })})`), { signal: controller.signal });
     } catch {} finally { if (expanding.get(wc) === controller) expanding.delete(wc); }
     if (bound !== true) return bad('Chat could not be opened; check for unsaved Docs');
     const moved = chatId && W ? await viewer.expand(prof, W, chatId, id).catch(() => 0) : 0;

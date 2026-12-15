@@ -14,5 +14,5 @@
     return `<svg id="${id}" viewBox="0 0 28 16" aria-hidden="true">${arc.join('')}${hand.join('')}</svg>`;
   }
   const api = { ratio, dial, DOTS: N };
-  if (typeof module === 'object') module.exports = api; else window.dotPerformance = api;
+  if (typeof module === 'object') module.exports = api; else window.epochPerformance = api;
 })();

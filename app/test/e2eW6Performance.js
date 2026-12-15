@@ -7,7 +7,7 @@ module.exports = async ({ S, check, until, P0, mainExports }) => {
   try {
     store.set('sidebar', { ...sidebar, enabled: true });
     store.set('limiter', { ramGB: 0, cpu: false, sleepMinutes: 0 });
-    await S(`dot.sidebar.open('$performance')`);
+    await S(`epoch.sidebar.open('$performance')`);
     await until(() => wr.performanceView?.getVisible() && !wr.performanceView.webContents.isLoading());
     wc = wr.performanceView.webContents;
     const run = code => wc.executeJavaScript(code);
@@ -80,6 +80,6 @@ module.exports = async ({ S, check, until, P0, mainExports }) => {
     await run('refreshPerformance()');
   } finally {
     if (wc && !wc.isDestroyed()) await wc.executeJavaScript('clearInterval(performanceTimer); performanceTimer = null; ++performanceRequest; true');
-    await S('dot.sidebar.close()'); store.set('limiter', saved); store.set('sidebar', sidebar);
+    await S('epoch.sidebar.close()'); store.set('limiter', saved); store.set('sidebar', sidebar);
   }
 };

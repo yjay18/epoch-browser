@@ -18,7 +18,7 @@
  */
 (function () {
   'use strict';
-  const { clamp, createRng } = DotViz.util;
+  const { clamp, createRng } = EpochViz.util;
   const PI = Math.PI;
 
   const HEAD = '#version 300 es\nprecision highp float;\nin vec2 v_uv;\nout vec4 o;\n';
@@ -255,7 +255,7 @@ void main() {
   }
 
   function resetGL(gl) {
-    if (typeof DotVizGL !== 'undefined' && DotVizGL.resetState) DotVizGL.resetState();
+    if (typeof EpochVizGL !== 'undefined' && EpochVizGL.resetState) EpochVizGL.resetState();
     gl.disable(gl.POLYGON_OFFSET_FILL);
     gl.depthFunc(gl.LEQUAL);
   }
@@ -264,7 +264,7 @@ void main() {
   const HO_KINDS = ORDER.map((id, i) => id.slice(3) + 'to' + ORDER[(i + 1) % ORDER.length].slice(3));
   const HO_BUDGET = { full: 1.60e6, home: 0.90e6, mini: 0.35e6, tile: 0.18e6 };
 
-  DotViz.register({
+  EpochViz.register({
     id: 'paradox',
     name: 'Paradox',
     description: 'One continuous eight-act journey through impossible architecture, cosmic light and glass, living sketchbook, impossible clockwork, fractal cathedral, shadow play, and a pop-up book.',
@@ -276,7 +276,7 @@ void main() {
     ],
     create(ctx) {
       const G = ctx.gl, gl = G.gl;
-      const actsNs = DotViz._paradoxActs || {};
+      const actsNs = EpochViz._paradoxActs || {};
       if (ORDER.some((id) => !actsNs[id])) throw new Error('All Paradox acts must load before the journey.');
 
       // Deterministic per-act context proxies sharing live getters (mode, quality, palette, settings, etc.).

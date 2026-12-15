@@ -520,7 +520,7 @@ void main(){
  color=vec4(mix(col,vec3(dot(col,vec3(.27,.64,.09))),mono),kind>.5?1.-printing:1.);
 }`;
   function create(ctx){
-    const drawLyrics=globalThis.DotVizParadoxLyrics?.create(ctx,8)||(()=>{});
+    const drawLyrics=globalThis.EpochVizParadoxLyrics?.create(ctx,8)||(()=>{});
     const G=ctx.gl,gl=G.gl,seed=ctx.rand();
     let surface,present,sampler,stock,movement=0;
     let W=2,H=2,beat=0,tail=0,posed=null,s=cue(0,360),program,vao,indices,sealCount,flatOffset,depth,dw,dh;
@@ -720,5 +720,5 @@ void main(){color=texture(sheet,v_uv);}`);
     };
   }
   if(typeof module!=='undefined')module.exports={cue,cuts,chapters,camera,unroll,printBed,carriage,sheetMotion,endpoint,onSheet,framing,contourLines,tribarLift,thickness,fold,vertex,fragment};
-  if(typeof DotViz!=='undefined')DotViz._paradoxActs.act8={create};
+  if(typeof EpochViz!=='undefined')EpochViz._paradoxActs.act8={create};
 })();

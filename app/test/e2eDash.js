@@ -79,13 +79,13 @@ module.exports=async ({check,until,tabs,loaded,W,P0,mainExports})=>{
   const openedWindow=mainExports.newWindow(P0,m=>m.create({url:'about:blank'}));check('dash second window opens',openedWindow.ok,openedWindow);
   extraWindow=mainExports.windowsOf(P0).find(X=>X!==win);
   if(!extraWindow)throw Error('Second dashboard window missing');await extraWindow.shellReady;
-  await extraWindow.shellView.webContents.executeJavaScript('dot.dashboards.open('+JSON.stringify(d.id)+')',true);
+  await extraWindow.shellView.webContents.executeJavaScript('epoch.dashboards.open('+JSON.stringify(d.id)+')',true);
   const second=extraWindow.tabs.wcOf(extraWindow.tabs.activeId());
   if(!await until(()=>second.executeJavaScript(`!!document.querySelector('[data-type="time-until"] .widget-time')`)))throw Error('Second dashboard did not render');
   const stale=`document.querySelector('[data-type="time-until"] .widget-time').textContent='stale';true`;await B(stale);await second.executeJavaScript(stale);
   require('electron').powerMonitor.emit('resume');
   check('dash resume refreshes every window of the profile',!!await until(async()=>await B(`document.querySelector('[data-type="time-until"] .widget-time').textContent!=='stale'`)&&await second.executeJavaScript(`document.querySelector('[data-type="time-until"] .widget-time').textContent!=='stale'`)));
-  const closed=new Promise(resolve=>extraWindow.win.once('closed',resolve));extraWindow.win.close();await closed;extraWindow=null;await win.shellView.webContents.executeJavaScript('dot.tabs.all()',true);
+  const closed=new Promise(resolve=>extraWindow.win.once('closed',resolve));extraWindow.win.close();await closed;extraWindow=null;await win.shellView.webContents.executeJavaScript('epoch.tabs.all()',true);
   // Offscreen inspection must keep the owner on the other tab and render only dashboard data.
   const other=tabs.create({url:'about:blank'});await loaded(other);const at=tabs.activeId();
   const requestCount=requests,countPages=()=>webContents.getAllWebContents().filter(w=>w.getURL().includes('/pages/dashboard.html')).length,live=countPages();

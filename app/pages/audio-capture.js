@@ -6,7 +6,7 @@
   const live = new Set(), players = new Set();
   async function testMode() {
     if (fakeMode) return true;
-    if (!modePromise) modePromise = window.dotMedia?.capabilities().then(r => {
+    if (!modePromise) modePromise = window.epochMedia?.capabilities().then(r => {
       if (!r?.ok || typeof r.isTest !== 'boolean') throw Error('Audio is unavailable');
       return r.isTest;
     });
@@ -141,7 +141,7 @@
     try {
       if (await testMode()) return fakeCapture(opts);
       if (document.hidden || started !== epoch || opts.pushToTalk && (blurred !== blurEpoch || document.hasFocus?.() === false)) throw Error('Stopped');
-      // Call dotMedia.armMic() from the owner's click/shortcut first; main refuses all unarmed media requests.
+      // Call epochMedia.armMic() from the owner's click/shortcut first; main refuses all unarmed media requests.
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: false });
       if (document.hidden || started !== epoch || opts.pushToTalk && blurred !== blurEpoch) { stream.getTracks().forEach(t => t.stop()); throw Error('Stopped'); }
       return await fromStream(stream, opts);
@@ -149,7 +149,7 @@
   }
   // Caller arms the mic from an explicit owner start before entering this helper.
   async function transcribingMic(opts = {}) {
-    const media = window.dotMedia, began = epoch;
+    const media = window.epochMedia, began = epoch;
     let capture, id, ended = '', closed = false, queued = 0, rt = false, work = Promise.resolve(), tail = [], tailStart = 0, tailEnd = 0;
     function trimTail(end) {
       if (!Number.isSafeInteger(end) || end % 2 || end <= tailStart || end > tailEnd) return;
@@ -226,14 +226,14 @@
     })();
     return player;
   }
-  function close(keepPlayback = false) { epoch++; if (!(keepPlayback === true && window.dotRead)) window.dotMedia?.stop?.().catch(() => {}); for (const c of [...live]) c.close(); if (!(keepPlayback === true && window.dotRead)) for (const p of [...players]) p.stop(); }
+  function close(keepPlayback = false) { epoch++; if (!(keepPlayback === true && window.epochRead)) window.epochMedia?.stop?.().catch(() => {}); for (const c of [...live]) c.close(); if (!(keepPlayback === true && window.epochRead)) for (const p of [...players]) p.stop(); }
   document.addEventListener('visibilitychange', () => { if (document.hidden) close(true); });
   window.addEventListener('pagehide', close); window.addEventListener('beforeunload', close);
   window.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
   window.addEventListener('blur', () => {
     blurEpoch++; const talk = [...live].filter(c => c.pushToTalk);
-    if (talk.length || pendingPush) window.dotMedia?.stop?.().catch(() => {});
+    if (talk.length || pendingPush) window.epochMedia?.stop?.().catch(() => {});
     for (const c of talk) c.close();
   });
-  window.DotAudio = { transcribingMic, openMic, fromStream, play, close, fake(samples = []) { fakeMode = true; fakeSamples = Array.isArray(samples) ? samples : []; return window.DotAudio; } };
+  window.EpochAudio = { transcribingMic, openMic, fromStream, play, close, fake(samples = []) { fakeMode = true; fakeSamples = Array.isArray(samples) ? samples : []; return window.EpochAudio; } };
 })();

@@ -262,7 +262,7 @@ async function security() {
         change(el); assert.equal((await X.rewrite(P, b.m, { token: opened.token, preset: 'grammar' })).ok, false); assert.equal(requests.length, 0);
       }
       const P = owner(), b = browser(); b.node(); b.node('INPUT', { type: 'password' }); const opened = await X.open(P, b.m); assert.ok(opened.ok, 'Rewrite classifies its pinned field without reading other controls');
-      delete b.window.__dotWrite; // a same-URL replacement document has no isolated-world pin
+      delete b.window.__epochWrite; // a same-URL replacement document has no isolated-world pin
       assert.equal((await X.rewrite(P, b.m, { token: opened.token, preset: 'grammar' })).ok, false); assert.equal(requests.length, 0);
     });
     await check(4, 'Accept cannot insert into a focus-handler redirected field', async () => {

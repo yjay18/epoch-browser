@@ -287,11 +287,11 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     tabs.activate(web);
     setDock(true);
     const dwc = dockView().webContents, D = js => dwc.executeJavaScript(js, true);
-    await until('the chat panel', () => !dwc.isLoading() && D(`typeof dotChat === 'object' && typeof loadModels === 'function'`));
+    await until('the chat panel', () => !dwc.isLoading() && D(`typeof epochChat === 'object' && typeof loadModels === 'function'`));
     // Offscreen views (--shot only) always render at the window's size, whatever their bounds: emulate the real sizes
     await fit(dwc, dockView().getBounds()); await fit(wc, tabs.viewOf(web).getBounds());
     if (await D('innerWidth') !== dockView().getBounds().width) throw new Error('the chat panel did not take its 400 px width');
-    await D(`(async () => { await dotChat.ai.setModel('openrouter', 'epoch-demo'); S.provider = ''; await loadModels(); return true; })()`);
+    await D(`(async () => { await epochChat.ai.setModel('openrouter', 'epoch-demo'); S.provider = ''; await loadModels(); return true; })()`);
     for (const q of ['@page what is this page for?', 'how would I script the search box?']) {
       await D(`(t => { t.value = ${JSON.stringify(q)}; t.dispatchEvent(new Event('input')); document.querySelector('#composer').requestSubmit(); return true; })(document.querySelector('#input'))`);
       await until('the reply', () => D(`!S.busy && !S.live && document.querySelectorAll('.msg.ai .md').length > 0`));
@@ -301,7 +301,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     await sleep(SETTLE_MS);
     await shoot(p + '12-chat-panel', [dockView()]);
     await unfit(wc);
-    await D(`dotChat.expand()`);
+    await D(`epochChat.expand()`);
     await until('the chat tab', () => tabs.list().tabs.some(t => t.id === tabs.activeId() && t.internal === 'chat'));
     const chatTab = tabs.activeId(), cwc = tabs.viewOf(chatTab).webContents;
     await until('the chat tab page', () => !cwc.isLoading() && cwc.executeJavaScript(`document.querySelectorAll('#chats .item').length > 0`));
@@ -351,9 +351,9 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     require('./importers')._setOverrides({ appSupport: fx.appSupport, secretProvider: () => fx.secret });
     try {
       const ip = tabs.openImport(), iwc = tabs.viewOf(ip).webContents;
-      await until('the import page', () => !iwc.isLoading() && S(`!!window.dotWave3Import?.query('#browsers .row button')`));
-      await S(`dotWave3Import.query('#browsers .row button').click(); true`);
-      await until('the import preview', () => S(`!dotWave3Import.query('#preview').hidden && dotWave3Import.query('#pCats').children.length === 8`));
+      await until('the import page', () => !iwc.isLoading() && S(`!!window.epochWave3Import?.query('#browsers .row button')`));
+      await S(`epochWave3Import.query('#browsers .row button').click(); true`);
+      await until('the import preview', () => S(`!epochWave3Import.query('#preview').hidden && epochWave3Import.query('#pCats').children.length === 8`));
       await sleep(SETTLE_MS);
       await shoot(p + '18-import');
       tabs.close(ip);
@@ -471,10 +471,10 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     agent.setProvider({ name: 'shot', available: () => true, complete: () => (n++ === 0
       ? gate.then(() => ({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'p1', name: 'read_page', input: {} }] })) : new Promise(() => {})) });
     agent.setGhost(null);
-    const run = S(`dot.agent.do('check the account page', false, true)`); // Background on: the ghost path
+    const run = S(`epoch.agent.do('check the account page', false, true)`); // Background on: the ghost path
     try {
       await until('the run', () => require('./ghost').list().length === 1 && n === 1);
-      await S(`dot.takeover.pause('see')`);
+      await S(`epoch.takeover.pause('see')`);
       open();
       await until('paused', () => takeover.list(profile).some(t => t.state === 'paused' && t.tabs.length));
       await until('the strip', () => visible('#takeover'));
@@ -616,7 +616,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       const webWC = tabs.wcOf(web);
       await fit(webWC, tabs.viewOf(web).getBounds());
       await until('the chat panel', () => !dock.webContents.isLoading() && D(`typeof openMenu === 'function'`));
-      await D(`(async () => { await dotChat.ai.setModel('openrouter', 'epoch-demo'); S.provider = ''; newChat(); await loadModels(); document.getElementById('input').value = ''; status(''); openMenu(); showProvider('openrouter'); return true; })()`);
+      await D(`(async () => { await epochChat.ai.setModel('openrouter', 'epoch-demo'); S.provider = ''; newChat(); await loadModels(); document.getElementById('input').value = ''; status(''); openMenu(); showProvider('openrouter'); return true; })()`);
       await until('the model menu', () => D(`!document.getElementById('modelMenu').hidden && document.querySelectorAll('#modelPane li[data-k=m]').length > 0`));
       await sleep(SETTLE_MS);
       await shoot(p + '55-model-picker', [dock]);
@@ -695,7 +695,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('the hovered sign', () => H(`hkStreet.state().gains[${JSON.stringify(sign.key)}] > 1.5`)); await sleep(SETTLE_MS);
       await shoot(p + '59-start-page-hover');
       hwc().sendInputEvent({ type: 'mouseMove', x: 4, y: 4 });
-      await S(`dot.dashboards.open('work')`);
+      await S(`epoch.dashboards.open('work')`);
       const tr = host.transitions.get(profile.id), stop = tr.stop; tr.stop = reason => (reason === 'timeout' ? null : stop(reason)); // held frames outlast the 10 s limit
       const twc = tr.view.webContents, T = js => twc.executeJavaScript(js);
       await until('the flight', () => T('!!(window.hkStreet && hkStreet.ready)'));
@@ -813,7 +813,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('the page out of full screen', () => tabs.fullscreenId() == null && shellView.getVisible()); await settled('the window back');
       tabs.close(V); V = tabs.create({ url: url + 'd1/read' });
       await loaded(V, url + 'd1/read');
-      await S('document.activeElement?.blur(); dot.ui.revealBar(false); true'); // the earlier scenes focused the bar (focus is emulated here)
+      await S('document.activeElement?.blur(); epoch.ui.revealBar(false); true'); // the earlier scenes focused the bar (focus is emulated here)
       toggleFullScreen(); await settled('macOS full screen');
       store.configure({ layout: { position: 'top', verticalTabs: false, autoHide: false, compact: false } }); layout();
       await until('the visible bar above the page', () => shellView.getBounds().height === barH && tabs.viewOf(V).getBounds().y === barH
@@ -848,8 +848,8 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     try {
       set = tabs.openSettings(); const swc = tabs.wcOf(set);
       await until('the settings page', () => !swc.isLoading() && swc.executeJavaScript(`!!document.getElementById('s-extensions')`));
-      const r = await swc.executeJavaScript(`dotInternal.extensions.loadUnpacked()`);
-      await swc.executeJavaScript(`dotInternal.extensions.set(${JSON.stringify(r.id)}, { pinned: true })`);
+      const r = await swc.executeJavaScript(`epochInternal.extensions.loadUnpacked()`);
+      await swc.executeJavaScript(`epochInternal.extensions.set(${JSON.stringify(r.id)}, { pinned: true })`);
       V = tabs.create({ url: url + 'd1/read' });
       await until('the page and the extension\'s badge', async () => !tabs.wcOf(V).isLoading() && await S(`document.querySelector('#exts .ext .xbadge')?.textContent === '7'`), 15000);
       await fit(tabs.wcOf(V), tabs.viewOf(V).getBounds()); await sleep(SETTLE_MS);
@@ -1000,13 +1000,13 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('routine draft', () => wc.executeJavaScript(`!document.querySelector('#routineEditor').hidden`)); await fit(wc, tabs.viewOf(sid).getBounds());
       await wc.executeJavaScript(`document.getElementById('routineHeading').scrollIntoView();true`); await sleep(SETTLE_MS); await shoot(p + '101-routine-draft'); await unfit(wc); teach.discard(profile);
       tabs.activate(web); const page = tabs.wcOf(web); if (page.getURL() !== url) { await page.loadURL(url); await loaded(web, url); }
-      prefs.set('teaching', { recording: true }); await S('window.dotRoutines.refresh()'); recording = await teach.start(profile);
+      prefs.set('teaching', { recording: true }); await S('window.epochRoutines.refresh()'); recording = await teach.start(profile);
       await until('recording strip', () => S(`document.querySelector('#teachRecord').getAttribute('aria-pressed')==='true'`)); await sleep(SETTLE_MS); await shoot(p + '102-teach-recording'); teach.discard(profile);
       const replay = (await require('./replays').of(profile).list())[0];
       store.state.runs.push({ id: 'phase-e-shot', routine: routine.id, version: routine.version, name: routine.name, at, ended: at + 45000, status: 'done', late: true, cost: 0.042, summary: '12 new orders · 2 need your attention', replays: replay ? [replay.id] : [] }); store.flush();
       setGhosts(true); const gv = ghostView(); await until('routine runs view', () => !gv.webContents.isLoading()); await gv.webContents.executeJavaScript('refreshRoutineRuns()');
       await until('routine run card', () => gv.webContents.executeJavaScript(`document.querySelector('#routineRunList').textContent.includes('Morning orders')`)); await fit(gv.webContents, gv.getBounds()); await gv.webContents.executeJavaScript(`document.getElementById('routineRuns').scrollIntoView();true`); await sleep(SETTLE_MS); await shoot(p + '103-routine-runs', [gv]); await unfit(gv.webContents); setGhosts(false);
-      prefs.set('schedules', { ...savedSchedules, paused: true }); await S('window.dotPhaseA.openQuick()'); await until('schedule pause', () => S(`document.querySelector('#quickSchedules').checked`)); await sleep(SETTLE_MS); await shoot(p + '104-schedules-paused'); await S('window.dotPhaseA.closeQuick()');
+      prefs.set('schedules', { ...savedSchedules, paused: true }); await S('window.epochPhaseA.openQuick()'); await until('schedule pause', () => S(`document.querySelector('#quickSchedules').checked`)); await sleep(SETTLE_MS); await shoot(p + '104-schedules-paused'); await S('window.epochPhaseA.closeQuick()');
     } finally {
       teach.discard(profile); if (routine) store.remove(routine.id); store.state.runs = store.state.runs.filter(r => r.id !== 'phase-e-shot'); store.flush();
       prefs.set('teaching', savedTeach); prefs.set('schedules', savedSchedules); if (ghostView()) setGhosts(false); tabs.activate(web);
@@ -1029,7 +1029,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     await cw.executeJavaScript(`Object.assign(S,${JSON.stringify(previousPick)});renderPick();true`);
     await cw.executeJavaScript(`$('addAttachment').click(); true`);
     await sleep(SETTLE_MS); await shoot(p + 'r4-plus-menu');
-    await cw.executeJavaScript(`$('attachmentMenu').hidden=true; $('addAttachment').setAttribute('aria-expanded','false'); $('input').value=''; autosize(); window.r4VoiceFixture=DotVoice.create({input:()=>'',listen:async()=>true,stopListening(){},send:async()=>'',speak:async()=>true,cancelSpeech(){},state:on=>{$('voiceState').hidden=!on;}}); r4VoiceFixture.start(); true`);
+    await cw.executeJavaScript(`$('attachmentMenu').hidden=true; $('addAttachment').setAttribute('aria-expanded','false'); $('input').value=''; autosize(); window.r4VoiceFixture=EpochVoice.create({input:()=>'',listen:async()=>true,stopListening(){},send:async()=>'',speak:async()=>true,cancelSpeech(){},state:on=>{$('voiceState').hidden=!on;}}); r4VoiceFixture.start(); true`);
     await sleep(SETTLE_MS); await shoot(p + 'r4-voice-state');
     await cw.executeJavaScript(`r4VoiceFixture.stop(); newChat(); true`);
     const providers = require('./providers'), savedMode = store.get('ai.mode');
@@ -1037,7 +1037,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     providers.setMode(profile, 'paid');
     try {
       await require('./keys').set('sk-or-v1-shot-' + 'x'.repeat(30), providers.slotOf('openrouter'));
-      await cw.executeJavaScript(`dotChat.send('Help me plan a small project',{provider:'openrouter',model:'epoch-demo',nonce:S.nonce='title-shot'})`);
+      await cw.executeJavaScript(`epochChat.send('Help me plan a small project',{provider:'openrouter',model:'epoch-demo',nonce:S.nonce='title-shot'})`);
       await until('model-written chat title', () => cw.executeJavaScript(`$('title').textContent==='A small project plan' && S.chats.some(c=>c.id===S.chatId&&c.title==='A small project plan') && !S.live`));
       await sleep(SETTLE_MS); await shoot(p + 'r4-chat-title');
     } finally { providers._setBase('openrouter', null); store.set('ai.mode', savedMode); }
@@ -1052,7 +1052,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     await until('R4 command groups', () => S(`document.querySelectorAll('#commandGroups details').length>3`));
     await sleep(SETTLE_MS); await shoot(p + 'r4-command-menu'); await S('closeCommands(); true');
     spaceId = sp.create('Research'); tabs.create({ url: url + '?r4-space', space: spaceId, activate: false, lazy: true }); tabs.refresh();
-    await S(`void dot.spaces.delete(${JSON.stringify(spaceId)}); true`);
+    await S(`void epoch.spaces.delete(${JSON.stringify(spaceId)}); true`);
     await until('R4 delete card', () => S(`document.getElementById('prompt').dataset.kind==='space-delete' && !document.getElementById('prompt').hidden`));
     await sleep(SETTLE_MS); await shoot(p + 'r4-space-delete'); press('Escape'); await gone('#prompt');
     await require('./spaces').removeSpace(profile, spaceId, { prompt: async () => 'close' }, {}); spaceId = null;
@@ -1143,7 +1143,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     tabs.activate(web);
     setDock(true);
     const dwc = dockView().webContents, D = js => dwc.executeJavaScript(js, true);
-    await until('the chat panel', () => !dwc.isLoading() && D(`typeof dotChat === 'object' && typeof paintLive === 'function'`));
+    await until('the chat panel', () => !dwc.isLoading() && D(`typeof epochChat === 'object' && typeof paintLive === 'function'`));
     await fit(dwc, dockView().getBounds()); await fit(tabs.wcOf(web), tabs.viewOf(web).getBounds());
     const page = tabs.pageFor(web);
     let tk = takeover.task({ profile, owner: 'Epoch chat', label: 'Find three niche documentaries about lighthouses', tabs: () => [page] });
@@ -1465,7 +1465,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       providers._setBase('openrouter', { baseUrl: url + 'v1' });
       providers.setMode(profile, 'paid');
       await dock.webContents.executeJavaScript(
-        `(async()=>{await dotChat.ai.setModel('openrouter','epoch-demo');S.provider='';newChat();await loadModels();document.getElementById('input').value='';autosize();status('');return true;})()`
+        `(async()=>{await epochChat.ai.setModel('openrouter','epoch-demo');S.provider='';newChat();await loadModels();document.getElementById('input').value='';autosize();status('');return true;})()`
       );
       await until('Ask scene model', () =>
         dock.webContents.executeJavaScript(
@@ -1508,28 +1508,28 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await S(`document.querySelector('#siteAccessTab').click(); document.querySelector('#siteClear').click(); true`); await sleep(SETTLE_MS); await shoot(p + '92-site-clear');
       await S(`closeShield(); document.activeElement?.blur(); true`);
       store.set('sidebar', { enabled: true, width: 640, panels: [{ id: 'shotmessages', name: 'WhatsApp', url: url + 'panel-a', zoom: .8 }, ...require('./pages/panel-presets').presets.map(p => ({ id: 'shot' + p.id, name: p.name, url: p.url }))] }); layout();
-      await S(`dot.sidebar.open('shotmessages')`);
+      await S(`epoch.sidebar.open('shotmessages')`);
       const pv = wr.panels.get('shotmessages');
       await until('web panel', () => tabReady(pv.webContents, url + 'panel-a'));
-      for (const v of [wr.sidebarView, wr.panelBar]) await until('panel chrome', () => v.webContents.executeJavaScript(`typeof dotPhaseA === 'object'`));
+      for (const v of [wr.sidebarView, wr.panelBar]) await until('panel chrome', () => v.webContents.executeJavaScript(`typeof epochPhaseA === 'object'`));
       for (const v of [wr.sidebarView, wr.panelFrame, wr.panelBar, pv, tabs.viewOf(web)]) await fitView(v);
       await sleep(SETTLE_MS); await shoot(p + '93-web-panel');
-      await S(`dot.sidebar.resize(760, false); dot.sidebar.action('out'); dot.sidebar.action('pin')`);
+      await S(`epoch.sidebar.resize(760, false); epoch.sidebar.action('out'); epoch.sidebar.action('pin')`);
       for (const v of [wr.panelFrame, wr.panelBar, pv]) await fitView(v);
       await sleep(SETTLE_MS); await shoot(p + '93c-panel-header-controls');
       const iconTab = tabs.create({ url: url + 'icon-panel' }); made.push(iconTab); await loaded(iconTab, url + 'icon-panel');
       await until('the icon tab favicon', () => tabs.list().tabs.find(t => t.id === iconTab)?.favicon); // the picker offers the captured favicon
-      await S(`dot.sidebar.edit({tabId:${iconTab},url:${JSON.stringify(url + 'icon-panel')}})`);
+      await S(`epoch.sidebar.edit({tabId:${iconTab},url:${JSON.stringify(url + 'icon-panel')}})`);
       await until('panel icon picker', () => S(`!document.getElementById('panelEditor').hidden && document.querySelectorAll('#panelIconPicker button').length >= 8`));
       await S(`document.querySelector('#panelIconPicker [data-icon=star]').click(); document.getElementById('panelColorEnabled').click(); true`);
       await sleep(SETTLE_MS); await shoot(p + '93d-panel-icon-picker');
       await S(`document.getElementById('panelEditorName').value='My page'; document.getElementById('panelEditorForm').requestSubmit(); true`);
       await until('saved custom panel', () => store.get('sidebar').panels.some(p => p.name === 'My page' && p.icon?.value === 'star'));
       const customPanel = store.get('sidebar').panels.find(p => p.name === 'My page');
-      await S(`dot.sidebar.edit({id:${JSON.stringify(customPanel.id)}})`);
+      await S(`epoch.sidebar.edit({id:${JSON.stringify(customPanel.id)}})`);
       await until('editing a saved icon', () => S(`!document.getElementById('panelEditor').hidden && document.getElementById('panelEditorTitle').textContent === 'Edit panel'`));
       await sleep(SETTLE_MS); await shoot(p + '93e-panel-icon-edit');
-      await S(`dotPhaseA.closePanelEditor(); dot.sidebar.close(); dot.sidebar.open('shotmessages')`);
+      await S(`epochPhaseA.closePanelEditor(); epoch.sidebar.close(); epoch.sidebar.open('shotmessages')`);
       tabs.activate(web);
       await until('resize handle', () => !wr.panelDivider.webContents.isLoading() && wr.panelDivider.webContents.executeJavaScript(`document.documentElement.dataset.surface === 'panelresize'`));
       await fitView(wr.panelDivider);
@@ -1537,28 +1537,28 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       wr.panelDivider.webContents.sendInputEvent({ type: 'mouseMove', x: 3, y: 200 }); // the hover highlight, as the pointer finds the handle
       await sleep(SETTLE_MS); await shoot(p + '93a-panel-resize-handle');
       wr.panelDivider.webContents.sendInputEvent({ type: 'mouseLeave', x: -1, y: -1 });
-      if (!wr.dockOpen) await S(`dot.chat.open()`);
+      if (!wr.dockOpen) await S(`epoch.chat.open()`);
       const chatWC = wr.dock.webContents;
       await until('panel chat context', () => !chatWC.isLoading() && chatWC.executeJavaScript(`typeof previewContext === 'function'`));
       await chatWC.executeJavaScript(`document.getElementById('attachPanel').click(); true`);
       await until('side panel chip', () => chatWC.executeJavaScript(`document.getElementById('attach').textContent.includes('WhatsApp · side panel')`));
       for (const v of [wr.dock, tabs.viewOf(web)]) await fitView(v); // the dock took room from the page: lay both out at their new sizes
       await sleep(SETTLE_MS); await shoot(p + '93b-panel-chat-chip', [wr.dock]);
-      if (!savedDock) await S(`dot.chat.toggle()`);
-      await S(`dot.sidebar.quick()`);
+      if (!savedDock) await S(`epoch.chat.toggle()`);
+      await S(`epoch.sidebar.quick()`);
       await until('quick settings', () => S(`!document.querySelector('#quickSettings').hidden && !!document.querySelector('#quickPerformance')`));
       await passW6QuickSettings(p, '94-quick-settings', true);
-      await S(`dotPhaseA.closeQuick(); dot.sidebar.open('$performance')`);
-      await until('Performance gauges', () => wr.performanceView?.webContents.executeJavaScript(`document.querySelectorAll('.dot-gauge circle').length === 2 * (dotPerformance.DOTS + 4) && /GB/.test(document.getElementById('ramUsage').textContent)`));
+      await S(`epochPhaseA.closeQuick(); epoch.sidebar.open('$performance')`);
+      await until('Performance gauges', () => wr.performanceView?.webContents.executeJavaScript(`document.querySelectorAll('.dot-gauge circle').length === 2 * (epochPerformance.DOTS + 4) && /GB/.test(document.getElementById('ramUsage').textContent)`));
       await wr.performanceView.webContents.executeJavaScript(`
         clearInterval(performanceTimer); performanceTimer = null; ++performanceRequest;
         performanceLimits.update({totalGB:16,ramMB:3.3*1024,limiter:{ramGB:2,cpu:2,sleepMinutes:0}});
         document.getElementById('ramUsage').textContent='Epoch uses 3.3 of 16 GB';
-        document.getElementById('ramGauge').innerHTML=dotPerformance.dial('ramDial',3.3/16);
+        document.getElementById('ramGauge').innerHTML=epochPerformance.dial('ramDial',3.3/16);
         true`);
       for (const v of [wr.performanceView, wr.panelFrame, wr.panelBar, wr.panelDivider]) await fitView(v);
       await sleep(SETTLE_MS); await shoot(p + '94b-performance-gauges');
-      await S(`dot.sidebar.close(); dot.settings.open('sidebar')`);
+      await S(`epoch.sidebar.close(); epoch.settings.open('sidebar')`);
       const sid = tabs.activeId(), sw = tabs.wcOf(sid); made.push(sid);
       await until('sidebar settings', () => sw.executeJavaScript(`!!document.querySelector('#sidebarPanels li')`));
       await fitView(tabs.viewOf(sid)); await sw.executeJavaScript(`openSettingsSection('sidebar'); true`);
@@ -1572,7 +1572,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       if (!await tabs.discard(sleepy) || tabs.activeId() !== web) throw new Error('screenshot tab did not sleep in the background');
       await fitView(tabs.viewOf(web)); await sleep(SETTLE_MS); await shoot(p + '96-sleeping-tab');
       look.configure({ layout: { position: 'top', verticalTabs: true, autoHide: false, compact: false } }); layout();
-      await S(`dot.sidebar.open('shotmessages')`);
+      await S(`epoch.sidebar.open('shotmessages')`);
       tabs.split(web, sleepy); tabs.activate(web); layout();
       await until('split wakes sleeping tab', () => tabReady(tabs.wcOf(sleepy), sleepyUrl));
       await until('sidebar rail', () => wr.tabRail?.webContents.executeJavaScript(`document.documentElement.classList.contains('rail')`));
@@ -1581,8 +1581,8 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await sleep(SETTLE_MS); await shoot(p + '97-sidebar-rail-split', [tabs.viewOf(sleepy), ...(splitter ? [splitter] : [])]);
       tabs.unsplit(web);
     } finally {
-      if (wr.dockOpen !== savedDock) await S(`dot.chat.toggle()`);
-      await S(`dotPhaseA.closeQuick(); closeShield(); dot.sidebar.close(); true`);
+      if (wr.dockOpen !== savedDock) await S(`epoch.chat.toggle()`);
+      await S(`epochPhaseA.closeQuick(); closeShield(); epoch.sidebar.close(); true`);
       for (const wc of fitted) if (!wc.isDestroyed()) await unfit(wc).catch(() => {});
       store.set('sidebar', saved); look.configure({ layout: oldLayout }); layout();
       for (const id of made) if (tabs.has(id)) tabs.close(id);
@@ -1749,11 +1749,11 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await S("document.getElementById('siteClear').focus();true");
       await snap('access-end');
       pending.add(origin);
-      await S("dotPhaseA.loadSite()");
+      await S("epochPhaseA.loadSite()");
       await until('access retry',()=>S("document.getElementById('siteSavePermissions').checkVisibility()"));
       await S("document.getElementById('siteSavePermissions').focus();true");
       await snap('retry');
-      await S("closeShield();dot.settings.open('permissions')");
+      await S("closeShield();epoch.settings.open('permissions')");
       const settingsTab = tabs.activeId(), screen = tabs.wcOf(settingsTab);
       try {
         await until('permission retry',()=>screen.executeJavaScript("!!document.querySelector('.perm-pending')"));
@@ -2228,14 +2228,14 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
   async function passW6QuickSettings(p, name, home = false) {
     const previous = tabs.activeId(); let id;
     try {
-      if (home) { await S('dotPhaseA.closeQuick()'); id = tabs.create({ homeDefault: false }); await loaded(id); tabs.activate(id); await S('dot.sidebar.quick()'); }
-      await until('W6 quick settings ready', () => S(`!!window.dotQuickSettings && !document.getElementById('quickSettings').hidden && document.querySelectorAll('#quickTiles svg circle').length > 0`));
+      if (home) { await S('epochPhaseA.closeQuick()'); id = tabs.create({ homeDefault: false }); await loaded(id); tabs.activate(id); await S('epoch.sidebar.quick()'); }
+      await until('W6 quick settings ready', () => S(`!!window.epochQuickSettings && !document.getElementById('quickSettings').hidden && document.querySelectorAll('#quickTiles svg circle').length > 0`));
       if (home) await until('W6 Home hides page options', () => S(`document.getElementById('quickPage').hidden && document.getElementById('quickPageControls').hidden`));
       else { await S(`document.getElementById('bookmarkFolderButton').click();true`); await until('W6 folder picker', () => S(`!document.getElementById('bookmarkFolderOptions').hidden`)); }
       await sleep(SETTLE_MS); await shoot(p + name);
     } finally {
-      await S('window.dotQuickSettings.close();true');
-      if (id) { await S('dotPhaseA.closeQuick()'); if (tabs.has(id)) tabs.close(id); if (tabs.has(previous)) tabs.activate(previous); }
+      await S('window.epochQuickSettings.close();true');
+      if (id) { await S('epochPhaseA.closeQuick()'); if (tabs.has(id)) tabs.close(id); if (tabs.has(previous)) tabs.activate(previous); }
     }
   }
 
@@ -2398,7 +2398,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
         await wc.executeJavaScript('document.fonts.ready.then(()=>true)');await sleep(SETTLE_MS);
         await shoot(p+'w76-draw-text-'+theme);
       }
-      await wc.executeJavaScript(`(()=>{const c=document.querySelector('.draw-canvas'),r=c.getBoundingClientRect(),s=DotDraw.state();c.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,clientX:r.left+c.clientWidth/2+(20-s.camera.x)*s.zoom,clientY:r.top+c.clientHeight/2+(16-s.camera.y)*s.zoom}));return true;})()`);
+      await wc.executeJavaScript(`(()=>{const c=document.querySelector('.draw-canvas'),r=c.getBoundingClientRect(),s=EpochDraw.state();c.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,clientX:r.left+c.clientWidth/2+(20-s.camera.x)*s.zoom,clientY:r.top+c.clientHeight/2+(16-s.camera.y)*s.zoom}));return true;})()`);
       await until('Rich board editor',()=>wc.executeJavaScript("!!document.querySelector('.draw-text[contenteditable]') && !document.querySelector('.draw-inspector').hidden"));
       await shoot(p+'w76-draw-text-editor');
       plugins.configure({theme:'dot-dark'});
@@ -2451,7 +2451,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
 
   async function passImportLimits(p) {
     const fx = require('./importers/fixture').fixture(), importer = require('./importers');
-    const Q = code => S("(()=>{const q=s=>dotWave3Import.query(s);" + code + "})()");
+    const Q = code => S("(()=>{const q=s=>epochWave3Import.query(s);" + code + "})()");
     let ip;
     try {
       const children = Array.from({length:10001}, (_,i) => ({type:'url',name:'Collection '+(i+1),url:'https://collection.test/'+i}));
@@ -2472,7 +2472,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
   async function passImportFiles(p) {
     const fx = require('./importers/fixture').fixture(), importer = require('./importers');
     const plugins = require('./plugins').of(profile), saved = { theme: plugins.data.theme, auto: structuredClone(plugins.data.auto) };
-    const Q = code => S("(()=>{const q=s=>dotWave3Import.query(s);" + code + "})()");
+    const Q = code => S("(()=>{const q=s=>epochWave3Import.query(s);" + code + "})()");
     const size = win.getContentSize();
     const snap = async name => { await sleep(SETTLE_MS + 180); await shoot(p + 'control-import-' + name); };
     let ip;
@@ -2506,7 +2506,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
 
   async function passWave3Import(p) {
     const fx = require('./importers/fixture').fixture(), importer = require('./importers'); let ip;
-    const J = code => S(`(()=>{const q=s=>dotWave3Import.query(s);${code}})()`);
+    const J = code => S(`(()=>{const q=s=>epochWave3Import.query(s);${code}})()`);
     try {
       importer._setOverrides({ appSupport: fx.appSupport, safariDir: fx.safariDir, secretProvider: () => fx.secret });
       ip = tabs.openImport(); await loaded(ip);
@@ -2536,7 +2536,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       settings.set('siteKeywords', require('./site-keywords').BUILTINS.map(({ keyword, template }) => ({ keyword, template })));
       settings.set('shortcuts', {});
       const web = tabs.create({ url: url + 'wave2-article' }); made.push(web); await loaded(web, url + 'wave2-article');
-      await until('Wave 2 controller', () => S('!!window.dotWave2'));
+      await until('Wave 2 controller', () => S('!!window.epochWave2'));
       focusShell('command', '!imdb dune'); await typed('!imdb dune');
       await S(`document.querySelector('#cmd').dispatchEvent(new Event('input')); true`);
       await until('keyword suggestion', () => S(`document.querySelector('#suggest')?.textContent.includes('Search IMDB for dune')`));
@@ -2555,22 +2555,22 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await J(`dispatchEvent(new KeyboardEvent('keydown',{key:'r',code:'KeyR',metaKey:true,bubbles:true}));true`);
       await until('shortcut conflict', () => J(`document.querySelector('#shortcutStatus').textContent.includes('Already used')`));
       await sleep(SETTLE_MS); await shoot(p + 'w2-04-shortcut-conflict');
-      await S('dotWave2.cheat(); true'); await overlay(true);
+      await S('epochWave2.cheat(); true'); await overlay(true);
       await sleep(SETTLE_MS); await shoot(p + 'w2-05-shortcut-sheet');
-      await S('dotWave2.closeCheat(); true');
+      await S('epochWave2.closeCheat(); true');
       tabs.activate(web);
-      const savedCopy = await S('dotWave2.save()'); if (!savedCopy.ok) throw new Error('Could not capture screenshot article'); copyId = savedCopy.id;
-      const list = (await S('dot.readingList.open()')).id; made.push(list); await loaded(list);
+      const savedCopy = await S('epochWave2.save()'); if (!savedCopy.ok) throw new Error('Could not capture screenshot article'); copyId = savedCopy.id;
+      const list = (await S('epoch.readingList.open()')).id; made.push(list); await loaded(list);
       await until('reading list rows', () => S(`document.querySelectorAll('#readingItems .reading-row').length>0`));
       await sleep(SETTLE_MS); await shoot(p + 'w2-06-reading-list');
-      await S(`dotWave2.openItem(${copyId})`);
+      await S(`epochWave2.openItem(${copyId})`);
       await until('saved reader copy', () => S(`!!document.querySelector('#savedArticle')`));
       await sleep(SETTLE_MS); await shoot(p + 'w2-07-saved-article');
-      const task = (await S('dot.taskManager.open()')).id; made.push(task); await loaded(task);
-      await until('task manager rows', () => S(`document.querySelectorAll('.task-table tbody tr').length>0 && dotWave2.polling()`));
+      const task = (await S('epoch.taskManager.open()')).id; made.push(task); await loaded(task);
+      await until('task manager rows', () => S(`document.querySelectorAll('.task-table tbody tr').length>0 && epochWave2.polling()`));
       await sleep(SETTLE_MS); await shoot(p + 'w2-08-task-manager');
     } finally {
-      await S('dotWave2?.closeCheat(); true').catch(() => {});
+      await S('epochWave2?.closeCheat(); true').catch(() => {});
       if (copyId) copies.remove(copyId);
       for (const id of made.reverse()) if (tabs.has(id)) tabs.close(id);
       settings.set('siteKeywords', saved.keywords); settings.set('shortcuts', saved.shortcuts);
@@ -2633,7 +2633,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await J(`openSettingsSection('recall');loadRecallSettings();scrollTo(0,0);true`);
       await until('recall settings', () => J(`document.querySelector('#recallEnabled').checked && document.querySelectorAll('#recallExcluded li').length===1 && /pages/.test(document.querySelector('#recallSize').textContent)`));
       await sleep(SETTLE_MS); await shoot(p + 'w3-01-recall-settings');
-      const page = (await S(`dot.recall.open('lighthouse keeper')`)).id; made.push(page); await loaded(page);
+      const page = (await S(`epoch.recall.open('lighthouse keeper')`)).id; made.push(page); await loaded(page);
       await until('recall results', () => tabs.wcOf(page).executeJavaScript(`document.querySelectorAll('#recallResults .recall-row').length>=2 && !!document.querySelector('#recallResults mark')`));
       await sleep(SETTLE_MS); await shoot(p + 'w3-02-recall-page');
       const art = await open('w3/article'); tabs.activate(art); await fitTab(art);
@@ -2644,23 +2644,23 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await S('closeSuggest(); document.querySelector("#cmd").blur(); restoreBar(true); true');
       const form = await open('w3/form'); tabs.activate(form); await fitTab(form);
       await tabs.wcOf(form).executeJavaScript(`document.querySelector('#note').focus(); true`);
-      await S(`dot.writeAi.open()`);
+      await S(`epoch.writeAi.open()`);
       await until('rewrite presets', () => S(`!document.querySelector('#aiPresets').hidden`));
       await S(`document.querySelector('#aiPresets [data-preset=grammar]').click(); true`);
       await until('rewrite draft', () => S(`!document.querySelector('#aiActions').hidden`));
       await sleep(SETTLE_MS); await shoot(p + 'w3-04-rewrite');
-      await S('dotAi.close(); true');
+      await S('epochAi.close(); true');
       tabs.activate(art);
-      await S(`dotAi.askSpace('What guided the ships past the reef?'); true`);
+      await S(`epochAi.askSpace('What guided the ships past the reef?'); true`);
       await until('space answer', () => S(`document.querySelectorAll('#aiList .ai-source').length>0`));
       await sleep(SETTLE_MS); await shoot(p + 'w3-05-ask-space');
-      await S('dotAi.close(); true');
+      await S('epochAi.close(); true');
       const vid = await open('w3/video'); tabs.activate(vid); await fitTab(vid);
-      await S(`dotAi.video(); true`);
+      await S(`epochAi.video(); true`);
       await until('video points', () => S(`document.querySelectorAll('#aiList .ai-point').length>1`));
       await sleep(SETTLE_MS); await shoot(p + 'w3-06-video-summary');
     } finally {
-      await S('dotAi.close(); true').catch(() => {});
+      await S('epochAi.close(); true').catch(() => {});
       for (const wc of fitted) if (!wc.isDestroyed()) await unfit(wc).catch(() => {});
       for (const id of made.reverse()) if (tabs.has(id)) tabs.close(id);
       await recall.clear().catch(() => {});
@@ -2677,7 +2677,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     try {
       store.set('sidebar', { ...saved, enabled: false });
       const web = tabs.create({ url }); made.push(web); await loaded(web, url); tabs.activate(web); await fitView(tabs.viewOf(web));
-      await S(`closeShield(); dot.siteApps.edit({tabId:${web},url:${JSON.stringify(url)}})`);
+      await S(`closeShield(); epoch.siteApps.edit({tabId:${web},url:${JSON.stringify(url)}})`);
       await until('site app picker', () => S(`!document.getElementById('panelEditor').hidden`));
       await S(`document.getElementById('panelEditorName').value='Design journal';document.querySelector('#panelIconPicker [data-icon=star]').click();true`);
       await sleep(SETTLE_MS); await shoot(p + 'w2-install-app');
@@ -2692,8 +2692,8 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       const set = tabs.openSettings('apps'); made.push(set); await loaded(set); const sw = tabs.wcOf(set);
       await until('Apps settings', () => sw.executeJavaScript(`!!document.querySelector('#installedApps input')`)); await sw.executeJavaScript(`openSettingsSection('apps');true`); await fitView(tabs.viewOf(set));
       await sleep(SETTLE_MS); await shoot(p + 'w2-apps-settings');
-      tabs.activate(web); await S('dotApps.sendPhone()');
-      await until('phone QR', () => S(`!document.getElementById('phoneQR').hidden`)); await sleep(SETTLE_MS); await shoot(p + 'w2-phone'); await S('dotApps.closePhone()');
+      tabs.activate(web); await S('epochApps.sendPhone()');
+      await until('phone QR', () => S(`!document.getElementById('phoneQR').hidden`)); await sleep(SETTLE_MS); await shoot(p + 'w2-phone'); await S('epochApps.closePhone()');
       store.set('sidebar', { enabled: true, panels: [{ id: 'wave2shot', name: 'Messages', url: url + 'panel-a', icon: { kind: 'glyph', value: 'mail' } }] });
       sidebar.open(wr, 'wave2shot'); layout(); const panel = wr.panels.get('wave2shot');
       await until('unread panel', () => !panel.webContents.isLoading() && panel.webContents.getURL()); await panel.webContents.executeJavaScript(`document.title='(3) Messages';true`);
@@ -2707,7 +2707,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('background media without a bar player', async () => (await media.state(wr))?.tabId === mid && await S(`!document.querySelector('#term .mini-player')`));
       await fitView(tabs.viewOf(web)); await sleep(SETTLE_MS); await shoot(p + 'w2-media-no-bar-player');
     } finally {
-      await S('dotApps.closePhone(); dotPhaseA.closePanelEditor();true').catch(() => {});
+      await S('epochApps.closePhone(); epochPhaseA.closePanelEditor();true').catch(() => {});
       for (const wc of fitted) if (!wc.isDestroyed()) await unfit(wc).catch(() => {});
       if (installed) await apps.manage(wr, { id: installed.id, op: 'uninstall', confirmed: true });
       sidebar.close(wr); store.set('sidebar', saved); made.forEach(id => { if (tabs.has(id)) tabs.close(id); }); if (tabs.has(before)) tabs.activate(before); layout();
@@ -2727,22 +2727,22 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('language offer', () => S(`!document.querySelector('#readerBook').hidden && !document.querySelector('#translationOffer').hidden`));
       await fit(wc, tabs.viewOf(id).getBounds()); fitted = true;
       await sleep(SETTLE_MS); await shoot(p + '98-language-offer');
-      await S('dot.reading.reader()');
+      await S('epoch.reading.reader()');
       await until('reader overlay', () => wc.executeJavaScript(`!!document.querySelector('[data-epoch-reader]')`));
       await sleep(SETTLE_MS); await shoot(p + '99-reader');
       const bm = require('./bookmarks').of(profile); bm.add({ url: url + 'reading-b', title: 'Une lecture calme', folder: 'Reading', space: tabs.currentSpace() });
-      await S('dot.sidebar.quick()');
+      await S('epoch.sidebar.quick()');
       await until('reading controls', () => S(`!document.querySelector('#quickSettings').hidden && !document.querySelector('#readerPreferences').hidden && document.querySelector('#quickBookmark').getAttribute('aria-pressed') === 'true'`));
       await passW6QuickSettings(p, '100-reading-settings');
-      await S('dotPhaseA.closeQuick(); dot.reading.reader()');
-      await S("dot.reading.translate('en')");
+      await S('epochPhaseA.closeQuick(); epoch.reading.reader()');
+      await S("epoch.reading.translate('en')");
       await until('translated article', () => wc.executeJavaScript(`document.querySelector('h1').textContent.startsWith('EN ')`));
       await until('show original', () => S(`!document.querySelector('#translationOffer').hidden && document.querySelector('#translationOffer').textContent === 'Show original'`));
       await sleep(SETTLE_MS); await shoot(p + '101-translation');
-      await S('dot.reading.translate()');
+      await S('epoch.reading.translate()');
       bm.remove(url + 'reading-b', tabs.currentSpace());
     } finally {
-      await S('dotPhaseA.closeQuick()').catch(() => {});
+      await S('epochPhaseA.closeQuick()').catch(() => {});
       if (fitted && !wc.isDestroyed()) await unfit(wc).catch(() => {});
       tabs.close(id); store.set('ai', saved.ai); store.set('reading', saved.reading);
       if (saved.pick) chat.setModel(saved.pick.provider, saved.pick.model);
@@ -2845,7 +2845,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('Archived list', () => S(`document.getElementById('tabResults').textContent.includes('Coastal reading list')`));
       await sleep(SETTLE_MS); await shoot(p + 'w2-archived-list'); await S(`closeTabSearch();true`);
       await nav.capture(wr, web);
-      await S(`(() => { const r = document.querySelector('.tab[data-id="${web}"]').getBoundingClientRect(); return dot.navigation.hover(${web}, { x: r.x, y: r.y, width: r.width, height: r.height }); })()`);
+      await S(`(() => { const r = document.querySelector('.tab[data-id="${web}"]').getBoundingClientRect(); return epoch.navigation.hover(${web}, { x: r.x, y: r.y, width: r.width, height: r.height }); })()`);
       await until('Tab hover preview', () => nav.state(wr).mode === 'hover' && nav.state(wr).info.image);
       await fitView(wr.navigationView); await sleep(SETTLE_MS); await shoot(p + 'w2-hover'); nav.hideHover(wr); // closing Peek freed its chrome (§95): the hover has a new one
       tabs.navigate(web, url + '?swipe'); await loaded(web, url + '?swipe');
@@ -2877,12 +2877,12 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('the picker to load', () => !picker.view.webContents.isLoading());
       await fit(picker.view.webContents, picker.b);
       const point = await wc.executeJavaScript(`(b=>({x:b.x+8,y:b.y+8}))(document.querySelector('h1').getBoundingClientRect())`);
-      const hit = await picker.view.webContents.executeJavaScript(`dotSelection.pick(${JSON.stringify(point)})`);
+      const hit = await picker.view.webContents.executeJavaScript(`epochSelection.pick(${JSON.stringify(point)})`);
       if (!hit?.rect) throw Error('Missing selection preview');
       await picker.view.webContents.executeJavaScript(`box(${JSON.stringify(hit.rect)});true`);
       await sleep(SETTLE_MS);
       await shoot(p + '92-selection-picker', [view,picker.view]);
-      await picker.view.webContents.executeJavaScript(`dotSelection.pick(${JSON.stringify({...point,commit:true})})`).catch(() => {}); // a commit closes the picker view, sometimes before this call returns
+      await picker.view.webContents.executeJavaScript(`epochSelection.pick(${JSON.stringify({...point,commit:true})})`).catch(() => {}); // a commit closes the picker view, sometimes before this call returns
       if (!await started || !await C("!$('selectionChip').hidden && $('attachmentWait').hidden")) throw Error('selection fixture failed');
       await until('selection image', () => C(`$('selectionChip').querySelector('img')?.naturalWidth > 0`));
       await sleep(SETTLE_MS);

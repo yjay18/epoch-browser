@@ -48,7 +48,7 @@ module.exports=async h=>{
    check('5b page Discard restores chat removal',!!await until(()=>!!s.find(added.id)&&!s.draftOf(dbId)),detail());
    for(let i=0;i<4;i++)s.undo();await B('load()');
    check('5b Undo restores original dashboard',s.get(dbId).name==='Fixture desk'&&s.get(dbId).widgets.length===0,detail());
-   await S('dot.chat.toggle()');
+   await S('epoch.chat.toggle()');
    // Simulate an existing disk definition from before source validation, then reopen it.
    const legacyBoard=s.create('Legacy fixture');const legacy=s.add(legacyBoard.id,{type:'stat',data:{value:987654},recipe:{urls:[url],instructions:'Read',shape:'{value:number}'}});
    const oldDisk=s.state,oldWidget=oldDisk.dashboards.find(d=>d.id===legacyBoard.id).widgets[0];delete oldWidget.recipe;delete oldWidget.source;

@@ -733,11 +733,11 @@ function recorder(a, isSensitiveField) {
   // d = {type, autocomplete, names}; formPay = the field sits in a form with a payment field
   const masked = (d, formPay) => clean(d.type).toLowerCase() === 'hidden' || isSensitiveField(d) || payDesc(d) || !!formPay;
   if (a.op === 'sensitive') return masked(a.desc, a.formPay);
-  if (window.__dotSee) { window.__dotSeeOff = false; return true; }
+  if (window.__epochSee) { window.__epochSeeOff = false; return true; }
   const buf = [];
   let n = 0;
-  window.__dotSee = buf;
-  window.__dotSeeOff = false;
+  window.__epochSee = buf;
+  window.__epochSeeOff = false;
   const cut = (s, k) => clean(s).slice(0, k);
   const own = l => Array.from(l.childNodes).filter(c => c.nodeType === 3 || (c.nodeType === 1 && !/^(INPUT|SELECT|TEXTAREA|BUTTON|OPTION)$/.test(c.tagName))).map(c => c.textContent).join(' ');
   const byIds = ids => clean(ids).split(' ').map(id => { const x = id && document.getElementById(id); return x ? x.textContent : ''; }).join(' ');
@@ -745,7 +745,7 @@ function recorder(a, isSensitiveField) {
     el.getAttribute('placeholder'), el.getAttribute('name'), el.title, el.id].map(clean).filter(Boolean);
   const desc = el => ({ type: el.type || '', autocomplete: el.getAttribute('autocomplete') || '', names: names(el) });
   const formPay = el => !!el.form && Array.from(el.form.elements).some(f => f !== el && f.getAttribute && payDesc(desc(f)));
-  const push = e => { if (window.__dotSeeOff || n >= a.max) return; n++; e.at = Date.now(); buf.push(e); };
+  const push = e => { if (window.__epochSeeOff || n >= a.max) return; n++; e.at = Date.now(); buf.push(e); };
   const isField = el => /^(TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable || (el.tagName === 'INPUT' && !/^(submit|button|reset|image)$/i.test(el.type));
   const ROLE = { A: 'link', BUTTON: 'button', SUMMARY: 'button', SELECT: 'listbox', TEXTAREA: 'textbox', OPTION: 'option', LABEL: 'label' };
   const roleOf = el => {
@@ -795,8 +795,8 @@ const recorderArgs = () => ({ pay: PAYMENT_SRC, max: LIMITS.perDocEvents });
 /** The recorder's source text, with autofill.isSensitiveField injected as is (self-contained by contract). */
 function captureClassifierSource() { return `(d, formPay = false) => (${String(recorder)})({op:'sensitive',pay:${JSON.stringify(PAYMENT_SRC)},desc:d,formPay}, ${String(env.sensitive())})`; }
 function seeSource() { return `(${String(recorder)})(${JSON.stringify(recorderArgs())}, ${String(env.sensitive())})`; }
-const DRAIN_JS = 'window.__dotSee ? window.__dotSee.splice(0) : []';
-const OFF_JS = 'window.__dotSeeOff = true; true';
+const DRAIN_JS = 'window.__epochSee ? window.__epochSee.splice(0) : []';
+const OFF_JS = 'window.__epochSeeOff = true; true';
 
 const KEYISH = /\b(?:sk-[A-Za-z0-9_-]{20,}|(?:gsk|fw|hf)_[A-Za-z0-9]{20,}|(?:xai|pplx)-[A-Za-z0-9]{20,}|AIza[A-Za-z0-9_-]{30,})/; // = history.KEYISH
 // a field whose name hints at a code: the classifier's floor (isSensitiveField) misses plain "Code" or "Enter the 6-digit code"

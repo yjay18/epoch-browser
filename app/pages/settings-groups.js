@@ -1,7 +1,7 @@
 // Section selection stays in the window, never in profile storage. Section descriptions are search words only (163).
 'use strict';
 (() => {
-  const api = window.dotInternal,
+  const api = window.epochInternal,
     groups = [...document.querySelectorAll('main > section[id^="s-"]')];
   const search = document.getElementById('settingsSearch'),
     picker = document.getElementById('settingsPagePicker'),
@@ -66,7 +66,7 @@
     main = $('settings'),
     links = new Map(),
     titles = {};
-  const glyph = (page, size) => window.DotSettingsGlyphs.svg(page, size);
+  const glyph = (page, size) => window.EpochSettingsGlyphs.svg(page, size);
   function span(cls, text = '') {
     const el = document.createElement('span');
     el.className = cls;
@@ -298,7 +298,7 @@
       );
     $('settingsNoResults').hidden = !searching || !!results.length;
     highlight(false);
-    window.DotLooksPreview?.show(!searching && selected === 'looks');
+    window.EpochLooksPreview?.show(!searching && selected === 'looks');
   }
   function show(value, remember = true) {
     const key = String(value).replace(/^s-/, '');
@@ -311,7 +311,7 @@
     // a page's first section opens at the top, under the page title
     if (pages[selected].find(available) === id) main.scrollTop = 0;
     else g.scrollIntoView({ block: 'start' });
-    for (const list of g.querySelectorAll('.rows')) window.DotPageMotion?.rows(list);
+    for (const list of g.querySelectorAll('.rows')) window.EpochPageMotion?.rows(list);
     if (remember) {
       changed = true;
       window.history?.replaceState(null, '', '#' + id);

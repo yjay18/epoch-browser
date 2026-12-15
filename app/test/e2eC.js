@@ -15,7 +15,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB }) => 
   let tk, browser;
   const open = async route => { const id = tabs.create({ url: base + route }); opened.push(id); await loaded(id); return id; };
   const prompt = () => S(`shownPrompt ? { id: shownPrompt.id, text: shownPrompt.text } : null`);
-  const answer = async choice => { const q = await until(prompt, 20000); await sleep(600); await S(`dot.prompt.reply(${JSON.stringify(q.id)}, ${JSON.stringify(choice)})`); };
+  const answer = async choice => { const q = await until(prompt, 20000); await sleep(600); await S(`epoch.prompt.reply(${JSON.stringify(q.id)}, ${JSON.stringify(choice)})`); };
   vault._setTouchId(async () => true);
   try {
     await V.ready;
@@ -23,7 +23,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB }) => 
     saved.push(await V.save({ origin: base, username: 'phase-c-owner', password: 'fixture-only-password' }));
     // The main native-input hook attests to the owner's submit. A page cannot call this hook.
     autofill.onOwnerInput(id, { type: 'keyDown', trusted: true, visible: true }, P0);
-    await until(() => wc.executeJavaScriptInIsolatedWorld(autofill.WORLD, [{ code: 'window.__dotOwnerUntil > Date.now()' }]));
+    await until(() => wc.executeJavaScriptInIsolatedWorld(autofill.WORLD, [{ code: 'window.__epochOwnerUntil > Date.now()' }]));
     // a plain username field: "phase-c-owner" in a type=email field fails validation and never submits
     await wc.executeJavaScript(`document.querySelector('[name=email]').value='phase-c-owner';document.querySelector('[name=password]').value='fixture-only-password';document.querySelector('form').requestSubmit();true`);
     const q = await until(prompt, 20000); // after the site's answer (formBack) and the save check

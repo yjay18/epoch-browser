@@ -47,5 +47,5 @@
   if(kind==='csv'){const quote=v=>'"'+String(v).replace(/^[=+@\t\r]|^-(?!\d)/,s=>"'"+s).replace(/"/g,'""')+'"';return [header,...rows].map(r=>r.map(quote).join(',')).join('\r\n');}const escape=v=>String(v).replace(/\|/g,'\\|').replace(/\r?\n/g,' ');return [header,header.map(()=> '---'),...rows].map(r=>'| '+r.map(escape).join(' | ')+' |').join('\n');
  }
  function mailView(view){if(!view)return view;const out={...view};if(out.filters)out.filters=out.filters.map(f=>({column:f.column,selected:f.values.length}));if(typeof out.search==='string')out.search=!!out.search;if(out.highlights)out.highlights=out.highlights.map(({value,...rule})=>({...rule,configured:true}));return out;}
- const api={TYPES,validate,split,fields,cell,distinct,numeric,date,format,applyView,visibleColumns,rowKey,exportText,formats,formatFor,columnId,sameColumn,mailView};if(typeof module!=='undefined')module.exports=api;else root.DotWidgetView=api;
+ const api={TYPES,validate,split,fields,cell,distinct,numeric,date,format,applyView,visibleColumns,rowKey,exportText,formats,formatFor,columnId,sameColumn,mailView};if(typeof module!=='undefined')module.exports=api;else root.EpochWidgetView=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

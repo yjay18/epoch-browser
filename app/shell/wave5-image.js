@@ -12,14 +12,14 @@
   pop.append(head, preview, form, answer, rows, actions, message); document.body.append(pop);
   let token = '', seq = 0, anchor = { x: 12, y: 12 };
   function place() { if (pop.dataset.mode === 'describe') { pop.style.left = 'auto'; pop.style.right = '16px'; pop.style.top = '88px'; pop.style.maxHeight = Math.max(120, innerHeight - 104) + 'px'; return; } pop.style.right = 'auto'; const x = Math.max(12, Math.min(window.innerWidth - 372, Number(anchor.x) || 12)), y = Math.max(12, Math.min(window.innerHeight - 360, Number(anchor.y) || 12)); pop.style.left = x + 'px'; pop.style.top = y + 'px'; pop.style.maxHeight = Math.max(120, window.innerHeight - y - 12) + 'px'; }
-  async function act(action, question) { if (!token) return; const turn = seq; if (action === 'ask' || action === 'ocr') submit.disabled = true; try { const r = await dot.image.action(token, action, question); if (turn !== seq) return; if (!r.ok || r.message) message.textContent = r.message || r.error; } finally { if (turn === seq) submit.disabled = false; } }
-  function close() { const was = token; token = ''; seq++; pop.hidden = true; preview.removeAttribute('src'); answer.textContent = ''; rows.replaceChildren(); syncOverlay(); if (was) dot.image.action(was, 'close'); }
+  async function act(action, question) { if (!token) return; const turn = seq; if (action === 'ask' || action === 'ocr') submit.disabled = true; try { const r = await epoch.image.action(token, action, question); if (turn !== seq) return; if (!r.ok || r.message) message.textContent = r.message || r.error; } finally { if (turn === seq) submit.disabled = false; } }
+  function close() { const was = token; token = ''; seq++; pop.hidden = true; preview.removeAttribute('src'); answer.textContent = ''; rows.replaceChildren(); syncOverlay(); if (was) epoch.image.action(was, 'close'); }
   closeButton.onclick = close; form.onsubmit = e => { e.preventDefault(); act('ask', input.value); };
-  dot.on('image:card', data => {
+  epoch.on('image:card', data => {
     if (data.closed) { close(); return; }
     if (data.title) {
       seq++; token = data.token; title.textContent = data.title; input.value = ''; answer.textContent = ''; message.textContent = ''; rows.replaceChildren(); preview.hidden = true; submit.disabled = false;
-      if (data.glyphs) window.dotPanelPresets.addMasks(data.glyphs); icon.innerHTML = window.dotPanelPresets.symbol('capture');
+      if (data.glyphs) window.epochPanelPresets.addMasks(data.glyphs); icon.innerHTML = window.epochPanelPresets.symbol('capture');
       pop.dataset.mode = data.mode; const image = data.mode !== 'describe'; form.hidden = actions.hidden = !image; pop.hidden = false;
       // §178: Annotate only where drawings work; AI parts only where AI is on
       if (image) { form.hidden = data.ai === false; for (const b of actions.children) b.hidden = b.dataset.action === 'annotate' ? data.annotate === false : ['ocr', 'chat'].includes(b.dataset.action) && data.ai === false; }
@@ -35,6 +35,6 @@
   pop.addEventListener('keydown', e => { if (e.key !== 'Tab') return; const list = [...pop.querySelectorAll('input,button')].filter(n => !n.disabled && n.offsetParent !== null); if (!list.length) return; const i = list.indexOf(document.activeElement); e.preventDefault(); list[(i + (e.shiftKey ? list.length - 1 : 1)) % list.length].focus(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) close(); }); window.addEventListener('pagehide', close);
   window.addEventListener('resize', () => { if (!pop.hidden) place(); });
-  window.dotImages = { close, state: () => ({ open: !pop.hidden, token }) };
+  window.epochImages = { close, state: () => ({ open: !pop.hidden, token }) };
   if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', renderTabs, { once: true }); else renderTabs();
 })();

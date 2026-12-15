@@ -26,7 +26,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
       const sending = chat.of(P0).send({ provider: 'custom', model: 'w6-fixture', text: 'Read the trade in details on this page' });
       if (route === '/routed') {
         const waiting = await until(() => chat.of(P0)._chats().find(c => c.messages.at(-1)?.consentCards?.some(c => !c.answer)));
-        if (!W.dockOpen) await S('dot.chat.open()'); const cw = W.dock.webContents, C = code => cw.executeJavaScript(code);
+        if (!W.dockOpen) await S('epoch.chat.open()'); const cw = W.dock.webContents, C = code => cw.executeJavaScript(code);
         await until(() => !cw.isLoading() && C("typeof openChat==='function'"));
         await C(`openChat(${JSON.stringify(waiting.id)});true`); await until(() => C("!!document.querySelector('.chat-consent-actions')"));
         await C("document.querySelector('.consent-yes').focus();true");
@@ -40,7 +40,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
       if (route === '/routed') check('W6 Browse in-page login route refuses before extracting text', !tool?.content.includes('Choose a Mac'));
     }
     const { id, wc } = await page('/links');
-    await until(() => S('!!window.dotExternalAppsUI'));
+    await until(() => S('!!window.epochExternalAppsUI'));
     await click(wc, '#app');
     check('W6 Browse gesture opens the app consent sheet', !!await until(() => S("!document.getElementById('externalAppSheet').hidden && document.getElementById('externalAppTitle').textContent==='Open “Test app”?'")) && opens.length === 0);
     check('W6 Browse sheet starts on Cancel', await S("document.activeElement.textContent==='Cancel'"));
@@ -52,8 +52,8 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     shell.sendInputEvent({ type: 'keyDown', keyCode: 'Left' }); shell.sendInputEvent({ type: 'keyUp', keyCode: 'Left' });
     check('W6 Browse arrows return to Cancel', !!await until(() => S("document.activeElement.textContent==='Cancel'")));
     shell.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); shell.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
-    check('W6 Browse Escape cancels without opening an app', !!await until(() => apps.state(W).closed && S('!window.dotExternalAppsUI.open()')) && opens.length === 0);
-    await click(wc, '#app'); await until(() => apps.state(W).mode === 'sheet'); await until(() => S('window.dotExternalAppsUI.open()')); // the shell's render of this sheet clears the checkbox
+    check('W6 Browse Escape cancels without opening an app', !!await until(() => apps.state(W).closed && S('!window.epochExternalAppsUI.open()')) && opens.length === 0);
+    await click(wc, '#app'); await until(() => apps.state(W).mode === 'sheet'); await until(() => S('window.epochExternalAppsUI.open()')); // the shell's render of this sheet clears the checkbox
     const token = apps.state(W).token;
     check('W6 Browse a web page cannot reply to app consent', (await invoke('external-apps:reply', wc, { token, open: true, remember: true })).error === 'forbidden');
     check('W6 Browse a child frame cannot read app consent', (await require('electron').ipcMain._invokeHandlers.get('external-apps:state')({ sender: shell, senderFrame: { url: shell.getURL() } }, {})).error === 'forbidden');
@@ -63,7 +63,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     await page('/links'); await tabs.wcOf(tabs.activeId()).executeJavaScript("document.getElementById('app').click();true");
     check('W6 Browse remembered allow opens without a sheet', !!await until(() => opens.length === 2) && !apps.state(W).token);
     const settingsId = tabs.openSettings(); made.push(settingsId); await loaded(settingsId); const swc = tabs.wcOf(settingsId);
-    await until(() => swc.executeJavaScript('!!window.dotExternalAppSettings')); await swc.executeJavaScript("openSettingsSection('permissions');dotExternalAppSettings.load();true");
+    await until(() => swc.executeJavaScript('!!window.epochExternalAppSettings')); await swc.executeJavaScript("openSettingsSection('permissions');epochExternalAppSettings.load();true");
     check('W6 Browse Settings lists remembered app allows', !!await until(() => swc.executeJavaScript("document.getElementById('externalAppAllows').textContent.includes('Test app')")));
     const disk = require('../store'), write = disk.writePrivate;
     try {
@@ -120,7 +120,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     chat._setDeps(null); settings.set('ai', saved.ai); settings.set('chat', saved.chat);
     if (prior) require('../store').writePrivate(file, prior); else fs.rmSync(file, { force: true }); apps._drop(P0);
     apps._setDeps({ name: () => '', open: async () => {} });
-    if (!saved.dock && W.dockOpen) await S('dot.chat.toggle()');
+    if (!saved.dock && W.dockOpen) await S('epoch.chat.toggle()');
     for (const id of made) if (tabs.has(id)) tabs.close(id); if (tabs.has(previous)) tabs.activate(previous); await fixture.close();
   }
 };

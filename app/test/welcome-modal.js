@@ -6,13 +6,13 @@ const between = (text, a, b) => { const start=text.indexOf(a), end=text.indexOf(
 const main = source('main.js'), ui = source('shell/welcome.js');
 async function shortcuts() {
   let dispatched=0, handler;
-  const context={window:{dotWelcome:{active:()=>true},DotShortcuts:{match:()=>'/close'}},dot:{platform:'darwin',shortcuts:{run:()=>{dispatched++;}}},bindings:{},call:()=>{},addEventListener:(_name,fn)=>{handler=fn;}};
+  const context={window:{epochWelcome:{active:()=>true},EpochShortcuts:{match:()=>'/close'}},epoch:{platform:'darwin',shortcuts:{run:()=>{dispatched++;}}},bindings:{},call:()=>{},addEventListener:(_name,fn)=>{handler=fn;}};
   vm.runInNewContext(between(source('shell/wave2.js'),"  addEventListener('keydown'","  addEventListener('pagehide'"),context);
   const event={preventDefault(){},stopImmediatePropagation(){}};
   handler(event); assert.equal(dispatched,0,'the earlier window capture dispatcher refuses modal shortcuts');
-  context.window.dotWelcome.active=()=>false;
-  context.window.dotFeedback={active:()=>true};handler(event);assert.equal(dispatched,0,'feedback also pauses the early capture dispatcher');
-  context.window.dotFeedback.active=()=>false;handler(event);assert.equal(dispatched,1,'shortcuts resume after close');
+  context.window.epochWelcome.active=()=>false;
+  context.window.epochFeedback={active:()=>true};handler(event);assert.equal(dispatched,0,'feedback also pauses the early capture dispatcher');
+  context.window.epochFeedback.active=()=>false;handler(event);assert.equal(dispatched,1,'shortcuts resume after close');
   let ipc;
   vm.runInNewContext(between(main,"  handle('shortcuts:run'",'  // Settings keeps'),{handle:(_name,fn)=>{ipc=fn;}});
   assert.equal(ipc({id:'/close'},{W:{welcomeModal:true}}).error,'busy','shortcut IPC refuses before menu dispatch');
@@ -48,7 +48,7 @@ async function entryPoints() {
 async function renderer() {
   let on=true,resumed=0,suggestion=false,focuses=0;
   const underlay={inert:false},input={value:'synthetic value'},card={querySelectorAll:()=>[input],replaceChildren(){},focus(){resumed++;}},overlay={hidden:false,dataset:{}};
-  const context={mode:'providers',revision:0,overlay,card,frame:0,inert:[[underlay,false]],resume:{hidden:true},previousFocus:{focus(){focuses++;suggestion=true;}},aiOn:()=>on,call:p=>p,dot:{welcome:{visible:async()=>{},done(){}}},syncOverlay:()=>{suggestion=false;},clearTimeout(){},document:{activeElement:{},body:{children:[]}},offer(){throw Error('unexpected offer');}};
+  const context={mode:'providers',revision:0,overlay,card,frame:0,inert:[[underlay,false]],resume:{hidden:true},previousFocus:{focus(){focuses++;suggestion=true;}},aiOn:()=>on,call:p=>p,epoch:{welcome:{visible:async()=>{},done(){}}},syncOverlay:()=>{suggestion=false;},clearTimeout(){},document:{activeElement:{},body:{children:[]}},offer(){throw Error('unexpected offer');}};
   vm.createContext(context);
   vm.runInContext(between(ui,'  function suspend()','  async function providers()')+'\nsuspend()',context);
   assert(!context.resume.hidden);on=false;context.resume.onclick();assert(context.resume.hidden&&overlay.hidden&&resumed===0,'AI off cannot restore suspended setup');
@@ -74,10 +74,10 @@ async function renderer() {
   await context.close(false);assert(suggestion&&focuses===1,'restoring address focus can retain the global overlay');
   context.mode='tour';await context.close(false,false);assert(!suggestion&&focuses===1,'capture close does not reopen address suggestions');
   context.mode='tour';overlay.hidden=false;let cleanup;
-  context.dot.welcome.visible=()=>new Promise(resolve=>{cleanup=resolve;});
+  context.epoch.welcome.visible=()=>new Promise(resolve=>{cleanup=resolve;});
   const closing=context.close(false,false);assert(!overlay.hidden,'the callout stays over the native example until cleanup is acknowledged');cleanup({ok:true});await closing;assert(overlay.hidden);
   let calls=0;
-  const submit=vm.runInNewContext('('+between(ui,'row.onsubmit = async e => {',';\n        group.append').replace('row.onsubmit = ','')+')',{save:{disabled:false},input,aiOn:()=>false,mode:'providers',dot:{welcome:{key:()=>{calls++;}}}});
+  const submit=vm.runInNewContext('('+between(ui,'row.onsubmit = async e => {',';\n        group.append').replace('row.onsubmit = ','')+')',{save:{disabled:false},input,aiOn:()=>false,mode:'providers',epoch:{welcome:{key:()=>{calls++;}}}});
   await submit({preventDefault(){}});assert(calls===0&&input.value==='','AI off drops a stale form submission');
 }
 async function keyBoundary() {
@@ -103,7 +103,7 @@ async function choicesAndTransitions() {
   key('ArrowDown');key('Enter');assert.equal(picked,'minimal');
   let release,paints=0,route;
   Object.assign(context,{mode:'tour',moving:false,ready:true,index:0,revision:1,next:{},back:{},steps:[{route:'shield'},{route:'shell'}],call:p=>p,
-    dot:{welcome:{route:value=>{route=value;return new Promise(resolve=>{release=resolve;});}}},paint(){paints++;context.revision++;}});
+    epoch:{welcome:{route:value=>{route=value;return new Promise(resolve=>{release=resolve;});}}},paint(){paints++;context.revision++;}});
   vm.createContext(context);vm.runInContext(between(ui,'  async function move(','  function paint()'),context);
   let pending=context.move(1);assert.equal(route,'shell');assert.equal(context.index,0,'Shield remains showing until main closes its example');assert(context.next.disabled);
   await context.move(1);assert.equal(paints,0,'repeated Next cannot skip cleanup');release({ok:true});await pending;assert.equal(context.index,1);assert.equal(paints,1);
@@ -112,7 +112,7 @@ async function choicesAndTransitions() {
   Object.assign(context,{index:0,steps:[{route:'shield'},{route:'shell'}]});pending=context.move(1);context.revision++;context.mode='welcome';release({ok:true});await pending;assert.equal(context.index,0,'late cleanup cannot paint over a new sheet');
   let startReady;const routes=[];
   Object.assign(context,{mode:'tour',moving:false,ready:true,index:0,starting:new Promise(resolve=>{startReady=resolve;}),performance:{now:()=>0},position(){},
-    dot:{welcome:{route:value=>{routes.push(value);return new Promise(resolve=>{release=resolve;});}}}});
+    epoch:{welcome:{route:value=>{routes.push(value);return new Promise(resolve=>{release=resolve;});}}}});
   vm.runInContext(between(ui,'  async function pollRoute(','  function position()'),context);
   const oldPoll=context.pollRoute(true);pending=context.move(1);startReady();await oldPoll;
   assert.deepEqual(routes,['shell'],'a late route poll cannot reopen Shield after exit cleanup starts');release({ok:true});await pending;

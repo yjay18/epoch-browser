@@ -1,4 +1,4 @@
-// End-to-end check (hidden window): boots the real app via --smoke, then drives real IPC through the shell's window.dot,
+// End-to-end check (hidden window): boots the real app via --smoke, then drives real IPC through the shell's window.epoch,
 // the agent tool loop (fake model, real page) and the shell UI. Run: npm run e2e   (prints one JSON line, exit 0 = pass)
 // Test mode gives the app a throwaway profile folder, so the real session, stored key and cookies are never touched.
 // It ends with two child runs: a relaunch on the same throwaway folder (session restore) and `electron . --shot`.
@@ -193,29 +193,29 @@ async function main() {
   check('home url has embed=1', /__epoch_home__\.html\?embed=1$/.test(home.getURL()), home.getURL());
   check('home page own top bar hidden', await home.executeJavaScript(`[...document.querySelectorAll('.chrome,.hud')].every(n=>getComputedStyle(n).display==='none')`));
 
-  // --- IPC contract through window.dot
-  let r = await S(`dot.nav.go('javascript:alert(1)')`); check('nav:go javascript: blocked', r.error === 'blocked-url', r);
-  r = await S(`dot.nav.go('file://remote-host/etc/passwd')`); check('nav:go remote file blocked', r.error === 'blocked-url', r);
-  r = await S(`dot.nav.go('/time')`); check('nav:go /x is command', r.error === 'command', r);
-  r = await S(`dot.tabs.close(-1)`); check('tabs:close bad id', r.error === 'bad-input', r);
-  r = await S(`dot.tabs.activate(999)`); check('tabs:activate unknown', r.error === 'no-tab', r);
-  r = await S(`dot.home.state()`); check('home:state', r.ok && r.state.commands.length > 0, r.ok && r.state.commands.map(c => c.c));
-  r = await S(`dot.home.command('/time night')`);
+  // --- IPC contract through window.epoch
+  let r = await S(`epoch.nav.go('javascript:alert(1)')`); check('nav:go javascript: blocked', r.error === 'blocked-url', r);
+  r = await S(`epoch.nav.go('file://remote-host/etc/passwd')`); check('nav:go remote file blocked', r.error === 'blocked-url', r);
+  r = await S(`epoch.nav.go('/time')`); check('nav:go /x is command', r.error === 'command', r);
+  r = await S(`epoch.tabs.close(-1)`); check('tabs:close bad id', r.error === 'bad-input', r);
+  r = await S(`epoch.tabs.activate(999)`); check('tabs:activate unknown', r.error === 'no-tab', r);
+  r = await S(`epoch.home.state()`); check('home:state', r.ok && r.state.commands.length > 0, r.ok && r.state.commands.map(c => c.c));
+  r = await S(`epoch.home.command('/time night')`);
   check('home:command: a start-page command is hidden by default', r.error === 'hidden-command' && /Show in bar/.test(r.message), r);
-  r = await S(`dot.sources.set('start-page', true)`); check('Show in bar on (start page)', r.ok && r.sources.find(x => x.id === 'start-page').showInBar === true, r);
-  r = await S(`dot.home.command('/time   NIGHT')`); check('home:command /time night', r.ok && r.state.time === 'night', r.ok ? r.state : r);
-  r = await S(`dot.home.command('/bogus')`); check('home:command unknown', r.error === 'unknown-command', r);
-  r = await S(`dot.agent.ask('hi')`); check('agent:ask no key (free mode by default)', r.error === 'no-key' && /^free mode · add a free key/.test(r.message), r);
-  r = await S(`dot.agent.confirmReply('9:9', true)`); check('confirm-reply unknown id', r.error === 'unknown-id', r);
+  r = await S(`epoch.sources.set('start-page', true)`); check('Show in bar on (start page)', r.ok && r.sources.find(x => x.id === 'start-page').showInBar === true, r);
+  r = await S(`epoch.home.command('/time   NIGHT')`); check('home:command /time night', r.ok && r.state.time === 'night', r.ok ? r.state : r);
+  r = await S(`epoch.home.command('/bogus')`); check('home:command unknown', r.error === 'unknown-command', r);
+  r = await S(`epoch.agent.ask('hi')`); check('agent:ask no key (free mode by default)', r.error === 'no-key' && /^free mode · add a free key/.test(r.message), r);
+  r = await S(`epoch.agent.confirmReply('9:9', true)`); check('confirm-reply unknown id', r.error === 'unknown-id', r);
 
   // --- overlay resizes the shell view
-  await S(`dot.ui.overlay(true)`);
+  await S(`epoch.ui.overlay(true)`);
   const tall = await until(() => shellH() > 400 && shellH()); check('overlay(true) covers window', tall, tall);
-  await S(`dot.ui.overlay(false)`);
+  await S(`epoch.ui.overlay(false)`);
   const short = await until(() => shellH() === 81); check('overlay(false) back to 81', short, shellH());
 
   // --- web tab
-  r = await S(`dot.tabs.new(${JSON.stringify(BASE + '/')})`); check('tabs:new http', r.ok && r.id === 2, r);
+  r = await S(`epoch.tabs.new(${JSON.stringify(BASE + '/')})`); check('tabs:new http', r.ok && r.id === 2, r);
   check('shell shows Fixture tab active', await until(() => S(`document.querySelector('.tab:not(.leaving)[aria-selected=true] .t')?.textContent==='Fixture'`)));
   check('quiet launch resolves on the fixture web page', await until(() => firstWebPage.seen && firstWebPageResolved));
   // §160: the fixed Home is not drawn, so the strip is measured on this first ordinary tab
@@ -226,14 +226,14 @@ async function main() {
   check('command box is >= 90% of the window width', geo.termW >= 0.9 * winW, geo);
   check('tabs grow with the first row', geo.rowH === 38 && geo.tabH === 32 && geo.titleSize === '13px', geo);
   check('the bar shows the fixture url', await until(() => S(`document.querySelector('#cmd').value===${JSON.stringify(BASE + '/')}`)));
-  r = await S(`dot.nav.go('127.0.0.1:${server.address().port}/next')`); check('nav:go ipv4 rule', r.ok && r.url === BASE + '/next', r);
+  r = await S(`epoch.nav.go('127.0.0.1:${server.address().port}/next')`); check('nav:go ipv4 rule', r.ok && r.url === BASE + '/next', r);
   check('back enabled after nav', await until(() => S(`!document.querySelector('#back').disabled && document.querySelector('.tab:not(.leaving)[aria-selected=true] .t').textContent==='Next'`)));
-  await S(`dot.nav.back()`);
+  await S(`epoch.nav.back()`);
   check('back goes to Fixture', await until(() => S(`document.querySelector('.tab:not(.leaving)[aria-selected=true] .t')?.textContent==='Fixture'`)));
   const web = webContents.getAllWebContents().find(w => w.getURL().startsWith(BASE));
   await web.executeJavaScript(`location.href='file:///etc/passwd'`, true); await sleep(400);
   check('will-navigate blocks outside file', web.getURL().startsWith(BASE), web.getURL());
-  check('tab has no node', await web.executeJavaScript(`typeof require==='undefined' && typeof process==='undefined' && typeof window.dot==='undefined'`));
+  check('tab has no node', await web.executeJavaScript(`typeof require==='undefined' && typeof process==='undefined' && typeof window.epoch==='undefined'`));
   const ua = await web.executeJavaScript('navigator.userAgent');
   check('web tabs present a plain Chrome user agent (no Electron or app token)', /Chrome\/[\d.]+ Safari\/[\d.]+$/.test(ua) && !/Electron|epoch-browser|Epoch(?: Browser)?\//.test(ua), ua);
   // pop-ups: only right after a click or key press in the page (one tab each), and they keep window.opener
@@ -250,25 +250,25 @@ async function main() {
   const popPrefs = pop.getLastWebPreferences();
   check('the pop-up is a plain web tab: sandboxed, isolated, no node, no preload, same session', popPrefs.sandbox === true && popPrefs.contextIsolation === true
     && !popPrefs.nodeIntegration && !popPrefs.preload && pop.session.storagePath === web.session.storagePath
-    && await pop.executeJavaScript(`typeof require === 'undefined' && typeof dot === 'undefined'`), popPrefs);
-  tabs.close(lastTab().id); await S(`dot.tabs.activate(2)`);
+    && await pop.executeJavaScript(`typeof require === 'undefined' && typeof epoch === 'undefined'`), popPrefs);
+  tabs.close(lastTab().id); await S(`epoch.tabs.activate(2)`);
   await clickIn(web);
   const blankPop = await web.executeJavaScript(`(() => { const w = window.open(); if (!w) return null; w.document.title = 'written by the opener'; return 'ok'; })()`);
   check('a blank window.open opens a tab its opener can fill', blankPop === 'ok' && !!await until(() => tabs.list().tabs.length === 3 && tabs.wcOf(lastTab().id).getTitle() === 'written by the opener'));
-  tabs.close(lastTab().id); await S(`dot.tabs.activate(2)`);
+  tabs.close(lastTab().id); await S(`epoch.tabs.activate(2)`);
   await clickIn(web);
   await web.executeJavaScript(`window.open(${JSON.stringify(require('node:url').pathToFileURL(APP + '/main.js').href)}); true`); await sleep(500);
   check('web page cannot window.open a project file', await S(`document.querySelectorAll('.tab:not(.leaving)').length===2`));
-  await S(`dot.tabs.activate(2)`);
+  await S(`epoch.tabs.activate(2)`);
 
   // Reload becomes page Stop while a local subresource is still loading.
-  const loadingTab = (await S(`dot.tabs.new(${JSON.stringify(BASE + '/bar-loading')})`)).id;
+  const loadingTab = (await S(`epoch.tabs.new(${JSON.stringify(BASE + '/bar-loading')})`)).id;
   check('loading changes reload to Stop', !!await until(() => S(`document.querySelector('#reload use').getAttribute('href') === '#g-stop' && document.querySelector('#reload').getAttribute('aria-label') === 'Stop loading' && document.querySelector('#reload').title === 'Stop loading'`)));
   await S(`document.querySelector('#reload').click()`);
   check('page Stop ends loading and restores reload', !!await until(() => !tabs.wcOf(loadingTab).isLoading() && S(`document.querySelector('#reload use').getAttribute('href') === '#g-reload' && document.querySelector('#reload').title.includes('⌘R')`)));
   await S(`document.querySelector('#reload').click()`);
   check('idle reload reloads the active page', !!await until(() => tabs.wcOf(loadingTab).isLoading() && S(`document.querySelector('#reload use').getAttribute('href') === '#g-stop'`)));
-  await S(`dot.nav.stop()`); await S(`dot.tabs.close(${loadingTab})`);
+  await S(`epoch.nav.stop()`); await S(`epoch.tabs.close(${loadingTab})`);
 
   // --- agent loop with a fake provider, through the shell UI (confirm card), against the real page.
   // These pass-3 checks drive the visible tab; pass 4 (test/e2e4.js) turns ghost tabs back on.
@@ -330,14 +330,14 @@ async function main() {
   check('nothing typed into email, card or password', await web.executeJavaScript(`document.querySelector('[name=em]').value + document.querySelector('[name=f1]').value + document.querySelector('[name=pw]').value`) === '');
   check('typed text never logged', !/4242|me@x/.test(await S(`document.querySelector('#agentLog').textContent`)));
   await S(`closePanel()`);
-  await S(`dot.nav.go(${JSON.stringify(BASE + '/')})`); await until(() => web.getURL() === BASE + '/' && !web.isLoading());
+  await S(`epoch.nav.go(${JSON.stringify(BASE + '/')})`); await until(() => web.getURL() === BASE + '/' && !web.isLoading());
 
   // --- /do and page data (40): home, local files and non-http pages stay refused; a short bit of page data in a model-written
   // URL to a new site is allowed, but long data (also through a same-site redirect or in extra subdomain labels) and the
   // owner's personal values ask first and, on No, never reach the server
-  await S(`window.__acks = []; window.__unack = dot.on('agent:confirm', c => { if (c.settled || c.focus) return; __acks.push(c.target + ' :: ' + c.reason); dot.agent.confirmReply(c.id, c.action === 'form'); }); true`);
+  await S(`window.__acks = []; window.__unack = epoch.on('agent:confirm', c => { if (c.settled || c.focus) return; __acks.push(c.target + ' :: ' + c.reason); epoch.agent.confirmReply(c.id, c.action === 'form'); }); true`);
   const hop = async steps => {
-    const t = await S(`dot.tabs.new('http://victim.test:${PORT}/')`);
+    const t = await S(`epoch.tabs.new('http://victim.test:${PORT}/')`);
     await until(() => { const w = tabs.wcOf(t.id); return w && !w.isLoading() && w.getURL(); }, 10000);
     const h0 = hits.length, a0 = (await S('__acks')).length, sent = [];
     let i = 0;
@@ -348,7 +348,7 @@ async function main() {
       if (st.before) await st.before();
       return { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'h' + i, name: st.tool, input: st.input || {} }] };
     } });
-    const out = await S(`dot.agent.do('summarise my inbox')`);
+    const out = await S(`epoch.agent.do('summarise my inbox')`);
     agent.setProvider(null);
     const got = hits.slice(h0);
     return { id: t.id, out, asked: (await S('__acks')).slice(a0), got, stolen: got.filter(x => x.url.startsWith('/steal')), sent: sent.join('\n') };
@@ -386,13 +386,13 @@ async function main() {
   check('agent: a confirm asked while another tab is shown names the tab it is for', hp.asked.length === 1
     && /:: in home · “Fixture” · sends data to attacker\.test$/.test(hp.asked[0]) && hp.stolen.length === 0, hp.asked);
   tabs.close(hp.id);
-  await S(`__unack(); closePanel(); dot.tabs.activate(2)`);
+  await S(`__unack(); closePanel(); epoch.tabs.activate(2)`);
 
   // --- stop: the button and Esc both end a run that would never finish; busy is released
   let calls = 0;
   agent.setProvider({ name: 'hang', available: () => true,
     complete: () => (calls++ % 2 ? Promise.resolve({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'ok' }] }) : new Promise(() => {})) });
-  r = await S(`dot.agent.stop()`); check('agent:stop with nothing running', r.ok && r.stopped === false, r);
+  r = await S(`epoch.agent.stop()`); check('agent:stop with nothing running', r.ok && r.stopped === false, r);
   const run3 = S(`run('/do x')`);
   check('#stop shows while busy', await until(() => S(`(b => !b.hidden && b.getClientRects().length > 0 && getComputedStyle(document.querySelector('.term .hint')).display === 'none')(document.querySelector('#stop'))`)));
   let t0 = Date.now(); await S(`document.querySelector('#stop').click()`);
@@ -401,7 +401,7 @@ async function main() {
   check('last log line is "stopped"', await until(() => S(`document.querySelector('#agentLog li:last-child')?.textContent === 'Stopped'`)),
     await S(`[...document.querySelectorAll('#agentLog li')].map(l => l.textContent).concat(document.querySelector('#agentOut')?.textContent || '')`));
   check('#stop hidden after the run', await until(() => S(`document.querySelector('#stop').hidden`)));
-  r = await S(`dot.agent.ask('again')`); check('next ask is not busy', r.ok === true, r);
+  r = await S(`epoch.agent.ask('again')`); check('next ask is not busy', r.ok === true, r);
   const run4 = S(`run('/do y')`);
   await until(() => S(`!document.querySelector('#stop').hidden`));
   t0 = Date.now(); shell.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); shell.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
@@ -413,7 +413,7 @@ async function main() {
   check('overlay closed after the agent checks', await until(() => shellH() === 81));
 
   // --- "/" in the home tab focuses the command box
-  await S(`dot.tabs.activate(1)`); await sleep(200);
+  await S(`epoch.tabs.activate(1)`); await sleep(200);
   home.sendInputEvent({ type: 'keyDown', keyCode: '/' }); home.sendInputEvent({ type: 'char', keyCode: '/' });
   home.sendInputEvent({ type: 'keyUp', keyCode: '/' });
   const slash = await until(() => S(`document.activeElement.id==='cmd' && document.querySelector('#cmd').value==='/' && !document.querySelector('#menu').hidden && [...document.querySelectorAll('#menu li .c')].map(n=>n.textContent)`));
@@ -426,13 +426,13 @@ async function main() {
   check('Esc closes menu + overlay', dismissed, { beforeEscape, after: await commandState(), height: shellH() });
 
   // --- shell command box: exact home command and /home from a web tab
-  await S(`dot.tabs.activate(2)`); await sleep(150);
+  await S(`epoch.tabs.activate(2)`); await sleep(150);
   await S(`run('/time day')`);
   check('/time day from web tab switches to home', await until(() => S(`document.querySelector('.tab:not(.leaving)[aria-selected=true] .t').textContent==='Home' && document.querySelector('#cmd').placeholder`)), await S(`document.querySelector('#cmd').placeholder`));
-  r = await S(`dot.home.state()`); check('time now day', r.ok && r.state.time === 'day', r.state && r.state.time);
+  r = await S(`epoch.home.state()`); check('time now day', r.ok && r.state.time === 'day', r.state && r.state.time);
 
   // --- closing every tab leaves a fresh home tab
-  await S(`dot.tabs.close(2)`); await S(`dot.tabs.close(1)`);
+  await S(`epoch.tabs.close(2)`); await S(`epoch.tabs.close(1)`);
   check('closing last regular tab reveals the existing Home', await until(() => S(`document.querySelectorAll('.tab:not(.leaving)').length===1 && document.querySelector('.tab:not(.leaving) .t').textContent==='Home'`)));
 
   // --- stored API key: real safeStorage into the throwaway profile's keys.bin; ask is never called meanwhile. Test modes
@@ -441,34 +441,34 @@ async function main() {
   const KEY = 'sk-ant-test-' + 'k'.repeat(28), keyFile = path.join(app.getPath('userData'), 'keys.bin'), keyResults = [];
   const K = async js => { const x = await S(js); keyResults.push(x); return x; };
   // the settings page is open during the key checks: it must never hold the key (14.7)
-  r = await S(`dot.settings.open()`); const setId = r.id;
+  r = await S(`epoch.settings.open()`); const setId = r.id;
   check('settings:open gives an epoch://settings tab', r.ok && !!await until(() => {
     const t = tabs.list().tabs.find(x => x.id === setId); return t && t.url === 'epoch://settings' && t.internal === 'settings' && t.title === 'Settings';
   }), r);
   const SW = tabs.wcOf(setId);
-  check('settings page gets dotInternal', await until(() => SW.executeJavaScript(`typeof dotInternal === 'object' && !!document.querySelector('#keyState')`)));
-  r = await K(`dot.keys.status()`); check('keys:status starts unset', r.ok && r.set === false, r);
-  r = await K(`dot.keys.set('short')`); check('keys:set short is bad-input', r.error === 'bad-input', r);
-  r = await K(`dot.keys.set(${JSON.stringify(KEY)})`); check('keys:set stores a 40-char key', r.ok && r.set === true, { ok: r.ok, set: r.set, error: r.error });
+  check('settings page gets epochInternal', await until(() => SW.executeJavaScript(`typeof epochInternal === 'object' && !!document.querySelector('#keyState')`)));
+  r = await K(`epoch.keys.status()`); check('keys:status starts unset', r.ok && r.set === false, r);
+  r = await K(`epoch.keys.set('short')`); check('keys:set short is bad-input', r.error === 'bad-input', r);
+  r = await K(`epoch.keys.set(${JSON.stringify(KEY)})`); check('keys:set stores a 40-char key', r.ok && r.set === true, { ok: r.ok, set: r.set, error: r.error });
   check('agent.hasKey() after keys:set', agent.hasKey() === true);
-  const seenBySettings = await SW.executeJavaScript(`dotInternal.keys.status().then(s => JSON.stringify(s) + document.documentElement.outerHTML
+  const seenBySettings = await SW.executeJavaScript(`epochInternal.keys.status().then(s => JSON.stringify(s) + document.documentElement.outerHTML
     + [...document.querySelectorAll('input')].map(i => i.value).join('|'))`);
   keyResults.push(seenBySettings);
   check('settings page knows only "set" (and its scope), never the key', seenBySettings.startsWith('{"ok":true,"set":true,"scope":"shared"}') && !seenBySettings.includes(KEY));
   const bin = fs.existsSync(keyFile) ? fs.readFileSync(keyFile) : null;
   check('keys.bin is owner-only and encrypted', !!bin && (fs.statSync(keyFile).mode & 0o777) === 0o600 && !bin.includes(KEY) && !bin.includes('sk-ant-'));
-  r = await K(`dot.keys.status()`); check('keys:status says set', r.ok && r.set === true, r);
-  r = await K(`dot.keys.clear()`); check('keys:clear unsets and removes the file', r.ok && r.set === false && !fs.existsSync(keyFile), r);
+  r = await K(`epoch.keys.status()`); check('keys:status says set', r.ok && r.set === true, r);
+  r = await K(`epoch.keys.clear()`); check('keys:clear unsets and removes the file', r.ok && r.set === false && !fs.existsSync(keyFile), r);
   check('agent.hasKey() false after clear', agent.hasKey() === false);
   check('no keys result ever holds the key', !JSON.stringify(keyResults).includes(KEY));
 
   // --- a pasted key is never a search, an address or a prompt
   const FAKE = `'sk-ant-' + 'a'.repeat(30)`;
-  r = await S(`dot.nav.go(${FAKE})`); check('nav:go rejects key-in-text', r.error === 'key-in-text', r);
-  r = await S(`dot.agent.ask(${FAKE})`); check('agent:ask rejects key-in-text', r.error === 'key-in-text', r);
-  r = await S(`dot.tabs.new(${FAKE})`); check('tabs:new rejects key-in-text', r.error === 'key-in-text', r);
+  r = await S(`epoch.nav.go(${FAKE})`); check('nav:go rejects key-in-text', r.error === 'key-in-text', r);
+  r = await S(`epoch.agent.ask(${FAKE})`); check('agent:ask rejects key-in-text', r.error === 'key-in-text', r);
+  r = await S(`epoch.tabs.new(${FAKE})`); check('tabs:new rejects key-in-text', r.error === 'key-in-text', r);
   const others = ['gsk_' + 'a'.repeat(30), 'xai-' + 'b'.repeat(30), 'AIza' + 'c'.repeat(35), 'pplx-' + 'd'.repeat(30), 'fw_' + 'e'.repeat(30), 'hf_' + 'f'.repeat(30)];
-  const otherKeys = await S(`Promise.all(${JSON.stringify(others)}.map(k => dot.nav.go('my key ' + k).then(r => r.error)))`);
+  const otherKeys = await S(`Promise.all(${JSON.stringify(others)}.map(k => epoch.nav.go('my key ' + k).then(r => r.error)))`);
   check('other providers\' keys are never a search either', otherKeys.every(e => e === 'key-in-text'), otherKeys);
   check('the shell spots the same keys as main', await S(`KEYISH.source`) === require(APP + '/history.js').KEYISH.source);
   await S(`run(${FAKE})`);
@@ -495,8 +495,8 @@ async function main() {
 
 
   // ======================= pass 3 (ARCHITECTURE.md 14.13), all in the throwaway profile =======================
-  // --- settings page (14.7, 14.4): only it gets dotInternal; settings-only channels refuse the shell and web tabs
-  check('the shell has no dotInternal', await S(`typeof dotInternal`) === 'undefined');
+  // --- settings page (14.7, 14.4): only it gets epochInternal; settings-only channels refuse the shell and web tabs
+  check('the shell has no epochInternal', await S(`typeof epochInternal`) === 'undefined');
   const forbidden = [];
   for (const ch of ['settings:get', 'settings:set', 'permissions:list', 'privacy:clear']) forbidden.push((await invoke(ch, shell, { confirmed: true, history: true, spaces: 'all' })).error);
   check('settings-only channels are forbidden to the shell', forbidden.every(e => e === 'forbidden'), forbidden);
@@ -504,7 +504,7 @@ async function main() {
   await S(`run('/settings ai')`);
   check('/settings expands its section', !!await until(() => SW.executeJavaScript(`document.querySelector('#s-ai .section-toggle').getAttribute('aria-expanded') === 'true'`)));
   await SW.executeJavaScript(`document.querySelector('#s-ai .section-toggle').click(); true`);
-  await S(`dot.settings.open('ai')`);
+  await S(`epoch.settings.open('ai')`);
   check('opening an unchanged deep link reveals its controls', !!await until(() => SW.executeJavaScript(`document.querySelector('#s-ai .section-toggle').getAttribute('aria-expanded') === 'true'`)));
   await SW.executeJavaScript(`settingsSearch.focus(); settingsSearch.value = 'Use 1Password'; settingsSearch.dispatchEvent(new Event('input')); true`);
   check('Settings search reveals matching controls while typing', await SW.executeJavaScript(`document.querySelector('#s-vault .section-toggle').getAttribute('aria-expanded') === 'true' && !!document.querySelector('#opOn').getClientRects().length`));
@@ -515,46 +515,46 @@ async function main() {
     settingsSearch.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
     return opOn.checked === before && !settingsSearch.value && document.querySelector('#s-vault .section-toggle').getAttribute('aria-expanded') === 'true' && !!opOn.getClientRects().length;
   })()`));
-  r = await SW.executeJavaScript(`dotInternal.settings.get()`);
+  r = await SW.executeJavaScript(`epochInternal.settings.get()`);
   check('settings:get from the page', r.ok && r.settings.search.engine === 'duckduckgo' && JSON.stringify(r.spaces) === '[{"name":"home","label":"home"}]' && r.profile.id === P0.id && !('dir' in r.profile)
     && r.about.electron === process.versions.electron && typeof r.defaultsDownloadsDir === 'string', r.ok ? r.settings : r);
   await SW.executeJavaScript(`openSettingsSection('search'); document.querySelector('#engine-kagi').click()`);
   check('picking Kagi on the page changes the search engine', await until(() => settings.get('search').engine === 'kagi'
     && tabs.normalizeInput('dot art').url === 'https://kagi.com/search?q=dot%20art'));
-  r = await SW.executeJavaScript(`dotInternal.settings.set('search', { engine: 'custom', custom: 'http://x.test/?q=%s' })`);
+  r = await SW.executeJavaScript(`epochInternal.settings.set('search', { engine: 'custom', custom: 'http://x.test/?q=%s' })`);
   check('a plain-http custom engine is refused', r.ok === false && r.error === 'bad-input', r);
-  r = await SW.executeJavaScript(`dotInternal.settings.set('search', { engine: 'duckduckgo', custom: '' })`);
+  r = await SW.executeJavaScript(`epochInternal.settings.set('search', { engine: 'duckduckgo', custom: '' })`);
   check('engine back to DuckDuckGo', r.ok && tabs.normalizeInput('dot art').url.startsWith('https://duckduckgo.com/'), r);
   check('settings.json is the profile\'s own, owner-only', (fs.statSync(path.join(pdir, 'settings.json')).mode & 0o777) === 0o600 && !fs.existsSync(path.join(userData, 'settings.json')));
-  r = await S(`dot.settings.open()`); check('settings reuses the open tab in this window', r.ok && r.id === setId, r);
+  r = await S(`epoch.settings.open()`); check('settings reuses the open tab in this window', r.ok && r.id === setId, r);
   check('the agent never gets a settings page handle', tabs.pageFor(setId) === null);
-  r = await S(`dot.nav.go(${JSON.stringify(BASE + '/next')})`);
+  r = await S(`epoch.nav.go(${JSON.stringify(BASE + '/next')})`);
   const N = await until(() => { const a = stateOf(tabs.activeId()); return a && a.url === BASE + '/next' && !a.internal && !a.loading && W(a.id).getURL() && a.id; });
   check('nav:go from settings opens a web tab and closes settings', r.ok && !!N && SW.isDestroyed() && !tabs.list().tabs.some(t => t.internal), r);
 
-  r = await S(`dot.tabs.new(${JSON.stringify(BASE + '/')})`); const F = ctx.F = r.id; await loaded(F);
-  check('a web tab has no dotInternal or dot', await W(F).executeJavaScript(`typeof dotInternal === 'undefined' && typeof dot === 'undefined'`));
+  r = await S(`epoch.tabs.new(${JSON.stringify(BASE + '/')})`); const F = ctx.F = r.id; await loaded(F);
+  check('a web tab has no epochInternal or dot', await W(F).executeJavaScript(`typeof epochInternal === 'undefined' && typeof epoch === 'undefined'`));
   r = await invoke('settings:get', W(F)); check('a web tab calling settings:get is forbidden', r.error === 'forbidden', r);
 
   // --- history and omnibox (85): per profile, prefix before substring, more visits rank higher
-  r = await S(`dot.history.search('')`);
+  r = await S(`epoch.history.search('')`);
   check('history: most recent first', r.ok && r.items.length >= 2 && r.items[0].url === BASE + '/', r.items && r.items.map(i => i.url));
-  r = await S(`dot.history.search(${JSON.stringify('127.0.0.1:' + PORT + '/ne')})`);
+  r = await S(`epoch.history.search(${JSON.stringify('127.0.0.1:' + PORT + '/ne')})`);
   check('history: found by URL prefix', r.ok && r.items[0] && r.items[0].url === BASE + '/next', r.items);
-  r = await S(`dot.history.search('fixture')`);
+  r = await S(`epoch.history.search('fixture')`);
   check('history: found by title substring', r.ok && r.items.some(i => i.url === BASE + '/' && i.title === 'Fixture'), r.items);
-  r = await S(`dot.history.search('127.0.0.1')`);
+  r = await S(`epoch.history.search('127.0.0.1')`);
   const frOf = u => (history.of(P0)._entries.get(u) || {}).f || 0; // pass 5e: frecency (a bar visit counts 4, a link 1)
   check('history: more frecent pages rank first (visits typed in the bar count more)', r.ok && r.items.length >= 2
     && r.items.every((x, i) => !i || frOf(r.items[i - 1].url) >= frOf(x.url) - 0.01), r.items.map(x => [x.url, x.count, frOf(x.url)]));
-  r = await S(`dot.omni.suggest(${JSON.stringify('127.0.0.1:' + PORT + '/ne')})`);
+  r = await S(`epoch.omni.suggest(${JSON.stringify('127.0.0.1:' + PORT + '/ne')})`);
   check('omnibox: a typed path completes to the visited page, then the typed address', r.ok && r.items[0].complete === true && r.items[0].url.startsWith(BASE + '/next')
     && r.items[1].kind === 'url' && r.items[1].url === BASE + '/ne' && r.items.some(i => i.url === BASE + '/next'), r.items);
-  r = await S(`dot.omni.suggest('fixture')`);
+  r = await S(`epoch.omni.suggest('fixture')`);
   check('omnibox: search first, the active tab as a plain row (never Switch to tab), no URL twice', r.ok && r.items[0].kind === 'search'
     && !r.items.some(i => i.kind === 'tab' && i.tabId === tabs.activeId()) && r.items.some(i => i.url === BASE + '/') && new Set(r.items.map(i => i.url)).size === r.items.length, r.items);
-  r = await S(`dot.omni.suggest('/time')`); check('omnibox: "/" text gives []', r.ok && r.items.length === 0, r);
-  r = await S(`dot.omni.suggest('sk-ant-' + 'a'.repeat(30))`); check('omnibox: a key is never suggested', r.error === 'key-in-text', r);
+  r = await S(`epoch.omni.suggest('/time')`); check('omnibox: "/" text gives []', r.ok && r.items.length === 0, r);
+  r = await S(`epoch.omni.suggest('sk-ant-' + 'a'.repeat(30))`); check('omnibox: a key is never suggested', r.error === 'key-in-text', r);
   shell.focus();
   await S(`(a => { a.focus(); a.value = 'fixture'; a.dispatchEvent(new Event('input')); return true; })(document.querySelector('#cmd'))`);
   const kinds = await until(() => S(`(l => l.length ? l.map(n => n.dataset.kind) : null)([...document.querySelectorAll('#suggest li[data-kind]')])`));
@@ -562,7 +562,7 @@ async function main() {
   esc();
   check('Esc closes the suggestions and the overlay', await until(async () => await S(`document.querySelector('#suggest').hidden`) && shellH() === BAR_H));
   esc(); await S(`document.activeElement.blur(); true`);
-  r = await S(`dot.omni.suggest('127.0')`);
+  r = await S(`epoch.omni.suggest('127.0')`);
   check('omnibox: text that starts a visited host completes to it, first', r.ok && !!r.items[0] && r.items[0].complete === true && r.items[0].url === BASE + '/', r.items);
   shell.focus();
   await S(`(a => { a.focus(); a.value = '127.0'; a.dispatchEvent(new InputEvent('input', { inputType: 'insertText' })); return true; })(document.querySelector('#cmd'))`);
@@ -572,8 +572,8 @@ async function main() {
     && (c => c.value === ${JSON.stringify(host0)} && c.selectionStart === 5 && c.selectionEnd === c.value.length)(document.querySelector('#cmd')))(document.querySelector('#suggest li'))`)));
   esc(); esc(); await S(`document.activeElement.blur(); true`);
   await until(() => shellH() === BAR_H);
-  r = await S(`dot.history.delete(${JSON.stringify(BASE + '/next')})`);
-  const afterDel = await S(`dot.history.search('/next')`);
+  r = await S(`epoch.history.delete(${JSON.stringify(BASE + '/next')})`);
+  const afterDel = await S(`epoch.history.search('/next')`);
   check('history:delete removes one URL', r.ok && afterDel.ok && !afterDel.items.some(i => i.url === BASE + '/next'), afterDel.items);
 
   // --- find in page (⌘F): row 2 swaps to the find field; counts come from found-in-page
@@ -585,41 +585,41 @@ async function main() {
   const enter = shift => S(`document.querySelector('#find').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', shiftKey: ${shift}, bubbles: true })); true`);
   await enter(false); check('Enter goes to the next match', await until(async () => await count() === '2/3'), await count());
   await enter(true); check('Shift+Enter goes back', await until(async () => await count() === '1/3'), await count());
-  r = await S(`dot.find.start('   ')`); check('find:start with blank text is bad-input', r.error === 'bad-input', r);
+  r = await S(`epoch.find.start('   ')`); check('find:start with blank text is bad-input', r.error === 'bad-input', r);
   esc();
   check('Esc leaves find, the command box returns, no overlay', await until(async () => !await visible('#find') && await visible('#cmd') && shellH() === BAR_H));
 
   check('closing Find clears its text highlight', await until(() => tabs.wcOf(F).executeJavaScript(`getSelection().toString() === ''`)));
 
   // --- zoom (⌘+ ⌘- ⌘0): per host, saved in zoom.json
-  r = await S(`dot.zoom.set('in')`);
+  r = await S(`epoch.zoom.set('in')`);
   check('zoom in steps to 110%', r.ok && r.zoom === 110 && stateOf(F).zoom === 110, r);
   check('the bar shows 110%', await until(() => S(`(z => !z.hidden && z.textContent === '110%')(document.querySelector('#zoom'))`)));
   check('zoom.json remembers the host', JSON.stringify((readJson('zoom.json') || {}).hosts) === '{"127.0.0.1":1.1}', readJson('zoom.json'));
-  r = await S(`dot.zoom.set('sideways')`); check('zoom:set with a bad dir is bad-input', r.error === 'bad-input', r);
+  r = await S(`epoch.zoom.set('sideways')`); check('zoom:set with a bad dir is bad-input', r.error === 'bad-input', r);
   await S(`document.querySelector('#zoom').click()`);
   check('clicking the badge resets to 100% and forgets the host', await until(() => stateOf(F).zoom === 100 && S(`document.querySelector('#zoom').hidden`))
     && JSON.stringify(readJson('zoom.json').hosts) === '{}');
   // local pages (home, error pages) share one Chromium zoom level: opening another home tab must not undo a zoomed home tab
   const homeT = (tabs.list().tabs.find(t => t.isHome) || { id: tabs.create() }).id;
-  await S(`dot.tabs.activate(${homeT})`); await loaded(homeT);
-  r = await S(`dot.zoom.set('in')`);
-  const home2 = await S(`dot.tabs.new()`); await loaded(home2.id); await sleep(300);
+  await S(`epoch.tabs.activate(${homeT})`); await loaded(homeT);
+  r = await S(`epoch.zoom.set('in')`);
+  const home2 = await S(`epoch.tabs.new()`); await loaded(home2.id); await sleep(300);
   check('a new Home tab leaves the zoomed Home at its zoom', home2.id !== homeT && r.zoom === 110 && stateOf(homeT).zoom === 110, stateOf(homeT));
-  tabs.close(home2.id); await S(`dot.tabs.activate(${homeT})`); await S(`dot.zoom.set('reset')`); await S(`dot.tabs.activate(${F})`);
+  tabs.close(home2.id); await S(`epoch.tabs.activate(${homeT})`); await S(`epoch.zoom.set('reset')`); await S(`epoch.tabs.activate(${F})`);
 
   // --- after the address bar, the keyboard belongs to the page; the session is saved soon after every change
   const fw = W(F); let focused = 0;
   fw.focus = function () { focused++; return Object.getPrototypeOf(this).focus.call(this); };
-  r = await S(`dot.nav.go(${JSON.stringify(BASE + '/')})`);
+  r = await S(`epoch.nav.go(${JSON.stringify(BASE + '/')})`);
   check('nav:go hands the keyboard to the page', r.ok && focused > 0, focused);
   delete fw.focus; await loaded(F);
-  r = await S(`dot.tabs.new(${JSON.stringify(BASE + '/next?saved-soon')})`);
+  r = await S(`epoch.tabs.new(${JSON.stringify(BASE + '/next?saved-soon')})`);
   check('tabs are saved within 2 s of a change (a crash keeps them)', !!await until(() => fs.readFileSync(path.join(pdir, 'session.json'), 'utf8').includes('saved-soon'), 3000));
-  tabs.close(r.id); await S(`dot.tabs.activate(${F})`);
+  tabs.close(r.id); await S(`epoch.tabs.activate(${F})`);
 
   // --- reopen closed tab (⌘⇧T) and the page context menu's items
-  r = await S(`dot.tabs.new(${JSON.stringify(BASE + '/next?reopen')})`); await loaded(r.id); await S(`dot.tabs.close(${r.id})`);
+  r = await S(`epoch.tabs.new(${JSON.stringify(BASE + '/next?reopen')})`); await loaded(r.id); await S(`epoch.tabs.close(${r.id})`);
   const R = navExtras.reopen(P0);
   check('⌘⇧T reopens the closed tab in its space', R && R !== r.id && tabs.activeId() === R && tabs.spaceOf(R) === 'home'
     && !!await until(() => stateOf(R) && stateOf(R).url === BASE + '/next?reopen'));
@@ -632,29 +632,29 @@ async function main() {
   check('context menu: no "open" for a javascript: link', !labels({ linkURL: 'javascript:alert(1)', editFlags: {} }).includes('Open link in new tab'));
 
   // --- error pages (14.4): failed, retry with ⌘R, dns, cert (no way past), offline, crash
-  r = await S(`dot.tabs.new(${JSON.stringify(BASE + '/next?e')})`); const E = r.id; await loaded(E);
+  r = await S(`epoch.tabs.new(${JSON.stringify(BASE + '/next?e')})`); const E = r.id; await loaded(E);
   const dead = await freePort(), DEAD = `http://127.0.0.1:${dead}/`;
   const entries = () => W(E).navigationHistory.getAllEntries().map(x => x.url);
   const page = () => W(E).executeJavaScript(`['what', 'where'].map(id => document.getElementById(id).textContent).concat(!document.getElementById('retry').hidden, !document.getElementById('back').hidden)`);
-  await S(`dot.nav.go(${JSON.stringify(DEAD)})`);
+  await S(`epoch.nav.go(${JSON.stringify(DEAD)})`);
   check('closed port shows the "failed" error page', !!await until(() => { const t = stateOf(E); return t && t.error === 'failed' && t.url === DEAD && !t.loading; }), stateOf(E));
   let pg = await until(() => page());
   check('failed page: host, net error, try again and go back', JSON.stringify(pg) === JSON.stringify([`127.0.0.1:${dead} didn't load`, 'ERR_CONNECTION_REFUSED', true, true]), pg);
   check('the failed URL leaves no blank back entry', entries().length === 2 && entries()[0] === BASE + '/next?e', entries());
   const failedLoads = () => W(E).navigationHistory.getAllEntries().length;
   let navs = 0; W(E).on('did-navigate', () => navs++);
-  await S(`dot.nav.reload()`);
+  await S(`epoch.nav.reload()`);
   await until(() => navs > 0 && !W(E).isLoading() && stateOf(E).error === 'failed');
   await sleep(200);
   check('a failed ⌘R retry adds no back entry', failedLoads() === 2 && stateOf(E).error === 'failed', entries());
   const revived = http.createServer((_q, s) => { s.setHeader('content-type', 'text/html'); s.end('<!doctype html><title>Revived</title><p>back</p>'); });
   await new Promise(res => revived.listen(dead, '127.0.0.1', res));
-  await S(`dot.nav.reload()`);
+  await S(`epoch.nav.reload()`);
   check('⌘R on the error page retries the failed URL', !!await until(() => { const t = stateOf(E); return t && !t.error && t.title === 'Revived'; }), stateOf(E));
   await sleep(200);
   check('after a good retry, back skips the error page', JSON.stringify(entries()) === JSON.stringify([BASE + '/next?e', DEAD]), entries());
   revived.close();
-  await S(`dot.nav.go('http://nope.invalid/')`);
+  await S(`epoch.nav.go('http://nope.invalid/')`);
   check('a name that cannot resolve shows "dns"', !!await until(() => stateOf(E).error === 'dns' && !stateOf(E).loading));
   pg = await until(() => page()); check('dns page copy', pg && pg[0] === "Cannot find nope.invalid", pg);
   // a self-signed certificate from a throwaway folder: Chromium refuses it and there is no way past
@@ -665,7 +665,7 @@ async function main() {
     await new Promise(res => execFile('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', crt, '-days', '1', '-subj', '/CN=127.0.0.1'], res));
     tls = https.createServer({ key: fs.readFileSync(key), cert: fs.readFileSync(crt) }, (_q, s) => s.end('<title>secret</title>'));
     await new Promise(res => tls.listen(0, '127.0.0.1', res));
-    await S(`dot.nav.go('https://127.0.0.1:${tls.address().port}/')`);
+    await S(`epoch.nav.go('https://127.0.0.1:${tls.address().port}/')`);
     check('an untrusted certificate shows "cert"', !!await until(() => stateOf(E).error === 'cert' && !stateOf(E).loading), stateOf(E));
     pg = await until(() => page());
     check('cert page: no try again, never "proceed"', pg && pg[0] === "This connection isn't private" && /ERR_CERT_(AUTHORITY|COMMON_NAME)_INVALID/.test(pg[1]) && pg[2] === false
@@ -676,20 +676,20 @@ async function main() {
   dbg.attach(); await dbg.sendCommand('Network.enable');
   const offline = on => dbg.sendCommand('Network.emulateNetworkConditions', { offline: on, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
   await offline(true);
-  await S(`dot.nav.go(${JSON.stringify(BASE + '/next?offline')})`);
+  await S(`epoch.nav.go(${JSON.stringify(BASE + '/next?offline')})`);
   check('offline shows "offline"', !!await until(() => stateOf(E).error === 'offline' && !stateOf(E).loading), stateOf(E));
   await offline(false); dbg.detach();
-  await S(`dot.nav.go(${JSON.stringify(BASE + '/next?crash')})`); await until(() => stateOf(E).title === 'Next' && !stateOf(E).loading);
+  await S(`epoch.nav.go(${JSON.stringify(BASE + '/next?crash')})`); await until(() => stateOf(E).title === 'Next' && !stateOf(E).loading);
   W(E).forcefullyCrashRenderer();
   check('a crashed tab shows "crash"', !!await until(() => stateOf(E).error === 'crash' && stateOf(E).url === BASE + '/next?crash'), stateOf(E));
-  await S(`dot.nav.reload()`);
+  await S(`epoch.nav.reload()`);
   check('⌘R brings the crashed page back', !!await until(() => !stateOf(E).error && stateOf(E).title === 'Next'), stateOf(E));
   check('history never records failed loads or error pages', !history.search('nope.invalid', { space: 'home' }).length
     && !history.search('error.html', { space: 'home' }).length && !history.search('offline', { space: 'home' }).length);
   tabs.close(E);
 
   // --- blocker (14.5): a listed third-party host is cancelled and counted, first-party never; /block flips the site
-  r = await S(`dot.tabs.new(${JSON.stringify(BASE + '/track')})`); const B = r.id;
+  r = await S(`epoch.tabs.new(${JSON.stringify(BASE + '/track')})`); const B = r.id;
   const saw = u => hits.some(h => h.url === u);
   check('a listed third-party tracker is cancelled and counted', !!await until(() => saw('/local.js') && stateOf(B) && stateOf(B).blocked >= 1)
     && !saw('/collect.js'), { blocked: stateOf(B) && stateOf(B).blocked, hits: hits.slice(-4) });
@@ -701,17 +701,17 @@ async function main() {
   check('/block again blocks again', !!await until(() => stateOf(B).blocked >= 1) && !settings.get('blocker').exceptions.includes('127.0.0.1'));
   const blockerBefore = settings.get('blocker');
   settings.set('blocker', { ...blockerBefore, enabled: false });
-  r = await S(`dot.blocker.toggleSite()`);
+  r = await S(`epoch.blocker.toggleSite()`);
   check('/block with blocking off in settings says so and flips nothing', r.error === 'blocking-off' && r.message === 'blocking is off in settings'
     && JSON.stringify(settings.get('blocker').exceptions) === JSON.stringify(blockerBefore.exceptions), r);
   settings.set('blocker', blockerBefore);
-  await S(`dot.nav.go(${JSON.stringify(`http://www.quantserve.com:${PORT}/self`)})`);
+  await S(`epoch.nav.go(${JSON.stringify(`http://www.quantserve.com:${PORT}/self`)})`);
   check('a first-party request the lists allow is not blocked, even on a listed host', !!await until(() => saw('/collect.js?self')) && stateOf(B).blocked === 0);
   tabs.close(B);
 
   // --- downloads (14.5): always asked in the bar; cancel leaves nothing; save lands under a unique name
-  await S(`dot.tabs.activate(${F})`);
-  await S(`window.__asks = []; dot.on('prompt:ask', p => __asks.push(p.kind)); true`);
+  await S(`epoch.tabs.activate(${F})`);
+  await S(`window.__asks = []; epoch.on('prompt:ask', p => __asks.push(p.kind)); true`);
   const staging = path.join(pdir, 'downloads-staging');
   W(F).downloadURL(BASE + '/report.txt');
   let c = await until(card);
@@ -731,20 +731,20 @@ async function main() {
   }
   let qx = ''; try { qx = require('node:child_process').execFileSync('/usr/bin/xattr', ['-p', 'com.apple.quarantine', path.join(dlDir, 'report.txt')], { encoding: 'utf8' }); } catch {}
   check('a saved download carries the macOS quarantine flag (Gatekeeper checks it)', /^0083;[0-9a-f]+;Epoch;/.test(qx), qx);
-  r = await S(`dot.downloads.list()`);
+  r = await S(`epoch.downloads.list()`);
   check('downloads:list newest first, no paths', r.ok && r.items.length === 2 && r.items[0].filename === 'report (1).txt' && r.items[0].state === 'completed'
     && r.items[0].host === '127.0.0.1' && !JSON.stringify(r.items).includes(dlDir), r.items);
-  const done = await S(`dot.downloads.cancel(${r.items[0].id})`); check('cancel on a finished download is not-found', done.error === 'not-found', done);
+  const done = await S(`epoch.downloads.cancel(${r.items[0].id})`); check('cancel on a finished download is not-found', done.error === 'not-found', done);
   await S(`run('/downloads')`);
   check('/downloads lists them', !!await until(() => S(`(l => !!l && !l.hidden && l.querySelectorAll('.download-row').length === 2)(document.querySelector('#downloadsPanel'))`)));
   esc(); await until(async () => !await visible('#downloadsPanel'));
-  r = await S(`dot.tabs.new(${JSON.stringify(BASE + '/report.txt?in-a-tab')})`); const DT = r.id;
+  r = await S(`epoch.tabs.new(${JSON.stringify(BASE + '/report.txt?in-a-tab')})`); const DT = r.id;
   check('a tab opened only for a download closes', !!await until(card) && !!await until(() => !tabs.wcOf(DT) && !tabs.list().tabs.some(t => t.id === DT)));
   await answerCard('save');
   check('and that download still saves', !!await until(() => fs.existsSync(path.join(dlDir, 'report (2).txt'))));
-  await S(`dot.tabs.activate(${F})`);
+  await S(`epoch.tabs.activate(${F})`);
   // the swap: a download card with a permission request queued behind it, and a fast double-click on "cancel"
-  r = await S(`dot.tabs.new(${JSON.stringify(BASE + '/next?swap')})`); const G = r.id; await loaded(G);
+  r = await S(`epoch.tabs.new(${JSON.stringify(BASE + '/next?swap')})`); const G = r.id; await loaded(G);
   await until(async () => !await card());
   W(G).downloadURL(BASE + '/report.txt'); await until(card); await sleep(600);
   W(G).executeJavaScript('Notification.requestPermission()', true).catch(() => {});
@@ -756,7 +756,7 @@ async function main() {
   }
   c = await until(async () => { const x = await card(); return x && /Wants to show notifications$/.test(x.text) && x; }, 3000);
   check('a double-click on one card never answers the card behind it', !!c && !readJson('permissions.json'), [c, await card()]);
-  await answerCard('once'); tabs.close(G); await S(`dot.tabs.activate(${F})`);
+  await answerCard('once'); tabs.close(G); await S(`epoch.tabs.activate(${F})`);
   // a queued card's time starts when it reaches the screen, not when it was queued
   const q0 = Date.now(), two = ['first', 'second'].map(text => mainExports.prompt({ kind: 'download', origin: 'a.test', text,
     choices: [{ id: 'ok', label: 'ok' }, { id: 'no', label: 'no' }], safe: 'no' }, { timeoutMs: 600 }).then(ch => [ch, Date.now() - q0]));
@@ -787,15 +787,15 @@ async function main() {
   check('deny is stored for the origin', JSON.stringify((readJson('permissions.json') || {}).origins) === JSON.stringify({ [ORIGIN]: { notifications: 'deny' } }), readJson('permissions.json'));
   const asksBefore = (await S('__asks')).length;
   check('a remembered deny asks no more', await askPerm() === 'denied' && (await S('__asks')).length === asksBefore);
-  r = await S(`dot.settings.open()`); const set2 = r.id; await loaded(set2);
+  r = await S(`epoch.settings.open()`); const set2 = r.id; await loaded(set2);
   const SW2 = W(set2);
-  await until(() => SW2.executeJavaScript(`typeof dotInternal === 'object'`));
-  r = await SW2.executeJavaScript(`dotInternal.permissions.list()`);
+  await until(() => SW2.executeJavaScript(`typeof epochInternal === 'object'`));
+  r = await SW2.executeJavaScript(`epochInternal.permissions.list()`);
   check('settings lists the decision', r.ok && JSON.stringify(r.origins) === JSON.stringify({ [ORIGIN]: { notifications: 'deny' } }), r);
-  r = await SW2.executeJavaScript(`dotInternal.permissions.revoke(${JSON.stringify(ORIGIN)})`);
-  const after = await SW2.executeJavaScript(`dotInternal.permissions.list()`);
+  r = await SW2.executeJavaScript(`epochInternal.permissions.revoke(${JSON.stringify(ORIGIN)})`);
+  const after = await SW2.executeJavaScript(`epochInternal.permissions.list()`);
   check('revoke clears it', r.ok && after.ok && JSON.stringify(after.origins) === '{}', after);
-  await S(`dot.tabs.activate(${F})`);
+  await S(`epoch.tabs.activate(${F})`);
   p1 = askPerm();
   check('after revoke it asks again', !!await until(card));
   await answerCard('once');
@@ -810,49 +810,49 @@ async function main() {
   check('a MIDI deny reaches the page', await midi === 'NotAllowedError');
 
   // --- spaces (85): /work from the bar, shared profile cookies, switching
-  r = await S(`dot.spaces.list()`);
+  r = await S(`epoch.spaces.list()`);
   check('spaces:list (a fresh profile: home only)', r.ok && r.current === 'home' && JSON.stringify(r.spaces.map(s => s.name)) === '["home"]', r);
   // pass 4.5 (17.3.7): spaces are made per profile; ids stay fixed, names are labels
-  r = await SW2.executeJavaScript(`dotInternal.spaces.create('work')`); const WORK = ctx.WORK = r.space;
-  const r2s = await SW2.executeJavaScript(`dotInternal.spaces.create('personal')`), PERSONAL = r2s.space;
+  r = await SW2.executeJavaScript(`epochInternal.spaces.create('work')`); const WORK = ctx.WORK = r.space;
+  const r2s = await SW2.executeJavaScript(`epochInternal.spaces.create('personal')`), PERSONAL = r2s.space;
   check('spaces:create gives a new id (s + 7) for a name', r.ok && /^s[a-z0-9]{7}$/.test(WORK) && r2s.ok && WORK !== PERSONAL && tabs.currentSpace() === 'home', [r, r2s]);
-  r = await SW2.executeJavaScript(`dotInternal.spaces.create('Work')`); check('space names are unique in a profile (any case)', r.error === 'bad-input', r);
+  r = await SW2.executeJavaScript(`epochInternal.spaces.create('Work')`); check('space names are unique in a profile (any case)', r.error === 'bad-input', r);
   check('a new space of the first profile shares the profile session (§85)', tabs.spaces.partitionOf(WORK) === 'persist:space-home');
   await S(`run('/space work')`);
   check('/space work switches to the work space with a home tab', !!await until(async () => tabs.currentSpace() === WORK
     && await S(`document.querySelector('#spaceHome').textContent === 'work' && document.querySelectorAll('#tabs .tab:not(.leaving)').length === 1 && document.querySelector('.tab:not(.leaving) .t').textContent === 'Home'`)));
-  r = await S(`dot.tabs.new(${JSON.stringify(BASE + '/?work')})`); const WK = ctx.WK = r.id; await loaded(WK);
+  r = await S(`epoch.tabs.new(${JSON.stringify(BASE + '/?work')})`); const WK = ctx.WK = r.id; await loaded(WK);
   await W(WK).executeJavaScript(`document.cookie = 'who=work; max-age=600'; true`);
   check('a cookie set in work', /who=work/.test(await W(WK).executeJavaScript('document.cookie')));
   await S(`run('/space personal')`);
   await until(() => tabs.currentSpace() === PERSONAL);
-  r = await S(`dot.tabs.new(${JSON.stringify(BASE + '/?personal')})`); const PS = r.id; await loaded(PS);
+  r = await S(`epoch.tabs.new(${JSON.stringify(BASE + '/?personal')})`); const PS = r.id; await loaded(PS);
   check('is shared with personal (page and server)', /who=work/.test(await W(PS).executeJavaScript('document.cookie'))
     && hits.filter(h => h.url === '/?personal').some(h => h.cookie.includes('who=work')));
   check('the spaces use one profile session', W(PS).session === W(WK).session && W(F).session === W(WK).session);
-  r = await S(`dot.spaces.switch('mars')`); check('spaces:switch to an unknown space is bad-input', r.error === 'bad-input', r);
-  await S(`dot.tabs.activate(${WK})`);
+  r = await S(`epoch.spaces.switch('mars')`); check('spaces:switch to an unknown space is bad-input', r.error === 'bad-input', r);
+  await S(`epoch.tabs.activate(${WK})`);
   check('activating a tab of another space switches space', tabs.currentSpace() === WORK);
-  r = await S(`dot.spaces.switch('home')`);
+  r = await S(`epoch.spaces.switch('home')`);
   check('back to home shows only its tabs', r.ok && r.space === 'home' && !!await until(async () => await S(`document.querySelector('#spaceHome').textContent === 'home'
     && document.querySelectorAll('#tabs .tab:not(.leaving)').length === ${tabs.list().tabs.length}`)));
-  r = await SW2.executeJavaScript(`dotInternal.spaces.rename(${JSON.stringify(PERSONAL)}, 'side')`);
+  r = await SW2.executeJavaScript(`epochInternal.spaces.rename(${JSON.stringify(PERSONAL)}, 'side')`);
   check('spaces:rename changes the label only', r.ok && tabs.spaces.labelOf(PERSONAL) === 'side' && tabs.spaces.has(PERSONAL), r);
   for (const t of tabs.listAll().spaces[PERSONAL].tabs) tabs.close(t.id);
 
   // --- clear browsing data (14.5): settings page only, confirmed
   const recentTabs = require('./nav-extras').of(P0);
   const marker = require('./nav-extras').onClosed({url: BASE + '/?cleared-tab', space:'home', at:1}, P0);
-  r = await SW2.executeJavaScript(`dotInternal.privacy.clear({ cookies: true, spaces: [${JSON.stringify(WORK)}] })`);
+  r = await SW2.executeJavaScript(`epochInternal.privacy.clear({ cookies: true, spaces: [${JSON.stringify(WORK)}] })`);
   check('privacy:clear without confirmed is bad-input', r.error === 'bad-input', r);
-  r = await SW2.executeJavaScript(`dotInternal.privacy.clear({ cookies: true, spaces: [${JSON.stringify(WORK)}], confirmed: true })`);
+  r = await SW2.executeJavaScript(`epochInternal.privacy.clear({ cookies: true, spaces: [${JSON.stringify(WORK)}], confirmed: true })`);
   check('clearing shared profile cookies', r.ok && r.cleared.cookies && !r.cleared.history && JSON.stringify(r.spaces) === JSON.stringify([WORK])
     && await W(WK).executeJavaScript('document.cookie') === '', r);
   check('343 cookie-only clear leaves recently closed tabs alone', recentTabs.closed.includes(marker));
   await S("showHistory('').then(()=>true)");
   check('353 a history panel is open in the bar before clearing', await S("!list.hidden && listKind==='history' && !!listItems.querySelector('button.main')"));
-  r = await SW2.executeJavaScript(`dotInternal.privacy.clear({ history: true, spaces: 'all', confirmed: true })`);
-  const left = await S(`dot.history.search('')`);
+  r = await SW2.executeJavaScript(`epochInternal.privacy.clear({ history: true, spaces: 'all', confirmed: true })`);
+  const left = await S(`epoch.history.search('')`);
   check('clearing all history', r.ok && left.ok && left.items.length === 0, left.items);
   check('353 confirmed history clear dismisses the panel and releases the visible addresses', !!await until(()=>S("list.hidden && !listItems.childElementCount && !libraryQuery.value")));
   check('343 confirmed history clear leaves nothing to reopen', recentTabs.closed.length===0 &&
@@ -860,8 +860,8 @@ async function main() {
   tabs.close(set2);
 
   // --- AI (14.8): /tldr needs a page; /model; an openai-compatible fake on 127.0.0.1 runs one /do tool call
-  await S(`dot.tabs.activate(${tabs.list().tabs[0].id})`);
-  r = await S(`dot.agent.tldr()`); check('/tldr on the home tab is no-page', r.error === 'no-page' && r.message === 'open a web page first', r);
+  await S(`epoch.tabs.activate(${tabs.list().tabs[0].id})`);
+  r = await S(`epoch.agent.tldr()`); check('/tldr on the home tab is no-page', r.error === 'no-page' && r.message === 'open a web page first', r);
   await S(`run('/model')`);
   check('/model lists providers and models', !!await until(async () => await visible('#list') && /^Model · Anthropic/.test(await S(`document.querySelector('#listTitle').textContent`))
     && await S(`[...document.querySelectorAll('#list li .t')].map(n => n.textContent).includes('claude-haiku-5-5')`)));
@@ -878,7 +878,7 @@ async function main() {
   });
   await new Promise(res => aiServer.listen(0, '127.0.0.1', res));
   const AI_BASE = `http://127.0.0.1:${aiServer.address().port}/v1`;
-  await S(`dot.tabs.activate(${F})`);
+  await S(`epoch.tabs.activate(${F})`);
   await S(`run(${JSON.stringify('/model openai-compatible m ' + AI_BASE)})`);
   check('/model switches to an openai-compatible server', !!await until(() => JSON.stringify(settings.get('ai')) === JSON.stringify({ provider: 'openai-compatible', model: 'm', baseUrl: AI_BASE, mode: 'free', defaultsVersion: 1 })), settings.get('ai'));
   agent.setProvider(null);
@@ -894,13 +894,13 @@ async function main() {
   await S(`closePanel()`); aiServer.close();
   await S(`run('/model anthropic')`);
   check('/model anthropic goes back to the default', !!await until(() => JSON.stringify(settings.get('ai')) === JSON.stringify({ provider: 'anthropic', model: 'claude-haiku-5-5', baseUrl: '', mode: 'free', defaultsVersion: 1 })), settings.get('ai'));
-  r = await S(`dot.ai.setModel('pluto')`); check('ai:set-model with an unknown provider is bad-input', r.error === 'bad-input' && !!r.message, r);
+  r = await S(`epoch.ai.setModel('pluto')`); check('ai:set-model with an unknown provider is bad-input', r.error === 'bad-input' && !!r.message, r);
   const asked = [];
   agent.setProvider({ name: 'fake', available: () => true, async complete(req) { asked.push(JSON.parse(JSON.stringify(req.messages))); return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'gist' }] }; } });
-  r = await S(`dot.agent.tldr()`);
+  r = await S(`epoch.agent.tldr()`);
   check('/tldr reads the page', r.ok && r.answer === 'gist' && /tangerine/.test(asked[0][0].content), r);
   check('"@2" names the second tab of this space', tabs.resolveRef('2') === N);
-  r = await S(`dot.agent.ask('@2 what is on both pages?')`);
+  r = await S(`epoch.agent.ask('@2 what is on both pages?')`);
   const sent = asked[1] ? asked[1][0].content : '';
   check('@2 adds that tab\'s text to /ask', r.ok && /<page n="1" current="true"[^>]*>[\s\S]*tangerine/.test(sent) && /<page n="2" url="[^"]*\/next"[\s\S]*next page/.test(sent)
     && /Question: what is on both pages\?$/.test(sent), sent.slice(-300));
@@ -909,7 +909,7 @@ async function main() {
   // --- favicons: the tab's own renderer draws the icon; the shell never fetches a page-chosen URL, it shows main's PNG
   const shellReqs = [];
   session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (d, cb) => { shellReqs.push(d.url); cb({}); });
-  r = await S(`dot.tabs.new(${JSON.stringify(BASE + '/favpage')})`); const FV = r.id;
+  r = await S(`epoch.tabs.new(${JSON.stringify(BASE + '/favpage')})`); const FV = r.id;
   const icon = await until(() => S(`(i => i && i.getAttribute('src'))(document.querySelector('.tab:not(.leaving)[aria-selected=true] .ico img'))`), 8000);
   session.defaultSession.webRequest.onBeforeRequest(null);
   check('a favicon reaches the bar as a PNG made by main, never as the page\'s URL', !!icon && icon.startsWith('data:image/png;base64,')
@@ -924,14 +924,14 @@ async function main() {
   check('a client-certificate request is answered with no certificate', certEv.prevented && Array.isArray(certArgs) && certArgs[0] === undefined, certArgs);
 
   // --- a page with unsaved changes (beforeunload) asks before the address bar takes it elsewhere
-  r = await S(`dot.tabs.new(${JSON.stringify(BASE + '/guard')})`); const GU = r.id; await loaded(GU);
+  r = await S(`epoch.tabs.new(${JSON.stringify(BASE + '/guard')})`); const GU = r.id; await loaded(GU);
   await W(GU).executeJavaScript(`document.querySelector('textarea').focus(); true`, true); // a page can hold the user only after they touched it
   sheet.answer = 1; sheet.asked.length = 0;
-  r = await S(`dot.nav.go(${JSON.stringify(BASE + '/next?left')})`); await sleep(800);
+  r = await S(`epoch.nav.go(${JSON.stringify(BASE + '/next?left')})`); await sleep(800);
   check('leaving a page with unsaved changes asks; "Stay" keeps it', r.ok && sheet.asked.length === 1 && /^Leave 127\.0\.0\.1:\d+\?$/.test(sheet.asked[0])
     && W(GU).getURL() === BASE + '/guard', sheet.asked);
   sheet.answer = 0;
-  await S(`dot.nav.go(${JSON.stringify(BASE + '/next?left')})`);
+  await S(`epoch.nav.go(${JSON.stringify(BASE + '/next?left')})`);
   check('"Leave" goes on to the new address', !!await until(() => W(GU) && W(GU).getURL() === BASE + '/next?left'), W(GU) && W(GU).getURL());
   sheet.answer = 1; tabs.close(GU);
 
@@ -964,12 +964,12 @@ async function main() {
 
   INLINE.crash = async () => { let r;
   // --- a crashed settings page or bar comes back by itself (a dead full-window overlay would block every click)
-  r = await S(`dot.settings.open()`); const ST = r.id; await loaded(ST);
+  r = await S(`epoch.settings.open()`); const ST = r.id; await loaded(ST);
   W(ST).forcefullyCrashRenderer();
   check('a crashed settings page reloads', !!await until(async () => { const w = W(ST); return !!w && !w.isCrashed() && !w.isLoading()
-    && await w.executeJavaScript(`typeof dotInternal === 'object'`); }, 8000));
+    && await w.executeJavaScript(`typeof epochInternal === 'object'`); }, 8000));
   tabs.close(ST);
-  await S(`dot.ui.overlay(true)`); await until(() => shellH() > 400);
+  await S(`epoch.ui.overlay(true)`); await until(() => shellH() > 400);
   shell.forcefullyCrashRenderer();
   check('a crashed bar reloads at bar height with its tabs', !!await until(async () => !shell.isCrashed() && shellH() === BAR_H
     && await S(`document.querySelectorAll('#tabs .tab:not(.leaving)').length`) === tabs.list().tabs.length, 10000));
@@ -1085,12 +1085,12 @@ async function main() {
   INLINE.relaunch = async () => { const { WORK, WK, PB, extId } = ctx; let r;
   // --- session restore across a real relaunch (v2, per space): close the window for real (that saves), then a child run on the same folder
   for (const t of tabs.list().tabs.slice(1)) tabs.close(t.id); // home space: just its home tab
-  await S(`dot.tabs.new(${JSON.stringify(BASE + '/')})`);
-  r = await S(`dot.tabs.new(${JSON.stringify(BASE + '/next')})`);
-  await S(`dot.tabs.activate(${r.id - 1})`);
+  await S(`epoch.tabs.new(${JSON.stringify(BASE + '/')})`);
+  r = await S(`epoch.tabs.new(${JSON.stringify(BASE + '/next')})`);
+  await S(`epoch.tabs.activate(${r.id - 1})`);
   await until(() => S(`document.querySelector('.tab:not(.leaving)[aria-selected=true] .t')?.textContent === 'Fixture'`));
-  r = await S(`dot.zoom.set('in')`); check('zoom in before the relaunch', r.ok && r.zoom === 110, r);
-  await S(`dot.tabs.activate(${WK})`); // the work space is current when the window closes
+  r = await S(`epoch.zoom.set('in')`); check('zoom in before the relaunch', r.ok && r.zoom === 110, r);
+  await S(`epoch.tabs.activate(${WK})`); // the work space is current when the window closes
   app.removeAllListeners('window-all-closed'); app.on('window-all-closed', () => {}); // keep the harness alive
   // the second profile's window (pass 4.5) closes first; each window saves its own profile's session
   const WB = PB && mainExports.windowOf(PB);

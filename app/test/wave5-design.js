@@ -24,7 +24,7 @@ async function savedNotes() {
   const note={id:'first',title:'Launch review',date:Date.UTC(2026,9,31,17,41,58),host:'meet.example.test',duration:60000,summary:[],decisions:[],actionItems:[{text:'Review the copy'}],openQuestions:[]};
   let rows=[note],reload;
   const api={onChange(fn){reload=fn;},list:async()=>({ok:true,notes:rows,selected:''}),get:async id=>({ok:true,note:rows.find(n=>n.id===id),markdown:'fixture'}),copy:async()=>({ok:true}),remove:async()=>({ok:true}),checklist:async()=>({ok:true})};
-  vm.runInNewContext(fs.readFileSync(require.resolve('../pages/notes.js'),'utf8'),{window:{dotNotes:api},document:{getElementById:id=>nodes[id],createElement:node}});
+  vm.runInNewContext(fs.readFileSync(require.resolve('../pages/notes.js'),'utf8'),{window:{epochNotes:api},document:{getElementById:id=>nodes[id],createElement:node}});
   await new Promise(r=>setImmediate(r));
   assert(nodes.noteList.hidden);assert.equal(nodes.noteView.children[0].textContent,'Launch review','the sole note opens without a hidden picker click');
   assert.deepEqual(nodes.noteView.children[2].children.map(n=>n.textContent),['Copy as Markdown','Add to checklist','Delete']);

@@ -1,7 +1,7 @@
 // Original pixels stay in memory; Epoch style uses the current look palette and no model call.
 'use strict';
 (() => {
-  const api = window.dotImage, $ = id => document.getElementById(id), T = window.DotImageTools;
+  const api = window.epochImage, $ = id => document.getElementById(id), T = window.EpochImageTools;
   let config, busy = false, items = [], shown = 0, generation = 0, request = 0;
   const say = text => { $('status').textContent = text || ''; };
   const element = (tag, text) => { const n = document.createElement(tag); if (text) n.textContent = text; return n; };
@@ -56,5 +56,5 @@
   $('stop').onclick = () => { stop(); say('Stopped'); }; $('size').onchange = estimate; $('more').onclick = () => more();
   document.addEventListener('keydown', e => { if (e.key === 'Escape') stop(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); }); window.addEventListener('pagehide', stop);
-  api.config().then(async r => { if (!r.ok) return say(r.message); config = r; window.dotPanelPresets.addMasks(r.glyphs); $('glyph').innerHTML = window.dotPanelPresets.symbol('art'); estimate(); lock(false); $('make').hidden = r.private || !r.imageGen; if (r.private) return; await refresh(); }).catch(() => say('Art could not open'));
+  api.config().then(async r => { if (!r.ok) return say(r.message); config = r; window.epochPanelPresets.addMasks(r.glyphs); $('glyph').innerHTML = window.epochPanelPresets.symbol('art'); estimate(); lock(false); $('make').hidden = r.private || !r.imageGen; if (r.private) return; await refresh(); }).catch(() => say('Art could not open'));
 })();

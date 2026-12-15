@@ -313,7 +313,7 @@ function closeWindow(W) {
 async function open(W) {
   if (!W || W.welcomeModal || !configured()) return { ok: false, error: 'not-found' };
   await W.shellReady;
-  const result = await W.shellView.webContents.executeJavaScript('window.dotFeedback.open()');
+  const result = await W.shellView.webContents.executeJavaScript('window.epochFeedback.open()');
   if (result?.ok) W.shellView.webContents.focus();
   return result;
 }

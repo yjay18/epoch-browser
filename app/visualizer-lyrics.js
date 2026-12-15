@@ -361,11 +361,11 @@ function playingMedia(expected, seek) {
     .filter(el => Number.isFinite(el.duration) && el.duration > 0 && !el.ended)
     .sort((a, b) => Number(a.paused) - Number(b.paused) || b.duration - a.duration)[0];
   const signature = JSON.stringify([metadata?.title, metadata?.artist, metadata?.album, Math.round(media?.duration)]);
-  const last = globalThis.__dotCue;
+  const last = globalThis.__epochCue;
   if (!last || media !== last.element?.deref() || signature !== last.signature) {
-    globalThis.__dotCue = { element: media && new WeakRef(media), signature, id: (last?.id || 0) + 1 };
+    globalThis.__epochCue = { element: media && new WeakRef(media), signature, id: (last?.id || 0) + 1 };
   }
-  const id = globalThis.__dotCue.id;
+  const id = globalThis.__epochCue.id;
   if (expected !== undefined) {
     if (expected !== id || !media || !Number.isFinite(seek)) return false;
     for (let i = 0; i < media.seekable.length; i++) {

@@ -2,7 +2,7 @@
 'use strict';
 const WORLD = 1021, available = new WeakMap(), watching = new WeakMap(), suppressed = new WeakMap();
 function sitePage(op) {
-  const key = '__dotSiteCaptions';
+  const key = '__epochSiteCaptions';
   const tracks = [];
   function scan(doc) {
     for (const el of doc.querySelectorAll('video,audio')) for (const t of el.textTracks || []) if (['captions','subtitles'].includes(t.kind) && t.cues?.length) tracks.push({ el, t });

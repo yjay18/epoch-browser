@@ -92,6 +92,6 @@
     document.addEventListener(type, (e) => {
       if (e.target.matches('.well input')) syncWells();
     });
-  window.DotSettingsControls = { syncWells };
+  window.EpochSettingsControls = { syncWells };
   syncWells();
 })();

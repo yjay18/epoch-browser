@@ -14,9 +14,9 @@ module.exports = async ({ check, until, P0, mainExports }) => {
     await keys.set('sk-ant-test-titles-' + 'x'.repeat(30), 'anthropic');
     settings.set('ai.mode', 'paid');
     cid = tabs.openChat(); const wc = tabs.wcOf(cid), C = js => wc.executeJavaScript(js);
-    await until(() => !wc.isLoading() && C(`typeof newChat === 'function' && !!window.dotChat`));
-    await C(`newChat(); window.titleDeltas=[]; dotChat.on('chat:delta',d=>titleDeltas.push(d.text)); true`);
-    const send = () => C(`dotChat.send('Reply PONG about this project',{chatId:S.chatId||undefined,provider:'anthropic',model:'claude-haiku-5-5',nonce:S.nonce='title-e2e'})`);
+    await until(() => !wc.isLoading() && C(`typeof newChat === 'function' && !!window.epochChat`));
+    await C(`newChat(); window.titleDeltas=[]; epochChat.on('chat:delta',d=>titleDeltas.push(d.text)); true`);
+    const send = () => C(`epochChat.send('Reply PONG about this project',{chatId:S.chatId||undefined,provider:'anthropic',model:'claude-haiku-5-5',nonce:S.nonce='title-e2e'})`);
     fake.title = 'A PROJECT TITLE!';
     const first = await send(); ids.push(first.chatId);
     check('titles: first reply uses a single request', first.ok && fake.requests.length === 1);
@@ -30,14 +30,14 @@ module.exports = async ({ check, until, P0, mainExports }) => {
     check('titles: no tag reaches the renderer or stored history', await C(`!titleDeltas.join('').includes('<epoch') && !JSON.stringify(S.messages).includes('epoch-title') && !document.querySelector('#log').textContent.includes('epoch-title')`) && !JSON.stringify(chats._chats().find(c => c.id === first.chatId)).includes('epoch-title'));
     await C(`newChat(); true`); fake.title = 'Automatic title';
     const renamed = await send(); ids.push(renamed.chatId);
-    await C(`dotChat.rename(S.chatId,'Owner project')`);
+    await C(`epochChat.rename(S.chatId,'Owner project')`);
     await send(); await send();
     check('titles: manual rename protects reply three', (await chats.getChat(renamed.chatId)).chat.title === 'Owner project' && !JSON.stringify(fake.requests.at(-1).body).includes(T.INSTRUCTION));
     check('titles: no Retitle action exists', await C(`![...document.querySelectorAll('button')].some(b=>/^retitle$/i.test(b.textContent.trim()))`));
     dashboard = dashboards.create('Title fixture', [], {draft:{}});
     await C(`newChat(); dashboardContext(${JSON.stringify(dashboard.id)},'Title fixture'); true`);
     fake.title = 'Dashboard project title';
-    const dash = await C(`dotChat.send('Reply PONG about my dashboard',{provider:'anthropic',model:'claude-haiku-5-5',dashboardId:${JSON.stringify(dashboard.id)},nonce:S.nonce='title-e2e'})`);
+    const dash = await C(`epochChat.send('Reply PONG about my dashboard',{provider:'anthropic',model:'claude-haiku-5-5',dashboardId:${JSON.stringify(dashboard.id)},nonce:S.nonce='title-e2e'})`);
     ids.push(dash.chatId);
     check('titles: dashboard chat shares the same title rule', dash.ok && (await chats.getChat(dash.chatId)).chat.title === 'Dashboard project title' && (await chats.getChat(dash.chatId)).chat.dashboardId === dashboard.id);
   } finally {

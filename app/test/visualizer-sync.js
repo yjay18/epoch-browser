@@ -4,12 +4,12 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-const window = { DotViz: { util: {
+const window = { EpochViz: { util: {
   clamp: (x, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, x)),
   fract: x => x - Math.floor(x)
 } } };
 vm.runInNewContext(fs.readFileSync(require.resolve('../pages/visualizer/audio.js'), 'utf8'), { window });
-const audio = window.DotVizAudio;
+const audio = window.EpochVizAudio;
 const sampleRate = 48000;
 
 // The chorus used to stretch as the viewport widened. On an ultrawide
@@ -35,7 +35,7 @@ const sampleRate = 48000;
 // Deliver a burst of fallback packets to a stalled listener. Only two
 // unstarted buffers may survive, and already-playing audio stays intact.
 {
-  const sandbox = {dotViz:{ onConfig() {} }};
+  const sandbox = {epochViz:{ onConfig() {} }};
   vm.runInNewContext(fs.readFileSync(require.resolve('../pages/visualizer/listener.js'),'utf8'),sandbox);
   const live = new Set(), context = {
     currentTime:0,
@@ -259,7 +259,7 @@ assert.equal(spectrum[35], 0);
 const host = {};
 vm.runInNewContext(fs.readFileSync(require.resolve('../pages/visualizer/host.js'), 'utf8'),
   { window: host, ResizeObserver: class {} });
-const response = host.DotViz.util.createResponse;
+const response = host.EpochViz.util.createResponse;
 const fixture = { spectrum: new Float32Array(128), sub: 0.9, bass: 0.5, high: 0.35,
   mid: 0.5, vocal: { strength: 0.6 }, snare: { strength: 0.8 } };
 fixture.spectrum.fill(0.6, 43, 53);
@@ -298,7 +298,7 @@ assert.equal(response().bands[4], 0);
   const words = Array.from({ length: 16 }, (_, i) => ({ text: 'glow', at: i * .25, content: true }));
   const line = (id, at, n = 16) => { ctx.lyrics.line = { id, at, words: words.slice(0, n), wordSync: true }; };
   const opts = { x: 0, y: -.76, H: 720, W: 1280, rowPx: 66 };
-  const a = rig.DotVizLyricA.create(ctx, stub({ gl }), {});
+  const a = rig.EpochVizLyricA.create(ctx, stub({ gl }), {});
   function draw(slot, t) {
     a.drawText(slot, t, opts);
     assert.ok(uniforms.u_show.every(x => x >= 0 && x <= 1));
@@ -316,8 +316,8 @@ assert.equal(response().bands[4], 0);
   assert.equal(draw(a.cur, 7).filter(x => x >= .98).length, 16);
   assert.equal(Math.max(...draw(a.prev, 7)), 0);
 
-  const b = rig.DotVizLyricB.create(ctx, {});
-  const c = rig.DotVizLyricC.createTrack(ctx);
+  const b = rig.EpochVizLyricB.create(ctx, {});
+  const c = rig.EpochVizLyricC.createTrack(ctx);
   function sung(t, at, expected, seeked) {
     line(5, at, 4);
     b.step({}, t);
@@ -350,7 +350,7 @@ assert.equal(response().bands[4], 0);
   ctx.gl = stub({ gl, drawFullscreen() { lines.push(uniforms.layoutData[2]); } });
   ctx.intensity = 1;
   for (const act of [2, 4, 5, 6, 7, 8]) {
-    const render = rig.DotVizParadoxLyrics.create(ctx, act);
+    const render = rig.EpochVizParadoxLyrics.create(ctx, act);
     if (act === 6) render.camera = { lamp: [1, 2, 3], lens: 1 };
     for (const ratio of [9 / 16, .75, 1, 4 / 3, 16 / 9, 32 / 9]) {
       render.foil = ratio < 1 ? 1 : 0;
@@ -386,8 +386,8 @@ assert.equal(response().bands[4], 0);
 // immediately. Rotation and a change of symmetry have their own time scales.
 {
   let design;
-  const DotViz = { register: d => { design = d; }, util: { TAU: Math.PI * 2, clamp: window.DotViz.util.clamp } };
-  vm.runInNewContext(fs.readFileSync(require.resolve('../pages/visualizer/kaleidoscope.js'), 'utf8'), { DotViz });
+  const EpochViz = { register: d => { design = d; }, util: { TAU: Math.PI * 2, clamp: window.EpochViz.util.clamp } };
+  vm.runInNewContext(fs.readFileSync(require.resolve('../pages/visualizer/kaleidoscope.js'), 'utf8'), { EpochViz });
   const stub = methods => new Proxy(methods, { get: (o, k) => o[k] ?? (() => {}) });
   const traces = [30, 60, 120].map(fps => {
     const u = {};
@@ -457,7 +457,7 @@ assert.equal(response().bands[4], 0);
   const sandbox = { document: { hidden: false }, location: { search: '', hash: '' }, URLSearchParams,
     requestIdleCallback(fn) { pending.set(++serial, fn); return serial; },
     cancelIdleCallback(id) { pending.delete(id); },
-    DotViz: { _paradoxActs: acts, register(d) { design = d; }, util: { ...window.DotViz.util, lerp: (a, b, t) => a + (b - a) * t, createRng: () => () => 0 } } };
+    EpochViz: { _paradoxActs: acts, register(d) { design = d; }, util: { ...window.EpochViz.util, lerp: (a, b, t) => a + (b - a) * t, createRng: () => () => 0 } } };
   vm.runInNewContext(fs.readFileSync(require.resolve('../pages/visualizer/paradox-join.js'), 'utf8'), sandbox);
   const context = { rand: () => 0, mode: 'full', settings: { pace: 1 },
     palette: { id: 'epoch', rgb: Array(3).fill([55, 33, 99]), bgRgb: [5, 6, 8] },
@@ -561,7 +561,7 @@ assert.equal(response().bands[4], 0);
   };
   const surface = { window: {}, document: { createElement: () => ({ getContext: () => gl, addEventListener() {} }) } };
   vm.runInNewContext(fs.readFileSync(require.resolve('../pages/visualizer/gl.js'), 'utf8'), surface);
-  const scope = surface.window.DotVizGL.createScope();
+  const scope = surface.window.EpochVizGL.createScope();
   scope.createProgram('v', 'f');
   assert.deepEqual(events, ['compile 1', 'compile 2', 'link', 'result']);
   bad = 2;
@@ -586,7 +586,7 @@ assert.equal(response().bands[4], 0);
     events.push(query === 9 ? 'poll' : 'result');
     return query === 9 ? completed : !bad;
   };
-  const lazy = surface.window.DotVizGL.createScope();
+  const lazy = surface.window.EpochVizGL.createScope();
   events.length = 0;
   assert.equal(lazy.prepareProgram('v', 'f'), false);
   const queued = [...programs][0];

@@ -2,7 +2,7 @@
 'use strict';
 module.exports = async ({ S: rootS, check, until, mainExports, invoke }) => {
   const profiles = require('../profiles'), last = profiles.lastUsed();
-  const made = await rootS("dot.profiles.create({ name: 'W6 tabs' })");
+  const made = await rootS("epoch.profiles.create({ name: 'W6 tabs' })");
   const P0 = made?.ok && profiles.get(made.id), owner = P0 && await until(() => mainExports.windowOf(P0));
   if (!owner) throw Error('W6 fixture profile did not open');
   await owner.shellReady;
@@ -54,7 +54,7 @@ module.exports = async ({ S: rootS, check, until, mainExports, invoke }) => {
       !!await until(() => S(op + "?.title==='Play' && document.activeElement===" + op)) &&
       await lw.executeJavaScript('!media.paused && intro.paused') && await ow.executeJavaScript('media.paused') && tabs.activeId()===front);
     const oldAudio = await S("tsRows.find(r=>r.id===" + other + ").audio.key");
-    const replay = () => S("dot.tabs.audioResult(" + other + "," + oldAudio + ",'play')");
+    const replay = () => S("epoch.tabs.audioResult(" + other + "," + oldAudio + ",'play')");
     ow.reload();
     check('359 Old Play is invalid during and after a same-address reload', !(await replay()).ok &&
       !!await until(() => ow.executeJavaScript('media.paused && media.currentTime===0').catch(()=>false)) && !(await replay()).ok);

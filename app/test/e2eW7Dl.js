@@ -20,13 +20,13 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
   let page;
   try {
     check('W7 Downloads host stays hidden', !owner.win.isVisible());
-    await until(() => S('!!window.dotDownloadsPanel'));
+    await until(() => S('!!window.epochDownloadsPanel'));
     owner.win.setContentSize(1280, 800);
-    await S(`dotDownloadsPanel.hide();dotDownloadsPanel.fixture(${JSON.stringify(data)})`);
+    await S(`epochDownloadsPanel.hide();epochDownloadsPanel.fixture(${JSON.stringify(data)})`);
     for (const theme of ['dark', 'light']) {
       plugins.configure({ theme: 'dot-' + theme });
       await until(() => S(`document.documentElement.dataset.epochTheme === 'dot-${theme}'`));
-      await S(`dotDownloadsPanel.fixture([]).then(() => dotDownloadsPanel.fixture(${JSON.stringify(data)}))`);
+      await S(`epochDownloadsPanel.fixture([]).then(() => epochDownloadsPanel.fixture(${JSON.stringify(data)}))`);
       await buttonState(theme, 'attention');
       await S("document.getElementById('dl').click();true"); await until(opened);
       await buttonState(theme, 'recent');
@@ -47,7 +47,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
       })()`));
       await S("document.getElementById('dl').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));document.getElementById('dl').click();true");
       check('W7 Downloads ' + theme + ' arrow toggles closed and takes focus', await S("document.getElementById('downloadsPanel').hidden && document.activeElement===document.getElementById('dl') && document.getElementById('dl').getAttribute('aria-expanded')==='false'"));
-      await S(`dotDownloadsPanel.fixture(${JSON.stringify(data)}, Date.now()+30001)`);
+      await S(`epochDownloadsPanel.fixture(${JSON.stringify(data)}, Date.now()+30001)`);
       await buttonState(theme, 'rest');
     }
     await key('Return'); check('W7 Downloads Enter opens from its arrow', !!await until(opened));
@@ -55,16 +55,16 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     check('W7 Downloads arrow keys move between rows', !!await until(() => S("document.activeElement.dataset.id==='8702'")));
     await key('Tab'); check('W7 Downloads Tab reaches row actions', !!await until(() => S("document.activeElement.matches('#downloadsPanel button')")));
     await key('Escape'); check('W7 Downloads Escape closes and restores focus', !!await until(() => S("document.getElementById('downloadsPanel').hidden && document.activeElement===document.getElementById('dl')")));
-    await S('dotDownloadsPanel.show()');
+    await S('epochDownloadsPanel.show()');
     check('W7 Downloads alpha theme tokens still paint an opaque surface', await S(`(() => {
       const p=document.getElementById('downloadsPanel');p.style.setProperty('--panel','rgb(20 20 22 / .2)');const c=getComputedStyle(p).backgroundColor;p.style.removeProperty('--panel');return c.startsWith('color(srgb ') && (!c.includes('/') || parseFloat(c.split('/')[1])===1);
     })()`));
     await S("document.body.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));true");
     check('W7 Downloads outside click closes and restores focus', await S("document.getElementById('downloadsPanel').hidden && document.activeElement===document.getElementById('dl')"));
-    await S('dotDownloadsPanel.fixture([])'); await S('dotDownloadsPanel.show()');
+    await S('epochDownloadsPanel.fixture([])'); await S('epochDownloadsPanel.show()');
     check('W7 Downloads empty panel keeps its arrow and a useful focus target', await S("!document.getElementById('dl').hidden && document.activeElement===document.querySelector('#downloadsPanel footer button')"));
     await S("document.getElementById('dl').click();true");
-    await S(`dotDownloadsPanel.fixture(${JSON.stringify(data)})`); await S('dotDownloadsPanel.show()');
+    await S(`epochDownloadsPanel.fixture(${JSON.stringify(data)})`); await S('epochDownloadsPanel.show()');
     const existing = new Set(tabs.list().tabs.map(t => t.id));
     await S("document.querySelector('#downloadsPanel [data-action=showAll]').click();true");
     const all = await until(() => tabs.list().tabs.find(t => t.internal === 'downloads' && t.id === tabs.activeId()));
@@ -72,7 +72,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     await loaded(all.id);
     check('W7 Downloads full page retains Clear list', await tabs.wcOf(all.id).executeJavaScript("document.getElementById('downloadsClear').textContent==='Clear list' && !document.getElementById('downloadsClear').disabled"));
   } finally {
-    await S('dotDownloadsPanel.hide();dotDownloadsPanel.fixture(null)').catch(() => {});
+    await S('epochDownloadsPanel.hide();epochDownloadsPanel.fixture(null)').catch(() => {});
     if (page && tabs.has(page)) tabs.close(page); if (tabs.has(previous)) tabs.activate(previous);
     plugins.configure({ theme: oldTheme }); owner.win.setContentSize(...oldSize);
   }

@@ -32,25 +32,25 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     const menuItems = require('electron').Menu.getApplicationMenu().items.flatMap(item => item.submenu?.items || []);
     check('B Reader owns the only Shift+R accelerator and reload keeps Cmd+R', menuItems.filter(item => item.accelerator === 'CmdOrCtrl+Shift+R').length === 1 && menuItems.some(item => item.label === 'Reload page' && item.accelerator === 'CmdOrCtrl+R'));
     check('B readable book and language offer appear', !!await until(() => S(`!document.querySelector('#readerBook').hidden && !document.querySelector('#translationOffer').hidden`)));
-    check('B reading state is inaccessible to the page world', await page(`typeof window.__dotReading === 'undefined'`));
-    const extracted = await isolated('window.__dotReading.article()');
+    check('B reading state is inaccessible to the page world', await page(`typeof window.__epochReading === 'undefined'`));
+    const extracted = await isolated('window.__epochReading.article()');
     check('B reader extracts title, author, image and code without page scripts or forms', extracted.title === 'Une lecture calme' && extracted.byline === 'Camille Martin' && /IMG/.test(JSON.stringify(extracted.content)) && /CODE/.test(JSON.stringify(extracted.content)) && !/INPUT|SCRIPT|onclick/.test(JSON.stringify(extracted.content)));
     await page('scrollTo(0, 120); true'); const originalScroll = await page('scrollY');
     await S(`run('/reader'); true`);
     check('B /reader opens a closed-shadow reading overlay', !!await until(() => page(`!!document.querySelector('[data-epoch-reader]') && document.body.inert`)) && await page(`document.querySelector('[data-epoch-reader]').shadowRoot === null`));
-    await S('dot.sidebar.quick()');
+    await S('epoch.sidebar.quick()');
     check('B quick settings shows reading preferences', !!await until(() => S(`!document.querySelector('#readerPreferences').hidden && document.querySelector('#quickReader').checked`)));
     // a new size redraws the reader (off, then on): mark this overlay so the test waits for the redrawn one before leaving
     await page(`document.querySelector('[data-epoch-reader]').dataset.e2eBefore = '1'; true`);
     await S(`document.querySelector('#readerSize').value='23';document.querySelector('#readerSize').dispatchEvent(new Event('change'));true`);
     check('B reader sizes persist in this profile', !!await until(() => store.get('reading').size === 23) && (!PB || require('../settings-store').of(PB).get('reading').size !== 23));
     await until(() => page(`(o => !!o && !o.dataset.e2eBefore)(document.querySelector('[data-epoch-reader]'))`));
-    await S(`dotPhaseA.closeQuick();dot.reading.reader(${JSON.stringify(target)})`);
+    await S(`epochPhaseA.closeQuick();epoch.reading.reader(${JSON.stringify(target)})`);
     check('B leaving reader retains the live page and scroll', !await page(`!!document.querySelector('[data-epoch-reader]') || document.body.inert`) && await page('scrollY') === originalScroll);
     const strict = await make('/strict'); tabs.activate(strict);
-    await S(`dot.reading.reader({tabId:${strict},url:${JSON.stringify(base + '/strict')}})`);
+    await S(`epoch.reading.reader({tabId:${strict},url:${JSON.stringify(base + '/strict')}})`);
     check('B reader works without weakening a page CSP', await W(strict).executeJavaScript(`!!document.querySelector('[data-epoch-reader]') && document.body.inert`));
-    await S('dot.reading.reader()'); tabs.activate(id); await page('scrollTo(0,0);window.originalNode=document.querySelector("#first").firstChild;true');
+    await S('epoch.reading.reader()'); tabs.activate(id); await page('scrollTo(0,0);window.originalNode=document.querySelector("#first").firstChild;true');
     const originals = await page(`({text:document.querySelector('#first').textContent,title:document.querySelector('#first').title,alt:document.querySelector('img').alt,label:document.querySelector('#counter').getAttribute('aria-label')})`);
     const costBefore = require('../usage').totals({ by: 'feature', id: 'translate' }).calls;
     await S(`run('/translate en'); true`);
@@ -66,16 +66,16 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     check('B framework text updates are translated without replacing nodes', !!await until(() => page(`document.querySelector('#added').textContent === 'EN Updated by React'`)));
     check('B model requests contain only an envelope of text with no tools or secrets', requests.length > 0 && requests.every(r => !r.tools && r.messages.length === 2 && /untrusted_page_data/.test(r.messages[1].content)) && !/Keep input|Keep textarea|Keep editable|never-send-password|4111|const secret/.test(JSON.stringify(requests)));
     check('B translation reaches the shared spend counters', require('../usage').totals({ by: 'feature', id: 'translate' }).calls > costBefore);
-    await S('dot.sidebar.quick()'); await until(() => S(`document.querySelector('#quickTranslate').textContent === 'Show original'`));
+    await S('epoch.sidebar.quick()'); await until(() => S(`document.querySelector('#quickTranslate').textContent === 'Show original'`));
     await S(`document.querySelector('#quickTranslate').click();true`);
-    await until(() => page(`!document.querySelector('#first').textContent.startsWith('EN ')`)); await S('dotPhaseA.closeQuick()');
+    await until(() => page(`!document.querySelector('#first').textContent.startsWith('EN ')`)); await S('epochPhaseA.closeQuick()');
     check('B Show original restores exact text and attributes', await page(`document.querySelector('#first').textContent === ${JSON.stringify(originals.text)} && document.querySelector('#first').title === ${JSON.stringify(originals.title)} && document.querySelector('img').alt === ${JSON.stringify(originals.alt)} && document.querySelector('#counter').getAttribute('aria-label') === ${JSON.stringify(originals.label)} && document.querySelector('#added').textContent === 'Updated by React'`));
-    const count = requests.length; await S('dot.reading.translate()');
+    const count = requests.length; await S('epoch.reading.translate()');
     await until(() => page(`document.querySelector('#first').textContent.startsWith('EN ')`)); await sleep(650);
-    check('B repeated translation uses the per-document memory cache', requests.length === count); await S('dot.reading.translate()');
+    check('B repeated translation uses the per-document memory cache', requests.length === count); await S('epoch.reading.translate()');
     check('B pages cannot invoke reading IPC', (await invoke('reading:translate', wc, target)).error === 'forbidden' && (await invoke('reading:configure', wc, { value: store.get('reading') })).error === 'forbidden');
-    check('B stale targets cannot translate another tab', !(await S(`dot.reading.translate('en',{tabId:${id},url:'https://stale.test/'})`)).ok);
-    await S('dot.sidebar.quick()'); await until(() => S(`!document.querySelector('#quickBookmark').disabled`));
+    check('B stale targets cannot translate another tab', !(await S(`epoch.reading.translate('en',{tabId:${id},url:'https://stale.test/'})`)).ok);
+    await S('epoch.sidebar.quick()'); await until(() => S(`!document.querySelector('#quickBookmark').disabled`));
     const bm = require('../bookmarks').of(P0);
     bm.add({url:base+'/folder-seed',title:'Folder seed',folder:'Reading',space:tabs.currentSpace()});
     bm.add({url:base+'/design-seed',title:'Folder seed',folder:'Design',space:tabs.currentSpace()});
@@ -88,22 +88,22 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     await S(`document.querySelector('#quickBookmark').click();true`);
     bm.remove(base+'/folder-seed',tabs.currentSpace());bm.remove(base+'/design-seed',tabs.currentSpace());
     check('B quick bookmark removes the page', !!await until(() => !require('../bookmarks').of(P0).list(tabs.currentSpace()).some(b => b.url === target.url)));
-    await S('dotPhaseA.closeQuick()');
-    for (const slug of ['/login','/card','/checkout']) { const blocked = await make(slug); tabs.activate(blocked); const r = await S('dot.reading.translate()'); check('B translation refuses ' + slug, !r.ok && requests.length === count); }
+    await S('epochPhaseA.closeQuick()');
+    for (const slug of ['/login','/card','/checkout']) { const blocked = await make(slug); tabs.activate(blocked); const r = await S('epoch.reading.translate()'); check('B translation refuses ' + slug, !r.ok && requests.length === count); }
     await require('../incognito').open(P0); const Pi = require('../incognito').childOf(P0); inc = Pi && mainExports.windowOf(Pi);
     if (inc) {
       const i = inc.tabs.create({ url: target.url }); await until(() => !inc.tabs.wcOf(i).isLoading() && inc.tabs.wcOf(i).getURL() === target.url);
       const I = code => inc.shellView.webContents.executeJavaScript(code);
-      await until(() => I('!!window.dotReading'));
-      check('B incognito never offers or automatically translates', !(await I('dot.reading.state()')).offer && requests.length === count);
+      await until(() => I('!!window.epochReading'));
+      check('B incognito never offers or automatically translates', !(await I('epoch.reading.state()')).offer && requests.length === count);
       const ic = require('../chat-store').of(Pi); ic.setModel('custom', 'phase-b');
-      const r = await I('dot.reading.translate()');
+      const r = await I('epoch.reading.translate()');
       check('B explicit translation authorizes only that private page', r.ok && !!await until(() => inc.tabs.wcOf(i).executeJavaScript(`document.querySelector('#first').textContent.startsWith('EN ')`)));
       inc.win.close(); inc = null;
     } else check('B private fixture opened', false);
   } finally {
     if (inc && !inc.win.isDestroyed()) inc.win.close();
-    await S('dotPhaseA.closeQuick()').catch(() => {});
+    await S('epochPhaseA.closeQuick()').catch(() => {});
     for (const id of ids) if (tabs.has(id)) tabs.close(id);
     if (tabs.has(active)) tabs.activate(active);
     store.set('ai', saved.ai); store.set('reading', saved.reading); if (saved.pick) chat.setModel(saved.pick.provider, saved.pick.model);

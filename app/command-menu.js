@@ -59,7 +59,7 @@
   }
   function groups(rows, filter = '', recent = []) {
     const on = typeof module !== 'undefined' ? require('./settings-store').aiOn() : document.documentElement.dataset.epochAi !== 'off';
-    if (!on) rows = rows.filter(row => !row.ai && row.category !== 'AI' && !(typeof module !== 'undefined' ? require('./command-list') : DotCommands).some(c => c.ai && (row.c === c.c || row.c.startsWith(c.c + ' '))));
+    if (!on) rows = rows.filter(row => !row.ai && row.category !== 'AI' && !(typeof module !== 'undefined' ? require('./command-list') : EpochCommands).some(c => c.ai && (row.c === c.c || row.c.startsWith(c.c + ' '))));
     const q = clean(filter.trim()), out = new Map();
     if (q) {
       const terms = q.split(' ');
@@ -90,5 +90,5 @@
     return list.filter(g => g.rows.length);
   }
   const api = { category, groups, shortcut, quick, first, catalog };
-  if (typeof module !== 'undefined') module.exports = api; else root.DotCommandMenu = api;
+  if (typeof module !== 'undefined') module.exports = api; else root.EpochCommandMenu = api;
 })(typeof window === 'undefined' ? globalThis : window);

@@ -103,7 +103,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
         { id: 'motion-preview', free: true }
       ]}];
       S.agentDefault = S.settings.agentModel = { preset: 'groq', model: 'studio-mini' };
-      DotAISettings.defaults();
+      EpochAISettings.defaults();
       return true;
     })()`);
     const openModels = async () => {
@@ -130,18 +130,18 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     await findModels('missing');
     await snap('models-empty');
     await closeModels();
-    await I("S.presets[1].keySet=false;S.agentDefault={preset:'openai',model:'studio-mini'};DotAISettings.defaults();true");
+    await I("S.presets[1].keySet=false;S.agentDefault={preset:'openai',model:'studio-mini'};EpochAISettings.defaults();true");
     await snap('models-fallback');
     await resize(...size); await fitView(view);
     looks.configure({ theme: 'dot-light' }); await sleep(settle);
     await snap('models-fallback-light');
-    await I("S.presets=setupCatalog.presets;S.agentDefault=setupCatalog.agentDefault;S.settings.agentModel=setupCatalog.saved;delete window.setupCatalog;DotAISettings.defaults();true");
+    await I("S.presets=setupCatalog.presets;S.agentDefault=setupCatalog.agentDefault;S.settings.agentModel=setupCatalog.saved;delete window.setupCatalog;EpochAISettings.defaults();true");
     await I("document.getElementById('aiAddProvider').open=true;document.getElementById('aiAddProvider').scrollIntoView({block:'start'});true");
     await snap('settings-add');
     await I("document.querySelector('#aiAddProvider .ai-key-editor').open=true;true");
     await snap('settings-key');
   } finally {
-    await S('window.dotWelcome.close(false,false).then(()=>true)').catch(() => {});
+    await S('window.epochWelcome.close(false,false).then(()=>true)').catch(() => {});
     for (const wc of fitted) if (!wc.isDestroyed()) await unfit(wc).catch(() => {});
     owner.win.setContentSize(...size); owner.win.setMinimumSize(...minimum); owner.win.emit('resize');
     for (const [k, v] of Object.entries(saved)) store.set(k, v);

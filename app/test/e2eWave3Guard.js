@@ -52,9 +52,9 @@ module.exports = Object.assign(async ({ S, check, until, sleep, tabs, W, loaded,
     check('G the CPU count is a common value no higher than the real one', [2, 4, 8].includes(cores) && cores <= require('node:os').cpus().length, cores);
     check('G overrides read as native code', await W(fa).executeJavaScript(`HTMLCanvasElement.prototype.toDataURL.toString() === 'function toDataURL() { [native code] }'`));
     tabs.activate(fa);
-    let r = await S(`dot.site.get(${JSON.stringify({ tabId: fa, url: at('fp-a.test', '/fp') })})`);
+    let r = await S(`epoch.site.get(${JSON.stringify({ tabId: fa, url: at('fp-a.test', '/fp') })})`);
     check('G the shield shows fingerprint protection for the site', r.ok && r.guard.fingerprint.on === true && r.guard.fingerprint.available, r.guard);
-    r = await S(`dot.site.set(${JSON.stringify({ tabId: fa, url: at('fp-a.test', '/fp') })}, {op:'fingerprint',value:false})`);
+    r = await S(`epoch.site.set(${JSON.stringify({ tabId: fa, url: at('fp-a.test', '/fp') })}, {op:'fingerprint',value:false})`);
     await until(() => !W(fa).isLoading()); await sleep(200); await loaded(fa);
     check('G switching it off in the shield reloads the site without noise', r.ok && store.get('fingerprint').off.includes('fp-a.test') && !!await until(async () => (await seen(fa))[0] === await clean(fa)));
     check('G other sites keep it', (await seen(fb))[0] !== await clean(fb));
@@ -75,7 +75,7 @@ module.exports = Object.assign(async ({ S, check, until, sleep, tabs, W, loaded,
     check('G its leftovers are hidden by a user stylesheet', await W(cmp).executeJavaScript(`getComputedStyle(document.getElementById('onetrust-consent-sdk')).display === 'none'`));
     tabs.activate(cmp);
     const cmpTarget = JSON.stringify({ tabId: cmp, url: at('cmp.test', '/cmp') });
-    check('G the shield counts it', !!await until(async () => (await S(`dot.site.get(${cmpTarget})`)).guard?.banners.count === 1));
+    check('G the shield counts it', !!await until(async () => (await S(`epoch.site.get(${cmpTarget})`)).guard?.banners.count === 1));
     await S(`document.querySelector('#blocked').click(); true`);
     check('G the shield menu shows both switches and the count', !!await until(() => S(`!document.querySelector('#shieldPrint').hidden && document.querySelector('#shieldBanners').textContent === 'Reject cookie banners · 1' && document.querySelector('#shieldBanners').getAttribute('aria-checked') === 'true'`)));
     await S(`closeShield(); true`);
@@ -87,7 +87,7 @@ module.exports = Object.assign(async ({ S, check, until, sleep, tabs, W, loaded,
     await sleep(1500); // kept: a wrong click would have happened by now
     check('G a known reject id outside its consent container, or labelled Accept, is never clicked', W(decoy).getTitle() === 'Decoy fixture' && W(decoyInside).getTitle() === 'Decoy fixture');
     tabs.activate(cmp);
-    r = await S(`dot.site.set(${cmpTarget}, {op:'cookies',value:false})`);
+    r = await S(`epoch.site.set(${cmpTarget}, {op:'cookies',value:false})`);
     await sleep(1500); await until(() => !W(cmp).isLoading());
     check('G banners stay for a site switched off in the shield', r.ok && W(cmp).getTitle() === 'Consent fixture' && await W(cmp).executeJavaScript(`!!document.getElementById('onetrust-banner-sdk') && getComputedStyle(document.getElementById('onetrust-consent-sdk')).display !== 'none'`));
     store.set('cookieBanners', saved.cookieBanners);
@@ -121,7 +121,7 @@ module.exports = Object.assign(async ({ S, check, until, sleep, tabs, W, loaded,
 
     // ---- secure DNS (the resolver is recorded: no DNS-over-HTTPS query leaves this test) ----
     app.configureHostResolver = c => resolver.push(c);
-    const st = await S(`dot.settings.open('privacy')`); ids.push(st.id); await loaded(st.id);
+    const st = await S(`epoch.settings.open('privacy')`); ids.push(st.id); await loaded(st.id);
     const js = code => W(st.id).executeJavaScript(code);
     await until(() => js(`document.getElementById('dnsProvider').value === 'off'`));
     await js(`(s => { s.value = 'cloudflare'; s.dispatchEvent(new Event('change')); })(document.getElementById('dnsProvider')); true`);

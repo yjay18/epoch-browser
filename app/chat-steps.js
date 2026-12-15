@@ -107,5 +107,5 @@
     };
   }
   const api = { host, text, clean, fromCall, rows, label, summary, recorder };
-  if (typeof module === 'object') module.exports = api; else window.DotToolSteps = api;
+  if (typeof module === 'object') module.exports = api; else window.EpochToolSteps = api;
 })();

@@ -130,28 +130,28 @@ function site() {
 async function dictation() {
   let onSTT, opened = 0, mic = 0, stopped = 0, final = 0; const texts = [], listeners = {};
   const node = () => ({ children: [], style: { setProperty() {} }, classList: { toggle() {} }, setAttribute() {}, append(n) { this.children.push(n); }, remove() {} });
-  const window = { addEventListener: (k, v) => listeners[k] = v, dotMedia: { capabilities: async () => ({ ok: true, isTest: true }), armMic: async () => ({ ok: true }),
+  const window = { addEventListener: (k, v) => listeners[k] = v, epochMedia: { capabilities: async () => ({ ok: true, isTest: true }), armMic: async () => ({ ok: true }),
     onSTT: fn => { onSTT = fn; return () => { onSTT = null; }; }, sttStart: async () => { opened++; return { ok: true, id: 'one' }; }, sttStop: async () => stopped++, sttAudio: async () => ({ ok: true }), sttCommit: async () => {}, stop: async () => {} } };
   const document = { hidden: true, body: { append() {} }, createElement: node, addEventListener: (k, v) => listeners[k] = v };
   vm.runInNewContext(fs.readFileSync(require.resolve('../pages/audio-capture'), 'utf8'), { window, document, Uint8Array, ArrayBuffer, DataView, Blob, queueMicrotask, setTimeout, clearTimeout, navigator: { mediaDevices: { getUserMedia() { mic++; throw Error('real microphone'); } } } });
   assert.equal(opened, 0, 'loading does not start transcription');
-  const c = await window.DotAudio.transcribingMic({ onTranscript: p => { texts.push(p.text); if (p.done) final++; } });
+  const c = await window.EpochAudio.transcribingMic({ onTranscript: p => { texts.push(p.text); if (p.done) final++; } });
   assert.equal(c.fake, true, 'hidden Electron windows still use the fake mic');
   onSTT({ id: 'one', text: 'Words as', done: false }); assert.equal(texts.at(-1), 'Words as'); assert.equal(final, 0);
   onSTT({ id: 'one', text: 'Words as you speak.', done: true }); assert.equal(final, 1);
   onSTT({ id: 'one', fallback: true, message: 'fallback' }); assert.equal(c.streaming(), false); c.close(); assert.equal(stopped, 1); assert.equal(onSTT, null); assert.equal(mic, 0);
-  window.dotMedia.armMic = async () => { onSTT({ id: 'one', fallback: true, message: 'fallback during open' }); return { ok: true }; };
-  const openingFallback = await window.DotAudio.transcribingMic({}); assert.equal(openingFallback.streaming(), false); openingFallback.close();
-  window.dotMedia.armMic = async () => { onSTT({ id: 'one', ended: true, message: 'Stopped at your spending cap' }); return { ok: true }; };
-  await assert.rejects(window.DotAudio.transcribingMic({}), e => e.voiceMessage === 'Stopped at your spending cap'); assert.equal(onSTT, null); assert.equal(mic, 0);
-  window.dotMedia.armMic = async () => ({ ok: true }); window.dotMedia.capabilities = async () => ({ ok: true, isTest: false });
+  window.epochMedia.armMic = async () => { onSTT({ id: 'one', fallback: true, message: 'fallback during open' }); return { ok: true }; };
+  const openingFallback = await window.EpochAudio.transcribingMic({}); assert.equal(openingFallback.streaming(), false); openingFallback.close();
+  window.epochMedia.armMic = async () => { onSTT({ id: 'one', ended: true, message: 'Stopped at your spending cap' }); return { ok: true }; };
+  await assert.rejects(window.EpochAudio.transcribingMic({}), e => e.voiceMessage === 'Stopped at your spending cap'); assert.equal(onSTT, null); assert.equal(mic, 0);
+  window.epochMedia.armMic = async () => ({ ok: true }); window.epochMedia.capabilities = async () => ({ ok: true, isTest: false });
   // A new document has no sticky test flag: hidden real capture must still fail before hardware access.
   vm.runInNewContext(fs.readFileSync(require.resolve('../pages/audio-capture'), 'utf8'), { window, document, Uint8Array, ArrayBuffer, DataView, Blob, queueMicrotask, setTimeout, clearTimeout, navigator: { mediaDevices: { getUserMedia() { mic++; throw Error('real microphone'); } } } });
-  await assert.rejects(window.DotAudio.transcribingMic({}), /Stopped/); assert.equal(mic, 0); assert.equal(onSTT, null);
+  await assert.rejects(window.EpochAudio.transcribingMic({}), /Stopped/); assert.equal(mic, 0); assert.equal(onSTT, null);
   // Exercise the actual chat composer revision and cancellation logic, without installing its UI.
   const chatSource = fs.readFileSync(require.resolve('../pages/chat'), 'utf8'), input = { value: 'Draft', dispatchEvent() {}, focus() {}, blur() {} }, state = { prepend() {}, hidden: true };
   let dictationOptions;
-  const composer = { window: { dotMedia: { capabilities: async () => ({ stt: true }), confirm: async () => ({ ok: true }), armMic: async () => ({ ok: true }), stop() {} }, DotAudio: { close() {}, transcribingMic: async opts => { dictationOptions = opts; return { meter: {}, close() { opts.onClose(); } }; } } }, $: id => id === 'input' ? input : state, Event, setTimeout, clearTimeout, status() {} };
+  const composer = { window: { epochMedia: { capabilities: async () => ({ stt: true }), confirm: async () => ({ ok: true }), armMic: async () => ({ ok: true }), stop() {} }, EpochAudio: { close() {}, transcribingMic: async opts => { dictationOptions = opts; return { meter: {}, close() { opts.onClose(); } }; } } }, $: id => id === 'input' ? input : state, Event, setTimeout, clearTimeout, status() {} };
   vm.createContext(composer); vm.runInContext(chatSource.slice(chatSource.indexOf('let dictationAvailable ='), chatSource.indexOf('const dictationVoice =')), composer);
   await composer.dictate(); dictationOptions.onTranscript({ text: 'Words as ', done: false }); assert.equal(input.value, 'Draft Words as ');
   dictationOptions.onTranscript({ text: 'Words as you speak.', done: true }); assert.equal(input.value, 'Draft Words as you speak.');
@@ -162,7 +162,7 @@ async function dictation() {
 }
 async function bridges() {
   for (const file of ['../preload-shell', '../pages/preload-chat', '../pages/preload-internal']) {
-    const source = fs.readFileSync(require.resolve(file), 'utf8'), start = source.indexOf("contextBridge.exposeInMainWorld('dotMedia', {");
+    const source = fs.readFileSync(require.resolve(file), 'utf8'), start = source.indexOf("contextBridge.exposeInMainWorld('epochMedia', {");
     const calls = [], events = new Map(); let bridge;
     vm.runInNewContext(source.slice(start, source.indexOf('\n  });', start) + 7), {
       contextBridge: { exposeInMainWorld: (_name, value) => bridge = value },
@@ -230,14 +230,14 @@ async function microphonePCM() {
     async resume() { resumed++; }
     async close() { closed++; }
   }
-  const window = { addEventListener() {}, dotMedia: { capabilities: async () => ({ ok: true, isTest: false }) } };
+  const window = { addEventListener() {}, epochMedia: { capabilities: async () => ({ ok: true, isTest: false }) } };
   vm.runInNewContext(fs.readFileSync(require.resolve('../pages/audio-capture'), 'utf8'), {
     window, document: { hidden: false, body: { append() {} }, createElement: node, addEventListener() {} },
     navigator: { mediaDevices: { async getUserMedia(opts) { hardware++; assert.equal(opts.video, false); return stream; } } },
     AudioContext, MediaRecorder: { isTypeSupported: () => true }, performance: { now: () => 0 }, requestAnimationFrame: () => 1, cancelAnimationFrame() {},
     Uint8Array, ArrayBuffer, DataView, Blob, Float32Array, setTimeout, clearTimeout
   });
-  const c = await window.DotAudio.openMic({ onPCM: bytes => pcm.push(bytes) }); assert.equal(c.fake, false); assert.equal(hardware, 1); assert.equal(resumed, 1);
+  const c = await window.EpochAudio.openMic({ onPCM: bytes => pcm.push(bytes) }); assert.equal(c.fake, false); assert.equal(hardware, 1); assert.equal(resumed, 1);
   processor.onaudioprocess({ inputBuffer: { getChannelData: channel => { assert.equal(channel, 0); return new Float32Array([-1, -.5, 0, .5, 1]); } } });
   assert.equal(pcm[0].length, 10); const bytes = Buffer.from(pcm[0]); assert.deepEqual(Array.from({ length: 5 }, (_, i) => bytes.readInt16LE(i * 2)), [-32767, -16383, 0, 16384, 32767]);
   c.close(); assert.equal(stopped, 1); assert.equal(closed, 1);

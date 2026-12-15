@@ -40,17 +40,17 @@ async function audioChecks() {
   const fs = require('node:fs'), vm = require('node:vm'), listeners = {}, nodes = [];
   let mic = 0, sound = 0, speechStarts = 0, speechEnds = 0, chunks = 0, stopped = 0;
   const node = () => ({ children: [], style: { setProperty(k,v) { this[k]=v; } }, classList: { toggle() {} }, setAttribute() {}, append(n) { this.children.push(n); }, remove() {} });
-  const window = { dotMedia: { capabilities: async () => ({ ok: true, isTest: true }) }, addEventListener: (name, cb) => listeners[name] = cb };
+  const window = { epochMedia: { capabilities: async () => ({ ok: true, isTest: true }) }, addEventListener: (name, cb) => listeners[name] = cb };
   const document = { body: { append: n => nodes.push(n) }, createElement: node, addEventListener: (name, cb) => listeners[name] = cb };
   const sandbox = { window, document, Blob, Uint8Array, ArrayBuffer, queueMicrotask, setTimeout, clearTimeout, navigator: { mediaDevices: { getUserMedia() { mic++; throw Error('Real mic'); } } }, Audio: function () { sound++; throw Error('Real sound'); } };
   vm.runInNewContext(fs.readFileSync(require.resolve('../pages/audio-capture'), 'utf8'), sandbox);
-  const c = await window.DotAudio.openMic({ onSpeechStart: () => speechStarts++, onSpeechEnd: b => { assert(b.size); speechEnds++; }, onChunk: () => chunks++ });
+  const c = await window.EpochAudio.openMic({ onSpeechStart: () => speechStarts++, onSpeechEnd: b => { assert(b.size); speechEnds++; }, onChunk: () => chunks++ });
   assert.equal(c.fake, true); assert.equal(c.meter.children.length, 5);
   c.push({ level: .2, ms: 200 }); c.push({level:.5,ms:100}); const opacity=c.meter.children.map(n=>n.style['--level-opacity']); assert.equal(opacity[0],1); assert.equal(opacity[4],.35); assert(opacity[2]>opacity[4] && opacity[2]<opacity[0]); c.push({ level: 0, ms: 900 }); assert.equal(speechStarts, 1); assert.equal(speechEnds, 1); assert.equal(chunks, 1);
-  await window.DotAudio.play(new Uint8Array([1])).finished;
-  await window.DotAudio.fromStream({ getTracks: () => [{ stop: () => stopped++ }] }); assert.equal(stopped, 1);
-  let closed = 0; await window.DotAudio.openMic({ pushToTalk: true, onClose: () => closed++ }); listeners.blur(); assert.equal(closed, 1);
-  window.DotAudio.fake([.2, .2, 0]); const fake = await window.DotAudio.openMic({}); assert(fake.fake); window.DotAudio.close(); assert.equal(mic, 0); assert.equal(sound, 0);
+  await window.EpochAudio.play(new Uint8Array([1])).finished;
+  await window.EpochAudio.fromStream({ getTracks: () => [{ stop: () => stopped++ }] }); assert.equal(stopped, 1);
+  let closed = 0; await window.EpochAudio.openMic({ pushToTalk: true, onClose: () => closed++ }); listeners.blur(); assert.equal(closed, 1);
+  window.EpochAudio.fake([.2, .2, 0]); const fake = await window.EpochAudio.openMic({}); assert(fake.fake); window.EpochAudio.close(); assert.equal(mic, 0); assert.equal(sound, 0);
 }
 async function ipcChecks() {
   const ipc = require('../media-ipc'), perms = require('../permissions'), handlers = {}, sender = new (require('node:events').EventEmitter)();

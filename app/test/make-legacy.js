@@ -60,7 +60,7 @@ smokeP.then(async code => {
   // a site permission, through the real card: notifications, "always allow"
   tabs.wcOf(h1).executeJavaScript('Notification.requestPermission()', true).catch(() => {});
   const ask = await until(() => asks.find(a => a.kind === 'permission'));
-  if (ask) { await sleep(600); await S('dot.prompt.reply(' + JSON.stringify(ask.id) + ', "always")'); out.wrote.permission = 'notifications'; }
+  if (ask) { await sleep(600); await S('epoch.prompt.reply(' + JSON.stringify(ask.id) + ', "always")'); out.wrote.permission = 'notifications'; }
   const w1 = tabs.create({ url: B + '/work-a', space: 'work' }); await loaded(w1);
   await tabs.wcOf(w1).executeJavaScript("document.cookie = 'legacy=work-cookie; max-age=8640000; path=/'; document.cookie");
   await spaces.sessionFor('work').cookies.flushStore();
@@ -79,13 +79,13 @@ smokeP.then(async code => {
     const { fakeServers } = M('test/real-keys');
     const fake = await fakeServers();
     M('providers')._setBase('anthropic', { baseUrl: fake.base + '/anthropic/v1' });
-    await S('dot.chat.open()');
+    await S('epoch.chat.open()');
     const dock = await until(() => webContents.getAllWebContents().find(w => w.getURL().includes('chat.html?dock=1') && !w.isLoading()));
-    await until(() => dock.executeJavaScript('typeof dotChat === "object"'));
-    const r2 = await dock.executeJavaScript("dotChat.send('hello from the legacy fixture', { provider: 'anthropic', model: 'claude-haiku-5-5' })");
+    await until(() => dock.executeJavaScript('typeof epochChat === "object"'));
+    const r2 = await dock.executeJavaScript("epochChat.send('hello from the legacy fixture', { provider: 'anthropic', model: 'claude-haiku-5-5' })");
     out.wrote.chat = !!(r2 && r2.ok);
     await until(() => fs.existsSync(path.join(userData, 'chats.bin')));
-    await S('dot.chat.toggle()');
+    await S('epoch.chat.toggle()');
   }
   tabs.activate(w1);
   await sleep(300);

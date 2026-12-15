@@ -3,7 +3,7 @@
 (() => {
   let ws, events = [], failed = false;
   const push = e => { if (events.length >= 256) { events = [{ type: 'error' }]; failed = true; ws.close(); } else events.push(e); };
-  window.dotSocket = async (op, arg) => {
+  window.epochSocket = async (op, arg) => {
     if (op === 'poll') { const result = events; events = []; return result; }
     if (op === 'send') { if (ws?.readyState !== WebSocket.OPEN || ws.bufferedAmount > 1024 * 1024) { push({ type: 'error' }); return; } ws.send(JSON.stringify(arg)); return; }
     if (op !== 'open' || ws) throw Error('Invalid socket');

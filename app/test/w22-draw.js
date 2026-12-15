@@ -237,7 +237,7 @@ const el = (type, x, y, w, h, extra = {}) => ({ id: C.id(), type, x, y, w, h, st
   docs.of.drop(privateP.id); a.equal(fs.existsSync(privateP.dir), false);
   // ---- the page bridge exists only on the installed draw page ----
   const bridge = url => { const exposed = []; vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../pages/preload-draw.js'), 'utf8'), { require: () => ({ contextBridge: { exposeInMainWorld: name => exposed.push(name) }, ipcRenderer: { sendSync: () => require('../internal-pages').pageOf(url), invoke() {}, on() {} } }) }); return exposed; };
-  a.deepEqual(bridge(require('node:url').pathToFileURL(path.join(__dirname, '../pages/draw.html')).href + '?id=' + id), ['dotDraw']);
+  a.deepEqual(bridge(require('node:url').pathToFileURL(path.join(__dirname, '../pages/draw.html')).href + '?id=' + id), ['epochDraw']);
   for (const url of ['https://draw.example/pages/draw.html', 'file:///tmp/pages/draw.html', require('node:url').pathToFileURL(path.join(__dirname, '../pages/docs.html')).href]) a.deepEqual(bridge(url), [], url);
   // every toolbar glyph is a 7x7 dot mask the shared symbol code accepts
   const symbols = require('../data/draw-symbols.json'); for (const [name, rows] of Object.entries(symbols)) a.ok(/^draw-[a-z0-9-]+$/.test(name) && rows.length === 7 && rows.every(r => /^[#.]{7}$/.test(r)), name);

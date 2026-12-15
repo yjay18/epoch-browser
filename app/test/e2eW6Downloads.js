@@ -25,12 +25,12 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, S, invoke, mainExpo
     await until(() => run("document.getElementById('prompt').hidden"));
   };
   try {
-    await until(() => S('!!window.dotDownloadsPanel'));
+    await until(() => S('!!window.epochDownloadsPanel'));
     check('Download progress leaves completed rows attached', await S(`(() => {
       const list = document.createElement('ol');
       const done = { id: 1, filename: 'saved.txt', state: 'completed', at: Date.now() };
       const live = { id: 2, filename: 'active.txt', state: 'progressing', received: 1, total: 10 };
-      const render = items => DotDownloadsRows.render(list, items, {}, () => {});
+      const render = items => EpochDownloadsRows.render(list, items, {}, () => {});
       render([live, done]);
       const saved = list.lastElementChild, current = list.firstElementChild, progress = list.querySelector('progress');
       const pause = current.querySelector('[data-action=pause]');
@@ -54,7 +54,7 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, S, invoke, mainExpo
       secondWindow = mainExports.windowsOf(P0).find(W => !before.has(W));
       if (!secondWindow) throw Error('Second downloads window missing');
       await secondWindow.shellReady;
-      await until(() => secondWindow.shellView.webContents.executeJavaScript('!!window.dotDownloadsPanel'));
+      await until(() => secondWindow.shellView.webContents.executeJavaScript('!!window.epochDownloadsPanel'));
     };
     const secondState = () => secondWindow.shellView.webContents.executeJavaScript("document.getElementById('dl').dataset.downloadState");
     const closeSecond = async () => {
@@ -114,7 +114,7 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, S, invoke, mainExpo
     await run("document.getElementById('downloadsClear').click();true");
     check('W6 Downloads Clear removes finished rows without deleting files', !!await until(() => inst.list().length === 0) && fs.existsSync(files[0]));
     check('374 successful retry dismisses the failed Clear', !!await until(()=>run("!document.getElementById('downloadsStatus').textContent && !document.querySelector('.download-row')")));
-    await S('dotDownloadsPanel.hide()');
+    await S('epochDownloadsPanel.hide()');
     const disk = fs.readFileSync(path.join(P0.dir, 'downloads.json'), 'utf8');
     await invoke('incognito:open', shell, {}); Pi = await until(() => incognito.childOf(P0)); IW = mainExports.windowOf(Pi); await IW.shellReady;
     check('W6 Downloads private window stays hidden', !IW.win.isVisible());
@@ -133,7 +133,7 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, S, invoke, mainExpo
     ipc._setDeps(null); if (IW && !IW.win.isDestroyed()) IW.win.close();
     for (const id of [web, all]) if (id && tabs.has(id)) tabs.close(id);
     if (tabs.has(previous)) tabs.activate(previous);
-    await S('window.dotDownloadsPanel?.hide();true').catch(() => {});
+    await S('window.epochDownloadsPanel?.hide();true').catch(() => {});
     for (const timer of timers) clearInterval(timer); for (const stream of streams) stream.destroy(); await new Promise(resolve => server.close(resolve));
     for (const file of files) fs.rmSync(file, { force: true });
   }

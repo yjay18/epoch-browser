@@ -245,13 +245,13 @@ async function previewRegression() {
     const template = s.templates.add('Clip template', 'Template {{date}}'), fromTemplate = await handlers.get('docs:template-create').fn({ id: template.id }, meta);
     a.equal(fromTemplate.ok, true); const appended = await capture.capture(P, fromTemplate.doc.id, text); a.ok(appended.markdown.startsWith(fromTemplate.doc.markdown + '\n\n')); a.equal(appended.revisions.at(-1).markdown, fromTemplate.doc.markdown);
     // Production editor: paste and drop wait for storage, then delete one atomic image block.
-    const { Node, document, window } = require('./docs-dom-fixture')(); window.DotDocsBlocks = M;
-    window.DotChatMarkdown = { render: (md, opts) => require('../pages/chat-markdown').render(md, { ...opts, document }) };
+    const { Node, document, window } = require('./docs-dom-fixture')(); window.EpochDocsBlocks = M;
+    window.EpochChatMarkdown = { render: (md, opts) => require('../pages/chat-markdown').render(md, { ...opts, document }) };
     vm.runInNewContext(fs.readFileSync(require.resolve('../pages/docs-block-editor'), 'utf8'), { window, document, structuredClone, Uint8Array });
     const parent = new Node('main'), root = new Node('article'); parent.append(root);
     const localRef = assets.put(P, png, nativeImage); let failures = 0;
     let reads = 0;
-    const editor = window.DotDocsBlockEditor.mount(root, { change() {}, imageRead: async () => { reads++; return { ok: true, url: 'data:image/png;base64,eA==' }; }, imagePaste: async () => ({ ok: true, reference: localRef }), imageError: () => failures++ });
+    const editor = window.EpochDocsBlockEditor.mount(root, { change() {}, imageRead: async () => { reads++; return { ok: true, url: 'data:image/png;base64,eA==' }; }, imagePaste: async () => ({ ok: true, reference: localRef }), imageError: () => failures++ });
     editor.set('Text'); editor.restore({ block: 0, offset: 4 });
     root.onpaste({ preventDefault() {}, clipboardData: { files: [{ size: png.length, arrayBuffer: async () => png }], getData: () => '' } }); a.ok(editor.pending); await editor.pending;
     a.ok(editor.markdown.includes('![](' + localRef + ')')); a.ok(root.querySelector('.doc-image')); a.equal(failures, 0);
@@ -277,8 +277,8 @@ async function previewRegression() {
     document.querySelector = selector => selector === '#title' ? titleNode : printBody; document.fonts = { ready: Promise.resolve() };
     const createElement = document.createElement;
     document.createElement = tag => { const n = createElement(tag); if (tag === 'img') n.decode = async () => {}; return n; };
-    window.DotNotesSyntax = require('../pages/notes-syntax');
-    window.DotChatMarkdown.render = (md, options) => { rendered.push(md); return require('../pages/chat-markdown').render(md, { ...options, document }); };
+    window.EpochNotesSyntax = require('../pages/notes-syntax');
+    window.EpochChatMarkdown.render = (md, options) => { rendered.push(md); return require('../pages/chat-markdown').render(md, { ...options, document }); };
     vm.runInNewContext(fs.readFileSync(require.resolve('../pages/docs-print'), 'utf8'), { window, document });
     const lists = '1. One\n1. Two\n  - Child';
     await window.renderNote({ title: '<Literal>', markdown: lists, images: {} });

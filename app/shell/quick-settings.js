@@ -18,7 +18,7 @@
   $('#quickTranslate').before(translateRow); translateRow.append($('#quickTranslate'), language);
   $('#quickBookmark').before(bookmarkRow); bookmarkRow.append($('#quickBookmark'), folder);
   $('#readerPreferences').after($('#quickReadAloud')); controls.append($('#quickReadingSave'));
-  $('#quickReadAloud').onclick = () => { window.dotPhaseA.closeQuick(); dot.readAloud.start(); };
+  $('#quickReadAloud').onclick = () => { window.epochPhaseA.closeQuick(); epoch.readAloud.start(); };
   $('#quickReadAloud').classList.add('quick-action'); $('#quickReadingSave').classList.add('quick-action');
   const form = el('form', 'quick-new-folder'), name = el('input'), add = button('quickFolderAdd', 'Add'), cancel = button('quickFolderCancel', 'Cancel');
   form.id = 'quickNewFolder'; form.hidden = true; name.id = 'quickFolderName'; name.maxLength = 300; name.required = true; name.placeholder = 'Folder name'; name.setAttribute('aria-label', 'New bookmark folder');
@@ -75,7 +75,7 @@
   };
   const browser = $('#quickBrowser'), tiles = el('div', 'quick-tiles'); tiles.id = 'quickTiles';
   const reading = [...browser.querySelectorAll('button')].find(b => b.textContent === 'Reading list'); reading.id = 'quickReadingList';
-  const downloads = button('quickDownloads', 'Downloads'); downloads.onclick = () => { window.dotPhaseA.closeQuick(); window.dotDownloadsPanel?.show(); };
+  const downloads = button('quickDownloads', 'Downloads'); downloads.onclick = () => { window.epochPhaseA.closeQuick(); window.epochDownloadsPanel?.show(); };
   for (const [b, glyph] of [[$('#quickPerformance'), 'quick-performance'], [$('#quickManage'), 'quick-panels'], [reading, 'quick-reading'], [downloads, 'quick-downloads']]) {
     const label = el('span', '', b.textContent), icon = el('span', 'quick-glyph'); icon.dataset.glyph = glyph; b.replaceChildren(icon, label); tiles.append(b);
   }
@@ -102,24 +102,24 @@
   }
   async function refreshSaved() {
     paint(); const p = target(), ticket = ++request; if (!p || root.hidden || incog.on) return;
-    const r = await call(dot.readingList.list());
+    const r = await call(epoch.readingList.list());
     if (ticket !== request || key(p) !== key(target()) || root.hidden) return;
     saved = r.ok && r.items.some(item => item.url === p.url); paint();
   }
-  $('#quickVolume').oninput = e => { const p = target(); if (p) call(dot.tabs.volume(p.tabId, Number(e.target.value))); }; // §195: this tab's audio and video
+  $('#quickVolume').oninput = e => { const p = target(); if (p) call(epoch.tabs.volume(p.tabId, Number(e.target.value))); }; // §195: this tab's audio and video
   $('#quickReadingSave').onclick = async () => {
     const p = target(); if (!p || incog.on) return;
-    const r = await call(dot.readingList.save(p)); if (key(p) !== key(target())) return;
+    const r = await call(epoch.readingList.save(p)); if (key(p) !== key(target())) return;
     $('#quickMessage').textContent = r.ok ? '' : r.message || refusal(r); if (r.ok) { ++request; saved = true; paint(); }
   };
-  window.dotQuickSettings = { paint, refreshSaved, folders(bookmark, items) {
+  window.epochQuickSettings = { paint, refreshSaved, folders(bookmark, items) {
     const value = bookmark?.folder || ''; folderValue = value;
     folder.replaceChildren(...['', ...[...new Set(items.map(b => b.folder).filter(Boolean))].sort()].map(value => { const o = el('option', '', value || 'No folder'); o.value = value; return o; }));
     const create = el('option', '', 'New folder…'); create.value = '\u0000new'; folder.append(create); folder.value = value;
     folderPicker.wrap.hidden = !bookmark; if (!bookmark) closeFolder(); folderPicker.refresh();
   }, newFolder() { folder.value = folderValue; folderPicker.refresh(); folderTarget = target(); form.hidden = false; name.value = ''; name.focus(); }, close() { languagePicker.close(); folderPicker.close(); closeFolder(); } };
-  dot.on('tabs:update', () => root.hidden ? paint() : refreshSaved()); dot.on('tab:active', () => { paint(); if (!root.hidden) window.dotReading.refreshQuick(); refreshSaved(); });
-  dot.on('incognito:update', paint);
-  call(dot.sidebar.state()).then(r => { if (!r.ok) return; dotPanelPresets.addMasks(r.quickSymbols); for (const icon of tiles.querySelectorAll('.quick-glyph')) icon.innerHTML = dotPanelPresets.symbol(icon.dataset.glyph); window.dotReading.refreshQuick(); refreshSaved(); });
-  window.dotReading.bindActions(); paint();
+  epoch.on('tabs:update', () => root.hidden ? paint() : refreshSaved()); epoch.on('tab:active', () => { paint(); if (!root.hidden) window.epochReading.refreshQuick(); refreshSaved(); });
+  epoch.on('incognito:update', paint);
+  call(epoch.sidebar.state()).then(r => { if (!r.ok) return; epochPanelPresets.addMasks(r.quickSymbols); for (const icon of tiles.querySelectorAll('.quick-glyph')) icon.innerHTML = epochPanelPresets.symbol(icon.dataset.glyph); window.epochReading.refreshQuick(); refreshSaved(); });
+  window.epochReading.bindActions(); paint();
 })();

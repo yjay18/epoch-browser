@@ -21,12 +21,12 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, S, mainExports, inv
       return blob.type === 'image/png' && !image.isEmpty();
     };
     web = tabs.create({ url: fixture.base + '/' }); await loaded(web); W(web).setZoomFactor(1); shown(web);
-    await until(() => S('!!window.dotImages'));
-    await S("window.__imageStreams=0;dot.on('image:card',d=>{if(d.streaming)window.__imageStreams++});true");
+    await until(() => S('!!window.epochImages'));
+    await S("window.__imageStreams=0;epoch.on('image:card',d=>{if(d.streaming)window.__imageStreams++});true");
     pick = actions.screenshot(owner); await until(() => selection.pending.has(owner));
     const picker = selection.pending.get(owner); if (!picker) throw new Error('picker ended early: ' + JSON.stringify(await pick));
     await until(() => !picker.view.webContents.isLoading());
-    await picker.view.webContents.executeJavaScript('dotSelection.pick({x:60,y:130,rect:{x:20,y:70,width:640,height:350},commit:true})').catch(e => { if (!/disposed|destroyed/i.test(e.message)) throw e; });
+    await picker.view.webContents.executeJavaScript('epochSelection.pick({x:60,y:130,rect:{x:20,y:70,width:640,height:350},commit:true})').catch(e => { if (!/disposed|destroyed/i.test(e.message)) throw e; });
     await pick; pick = null;
     check('Wave 5 Image screenshot result card', !!await until(() => S("!document.getElementById('imagePopover').hidden && document.getElementById('imagePreview').complete")));
     await S("document.querySelector('#imageActions [data-action=copy]').click();true");
@@ -96,7 +96,7 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, S, mainExports, inv
     check('Wave 5 Image settings tab has a dot glyph favicon', !!await until(() => S(`!!document.querySelector('#tabs .tab[data-id="${settings}"] .ico svg circle')`)));
     tabs.activate(web); store.set('media', { ...savedMedia, describeMissingAlt: false });
     await actions.describe(owner);
-    check('Wave 5 Image visible descriptions have numbered labels', await W(web).executeJavaScriptInIsolatedWorld(require('../image-describe').WORLD, [{ code: 'window.__dotImages?.host?.isConnected && window.__dotImages.images.length===2' }]) && await S("document.querySelectorAll('#imageRows li').length===2"));
+    check('Wave 5 Image visible descriptions have numbered labels', await W(web).executeJavaScriptInIsolatedWorld(require('../image-describe').WORLD, [{ code: 'window.__epochImages?.host?.isConnected && window.__epochImages.images.length===2' }]) && await S("document.querySelectorAll('#imageRows li').length===2"));
     actions.close(owner); store.set('media', { ...savedMedia, describeMissingAlt: true }); await actions.describe(owner);
     check('Wave 5 Image VoiceOver labels only images missing alt', await run(web, "document.getElementById('hero').getAttribute('aria-label')?.includes('coast') && !document.getElementById('second').hasAttribute('aria-label')")); actions.close(owner);
     check('Wave 5 Image closing restores page accessibility labels', await run(web, "!document.getElementById('hero').hasAttribute('aria-label')"));

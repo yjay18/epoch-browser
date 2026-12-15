@@ -184,11 +184,11 @@ async function attentionChecks() {
   a.equal(require('../privacy').parse({ downloads: true, confirmed: true, spaces: 'all' }).downloads, true);
   a.equal(require('../privacy').parse({ downloads: 'yes', confirmed: true, spaces: 'all' }), null);
   const vm = require('node:vm'); let stolen = 0;
-  const renderer = { window: { DotDownloadsFormat: F }, document: { activeElement: { dataset: {}, closest: () => ({ dataset: { id: 'another-day' } }) } } };
+  const renderer = { window: { EpochDownloadsFormat: F }, document: { activeElement: { dataset: {}, closest: () => ({ dataset: { id: 'another-day' } }) } } };
   vm.runInNewContext(fs.readFileSync(require.resolve('../pages/downloads-rows'), 'utf8'), renderer);
   const box = { children: [], contains: () => false, replaceChildren() {}, closest: () => ({ querySelector: () => ({ focus: () => { stolen++; } }) }) };
-  renderer.window.DotDownloadsRows.render(box, [], {}, () => {}); a.equal(stolen, 0, 'refreshing another day cannot steal row focus');
-  box.contains = () => true; renderer.window.DotDownloadsRows.render(box, [], {}, () => {}); a.equal(stolen, 1, 'removing the last focused row restores a useful focus target');
+  renderer.window.EpochDownloadsRows.render(box, [], {}, () => {}); a.equal(stolen, 0, 'refreshing another day cannot steal row focus');
+  box.contains = () => true; renderer.window.EpochDownloadsRows.render(box, [], {}, () => {}); a.equal(stolen, 1, 'removing the last focused row restores a useful focus target');
   const privacy = require('../privacy'), spaces = require('../spaces'), previousSpaces = spaces.of, previousDownloads = downloads.of;
   let cleared = false, privacyHandler;
   try {

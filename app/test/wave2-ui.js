@@ -28,11 +28,11 @@ module.exports = async () => {
   let current = { id: 1, url: 'https://fixture.test/article', title: 'Live' }, pending, polls = 0, overlayCalls = 0;
   const events = {}, listeners = {}, intervals = new Map(), timeouts = new Map(), updates = [], runs = [];
   let seq = 0;
-  const dot = { platform: 'darwin', on: (event, fn) => { events[event] = fn; }, shortcuts: { get: async () => ({ ok: true, value: {}, siteKeywords: require('../site-keywords').BUILTINS }), run: async id => { runs.push(id); return { ok: true }; } },
+  const epoch = { platform: 'darwin', on: (event, fn) => { events[event] = fn; }, shortcuts: { get: async () => ({ ok: true, value: {}, siteKeywords: require('../site-keywords').BUILTINS }), run: async id => { runs.push(id); return { ok: true }; } },
     taskManager: { list: () => { polls++; return new Promise(resolve => { pending = resolve; }); }, end: async () => ({ ok: true }) },
     readingList: { list: async () => ({ ok: true, items: [{ id: 3, title: '<img onerror=bad>', url: 'https://fixture.test/article', read: false, excerpt: 'Saved' }] }), get: async () => ({ ok: true, item: { id: 3, title: '<script>Saved</script>', url: 'https://fixture.test/article', text: 'Saved text\n\nParagraph two', scroll: 300 } }), update: async (id, patch) => { updates.push({ id, patch }); return { ok: true }; } } };
-  const window = { DotShortcuts: require('../shortcuts'), DotKeywords: require('../site-keywords'), dotPhaseA: { closeQuick() {} } };
-  const context = vm.createContext({ window, location: { search: '' }, URLSearchParams, URL, document, el, $, dot, surface: null, isRail: false, isSplit: false, incog: { on: false }, tabs: [current], active: () => current,
+  const window = { EpochShortcuts: require('../shortcuts'), EpochKeywords: require('../site-keywords'), epochPhaseA: { closeQuick() {} } };
+  const context = vm.createContext({ window, location: { search: '' }, URLSearchParams, URL, document, el, $, epoch, surface: null, isRail: false, isSplit: false, incog: { on: false }, tabs: [current], active: () => current,
     call: async p => p, echo() {}, closeMenu() {}, closeSuggest() {}, syncOverlay: () => { overlayCalls++; },
     addEventListener: (event, fn) => { listeners[event] = fn; },
     setInterval: (fn, ms) => { assert.equal(ms, 2000); const id = ++seq; intervals.set(id, fn); return id; }, clearInterval: id => intervals.delete(id),
@@ -56,15 +56,15 @@ module.exports = async () => {
   pending({ ok: true, items: [] }); await flush(); assert.equal(page.hidden, true, 'a late task sample cannot reopen the page');
   sync(task); assert.equal(polls, 3); assert.equal(intervals.size, 1);
   sync({ id: 4, internal: 'reading-list' }); await flush(); assert.equal(intervals.size, 0); assert.equal(page.hidden, false);
-  await window.dotWave2.openItem(3); assert.equal(page.scrollTop, 300);
+  await window.epochWave2.openItem(3); assert.equal(page.scrollTop, 300);
   assert.equal(page.children[1].children[0].textContent, '<script>Saved</script>', 'saved text stays text');
   page.scrollTop = 420; page.listeners.scroll();
   sync({ id: 1, url: 'https://fixture.test/article' }); await flush();
   assert.ok(updates.some(x => x.patch.scroll === 420), 'leaving saves the current article scroll');
-  window.dotWave2.cheat(); assert.equal($('#shortcutSheet').hidden, false); assert.ok(window.dotWave2.overlay());
+  window.epochWave2.cheat(); assert.equal($('#shortcutSheet').hidden, false); assert.ok(window.epochWave2.overlay());
   const search = $('#shortcutSheet').children[1]; search.value = 'does-not-exist'; search.oninput();
   assert.equal($('#shortcutSheet').children[2].children[0].textContent, 'No matching shortcuts');
-  assert.equal(window.dotWave2.closeCheat(), true); assert.equal(window.dotWave2.closeCheat(), false);
+  assert.equal(window.epochWave2.closeCheat(), true); assert.equal(window.epochWave2.closeCheat(), false);
   listeners.keydown({ key: '/', code: 'Slash', metaKey: true, preventDefault() {}, stopImmediatePropagation() {} }); await flush(); assert.deepEqual(runs, ['/shortcuts']);
   assert.ok(overlayCalls > 0); listeners.pagehide(); assert.equal(intervals.size, 0);
 };

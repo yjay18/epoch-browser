@@ -1,7 +1,7 @@
 // Owner sidebar editor on the same test/save contract as Settings.
 'use strict';
 (() => {
-  const api = window.dot, E = window.DotRoutineEditor, F = window.DotScheduleFields, $ = id => document.getElementById(id);
+  const api = window.epoch, E = window.EpochRoutineEditor, F = window.EpochScheduleFields, $ = id => document.getElementById(id);
   const node = (tag, text, cls) => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
   const button = (text, fn, cls) => { const b = node('button', text, cls); b.type = 'button'; b.onclick = fn; return b; };
   let routines = [], runs = [], current = null, base = {}, zone = 'UTC', paused = false, view = 'list', confirmation = null, menu = null, request = 0;
@@ -158,5 +158,5 @@
   });
   api.on('routines:update', refresh); api.on('schedules:view', ({ view }) => { show(view === 'runs' ? 'runs' : 'list'); (view === 'runs' ? $('scheduleRunsTab') : $('scheduleListTab')).focus(); refresh(); });
   setInterval(() => { if (view === 'list' && !confirmation && !menu) refresh(); }, 30000);
-  refresh(); window.DotSchedules = { refresh, edit, show };
+  refresh(); window.EpochSchedules = { refresh, edit, show };
 })();

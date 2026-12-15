@@ -204,7 +204,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       await s.helper.executeJavaScript(`(() => {
         const bytes = new Uint8Array(${size});
         if (${valid}) bytes.set([26, 69, 223, 163]);
-        dotViz.clip({ bytes, mime: 'audio/webm', seconds: ${seconds}, generation: ${generation}, startedAt: performance.timeOrigin + performance.now() - ${seconds * 1000} });
+        epochViz.clip({ bytes, mime: 'audio/webm', seconds: ${seconds}, generation: ${generation}, startedAt: performance.timeOrigin + performance.now() - ${seconds * 1000} });
       })()`);
       // Held requests cannot settle until the test cancels them.
       {
@@ -394,7 +394,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       !(await invoke('tabs:menu', shell, { id: tabs.homeTab(), audio: true })).ok &&
       !(await invoke('media:action', mediaPlayerView, { ...action, tabId: a })).ok && !state(W));
 
-    check('All visualizer variants are selectable command rows', await S("DotCommands.filter(x=>x.c.startsWith('/visualize')).every(x=>commands().some(row=>row.c===x.c&&typeof row.run==='function')) && DotCommands.filter(x=>x.c.startsWith('/visualize')).length===33"));
+    check('All visualizer variants are selectable command rows', await S("EpochCommands.filter(x=>x.c.startsWith('/visualize')).every(x=>commands().some(row=>row.c===x.c&&typeof row.run==='function')) && EpochCommands.filter(x=>x.c.startsWith('/visualize')).length===33"));
     await barLists('on a web tab', '/vis');
     tabs.activate(tabs.homeTab());
     await barLists('on Home', '/vis', tabs.wcOf(tabs.homeTab()));
@@ -448,9 +448,9 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     await command('/visualize');
     await required('Capture is live before unsubscribe', ready);
     const hidden = state(W), suspended = hidden.helper;
-    await hidden.screen.executeJavaScript('dotViz.subscribe(0)');
+    await hidden.screen.executeJavaScript('epochViz.subscribe(0)');
     await required('Unsubscribing disposes an invisible screen’s listener', () => !hidden.helper && suspended.isDestroyed());
-    await hidden.screen.executeJavaScript('dotViz.subscribe(30)');
+    await hidden.screen.executeJavaScript('epochViz.subscribe(30)');
     await required('Subscribing at 30 Hz reacquires a listener', ready);
     viz.close(W);
 
@@ -502,7 +502,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     placements({ bar: true });
     await required('Bar pulses only on the followed playing tab', async () => !!await glow(b) && !await glow(a));
     check('The standalone bar uses level and beat only', Object.keys(state(W, true).testAudio).sort().join(',') === 'beat,level');
-    await S("window.vizBarCount = 0; dot.on('viz:bar', value => { if (value.id != null) window.vizBarCount++; }); true");
+    await S("window.vizBarCount = 0; epoch.on('viz:bar', value => { if (value.id != null) window.vizBarCount++; }); true");
     await sleep(1000);
     const barCount = await S('window.vizBarCount');
     check('Bar receives about 20 frames per second (' + barCount + ')', barCount >= 16 && barCount <= 23);
@@ -543,8 +543,8 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
 
     await homeChild().executeJavaScript(`(() => {
       window.homeFrameTimes = [];
-      const receive = window.dotVizHome;
-      window.dotVizHome = value => {
+      const receive = window.epochVizHome;
+      window.epochVizHome = value => {
         if (value.audio && homeFrameTimes.length < 61) homeFrameTimes.push(performance.now());
         return receive(value);
       };
@@ -557,7 +557,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       const frame = homeChild(), send = frame.executeJavaScript;
       let held, calls = 0;
       frame.executeJavaScript = function (script, ...args) {
-        if (script.startsWith('window.dotVizHome?.(') && script.includes('"audio"')) {
+        if (script.startsWith('window.epochVizHome?.(') && script.includes('"audio"')) {
           calls++;
           if (!held) return new Promise(resolve => { held = resolve; });
         }
@@ -596,7 +596,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     await required('The panel uses mini mode', () => mini.screen.executeJavaScript('view.mode === "mini"'));
     await mini.screen.executeJavaScript(`(() => {
       window.miniSamples = [];
-      dotViz.onFrame(value => { if (value?.audio && miniSamples.length < 61) miniSamples.push(performance.now()); });
+      epochViz.onFrame(value => { if (value?.audio && miniSamples.length < 61) miniSamples.push(performance.now()); });
       window.miniPaints = 0;
       const render = view.render;
       view.render = function (...args) { window.miniPaints++; return render.apply(this, args); };
@@ -624,12 +624,12 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     await second.executeJavaScript('fixture.player.pause()');
     await required('Mini retains its last frame during the fade', () =>
       mini.fading && !mini.helper && mini.screen.executeJavaScript('frame !== null'));
-    await mini.screen.executeJavaScript('dotViz.subscribe(0)');
+    await mini.screen.executeJavaScript('epochViz.subscribe(0)');
     await required('Renderer withdrew demand during fade', () => mini.requestedRate === 0);
     await second.executeJavaScript('fixture.player.play()');
     await required('Playback resumes without restoring withdrawn demand', () => !mini.fading && mini.rate === 0 && !mini.helper);
     await required('Resuming playback clears the retained frame', () => mini.screen.executeJavaScript('frame === null'));
-    await mini.screen.executeJavaScript('dotViz.subscribe(60)');
+    await mini.screen.executeJavaScript('epochViz.subscribe(60)');
     await required('New demand resumes frames', ready);
     if (process.env.EPOCH_VIZ_PANEL_NATIVE === '1') {
       await require('./visualizer-native-probe').panel({ mini, viz, W, check, required });
@@ -810,7 +810,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     await viz.open(privateWindow, { tabId: privateTab });
     await required('Private tab visualizer is ready', () => state(privateWindow)?.lastFrame);
     check('397 Private playback cannot start a one-song search', await state(privateWindow).screen.executeJavaScript(
-      "document.getElementById('open-lyrics').hidden && dotViz.lyrics({ op: 'find' }).then(data => data === null)"));
+      "document.getElementById('open-lyrics').hidden && epochViz.lyrics({ op: 'find' }).then(data => data === null)"));
     check('Private tab sends no LRCLIB request', lookups.length === privateLookupCount && !state(privateWindow).song);
     check('Private tab sends no song identification request', modelRequests.length === 0);
     const closing = state(privateWindow).helper;
@@ -892,7 +892,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         "document.getElementById('lyrics-control').title === 'Automatic lyrics for this profile · LRCLIB'"));
       settings.set('aiFeatures', { enabled: true });
       await required('Turning AI on reveals the Lyrics switch', async () => !await lyricsHidden());
-      await quick.executeJavaScript("dotViz.look({design: 'orbit'})");
+      await quick.executeJavaScript("epochViz.look({design: 'orbit'})");
       await required('Orbit offers the Lyrics switch', async () => state(W).design === 'orbit' && !await lyricsHidden());
       await set({ design: 'glyph-rain' });
       viz.close(W);
@@ -961,10 +961,10 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         !modelRequests.length && !requests.length && lookups.length === pendingLookups);
       key(onceScreen, 'Escape');
       await required('397 Escape returns to the one-song performance', () => onceJS(
-        "!sheet.open && DotVizLyrics.getState().line?.text === 'Only on this tab'"));
+        "!sheet.open && EpochVizLyrics.getState().line?.text === 'Only on this tab'"));
       await onceJS('lyricsSwitch.click();true');
       await required('397 Turning off this song forgets the file', () => !state(W).song && onceJS(
-        "!lyricsSwitch.checked && !DotVizLyrics.getState().line && !document.querySelector('#open-lyrics').hidden"));
+        "!lyricsSwitch.checked && !EpochVizLyrics.getState().line && !document.querySelector('#open-lyrics').hidden"));
       const beforeOpen = require('../visualizer-lyrics').snapshot(state(W));
       key(onceScreen, 'L');
       await required('397 A fresh search follows the file', () => onceJS("sheet.open && document.activeElement.id === 'lyric-query'"));
@@ -981,14 +981,14 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       const temporaryId = state(W).song.revision;
       await submitClip(state(W));
       check('397 A one-song choice cannot write a saved recording or trigger paid work', !await onceJS(
-        "dotViz.lyrics({ op: 'remember', revision: lyrics.revision })") && !state(W).lyricEnabled && !modelRequests.length &&
+        "epochViz.lyrics({ op: 'remember', revision: lyrics.revision })") && !state(W).lyricEnabled && !modelRequests.length &&
         !requests.length && lookups.length === pendingLookups + 1 && lookups.at(-1).url.search === '?q=Night+Signals' &&
         JSON.stringify(settings.get('visualizer')) === savedLook);
       await song.executeJavaScript("navigator.mediaSession.metadata = new MediaMetadata({title: 'Fixture Artist - Shining Lights (Official Video)', artist: 'FixtureArtistVEVO'}); true");
       await required('397 The next track drops the one-song choice without an automatic lookup', () => !state(W).song && onceJS(
-        "!sheet.open && !lyricsSwitch.checked && !DotVizLyrics.getState().line && document.getElementById('lyric-query').value === ''"));
+        "!sheet.open && !lyricsSwitch.checked && !EpochVizLyrics.getState().line && document.getElementById('lyric-query').value === ''"));
       check('397 An old reader cannot search for the new song', !await onceJS(
-        "dotViz.lyrics({op:'search',query:'Stale',revision:" + temporaryId + "})") && lookups.length === pendingLookups + 1);
+        "epochViz.lyrics({op:'search',query:'Stale',revision:" + temporaryId + "})") && lookups.length === pendingLookups + 1);
       await song.executeJavaScript('song.play().then(() => true)', true);
       await set({ lyrics: true });
       await required('Seek delivers the current synced line', () => delivered.at(-1)?.mode === 'synced' &&
@@ -1023,7 +1023,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       await song.executeJavaScript('song.currentTime = 6; true');
       await required('270 Seek back reaches the earlier line', () => delivered.at(-1)?.line?.words?.[0]?.text === 'shining');
       const lyricScreen = state(W).screen;
-      await lyricScreen.executeJavaScript('dotViz.look({ lyricNudge: 0.05 }); true');
+      await lyricScreen.executeJavaScript('epochViz.look({ lyricNudge: 0.05 }); true');
       await required('270 Timing nudge applies to the lyric clock', () => delivered.at(-1)?.offset === 0.05);
       const offsets = require('../settings-store').of(P0).get('visualizer').lyricOffsets;
       check('270 Timing nudge persists per song as a hash, never the title', Object.keys(offsets).length === 1 &&
@@ -1031,7 +1031,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         !JSON.stringify(offsets).toLowerCase().includes('shining'), offsets);
       const timingShown = await lyricScreen.executeJavaScript("({ hidden: document.querySelector('#timing').hidden, text: document.querySelector('#offset').value })");
       check('270 Timing control shows the nudge for synced lyrics', !timingShown.hidden && timingShown.text === '+0.05 s', timingShown);
-      await lyricScreen.executeJavaScript('dotViz.look({ lyricNudge: -0.05 }); true');
+      await lyricScreen.executeJavaScript('epochViz.look({ lyricNudge: -0.05 }); true');
       await required('270 Nudging back to zero forgets the song', () => delivered.at(-1)?.offset === 0 &&
         !Object.keys(require('../settings-store').of(P0).get('visualizer').lyricOffsets).length);
       // §272: a control clicked with the mouse does not pin the menu; menu and cursor fade so the visuals run undisturbed.
@@ -1165,7 +1165,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       key(lyricScreen, 'Enter');
       await screenReady('Choosing the result opens the reader on the original script', "document.querySelector('#sheet-lines [aria-current]')?.textContent === 'बारिश का संगीत'");
       check('338 A correction switches to one new revision and suppresses duplicate lyrics', state(W).song.revision > firstRevision &&
-        await screenJS("DotVizLyrics.getState().enabled === false && document.querySelector('#lyric-script').hidden"));
+        await screenJS("EpochVizLyrics.getState().enabled === false && document.querySelector('#lyric-script').hidden"));
       await screenJS("document.querySelector('#sheet-lines button').click(); true");
       await required('338 A line seeks just the playing tab and preserves pause', () => song.executeJavaScript(
         'Math.abs(song.currentTime - 1) < 0.05 && song.paused'));
@@ -1184,7 +1184,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       await screenReady('The artwork uses a single shaped line for complex scripts', "!document.querySelector('#lyric-script').hidden && document.querySelector('#lyric-script').textContent === 'बारिश का संगीत'");
       await song.executeJavaScript('song.currentTime = 11; true');
       await screenReady('A long Latin line uses a single complete reading copy even below the word cap',
-        "document.querySelector('#lyric-script.long:not([hidden])')?.textContent === 'Every garden window gathers starlight while the midnight trains cross the river' && !DotVizLyrics.getState().enabled");
+        "document.querySelector('#lyric-script.long:not([hidden])')?.textContent === 'Every garden window gathers starlight while the midnight trains cross the river' && !EpochVizLyrics.getState().enabled");
       await title('Offline fixture');
       await screenReady('An outage has its own recovery state', "document.querySelector('#sync-text').textContent === 'Can’t reach LRCLIB'");
       const beforeReplay = lookups.length;
@@ -1254,7 +1254,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       await required('381 Editing invalidates both the rendered rows and the held index', () =>
         !state(W).song.matches && screenJS("!document.querySelector('#lyric-results').childElementCount"));
       check('381 Edited results cannot be selected by id', !await screenJS(
-        "dotViz.lyrics({op:'choose', revision:" + state(W).song.revision + ",id:" + editedId + ",index:2})"));
+        "epochViz.lyrics({op:'choose', revision:" + state(W).song.revision + ",id:" + editedId + ",index:2})"));
       await submit('Delayed fixture');
       await required('381 A held search reaches the provider', () => lookups.at(-1)?.url.searchParams.get('q') === 'Delayed fixture');
       const held = state(W).song.search;
@@ -1263,7 +1263,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       await submit('Night Signals');
       await screenReady('Alternative recordings are available', "document.querySelectorAll('#lyric-results button').length === 3");
       check('338 A previous result cannot replace the playing song', !await screenJS(
-        "dotViz.lyrics({op:'choose', revision:" + firstRevision + ",id:" + staleId + ",index:2})"));
+        "epochViz.lyrics({op:'choose', revision:" + firstRevision + ",id:" + staleId + ",index:2})"));
       await screenJS("document.querySelectorAll('#lyric-results button')[2].click(); true");
       await screenReady('Plain lyrics can be read without timing or seek controls', "document.querySelectorAll('#sheet-lines p').length === 2 && document.querySelector('#sheet-align').hidden");
       const beforeFile = lookups.length;
@@ -1271,7 +1271,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       await screenReady('A local LRC plays without a provider', "document.querySelector('#sheet-lines [aria-current]')?.textContent === '夜空の音楽'");
       check('381 Files cannot be remembered or turned into a remote recording by the renderer',
         await screenJS("document.querySelector('#sheet-remember').hidden") && !await screenJS(
-          "dotViz.lyrics({op:'remember', revision:" + state(W).song.revision + ",recordId:7401})") && !Object.keys(savedVersions()).length);
+          "epochViz.lyrics({op:'remember', revision:" + state(W).song.revision + ",recordId:7401})") && !Object.keys(savedVersions()).length);
       check('338 Neither file text nor the manual choice is written to settings or sent for recognition',
         lookups.length === beforeFile && !/Night Signals|夜空/.test(JSON.stringify(preferences.get('visualizer'))) &&
         requests.length === 0 && modelRequests.length === 0);
@@ -1364,7 +1364,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         document.getElementById('open-lyrics').click(); true`);
       await screenReady('403 The reader shows the new collaboration', "document.querySelector('#sheet-lines').textContent.includes('Southern line')");
       const stale = await screenJS(`Promise.all(['read', 'search', 'clear', 'close'].map(op =>
-        dotViz.lyrics({ op, revision: ${north.revision}, query: 'Older recording' })))`);
+        epochViz.lyrics({ op, revision: ${north.revision}, query: 'Older recording' })))`);
       check('409 Stale actions still cannot read, search or close the current recording',
         stale.every(result => result === null) && state(W).readerOpen && state(W).song.result.recordId === 7407);
       key(lyricScreen, 'Escape');
@@ -1745,7 +1745,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       W.win.emit('blur');
       const backgroundPin = state(W);
       await required('Mini returns to the background pin', () => backgroundPin.panel && backgroundPin.tabId === b);
-      await backgroundPin.screen.executeJavaScript('dotViz.restore()');
+      await backgroundPin.screen.executeJavaScript('epochViz.restore()');
       await required('Mini restores the pinned tab', () => !backgroundPin.panel && tabs.activeId() === b);
       const reconcile = media.reconcile;
       media.reconcile = () => new Promise(() => {});
@@ -1800,8 +1800,8 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       await mic.helper.executeJavaScript(`(() => {
         const start = MediaRecorder.prototype.start, stop = MediaRecorder.prototype.stop;
         window.recorderFixture = { started: 0, stopped: 0, finished: 0, frames: 0, silent: true };
-        const update = DotVizAudio.update;
-        DotVizAudio.update = (...args) => {
+        const update = EpochVizAudio.update;
+        EpochVizAudio.update = (...args) => {
           const audio = update(...args);
           recorderFixture.frames++;
           return recorderFixture.silent ? { ...audio, playing: false } : audio;
@@ -1898,12 +1898,12 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       check('Visualizer localStorage and palette migrate from Dot to Epoch', await lane.screen.executeJavaScript(`(() => {
         localStorage.removeItem('epochviz:settings:topography');
         localStorage.setItem('dotviz:settings:topography', JSON.stringify({ palette: 'dot', testMigrated: 1 }));
-        DotViz.getSettings(DotViz.getDesign('topography'));
+        EpochViz.getSettings(EpochViz.getDesign('topography'));
         const migrated = localStorage.getItem('epochviz:settings:topography');
         localStorage.removeItem('epochviz:settings:topography');
         localStorage.removeItem('dotviz:settings:topography');
-        const legacyPal = DotViz.setPalette('dot').id;
-        DotViz.setPalette('ember');
+        const legacyPal = EpochViz.setPalette('dot').id;
+        EpochViz.setPalette('ember');
         return legacyPal === 'epoch' && JSON.parse(migrated || '{}').palette === 'epoch' && JSON.parse(migrated || '{}').testMigrated === 1;
       })()`));
       await lane.screen.executeJavaScript("document.querySelector('#design').value = 'paradox'; document.querySelector('#design').onchange()");
@@ -1942,10 +1942,10 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       await required('Act menu hides for other designs', () => lane.screen.executeJavaScript("document.querySelector('#act-popup').hidden"));
       await set({ options: { 'glyph-rain': { word: 'night', speed: 1.5 },
         constellation: { links: 'none', nebula: false } } });
-      await lane.screen.executeJavaScript('dotViz.subscribe(60)');
+      await lane.screen.executeJavaScript('epochViz.subscribe(60)');
       await required('Overlay uses built-in design defaults regardless of saved per-design options', () => lane.screen.executeJavaScript(`(() => {
-        const glyph = DotViz.getSettings(DotViz.getDesign('glyph-rain'));
-        const stars = DotViz.getSettings(DotViz.getDesign('constellation'));
+        const glyph = EpochViz.getSettings(EpochViz.getDesign('glyph-rain'));
+        const stars = EpochViz.getSettings(EpochViz.getDesign('constellation'));
         return glyph.word === 'epoch' && glyph.speed === 1 && stars.links === 'glow' && stars.nebula === true;
       })()`));
       check('Settings stays free of per-design controls after option patch', await ISettings(
@@ -2111,9 +2111,9 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         await glWin.loadFile(require('node:path').join(__dirname, '..', 'pages', 'visualizer.html'), { query: { design: 'orbit', fixture: '1' } });
         const glScreen = glWin.webContents;
         const glReady = await until(async () =>
-          await glScreen.executeJavaScript("view.design?.id === 'orbit' && !!view.inst && !view.needsFallback && view.glMounted && DotVizGL.isSupported()"));
+          await glScreen.executeJavaScript("view.design?.id === 'orbit' && !!view.inst && !view.needsFallback && view.glMounted && EpochVizGL.isSupported()"));
         if (!glReady) {
-          const diag = await glScreen.executeJavaScript("({ mode, design: view.design?.id, inst: !!view.inst, needsFallback: view.needsFallback, glMounted: view.glMounted, supported: DotVizGL.isSupported(), w: view.w, h: view.h, hidden: document.hidden, directGL: view.directGL })").catch(e => String(e));
+          const diag = await glScreen.executeJavaScript("({ mode, design: view.design?.id, inst: !!view.inst, needsFallback: view.needsFallback, glMounted: view.glMounted, supported: EpochVizGL.isSupported(), w: view.w, h: view.h, hidden: document.hidden, directGL: view.directGL })").catch(e => String(e));
           check('268 Full-screen GL visualizer ready before context loss', false, diag);
           glWin.destroy();
           throw Error('268 Full-screen GL visualizer ready before context loss');
@@ -2123,14 +2123,14 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
           window._vizErrors = [];
           const onErr = e => window._vizErrors.push(String(e.error || e.message));
           window.addEventListener('error', onErr);
-          const ext = DotVizGL.gl.getExtension('WEBGL_lose_context');
+          const ext = EpochVizGL.gl.getExtension('WEBGL_lose_context');
           if (!ext) return { missingExt: true };
           window._loseExt = ext;
           ext.loseContext();
           await new Promise(r => setTimeout(r, 80));
           const lostState = {
-            supported: DotVizGL.isSupported(),
-            isContextLost: DotVizGL.gl.isContextLost(),
+            supported: EpochVizGL.isSupported(),
+            isContextLost: EpochVizGL.gl.isContextLost(),
             needsFallback: view.needsFallback,
             contextLost: view.contextLost,
             glMounted: view.glMounted,
@@ -2153,11 +2153,11 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
           ext.restoreContext();
           for (let i = 0; i < 40; i++) {
             await new Promise(r => setTimeout(r, 50));
-            if (DotVizGL.isSupported() && !view.needsFallback && view.inst && view.glMounted) break;
+            if (EpochVizGL.isSupported() && !view.needsFallback && view.inst && view.glMounted) break;
           }
           await new Promise(requestAnimationFrame);
           await new Promise(requestAnimationFrame);
-          const gl = DotVizGL.gl;
+          const gl = EpochVizGL.gl;
           const glPx = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4);
           gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, glPx);
           let glHi = 0;
@@ -2166,7 +2166,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
           return {
             lostState,
             restored: {
-              supported: DotVizGL.isSupported(),
+              supported: EpochVizGL.isSupported(),
               isContextLost: gl.isContextLost(),
               needsFallback: view.needsFallback,
               contextLost: view.contextLost,
@@ -2196,13 +2196,13 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
           await renderWin.loadFile(require('node:path').join(__dirname, '..', 'pages', 'visualizer.html'), { query: { design: 'glyph-rain', fixture: '1' } });
           const rendered = await renderWin.webContents.executeJavaScript(`(async () => {
             const line = { id: 'fixture:1', at: 0, chorus: true, start: true, words: [{ text: 'silver', at: 0 }, { text: 'skyline', at: 0.05 }] };
-            window.DotVizLyrics = { getState: () => ({ enabled: true, status: '', mode: 'synced', words: ['silver'], latest: [], hook: ['silver'], line }) };
+            window.EpochVizLyrics = { getState: () => ({ enabled: true, status: '', mode: 'synced', words: ['silver'], latest: [], hook: ['silver'], line }) };
             const render = view.render.bind(view), results = {};
             let count = 0, failure = '';
             view.render = (...args) => {
               try { render(...args); count++; } catch (error) { failure ||= String(error?.stack || error); throw error; }
             };
-            for (const item of DotViz.designs) {
+            for (const item of EpochViz.designs) {
               count = 0; failure = '';
               design.value = item.id;
               design.onchange();
@@ -2243,7 +2243,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
             const src = ctx.createBufferSource(), an = ctx.createAnalyser();
             src.buffer = buf; an.fftSize = 2048; an.smoothingTimeConstant = 0;
             src.connect(an); an.connect(ctx.destination);
-            DotVizAudio.attach(ctx, an);
+            EpochVizAudio.attach(ctx, an);
             await Promise.race([ctx.resume(), new Promise(r => setTimeout(r, 2000))]);
             const t0 = ctx.currentTime + 0.05, wall = performance.now(), hits = [];
             src.start(t0);
@@ -2252,7 +2252,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
               const tick = () => {
                 try {
                   const now = performance.now() / 1000, at = ctx.currentTime - t0;
-                  if (DotVizAudio.update(now, Math.min(0.1, now - last)).vocal?.hit) hits.push(at);
+                  if (EpochVizAudio.update(now, Math.min(0.1, now - last)).vocal?.hit) hits.push(at);
                   last = now;
                   if (at < dur && performance.now() - wall < 15000) setTimeout(tick, 1000 / 60); else done();
                 } catch (e) { error = String(e); done(); }
@@ -2277,7 +2277,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         await required('268 Home visualizer active with directGL', () => homeChild()?.executeJavaScript(
           'view.w > 0 && view.mode === "home" && view.directGL === true && view.glMounted === true'
         ));
-        await required('268 Dotted host pauses during visualizer Home takeover', () => homeWC.executeJavaScript('DotThemeHost.status().paused === true'));
+        await required('268 Dotted host pauses during visualizer Home takeover', () => homeWC.executeJavaScript('EpochThemeHost.status().paused === true'));
         const pausedRafs = await homeWC.executeJavaScript(`(async () => {
           const orig = window.requestAnimationFrame;
           let count = 0;
@@ -2288,7 +2288,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         })()`);
         check('268 Dotted rAF loop schedules zero frames during visualizer takeover', pausedRafs === 0, { pausedRafs });
         await second.executeJavaScript('fixture.player.pause()');
-        await required('268 Dotted host resumes when playback stops', () => homeWC.executeJavaScript('DotThemeHost.status().paused === false'));
+        await required('268 Dotted host resumes when playback stops', () => homeWC.executeJavaScript('EpochThemeHost.status().paused === false'));
         const resumedRafs = await homeWC.executeJavaScript(`(async () => {
           const orig = window.requestAnimationFrame;
           let count = 0;

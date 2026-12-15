@@ -113,5 +113,5 @@ void main(){ o = vec4(max(texture(u_prev, v_uv).rgb * u_decay, texture(u_cur, v_
       G.drawFullscreen();
     }
   }
-  window.DotVizBloom = { HDR, makePost, blurBright };
+  window.EpochVizBloom = { HDR, makePost, blurBright };
 })();

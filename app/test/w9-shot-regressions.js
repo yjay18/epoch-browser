@@ -42,12 +42,12 @@ async function chatMenus() {
   const $ = id => { if (!ids.has(id)) ids.set(id, new Node()); return ids.get(id); };
   const document = { hidden: false, body: new Node(), getElementById: $, createElement: () => new Node(), addEventListener: (key, fn) => docEvents[key] = fn };
   const legacy = { active: () => false, stop() {} };
-  const window = { dotMedia: { capabilities: async () => ({ stt: true, symbols: {} }), stop() {} },
-    dotChat: { on: (key, fn) => apiEvents[key] = fn, voiceState: async () => ({ settings: { voiceEngine: 'standard' } }) },
-    DotVoice: { createAudio: () => legacy }, dotPanelPresets: { addMasks() {}, symbol: () => '' }, addEventListener: (key, fn) => winEvents[key] = fn };
+  const window = { epochMedia: { capabilities: async () => ({ stt: true, symbols: {} }), stop() {} },
+    epochChat: { on: (key, fn) => apiEvents[key] = fn, voiceState: async () => ({ settings: { voiceEngine: 'standard' } }) },
+    EpochVoice: { createAudio: () => legacy }, epochPanelPresets: { addMasks() {}, symbol: () => '' }, addEventListener: (key, fn) => winEvents[key] = fn };
   const context = vm.createContext({ window, document, setTimeout, clearTimeout, clearInterval });
   vm.runInContext(read('../pages/chat-voice-host'), context);
-  const host = window.DotVoiceHost.install({ legacy, state() {}, status() {} }); await host.ready;
+  const host = window.EpochVoiceHost.install({ legacy, state() {}, status() {} }); await host.ready;
   const open = () => { $('voiceEngineButton').onclick(); assert.equal($('voiceEngineMenu').hidden, false); };
   const closed = () => { assert.equal($('voiceEngineMenu').hidden, true); assert.equal($('voiceEngineButton').attrs['aria-expanded'], 'false'); };
   open(); host.stop(); closed();

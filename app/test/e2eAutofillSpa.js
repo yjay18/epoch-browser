@@ -12,7 +12,7 @@ module.exports = async ({ check, until, sleep, P0, mainExports, invoke }) => {
     const id = tabs.create({ url: base + '/spa/signin' + query }); opened.push(id);
     const wc = tabs.wcOf(id);
     await until(() => !wc.isLoading() && wc.getURL().startsWith(base));
-    await until(() => wc.executeJavaScriptInIsolatedWorld(autofill.WORLD, [{ code: 'window.__dotHooked === true' }]));
+    await until(() => wc.executeJavaScriptInIsolatedWorld(autofill.WORLD, [{ code: 'window.__epochHooked === true' }]));
     return { id, wc };
   };
   const enter = async (wc, username) => wc.executeJavaScript(`(() => {

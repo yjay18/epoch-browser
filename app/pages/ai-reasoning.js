@@ -1,6 +1,6 @@
 // Four choices shared by AI defaults and the composer's existing model menu.
 'use strict';
-window.DotReasoning = (() => {
+window.EpochReasoning = (() => {
   const levels = ['auto', 'low', 'medium', 'high'];
   const label = level => level[0].toUpperCase() + level.slice(1);
   function control(value, save, name = 'Reasoning') {

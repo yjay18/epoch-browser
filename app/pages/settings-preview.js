@@ -81,7 +81,7 @@
     stop();
     try {
       await load('../theme-registry.js');
-      if (version !== generation || !window.DotThemeRegistry.designs.some((item) => item.id === id)) return;
+      if (version !== generation || !window.EpochThemeRegistry.designs.some((item) => item.id === id)) return;
       await load('themes/gpu.js');
       await load('themes/field.js');
       await load('themes/' + id + '.js');
@@ -91,7 +91,7 @@
       canvas.addEventListener('webglcontextlost', () => {
         if (design === id && box.contains(canvas)) stop();
       });
-      instance = window.DotDesigns[id]();
+      instance = window.EpochDesigns[id]();
       instance.mount({ canvas, shape: 1 });
       design = id;
       box.hidden = false;
@@ -110,7 +110,7 @@
   }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-epoch-scheme'] });
   new ResizeObserver(resize).observe(box);
   document.addEventListener('visibilitychange', resize);
-  window.DotLooksPreview = {
+  window.EpochLooksPreview = {
     update(next) {
       config = next;
       refresh();

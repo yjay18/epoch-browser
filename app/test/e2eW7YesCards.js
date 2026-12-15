@@ -24,9 +24,9 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     chatModule._setDeps({ keys: { get: () => 'synthetic-yescards-key', readyFor: async () => {} } });
     settings.set('ai', { ...saved.ai, provider: 'openai-compatible', model: 'w7-yescards-model', baseUrl: base + '/v1', mode: 'paid' }); settings.set('chat.readPages', true);
     web = tabs.create({ url: base + '/site' }); opened.push(web); await loaded(web);
-    if (!W.dockOpen) await S('dot.chat.open()'); wc = W.dock.webContents;
+    if (!W.dockOpen) await S('epoch.chat.open()'); wc = W.dock.webContents;
     const C = js => wc.executeJavaScript(js), page = js => tabs.wcOf(web).executeJavaScript(js);
-    await until(() => !wc.isLoading() && C("typeof send === 'function' && !!window.DotChatConsent"));
+    await until(() => !wc.isLoading() && C("typeof send === 'function' && !!window.EpochChatConsent"));
     const begin = async text => {
       await C(`newChat();S.provider='custom';S.model='w7-yescards-model';$('input').value=${JSON.stringify(text)};send();true`);
       await until(() => C("!!document.querySelector('.chat-consent-actions button')"), 30000);
@@ -94,7 +94,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     await until(() => C("!!document.querySelector('.chat-consent-actions')"), 30000); chatIds.push(await C('S.chatId'));
     check('W7 Yes cards vague widget request shows a card', await C("document.querySelector('.chat-consent-question').textContent.startsWith('Create a widget on “Personal')"));
     check('Review takes focus to No without answering', await C("!$('reviewRequest').hidden && ($('reviewRequest').click(), document.activeElement.matches('.consent-no')) && !S.messages.at(-1).consentCards[0].answer"));
-    check('A note for a stale reply cannot decline a new request', await C("(async()=> (await dotChat.steer(S.chatId, 'Stale direction', 'old-id')).error==='not-running' && !S.messages.at(-1).consentCards[0].answer && !S.messages.at(-1).steers?.length)()"));
+    check('A note for a stale reply cannot decline a new request', await C("(async()=> (await epochChat.steer(S.chatId, 'Stale direction', 'old-id')).error==='not-running' && !S.messages.at(-1).consentCards[0].answer && !S.messages.at(-1).steers?.length)()"));
     await C("S.live=null;$('input').value='Leave the dashboard alone';renderAction();true");
     check('Dock distinguishes declining and steering from Stop', await C("$('sendLabel').textContent==='Decline & steer' && $('stop').getBoundingClientRect().right <= $('send').getBoundingClientRect().left && !$('stop').hidden"));
     check('322 docked composer allows a send without its live pointer', await C("!$('send').hidden"));
@@ -118,6 +118,6 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     await styles.resolve(host, 'remove'); if (dashboard && dashboards.get(dashboard.id)) dashboards.remove(dashboard.id, dashboards.state.revision);
     chatModule._setDeps(null); settings.set('ai', saved.ai); settings.set('chat', saved.chat); dashboards.configure(saved.prefs); W.dashboardId = saved.dashboard;
     for (const id of opened) if (tabs.has(id)) tabs.close(id); if (tabs.has(saved.active)) tabs.activate(saved.active);
-    if (!saved.dock && W.dockOpen) await S('dot.chat.toggle()'); server.closeAllConnections(); await new Promise(r => server.close(r));
+    if (!saved.dock && W.dockOpen) await S('epoch.chat.toggle()'); server.closeAllConnections(); await new Promise(r => server.close(r));
   }
 };

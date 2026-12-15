@@ -8,20 +8,20 @@ module.exports = async ({ check, until, P0, mainExports, invoke, base, loaded })
   await until(() => tabs.wcOf(settings).getURL().includes('/pages/settings.html') && !tabs.wcOf(settings).isLoading());
   const wc = tabs.wcOf(settings), I = js => wc.executeJavaScript(js);
   await I(`openSettingsSection('memory'); openSettingsSection('backup'); openSettingsSection('about'); true`);
-  await until(() => I('!!window.dotInternal && !!document.getElementById("memoryAdd")'));
-  const result = await I(`dotInternal.memory.save('Home city: Lisbon')`);
+  await until(() => I('!!window.epochInternal && !!document.getElementById("memoryAdd")'));
+  const result = await I(`epochInternal.memory.save('Home city: Lisbon')`);
   check('F: owner settings can add a memory', result.ok);
   check('F: shell cannot save memories', (await invoke('memory:save', shell, { text: 'Injected' })).error === 'forbidden');
   check('F: shell cannot back up or get update tokens', (await invoke('backup:status', shell, {})).error === 'forbidden' && (await invoke('updates:status', shell, {})).error === 'forbidden');
   const store = memories.of(P0); await store.ready;
   let rejected = false; try { await store.remember('Tool text', 'Home city: Lisbon'); } catch { rejected = true; }
   check('F: tool or page text cannot become a fact', rejected);
-  await I(`dotInternal.memory.save('Home city: Faro', ${JSON.stringify(result.item.id)})`);
+  await I(`epochInternal.memory.save('Home city: Faro', ${JSON.stringify(result.item.id)})`);
   check('F: memory edits reach the prompt', store.prompt().includes('Faro'));
-  await I(`dotInternal.settings.set('memory', {enabled:false})`);
+  await I(`epochInternal.settings.set('memory', {enabled:false})`);
   check('F: off removes memory from prompts', store.prompt() === '');
-  await I(`dotInternal.settings.set('memory', {enabled:true})`);
-  await I(`dotInternal.memory.remove(${JSON.stringify(result.item.id)})`);
+  await I(`epochInternal.settings.set('memory', {enabled:true})`);
+  await I(`epochInternal.memory.remove(${JSON.stringify(result.item.id)})`);
   check('F: Undo deletes the saved fact', !store.list().some(m => m.id === result.item.id));
   for (const ch of ['memory:list', 'resume:open', 'backup:now', 'updates:check']) check('F: incognito refuses ' + ch, incognito.refuse(ch, { incognito: true }).error === 'incognito');
   const before = tabs.list().tabs.map(t => t.id), a = tabs.create({ url: base + '/?resume-a', activate: false, lazy: true }), b = tabs.create({ url: base + '/?resume-b', activate: false, lazy: true });
@@ -31,11 +31,11 @@ module.exports = async ({ check, until, P0, mainExports, invoke, base, loaded })
   check('F: resume saves group layout', !!row && row.state.groups?.some(g => g.name === 'Resume fixture'));
   const open = await invoke('resume:open', shell, {}), rwc = tabs.wcOf(open.id);
   await until(() => rwc.getURL().includes('/pages/resume.html') && !rwc.isLoading());
-  check('F: resume has an isolated preload', await rwc.executeJavaScript('!!window.dotResume && !window.dotInternal && !window.dotChat'));
-  const listed = await rwc.executeJavaScript('dotResume.list()'); check('F: resume lists only this profile states', listed.ok && listed.items.some(r => r.id === row.id));
+  check('F: resume has an isolated preload', await rwc.executeJavaScript('!!window.epochResume && !window.epochInternal && !window.epochChat'));
+  const listed = await rwc.executeJavaScript('epochResume.list()'); check('F: resume lists only this profile states', listed.ok && listed.items.some(r => r.id === row.id));
   const history = { entries: [{ url: base + '/?resume-previous', title: 'Previous' }, { url: base + '/?resume-a', title: 'Now' }], index: 1 };
   const saved = resume.of(P0).get(row.id), index = saved.state.tabs.findIndex(t => t.url === base + '/?resume-a'); saved.state.tabs[index].history = history;
-  const applied = await rwc.executeJavaScript(`dotResume.apply(${JSON.stringify(row.id)}, 'selected', [${index}])`);
+  const applied = await rwc.executeJavaScript(`epochResume.apply(${JSON.stringify(row.id)}, 'selected', [${index}])`);
   const restored = tabs.list().tabs.filter(t => t.url === base + '/?resume-a').at(-1);
   check('F: selected resume opens its saved navigation list', applied.ok && restored && !!await until(() => tabs.wcOf(restored.id).navigationHistory.getAllEntries().some(e => e.url === base + '/?resume-previous')));
   const crash = tabs.create({ url: base + '/?crash-before' }), cwc = tabs.wcOf(crash);
@@ -71,14 +71,14 @@ module.exports = async ({ check, until, P0, mainExports, invoke, base, loaded })
     await I('backupWeekly.click();true');
     check('368 setting up a first weekly backup is a draft until it succeeds',
       await I("backupNow.textContent==='Back up & start weekly' && backupNext.textContent==='Saves password on this device' && !backupStatus.textContent") &&
-      !(await I('dotInternal.backup.status()')).weekly);
+      !(await I('epochInternal.backup.status()')).weekly);
     await I('backupFolder.click();true');
     if (!await until(()=>I("!backupNow.disabled && backupPath.textContent.includes('schedule-test-')"))) throw Error('Cannot choose the fixture backup folder');
     await I("backupPassword.value='short';backupNow.click();true");
     check('368 a short password keeps the form and focus', await I("document.activeElement===backupPassword && backupPassword.value==='short' && backupWeekly.checked"));
     await I("backupPassword.value='fixture weekly password';backupNow.click();true");
     const saved=await until(()=>I("!backupNow.disabled && backupLast.textContent.startsWith('Last saved') && backupNext.textContent.startsWith('Next ')"),12000);
-    const actual=await I("dotInternal.backup.status()");
+    const actual=await I("epochInternal.backup.status()");
     check('368 the actual archive, status and weekly schedule agree without returning a password', !!saved &&
       actual.weekly && actual.last && !('password' in actual) && await I("backupWeekly.checked && !backupPassword.value") &&
       fs.readdirSync(folder).filter(n=>n.endsWith('.epochbackup')).length===1,await I('backupStatus.textContent'));
@@ -94,7 +94,7 @@ module.exports = async ({ check, until, P0, mainExports, invoke, base, loaded })
     } finally { fs.renameSync=rename; }
     await I('backupWeekly.click();true');
     check('368 stop weekly works without a password', !!await until(()=>I("!backupWeekly.disabled && !backupWeekly.checked && !backupNext.textContent && backupStatus.textContent==='Weekly backups off'")) &&
-      !(await I("dotInternal.backup.status()")).weekly);
+      !(await I("epochInternal.backup.status()")).weekly);
     // Intercept only the normal 600ms idle save, so this test always requests
     // a real archive during a title edit, even on a busy machine.
     const docs=require('../docs'), book=docs.of(P0);
@@ -103,7 +103,7 @@ module.exports = async ({ check, until, P0, mainExports, invoke, base, loaded })
     await loaded(docTab);
     const editor=tabs.wcOf(docTab), edit=code=>editor.executeJavaScript(code);
     if (!await until(()=>edit("document.querySelector('.doc-title')?.value==='Before backup'"))) throw Error('Missing fixture editor');
-    const archive=()=>I("dotInternal.backup.now({password:'fixture archive password',weekly:false,secrets:false})");
+    const archive=()=>I("epochInternal.backup.now({password:'fixture archive password',weekly:false,secrets:false})");
     try {
       await edit(`(()=>{
         const title=document.querySelector('.doc-title'), wait=window.setTimeout;
@@ -134,11 +134,11 @@ module.exports = async ({ check, until, P0, mainExports, invoke, base, loaded })
   fs.writeFileSync(fixture, await backup.encrypt({ v: 1, files: [{ name: 'Profiles/' + P0.id + '/settings.json', data: Buffer.from('{"v":1}').toString('base64'), sealed: false }] }, 'fixture backup password'));
   try {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [fixture] });
-    const preview = await I(`dotInternal.backup.preview('fixture backup password')`);
+    const preview = await I(`epochInternal.backup.preview('fixture backup password')`);
     check('F: restore previews replacements before mutation', preview.ok && preview.files[0].action === 'Replace' && !fs.existsSync(path.join(P0.dir, '../../.restore')));
-    check('F: wrong password cannot preview or restore', !(await I(`dotInternal.backup.preview('wrong password')`)).ok);
+    check('F: wrong password cannot preview or restore', !(await I(`epochInternal.backup.preview('wrong password')`)).ok);
   } finally { dialog.showOpenDialog = originalPick; fs.rmSync(fixture, { force: true }); }
-  const about = await I('dotInternal.updates.status()'); check('F: About status exposes no token secret', about.ok && !('token' in about));
+  const about = await I('epochInternal.updates.status()'); check('F: About status exposes no token secret', about.ok && !('token' in about));
   if (!about.source) check('378 About reports manual updates and omits unusable feed controls',
     !!await until(() => I("aboutChannel.textContent==='Manual' && updateCheck.hidden && updateAutoRow.hidden && updateEarlyRow.hidden")));
   const pkg = require('../package.json'), priorRevision = pkg.epochRevision;
@@ -146,7 +146,7 @@ module.exports = async ({ check, until, P0, mainExports, invoke, base, loaded })
   try {
     pkg.epochRevision = fixtureId;
     const report = await I(`(async () => {
-      const {about} = await dotInternal.settings.get();
+      const {about} = await epochInternal.settings.get();
       const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
       let copied = '';
       Object.defineProperty(navigator, 'clipboard', {configurable:true, value:{writeText: async t => { copied = t; }}});
@@ -169,9 +169,9 @@ module.exports = async ({ check, until, P0, mainExports, invoke, base, loaded })
       report.copied.includes(process.versions.chrome) && !report.copied.includes(P0.dir) && !report.copied.includes('://'));
   } finally {
     if (priorRevision === undefined) delete pkg.epochRevision; else pkg.epochRevision = priorRevision;
-    await I('dotInternal.settings.get().then(r=>{renderAbout(r.about);return true;})');
+    await I('epochInternal.settings.get().then(r=>{renderAbout(r.about);return true;})');
   }
-  check('F: tests cannot download a real update', !(await I('dotInternal.updates.check()')).ok);
+  check('F: tests cannot download a real update', !(await I('epochInternal.updates.check()')).ok);
   check('F: new settings surfaces exist', await I(`['memoryEnabled','backupNow','backupPreview','updateCheck','updateAuto','crashLog'].every(id=>!!document.getElementById(id))`));
   for (const t of tabs.list().tabs) if (!before.includes(t.id) && t.id !== settings) tabs.close(t.id);
   if (tabs.has(originalActive)) tabs.activate(originalActive);
@@ -227,7 +227,7 @@ module.exports = async ({ check, until, P0, mainExports, invoke, base, loaded })
     check('364 Resume follows dark and light changes with the reviewed window intact',
       themes.length===2 && await R("$('sessionTabs').textContent.includes('Afternoon tide')"));
     check('364 an unreviewed replacement is refused',
-      !(await R("dotResume.apply(active.row.id,'replace')")).ok && manager.has(live));
+      !(await R("epochResume.apply(active.row.id,'replace')")).ok && manager.has(live));
     await R("document.getElementById('replace').click();true");
     check('364 Cancel is the first focus for a reviewed replacement',!!await until(()=>R("document.activeElement.id==='cancel'")));
     const arriving = manager.create({url:base+'/?keep-this-work',activate:false,lazy:true});

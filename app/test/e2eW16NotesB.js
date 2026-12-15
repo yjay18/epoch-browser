@@ -13,7 +13,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
       let wc = tabs.wcOf(tab);
       if (surface === 'panel') { settings.set('sidebar', { ...saved.sidebar, enabled: true, notes: true }); sidebar.open(W, '$notes'); W.win.emit('resize'); await must('panel loads', () => W.notesView && !W.notesView.webContents.isLoading()); wc = W.notesView.webContents; }
       const N = renderer(wc), click = (selector, text) => N(`(()=>{const b=[...document.querySelectorAll(${JSON.stringify(selector)})].find(b=>b.textContent===${JSON.stringify(text)});if(!b)throw Error('Missing button');b.click();return true})()`);
-      await N("window.DotDocs.resume();window.__w16Keys=[];addEventListener('keydown',e=>__w16Keys.push({key:e.key,code:e.code}),true);window.__w16Errors=[];addEventListener('error',e=>__w16Errors.push(e.message));addEventListener('unhandledrejection',e=>__w16Errors.push(String(e.reason?.stack||e.reason)));true");
+      await N("window.EpochDocs.resume();window.__w16Keys=[];addEventListener('keydown',e=>__w16Keys.push({key:e.key,code:e.code}),true);window.__w16Errors=[];addEventListener('error',e=>__w16Errors.push(e.message));addEventListener('unhandledrejection',e=>__w16Errors.push(String(e.reason?.stack||e.reason)));true");
       observe = async () => ({ surface, tab, active: tabs.activeId(), notes: store.list(), trash: store.trash(), renderer: await N("({url:location.href,ready:document.readyState,editor:!!window.docsEditor,pending:window.docsEditor?.pending(),title:document.querySelector('.doc-title')?.value,readOnly:document.querySelector('.doc-title')?.readOnly,inert:document.querySelector('#docsPage')?.inert,search:document.querySelector('.notes-search')?.value,selected:[...document.querySelectorAll('.notes-tree [aria-selected=true]')].map(n=>({id:n.dataset.id,key:n.dataset.key})),status:[...document.querySelectorAll('.doc-status,.notes-toast')].filter(n=>!n.hidden).map(n=>n.textContent),dialogs:[...document.querySelectorAll('dialog[open]')].map(n=>n.textContent),errors:window.__w16Errors,markdown:window.docsEditor?.markdown,active:document.activeElement?.outerHTML,menu:{hidden:document.querySelector('.doc-slash')?.hidden,label:document.querySelector('.doc-slash')?.getAttribute('aria-label'),choices:[...document.querySelectorAll('.doc-slash button')].map(n=>n.textContent)},keys:window.__w16Keys})").catch(e => ({ error: e.message })) });
       const back = async () => { if (surface === 'panel') { await N("document.querySelector('.notes-back')?.click();true"); await must(surface + ' back to tree', () => N("!document.querySelector('.notes-sidebar').hidden")); } };
       const selected = id => N(`new URL(location.href).searchParams.get('id')==='${id}'&&!!window.docsEditor`);
@@ -62,7 +62,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
   } catch (error) {
     throw new Error(error.message + ' :: ' + JSON.stringify(await observe()), { cause: error });
   } finally {
-    await S('dotPhaseA.closeQuick();true').catch(() => {}); sidebar.close(W);
+    await S('epochPhaseA.closeQuick();true').catch(() => {}); sidebar.close(W);
     if (W.notesView && !W.notesView.webContents.isDestroyed()) await releasePanel(W.notesView.webContents);
     if (tab && tabs.has(tab)) { tabs.close(tab, { quiet: true }); await until(() => !tabs.has(tab)); }
     for (const id of ids) { if (store.has(id)) store.remove(id); if (store.trash().some(d => d.id === id)) store.hardDelete(id); }

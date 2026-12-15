@@ -10,7 +10,7 @@ module.exports = async (source = fs.readFileSync(require.resolve('../pages/chat'
   const s = require('../docs').create({ incognito: true }), d = s.add({ title: 'Saved title', markdown: '' }), opened = [];
   const m = { id: 'reply', role: 'assistant', docs: [{ id: d.id, title: d.title }] }, node = new Node('div'), S = { chatId: 'chat', messages: [m] };
   let changed;
-  const window = { dotDocs: { list: async () => ({ ok: true, docs: s.list() }), onChange: fn => { changed = fn; } }, DotChatSchedules: { render: () => [] }, DotChatConsent: { render: () => [] }, DotChatSteps: { render: () => null }, DotChatContext: { render: () => [] } };
+  const window = { epochDocs: { list: async () => ({ ok: true, docs: s.list() }), onChange: fn => { changed = fn; } }, EpochChatSchedules: { render: () => [] }, EpochChatConsent: { render: () => [] }, EpochChatSteps: { render: () => null }, EpochChatContext: { render: () => [] } };
   const context = { window, S, document: {}, replyNode: () => node, api: { openLink: (...args) => opened.push(args) }, el: (tag, cls, text) => new Node(tag, cls, text), undoneMemories: new Set(), noteOf: () => '', metaOf: () => '', liveNode: () => null };
   const inventory = source.slice(source.indexOf('let docIds ='), source.indexOf('const $ ='));
   const reply = source.slice(source.indexOf('function fillReply('), source.indexOf('const replyNode ='));

@@ -56,8 +56,8 @@ async function playJourney(hz) {
   while (document.title !== 'ready') await new Promise(requestAnimationFrame);
   history.replaceState(null, '', '?journey=1');
   view.set(null);
-  const design = DotViz.getDesign('paradox');
-  DotViz.setSetting(design, 'pace', 2, false);
+  const design = EpochViz.getDesign('paradox');
+  EpochViz.setSetting(design, 'pace', 2, false);
   view.set(design);
   const probe = document.createElement('canvas');
   probe.width = 80; probe.height = 45;
@@ -67,7 +67,7 @@ async function playJourney(hz) {
   let time = 0, frames = 0, previous;
   function tick(dt, sample) {
     time += dt;
-    view.render(DotVizAudio.fixture(time, 'build'), time, { fixedClock: true, skipBlit: !sample });
+    view.render(EpochVizAudio.fixture(time, 'build'), time, { fixedClock: true, skipBlit: !sample });
     frames++;
     if (!view.inst || view.needsFallback || !view.w) throw Error('Lost Paradox at ' + time);
     if (!sample) return;
@@ -161,14 +161,14 @@ app.whenReady().then(async () => {
       await win.loadFile(file, { query: { shots: '1', design: 'paradox', mode, ...(extra.lyrics ? { lyrics: 'fixture' } : {}) }, hash: 't=0&section=' + section });
       const png = await contents.executeJavaScript(`(async () => {
         while (document.title !== 'ready') await new Promise(requestAnimationFrame);
-        DotViz.setPalette(${JSON.stringify(extra.palette || 'epoch')});
+        EpochViz.setPalette(${JSON.stringify(extra.palette || 'epoch')});
         view.inst.pose(${JSON.stringify(pose)});
-        const fx = ${extra.lyrics ? 'globalThis.DotVizLyricFixture' : 'null'};
+        const fx = ${extra.lyrics ? 'globalThis.EpochVizLyricFixture' : 'null'};
         const end = Math.round(${secs} * 60);
         for (let i = 1; i <= end; i++) {
           const time = i / 60;
           if (fx) lyrics = fx.state(time);
-          const audio = DotVizAudio.fixture(time, ${JSON.stringify(section)});
+          const audio = EpochVizAudio.fixture(time, ${JSON.stringify(section)});
           if (i % 3 === 0 || i === end) view.render(audio, time, { fixedClock: true, skipBlit: i !== end });
         }
         if (!view.inst || view.needsFallback || !view.w) throw Error('Design did not initialize');
@@ -186,15 +186,15 @@ app.whenReady().then(async () => {
       await win.loadFile(file, { query: { shots: '1', design: 'paradox', mode, lyrics: 'fixture' }, hash: 't=0&section=drop' });
       const res = await contents.executeJavaScript(`(async () => {
         while (document.title !== 'ready') await new Promise(requestAnimationFrame);
-        const gl = DotVizGL.gl, out = {}, px = new Uint8Array(4);
-        const fx = globalThis.DotVizLyricFixture;
+        const gl = EpochVizGL.gl, out = {}, px = new Uint8Array(4);
+        const fx = globalThis.EpochVizLyricFixture;
         for (const pose of [{ a: 'towers', at: 30 }, { a: 'eclipse', at: 12 }, { a: 'abyss', at: 10 }, { a: 'cathedral', at: 8 }, { a: 'towers', at: 30, b: 'eclipse', tr: 'ribbon', p: 0.5 }, { a: 'islands', at: 10, b: 'abyss', tr: 'dive', p: 0.5 }, { a: 'cathedral', at: 8, b: 'towers', tr: 'flatten', p: 0.5 }]) {
           view.inst.pose(pose);
           const times = [];
           for (let i = 1; i <= 150; i++) {
             const time = 8 + i / 60;
             lyrics = fx.state(time);
-            const audio = DotVizAudio.fixture(time, 'drop');
+            const audio = EpochVizAudio.fixture(time, 'drop');
             const t0 = performance.now();
             view.render(audio, time, { fixedClock: true, skipBlit: true });
             gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);

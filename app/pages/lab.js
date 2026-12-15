@@ -1,5 +1,5 @@
 'use strict';
-const api = window.dotLab,
+const api = window.epochLab,
   $ = id => document.getElementById(id),
   el = (tag, text, cls) => {
     const n = document.createElement(tag);
@@ -51,7 +51,7 @@ async function loadFiles() {
       return li;
     })
   );
-  window.DotPageMotion?.rows($('files'));
+  window.EpochPageMotion?.rows($('files'));
 }
 async function open(n) {
   const r = await call(api.read(workspace(), n));
@@ -121,7 +121,7 @@ async function load() {
           return row;
         })
     );
-    window.DotPageMotion?.rows($('jobs'));window.DotPageMotion?.rows($('tasks'));
+    window.EpochPageMotion?.rows($('jobs'));window.EpochPageMotion?.rows($('tasks'));
   } finally {
     loading = false;
     if (again) {

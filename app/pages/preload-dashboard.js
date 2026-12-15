@@ -3,7 +3,7 @@ const {contextBridge,ipcRenderer}=require('electron');
 const trustedPage = ipcRenderer.sendSync('epoch:internal-page');
 if(trustedPage === 'pages/dashboard.html'){
  const call=(ch,p={})=>ipcRenderer.invoke(ch,p);
- contextBridge.exposeInMainWorld('dotDashboard',{
+ contextBridge.exposeInMainWorld('epochDashboard',{
   makeArt:()=>call('image:open-art'),
   local:(id,action,value)=>call('local-widget:interact',{id,action,value}),
   current:filters=>call('dashboards:current',{filters}),chat:(id,kind)=>call('dashboard:chat',{id,kind}),accept:id=>call('dashboards:accept',{id}),discard:id=>call('dashboards:discard',{id}),open:id=>call('dashboards:open',{id}),create:name=>call('dashboards:new',{name}),
@@ -18,7 +18,7 @@ if(trustedPage === 'pages/dashboard.html'){
 
 // Wave 5 media bridge: fixed channels only; main validates the exact sender and every payload.
 if ((trustedPage?.startsWith('shell/') || ['pages/settings.html', 'pages/chat.html', 'pages/dashboard.html'].includes(trustedPage))) {
-  contextBridge.exposeInMainWorld('dotMedia', {
+  contextBridge.exposeInMainWorld('epochMedia', {
     capabilities: () => ipcRenderer.invoke('media:capabilities', {}),
     transcribe: value => ipcRenderer.invoke('media:transcribe', value),
     speak: value => ipcRenderer.invoke('media:speak', value),

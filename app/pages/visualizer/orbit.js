@@ -7,7 +7,7 @@
  */
 (function () {
   'use strict';
-  const { TAU, clamp, lerp } = DotViz.util;
+  const { TAU, clamp, lerp } = EpochViz.util;
 
   // ---------- tiny mat4 helpers (column-major, write into preallocated arrays) ----------
   function persp(o, fovy, asp, n, f) {
@@ -38,7 +38,7 @@
 
   // ---------- post: HDR scene -> (trails) -> 2-level bloom -> ACES composite ----------
   const FS_COMP = `#version 300 es
-${DotVizBloom.HDR}uniform sampler2D u_scene, u_b1, u_b2; uniform float u_k1, u_k2, u_exp, u_time, u_asp; uniform vec3 u_bg;
+${EpochVizBloom.HDR}uniform sampler2D u_scene, u_b1, u_b2; uniform float u_k1, u_k2, u_exp, u_time, u_asp; uniform vec3 u_bg;
 vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14), 0.0, 1.0); }
 void main(){
   vec3 c = texture(u_scene, v_uv).rgb + texture(u_b1, v_uv).rgb * u_k1 + texture(u_b2, v_uv).rgb * u_k2;
@@ -289,7 +289,7 @@ void main(){
   const MAXC = 18, CS = 44; // comets, samples per comet
   const EPOCH_CREAM = [255, 236, 220];
 
-  DotViz.register({
+  EpochViz.register({
     id: 'orbit',
     name: 'Orbit',
     description: 'A 3D particle galaxy: bass breathes the rings, kicks launch comets, and the drop goes supernova.',
@@ -304,7 +304,7 @@ void main(){
       const G = ctx.gl;
       const gl = G.gl;
       const rand = ctx.rand;
-      const post = DotVizBloom.makePost(G, FS_COMP);
+      const post = EpochVizBloom.makePost(G, FS_COMP);
 
       const pStars = G.createProgram(VS_STARS, FS_STARS);
       const pComet = G.createProgram(VS_COMET, FS_STARS);
@@ -316,7 +316,7 @@ void main(){
       const uC = uni(pComet, ['u_vp', 'u_pxs', 'u_minPx']);
       const uB = uni(pBg, ['u_res', 'u_core', 'u_asp', 'u_coreI', 'u_coreR', 'u_neb', 'u_time', 'u_c0', 'u_c1', 'u_c3', 'u_c4']);
 
-      const lyr = globalThis.DotVizLyricA?.create(ctx, G, { font: 'sans', weight: 400, bold: 650, size: 104 }) || { active: false, cur: null, prev: null, fired: [], frame() {} };
+      const lyr = globalThis.EpochVizLyricA?.create(ctx, G, { font: 'sans', weight: 400, bold: 650, size: 104 }) || { active: false, cur: null, prev: null, fired: [], frame() {} };
       const pLyr = G.createProgram(VS_LYR, FS_STARS);
       const uL = uni(pLyr, ['u_vp', 'u_orbT', 'u_time', 'u_form', 'u_leave', 'u_R', 'u_az', 'u_sc', 'u_half', 'u_pxs', 'u_minPx', 'u_bright',
         'u_beat', 'u_hook', 'u_burst', 'u_dim', 'u_lit', 'u_flash', 'u_right', 'u_up', 'u_c0', 'u_c1', 'u_c2']);
@@ -629,7 +629,7 @@ void main(){
           const cur = lyr.cur;
           if (cur && cur.hook >= 0 && (!hook || hook.line !== cur) && cur.lit[cur.hook] < 0) {
             const until = cur.at[cur.hook] - lyr.lineAt(cur, t);
-            if (until <= 1.0) hook = { line: cur, index: cur.hook, slot: lyr.word(DotVizLyricA.bare(cur.words[cur.hook].text)), t0: t - Math.max(0, 1.0 - until), burst: -1 };
+            if (until <= 1.0) hook = { line: cur, index: cur.hook, slot: lyr.word(EpochVizLyricA.bare(cur.words[cur.hook].text)), t0: t - Math.max(0, 1.0 - until), burst: -1 };
           }
           if (hook) {
             const sungAt = hook.line.lit[hook.index];

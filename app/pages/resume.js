@@ -6,7 +6,7 @@ const node = (tag, text, cls) => {
   if (cls) el.className = cls;
   return el;
 };
-const api = window.dotResume, query = $('resumeQuery'), timeline = $('states'), picker = $('sessionPicker');
+const api = window.epochResume, query = $('resumeQuery'), timeline = $('states'), picker = $('sessionPicker');
 const matches = new WeakMap(), picked = new Set();
 const clock = new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'});
 const day = new Intl.DateTimeFormat(undefined,{weekday:'short',day:'numeric',month:'short'});

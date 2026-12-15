@@ -3,7 +3,7 @@
 (() => {
   const q = new URLSearchParams(location.search);
   if (q.get('surface') || isRail || isSplit) return;
-  const api = window.dot?.feedback;
+  const api = window.epoch?.feedback;
   if (!api) return;
 
   const MAX_REPLY_TO = 254;
@@ -428,7 +428,7 @@
     formWrap.hidden = false;
     editorWrap.hidden = true;
     boxesLayer.replaceChildren();
-    if (window.dotWelcome?.active()) return { ok: false, error: 'busy' };
+    if (window.epochWelcome?.active()) return { ok: false, error: 'busy' };
     closeMenu(); closeSuggest(); closeCommands(false);
     clearTimeout(echoTimer); unecho();
     note.value = '';
@@ -654,7 +654,7 @@
   }, true);
 
   document.addEventListener('focusin', e => { if (!root.hidden && !card.contains(e.target)) (editing ? doneBtn : note).focus(); }, true);
-  window.dotFeedback = {
+  window.epochFeedback = {
     open,
     close,
     active: () => !root.hidden

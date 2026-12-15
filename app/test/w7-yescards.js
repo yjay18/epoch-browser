@@ -85,9 +85,9 @@ async function renderer() {
     focus() { document.activeElement = this; }
   }
   const input = new Node('textarea'), document = { createElement: tag => new Node(tag), getElementById: () => input };
-  const window = { dotChat: { consent: async () => { calls++; return { ok: true }; } } };
+  const window = { epochChat: { consent: async () => { calls++; return { ok: true }; } } };
   vm.runInNewContext(fs.readFileSync(require.resolve('../pages/chat-consent'), 'utf8'), { window, document, CSS: { escape: s => s } });
-  const [card] = window.DotChatConsent.render({ id: 'm', consentCards: [{ id: 'a', question: 'Restyle example.test?', origin: 'example.test', tainted: true, reason: 'main warning', detail: '<script>never executed</script>\ncode', icon: 'data:image/png;base64,AAAA', answer: null }] }, 'chat');
+  const [card] = window.EpochChatConsent.render({ id: 'm', consentCards: [{ id: 'a', question: 'Restyle example.test?', origin: 'example.test', tainted: true, reason: 'main warning', detail: '<script>never executed</script>\ncode', icon: 'data:image/png;base64,AAAA', answer: null }] }, 'chat');
   assert.equal(card.children[0].className, 'chat-consent-meta'); assert.equal(card.children[0].children[0].textContent, 'example.test'); assert.equal(card.children[0].children[1].textContent, 'Web content');
   assert.equal(card.children.find(n => n.tagName === 'pre').textContent, '<script>never executed</script>\ncode'); assert.equal(card.children.find(n => n.tagName === 'pre').tabIndex, 0);
   assert.equal(card.children.find(n => n.className === 'chat-consent-reason').textContent, 'main warning'); assert.equal(card.children.find(n => n.tagName === 'img').src, 'data:image/png;base64,AAAA');
@@ -97,7 +97,7 @@ async function renderer() {
   card.onkeydown({ key: 'ArrowLeft', preventDefault() {} }); assert.equal(document.activeElement, yes);
   card.onkeydown({ key: 'Escape', isTrusted: true, preventDefault() {}, stopPropagation() {} });
   await new Promise(r => setImmediate(r)); assert.equal(calls, 1); assert.equal(document.activeElement, input);
-  const [answered] = window.DotChatConsent.render({ id: 'm', consentCards: [{ id: 'a', question: 'Restyle example.test?', answer: 'No' }] }, 'chat');
+  const [answered] = window.EpochChatConsent.render({ id: 'm', consentCards: [{ id: 'a', question: 'Restyle example.test?', answer: 'No' }] }, 'chat');
   assert.equal(answered.children.find(n => n.className.includes('chat-consent-answer')).textContent, 'No'); assert.equal(answered.children.some(n => n.tagName === 'button'), false);
 }
 async function chatDispatch(P, dir) {

@@ -9,23 +9,23 @@ module.exports = async ({ S, check, until, tabs, W, loaded, P0, PB, mainExports,
   try {
     importer._setOverrides({ appSupport: fx.appSupport, safariDir: fx.safariDir, secretProvider: () => fx.secret });
     ip = tabs.openImport(); await loaded(ip);
-    await until(() => S('!!window.dotWave3Import'));
-    const Q = code => S(`(()=>{const q=s=>dotWave3Import.query(s);${code}})()`);
+    await until(() => S('!!window.epochWave3Import'));
+    const Q = code => S(`(()=>{const q=s=>epochWave3Import.query(s);${code}})()`);
     await until(() => Q(`return !!q('#browsers .row button')`));
     check('W33 Helium appears in the import picker', await Q(`return q('#browsers').textContent.includes('Helium')`));
-    const helium = await S(`dot.import.preview({browserId:'helium'})`);
+    const helium = await S(`epoch.import.preview({browserId:'helium'})`);
     check('W33 Helium reads synthetic bookmarks', helium.samples?.bookmarks?.[0]?.url === 'https://helium-fixture.test/');
     await Q(`q('#browsers .row button').click();return true`);
     await until(() => Q(`return !q('#preview').hidden && q('#pCats').children.length===8`));
     check('W3 cookies and cards default off with the required copy', await Q(`return !q('[data-category="cookies"] input').checked && !q('[data-category="cards"] input').checked && q('[data-category="cookies"]').textContent.includes('Keeps you signed in. Some sites may still ask you to sign in again.')`));
-    check('W3 import backing tab has no IPC or agent adapter', await W(ip).executeJavaScript(`typeof dotInternal==='undefined'`) && tabs.pageFor(ip) === null);
-    const first = await S(`dot.import.apply({browserId:'brave',target:${JSON.stringify(target.id)},want:{cookies:true,addresses:true,cards:true,searchEngines:true}})`);
+    check('W3 import backing tab has no IPC or agent adapter', await W(ip).executeJavaScript(`typeof epochInternal==='undefined'`) && tabs.pageFor(ip) === null);
+    const first = await S(`epoch.import.apply({browserId:'brave',target:${JSON.stringify(target.id)},want:{cookies:true,addresses:true,cards:true,searchEngines:true}})`);
     const cookies = await ses.cookies.get({ domain: 'shop.test' });
     check('W3 cookies actually reach the chosen target session', first.ok && first.imported.cookies === 4 && cookies.filter(c => c.value === fx.cookieValue).length === 4);
     const host = cookies.find(c => c.name === 'host'), domain = cookies.find(c => c.name === 'domain');
     check('W3 native host/domain flags, HTTP-only, secure, sameSite and expiry survive', host?.hostOnly === true && domain?.hostOnly === false && host.secure && host.httpOnly && host.sameSite === 'lax' && host.expirationDate > Date.now() / 1000);
     if (target !== P0) check('W3 target cookies are isolated from the sender', !(await require('../spaces').of(P0).sessionFor(tabs.currentSpace()).cookies.get({ domain: 'shop.test' })).some(c => c.value === fx.cookieValue));
-    const second = await S(`dot.import.apply({browserId:'brave',target:${JSON.stringify(target.id)},want:{cookies:true,addresses:true,cards:true,searchEngines:true}})`);
+    const second = await S(`epoch.import.apply({browserId:'brave',target:${JSON.stringify(target.id)},want:{cookies:true,addresses:true,cards:true,searchEngines:true}})`);
     check('W3 second run dedupes and overwrites cookie identities', second.ok && second.imported.cookies === 0 && second.updated.cookies === 4 && second.imported.addresses === 0 && second.imported.cards === 0 && second.imported.searchEngines === 0 && (await ses.cookies.get({ domain: 'shop.test' })).filter(c => c.value === fx.cookieValue).length === 4);
     check('W3 previews and reports never expose secrets', ![fx.cookieValue, fx.cardNumber, ...fx.passwords].some(s => JSON.stringify(first).includes(s)) && require('../wallet').of(target).cards().some(c => c.last4 === '4242'));
     const shell = mainExports.windowOf(P0).shellView.webContents;
@@ -84,7 +84,7 @@ module.exports = async ({ S, check, until, tabs, W, loaded, P0, PB, mainExports,
     // ---- the backup is taken inside the vault's write queue, before the import's own writes ----
     await v.save({ origin: 'https://shop.test', username: 'ann', password: 'owner-old' });
     const pending = v.save({ origin: 'https://shop.test', username: 'ann', password: 'owner-new' }); // not awaited: queued before the import
-    const third = await S(`dot.import.apply({browserId:'brave',sourceProfile:'Default',target:${JSON.stringify(target.id)},want:{logins:true}})`);
+    const third = await S(`epoch.import.apply({browserId:'brave',sourceProfile:'Default',target:${JSON.stringify(target.id)},want:{logins:true}})`);
     await pending;
     const snap = require('../vault').create({ userData: third.backup }); await snap.ready;
     const snapAnn = snap.listFor('https://shop.test').find(l => l.username === 'ann');
@@ -102,9 +102,9 @@ module.exports = async ({ S, check, until, tabs, W, loaded, P0, PB, mainExports,
       fs.rmSync(path.join(brave, 'Profile 1'), { recursive: true }); fs.symlinkSync(outside, path.join(brave, 'Profile 1'));
       const mf = path.join(fx2.profile, 'Extensions', fx2.extensionId, '1.0_0', 'manifest.json'); fs.rmSync(mf); fs.symlinkSync(path.join(outside, 'manifest.json'), mf);
       importer._setOverrides({ appSupport: fx2.appSupport, secretProvider: () => fx2.secret });
-      const found = (await S(`dot.import.detect()`)).browsers.find(b => b.id === 'brave');
-      const linked = await S(`dot.import.apply({browserId:'brave',sourceProfile:'Profile 1',target:${JSON.stringify(target.id)},want:{bookmarks:true}})`);
-      const ext = await S(`dot.import.apply({browserId:'brave',sourceProfile:'Default',target:${JSON.stringify(target.id)},want:{extensions:true},extensionIds:[${JSON.stringify(fx2.extensionId)}]})`);
+      const found = (await S(`epoch.import.detect()`)).browsers.find(b => b.id === 'brave');
+      const linked = await S(`epoch.import.apply({browserId:'brave',sourceProfile:'Profile 1',target:${JSON.stringify(target.id)},want:{bookmarks:true}})`);
+      const ext = await S(`epoch.import.apply({browserId:'brave',sourceProfile:'Default',target:${JSON.stringify(target.id)},want:{extensions:true},extensionIds:[${JSON.stringify(fx2.extensionId)}]})`);
       check('W3 a linked profile folder is not offered and cannot be imported', JSON.stringify(found?.profiles) === '["Default"]' && !linked.ok && !require('../bookmarks').of(target).list().some(b => b.url === 'https://outside.test/'), { found, linked });
       check('W3 a linked extension manifest fails that category with a fixed message', ext.ok && ext.failed.extensions >= 1 && ext.imported.extensions === 0 && !JSON.stringify(ext).includes('Outside extension') && installs.length === 2, ext);
       check('W3 refused imports leave no copies behind', copiesNow().length === 0);
@@ -113,7 +113,7 @@ module.exports = async ({ S, check, until, tabs, W, loaded, P0, PB, mainExports,
     // ---- quitting mid-import cancels it and removes its copy ----
     let release; const gate = new Promise(r => (release = r));
     importer._setOverrides({ appSupport: fx.appSupport, secretProvider: () => gate.then(() => fx.secret) });
-    const slow = S(`dot.import.apply({browserId:'brave',sourceProfile:'Default',target:${JSON.stringify(target.id)},want:{logins:true}})`);
+    const slow = S(`epoch.import.apply({browserId:'brave',sourceProfile:'Default',target:${JSON.stringify(target.id)},want:{logins:true}})`);
     const waiting = await until(() => copiesNow().length === 1);
     await importer.shutdown(); release();
     const cancelled = await slow;

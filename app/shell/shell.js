@@ -1,8 +1,8 @@
 // Top bar UI. OWNER: UI builder. Contract: ../ARCHITECTURE.md (13 for pass 2, 14.10 for pass 3, 16.8 for pass 4, 17.7, 17.8, 17.13 for pass 4.5, 25.9 for pass D1, 27.5-27.8 for the tab pass).
-// Talks to main only through window.dot (preload-shell.js). No other globals, no network.
+// Talks to main only through window.epoch (preload-shell.js). No other globals, no network.
 'use strict';
-const sentence=window.DotCopy.sentence;
-// `dot` is the global from preload-shell.js; contextBridge makes it non-configurable, so redeclaring it is a SyntaxError.
+const sentence=window.EpochCopy.sentence;
+// `epoch` is the global from preload-shell.js; contextBridge makes it non-configurable, so redeclaring it is a SyntaxError.
 const $ = s => document.querySelector(s);
 // Titles, URLs and agent text only ever reach the DOM through textContent.
 function el(tag, cls, text) {
@@ -11,7 +11,7 @@ function el(tag, cls, text) {
   if (text != null) n.textContent = text;
   return n;
 }
-// Every dot call should resolve to a Result; this also covers a handler or preload method main never registered.
+// Every epoch call should resolve to a Result; this also covers a handler or preload method main never registered.
 const call = p => Promise.resolve(p).then(r => r || { ok: false, error: 'internal' }, () => ({ ok: false, error: 'internal' }));
 
 const bar = $('.bar'), tabsEl = $('#tabs'), cmd = $('#cmd'), urlView = $('#urlView'), echoEl = $('#echo'), term = $('#term'), menu = $('#menu');
@@ -29,13 +29,13 @@ const pipBtn = $('#pip'), shieldMenu = $('#shieldMenu'), shieldSite = $('#shield
 const takeOverBtn = $('#takeOver'), takeOverMenu = $('#takeOverMenu'), watchBtn = $('#watch'), workingEl = $('#working');
 const tabSearch = $('#tabSearch'), tabQuery = $('#tabQuery'), tabResults = $('#tabResults'), tabSearchBtn = $('#tabSearchBtn'), splitDrop = $('#splitDrop');   // the tab pass
 let ghostPeek = null;   // the ghost shown full size right now (ghosts:update), so Watch can say Stop watching
-document.documentElement.classList.toggle('mac', dot.platform === 'darwin');
-const windows = dot.platform === 'win32';
+document.documentElement.classList.toggle('mac', epoch.platform === 'darwin');
+const windows = epoch.platform === 'win32';
 document.documentElement.classList.toggle('windows', windows);
-const shortcutText = text => window.DotShortcuts.display(text, dot.platform);
+const shortcutText = text => window.EpochShortcuts.display(text, epoch.platform);
 if (windows) for (const node of document.querySelectorAll('[title]')) node.title = shortcutText(node.title);
 
-let routineCmds = [], pluginCmds = [], dashboardCmds = ['/work','/personal','/studio'].map(c=>({c,d:'Open dashboard',category:'Dashboards',source:'epoch',run:()=>dot.dashboards.open(c.slice(1))}));
+let routineCmds = [], pluginCmds = [], dashboardCmds = ['/work','/personal','/studio'].map(c=>({c,d:'Open dashboard',category:'Dashboards',source:'epoch',run:()=>epoch.dashboards.open(c.slice(1))}));
 let menuCommand = null;
 let tabs = [], activeId = 0, space = 'home', spaceLabel = '', spaces = [], homeCmds = [], homeLoading = null;
 let tasks = [], paused = [];   // this profile's takeover tasks (TaskView[]) and the paused ones among them
@@ -85,7 +85,7 @@ function setAskMode(on, save = true) {
   askMode = on === true;
   if (save) {
     modeChanges++;
-    call(dot.commands.mode(askMode ? 'ask' : 'search'));
+    call(epoch.commands.mode(askMode ? 'ask' : 'search'));
   }
   barMode.setAttribute('aria-pressed', String(askMode));
   barMode.title = askMode ? 'Switch to Search' : 'Switch to Ask';
@@ -103,7 +103,7 @@ barMode.onclick = () => {
 const fileInput = text => /^(?:file:|~\/)/i.test(text) || text.startsWith('/') && text !== '/' && !['/time', ...commands().map(c => c.c.split(' ')[0]), ...homeCmds.map(c => c.c.split(' ')[0])].includes(text.split(/\s/)[0].toLowerCase());
 const typedAddress = text =>
   fileInput(text) ||
-  (typeof window !== 'undefined' && !!window.dotWave2?.siteSearch(text)) ||
+  (typeof window !== 'undefined' && !!window.epochWave2?.siteSearch(text)) ||
   /^[a-z][a-z0-9+.-]*:(?!\s|$)/i.test(text) ||
   /^(?:localhost|\d{1,3}(?:\.\d{1,3}){3})(?::\d{1,5})?(?:[/?#]\S*)?$/i.test(text) ||
   /^[^\s/:?#.@]+(?:\.[^\s/:?#.@]+)*\.[a-z]{2,}(?::\d{1,5})?(?:[/?#]\S*)?$/i.test(text);
@@ -113,7 +113,7 @@ const bangInput = text => /(?:^|\s)![^\s!]+(?=\s|$)/.test(text);
 async function siteAddress(text) {
   if (typedAddress(text)) return true;
   if (!bangInput(text) || text.startsWith('/') || KEYISH.test(text)) return false;
-  return (await call(dot.omni.suggest(text))).siteSearch === true;
+  return (await call(epoch.omni.suggest(text))).siteSearch === true;
 }
 
 // name: provider label ('Anthropic', 'OpenRouter', …) or '' while unknown.
@@ -150,18 +150,18 @@ function motionDuration(token) {
   return parseFloat(value) * (value.endsWith('ms') ? 1 : 1000) || 0;
 }
 function syncOverlay() {
-  const blocking = window.dotFeedback?.active() || (window.dotWelcome?.tourOpen() || window.dotWelcome?.sheetOpen()) || window.dotConsent?.open() || window.dotExternalAppsUI?.open() || window.dotVoicePill?.open() || window.dotWave2?.sheetOpen() || $('#commandPopover')?.hidden === false || !menu.hidden || !panel.hidden || !suggest.hidden || !list.hidden || !profileMenu.hidden || !startPanel.hidden || !shieldMenu.hidden || !takeOverMenu.hidden
+  const blocking = window.epochFeedback?.active() || (window.epochWelcome?.tourOpen() || window.epochWelcome?.sheetOpen()) || window.epochConsent?.open() || window.epochExternalAppsUI?.open() || window.epochVoicePill?.open() || window.epochWave2?.sheetOpen() || $('#commandPopover')?.hidden === false || !menu.hidden || !panel.hidden || !suggest.hidden || !list.hidden || !profileMenu.hidden || !startPanel.hidden || !shieldMenu.hidden || !takeOverMenu.hidden
     || $('#imagePopover')?.hidden === false || $('#trailPopover')?.hidden === false || $('#phonePopover')?.hidden === false || $('#aiPopover')?.hidden === false || !tabSearch.hidden || $('#quickSettings')?.hidden === false || $('#panelEditor')?.hidden === false || !!drag?.overlay || $('#downloadsPanel')?.hidden === false;
-  const pageOpen = !!window.dotWave2?.pageOpen() || !!window.dotWave3Import?.pageOpen();
+  const pageOpen = !!window.epochWave2?.pageOpen() || !!window.epochWave3Import?.pageOpen();
   const pageOnly = !blocking && pageOpen, want = !!blocking || pageOpen;
   document.body.classList.toggle('overlay', want);
-  document.body.classList.toggle('dimmed', window.dotConsent?.open() || !panel.hidden || !startPanel.hidden || !tabSearch.hidden || window.dotWave2?.sheetOpen() || $('#panelEditor')?.hidden === false);
+  document.body.classList.toggle('dimmed', window.epochConsent?.open() || !panel.hidden || !startPanel.hidden || !tabSearch.hidden || window.epochWave2?.sheetOpen() || $('#panelEditor')?.hidden === false);
   document.body.classList.toggle('pane-drop', !!drag?.overlay);   // the panes stay undimmed under a pane drop's outline
   if (want) {
     clearTimeout(overlayClose); overlayClose = 0;
-    if (!overlayOn || pageOnly !== overlayPage) { overlayOn = true; overlayPage = pageOnly; call(dot.ui.overlay(true, pageOnly)); }
+    if (!overlayOn || pageOnly !== overlayPage) { overlayOn = true; overlayPage = pageOnly; call(epoch.ui.overlay(true, pageOnly)); }
   } else if (overlayOn && !overlayClose) {
-    const close = () => { overlayClose = 0; overlayOn = false; overlayPage = false; call(dot.ui.overlay(false, false)); };
+    const close = () => { overlayClose = 0; overlayOn = false; overlayPage = false; call(epoch.ui.overlay(false, false)); };
     const ms = motionDuration('--t-quick');
     if (ms) overlayClose = setTimeout(close, ms); else close();
   }
@@ -295,7 +295,7 @@ function renderTabs() {
     const side = t.split?.side === 'left' || t.split?.side === 'right' ? t.split.side : '';
     n.classList.toggle('split-left', side === 'left'); n.classList.toggle('split-right', side === 'right');
     n.classList.toggle('joined', side === 'left' && tabs[i + 1]?.id === t.split.with);
-    if (t.pageGlyph && window.dotPanelPresets) { const key = JSON.stringify(t.pageGlyph); if (n.fav !== key) { n.fav = key; window.dotPanelPresets.addMasks({ ['page-' + (t.homeItem ? 'home' : t.internal || 'home')]: t.pageGlyph }); n.querySelector('.ico').innerHTML = window.dotPanelPresets.symbol('page-' + (t.homeItem ? 'home' : t.internal || 'home')); } }
+    if (t.pageGlyph && window.epochPanelPresets) { const key = JSON.stringify(t.pageGlyph); if (n.fav !== key) { n.fav = key; window.epochPanelPresets.addMasks({ ['page-' + (t.homeItem ? 'home' : t.internal || 'home')]: t.pageGlyph }); n.querySelector('.ico').innerHTML = window.epochPanelPresets.symbol('page-' + (t.homeItem ? 'home' : t.internal || 'home')); } }
     else { let file = ''; try { if (/^file:/i.test(t.url)) file = decodeURIComponent(new URL(t.url).pathname).split('/').pop() || '/'; } catch {} setIcon(n, favOk(t.favicon) ? t.favicon : '', file); }   // keep the real favicon while loading; a dot is the fallback
   });
   // gone nodes first, so the reorder below moves as little as it can; a label being renamed keeps its field and focus
@@ -384,18 +384,18 @@ tabsEl.addEventListener('click', e => { if (noClick) { e.stopImmediatePropagatio
 // With a split on screen, a press on another tab activates it on click instead: a drag of it can then still reach a pane (27.5)
 const offSplit = id => !isRail && !!splitNow && splitNow.left?.id !== id && splitNow.right?.id !== id;
 // §200: main says something in the bar (Identify font's answer)
-dot.on('ui:echo', d => { if (typeof d?.text === 'string') echo(d.text.slice(0, 160), 6000); });
+epoch.on('ui:echo', d => { if (typeof d?.text === 'string') echo(d.text.slice(0, 160), 6000); });
 // §199: presentation mode: other tabs' titles hide (CSS), and the bar says so with End
 let presenting = false;
-dot.on('presentation:update', d => { presenting = d?.on === true; document.documentElement.classList.toggle('presenting', presenting); $('#presentChip').hidden = !presenting; });
-$('#presentEnd').onclick = () => call(dot.presentation.set(false));
+epoch.on('presentation:update', d => { presenting = d?.on === true; document.documentElement.classList.toggle('presenting', presenting); $('#presentChip').hidden = !presenting; });
+$('#presentEnd').onclick = () => call(epoch.presentation.set(false));
 // §192: a link rule moved a link elsewhere: say where, with Undo, for 8 seconds
 let routedTimer = 0;
-dot.on('tabs:routed', d => {
+epoch.on('tabs:routed', d => {
   if (typeof d?.token !== 'string' || typeof d.label !== 'string') return;
   clearTimeout(routedTimer);
   $('#routedText').textContent = 'Opened in ' + d.label + ' ·'; $('#routedChip').hidden = false;
-  $('#routedUndo').onclick = () => { $('#routedChip').hidden = true; call(dot.tabs.unroute(d.token)); };
+  $('#routedUndo').onclick = () => { $('#routedChip').hidden = true; call(epoch.tabs.unroute(d.token)); };
   routedTimer = setTimeout(() => { $('#routedChip').hidden = true; }, 8000);
 });
 // §190: ⌘-click picks or unpicks a tab, Shift-click picks the run from the active tab; a right-click on a picked tab acts
@@ -415,46 +415,46 @@ function pickTabs(n, e) {
 function unpickTabs() { if (!picked.size) return false; picked.clear(); renderTabs(); return true; }
 tabsEl.addEventListener('mousedown', e => {
   const n = e.target.closest('.tab:not(.leaving)');
-  if (n && !n.classList.contains('home-item') && e.button === 0 && !pickKey(e) && !e.target.closest('.x, .aud') && +n.dataset.id !== activeId && !offSplit(+n.dataset.id)) call(dot.tabs.activate(+n.dataset.id));
+  if (n && !n.classList.contains('home-item') && e.button === 0 && !pickKey(e) && !e.target.closest('.x, .aud') && +n.dataset.id !== activeId && !offSplit(+n.dataset.id)) call(epoch.tabs.activate(+n.dataset.id));
 });
 tabsEl.addEventListener('click', e => {
   if (e.target.closest('input')) return;   // the rename field
   const n = e.target.closest('.tab:not(.leaving)'), x = e.target.closest('.x'), a = e.target.closest('.aud'), l = e.target.closest('.glabel');
   if (n && !x && !a && !n.classList.contains('home-item') && pickKey(e)) return pickTabs(n, e);
   if (!x && !a) unpickTabs();
-  if (n?.classList.contains('home-item') && !x && !a) call(dot.tabs.activate(+n.dataset.id));
-  else if (n && x) call(dot.tabs.close(+n.dataset.id));
+  if (n?.classList.contains('home-item') && !x && !a) call(epoch.tabs.activate(+n.dataset.id));
+  else if (n && x) call(epoch.tabs.close(+n.dataset.id));
   else if (n && a) muteTab(+n.dataset.id, a.getAttribute('aria-pressed') === 'true');   // never activates the tab
   else if (l) toggleGroup(+l.dataset.group);   // click collapses or expands; right-click opens the group menu
-  else if (n && +n.dataset.id !== activeId && offSplit(+n.dataset.id)) call(dot.tabs.activate(+n.dataset.id));
+  else if (n && +n.dataset.id !== activeId && offSplit(+n.dataset.id)) call(epoch.tabs.activate(+n.dataset.id));
 });
-tabsEl.addEventListener('auxclick', e => { const n = e.button === 1 && e.target.closest('.tab:not(.leaving)'); if (n) call(dot.tabs.close(+n.dataset.id)); });
+tabsEl.addEventListener('auxclick', e => { const n = e.button === 1 && e.target.closest('.tab:not(.leaving)'); if (n) call(epoch.tabs.close(+n.dataset.id)); });
 // The tab's and the group's native menus (27.7), shown by main at the mouse
 tabsEl.addEventListener('contextmenu', e => {
   if (e.target.closest('input')) return;
   const l = e.target.closest('.glabel'), n = !l && e.target.closest('.tab:not(.leaving)'); if (!l && !n) return;
   e.preventDefault();
   if (drag) return;
-  if (n && e.target.closest('.aud')) { call(dot.tabs.audioMenu(+n.dataset.id)); return; }
-  call(l ? dot.groups.menu(+l.dataset.group) : dot.tabs.menu(+n.dataset.id, picked.has(+n.dataset.id) ? [...picked] : undefined)).then(r => { if (!r.ok) echo(errText(r)); });
+  if (n && e.target.closest('.aud')) { call(epoch.tabs.audioMenu(+n.dataset.id)); return; }
+  call(l ? epoch.groups.menu(+l.dataset.group) : epoch.tabs.menu(+n.dataset.id, picked.has(+n.dataset.id) ? [...picked] : undefined)).then(r => { if (!r.ok) echo(errText(r)); });
 });
 tabsEl.addEventListener('keydown', e => {
   if (e.target.closest('input')) return;
   const n = e.target.closest('.tab:not(.leaving), .glabel'); if (!n) return;
   const label = n.classList.contains('glabel');
-  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (label) toggleGroup(+n.dataset.group); else call(dot.tabs.activate(+n.dataset.id)); }
-  else if (!label && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); if (picked.size >= 2 && picked.has(+n.dataset.id)) { const ids = [...picked]; unpickTabs(); call(dot.tabs.closeMany(ids)); } else call(dot.tabs.close(+n.dataset.id)); }
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (label) toggleGroup(+n.dataset.group); else call(epoch.tabs.activate(+n.dataset.id)); }
+  else if (!label && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); if (picked.size >= 2 && picked.has(+n.dataset.id)) { const ids = [...picked]; unpickTabs(); call(epoch.tabs.closeMany(ids)); } else call(epoch.tabs.close(+n.dataset.id)); }
   else if (/^Arrow(Left|Right|Up|Down)$/.test(e.key)) {
     const items = [...tabsEl.querySelectorAll('.tab:not([hidden]):not(.leaving), .glabel')], i = items.indexOf(n);
     items[i + (e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1)]?.focus();
   }
 });
 // The reply can beat the tab:active event: the bar then still held the old page's address, selected, and showed no picks
-function newTab() { call(dot.tabs.new()).then(r => { if (r.ok && Number.isInteger(r.id)) { activeId = r.id; restoreBar(); } focusAddress(); }); }
-function muteTab(id, muted) { call(dot.tabs.act(muted ? 'unmute' : 'mute', { id })).then(r => { if (!r.ok) echo(errText(r)); }); }
+function newTab() { call(epoch.tabs.new()).then(r => { if (r.ok && Number.isInteger(r.id)) { activeId = r.id; restoreBar(); } focusAddress(); }); }
+function muteTab(id, muted) { call(epoch.tabs.act(muted ? 'unmute' : 'mute', { id })).then(r => { if (!r.ok) echo(errText(r)); }); }
 function toggleGroup(gid) {
   const g = groupList.find(x => x.id === gid);
-  if (g) call(dot.groups.update(gid, { collapsed: !g.collapsed })).then(r => { if (!r.ok) echo(errText(r)); });
+  if (g) call(epoch.groups.update(gid, { collapsed: !g.collapsed })).then(r => { if (!r.ok) echo(errText(r)); });
 }
 // Rename (27.6): the label becomes a field; Enter or leaving it saves, Esc keeps the old name.
 function editGroup(gid) {
@@ -476,7 +476,7 @@ function editGroup(gid) {
     if (editing === gid) editing = 0;
     if (!save || !cur || name === cur.name) return;
     gn.textContent = name;   // at once; tabs:update confirms it
-    call(dot.groups.update(gid, { name })).then(r => { if (!r.ok) { echo(errText(r)); renderStrip(); } });
+    call(epoch.groups.update(gid, { name })).then(r => { if (!r.ok) { echo(errText(r)); renderStrip(); } });
   };
   inp.addEventListener('keydown', e => {
     if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); finish(true); }
@@ -487,10 +487,10 @@ function editGroup(gid) {
 }
 // Only the view that shows the strip renames: the bar, or the rail while vertical tabs are on
 const showsStrip = () => isRail === document.documentElement.classList.contains('vertical-tabs');
-dot.on('tabs:edit-group', d => { if (Number.isInteger(d?.group) && showsStrip()) editGroup(d.group); });
-dot.on('docs:clipped', result => {
+epoch.on('tabs:edit-group', d => { if (Number.isInteger(d?.group) && showsStrip()) editGroup(d.group); });
+epoch.on('docs:clipped', result => {
   echo(result.error ? 'Note could not be saved' : 'Added to note', 4500);
-  if (result.id) { const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Open'; b.className = 'clip-open'; b.onmousedown = e => e.stopPropagation(); b.onclick = e => { e.stopPropagation(); dot.docs.open(result.id); unecho(); }; echoEl.append(' ', b); }
+  if (result.id) { const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Open'; b.className = 'clip-open'; b.onmousedown = e => e.stopPropagation(); b.onclick = e => { e.stopPropagation(); epoch.docs.open(result.id); unecho(); }; echoEl.append(' ', b); }
 });
 
 // ---------- drag to reorder (27.5): pointer events only, nothing is draggable; main's model decides where things land ----------
@@ -713,7 +713,7 @@ function externalDrag(e, nodes, others, dg, gapPx, was) {
     drag.external = false;
     clearInterval(drag.heartbeat); drag.heartbeat = null;
     for (const n of nodes) n.classList.remove('tearing');
-    call(dot.tabs.dragCancel());
+    call(epoch.tabs.dragCancel());
     return false;
   }
   drag.external = true;
@@ -725,9 +725,9 @@ function externalDrag(e, nodes, others, dg, gapPx, was) {
     g.n.style.transform = drag.movingWindow ? '' : along(-shift);
   }
   drag.payload = { startX: drag.startX, startY: drag.startY, ids: dragIdsOf(drag), gid: drag.gid || undefined, screenX: e.screenX, screenY: e.screenY, pinned: drag.pinned };
-  if (!drag.heartbeat) drag.heartbeat = setInterval(() => call(dot.tabs.dragMove({ ...drag.payload, heartbeat: true })), 200);
+  if (!drag.heartbeat) drag.heartbeat = setInterval(() => call(epoch.tabs.dragMove({ ...drag.payload, heartbeat: true })), 200);
   const held = drag;
-  call(dot.tabs.dragMove(held.payload)).then(r => {
+  call(epoch.tabs.dragMove(held.payload)).then(r => {
     if (drag === held && held.external && !held.movingWindow) for (const n of nodes) n.classList.toggle('tearing', r.ok !== false);
     if (drag !== held || !r.movingWindow || held.movingWindow) return;
     held.movingWindow = true;
@@ -766,12 +766,12 @@ function computeDropSlot(localX, localY, pinned, isGroup) {
   }
   return { index, join, following: els.slice(i), bar: { x: bx, y: by, w: bw, h: bh } };
 }
-window.__dotDropSlot = (x, y, pinned, isGroup) => {
+window.__epochDropSlot = (x, y, pinned, isGroup) => {
   const s = computeDropSlot(x, y, pinned, isGroup);
   return s ? { index: s.index, join: s.join } : null;
 };
 addEventListener('blur', () => { if (drag?.external) cancelDrag(); });
-dot.on('tabs:drag-preview', d => {
+epoch.on('tabs:drag-preview', d => {
   if (d?.cancelled) { cancelDrag(); return; }
   for (const n of tabsEl.querySelectorAll('.meld-shift')) { n.classList.remove('meld-shift'); n.style.translate = ''; }
   if (!d || !d.active) {
@@ -806,19 +806,19 @@ function dropDrag(e) {
     const sx = Number.isFinite(e.screenX) ? e.screenX : d.lastScreen?.x, sy = Number.isFinite(e.screenY) ? e.screenY : d.lastScreen?.y;
     const ids = dragIdsOf(d);
     if (d.ids?.length > 1) unpickTabs();
-    send = () => dot.tabs.dragEnd({ ids, gid: d.gid || undefined, screenX: sx, screenY: sy, pinned: d.pinned });
+    send = () => epoch.tabs.dragEnd({ ids, gid: d.gid || undefined, screenX: sx, screenY: sy, pinned: d.pinned });
   }
-  else if (d.pane) { if (splitNow?.[d.pane]?.id !== d.id) send = () => dot.tabs.act(d.pane === 'left' ? 'split-left' : 'split-right', { id: d.id }); }
-  else if (d.swap) send = () => dot.tabs.act(d.swap, { id: d.id });
+  else if (d.pane) { if (splitNow?.[d.pane]?.id !== d.id) send = () => epoch.tabs.act(d.pane === 'left' ? 'split-left' : 'split-right', { id: d.id }); }
+  else if (d.swap) send = () => epoch.tabs.act(d.swap, { id: d.id });
   else if (d.land && !d.land.same) {
     const { index, join } = d.land;
-    send = d.gid ? () => dot.tabs.moveGroup(d.gid, index)
-      : d.ids && d.ids.length > 1 ? () => dot.tabs.moveMany(d.ids, index, d.pinned ? undefined : join)
-      : () => dot.tabs.move(d.id, index, d.pinned ? undefined : join);
+    send = d.gid ? () => epoch.tabs.moveGroup(d.gid, index)
+      : d.ids && d.ids.length > 1 ? () => epoch.tabs.moveMany(d.ids, index, d.pinned ? undefined : join)
+      : () => epoch.tabs.move(d.id, index, d.pinned ? undefined : join);
   }
   endDrag(send);
 }
-function cancelDrag() { if (drag) { if (drag.external) call(dot.tabs.dragCancel()); endDrag(null); } }   // Esc, a lost capture, or the dragged tab gone: nothing is sent
+function cancelDrag() { if (drag) { if (drag.external) call(epoch.tabs.dragCancel()); endDrag(null); } }   // Esc, a lost capture, or the dragged tab gone: nothing is sent
 function endDrag(send) {
   const d = drag;
   drag = null;
@@ -868,7 +868,7 @@ function paintUrl(leaving = false) {
 }
 function restoreBar(leaving) { const t = active(); shown = { id: t?.id || 0, url: t?.url || '' }; cmd.value = barText(); paintUrl(leaving); }
 function renderNav() {
-  window.dotReading?.sync();
+  window.epochReading?.sync();
   const t = active();
   $('#back').disabled = !t?.canGoBack; $('#forward').disabled = !t?.canGoForward; reloadBtn.disabled = !t;
   const loading = !!t?.loading, say = loading ? 'Stop loading' : 'Reload';
@@ -901,18 +901,18 @@ function renderNav() {
     restoreBar();
   } else if (document.activeElement !== cmd && t?.url !== shown.url) restoreBar();
 }
-$('#back').onclick = () => call(dot.nav.back());
-$('#forward').onclick = () => call(dot.nav.forward());
-reloadBtn.onclick = () => call(active()?.loading ? dot.nav.stop() : dot.nav.reload());
+$('#back').onclick = () => call(epoch.nav.back());
+$('#forward').onclick = () => call(epoch.nav.forward());
+reloadBtn.onclick = () => call(active()?.loading ? epoch.nav.stop() : epoch.nav.reload());
 $('#newtab').onclick = newTab;
 spaceBtn.onclick = () => (listKind === 'spaces' ? closeList() : showSpaces());
-spaceHome.onclick = () => call(dot.dashboards.home(true));   // §160: the space's Home, or its default dashboard
+spaceHome.onclick = () => call(epoch.dashboards.home(true));   // §160: the space's Home, or its default dashboard
 blockedBtn.onclick = () => (shieldMenu.hidden ? openShield() : closeShield());
 pipBtn.onclick = pipToggle;
-zoomBtn.onclick = async () => { const r = await call(dot.zoom.set('reset')); if (!r.ok) echo(errText(r)); };
+zoomBtn.onclick = async () => { const r = await call(epoch.zoom.set('reset')); if (!r.ok) echo(errText(r)); };
 
 async function go(input) {
-  const r = await call(dot.nav.go(input));
+  const r = await call(epoch.nav.go(input));
   if (!r.ok) echo(errText(r));
   return r.ok;
 }
@@ -1043,7 +1043,7 @@ function renderSuggest() {
     const li = el('li'); li.id = 'sug' + i; li.dataset.i = i; li.dataset.kind = s.kind; li.dataset.motionKey = [s.kind, s.url, s.tabId, s.title].join('\n'); li.title = [s.title, s.url].filter(Boolean).join(' · ');
     li.setAttribute('role', 'option'); li.setAttribute('aria-selected', String(i === sugSel));
     const typed = typedRow(s), title = s.kind === 'url' && !s.complete ? bare(s.url) : s.title || bare(s.url);
-    if (s.kind === 'recall') li.append(sugIcon(s.kind), ...window.dotAi.recallRow(s));
+    if (s.kind === 'recall') li.append(sugIcon(s.kind), ...window.epochAi.recallRow(s));
     else li.append(sugIcon(s.kind), el('span', 't', title), el('span', 'u', s.kind === 'search' ? hostIn(s.url) : typed ? '' : bare(s.url)));
     const tag = { tab: 'Tab', bookmark: 'Bookmark', history: 'History', archived: 'Archived', recall: 'Recall' }[s.kind];
     if (tag) li.append(el('span', 'sw', tag));
@@ -1065,11 +1065,11 @@ function updateSuggest() {
   const text = typedText().trim(), seq = ++sugSeq;
   // commands have the / menu; Ask words are a question, not a place (an address typed in Ask still gets its list).
   // An empty bar in Search shows the quick picks.
-  if ((askMode && !typedAddress(text) && !bangInput(text)) || text.startsWith('/') || (text.length > 2048 || (text.length > 200 && !window.dotWave2?.siteSearch(text))) || KEYISH.test(text) || document.activeElement !== cmd) {
+  if ((askMode && !typedAddress(text) && !bangInput(text)) || text.startsWith('/') || (text.length > 2048 || (text.length > 200 && !window.epochWave2?.siteSearch(text))) || KEYISH.test(text) || document.activeElement !== cmd) {
     return closeSuggest();
   }
   sugTimer = setTimeout(async () => {
-    const [r, recalled] = await Promise.all([call(dot.omni.suggest(text)), call(dot.recall.suggest(text))]);   // 70: Recall rows join the list
+    const [r, recalled] = await Promise.all([call(epoch.omni.suggest(text)), call(epoch.recall.suggest(text))]);   // 70: Recall rows join the list
     // the text changed, the field was left, or a command or address was set without typing meanwhile
     if (seq !== sugSeq || document.activeElement !== cmd || typedText().trim() !== text) return;
     if (askMode && !typedAddress(text) && !r.siteSearch) return closeSuggest();
@@ -1088,15 +1088,15 @@ function updateSuggest() {
   }, 80);
 }
 async function openSuggestion(s) {
-  if (s.kind === 'archived') { closeSuggest(); cmd.blur(); return call(dot.archived.reopen(s.archiveId)); }
-  if (s.kind === 'recall') { closeSuggest(); cmd.blur(); restoreBar(true); return call(s.offer ? dot.recall.settings() : dot.recall.pick(s.recall?.kind, s.recall?.id)); }
-  if (s.kind === 'tab' && Number.isInteger(s.tabId)) { cmd.blur(); return call(dot.tabs.activate(s.tabId)); }
+  if (s.kind === 'archived') { closeSuggest(); cmd.blur(); return call(epoch.archived.reopen(s.archiveId)); }
+  if (s.kind === 'recall') { closeSuggest(); cmd.blur(); restoreBar(true); return call(s.offer ? epoch.recall.settings() : epoch.recall.pick(s.recall?.kind, s.recall?.id)); }
+  if (s.kind === 'tab' && Number.isInteger(s.tabId)) { cmd.blur(); return call(epoch.tabs.activate(s.tabId)); }
   cmd.value = s.url; submitted = true;
   if (await go(s.url)) cmd.blur(); else submitted = false;
 }
 // Wait for durable removal. Do not edit a new list if the query changed.
 async function forget(s) {
-  const r = await call(dot.history.delete(s.url));
+  const r = await call(epoch.history.delete(s.url));
   if (!r.ok) { echo(errText(r)); if (r.error !== 'partial') return; }
   const i = sugItems.indexOf(s);
   if (i < 0) return;
@@ -1118,7 +1118,7 @@ suggest.addEventListener('click', e => {
 const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 // done(r): the echo after a success. The result goes back to the caller (the commands skill shows it to the agent).
 const tabAct = (op, done) => async text => {
-  const t = typeof text === 'string' ? text.trim() : '', r = await call(dot.tabs.act(op, { id: activeId || undefined, text: t || undefined }));
+  const t = typeof text === 'string' ? text.trim() : '', r = await call(epoch.tabs.act(op, { id: activeId || undefined, text: t || undefined }));
   echo(r.ok ? done(r) : r.message || errText(r), r.ok ? 2200 : 4000);   // tab-actions names the reason ("this is the only tab in this window")
   return r;
 };
@@ -1135,7 +1135,7 @@ function tabFilter(button) {
   tabResults.setAttribute('role', tsAudio ? 'grid' : 'listbox');
   tabResults.setAttribute('aria-label', tsArchived ? 'Archived tabs' : tsAudio ? 'Playing, paused or muted tabs' : 'Open tabs');
   $('#tabAudioNote').hidden = true;
-  if (reload) { tsRows = null; if (tsArchived) call(dot.tabs.search(false)); }
+  if (reload) { tsRows = null; if (tsArchived) call(epoch.tabs.search(false)); }
   tsSelId = 0; tabResults.scrollTop = 0; tabQuery.focus(); renderTabSearch();
   if (reload) loadTabSearch();
 }
@@ -1155,7 +1155,7 @@ async function tabAudioAction(row, op, button) {
   button.setAttribute('aria-disabled','true');
   const note = $('#tabAudioNote');
   note.hidden = true;
-  const result = await call(dot.tabs.audioResult(id,key,op));
+  const result = await call(epoch.tabs.audioResult(id,key,op));
   busyAudio.delete(key);
   button.removeAttribute('aria-disabled');
   if (!tsAudio || tabSearch.hidden || !tsRows?.some(r=>r.id===id && r.audio?.key===key)) return;
@@ -1263,7 +1263,7 @@ function renderTabSearch() {
 async function loadTabSearch() {
   clearTimeout(tsTimer);
   tsTimer = 0;
-  const seq = ++tsSeq, r = await call(tsArchived ? dot.archived.list('') : dot.tabs.search(true));
+  const seq = ++tsSeq, r = await call(tsArchived ? epoch.archived.list('') : epoch.tabs.search(true));
   if (seq !== tsSeq || tabSearch.hidden) return;
   tsNote = r.ok ? '' : errText(r);
   tsRows = (r.ok && Array.isArray(tsArchived ? r.items : r.tabs) ? (tsArchived ? r.items : r.tabs) : []).filter(t => (tsArchived ? typeof t?.id === 'string' : Number.isInteger(t?.id)) && typeof t.url === 'string').map(t => {
@@ -1281,14 +1281,14 @@ async function loadTabSearch() {
 function tabSearchChanged() {
   if (!tabSearch.hidden && !tsArchived && !tsTimer) tsTimer = setTimeout(loadTabSearch, 120);
 }
-dot.on('tabs:search-changed', tabSearchChanged);
+epoch.on('tabs:search-changed', tabSearchChanged);
 function placeTabSearch() {   // under the bar at its button, kept inside the window
   const w = tabSearch.offsetWidth, b = tabSearchBtn.getBoundingClientRect();
   tabSearch.style.left = (b.width ? Math.max(12, Math.min(b.left, innerWidth - w - 12)) : 12) + 'px';
 }
 // /tabs [text], the button and ui:focus {target:'tabs'}; the rail has no room below it, so it asks the bar
 function openTabSearch(text = '') {
-  if (isRail) { call(dot.ui.focus('tabs', text || undefined)); return { ok: true }; }
+  if (isRail) { call(epoch.ui.focus('tabs', text || undefined)); return { ok: true }; }
   if (!panel.hidden && !agentBusy && !pending) closePanel();   // a running agent keeps its panel
   closeMenu(); closeSuggest(); closeList(); closeShield(); closeProfileMenu(); closeStartPanel(); closeTakeOverMenu();
   const was = !tabSearch.hidden;
@@ -1306,14 +1306,14 @@ function closeTabSearch() {
   const had = tabSearch.contains(document.activeElement);
   tabSearch.hidden = true; tabSearchBtn.setAttribute('aria-expanded', 'false');
   clearTimeout(tsTimer); tsTimer = 0; tsSeq++; tsRows = null; clearAfterExit(tabResults, tabSearch);
-  call(dot.tabs.search(false));
+  call(epoch.tabs.search(false));
   if (had) document.activeElement.blur();
   syncOverlay();
 }
 async function pickTab(id) {   // main switches space and opens a collapsed group first
   const result = tsHits().find(r => r.id === id);
   if (!result) return;
-  const pending = tsArchived ? dot.archived.reopen(String(id)) : result.windowLabel ? dot.tabs.focusResult(id) : dot.tabs.activate(id);
+  const pending = tsArchived ? epoch.archived.reopen(String(id)) : result.windowLabel ? epoch.tabs.focusResult(id) : epoch.tabs.activate(id);
   closeTabSearch();
   const r = await call(pending);
   if (!r.ok) echo(errText(r));
@@ -1358,52 +1358,52 @@ tabResults.addEventListener('keydown', e => {
   (next?.querySelector('[data-slot="'+e.target.dataset.slot+'"]') || next?.querySelector('button') || tabQuery).focus();
 });
 tabSearchBtn.addEventListener('mousedown', e => e.preventDefault());   // a second click closes the list (the field keeps focus)
-tabSearchBtn.onclick = () => (isRail ? call(dot.ui.focus('tabs')) : tabSearch.hidden ? openTabSearch('') : closeTabSearch());
+tabSearchBtn.onclick = () => (isRail ? call(epoch.ui.focus('tabs')) : tabSearch.hidden ? openTabSearch('') : closeTabSearch());
 addEventListener('resize', () => { if (!tabSearch.hidden) placeTabSearch(); });
 
 // ---------- row 2: commands ----------
 const commandHandlers = {
-  '/captions': () => window.dotListenStart('captions'),
-  '/new doc': () => window.dot.docs.new(),
-  '/meeting notes': () => window.dotListenStart('sheet'),
-  '/notes': () => window.dot.docs.workspace(),
-  '/draw': () => window.dot.docs.draw(),
-  '/boards': () => window.dot.docs.boards(),
-  '/meetings': () => window.dotListen.openNotes(),
-  '/screenshot ask': () => dot.image.screenshot(),
-  '/screenshot page': () => dot.image.page(),
+  '/captions': () => window.epochListenStart('captions'),
+  '/new doc': () => window.epoch.docs.new(),
+  '/meeting notes': () => window.epochListenStart('sheet'),
+  '/notes': () => window.epoch.docs.workspace(),
+  '/draw': () => window.epoch.docs.draw(),
+  '/boards': () => window.epoch.docs.boards(),
+  '/meetings': () => window.epochListen.openNotes(),
+  '/screenshot ask': () => epoch.image.screenshot(),
+  '/screenshot page': () => epoch.image.page(),
   '/eyedropper': async () => { // §200: any pixel on screen, copied as hex
     if (typeof window.EyeDropper !== 'function') return echo('The eyedropper is not available');
     try { const { sRGBHex } = await new window.EyeDropper().open(); await navigator.clipboard.writeText(sRGBHex); echo(sRGBHex + ' · copied', 4000); } catch {}
   },
-  '/ruler': async () => { const r = await call(dot.tile.start('ruler')); if (r && !r.ok) echo(r.message || errText(r)); return r; }, // §200
-  '/collect': () => call(dot.tabs.collect()).then(r => { if (!r.ok) echo(r.message || errText(r)); }), // §201
-  '/present': () => call(dot.presentation.set(!presenting)),
-  '/tile': async () => { const r = await call(dot.tile.start()); if (r && !r.ok) echo(r.message || errText(r)); return r; },
-  '/sketch': async () => { const r = await call(dot.sketch.start()); if (r && !r.ok && r.error !== 'cancelled') echo(errText(r)); return r; },
-  '/art': opener(() => dot.image.art()),
-  '/describe images': () => dot.image.describe(),
-  '/capture':opener(()=>dot.capture.page()),
-  '/reading save': () => window.dotWave2.save(),
-  '/reading list': opener(() => dot.readingList.open()),
-  '/tasks': opener(() => dot.taskManager.open()),
-  '/recall': text => opener(() => dot.recall.open(text))(),
-  '/summarise video': () => window.dotAi.video(),
-  '/shortcuts': () => window.dotWave2.cheat(),
-  '/feedback': () => window.dotFeedback?.open(),
-  '/tour': () => dot.welcome.tour(),
-  ...Object.fromEntries(['/copy link', '/previous tab', '/next tab', '/rewrite', '/location','/find','/bookmark','/reopen','/zoom in','/zoom out','/zoom reset','/fullscreen','/devtools'].map(id => [id, () => dot.shortcuts.run(id)])),
+  '/ruler': async () => { const r = await call(epoch.tile.start('ruler')); if (r && !r.ok) echo(r.message || errText(r)); return r; }, // §200
+  '/collect': () => call(epoch.tabs.collect()).then(r => { if (!r.ok) echo(r.message || errText(r)); }), // §201
+  '/present': () => call(epoch.presentation.set(!presenting)),
+  '/tile': async () => { const r = await call(epoch.tile.start()); if (r && !r.ok) echo(r.message || errText(r)); return r; },
+  '/sketch': async () => { const r = await call(epoch.sketch.start()); if (r && !r.ok && r.error !== 'cancelled') echo(errText(r)); return r; },
+  '/art': opener(() => epoch.image.art()),
+  '/describe images': () => epoch.image.describe(),
+  '/capture':opener(()=>epoch.capture.page()),
+  '/reading save': () => window.epochWave2.save(),
+  '/reading list': opener(() => epoch.readingList.open()),
+  '/tasks': opener(() => epoch.taskManager.open()),
+  '/recall': text => opener(() => epoch.recall.open(text))(),
+  '/summarise video': () => window.epochAi.video(),
+  '/shortcuts': () => window.epochWave2.cheat(),
+  '/feedback': () => window.epochFeedback?.open(),
+  '/tour': () => epoch.welcome.tour(),
+  ...Object.fromEntries(['/copy link', '/previous tab', '/next tab', '/rewrite', '/location','/find','/bookmark','/reopen','/zoom in','/zoom out','/zoom reset','/fullscreen','/devtools'].map(id => [id, () => epoch.shortcuts.run(id)])),
   '/start': openStartPanel,
   '/space delete': name => deleteSpace(name || space),
   '/new': newTab,
-  '/listen': () => call(dot.readingListen()).then(r => { if (!r.ok) echo(r.message || errText(r)); }),
-  '/outline': () => call(dot.page.outline()).then(r => { if (!r.ok) echo(r.message || errText(r)); }),
-  '/temporary': () => call(dot.tabs.temporary()).then(r => { if (r.ok && Number.isInteger(r.id)) { activeId = r.id; restoreBar(); } focusAddress(); }),
-  '/close': () => activeId && call(dot.tabs.close(activeId)),
-  '/reload': () => call(dot.nav.reload()),
-  '/home': () => call(dot.dashboards.home()),
-  '/undo dashboard': () => call(dot.dashboards.undo()),
-  '/files': () => dot.lab.open(),
+  '/listen': () => call(epoch.readingListen()).then(r => { if (!r.ok) echo(r.message || errText(r)); }),
+  '/outline': () => call(epoch.page.outline()).then(r => { if (!r.ok) echo(r.message || errText(r)); }),
+  '/temporary': () => call(epoch.tabs.temporary()).then(r => { if (r.ok && Number.isInteger(r.id)) { activeId = r.id; restoreBar(); } focusAddress(); }),
+  '/close': () => activeId && call(epoch.tabs.close(activeId)),
+  '/reload': () => call(epoch.nav.reload()),
+  '/home': () => call(epoch.dashboards.home()),
+  '/undo dashboard': () => call(epoch.dashboards.undo()),
+  '/files': () => epoch.lab.open(),
   '/tldr': () => agent('tldr', ''),
   '/history': showHistory,
   '/downloads': showDownloads,
@@ -1412,31 +1412,31 @@ const commandHandlers = {
   '/model': modelCmd,
   '/key': enterKeyMode,
   '/key clear': clearKey,
-  '/chat': opener(() => dot.chat.open()),
-  '/resume': opener(() => dot.resume.open()),
-  '/ghosts': opener(() => dot.ghosts.open()),
+  '/chat': opener(() => epoch.chat.open()),
+  '/resume': opener(() => epoch.resume.open()),
+  '/ghosts': opener(() => epoch.ghosts.open()),
   '/pause': () => pauseTasks('pause'),
   '/see': () => pauseTasks('see'),
   '/usage': showUsage,
-  '/teach': () => window.dotRoutines.teach(),
-  '/run': name => window.dotRoutines.run(name),
-  '/reader': () => window.dotReading.reader(),
-  '/translate': text => window.dotReading.translate(text),
-  '/send to phone': () => window.dotApps.sendPhone(),
-  '/sidebar': opener(() => dot.sidebar.toggle()),
+  '/teach': () => window.epochRoutines.teach(),
+  '/run': name => window.epochRoutines.run(name),
+  '/reader': () => window.epochReading.reader(),
+  '/translate': text => window.epochReading.translate(text),
+  '/send to phone': () => window.epochApps.sendPhone(),
+  '/sidebar': opener(() => epoch.sidebar.toggle()),
   '/bookmarks': showBookmarks,
-  '/import': opener(() => dot.import.open()),
+  '/import': opener(() => epoch.import.open()),
   '/settings': openSettings,
-  '/schedules': () => dot.schedules.open(),
-  '/extensions': () => dot.settings.open('extensions'),
+  '/schedules': () => epoch.schedules.open(),
+  '/extensions': () => epoch.settings.open('extensions'),
   // pass D1 (25.2)
   '/pip': pipToggle,
   '/split': splitCmd,
   '/print': () => printPage(false),
   '/pdf': () => printPage(true),
-  '/open file': opener(() => dot.files.pick()),
-  '/incognito': opener(() => dot.incognito.open()),
-  '/new window': opener(() => dot.windows.new()),
+  '/open file': opener(() => epoch.files.pick()),
+  '/incognito': opener(() => epoch.incognito.open()),
+  '/new window': opener(() => epoch.windows.new()),
   // the tab pass (27.10)
   '/tabs': text => openTabSearch(text),
   '/pin': tabAct('pin', () => '✓ Pinned'),
@@ -1449,14 +1449,14 @@ const commandHandlers = {
   '/close others': tabAct('close-others', r => '✓ Closed ' + plural(Number(r.closed) || 0, 'tab')),
   '/close right': tabAct('close-right', r => '✓ Closed ' + plural(Number(r.closed) || 0, 'tab')),
   '/move window': tabAct('move-window', () => '✓ Moved to a new window'),
-  '/talk': () => window.dotVoicePill?.toggle(),
-  '/read aloud': () => dot.readAloud.start(),
-  '/restyle': async text => { const r = await call(dot.chat.ask('/restyle' + (text ? ' ' + text : ''))); if (!r.ok) echo(r.error === 'refused' && r.message || errText(r)); return r; }
+  '/talk': () => window.epochVoicePill?.toggle(),
+  '/read aloud': () => epoch.readAloud.start(),
+  '/restyle': async text => { const r = await call(epoch.chat.ask('/restyle' + (text ? ' ' + text : ''))); if (!r.ok) echo(r.error === 'refused' && r.message || errText(r)); return r; }
 };
 let feedbackAvailable = false;
-dot.feedback.status().then(r => { feedbackAvailable = r.ok && r.configured; });
-const BROWSER = DotCommands.filter(row => windows ? !['/lab', '/files'].includes(row.c) : !row.win).map(command => ({
-  ...command, run: command.visualizer ? () => dot.visualize(command.c) : commandHandlers[command.c]
+epoch.feedback.status().then(r => { feedbackAvailable = r.ok && r.configured; });
+const BROWSER = EpochCommands.filter(row => windows ? !['/lab', '/files'].includes(row.c) : !row.win).map(command => ({
+  ...command, run: command.visualizer ? () => epoch.visualize(command.c) : commandHandlers[command.c]
 }));
 
 const WITH_ARGS = /^\/(space|history|model|bookmarks|split|tabs|group|ungroup|translate|run|settings|recall|restyle)\s+(\S[\s\S]*)$/i;
@@ -1464,7 +1464,7 @@ const WITH_ARGS = /^\/(space|history|model|bookmarks|split|tabs|group|ungroup|tr
 const MODE_HINT = { c: '/mode', d: 'Free or Paid is set in Settings › AI', hint: true };
 const isModeCmd = q => /^\/mode(?:\s|$)/i.test(q);
 function modeHint() { echo(MODE_HINT.d, 4000); return openSettings('ai'); }
-// Command sources (17.8): every command has one. Epoch's own (no source, or 'dot') always show; any other source's
+// Command sources (17.8): every command has one. Epoch's own (no source, or 'epoch') always show; any other source's
 // commands show and run from the bar only while its Show in bar is on for this profile (sources:list / sources:update).
 const srcs = new Map();   // source id -> { on, hint }
 const shownCmd = x => !x.source || x.source === 'epoch' || srcs.get(x.source)?.on === true;
@@ -1485,7 +1485,7 @@ function commandVisible(row) {
   if (row.feedback && !feedbackAvailable) return false;
   if (incog.on && (noPrivateCommand.has(row.c) || row.source && row.source !== 'epoch')) return false;
   const ai = document.documentElement.dataset.epochAi !== 'off' && (!incog.on || incog.ai);
-  return ai || !(row.ai || row.category === 'AI' || DotCommands.some(c => c.ai && (row.c === c.c || row.c.startsWith(c.c + ' '))));
+  return ai || !(row.ai || row.category === 'AI' || EpochCommands.some(c => c.ai && (row.c === c.c || row.c.startsWith(c.c + ' '))));
 }
 function setHomeCmds(state) {
   if (!Array.isArray(state?.commands)) return;
@@ -1493,12 +1493,12 @@ function setHomeCmds(state) {
     const c = norm(x.c);
     // the page's tweak panel is hidden in embed mode, so /tweak is never listed and opens the start page panel instead
     if (c === '/tweak') return { c, d: 'Speed, depth, dot size and accent', source: 'start-page', unlisted: true, run: () => openStartPanel() };
-    return { c, d: String(x.d || ''), home: true, source: CORE_HOME.includes(c) ? 'dot' : 'start-page' };
+    return { c, d: String(x.d || ''), home: true, source: CORE_HOME.includes(c) ? 'epoch' : 'start-page' };
   });
 }
 function loadHomeCmds() {
   if (homeCmds.length || homeLoading) return;
-  homeLoading = call(dot.home.state()).then(r => {
+  homeLoading = call(epoch.home.state()).then(r => {
     homeLoading = null;
     if (r.ok) { setHomeCmds(r.state); if (document.activeElement === cmd) renderMenu(); }
   });
@@ -1515,7 +1515,7 @@ function renderMenu() {
   const q = norm(cmd.value);
   if (q.startsWith('/') && active()?.isHome) loadHomeCmds();
   matches = q.startsWith('/') && document.activeElement === cmd ? (isModeCmd(q) ? [MODE_HINT] : commands().filter(x => x.c.startsWith(q))) : [];
-  if (q === '/') matches = window.DotCommandMenu.first(matches);
+  if (q === '/') matches = window.EpochCommandMenu.first(matches);
   const hidden = !matches.length && q.startsWith('/') && document.activeElement === cmd ? hiddenFor(q) : null;
   sel = Math.min(sel, Math.max(0, matches.length - 1));
   if (matches.length || hidden) paintRows(menu, [...matches.map((x, i) => {
@@ -1552,10 +1552,10 @@ function focusCmd(text) {
 // pick = the highlighted menu item when Enter was pressed, used for a partial command.
 // Returns the agent's Result for /ask, /do and /tldr (e2e awaits it), else whatever the command returns.
 async function run(raw, pick) {
-  if (globalThis.window?.dotWelcome?.active() || globalThis.window?.dotFeedback?.active()) return { ok: false, error: 'busy' };
+  if (globalThis.window?.epochWelcome?.active() || globalThis.window?.epochFeedback?.active()) return { ok: false, error: 'busy' };
   const text = String(raw).trim(), q = norm(text);
   if (!text) return;
-  if (document.documentElement.dataset.epochAi === 'off' && (!text.startsWith('/') || DotCommands.some(row => row.ai && (q === row.c || q.startsWith(row.c + ' '))))) return go(text);
+  if (document.documentElement.dataset.epochAi === 'off' && (!text.startsWith('/') || EpochCommands.some(row => row.ai && (q === row.c || q.startsWith(row.c + ' '))))) return go(text);
   // "/key <anything>": the argument may be the key itself, so it is dropped unread and the hidden field opens.
   if (/^\/key\s/i.test(text) && q !== '/key clear') { enterKeyMode(); return echo('Paste the key into the hidden field'); }
   if (KEYISH.test(text)) return echo(ERR['key-in-text'], 4000);
@@ -1565,7 +1565,7 @@ async function run(raw, pick) {
     const selected = menuCommand; menuCommand = null;
     if (q === norm(selected.c) || q.startsWith(norm(selected.c) + ' ')) {
       if (selected.arg && q === norm(selected.c)) { menuCommand = selected; return focusCmd(selected.c + ' '); }
-      const r = await call(dot.sources.run(selected.source, text)); if (!r.ok) echo(errText(r)); return r;
+      const r = await call(epoch.sources.run(selected.source, text)); if (!r.ok) echo(errText(r)); return r;
     }
   }
   if (isModeCmd(text)) return modeHint();
@@ -1574,15 +1574,15 @@ async function run(raw, pick) {
     const kind=widgetCommand[1].toLowerCase(), arg=(widgetCommand[2]||'').trim();
     if(kind!=='watch'&&!arg)return focusCmd('/'+kind+' ');
     if(kind==='dash'&&arg.toLowerCase()==='new')return focusCmd('/dash new ');
-    const r=await call(kind==='watch'?dot.widgets.pick(arg):kind==='widget'?dot.widgets.generate(arg):/^new\s+/i.test(arg)?dot.dashboards.create(arg.replace(/^new\s+/i,'')):dot.dashboards.generate(arg));
+    const r=await call(kind==='watch'?epoch.widgets.pick(arg):kind==='widget'?epoch.widgets.generate(arg):/^new\s+/i.test(arg)?epoch.dashboards.create(arg.replace(/^new\s+/i,'')):epoch.dashboards.generate(arg));
     echo(r.ok?(kind==='watch'?'Click a value on the page · Esc cancels':'✓ dashboard ready'):r.message||r.error,4000);return r;
   }
-  const dash=dashboardCmds.find(c=>c.c===q);if(dash)return call(dot.dashboards.open(q.slice(1)));
-  if (/^\/look\s+\S/i.test(text)) { const r = await call(dot.looks.change(text.replace(/^\/look\s+/i, ''))); echo(r.ok ? '✓ look updated · undo in Settings › Plugins' : r.message || r.error, 4000); return r; }
+  const dash=dashboardCmds.find(c=>c.c===q);if(dash)return call(epoch.dashboards.open(q.slice(1)));
+  if (/^\/look\s+\S/i.test(text)) { const r = await call(epoch.looks.change(text.replace(/^\/look\s+/i, ''))); echo(r.ok ? '✓ look updated · undo in Settings › Plugins' : r.message || r.error, 4000); return r; }
   const pluginCommand = pluginCmds.find(c => c.c === q);
-  if (pluginCommand) { const r = await call(dot.plugins.command(pluginCommand.id, pluginCommand.c)); echo(r.ok ? '✓ ' + q : r.message || r.error); return r; }
+  if (pluginCommand) { const r = await call(epoch.plugins.command(pluginCommand.id, pluginCommand.c)); echo(r.ok ? '✓ ' + q : r.message || r.error); return r; }
   const sp = /^\/ask space(?:\s+([\s\S]*))?$/i.exec(text);   // 70: before /ask, which reads only this page
-  if (sp) return sp[1]?.trim() ? window.dotAi.askSpace(sp[1].trim()) : focusCmd('/ask space ');
+  if (sp) return sp[1]?.trim() ? window.epochAi.askSpace(sp[1].trim()) : focusCmd('/ask space ');
   const rh = /^\/rehearse(?:\s+([\s\S]*))?$/i.exec(text); // §206
   if (rh) return rh[1]?.trim() ? rehearse(rh[1].trim()) : focusCmd('/rehearse ');
   const m = /^\/(ask|do|lab)\s+(\S[\s\S]*)$/i.exec(text);
@@ -1594,7 +1594,7 @@ async function run(raw, pick) {
     // Search keeps plain text as web navigation; Ask sends words to the streamed chat panel.
     if (!q.startsWith('/')) {
       if(!askMode||await siteAddress(text))return go(text);
-      const r=await call(dot.chat.ask(text));
+      const r=await call(epoch.chat.ask(text));
       if(!r.ok)echo(errText(r),4000);
       return r;
     }
@@ -1602,7 +1602,7 @@ async function run(raw, pick) {
     if (hidden) return echo(hintOf(hidden), 4000);
     // no start page loaded yet (none open in this space): main reads one and runs the command, or says it is hidden
     if (!homeCmds.length) {
-      const r = await call(dot.home.command(text));
+      const r = await call(epoch.home.command(text));
       if (r.ok) { setHomeCmds(r.state); loadStart(); return echo('✓ ' + q); }
       if (r.error === 'hidden-command') return echo(r.message || SP_HINT, 4000);
     }
@@ -1613,7 +1613,7 @@ async function run(raw, pick) {
   return hit.run('');
 }
 async function homeCommand(c) {
-  const r = await call(dot.home.command(c));   // main switches to (or opens) a home tab first; /work etc. switch space
+  const r = await call(epoch.home.command(c));   // main switches to (or opens) a home tab first; /work etc. switch space
   if (r.ok) { setHomeCmds(r.state); loadStart(); }
   echo(r.ok ? '✓ ' + c : errText(r));
 }
@@ -1629,9 +1629,9 @@ menu.addEventListener('click', e => {
 // An internal page or panel main opens (settings, chat, ghosts, import); only a failure is worth a word.
 function opener(open) { return async () => { const r = await call(open()); if (!r.ok) echo(errText(r)); return r; }; }
 // section: a settings section ('profiles'); main may ignore it. A declaration: BROWSER above refers to it.
-function openSettings(section) { return opener(() => dot.settings.open(typeof section === 'string' && section ? section : undefined))(); }
+function openSettings(section) { return opener(() => epoch.settings.open(typeof section === 'string' && section ? section : undefined))(); }
 async function toggleBlock() {
-  const r = await call(dot.blocker.toggleSite());
+  const r = await call(epoch.blocker.toggleSite());
   if (!r.ok) return echo(errText(r));
   echo(r.blocking ? '✓ blocking on · ' + r.site : '✓ blocking off · ' + r.site + ' · reloaded', 3200);
 }
@@ -1657,7 +1657,7 @@ function openShield() {
   shieldTab = activeId; shieldUrl = active()?.url; renderShield();
   $('#shieldGrant').hidden = $('#shieldRevoke').hidden = true;
   const revision = ++shieldRevision;
-  call(dot.signin.site()).then(r => {
+  call(epoch.signin.site()).then(r => {
     if (revision !== shieldRevision || shieldMenu.hidden) return;
     const g = r.ok && r.grant;
     $('#shieldGrant').hidden = $('#shieldRevoke').hidden = !g;
@@ -1665,9 +1665,9 @@ function openShield() {
   });
   shieldMenu.hidden = false; blockedBtn.setAttribute('aria-expanded', 'true'); syncOverlay();
   shieldMenu.scrollTop = 0;
-  window.dotPhaseA?.loadSite({ open:true });
+  window.epochPhaseA?.loadSite({ open:true });
   $('#sitePageTab').focus();
-  call(dot.blocker.status()).then(r => {
+  call(epoch.blocker.status()).then(r => {
     const at = r.ok && r.updatedAt != null ? new Date(typeof r.updatedAt === 'number' ? r.updatedAt : Date.parse(r.updatedAt)) : null;
     shieldDate = at && !isNaN(at) ? at.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '';
     if (!shieldMenu.hidden) renderShield();
@@ -1684,33 +1684,33 @@ function closeShield() {
   shieldMenu.hidden = true; blockedBtn.setAttribute('aria-expanded', 'false'); syncOverlay();
   if (had) blockedBtn.focus();
 }
-$('#shieldRevoke').onclick = async () => { const r = await call(dot.signin.revoke()); closeShield(); if (!r.ok) echo(errText(r)); };
+$('#shieldRevoke').onclick = async () => { const r = await call(epoch.signin.revoke()); closeShield(); if (!r.ok) echo(errText(r)); };
 shieldSite.onclick = () => { closeShield(); toggleBlock(); };   // main reloads the page
 // A refusal's own words first: "no video to pop out here", "AI is off in this window"
 const refusal = r => r.message || errText(r);
-async function pipToggle() { const r = await call(dot.pip.toggle()); if (!r.ok) echo(refusal(r)); return r; }
-async function splitCmd(ref = '') { const r = await call(dot.split.new(undefined, ref || undefined)); if (!r.ok) echo(refusal(r), 3200); return r; }
+async function pipToggle() { const r = await call(epoch.pip.toggle()); if (!r.ok) echo(refusal(r)); return r; }
+async function splitCmd(ref = '') { const r = await call(epoch.split.new(undefined, ref || undefined)); if (!r.ok) echo(refusal(r), 3200); return r; }
 async function printPage(pdf) {
-  const r = await call(pdf ? dot.print.pdf() : dot.print.print());
+  const r = await call(pdf ? epoch.print.pdf() : epoch.print.print());
   if (r.ok && pdf) echo('✓ saved ' + (typeof r.file === 'string' ? r.file.slice(0, 120) : 'PDF'), 3200);
   else if (!r.ok && r.error !== 'cancelled') echo(errText(r));   // a cancelled dialog needs no word
   return r;
 }
 // Spaces belong to the profile (17.3.7): `name` is the stable id, `label` what the owner calls it.
 const labelOf = id => spaces.find(s => s.name === id)?.label || id;
-async function deleteSpace(name) { closeList(); const r = await call(dot.spaces.delete(name)); if (!r.ok) echo(errText(r), 4000); return r; }
+async function deleteSpace(name) { closeList(); const r = await call(epoch.spaces.delete(name)); if (!r.ok) echo(errText(r), 4000); return r; }
 async function spaceCmd(arg) {
   if (/^delete(?:\s|$)/i.test(arg)) return deleteSpace(arg.replace(/^delete\s*/i, '') || space);
   if (!arg) return showSpaces();
   const m = /^(new|rename)(?:\s+(\S[\s\S]*))?$/i.exec(arg), verb = m?.[1].toLowerCase(), name = m?.[2]?.trim();
   if (m && !name) return focusCmd('/space ' + verb + ' ');
   if (m) {
-    const r = await call(verb === 'new' ? dot.spaces.create(name) : dot.spaces.rename(space, name));
+    const r = await call(verb === 'new' ? epoch.spaces.create(name) : epoch.spaces.rename(space, name));
     if (!r.ok) return echo(errText(r), 3200);
     closeList();
     return echo((verb === 'new' ? '✓ new space · ' : '✓ space renamed · ') + name);
   }
-  const r = await call(dot.spaces.switch(arg));
+  const r = await call(epoch.spaces.switch(arg));
   if (!r.ok) return echo(r.error === 'bad-input' ? 'Unknown space · ' + (spaces.map(s => s.label).join(', ') || 'Type /space') : errText(r), 3200);
   closeList();
   echo('✓ space · ' + labelOf(r.space));
@@ -1719,7 +1719,7 @@ const spaceRows = () => [...spaces.map(s => ({
   key: s.name, title: s.label, meta: s.tabs ? s.tabs + (s.tabs === 1 ? ' tab' : ' tabs') : '', current: s.name === space,
   open: () => spaceCmd(s.name),
   menu: [{ label: 'Rename', fn: () => renameSpaceRow(s.name) }, ...(spaces.length > 1 ? [{ label: 'Delete', fn: () => deleteSpace(s.name) }] : [])]
-})), { key: ' resume', title: 'Resume', open: () => { closeList(); dot.resume.open(); } }, { key: ' new', title: 'New space…', open: () => { closeList(); focusCmd('/space new '); } }];
+})), { key: ' resume', title: 'Resume', open: () => { closeList(); epoch.resume.open(); } }, { key: ' new', title: 'New space…', open: () => { closeList(); focusCmd('/space new '); } }];
 function showSpaces() { openList('spaces', 'Spaces', spaceRows(), 'No spaces'); }
 // Rename in place: the row's name becomes a field; Enter saves, Escape or leaving keeps the old name.
 function renameSpaceRow(id) {
@@ -1727,7 +1727,7 @@ function renameSpaceRow(id) {
   const field = el('input', 'rename'); field.value = labelOf(id); field.maxLength = 24; field.setAttribute('aria-label', 'Space name');
   let done = false; const finish = async save => {
     if (done) return; done = true; const name = field.value.trim();
-    if (save && name && name !== labelOf(id)) { const r = await call(dot.spaces.rename(id, name)); if (!r.ok) echo(errText(r), 3200); }
+    if (save && name && name !== labelOf(id)) { const r = await call(epoch.spaces.rename(id, name)); if (!r.ok) echo(errText(r), 3200); }
     renderList(spaceRows());
   };
   field.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') finish(true); else if (e.key === 'Escape') { e.preventDefault(); finish(false); } };
@@ -1753,7 +1753,7 @@ function historyRows(items) {
     key: h.url, title: h.title || h.url, sub: h.url.replace(/^https?:\/\//, ''), meta: ago(h.last),
     open: () => { closeList(); go(h.url); },
     actions: incog.on ? [] : [{ act: 'del', label: '×', aria: 'Delete from history', fn: async () => {
-      const d = await call(dot.history.delete(h.url));
+      const d = await call(epoch.history.delete(h.url));
       if (!d.ok) return echo(errText(d));
     } }]
   }));
@@ -1771,14 +1771,14 @@ function providerLabel(cur) {
 }
 const describe = cur => providerLabel(cur) + ' · ' + (cur?.model || 'No model set');
 async function pickModel(provider, model, baseUrl) {
-  const r = await call(dot.ai.setModel(provider, model, baseUrl));
+  const r = await call(epoch.ai.setModel(provider, model, baseUrl));
   if (!r.ok) return echo(r.error === 'bad-input' ? r.message || 'Unknown provider or model · type /model' : errText(r), 4000);
   closeList();
   echo(r.current?.model ? '✓ ' + describe(r.current) : `✓ ${providerLabel(r.current)} · now pick a model: /model ${provider} <model>`, 4000);
 }
 async function modelCmd(args = '') {
   if (args) { const [p, m, b] = args.split(/\s+/); return pickModel(p.toLowerCase(), m, b); }
-  const r = await call(dot.ai.models());
+  const r = await call(epoch.ai.models());
   if (!r.ok) return echo(errText(r));
   const cur = r.current || {}, rows = [];
   for (const p of Array.isArray(r.providers) ? r.providers : []) {
@@ -1826,16 +1826,16 @@ function takeUsage(u) {
   renderMeter();
   return true;
 }
-async function loadUsage() { const r = await call(dot.usage?.get()); if (r.ok) takeUsage(r); }
+async function loadUsage() { const r = await call(epoch.usage?.get()); if (r.ok) takeUsage(r); }
 async function loadMode() {
-  const r = await call(dot.ai?.mode());
+  const r = await call(epoch.ai?.mode());
   if (r.ok && (r.mode === 'free' || r.mode === 'paid')) { mode = r.mode; renderMeter(); }
 }
 spendBtn.onclick = () => (listKind === 'usage' ? closeList() : showUsage());
 
 // /usage: Epoch's own spend counters (no provider-reported usage); plans, caps and the rest live in settings.
 async function showUsage() {
-  const r = await call(dot.usage.get());
+  const r = await call(epoch.usage.get());
   if (!r.ok) return echo(errText(r));
   takeUsage(r);
   const row = (key, title, v, sub) => ({ key, title, sub, meta: spendText(v) });
@@ -1851,9 +1851,9 @@ async function showUsage() {
 // ---------- key warnings: our own words only, never the key or the provider's message ----------
 const hostOf = d => (typeof d?.host === 'string' && d.host && d.host.length <= 200 ? d.host : 'a provider');
 function keyWarn(host, text) { keyWarns.set(host, text); renderMeter(); echo(text, 6000); }
-dot.on('key:expiring', d => keyWarn(hostOf(d), `your ${hostOf(d)} key expires ${/^\d{4}-\d{2}-\d{2}$/.test(d?.expires) ? d.expires : 'soon'} · replace it in /settings`));
-dot.on('key:rejected', d => keyWarn(hostOf(d), `${hostOf(d)} refused its key · /key or /settings replaces it`));
-dot.on('usage:update', d => {
+epoch.on('key:expiring', d => keyWarn(hostOf(d), `your ${hostOf(d)} key expires ${/^\d{4}-\d{2}-\d{2}$/.test(d?.expires) ? d.expires : 'soon'} · replace it in /settings`));
+epoch.on('key:rejected', d => keyWarn(hostOf(d), `${hostOf(d)} refused its key · /key or /settings replaces it`));
+epoch.on('usage:update', d => {
   if (d?.mode === 'free' || d?.mode === 'paid') { mode = d.mode; renderMeter(); }
   if (!takeUsage(d)) loadUsage();
 });
@@ -1868,25 +1868,25 @@ function renderGhosts(g) {
   ghostsBtn.title = `${n} ghost tab${n === 1 ? '' : 's'}${who ? ' · ' + who : ''} · Background tabs where agents work for you · click to watch, stop or take over`;
   ghostsBtn.setAttribute('aria-label', ghostsBtn.title);
 }
-dot.on('ghosts:update', d => { renderGhosts(Array.isArray(d) ? d : d?.ghosts); ghostPeek = Number.isInteger(d?.peek) ? d.peek : null; renderTakeover(); });
-ghostsBtn.onclick = opener(() => dot.ghosts.open());
-dot.on('ghosts:view', d => ghostsBtn.setAttribute('aria-pressed', String(d?.open === true)));
+epoch.on('ghosts:update', d => { renderGhosts(Array.isArray(d) ? d : d?.ghosts); ghostPeek = Number.isInteger(d?.peek) ? d.peek : null; renderTakeover(); });
+ghostsBtn.onclick = opener(() => epoch.ghosts.open());
+epoch.on('ghosts:view', d => ghostsBtn.setAttribute('aria-pressed', String(d?.open === true)));
 
 // ---------- chat: the icon opens and closes the side panel ----------
 let chatOpen = false;
 const renderChat = () => chatBtn.setAttribute('aria-pressed', String(chatOpen || active()?.internal === 'chat'));
 chatBtn.onclick = async () => {
-  const r = await opener(() => dot.chat.toggle())();
+  const r = await opener(() => epoch.chat.toggle())();
   if (r.ok && typeof r.open === 'boolean') { chatOpen = r.open; renderChat(); }
 };
-dot.on('chat:update', d => { if (typeof d?.open === 'boolean') { chatOpen = d.open; renderChat(); } });
+epoch.on('chat:update', d => { if (typeof d?.open === 'boolean') { chatOpen = d.open; renderChat(); } });
 
 // ---------- bookmarks: storage is main's (per space); here the panel, the optional bar and ⌘D's feedback ----------
 let bms = [], bmBar = false, bmSpace = null;
 const bmKey = u => String(u).replace(/#.*$/, '');
 // fromEvent: a change main announced (⌘D, an import, another page); only then is a flip on the active page said aloud.
 async function loadBookmarks(fromEvent = false) {
-  const at = space, r = await call(dot.bookmarks?.list());   // the space the answer belongs to
+  const at = space, r = await call(epoch.bookmarks?.list());   // the space the answer belongs to
   if (!r.ok || at !== space) return false;
   const items = (Array.isArray(r.items) ? r.items : []).filter(b => typeof b?.url === 'string' && /^https?:/i.test(b.url));
   const t = active(), u = t && !t.internal && !t.isHome && t.url ? bmKey(t.url) : '';
@@ -1906,7 +1906,7 @@ function renderBookmarks() {
   bmEl.hidden = !bmBar;
   if (!bmBar) {
     // Main already reduced the bar height; retain a full shell for the outgoing bookmark row.
-    if (leaving && motionDuration('--t-quick') && !overlayOn) { overlayOn = true; overlayPage = false; call(dot.ui.overlay(true, false)); }
+    if (leaving && motionDuration('--t-quick') && !overlayOn) { overlayOn = true; overlayPage = false; call(epoch.ui.overlay(true, false)); }
     if (leaving) { clearAfterExit(bmEl); syncOverlay(); } return;
   }
   const bar = bms.filter(b => !b.folder || BAR_FOLDER.test(b.folder)).sort((a, b) => (b.at || 0) - (a.at || 0));
@@ -1916,7 +1916,7 @@ function renderBookmarks() {
   }) : [el('span', 'empty', shortcutText('⌘D bookmarks this page'))]));
 }
 bmEl.addEventListener('click', e => { const n = e.target.closest('.bm'); if (n) go(n.dataset.url); });
-bmEl.addEventListener('auxclick', e => { const n = e.button === 1 && e.target.closest('.bm'); if (n) call(dot.tabs.new(n.dataset.url)); });
+bmEl.addEventListener('auxclick', e => { const n = e.button === 1 && e.target.closest('.bm'); if (n) call(epoch.tabs.new(n.dataset.url)); });
 let bookmarkCopies = null;
 function bmMatches(text) {
   const q = text.toLowerCase().trim().split(/\s+/).filter(Boolean);
@@ -1932,7 +1932,7 @@ function bmRows(hits) {
     open: () => { closeList(); go(b.url); },
     actions: incog.on ? [] : [{ act: 'del', label: '×', aria: 'Remove bookmark' + (b.folder ? ' from ' + b.folder : ''), fn: async () => {
       if (b.space !== space || bmSpace !== space) return;
-      const d = await call(dot.bookmarks.remove(b.id));
+      const d = await call(epoch.bookmarks.remove(b.id));
       if (b.space !== space || bmSpace !== space) return;
       if (!d.ok) return echo(errText(d));
       bms = bms.filter(x => x.id !== b.id); renderBookmarks();
@@ -1950,7 +1950,7 @@ async function showBookmarks(text = '', choose = null) {
   if (choose) listItems.querySelector('.main')?.focus();
   return ready;
 }
-dot.on('bookmarks:update', data => Number.isInteger(data?.choose) ? showBookmarks('', data.choose) : loadBookmarks(true));
+epoch.on('bookmarks:update', data => Number.isInteger(data?.choose) ? showBookmarks('', data.choose) : loadBookmarks(true));
 
 // ---------- owner files dropped on the bar or tab strip ----------
 const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
@@ -1958,12 +1958,12 @@ addEventListener('dragover', e => { if (hasFiles(e)) { e.preventDefault(); e.dat
 addEventListener('drop', async e => {
   if (!e.isTrusted || !hasFiles(e)) return;
   e.preventDefault();
-  const r = await call(dot.files.open([...e.dataTransfer.files]));
+  const r = await call(epoch.files.open([...e.dataTransfer.files]));
   if (!r.ok) echo(errText(r), 4000);
 });
 
 // ---------- downloads ----------
-async function showDownloads() { await window.dotDownloadsPanel?.show(); }
+async function showDownloads() { await window.epochDownloadsPanel?.show(); }
 
 // ---------- list panel: history, /model, spaces ----------
 // row = { key, title, sub?, meta?, current?, open?(), actions?: [{act, label, aria?, fn}] }
@@ -2025,7 +2025,7 @@ async function updateLibrary(start = libraryOffset, resetScroll = false) {
   }
   if (listKind !== 'history') return;
   listItems.setAttribute('aria-busy', 'true');
-  const r = await call(dot.history.search(text, LIBRARY_PAGE, start));
+  const r = await call(epoch.history.search(text, LIBRARY_PAGE, start));
   if (request !== libraryRequest || listKind !== 'history' || libraryQuery.value !== text) return;
   if (!r.ok) {
     displayLibrary([], 0, 0, true);
@@ -2064,7 +2064,7 @@ list.addEventListener('keydown', e => {
   const next = e.key === 'ArrowDown' ? rows[i + 1] : i < 0 ? rows.at(-1) : rows[i - 1];
   (next || libraryQuery).focus();
 });
-dot.on('history:changed', d => {
+epoch.on('history:changed', d => {
   if (d.cleared) closeSuggest();
   if (listKind === 'history') {
     if (d.cleared) { closeList(); listItems.replaceChildren(); }
@@ -2151,14 +2151,14 @@ function leaveFind() {
   if (!findMode) return;
   findMode = false; clearTimeout(findTimer); findTimer = 0;
   term.classList.remove('findmode'); findEl.hidden = true; findTools.hidden = true; cmd.hidden = false; findCount.textContent = '';
-  if (findLive) { findLive = false; call(dot.find.stop()); }
+  if (findLive) { findLive = false; call(epoch.find.stop()); }
 }
 function startFind(next, back = false) {
   clearTimeout(findTimer); findTimer = 0;
   const text = findEl.value.trim();
-  if (!text) { findCount.textContent = ''; if (findLive) { findLive = false; call(dot.find.stop()); } return; }
+  if (!text) { findCount.textContent = ''; if (findLive) { findLive = false; call(epoch.find.stop()); } return; }
   findLive = true;
-  call(dot.find.start(text, next ? { forward: !back, findNext: true } : {})).then(r => {
+  call(epoch.find.start(text, next ? { forward: !back, findNext: true } : {})).then(r => {
     if (!r.ok && findMode && r.error !== 'bad-input') findCount.textContent = ERR[r.error] || 'Cannot search here';
   });
 }
@@ -2176,7 +2176,7 @@ for (const [id, back] of [['#findPrev', true], ['#findNext', false]]) {
   $(id).onclick = () => startFind(true, back);
 }
 $('#findClose').onclick = leaveFind;
-dot.on('find:result', d => {
+epoch.on('find:result', d => {
   if (!findMode || !d || d.tabId !== findTab) return;
   const n = Number(d.matches) || 0;
   findCount.textContent = n ? (Number(d.active) || 0) + '/' + n : d.final ? 'No matches' : '';
@@ -2196,7 +2196,7 @@ const KIND_TAG = { permission: 'Site permission', action: 'Action', 'mcp-upload'
 function renderPrompt() {
   const p = prompts[0] || null;
   if (!p) {
-    shownPrompt = null; promptEl.hidden = true; term.classList.remove('prompting'); clearAfterExit(promptChoices, promptEl); window.dotConsent?.sync(null);
+    shownPrompt = null; promptEl.hidden = true; term.classList.remove('prompting'); clearAfterExit(promptChoices, promptEl); window.epochConsent?.sync(null);
     return;
   }
   if (p !== shownPrompt) {
@@ -2273,7 +2273,7 @@ function renderPrompt() {
   promptMore.textContent = prompts.length > 1 ? '+' + (prompts.length - 1) : '';
   promptMore.title = prompts.length > 1 ? (prompts.length === 2 ? '1 more request' : (prompts.length - 1) + ' more requests') : '';
   promptMore.setAttribute('aria-label', promptMore.title);
-  window.dotConsent?.sync(p);
+  window.epochConsent?.sync(p);
 }
 function dropPrompt(id) {
   const i = prompts.findIndex(p => p.id === id);
@@ -2282,7 +2282,7 @@ function dropPrompt(id) {
 async function replyPrompt(p, choice) {
   if (!p || p.answered || (choice === 'yes' && performance.now() - promptAt < 400)) return;
   p.answered = true;
-  const r = await call(dot.prompt.reply(p.id, choice, p.fields && choice !== p.safe ? p.read() : undefined));
+  const r = await call(epoch.prompt.reply(p.id, choice, p.fields && choice !== p.safe ? p.read() : undefined));
   if (!r.ok) { if (r.error === 'unknown-id') dropPrompt(p.id); else p.answered = false; }
   // on success prompt:settled removes the card
 }
@@ -2290,7 +2290,7 @@ promptChoices.addEventListener('click', e => {
   const b = e.target.closest('button[data-choice]');
   if (b && !b.disabled && shownPrompt && performance.now() - promptAt >= PROMPT_ARM_MS) replyPrompt(shownPrompt, b.dataset.choice);
 });
-dot.on('prompt:ask', p => {
+epoch.on('prompt:ask', p => {
   if (typeof p?.id !== 'string' || !Array.isArray(p.choices) || prompts.some(x => x.id === p.id)) return;
   const choices = p.choices.filter(c => typeof c?.id === 'string' && typeof c?.label === 'string');
   if (!choices.length) return;
@@ -2298,7 +2298,7 @@ dot.on('prompt:ask', p => {
     safe: choices.some(c => c.id === p.safe) ? p.safe : choices[choices.length - 1].id, icon: p.icon, symbols: p.symbols, fields: p.fields === true });
   renderPrompt();
 });
-dot.on('prompt:settled', d => {if(prompts.find(p=>p.id===d?.id)?.kind==='lab'&&d.choice==='yes'){document.getElementById('agentLab').checked=true;panel.classList.add('lab-on');}dropPrompt(d?.id);});
+epoch.on('prompt:settled', d => {if(prompts.find(p=>p.id===d?.id)?.kind==='lab'&&d.choice==='yes'){document.getElementById('agentLab').checked=true;panel.classList.add('lab-on');}dropPrompt(d?.id);});
 
 // ---------- /key: the key goes from this field straight to main, and nowhere else ----------
 function enterKeyMode() {
@@ -2309,7 +2309,7 @@ function enterKeyMode() {
   cmd.hidden = true; keyEl.hidden = false; term.classList.add('keymode');
   keyEl.focus();
   // Name the provider the key is for (provider omitted = the current one, here and in keys.set).
-  Promise.all([call(dot.ai?.models()), call(dot.keys?.status())]).then(([m, s]) => {
+  Promise.all([call(epoch.ai?.models()), call(epoch.keys?.status())]).then(([m, s]) => {
     if (!keyMode) return;
     const name = m.ok ? providerLabel(m.current) : '';
     keyEl.setAttribute('aria-label', (name ? name + ' ' : '') + 'API key');
@@ -2328,15 +2328,15 @@ keyEl.addEventListener('keydown', async e => {
   const value = keyEl.value;
   keyEl.value = ''; leaveKeyMode();   // cleared before anything else happens
   if (!value.trim()) return;
-  const r = await call(dot.keys?.set(value));
+  const r = await call(epoch.keys?.set(value));
   // Our own wording only: the shell never shows anything main says back about a key.
   echo(r.ok ? (r.scope === 'profile' ? '✓ Key saved · this profile only' : '✓ Key saved · shared by every profile')
     : r.error === 'bad-input' ? 'That does not look like an API key' : errText(r), r.ok ? 3000 : 4000);
 });
 keyEl.addEventListener('blur', leaveKeyMode);
 async function clearKey() {
-  const was = await call(dot.keys?.status());   // which key goes: this profile's own, or the one every profile shares
-  const r = await call(dot.keys?.clear());
+  const was = await call(epoch.keys?.status());   // which key goes: this profile's own, or the one every profile shares
+  const r = await call(epoch.keys?.clear());
   if (!r.ok) return echo(errText(r));
   const what = was.ok && was.scope === 'profile' ? "✓ this profile's key removed" : '✓ shared key removed · every profile';
   echo(r.set ? what + (r.scope === 'shared' ? ' · the shared key is used now' : ' · ANTHROPIC_API_KEY from the environment is still used') : what, r.set ? 4500 : 3000);
@@ -2368,18 +2368,18 @@ const syncStop = () => { stopBtn.hidden = !agentBusy && !paused.length; };
 function stopRun() {
   if (!agentBusy) return;
   clearConfirm(); stopBtn.disabled = true; syncAgentInput();
-  call(dot.agent.stop?.());
+  call(epoch.agent.stop?.());
 }
 // The bar's controls and its draft all belong to the same selected task.
 stopBtn.onclick = () => {
   if (!paused.length) return stopRun();
-  if (handTaskId) call(dot.takeover.stop(handTaskId)).then(r => { if (!r.ok) echo(errText(r)); });
+  if (handTaskId) call(epoch.takeover.stop(handTaskId)).then(r => { if (!r.ok) echo(errText(r)); });
 };
 
 // Setup problems say what to do in the bar instead of opening an empty panel.
 const SETUP = new Set(['no-key', 'no-model', 'no-page', 'incognito']);   // incognito: AI is off in this window (25.4)
 // kind: 'ask' | 'do' | 'tldr'
-document.getElementById('openLab').onclick=()=>call(dot.lab.open());
+document.getElementById('openLab').onclick=()=>call(epoch.lab.open());
 document.getElementById('agentLab').onchange=e=>panel.classList.toggle('lab-on',e.target.checked);
 // §166: /tldr and /ask answers take follow-ups in a small field; Lab and Files belong to /do only.
 let agentThread = [];
@@ -2458,7 +2458,7 @@ agentFollow.addEventListener('submit', async e => {
   const turn = agentTurn;
   const kind = panel.dataset.kind === 'do' ? 'do' : 'ask';
   if (agentBusy && kind === 'do') {
-    const result = await call(dot.agent.steer(text, turn));
+    const result = await call(epoch.agent.steer(text, turn));
     if (result.ok) { if (turn === agentTurn) note('owner', text); return; }
     // A reply ending in the meantime must not turn a correction into a new run.
     restoreFollow([text]);
@@ -2485,7 +2485,7 @@ async function agent(kind, text, follow = false) {
   const wait = el('p', 'thinking'); wait.append(el('i', 'led'), kind === 'do' ? 'Working…' : kind === 'tldr' ? 'Reading…' : 'Thinking…');
   agentOut.replaceChildren(wait);
   showPanel();
-  const r = await call(kind === 'do' ? dot.agent.do(text,document.getElementById('agentLab').checked,false,agentThread.slice(-4),agentTurn) : kind === 'tldr' ? dot.agent.tldr() : dot.agent.ask(text, agentThread.slice(-4)));
+  const r = await call(kind === 'do' ? epoch.agent.do(text,document.getElementById('agentLab').checked,false,agentThread.slice(-4),agentTurn) : kind === 'tldr' ? epoch.agent.tldr() : epoch.agent.ask(text, agentThread.slice(-4)));
   if (r.unread?.length) pendingFollow.unshift(...r.unread);
   setBusy(false); clearConfirm();   // main has settled any confirm by now
   agentOut.replaceChildren();
@@ -2507,7 +2507,7 @@ async function agent(kind, text, follow = false) {
   else {
     const box = el('div', 'answer'); box.append(...(kind === 'ask' && r.sources ? citedNodes(String(r.answer || ''), r.sources) : [String((kind === 'do' ? r.summary : r.answer) || 'Done')])); agentOut.append(box); // §205
     if (r.summary || r.answer) { agentThread.push({ q: kind === 'tldr' ? 'Summarise this page.' : String(text).slice(0, 2000), a: (r.summary || r.answer).slice(0, 12000) }); agentFollow.hidden = false; }
-    for (const d of r.docs || []) { const a = el('a', 'agent-doc', '▤ ' + d.title); a.href = 'epoch://docs/' + d.id; a.onclick = e => { e.preventDefault(); call(dot.docs.open(d.id)).then(r => { if (!r.ok) echo(errText(r)); }); }; agentOut.append(a); }
+    for (const d of r.docs || []) { const a = el('a', 'agent-doc', '▤ ' + d.title); a.href = 'epoch://docs/' + d.id; a.onclick = e => { e.preventDefault(); call(epoch.docs.open(d.id)).then(r => { if (!r.ok) echo(errText(r)); }); }; agentOut.append(a); }
     const n = Array.isArray(r.steps) ? r.steps.length : Number(r.steps) || 0;
     const meta = [kind === 'do' && n ? n + (n === 1 ? ' step' : ' steps') : '', r.spend ? spendText(r.spend) : typeof r.usd === 'number' ? money(usdOf(r.usd)) : ''].filter(Boolean);
     if (meta.length) agentOut.append(el('p', 'meta', meta.join(' · ')));
@@ -2532,7 +2532,7 @@ async function rehearse(goal) {
   panel.dataset.kind = 'do'; agentFollow.hidden = true; agentThread = []; agentPast.replaceChildren(); setBusy(true);
   agentQ.textContent = '/rehearse ' + goal; agentLog.replaceChildren(); clearConfirm();
   const wait = el('p', 'thinking'); wait.append(el('i', 'led'), 'Planning…'); agentOut.replaceChildren(wait); showPanel();
-  const r = await call(dot.agent.plan(goal));
+  const r = await call(epoch.agent.plan(goal));
   setBusy(false); agentOut.replaceChildren();
   if (!r.ok) { if (SETUP.has(r.error)) { closePanel(); echo(errText(r), 4500); } else if (r.error !== 'stopped') agentOut.append(el('p', 'err', sentence(errText(r)))); return r; }
   const board = el('ol', 'storyboard');
@@ -2551,7 +2551,7 @@ function citedNodes(text, links) {
     if (m.index > at) out.push(document.createTextNode(text.slice(at, m.index)));
     const url = links && links[m[1]];
     const quote = m[2];
-    if (url && quote) { const b = el('button', 'cite', '[' + m[1] + ']'); b.type = 'button'; b.title = '“' + quote + '”'; b.onclick = () => call(dot.cite.jump(url, quote)).then(r => { if (!r.ok) echo(errText(r)); }); out.push(b); }
+    if (url && quote) { const b = el('button', 'cite', '[' + m[1] + ']'); b.type = 'button'; b.title = '“' + quote + '”'; b.onclick = () => call(epoch.cite.jump(url, quote)).then(r => { if (!r.ok) echo(errText(r)); }); out.push(b); }
     else out.push(document.createTextNode('[' + m[1] + ']'));
     at = re.lastIndex;
   }
@@ -2564,7 +2564,7 @@ function offerReplay({ runId, receipt }) {
   const button = el('button', 'btn replay-result', count === 1 ? 'Replay task' : 'Replay ' + count + ' tabs');
   button.onclick = async () => {
     button.disabled = true;
-    const result = await call(dot.agent.replay(runId));
+    const result = await call(epoch.agent.replay(runId));
     button.disabled = false;
     if (!button.isConnected) return;
     if (result.ok) closePanel();
@@ -2591,7 +2591,7 @@ const VERB = { form: 'Fill', click: 'Click', type: 'Type into', navigate: 'Go to
 function answer(ok) {
   const req = pending; if (!req || (ok && performance.now() - pendingAt < 400)) return;
   clearConfirm();
-  call(dot.agent.confirmReply(req.id, ok));
+  call(epoch.agent.confirmReply(req.id, ok));
   if (ok) note('info', 'Allowed · ' + (VERB[req.action] || req.action) + ' ' + req.target);   // a "no" is logged by the agent
   if (!panel.hidden) panel.focus();
 }
@@ -2607,7 +2607,7 @@ confirmEl.addEventListener('keydown', e => {
 // ---------- takeover (17.6, 17.13): pause, see, hand back ----------
 // Tasks are this profile's pausable AI tasks (Epoch's /do run, each approved outside agent). The shell only shows their
 // state and sends the owner's choices; main decides everything. Nothing here ever hands back by itself.
-let keepTab = false, panelHeld = false, dotPaused = false;
+let keepTab = false, panelHeld = false, epochPaused = false;
 const setKeep = on => { keepTab = on; keepTabBtn.setAttribute('aria-pressed', String(on)); };
 const ownersOf = list => [...new Set(list.map(t => String(t.owner || 'The agent').slice(0, 60)))].join(', ');
 const runningTask = $('#runningTask'), pausedTask = $('#pausedTask'), handDrafts = new Map();
@@ -2705,9 +2705,9 @@ function renderTakeover(chosen = handTaskId) {
   agentPauseBtn.hidden = !running.some(t => t.id === panelTaskId);
   // Epoch's own run paused: its panel (and any confirm card) gets out of the owner's way, and comes back at hand back.
   const dp = paused.some(t => t.id === panelTaskId);
-  if (dp && !dotPaused && !panel.hidden) { panelHeld = true; clearConfirm(); panel.hidden = true; syncOverlay(); }
-  if (!dp && dotPaused) { if (panelHeld && agentBusy) showPanel(); panelHeld = false; }
-  dotPaused = dp;
+  if (dp && !epochPaused && !panel.hidden) { panelHeld = true; clearConfirm(); panel.hidden = true; syncOverlay(); }
+  if (!dp && epochPaused) { if (panelHeld && agentBusy) showPanel(); panelHeld = false; }
+  epochPaused = dp;
   if (on && !was) {   // the strip takes row 2: whatever was half-typed in the box waits, a half-typed key is dropped
     leaveKeyMode(); leaveFind(); closeMenu();
     if (document.activeElement === cmd) cmd.blur();
@@ -2746,7 +2746,7 @@ function renderTakeover(chosen = handTaskId) {
 }
 // mode 'pause' | 'see'; no taskId = every running task of this profile
 async function pauseTasks(mode, taskId) {
-  const r = await call(dot.takeover.pause(mode, taskId));
+  const r = await call(epoch.takeover.pause(mode, taskId));
   if (!r.ok) return echo(r.error === 'not-found' ? 'Nothing is running' : errText(r));
   setTasks(r.tasks);
 }
@@ -2769,7 +2769,7 @@ for (const button of [workingEl, focusTask]) {
     }
     const [taskId, review] = target.split(':');
     closeTakeOverMenu();
-    const r = await call(dot.takeover.focus(taskId, Number(review)));
+    const r = await call(epoch.takeover.focus(taskId, Number(review)));
     if (!r.ok) echo(r.error === 'not-found' ? 'Task changed. Try again.' : errText(r));
   };
 }
@@ -2806,7 +2806,7 @@ seeBtn.onclick = () => takeSelected('see');
 watchBtn.onclick = async () => {
   if (!watchTaskId) return;
   const on = watchBtn.getAttribute('aria-pressed') !== 'true';
-  const r = await call(dot.takeover.watch(watchTaskId, on));
+  const r = await call(epoch.takeover.watch(watchTaskId, on));
   if (!r.ok) echo(errText(r), 4000);
 };
 agentPauseBtn.onclick = () => {
@@ -2816,7 +2816,7 @@ keepTabBtn.onclick = () => setKeep(!keepTab);
 showTabBtn.onclick = async () => {
   const t = paused.find(x => x.id === handTaskId && x.ghosts?.length && x.surfaced !== true);
   if (!t) return;
-  const r = await call(dot.takeover.show(t.id));
+  const r = await call(epoch.takeover.show(t.id));
   if (!r.ok) echo(errText(r), 4000);
 };
 handBackBtn.onclick = async () => {
@@ -2825,13 +2825,13 @@ handBackBtn.onclick = async () => {
   const note = handNote.hidden ? '' : handNote.value.trim();
   if (KEYISH.test(note)) { handNote.value = ''; return echo(ERR['key-in-text'], 4000); }   // sent nowhere
   handBackBtn.disabled = handNote.readOnly = true;
-  const r = await call(dot.takeover.handBack({ taskId, note, keepTab }));
+  const r = await call(epoch.takeover.handBack({ taskId, note, keepTab }));
   handBackBtn.disabled = handNote.readOnly = false;
   if (!r.ok) return echo(r.error === 'not-found' ? 'Nothing is paused' : errText(r), 4000);
   handDrafts.delete(taskId);
   if (taskId === handTaskId) { handNote.value = ''; setKeep(false); }
 };
-dot.on('takeover:update', d => setTasks(d?.tasks));
+epoch.on('takeover:update', d => setTasks(d?.tasks));
 
 // ---------- start page panel (17.8.3): the start page's controls, shown from its own button on the home tab ----------
 let sp = null;   // the last startpage:get answer ({prefs, options}) or {error}; null while loading
@@ -2896,7 +2896,7 @@ function renderStart() {
   if (again) [...startBody.querySelectorAll('[data-k]')].find(n => n.dataset.k === again[0] && n.dataset.v === again[1])?.focus();
 }
 async function setPref(key, value) {
-  const r = await call(key === 'showInBar' ? dot.sources.set('start-page', value) : dot.startPage.set(key, value));
+  const r = await call(key === 'showInBar' ? epoch.sources.set('start-page', value) : epoch.startPage.set(key, value));
   if (!r.ok) { renderStart(); return echo(errText(r), 4000); }
   if (key === 'showInBar') return setSources(r.sources);
   if (sp?.prefs && r.prefs && typeof r.prefs === 'object') sp.prefs = r.prefs;
@@ -2905,8 +2905,8 @@ async function setPref(key, value) {
 }
 startBody.addEventListener('click', e => { const b = e.target.closest('button[data-k]'); if (b) setPref(b.dataset.k, b.spValue); });
 async function openStartPanel() {
-  const theme = await call(dot.themes.get());
-  if (theme.theme !== 'city') return call(dot.settings.open('looks'));
+  const theme = await call(epoch.themes.get());
+  if (theme.theme !== 'city') return call(epoch.settings.open('looks'));
   if (!panel.hidden && !agentBusy && !pending) closePanel();
   closeMenu(); closeList(); closeProfileMenu(); closeTabSearch();
   startPanel.hidden = false; syncOverlay();
@@ -2916,7 +2916,7 @@ async function openStartPanel() {
 /** Reads the panel's state again (open only): the owner's prefs, the options and what the scene shows now. */
 async function loadStart() {
   if (startPanel.hidden) return;
-  const r = await call(dot.startPage.get());
+  const r = await call(epoch.startPage.get());
   if (startPanel.hidden) return;
   sp = r.ok ? { prefs: r.prefs, options: r.options, current: r.current } : { error: errText(r) };
   if (r.ok && typeof r.showInBar === 'boolean') srcs.set('start-page', { ...srcs.get('start-page'), on: r.showInBar });
@@ -2927,13 +2927,13 @@ function closeStartPanel() {
   startPanel.hidden = true; clearAfterExit(startBody, startPanel); syncOverlay();
 }
 $('#startClose').onclick = closeStartPanel;
-dot.on('startpage:update', d => {
+epoch.on('startpage:update', d => {
   if (!sp?.prefs || !d?.prefs || typeof d.prefs !== 'object') return;
   sp.prefs = d.prefs;
   if (d.current && typeof d.current === 'object') sp.current = d.current;   // the scene changed (a home tab loaded)
   renderStart();
 });
-dot.on('sources:update', d => setSources(d?.sources));
+epoch.on('sources:update', d => setSources(d?.sources));
 
 // ---------- profile badge (17.13): this window's profile; the menu switches, adds and manages ----------
 let profiles = [];
@@ -2998,7 +2998,7 @@ function openProfileMenu() {
   closeSuggest(); closeStartPanel(); closeTabSearch();
   renderProfileMenu(); profileMenu.hidden = false; profileBtn.setAttribute('aria-expanded', 'true'); syncOverlay();
   profileMenu.querySelector('button')?.focus();
-  call(dot.profiles.list()).then(r => { if (r.ok) setProfiles(r); });
+  call(epoch.profiles.list()).then(r => { if (r.ok) setProfiles(r); });
 }
 function closeProfileMenu() {
   if (profileMenu.hidden) return;
@@ -3017,7 +3017,7 @@ profileMenu.addEventListener('click', async e => {
   const li = e.target.closest('li'); if (!li) return;
   const { id, act } = li.dataset;
   if (act === 'ai') {   // a switch: the menu stays open
-    const r = await call(dot.incognito.setAi(!incog.ai));
+    const r = await call(epoch.incognito.setAi(!incog.ai));
     if (!r.ok) return echo(errText(r), 4000);
     incog.ai = r.ai === true; renderProfileMenu(); profileMenu.querySelector('[data-act="ai"] button')?.focus();
     return echo(incog.ai ? '✓ AI on in this window' : '✓ AI off in this window');
@@ -3025,12 +3025,12 @@ profileMenu.addEventListener('click', async e => {
   closeProfileMenu();
   if (act === 'settings') return openSettings();
   if (act === 'manage') return openSettings('profiles');
-  if (act === 'incognito') return opener(() => dot.incognito.open())();
-  const r = await call(id ? dot.profiles.open(id) : dot.profiles.create({}));   // create also opens its window
+  if (act === 'incognito') return opener(() => epoch.incognito.open())();
+  const r = await call(id ? epoch.profiles.open(id) : epoch.profiles.create({}));   // create also opens its window
   if (!r.ok) echo(errText(r), 4000);
 });
-dot.on('profiles:update', setProfiles);
-dot.on('incognito:update', setIncognito);
+epoch.on('profiles:update', setProfiles);
+epoch.on('incognito:update', setIncognito);
 
 // ---------- main → shell ----------
 function onTabs() {
@@ -3044,11 +3044,11 @@ function onTabs() {
   if (tabs.some(t => t.isHome)) loadHomeCmds();
   if (!menu.hidden) renderMenu();
 }
-const syncVisualizerVisibility = () => dot.visualizerVisibility?.(document.hidden);
+const syncVisualizerVisibility = () => epoch.visualizerVisibility?.(document.hidden);
 document.addEventListener('visibilitychange', syncVisualizerVisibility);
 syncVisualizerVisibility();
 let pulseTab, fadingPulseTab;
-dot.on('viz:bar', value => {
+epoch.on('viz:bar', value => {
   const next = tabNodes.get(value.id);
   if (fadingPulseTab && !value.fade) {
     fadingPulseTab.classList.remove('viz-fade');
@@ -3066,7 +3066,7 @@ dot.on('viz:bar', value => {
     next.style.setProperty('--viz-glow', String(Math.min(1, 0.15 + level * 0.6 + (value.beat ? 0.4 : 0))));
   }
 });
-dot.on('tabs:update', d => {
+epoch.on('tabs:update', d => {
   document.documentElement.classList.toggle('fade-sleeping-tabs', d?.fadeSleepingTabs === true);
   tabs = Array.isArray(d?.tabs) ? d.tabs : []; activeId = d?.activeId ?? activeId;
   groupList = (Array.isArray(d?.groups) ? d.groups : []).filter(g => Number.isInteger(g?.id) && typeof g.name === 'string')
@@ -3081,17 +3081,17 @@ dot.on('tabs:update', d => {
   onTabs();
   if (listKind === 'spaces') renderList(spaceRows());
 });
-dot.on('tab:active', d => { activeId = d?.id ?? activeId; onTabs(); loadMode(); });   // back from settings: the mode may have changed
-dot.on('ui:focus', d => {
+epoch.on('tab:active', d => { activeId = d?.id ?? activeId; onTabs(); loadMode(); });   // back from settings: the mode may have changed
+epoch.on('ui:focus', d => {
   if (d?.target === 'address') focusAddress();
   else if (d?.target === 'command') focusCmd(d.text);
   else if (d?.target === 'prompt') { const card = $('#prompt'); if (!card.hidden) card.querySelector('button[data-choice="no"]')?.focus(); }
   else if (d?.target === 'find') enterFind();
   else if (d?.target === 'tabs') openTabSearch(typeof d.text === 'string' ? d.text : '');   // the rail's search button (27.6)
 });
-dot.on('agent:log', e => {
+epoch.on('agent:log', e => {
   if (e?.kind === 'focus') {
-    if (agentBusy && !pending && !dotPaused && !agentFollow.hidden && !stopBtn.disabled &&
+    if (agentBusy && !pending && !epochPaused && !agentFollow.hidden && !stopBtn.disabled &&
         e.turn === agentTurn && e.taskId === panelTaskId && panel.dataset.kind === 'do') {
       showPanel();
       agentFollowInput.focus();
@@ -3105,7 +3105,7 @@ dot.on('agent:log', e => {
   }
   if (agentBusy && typeof e?.text === 'string') note(['step', 'tool', 'info', 'error'].includes(e.kind) ? e.kind : 'info', e.text);
 });
-dot.on('agent:confirm', req => {
+epoch.on('agent:confirm', req => {
   if (typeof req?.id !== 'string') return;
   if (req.settled) { if (pending?.id === req.id) clearConfirm(); return; }
   if (req.focus) { if (pending?.id === req.id) { showPanel(); $('#deny').focus(); } return; }
@@ -3132,7 +3132,7 @@ dot.on('agent:confirm', req => {
 function onEscape() {
   menuCommand = null;
   if (unpickTabs()) return; // §190
-  if (window.dotWave2?.closeCheat()) return;
+  if (window.epochWave2?.closeCheat()) return;
   if (!$('#commandPopover').hidden) return closeCommands(true);
   if (document.activeElement === handNote) return handNote.blur();
   if (keyMode) return leaveKeyMode();
@@ -3145,11 +3145,11 @@ function onEscape() {
   if (!suggest.hidden) return closeSuggest();
   if (!tabSearch.hidden) return closeTabSearch();
   if (!profileMenu.hidden) return closeProfileMenu();
-  if (!$('#phonePopover').hidden) return window.dotApps.closePhone();
-  if ($('#imagePopover')?.hidden === false) return window.dotImages.close();
-  if ($('#aiPopover')?.hidden === false) return window.dotAi.close();
-  if (!$('#panelEditor').hidden) return window.dotPhaseA.closePanelEditor();
-  if (!$('#quickSettings').hidden) return window.dotPhaseA.closeQuick();
+  if (!$('#phonePopover').hidden) return window.epochApps.closePhone();
+  if ($('#imagePopover')?.hidden === false) return window.epochImages.close();
+  if ($('#aiPopover')?.hidden === false) return window.epochAi.close();
+  if (!$('#panelEditor').hidden) return window.epochPhaseA.closePanelEditor();
+  if (!$('#quickSettings').hidden) return window.epochPhaseA.closeQuick();
   if (!shieldMenu.hidden) {
     if (!$('#siteReview').hidden) return $('#siteReviewCancel').click();
     if (!$('#siteClearConfirm').hidden) return $('#siteClearNo').click();
@@ -3175,34 +3175,34 @@ document.addEventListener('mousedown', e => {
   if (!e.target.closest('.bar')) { closeMenu(); closeSuggest(); closeList(); closePanel(); closeStartPanel(); }
   if (!e.target.closest('.prof')) closeProfileMenu();
   if (!e.target.closest('#shieldMenu, #blocked')) closeShield();
-  if (!e.target.closest('#phonePopover') && !e.target.closest('#siteSendPhone')) window.dotApps?.closePhone();
-  if (!e.target.closest('#imagePopover')) window.dotImages?.close();
-  if (!e.target.closest('#aiPopover')) window.dotAi?.close();
-  if (!e.target.closest('#panelEditor')) window.dotPhaseA?.closePanelEditor();
-  if (!e.target.closest('#quickSettings')) window.dotPhaseA?.closeQuick();
+  if (!e.target.closest('#phonePopover') && !e.target.closest('#siteSendPhone')) window.epochApps?.closePhone();
+  if (!e.target.closest('#imagePopover')) window.epochImages?.close();
+  if (!e.target.closest('#aiPopover')) window.epochAi?.close();
+  if (!e.target.closest('#panelEditor')) window.epochPhaseA?.closePanelEditor();
+  if (!e.target.closest('#quickSettings')) window.epochPhaseA?.closeQuick();
   if (!e.target.closest('.tkwrap, #working')) closeTakeOverMenu();
   if (!e.target.closest('#tabSearch, #tabSearchBtn')) closeTabSearch();
 });
 
 // ---------- start: pass-4 state that no tabs:update carries ----------
 loadMode(); loadUsage(); loadBookmarks();
-call(dot.ghosts?.list()).then(r => { if (r.ok) renderGhosts(r.ghosts); });
+call(epoch.ghosts?.list()).then(r => { if (r.ok) renderGhosts(r.ghosts); });
 // pass 4.5: this window's profile, which commands each source shows, and any task already running or paused
-call(dot.profiles?.list()).then(r => { if (r.ok) setProfiles(r); });
-call(dot.incognito?.state()).then(r => { if (r.ok) setIncognito(r); });   // pass D1
-call(dot.sources?.list()).then(r => { if (r.ok) setSources(r.sources); });
-call(dot.takeover?.list()).then(r => { if (r.ok) setTasks(r.tasks); });
+call(epoch.profiles?.list()).then(r => { if (r.ok) setProfiles(r); });
+call(epoch.incognito?.state()).then(r => { if (r.ok) setIncognito(r); });   // pass D1
+call(epoch.sources?.list()).then(r => { if (r.ok) setSources(r.sources); });
+call(epoch.takeover?.list()).then(r => { if (r.ok) setTasks(r.tasks); });
 
 // Pass 5a: core layout stays in trusted UI; no plugin script enters the shell.
 const isRail = new URLSearchParams(location.search).has('rail'), isSplit = new URLSearchParams(location.search).has('split');
 document.documentElement.classList.toggle('rail', isRail);
 document.documentElement.classList.toggle('split', isSplit);
 if(isRail)document.getElementById('tabs').setAttribute('aria-orientation','vertical');
-if(isRail||isSplit)window.addEventListener('keydown',e=>{if(e.key==='/'&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!isEditable(document.activeElement)){e.preventDefault();e.stopImmediatePropagation();dot.ui.focus('command','/');}},true);
+if(isRail||isSplit)window.addEventListener('keydown',e=>{if(e.key==='/'&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!isEditable(document.activeElement)){e.preventDefault();e.stopImmediatePropagation();epoch.ui.focus('command','/');}},true);
 
 // ---------- split view (25.5, 25.9) ----------
 // The bar: the focused side's segment of the hairline, in window pixels (the bar spans the window).
-dot.on('split:update', d => {
+epoch.on('split:update', d => {
   splitNow = d?.split && typeof d.split === 'object' ? d.split : null;   // 27.5: a dragged tab can drop on a pane
   const s = d?.split, side = s && (s.focused === 'left' || s.focused === 'right') ? s[s.focused] : null;
   splitMark.hidden = !(Number.isFinite(side?.x) && side.width > 0);
@@ -3223,29 +3223,29 @@ if (isSplit) {
     // The release can be farther along than the last animation frame. Use
     // its position before the native view shrinks back to the 6 px divider.
     if (frame) { cancelAnimationFrame(frame); frame = 0; }
-    if (event?.type === 'pointerup' && x != null && wide()) call(dot.split.ratio(event.clientX / innerWidth));
+    if (event?.type === 'pointerup' && x != null && wide()) call(epoch.split.ratio(event.clientX / innerWidth));
     dragging = false; x = null; root.classList.remove('dragging');
-    call(dot.split.drag(false)); place();
+    call(epoch.split.drag(false)); place();
   };
   addEventListener('pointerdown', e => {
     if (e.button !== 0 || dragging) return;
     dragging = true; root.classList.add('dragging'); root.setPointerCapture(e.pointerId);
-    call(dot.split.drag(true)); place();
+    call(epoch.split.drag(true)); place();
   });
   addEventListener('pointermove', e => {
     if (!dragging) return;
     if (!(e.buttons & 1)) return end();   // the release was lost: never leave the frame covered
     if (!wide()) return;
     x = e.clientX; place();
-    if (!frame) frame = requestAnimationFrame(() => { frame = 0; if (dragging && x != null) call(dot.split.ratio(x / innerWidth)); });
+    if (!frame) frame = requestAnimationFrame(() => { frame = 0; if (dragging && x != null) call(epoch.split.ratio(x / innerWidth)); });
   });
   addEventListener('pointerup', end); addEventListener('pointercancel', end);
-  addEventListener('dblclick', () => call(dot.split.ratio(0.5)));
+  addEventListener('dblclick', () => call(epoch.split.ratio(0.5)));
   div.addEventListener('keydown', e => {
-    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); call(dot.split.ratio(ratio + (e.key === 'ArrowLeft' ? -0.05 : 0.05))); }
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); call(epoch.split.ratio(ratio + (e.key === 'ArrowLeft' ? -0.05 : 0.05))); }
   });
   addEventListener('resize', place);
-  dot.on('split:update', d => { if (Number.isFinite(d?.split?.ratio)) ratio = d.split.ratio; place(); });
+  epoch.on('split:update', d => { if (Number.isFinite(d?.split?.ratio)) ratio = d.split.ratio; place(); });
   place();
 }
 function setLookLayout(l) {
@@ -3265,8 +3265,8 @@ function setLookLayout(l) {
 }
 const railToggle = $('#railToggle');
 if (!isRail) railToggle.remove();
-else railToggle.onclick = () => call(dot.ui.collapseRail(!document.documentElement.classList.contains('rail-collapsed')));
-dot.on('layout:update', l => {
+else railToggle.onclick = () => call(epoch.ui.collapseRail(!document.documentElement.classList.contains('rail-collapsed')));
+epoch.on('layout:update', l => {
   setLookLayout(l);
   if (!isRail) return;
   document.documentElement.classList.toggle('rail-collapsed', l.railCollapsed);
@@ -3274,37 +3274,37 @@ dot.on('layout:update', l => {
   railToggle.setAttribute('aria-label', railToggle.title = l.railCollapsed ? 'Expand tabs' : 'Collapse tabs');
   railToggle.querySelector('use').setAttribute('href', l.railCollapsed ? '#g-forward' : '#g-back');
 });
-dot.on('looks:update', l => { setLookLayout(l.layout); });
-async function loadPluginCommands() { const r = await call(dot.plugins.list()); if (r.ok) pluginCmds = r.commands || []; }
+epoch.on('looks:update', l => { setLookLayout(l.layout); });
+async function loadPluginCommands() { const r = await call(epoch.plugins.list()); if (r.ok) pluginCmds = r.commands || []; }
 // a new start page brings its own commands: read them again (kept until the new list arrives; none open: read on the next one)
-dot.on('plugins:update', () => { loadPluginCommands(); if (homeCmds.length) call(dot.home.state()).then(r => { if (r.ok) setHomeCmds(r.state); else if (r.error === 'no-home') homeCmds = []; }); call(dot.sources.list()).then(r => {if(r.ok)setSources(r.sources);}); });
-loadPluginCommands(); call(dot.looks.get()).then(r => {if(r.ok)setLookLayout(r.layout);});
+epoch.on('plugins:update', () => { loadPluginCommands(); if (homeCmds.length) call(epoch.home.state()).then(r => { if (r.ok) setHomeCmds(r.state); else if (r.error === 'no-home') homeCmds = []; }); call(epoch.sources.list()).then(r => {if(r.ok)setSources(r.sources);}); });
+loadPluginCommands(); call(epoch.looks.get()).then(r => {if(r.ok)setLookLayout(r.layout);});
 let transitionActive = false;
 const skipTransition = document.createElement('button'); skipTransition.id='skipTransition'; skipTransition.className='tk'; skipTransition.textContent='Skip · Esc'; skipTransition.hidden=true; document.querySelector('.row2 .term').append(skipTransition);
-skipTransition.addEventListener('click', () => dot.transition.skip());
-dot.on('transition:update', d => {transitionActive=!!d.active;skipTransition.hidden=!transitionActive;});
-window.addEventListener('keydown', e => {if(e.key==='Escape' && transitionActive){e.preventDefault();e.stopImmediatePropagation();dot.transition.skip();}}, true);
+skipTransition.addEventListener('click', () => epoch.transition.skip());
+epoch.on('transition:update', d => {transitionActive=!!d.active;skipTransition.hidden=!transitionActive;});
+window.addEventListener('keydown', e => {if(e.key==='Escape' && transitionActive){e.preventDefault();e.stopImmediatePropagation();epoch.transition.skip();}}, true);
 const previewControls=document.createElement('span'); previewControls.id='pluginPreview';previewControls.className='preview-controls';previewControls.hidden=true;
-for(const [label,apply] of [['Apply preview',true],['Discard',false]]){const b=document.createElement('button');b.className='tk';b.textContent=label;b.addEventListener('click',()=>dot.plugins.resolvePreview(apply));previewControls.append(b);}
+for(const [label,apply] of [['Apply preview',true],['Discard',false]]){const b=document.createElement('button');b.className='tk';b.textContent=label;b.addEventListener('click',()=>epoch.plugins.resolvePreview(apply));previewControls.append(b);}
 document.querySelector('.row2 .term').append(previewControls);
-dot.on('plugin:preview',d=>{previewControls.hidden=!d.active;});
+epoch.on('plugin:preview',d=>{previewControls.hidden=!d.active;});
 let hideBarTimer;
 // The bar's edge reveals it under ordinary auto-hide.
 const edgeHides = () => !isSplit && !isRail && document.documentElement.classList.contains('auto-hide');
-document.addEventListener('mouseenter',()=>{clearTimeout(hideBarTimer);if(edgeHides())dot.ui.revealBar(true);});
-document.addEventListener('mouseleave',()=>{if(edgeHides())hideBarTimer=setTimeout(()=>{if(edgeHides()&&!document.hasFocus())dot.ui.revealBar(false);},500);});
-window.addEventListener('blur',()=>{if(edgeHides())dot.ui.revealBar(false);});
+document.addEventListener('mouseenter',()=>{clearTimeout(hideBarTimer);if(edgeHides())epoch.ui.revealBar(true);});
+document.addEventListener('mouseleave',()=>{if(edgeHides())hideBarTimer=setTimeout(()=>{if(edgeHides()&&!document.hasFocus())epoch.ui.revealBar(false);},500);});
+window.addEventListener('blur',()=>{if(edgeHides())epoch.ui.revealBar(false);});
 // §191: the vertical tab rail hides the same way, revealed while the pointer is on it
 const railHides = () => isRail && document.documentElement.classList.contains('auto-hide');
 let hideRailTimer;
-document.addEventListener('mouseenter',()=>{clearTimeout(hideRailTimer);if(railHides())dot.ui.revealRail(true);});
-document.addEventListener('mouseleave',()=>{if(railHides())hideRailTimer=setTimeout(()=>{if(railHides())dot.ui.revealRail(false);},500);});
+document.addEventListener('mouseenter',()=>{clearTimeout(hideRailTimer);if(railHides())epoch.ui.revealRail(true);});
+document.addEventListener('mouseleave',()=>{if(railHides())hideRailTimer=setTimeout(()=>{if(railHides())epoch.ui.revealRail(false);},500);});
 
-async function loadDashboards(){const r=await call(dot.dashboards.list());if(r.ok){dashboardCmds=r.dashboards.map(d=>({c:'/'+d.slug,d:'Open '+d.name+' dashboard',category:'Dashboards',source:'epoch',run:()=>dot.dashboards.open(d.id)}));if(!menu.hidden)renderMenu();}}
-dot.on('dashboards:update',loadDashboards);dot.on('watch:picked',r=>echo(r.ok?'✓ watch added to your dashboard':r.message||'Could not save the watch',4000));loadDashboards();
+async function loadDashboards(){const r=await call(epoch.dashboards.list());if(r.ok){dashboardCmds=r.dashboards.map(d=>({c:'/'+d.slug,d:'Open '+d.name+' dashboard',category:'Dashboards',source:'epoch',run:()=>epoch.dashboards.open(d.id)}));if(!menu.hidden)renderMenu();}}
+epoch.on('dashboards:update',loadDashboards);epoch.on('watch:picked',r=>echo(r.ok?'✓ watch added to your dashboard':r.message||'Could not save the watch',4000));loadDashboards();
 
 // Main selects a checked registry entry; the normal bar path keeps its validation and cards.
-dot.on('commands:execute', async ({ id, command }) => {
+epoch.on('commands:execute', async ({ id, command }) => {
   let result;
   try {
     if (command === '/tweak') {
@@ -3315,11 +3315,11 @@ dot.on('commands:execute', async ({ id, command }) => {
   } catch {
     result = { ok: false, error: 'command' };
   }
-  dot.commands.result(id, result);
+  epoch.commands.result(id, result);
 });
 
 setAskMode(false, false);
-call(dot.commands.mode()).then(r => {
+call(epoch.commands.mode()).then(r => {
   if (r.ok && !modeChanges) setAskMode(r.mode === 'ask', false);
 });
 
@@ -3337,7 +3337,7 @@ function renderExts(st) {
     const img = el('img'); img.alt = ''; if (/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(x.icon || '')) img.src = x.icon;
     b.append(img);
     if (x.badge) { const s = el('span', 'xbadge', x.badge); if (/^#[0-9a-f]{3,6}$/i.test(x.badgeColor || '')) s.style.setProperty('--xb', x.badgeColor); b.append(s); }
-    b.onclick = async () => { const r = await call(dot.extensions.activate(x.id, boxOf(b))); if (!r.ok) echo(errText(r)); };
+    b.onclick = async () => { const r = await call(epoch.extensions.activate(x.id, boxOf(b))); if (!r.ok) echo(errText(r)); };
     return b;
   }));
   extsEl.hidden = !pinned.length;
@@ -3352,23 +3352,23 @@ function renderExtAdd() {
 let extRequest = 0;
 const refreshExts = async () => {
   const request = ++extRequest;
-  const state = await call(dot.extensions.bar());
+  const state = await call(epoch.extensions.bar());
   if (request === extRequest) renderExts(state);
 };
-extMenuBtn.onclick = async () => { const r = await call(dot.extensions.menu(boxOf(extMenuBtn))); if (!r.ok) echo(errText(r)); };
+extMenuBtn.onclick = async () => { const r = await call(epoch.extensions.menu(boxOf(extMenuBtn))); if (!r.ok) echo(errText(r)); };
 extAddBtn.onclick = async () => {
   const id = extAddBtn.dataset.id;
   if (!id || extAddBtn.disabled) return;
   extAddBtn.disabled = true; extAddBtn.textContent = 'Adding…';
-  const r = await call(dot.extensions.install(id));
+  const r = await call(epoch.extensions.install(id));
   extAddBtn.disabled = false; extAddBtn.textContent = 'Add to Epoch';
   if (r.ok) { echo(r.already ? 'Already added' : '✓ Added ' + (r.name || '')); refreshExts(); }
   else if (r.error !== 'cancelled') echo(errText(r));
 };
 if (!isRail && !isSplit) {
-  dot.on('extensions:update', refreshExts);
-  dot.on('tab:active', refreshExts);   // this window's badges for the tab now shown
-  dot.on('tabs:update', renderExtAdd);
+  epoch.on('extensions:update', refreshExts);
+  epoch.on('tab:active', refreshExts);   // this window's badges for the tab now shown
+  epoch.on('tabs:update', renderExtAdd);
   refreshExts();
 }
 
@@ -3391,7 +3391,7 @@ function chooseCommand(row, quick = false) {
   closeCommands(); closeMenu();
   if (row.source && row.source !== 'epoch') {
     if (row.arg) { menuCommand = row; return focusCmd(row.c + ' '); }
-    return call(dot.sources.run(row.source, row.c)).then(r => { if (!r.ok) echo(errText(r)); });
+    return call(epoch.sources.run(row.source, row.c)).then(r => { if (!r.ok) echo(errText(r)); });
   }
   const action = BROWSER.find(c => c.c === row.c);
   if (row.arg || !action) return focusCmd(row.c + (row.arg ? ' ' : ''));
@@ -3401,9 +3401,9 @@ function chooseCommand(row, quick = false) {
 }
 function renderCommands() {
   const q = commandFilter.value.trim(), rows = commandRows.filter(commandVisible);
-  const groups = window.DotCommandMenu.catalog(rows, q, commandRecent, tasks.some(t => t.state === 'running' && !t.idle));
+  const groups = window.EpochCommandMenu.catalog(rows, q, commandRecent, tasks.some(t => t.state === 'running' && !t.idle));
   commandPlaces.hidden = !!q;
-  if (!q) commandPlaces.replaceChildren(...window.DotCommandMenu.quick(rows).map(({ row, label, icon }) => {
+  if (!q) commandPlaces.replaceChildren(...window.EpochCommandMenu.quick(rows).map(({ row, label, icon }) => {
     const b = el('button', 'command-place'); b.type = 'button'; b.title = row.c;
     b.append(glyph('g-' + icon), el('span', null, label));
     b.onclick = () => chooseCommand(row, true);
@@ -3418,7 +3418,7 @@ function renderCommands() {
       const b = el('button', 'command-entry'); b.type = 'button';
       b.title = row.c + ' · ' + row.d;
       b.append(el('span', 'mono', row.c), el('span', 'd', row.d));
-      const shortcut = window.DotShortcuts ? window.DotShortcuts.label(row.c, window.dotWave2?.shortcuts() || {}, dot.platform) : window.DotCommandMenu.shortcut(row.c, dot.platform);
+      const shortcut = window.EpochShortcuts ? window.EpochShortcuts.label(row.c, window.epochWave2?.shortcuts() || {}, epoch.platform) : window.EpochCommandMenu.shortcut(row.c, epoch.platform);
       if (shortcut) b.append(el('kbd', null, shortcut));
       b.onclick = () => chooseCommand(row);
       details.append(b);
@@ -3436,11 +3436,11 @@ $('#commandButton').onclick = async () => {
   commandRows = BROWSER.filter(commandVisible);
   renderCommands();
   $('#commandButton').setAttribute('aria-expanded', 'true'); syncOverlay(); commandFilter.focus();
-  const [feedback, r] = await Promise.all([call(dot.feedback.status()), call(dot.sources.commands())]);
+  const [feedback, r] = await Promise.all([call(epoch.feedback.status()), call(epoch.sources.commands())]);
   if (commandPop.hidden || visit !== commandVisit) return;
   feedbackAvailable = feedback.ok && feedback.configured;
   const all = [...dashboardCmds, ...routineCmds.map(row => ({ ...row, source: 'epoch', category: 'AI' })),
-    ...DotCommands.available(document.documentElement.dataset.epochAi !== 'off', feedbackAvailable).map(row => ({ ...row, source: 'epoch' })),
+    ...EpochCommands.available(document.documentElement.dataset.epochAi !== 'off', feedbackAvailable).map(row => ({ ...row, source: 'epoch' })),
     ...(r.ok ? r.commands : [])];
   const held = document.activeElement;
   const hadPlace = commandPlaces.contains(held), parent = held.closest('details')?.querySelector('summary')?.textContent;
@@ -3490,20 +3490,20 @@ commandPop.addEventListener('keydown', e => {
 for (const event of ['pointerover', 'focusin']) document.addEventListener(event, e => {
   const tab = e.target.closest('.tab:not(.leaving)[data-id]');
   if (!tab || tab.contains(e.relatedTarget)) return;
-  dot.navigation.hover(Number(tab.dataset.id), tab.getBoundingClientRect());
+  epoch.navigation.hover(Number(tab.dataset.id), tab.getBoundingClientRect());
 });
 for (const event of ['pointerout', 'focusout']) document.addEventListener(event, e => {
   const tab = e.target.closest('.tab:not(.leaving)[data-id]');
-  if (tab && !tab.contains(e.relatedTarget)) dot.navigation.hideHover();
+  if (tab && !tab.contains(e.relatedTarget)) epoch.navigation.hideHover();
 });
-document.addEventListener('pointerdown', () => dot.navigation.hideHover());
+document.addEventListener('pointerdown', () => epoch.navigation.hideHover());
 
 // Shared shortcut logic loads before the trusted Wave 2 surfaces; no tab gets these scripts.
 (async () => {
   for (const src of ['../site-keywords.js', 'wave2.js', '../pages/import.js', 'import-view.js', '../pages/audio-capture.js', 'voice-pill.js', '../pages/import-samples.js', 'consent-sheet.js', 'external-apps.js', 'quick-settings.js', 'w6-memory-ui.js']) await new Promise((resolve, reject) => {
     const script = document.createElement('script'); script.src = src; script.onload = resolve; script.onerror = reject; document.head.append(script);
   });
-  window.dotWave3Import?.sync();
+  window.epochWave3Import?.sync();
 })().catch(() => echo('Could not load browser controls'));
 
 // Wave 5 listening UI lives in its own module.

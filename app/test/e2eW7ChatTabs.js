@@ -71,7 +71,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     if (dashboard && store.get(dashboard.id)) store.remove(dashboard.id, store.state.revision);
     chatModule._setDeps(null); settings.set('ai', saved.ai); settings.set('chat', saved.chat); store.configure(saved.prefs); wr.dashboardId = saved.dashboard;
     for (const id of [opened?.id, dashboardTab]) if (id && tabs.has(id)) tabs.close(id);
-    if (tabs.has(saved.active)) tabs.activate(saved.active); if (!saved.dock && wr.dockOpen) await S('dot.chat.toggle()');
+    if (tabs.has(saved.active)) tabs.activate(saved.active); if (!saved.dock && wr.dockOpen) await S('epoch.chat.toggle()');
     server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
   }
 };

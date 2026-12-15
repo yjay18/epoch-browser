@@ -2,7 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 const trustedPage = ipcRenderer.sendSync('epoch:internal-page');
 if (trustedPage === 'pages/lab.html') {
   const call = (ch, p = {}) => ipcRenderer.invoke(ch, p);
-  contextBridge.exposeInMainWorld('dotLab', {
+  contextBridge.exposeInMainWorld('epochLab', {
     list: () => call('lab:list'),
     files: workspace => call('lab:files', { workspace }),
     read: (workspace, path) => call('lab:read', { workspace, path }),

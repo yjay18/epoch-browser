@@ -332,7 +332,7 @@ function told(profile, id) { for (const fn of tellBoards) fn(profile, id); }
 async function flushBoards(profile, id) {
   for (const W of context?.windows?.() || []) if (W.profile === profile) for (const wc of [...W.tabs.internalContents('draw'), ...W.tabs.internalContents('chat')]) {
     if (wc.isDestroyed()) continue;
-    try { await require('./contents-wait').wait(wc, () => wc.executeJavaScript(`window.DotBoards?.flush(${JSON.stringify(id)}) ?? true`)); } catch {}
+    try { await require('./contents-wait').wait(wc, () => wc.executeJavaScript(`window.EpochBoards?.flush(${JSON.stringify(id)}) ?? true`)); } catch {}
   }
 }
 /** §214: the board as a PNG data URL for a model that takes pictures, drawn by an open editor from the stored scene; null when none is open. */
@@ -344,7 +344,7 @@ async function boardPicture(profile, id) {
     const visit = leaving.get(wc);
     if (wc.isDestroyed() || visit?.pending) continue;
     try {
-      const url = await require('./contents-wait').wait(wc, () => wc.executeJavaScript(`window.DotBoards?.picture?.(${JSON.stringify(id)}, ${scene}) ?? null`));
+      const url = await require('./contents-wait').wait(wc, () => wc.executeJavaScript(`window.EpochBoards?.picture?.(${JSON.stringify(id)}, ${scene}) ?? null`));
       if (wc.isDestroyed() || leaving.get(wc) !== visit || W.profile !== profile) continue;
       if (typeof url === 'string' && url.length < 8e6 && PNG_URL.test(url)) return url;
     } catch {}
@@ -574,9 +574,9 @@ async function flushForBackup(windows) {
     if (!url || url === 'about:blank') return true; // unopened tab
     const page = require('./internal-pages').pageOf(url);
     if (!['pages/docs.html','pages/notes-panel.html','pages/draw.html','pages/chat.html'].includes(page)) return false;
-    const code = page === 'pages/draw.html' ? 'window.DotBoards?.backup()' :
-      page === 'pages/chat.html' ? 'Promise.all([window.DotDocs?.backup(), window.DotBoards?.backup()]).then(r => r.every(Boolean))' :
-      'window.DotDocs?.backup()';
+    const code = page === 'pages/draw.html' ? 'window.EpochBoards?.backup()' :
+      page === 'pages/chat.html' ? 'Promise.all([window.EpochDocs?.backup(), window.EpochBoards?.backup()]).then(r => r.every(Boolean))' :
+      'window.EpochDocs?.backup()';
     try {
       const saved = await require('./contents-wait').wait(wc, () => wc.executeJavaScript(code));
       return saved === true && !wc.isDestroyed() && wc.getURL() === url && leaving.get(wc) === visit;
@@ -585,12 +585,12 @@ async function flushForBackup(windows) {
   return results.every(Boolean);
 }
 function resume(contents) {
-  return Promise.all(contents.map(wc => require('./contents-wait').wait(wc, () => wc.executeJavaScript('window.DotDocs?.resume(); true')).catch(() => {})));
+  return Promise.all(contents.map(wc => require('./contents-wait').wait(wc, () => wc.executeJavaScript('window.EpochDocs?.resume(); true')).catch(() => {})));
 }
 async function beforeLeave(contents, { signal } = {}) {
   const operation = { pending:true };
   for (const wc of contents) leaving.set(wc, operation);
-  const results = await Promise.all(contents.map(async wc => { try { return await require('./contents-wait').wait(wc, () => wc.executeJavaScript('window.DotDocs?.leave() ?? true'), { signal }); } catch { return false; } }));
+  const results = await Promise.all(contents.map(async wc => { try { return await require('./contents-wait').wait(wc, () => wc.executeJavaScript('window.EpochDocs?.leave() ?? true'), { signal }); } catch { return false; } }));
   const ok = results.every(r => r === true);
   const current = contents.filter(wc => leaving.get(wc) === operation);
   operation.pending = false; // keep the identity (weakly) for replies crossing this save

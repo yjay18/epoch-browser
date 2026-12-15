@@ -30,10 +30,10 @@ async function renderer(rows) {
   }
   const document = new Node(), input = new Node('textarea'); document.body = new Node(); document.createElement = tag => new Node(tag);
   const window = new Node(); let changes = 0, fetches = 0, stagger = 0;
-  window.DotPageMotion = { rows: () => stagger++ };
+  window.EpochPageMotion = { rows: () => stagger++ };
   const context = { window, document, innerWidth: 900, innerHeight: 800, getComputedStyle: () => ({}) };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../pages/chat-mention.js'), 'utf8'), context);
-  const ui = window.DotChatMention.mount({ input, api: { mentions: async () => { fetches++; return { ok: true, rows }; } }, changed: () => changes++ });
+  const ui = window.EpochChatMention.mount({ input, api: { mentions: async () => { fetches++; return { ok: true, rows }; } }, changed: () => changes++ });
   const type = async value => { input.value = value; input.setSelectionRange(value.length, value.length); await input.fire('input'); };
   const key = async key => { const e = { key, prevented: false, preventDefault() { this.prevented = true; }, stopImmediatePropagation() {} }; await input.fire('keydown', e); return e; };
   const menu = document.body.children[0];

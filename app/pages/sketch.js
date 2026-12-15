@@ -10,7 +10,7 @@
   ink.addEventListener('pointermove', e => { if (!live) return; live.push([e.offsetX, e.offsetY]); paint(); });
   const up = () => { if (live) { strokes.push(live); live = null; paint(); } };
   ink.addEventListener('pointerup', up); ink.addEventListener('pointercancel', up);
-  const cancel = () => window.dotSketch.done({ cancel: true });
+  const cancel = () => window.epochSketch.done({ cancel: true });
   document.getElementById('cancel').onclick = cancel;
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') { e.preventDefault(); cancel(); }
@@ -21,10 +21,10 @@
     sending = true;
     const out = document.createElement('canvas'), k = img.naturalWidth / innerWidth; out.width = img.naturalWidth; out.height = img.naturalHeight;
     const g = out.getContext('2d'); g.drawImage(img, 0, 0); for (const s of strokes) line(g, s, k);
-    const r = await window.dotSketch.done({ png: out.toDataURL('image/png'), note: note.value });
+    const r = await window.epochSketch.done({ png: out.toDataURL('image/png'), note: note.value });
     window.__sketch.last = r; if (!r?.ok) sending = false;
   };
-  window.dotSketch.onShow(p => { img.src = p.image; size(); note.focus(); });
+  window.epochSketch.onShow(p => { img.src = p.image; size(); note.focus(); });
   addEventListener('resize', size);
   window.__sketch = { strokes };
 })();

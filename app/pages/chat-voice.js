@@ -27,7 +27,7 @@
     }
     return { start() { if (active) return stop(); active = true; generation++; listening(); }, stop, changed, active: () => active };
   }
-  if (typeof module !== 'undefined') module.exports = { create }; else root.DotVoice = { create };
+  if (typeof module !== 'undefined') module.exports = { create }; else root.EpochVoice = { create };
 })(typeof window === 'undefined' ? globalThis : window);
 
 // Standard audio engine. The legacy create() above remains the dictation-only fallback.
@@ -82,5 +82,5 @@
       }
     };
   }
-  if (typeof module === 'object') module.exports.createAudio = createAudio; else root.DotVoice.createAudio = createAudio;
+  if (typeof module === 'object') module.exports.createAudio = createAudio; else root.EpochVoice.createAudio = createAudio;
 })(typeof window === 'undefined' ? globalThis : window);

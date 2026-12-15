@@ -14,7 +14,7 @@
   const head = make('header', 'epoch-card-header'), title = make('strong', '', 'Downloads');
   head.append(title); const rows = make('ol', 'downloads-rows'), empty = make('p', 'download-empty', 'No downloads yet'), status = make('p', 'download-message'); status.setAttribute('role', 'status');
   const foot = make('footer'); panel.append(head, rows, empty, status, foot); document.body.append(panel);
-  const tracker = DotDownloadsRows.listTracker();
+  const tracker = EpochDownloadsRows.listTracker();
   let items = [], fixture = false, animationTimer, entering = false;
   let attention = { unseen: [], recentUntil: 0, revision: -1 }, fixtureState, recentTimer;
   const report = text => { status.textContent = text; };
@@ -25,7 +25,7 @@
   }
   async function acknowledge() {
     if (fixture) { fixtureState.acknowledge(items.length > 0); return; }
-    const r = await dot.downloads.acknowledge();
+    const r = await epoch.downloads.acknowledge();
     if (!fixture && r.ok) setAttention(r.attention);
   }
   function paintButton(now = Date.now()) {
@@ -36,7 +36,7 @@
   }
   function paint(now = Date.now()) {
     paintButton(now);
-    const live = items.filter(DotDownloadsFormat.running), total = live.reduce((n, d) => n + Math.max(d.total, d.received), 0), received = live.reduce((n, d) => n + d.received, 0);
+    const live = items.filter(EpochDownloadsFormat.running), total = live.reduce((n, d) => n + Math.max(d.total, d.received), 0), received = live.reduce((n, d) => n + d.received, 0);
     button.hidden = !items.length && panel.hidden; button.classList.toggle('downloading', !!live.length); count.hidden = live.length < 2; count.textContent = live.length;
     const unknown = live.some(d => !(d.total > 0));
     const pct = total ? Math.min(100, Math.floor(received / total * 100)) : 0;
@@ -45,15 +45,15 @@
     ring.setAttribute('role', 'progressbar'); ring.setAttribute('aria-label', 'Total download progress');
     ring.setAttribute('aria-valuemin', '0'); ring.setAttribute('aria-valuemax', '100');
     if (unknown) ring.removeAttribute('aria-valuenow'); else ring.setAttribute('aria-valuenow', pct);
-    const amount = unknown ? DotDownloadsFormat.size(received) : pct + '%';
+    const amount = unknown ? EpochDownloadsFormat.size(received) : pct + '%';
     const label = 'Downloads' + (live.length ? ' · ' + live.length + ' active · ' + amount : ' · ' + items.length + ' recent');
-    button.title = label + '  ' + (window.DotShortcuts?.label('/downloads', window.dotWave2?.shortcuts() || {}, dot.platform) || '⌘⇧J');
+    button.title = label + '  ' + (window.EpochShortcuts?.label('/downloads', window.epochWave2?.shortcuts() || {}, epoch.platform) || '⌘⇧J');
     button.setAttribute('aria-label', label);
-    if (!panel.hidden) { DotDownloadsRows.render(rows, items.slice(0, 30), dot.downloads, report); empty.hidden = !!items.length; if (entering && items.length) { entering = false; [...rows.children].slice(0, 8).forEach((row, i) => { row.classList.add('download-enter'); row.style.setProperty('--download-delay', i); }); } }
+    if (!panel.hidden) { EpochDownloadsRows.render(rows, items.slice(0, 30), epoch.downloads, report); empty.hidden = !!items.length; if (entering && items.length) { entering = false; [...rows.children].slice(0, 8).forEach((row, i) => { row.classList.add('download-enter'); row.style.setProperty('--download-delay', i); }); } }
   }
   async function refresh() {
-    if (fixture) return; const r = await tracker.read(() => call(dot.downloads.list())); if (!r) return;
-    dotPanelPresets.addMasks(r.symbols); mark.innerHTML = dotPanelPresets.symbol('downloads', 'currentColor'); items = r.items; setAttention(r.attention); paint();
+    if (fixture) return; const r = await tracker.read(() => call(epoch.downloads.list())); if (!r) return;
+    epochPanelPresets.addMasks(r.symbols); mark.innerHTML = epochPanelPresets.symbol('downloads', 'currentColor'); items = r.items; setAttention(r.attention); paint();
   }
   function anchor() {
     const b = (button.hidden ? document.getElementById('spend') : button).getBoundingClientRect(), bar = document.querySelector('.bar').getBoundingClientRect(), bottom = document.documentElement.classList.contains('bar-bottom');
@@ -69,17 +69,17 @@
   }
   button.onclick = () => panel.hidden ? show() : hide(true);
   for (const [label, method] of [['Open Downloads folder', 'folder'], ['Show all', 'showAll']]) {
-    const b = make('button', '', label); b.type = 'button'; b.dataset.action = method; b.onclick = async () => { const r = await dot.downloads[method](); if (!r.ok) report(r.message || 'Action unavailable'); if (method === 'showAll' && r.ok) hide(); }; foot.append(b);
+    const b = make('button', '', label); b.type = 'button'; b.dataset.action = method; b.onclick = async () => { const r = await epoch.downloads[method](); if (!r.ok) report(r.message || 'Action unavailable'); if (method === 'showAll' && r.ok) hide(); }; foot.append(b);
   }
-  DotDownloadsRows.keys(rows);
+  EpochDownloadsRows.keys(rows);
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !panel.hidden) { e.preventDefault(); e.stopImmediatePropagation(); hide(true); } }, true);
   document.addEventListener('pointerdown', e => { if (!panel.hidden && !panel.contains(e.target) && !button.contains(e.target)) hide(true); });
   addEventListener('resize', anchor);
-  dot.on('ui:focus', d => { if (d.target === 'downloads') show(); });
-  dot.on('downloads:changed', refresh);
-  dot.on('downloads:attention', state => { if (!fixture) setAttention(state); });
-  dot.on('shortcuts:update', () => paint());
-  dot.on('downloads:update', d => {
+  epoch.on('ui:focus', d => { if (d.target === 'downloads') show(); });
+  epoch.on('downloads:changed', refresh);
+  epoch.on('downloads:attention', state => { if (!fixture) setAttention(state); });
+  epoch.on('shortcuts:update', () => paint());
+  epoch.on('downloads:update', d => {
     if (fixture) return;
     tracker.update(d);
     const old = items.find(x => x.id === d.id);
@@ -88,15 +88,15 @@
     if (d.state === 'interrupted' && old?.state !== 'interrupted') echo('Download failed · ' + String(d.error || 'interrupted'), 4000);
     items = [d, ...items.filter(x => x.id !== d.id)].sort((a, b) => b.id - a.id); paint();
   });
-  window.dotDownloadsPanel = { show, hide, refresh, fixture: async (data, now = Date.now()) => {
-    const r = await dot.downloads.list(); if (!r.isTest) return; fixture = !!data; tracker.cancel();
+  window.epochDownloadsPanel = { show, hide, refresh, fixture: async (data, now = Date.now()) => {
+    const r = await epoch.downloads.list(); if (!r.isTest) return; fixture = !!data; tracker.cancel();
     if (data) {
       if (!fixtureState) {
         attention = { unseen: [], recentUntil: 0, revision: -1 };
-        fixtureState = window.DotDownloadsAttention.create(setAttention);
+        fixtureState = window.EpochDownloadsAttention.create(setAttention);
         fixtureState.replace([]);
       }
-      dotPanelPresets.addMasks(r.symbols); mark.innerHTML = dotPanelPresets.symbol('downloads', 'currentColor');
+      epochPanelPresets.addMasks(r.symbols); mark.innerHTML = epochPanelPresets.symbol('downloads', 'currentColor');
       items = data; fixtureState.replace(data); paint(now);
     } else { fixtureState = null; attention = { unseen: [], recentUntil: 0, revision: -1 }; items = []; await refresh(); }
   } };

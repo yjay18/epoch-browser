@@ -12,7 +12,7 @@
     const CW = opts.width || 2048, CH = opts.height || 512;
     const canvases = [ctx.createCanvas(CW, CH), ctx.createCanvas(CW, CH)];
     const g2 = canvases.map(c => c.getContext('2d'));
-    const timer = root.DotVizLyricTimer?.createTimer({ onsets: false });
+    const timer = root.EpochVizLyricTimer?.createTimer({ onsets: false });
     const firedAt = new Float64Array(MAXW);
     let chorusDone = false, beatLine = null, beatN = 0, lastBeat = -9;
     const S = {
@@ -123,7 +123,7 @@
           }
           // hookDue: when the hook word will be sung, so a design can start building it early.
           const hookDue = hookIdx >= 0 ? t + words[hookIdx].at - (line.at || 0) : -9;
-          const offset = lyr.mode === 'synced' ? root.DotVizLyricTimer.entranceOffset(line) : 0;
+          const offset = lyr.mode === 'synced' ? root.EpochVizLyricTimer.entranceOffset(line) : 0;
           if (S.prev) S.prev.died = Math.min(S.prev.died, t - offset);
           S.cur = { id, slot, born: t - offset, died: 0, chorus: !!line.chorus, n: words.length, hookIdx, hookDue, ...render(slot, words) };
           S.changed = true;
@@ -148,5 +148,5 @@
     return S;
   }
 
-  root.DotVizLyricB = { create, MAXW };
+  root.EpochVizLyricB = { create, MAXW };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

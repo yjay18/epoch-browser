@@ -22,7 +22,7 @@ module.exports = async h => {
   const ctxOf = wc => js(wc, 'epochPlugin.getContext()');
   const homeId = () => tabs.homeTab(), hwc = () => tabs.wcOf(homeId());
   const settled = () => until(() => !host.transitions.has(P0.id), 12000);
-  const goHome = async () => { if (tabs.list().tabs.find(t => t.id === tabs.activeId())?.internal === 'dashboard') { await S('dot.dashboards.home()'); await settled(); } tabs.activate(homeId()); };
+  const goHome = async () => { if (tabs.list().tabs.find(t => t.id === tabs.activeId())?.internal === 'dashboard') { await S('epoch.dashboards.home()'); await settled(); } tabs.activate(homeId()); };
   const streetReady = () => until(async () => hwc()?.getURL().startsWith('dot-plugin://hk-street/') && (await state(hwc()))?.ready === true, 15000);
   const watchStop = r => { const out = { reason: null }; const stop = r.stop; r.stop = reason => { out.reason ??= reason; out.at = Date.now(); return stop(reason); }; return out; };
   const pixels = img => img.toBitmap();
@@ -55,7 +55,7 @@ module.exports = async h => {
     await until(() => settings.get('weather').city === 'Porto', 5000);
     check('a typed city is looked up and saved with its coordinates', settings.get('weather').lat === 41.1579 && settings.get('weather').lon === -8.6291 && hits.some(u => u.startsWith('/v1/search') && /name=Porto/.test(u)), settings.get('weather'));
     let r;
-    r = await I(`dotInternal.weather.find('Nowhere')`); check('an unknown city says so and keeps the old one', r.error === 'not-found' && settings.get('weather').city === 'Porto', r);
+    r = await I(`epochInternal.weather.find('Nowhere')`); check('an unknown city says so and keeps the old one', r.error === 'not-found' && settings.get('weather').city === 'Porto', r);
     await until(() => forecasts().some(u => /latitude=41\.1579/.test(u)), 5000);
     check('Settings › Start page shows the city and the weather', !!await until(() => I(`document.getElementById('wxNow').textContent.startsWith('Porto · ') && document.getElementById('wxCity').value === 'Porto'`), 5000), await I(`document.getElementById('wxNow').textContent`));
     broken = true; settings.set('weather', { show: true, city: 'Faro', lat: 37.0194, lon: -7.9304, units: 'c' });
@@ -91,7 +91,7 @@ module.exports = async h => {
     await streetReady(); const C = Date.now() / 1000;
     await js(hwc(), `hkStreet.hold({ clock: ${C} })`); await sleep(150); const A = pixels(await hwc().capturePage());
     const homeView = tabs.viewOf(homeId());
-    await S(`dot.dashboards.open('work')`);
+    await S(`epoch.dashboards.open('work')`);
     let tr = host.transitions.get(P0.id), held = !!tr && tr.held.has(homeView) && homeView.getVisible();
     check('going to a dashboard holds the start page on screen under the overlay', held, { tr: !!tr });
     const twc = tr.view.webContents; await until(async () => (await state(twc))?.ready, 5000);
@@ -134,7 +134,7 @@ module.exports = async h => {
     const sideOf = slug => { const r = rects.find(x => x.slug === slug); return r ? (r.x + r.w / 2 > W0 / 2 ? 1 : -1) : 0; };
     const fly = async slug => {
       await goHome(); await streetReady();
-      const t0 = Date.now(); await S(`dot.dashboards.open('${slug}')`); const t = host.transitions.get(P0.id), end = watchStop(t), tw = t.view.webContents;
+      const t0 = Date.now(); await S(`epoch.dashboards.open('${slug}')`); const t = host.transitions.get(P0.id), end = watchStop(t), tw = t.view.webContents;
       // start: the click to the first frame (the view loads and builds the world); flight: that frame to the hand-off
       let marks = {}, flight = null, build = null, seen = 0; while (host.transitions.has(P0.id) && Date.now() - t0 < 12000) { const s = await state(tw); if (s?.marks) marks = s.marks; if (s?.flight) flight = s.flight; if (s?.ready && !seen) { seen = Date.now(); build = await js(tw, 'hkStreet.build?.ms'); } await sleep(25); }
       return { reason: end.reason, ms: end.at - t0, start: seen - t0, flight: end.at - seen, build, marks, path: flight };
@@ -150,12 +150,12 @@ module.exports = async h => {
     check('a farther sign is a longer flight in the same time', flew(studio) && studio.path.length - work.path.length > 15 && work.path.end === studio.path.end && Math.abs(studio.flight - work.flight) < 250,
       { work: [work.path?.length, work.flight, work.start, work.build], studio: [studio.path?.length, studio.flight, studio.start, studio.build] });
     // /home: a short calm fade back to the street
-    const h0 = Date.now(); await S('dot.dashboards.home()'); tr = host.transitions.get(P0.id); const back = watchStop(tr);
+    const h0 = Date.now(); await S('epoch.dashboards.home()'); tr = host.transitions.get(P0.id); const back = watchStop(tr);
     const cover = await until(async () => { const s = await state(tr.view.webContents); return s && s; }, 3000);
     await settled();
     check('/home fades calmly back to the start page', back.reason === 'done' && back.at - h0 < 1500 && !!cover && Object.keys(cover.signs).length === 0 && tabs.activeId() === homeId(), { reason: back.reason, ms: back.at - h0 });
     // Esc skips
-    await streetReady(); await S(`dot.dashboards.open('studio')`); tr = host.transitions.get(P0.id); const skip = watchStop(tr);
+    await streetReady(); await S(`epoch.dashboards.open('studio')`); tr = host.transitions.get(P0.id); const skip = watchStop(tr);
     await until(async () => (await state(tr.view.webContents))?.ready, 5000); await sleep(300); esc();
     check('Esc skips the flight', !!await until(() => skip.reason === 'skip', 2000) && Wr.dashboardName === 'studio', skip);
     await goHome();
@@ -167,7 +167,7 @@ module.exports = async h => {
     check('reduced motion: the start page is still (it draws only when something changes)', r0.reduce === true && r1.frames - r0.frames <= 1, { r0: r0.frames, r1: r1.frames, reduce: r0.reduce });
     const onCreated = (_e, wc) => { reduce(wc).catch(() => {}); };
     app.on('web-contents-created', onCreated);
-    const m0 = Date.now(); await S(`dot.dashboards.open('work')`); tr = host.transitions.get(P0.id); const rm = watchStop(tr);
+    const m0 = Date.now(); await S(`epoch.dashboards.open('work')`); tr = host.transitions.get(P0.id); const rm = watchStop(tr);
     app.removeListener('web-contents-created', onCreated);
     // Timed from the first frame, as the flight above: loading the view and building the world is the start, not the fade.
     let rs = null, seen = 0; while (host.transitions.has(P0.id) && Date.now() - m0 < 8000) { rs = (await state(tr.view.webContents)) || rs; if (rs?.ready && !seen) seen = Date.now(); await sleep(25); }

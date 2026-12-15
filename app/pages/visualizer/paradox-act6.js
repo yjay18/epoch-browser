@@ -362,7 +362,7 @@
   }
 
   if (typeof module !== 'undefined') module.exports = { chapters, boundaries, cue, shot, screenEdge, printCamera, printRays, classicLamps, classicCenter, projectionBasis, scoreClock, impression, cityDistance, cityPieces, drawingField, drawingPasses, fieldSize, polygonDistance, stairPieces, alongRay, stairLamp, lampStops };
-  if (typeof DotViz === 'undefined') return;
+  if (typeof EpochViz === 'undefined') return;
 
   function stairDestination(index) {
     const order=(19-index)*.5;
@@ -1594,13 +1594,13 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
     return { center,count,src,axes,cone,dual,cut,designs };
   }
 
-  (DotViz._paradoxActs = DotViz._paradoxActs || {}).act6 = {
+  (EpochViz._paradoxActs = EpochViz._paradoxActs || {}).act6 = {
     warmShaders(G) {
       return [shadowFS, sceneFS, hazeFS, presentFS, displayFS].every(src => G.prepareProgram(G.FULLSCREEN_VERT, src)) &&
         G.prepareProgram(meshVS, meshFS);
     },
     create(ctx) {
-      const drawLyrics = globalThis.DotVizParadoxLyrics?.create(ctx, 6) || (() => {});
+      const drawLyrics = globalThis.EpochVizParadoxLyrics?.create(ctx, 6) || (() => {});
       const G=ctx.gl, gl=G.gl;
       function program(src, vertex) {
         const p=vertex?G.createProgram(vertex,src):G.createFullscreenProgram(src), u={};

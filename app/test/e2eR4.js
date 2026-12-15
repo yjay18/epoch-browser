@@ -7,7 +7,7 @@ module.exports = async ({ check, until, sleep, P0, mainExports, invoke, base }) 
   let cid, controls;
   try {
     controls = tabs.create({ url: base + '/?r4-controls' });
-    await until(() => !tabs.wcOf(controls).isLoading() && S(`activeId===${controls} && !!window.dotWave2`));
+    await until(() => !tabs.wcOf(controls).isLoading() && S(`activeId===${controls} && !!window.epochWave2`));
     check('R4: command fixture shows the slash button', !!await until(() => S(`document.getElementById('commandButton').getClientRects().length>0`)));
     check('R4: Start page button is absent', await S(`!document.getElementById('startpage')`));
     await S(`document.getElementById('commandButton').click(); true`);
@@ -52,7 +52,7 @@ module.exports = async ({ check, until, sleep, P0, mainExports, invoke, base }) 
     check('R4: typing slash retains the existing completion menu', !!await until(() => S(`!document.getElementById('menu').hidden && document.getElementById('commandPopover').hidden`)), await S(`({focus:document.activeElement.id,value:document.getElementById('cmd').value,menu:document.getElementById('menu').hidden,commands:document.getElementById('commandPopover').hidden})`));
     await S(`closeMenu(); document.getElementById('cmd').blur(); true`);
     cid = tabs.openChat(); const cw = tabs.wcOf(cid), C = js => cw.executeJavaScript(js);
-    await until(() => !cw.isLoading() && C(`typeof voice === 'object' && !!window.dotChat`));
+    await until(() => !cw.isLoading() && C(`typeof voice === 'object' && !!window.epochChat`));
     await C(`newChat(); $('input').value='A draft'; $('input').dispatchEvent(new Event('input')); true`);
     check('R4: full composer is one box with tools left and actions right', await C(`(() => { const b=$('input').closest('.composer-box').getBoundingClientRect(), t=$('input').getBoundingClientRect(), r=document.querySelector('.composer-box .row').getBoundingClientRect(); return t.bottom<=r.top+1 && r.bottom<=b.bottom && $('addAttachment').getBoundingClientRect().right<$('modelBtn').getBoundingClientRect().left && !$('send').hidden && $('voice').hidden && document.querySelectorAll('#addAttachment').length===1; })()`));
     check('motion chat Stop shares Send geometry and uses a stop glyph', await C(`['send','stop'].every(id=>{const s=getComputedStyle($(id));return s.width==='28px'&&s.height==='28px'&&s.borderRadius==='50%';}) && $('stop').getAttribute('aria-label')==='Stop' && !!$('stop').querySelector('svg rect')`));
@@ -67,22 +67,22 @@ module.exports = async ({ check, until, sleep, P0, mainExports, invoke, base }) 
     await C(`Object.assign(S,${JSON.stringify(picked)});renderPick();true`);
     await C(`$('addAttachment').click(); true`);
     check('R4: plus menu owns attachments and toggles', await C(`['selectPage','attachPanel','addPage','labFiles','lab','bg'].every(id=>$('attachmentMenu').contains($(id))) && !$('attachmentMenu').hidden`));
-    const capability = await C('dotChat.dictationState()');
+    const capability = await C('epochChat.dictationState()');
     check('R4: test modes keep native dictation and voice hidden', !capability.supported && await C(`$('mic').hidden && $('voice').hidden`));
     check('R4: shell and web content cannot start dictation', (await invoke('chat:dictation', shell, {})).error === 'forbidden');
     // Drive the real loop with local fakes, rather than starting a system microphone in a hidden window.
-    await C(`window.r4Voice = DotVoice.create({input:()=>$('input').value,listen:async()=>true,stopListening(){},send:async()=>'',speak:async()=>true,cancelSpeech(){},state:on=>{$('voiceState').hidden=!on;}}); r4Voice.start(); true`);
+    await C(`window.r4Voice = EpochVoice.create({input:()=>$('input').value,listen:async()=>true,stopListening(){},send:async()=>'',speak:async()=>true,cancelSpeech(){},state:on=>{$('voiceState').hidden=!on;}}); r4Voice.start(); true`);
     check('R4: voice shows the stop state with dot art', await C(`!$('voiceState').hidden && $('voiceState').textContent.includes('Voice mode · tap to stop') && !!$('voiceState').querySelector('.dots')`));
     await C(`r4Voice.stop(); true`);
-    await C(`dotChat.ai.setModel('anthropic','claude-sonnet-5-5')`);
+    await C(`epochChat.ai.setModel('anthropic','claude-sonnet-5-5')`);
     check('R4: chat choice becomes the profile default and translation stays separate', settings.of(P0).get('ai').model === 'claude-sonnet-5-5' && settings.of(P0).get('translation').model === 'claude-haiku-5-5');
     settings.of(P0).set('ai', savedAI);
     // The dock uses the same page; exercise its actual narrow bounds.
-    await S('dot.chat.open()');
+    await S('epoch.chat.open()');
     const dock = W.dock?.webContents;
-    await until(() => dock && !dock.isLoading() && dock.executeJavaScript(`!!window.dotChat && typeof renderAction === 'function'`));
+    await until(() => dock && !dock.isLoading() && dock.executeJavaScript(`!!window.epochChat && typeof renderAction === 'function'`));
     check('R4: dock owns the same composer and one plus', await dock.executeJavaScript(`document.body.classList.contains('dock') && document.querySelectorAll('.composer-box').length===1 && document.querySelectorAll('#addAttachment').length===1`));
-    await S('dot.chat.toggle()');
+    await S('epoch.chat.toggle()');
     const id = spaces.of(P0).create('R4 delete'), target = spaces.of(P0).ids().find(s => s !== id);
     const tid = tabs.create({ url: base + '/?r4-space', space: id, activate: false, lazy: true });
     const remove = async choice => {

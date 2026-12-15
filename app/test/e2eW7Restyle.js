@@ -23,9 +23,9 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     chatModule._setDeps({ keys: { get: () => 'synthetic-restyle-key', readyFor: async () => {} } });
     settings.set('ai', { ...saved.ai, provider: 'openai-compatible', model: 'w7-restyle-model', baseUrl: base + '/v1', mode: 'paid' }); settings.set('chat.readPages', true);
     const web = tabs.create({ url: base + '/story' }); opened.push(web); await loaded(web);
-    await S('dot.chat.open()'); const C = js => W.dock.webContents.executeJavaScript(js);
+    await S('epoch.chat.open()'); const C = js => W.dock.webContents.executeJavaScript(js);
     await until(() => !W.dock.webContents.isLoading() && C("typeof send==='function'"));
-    await S('dot.chat.toggle()'); await until(() => !W.dockOpen);
+    await S('epoch.chat.toggle()'); await until(() => !W.dockOpen);
     check('W7 Restyle catalogue includes the owner command', await S("BROWSER.at(-1).c==='/restyle' && BROWSER.at(-1).d==='Restyle this page'"));
     for (const [text, size] of [['/restyle', 22], ['/restyle bigger text without the video poster', 24]]) {
       queue.push({ name: 'use_skill', input: { name: 'site-styles' } }, { name: 'skill_call', input: { skill: 'site-styles', action: 'context', input: {} } }, { name: 'skill_call', input: { skill: 'site-styles', action: 'apply', input: { css: 'body{font-size:' + size + 'px}', hide: [] } } });
@@ -52,7 +52,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     }
     settings.set('ai', saved.ai); settings.set('chat', saved.chat); chatModule._setDeps(null);
     for (const id of opened) if (tabs.has(id)) tabs.close(id); if (tabs.has(saved.active)) tabs.activate(saved.active);
-    if (W.dockOpen !== saved.dock) await S('dot.chat.toggle()'); await S('unecho();true');
+    if (W.dockOpen !== saved.dock) await S('epoch.chat.toggle()'); await S('unecho();true');
     await new Promise(r => server.close(r));
   }
 };

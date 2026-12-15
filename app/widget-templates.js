@@ -7,5 +7,5 @@
  function template(type,value){if(!names(type).includes(value))throw Object.assign(new Error('templates: '+names(type).join(', ')),{code:'bad-input'});return value;}
  const selected=w=>names(w.display||w.type).includes(w.design?.template)?w.design.template:names(w.display||w.type)[0]||'Default';
  const initials=title=>String(title).trim().split(/\s+/).slice(0,2).map(s=>Array.from(s)[0]||'').join('').toUpperCase();
- const api={TYPES,DESIGNS,names,template,selected,initials};if(typeof module!=='undefined')module.exports=api;else root.DotWidgetTemplates=api;
+ const api={TYPES,DESIGNS,names,template,selected,initials};if(typeof module!=='undefined')module.exports=api;else root.EpochWidgetTemplates=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

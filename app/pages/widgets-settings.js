@@ -1,7 +1,7 @@
 // Per-profile schedules and costs; the list never reads an open page or waits on a scene renderer.
 (function(){'use strict';
- const sentence=window.DotCopy?.sentence||(text=>text);
- const api=window.dotInternal;if(!api?.dashboards)return;const $=id=>document.getElementById(id),el=(t,c,text)=>{const n=document.createElement(t);if(c)n.className=c;if(text!=null)n.textContent=text;return n;};let busy=false,again=false;
+ const sentence=window.EpochCopy?.sentence||(text=>text);
+ const api=window.epochInternal;if(!api?.dashboards)return;const $=id=>document.getElementById(id),el=(t,c,text)=>{const n=document.createElement(t);if(c)n.className=c;if(text!=null)n.textContent=text;return n;};let busy=false,again=false;
  const call=async p=>{try{const r=await p;if(!r.ok)$('widgetStatus').textContent=sentence(r.message||r.error);return r;}catch(e){$('widgetStatus').textContent=e.message;return {ok:false};}};
  function select(label,options,value,change,aria=label){const l=el('label','widget-setting',label),s=el('select','field');for(const [v,t]of options){const o=el('option','',t);o.value=v;s.append(o);}s.value=value;s.setAttribute('aria-label',aria);s.onchange=()=>change(s.value);l.append(s);return l;}
  function toggle(label,on,fn,aria=label){const l=el('label','widget-setting',label),i=el('input','switch');i.type='checkbox';i.checked=on;i.setAttribute('role','switch');i.setAttribute('aria-label',aria);i.onchange=()=>fn(i.checked);l.append(i);return l;}

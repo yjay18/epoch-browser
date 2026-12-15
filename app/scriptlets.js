@@ -119,7 +119,7 @@ if (require.main === module) (async () => {
   const inject = (g, host, list) => vm.runInContext(`(${inPage})(${JSON.stringify({ ghost: false, chromeFull: null, scriptlets: { host, calls: list } })})`, g);
   const run = (list, g = page(), host = 'site.test') => { const l = calls(list); assert.ok(l.length, 'known calls'); inject(g, host, l); return g; };
   const ev = (g, s) => vm.runInContext(s, g);
-  const throwsRef = (g, s) => { try { ev(g, s); return false; } catch (e) { return e && e.name === 'ReferenceError' && /^dot/.test(e.message); } };
+  const throwsRef = (g, s) => { try { ev(g, s); return false; } catch (e) { return e && e.name === 'ReferenceError' && /^epoch/.test(e.message); } };
 
   let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 

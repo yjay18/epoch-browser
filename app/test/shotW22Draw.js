@@ -23,12 +23,12 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     const first = store.drawings.main(); store.drawings.save(MAIN, { ...made, elements: [...made.elements, ...nested], camera: core.fit(nb, 1100, 700, .7) }, first.updatedAt);
     const { wc } = await open(MAIN), D = code => wc.executeJavaScript(code);
     await until('W22 dark Look', () => D("document.documentElement.dataset.epochTheme === 'dot-dark'"));
-    await until('W22 inside Sign in', async () => { const s = await D('window.DotDraw.state()'); return s.zoom > 20 && s.crumbs.at(-1) === 'Sign in'; }); await sleep(settle); await shoot(p + 'w22-draw-nested-dark');
+    await until('W22 inside Sign in', async () => { const s = await D('window.EpochDraw.state()'); return s.zoom > 20 && s.crumbs.at(-1) === 'Sign in'; }); await sleep(settle); await shoot(p + 'w22-draw-nested-dark');
     key(wc, '1', ['shift']);
-    await until('W22 whole canvas', async () => (await D('window.DotDraw.state()')).zoom < 2 && !(await D('window.DotDraw.state()')).crumbs.length); await sleep(700);
-    const at = await D(`(() => { const s = window.DotDraw.state(), c = document.querySelector('.draw-canvas'); return [Math.round((${ask.x + ask.w / 2} - s.camera.x) * s.zoom + c.clientWidth / 2), Math.round((${ask.y + ask.h / 2} - s.camera.y) * s.zoom + c.clientHeight / 2)]; })()`);
+    await until('W22 whole canvas', async () => (await D('window.EpochDraw.state()')).zoom < 2 && !(await D('window.EpochDraw.state()')).crumbs.length); await sleep(700);
+    const at = await D(`(() => { const s = window.EpochDraw.state(), c = document.querySelector('.draw-canvas'); return [Math.round((${ask.x + ask.w / 2} - s.camera.x) * s.zoom + c.clientWidth / 2), Math.round((${ask.y + ask.h / 2} - s.camera.y) * s.zoom + c.clientHeight / 2)]; })()`);
     for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, x: at[0], y: at[1], button: 'left', clickCount: 1 });
-    await until('W22 selection bar', () => D("window.DotDraw.state().selected.length === 1 && !document.querySelector('.draw-context').hidden && document.querySelector('.draw-context').dataset.away === 'false'"));
+    await until('W22 selection bar', () => D("window.EpochDraw.state().selected.length === 1 && !document.querySelector('.draw-context').hidden && document.querySelector('.draw-context').dataset.away === 'false'"));
     const toggleLibrary = () => D("document.querySelector('.draw-tool[aria-label=Library]').click(); true");
     await toggleLibrary();
     // Library previews use srcset. Wait for loaded thumbnails, including on high-density displays.
@@ -36,7 +36,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
       .filter(img => img.complete && img.naturalWidth > 0 && img.naturalHeight > 0 && img.getClientRects().length).length >= 3`));
     await sleep(settle); await shoot(p + 'w22-draw-canvas-dark');
     await toggleLibrary();
-    key(wc, 'Escape'); await D('window.DotDocs.leave()');
+    key(wc, 'Escape'); await D('window.EpochDocs.leave()');
     // the model's edit on the board beside the chat
     await chat.ready;
     chat._chats().unshift({ id: chatId, title: 'Checkout flow', at: Date.now(), createdAt: Date.now(), provider: '', model: '', messages: [
@@ -44,7 +44,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
       { id: 'draw-reply', role: 'assistant', text: 'Added a guest path from the sign-in question to payment.', at: Date.now() }] });
     settings.set('chatViewerRatio', .6);
     const chatTab = tabs.create({ url: require('../tabs').CHAT_URL }); opened.push(chatTab); await loaded(chatTab); const cwc = tabs.wcOf(chatTab), C = code => cwc.executeJavaScript(code);
-    await until('W22 chat renderer', () => C("typeof viewer!=='undefined'&&!!viewer&&!!window.DotDrawBoard"));
+    await until('W22 chat renderer', () => C("typeof viewer!=='undefined'&&!!viewer&&!!window.EpochDrawBoard"));
     await fit(cwc, tabs.viewOf(chatTab).getBounds()); fitted.push(cwc); await C(`openChat('${chatId}').then(()=>true)`);
     await board.session({ profile, consent: { ask: async () => true }, shown: () => true })('board_edit', { add: [{ ref: 'guest', type: 'rect', x: 270, y: -190, w: 150, h: 70, text: 'Guest checkout', stroke: 'green' }, { type: 'arrow', from: ask.id, to: 'guest', route: 'elbow', stroke: 'green', text: 'guest' }, { type: 'arrow', from: 'guest', to: made.elements.find(e => e.text === 'Pay').id, route: 'elbow', stroke: 'green' }] });
     require('../chat-viewer').session(profile, chatId, W, cwc).board(MAIN);
@@ -55,7 +55,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     plugins.configure({ theme: 'dot-light' });
     fig = store.drawings.add(); store.drawings.save(fig.id, board.edit(core.scene({ v: 2, elements: [] }), { add: flow.add.filter(a => !['frame', 'sticky'].includes(a.type)) }, rand).scene, fig.updatedAt);
     const drawn = await open(fig.id); key(drawn.wc, 'a', ['meta']); key(drawn.wc, 'Right'); key(drawn.wc, 'Left');
-    await until('W22 note picture', () => /^epoch-asset:/.test(store.drawings.get(fig.id).preview || ''), 15000); await drawn.wc.executeJavaScript('window.DotDocs.leave()');
+    await until('W22 note picture', () => /^epoch-asset:/.test(store.drawings.get(fig.id).preview || ''), 15000); await drawn.wc.executeJavaScript('window.EpochDocs.leave()');
     note = store.add({ title: 'Checkout redesign', markdown: '## Flow\n\nThe signed-out path sends people to sign in before they can pay.\n\n![](epoch-draw:' + fig.id + ')\n\nNext: test the guest path.\n' });
     const noteTab = docs.open(W, note.id).tabId; opened.push(noteTab); await loaded(noteTab); const nwc = tabs.wcOf(noteTab); await fit(nwc, tabs.viewOf(noteTab).getBounds()); fitted.push(nwc); await looks.apply(nwc, profile, 'docs');
     await until('W22 note figure', () => nwc.executeJavaScript("document.documentElement.dataset.epochTheme === 'dot-light' && !!document.querySelector('.doc-drawing img')?.src.startsWith('data:image/png;base64,') && document.querySelector('.doc-drawing img').naturalWidth > 0"));
@@ -71,10 +71,10 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
         card(270, 0, 110, { kind: 'note', id: note.id, title: 'Checkout redesign', sub: 'The signed-out path sends people to sign in before they can pay.' }),
         card(270, 140, 210, { kind: 'draw', id: fig.id, title: 'Checkout flow', sub: 'Drawing', shot: store.drawings.get(fig.id).preview }),
         card(540, 0, 110, { kind: 'clip', url: 'https://guide.example/tram', title: 'Tram 28 guide', sub: 'Board at Martim Moniz before nine to get a seat by the window.' })], camera: { x: 390, y: 190, z: 1.1 } }, b.updatedAt);
-      const { wc: bwc } = await open(B); await until('W22 board cards', () => bwc.executeJavaScript("document.title === 'Boards' && window.DotDraw.state().count === 5"));
+      const { wc: bwc } = await open(B); await until('W22 board cards', () => bwc.executeJavaScript("document.title === 'Boards' && window.EpochDraw.state().count === 5"));
       const edges = store.drawings.get(B).scene.elements.map(e => [e.x + e.w / 2, e.y]);
       await until('W22 frame and four cards painted', () => bwc.executeJavaScript(`(() => {
-        const c = document.querySelector('.draw-canvas'), ctx = c.getContext('2d'), s = window.DotDraw.state(), r = devicePixelRatio || 1;
+        const c = document.querySelector('.draw-canvas'), ctx = c.getContext('2d'), s = window.EpochDraw.state(), r = devicePixelRatio || 1;
         if (c.width !== Math.round(c.clientWidth * r) || c.height !== Math.round(c.clientHeight * r)) return false;
         return ${JSON.stringify(edges)}.every(([x, y]) => {
           const px = Math.round(((x - s.camera.x) * s.zoom + c.clientWidth / 2) * r), py = Math.round(((y - s.camera.y) * s.zoom + c.clientHeight / 2) * r);

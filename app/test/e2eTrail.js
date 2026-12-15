@@ -12,17 +12,17 @@ module.exports = async ({ check, until, tabs, loaded, S }) => {
     wc.navigationHistory.goBack(); await until(() => wc.getURL() === at('b') && !wc.isLoading());
     await wc.loadURL(at('x')); await until(() => !wc.isLoading() && wc.getTitle() === 'Page x');
     tabs.activate(tab); await until(() => S('!document.getElementById("back").disabled'));
-    await S('window.dotTrail.open()');
-    const rows = await until(() => S("window.dotTrail.isOpen() && [...document.querySelectorAll('#trailPopover .trail-row')].map(b => b.textContent + (b.getAttribute('aria-current') ? '*' : ''))"), 5000);
+    await S('window.epochTrail.open()');
+    const rows = await until(() => S("window.epochTrail.isOpen() && [...document.querySelectorAll('#trailPopover .trail-row')].map(b => b.textContent + (b.getAttribute('aria-current') ? '*' : ''))"), 5000);
     check('182 holding Back shows the trail with the old way on kept', JSON.stringify(rows) === JSON.stringify(['Page a', 'Page b', 'Page c', 'Page x*']), rows);
     check('182 the branch is drawn in its own column', await S("document.querySelectorAll('#trailPopover .trail-lines circle').length === 4 && new Set([...document.querySelectorAll('#trailPopover .trail-lines circle')].map(c => c.getAttribute('cx'))).size === 2"));
     await S("[...document.querySelectorAll('#trailPopover .trail-row')].find(b => b.textContent === 'Page c').click(); true");
-    check('182 picking a page on another branch opens it in the tab', !!await until(() => wc.getURL() === at('c') && !wc.isLoading()) && !await S('window.dotTrail.isOpen()'));
-    await S('window.dotTrail.open()'); await until(() => S('window.dotTrail.isOpen()'));
+    check('182 picking a page on another branch opens it in the tab', !!await until(() => wc.getURL() === at('c') && !wc.isLoading()) && !await S('window.epochTrail.isOpen()'));
+    await S('window.epochTrail.open()'); await until(() => S('window.epochTrail.isOpen()'));
     await S("[...document.querySelectorAll('#trailPopover .trail-row')].find(b => b.textContent === 'Page a').click(); true");
     check('182 picking a page behind on the same line goes Back to it', !!await until(() => wc.getURL() === at('a') && !wc.isLoading()) && wc.navigationHistory.canGoForward());
   } finally {
-    await S('window.dotTrail.close(); true').catch(() => {});
+    await S('window.epochTrail.close(); true').catch(() => {});
     if (tab && tabs.has(tab)) tabs.close(tab, { quiet: true });
     if (tabs.has(previous)) tabs.activate(previous);
     server.closeAllConnections(); await new Promise(r => server.close(r));

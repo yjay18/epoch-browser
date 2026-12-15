@@ -8,10 +8,10 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
   try {
     plugins.configure({ theme: 'dot-dark' });
     web = tabs.create({ url: fixture.base + '/' }); await loaded(web); const wc = tabs.wcOf(web); wc.setZoomFactor(1);
-    await until('image card module', () => run('!!window.dotImages'));
+    await until('image card module', () => run('!!window.epochImages'));
     pick = actions.screenshot(owner); await until('masked region picker', () => selection.pending.has(owner)); const picker = selection.pending.get(owner);
     await until('picker loaded', () => !picker.view.webContents.isLoading());
-    await picker.view.webContents.executeJavaScript('dotSelection.pick({x:60,y:130,rect:{x:20,y:70,width:640,height:350},commit:true})').catch(e => { if (!/disposed|destroyed/i.test(e.message)) throw e; });
+    await picker.view.webContents.executeJavaScript('epochSelection.pick({x:60,y:130,rect:{x:20,y:70,width:640,height:350},commit:true})').catch(e => { if (!/disposed|destroyed/i.test(e.message)) throw e; });
     await pick; pick = null; const state = actions.states.get(owner); await actions.ask(owner, state.token, 'Describe the composition');
     await until('screenshot result card', () => run("!document.getElementById('imagePopover').hidden && document.getElementById('imageAnswer').textContent.includes('quiet coast')"));
     await sleep(settle); await shoot(p + 'w5-image-01-screenshot-card'); actions.close(owner);

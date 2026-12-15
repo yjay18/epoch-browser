@@ -22,9 +22,9 @@
     return mid;
   }
   if (typeof module !== 'undefined' && module.exports) module.exports = { fitText };
-  if (typeof DotViz === 'undefined') return;
+  if (typeof EpochViz === 'undefined') return;
 
-  const { clamp, lerp } = DotViz.util;
+  const { clamp, lerp } = EpochViz.util;
 
   const MAXS = 16;
   const EPOCH_SMOKE = [236, 230, 222];
@@ -364,7 +364,7 @@ void main() {
   const ITERS = { full: 24, home: 16, mini: 12, tile: 8 };
   const DETAIL = { low: 0.7, medium: 1, high: 1.35 };
 
-  DotViz.register({
+  EpochViz.register({
     id: 'ink',
     name: 'Ink',
     description: 'A real fluid simulation: kicks burst ink, hats stir it, and the drop blooms the frame. One thread of orange.',
@@ -394,7 +394,7 @@ void main() {
         inject: makeProgram(G, INJECT),
       };
       // Lyrics: an italic book face, like brushed calligraphy, rasterised once per line.
-      const LB = globalThis.DotVizLyricB?.create(ctx, { family: '"New York", "Iowan Old Style", Baskerville, Georgia, serif',
+      const LB = globalThis.EpochVizLyricB?.create(ctx, { family: '"New York", "Iowan Old Style", Baskerville, Georgia, serif',
         style: 'italic', weight: 600, upper: false, tracking: 0.01, blur: 0.14, maxSize: 0.34 });
       const lyrTex = LB ? LB.canvases.map(cv => G.createTextureFromCanvas(cv)) : [];
       const pour = new Float32Array(16), pourAt = new Float64Array(16).fill(-9);

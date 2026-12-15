@@ -15,11 +15,11 @@ function probe(sensitive) {
       decorative: /^(presentation|none)$/.test(el.getAttribute('role') || '') || el.getAttribute('aria-hidden') === 'true' || alt === '',
       sensitive: fields.some(f => f.contains(el) || el.closest('label')?.contains(f) || near(r, rect(f))) };
   }).filter(r => r.visible && r.width >= 48 && r.height >= 48 && !r.decorative && !r.sensitive).slice(0, 20);
-  window.__dotImages = { doc: document, images, host: null, labels: [] };
+  window.__epochImages = { doc: document, images, host: null, labels: [] };
   return images.map(({ el, src, ...r }, i) => ({ ...r, n: i + 1 }));
 }
 function overlay(descriptions, aria, tokens, motion) {
-  const s = window.__dotImages;
+  const s = window.__epochImages;
   if (!s || s.doc !== document) return false;
   s.host?.remove(); s.dispose?.();
   for (const r of s.labels) if (r.el.getAttribute('aria-label') === r.text) { if (r.before === null) r.el.removeAttribute('aria-label'); else r.el.setAttribute('aria-label', r.before); }
@@ -63,7 +63,7 @@ async function describe(P, wc, { signal, missingOnly = false, confirm, onRows } 
   async function worker() { while (queue.length && !stopped()) {
     const r = queue.shift();
     // Re-attest the geometry immediately before each send. Never send stale or moved page content.
-    const current = await wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: `(()=>{const r=window.__dotImages?.images[${r.n - 1}],e=r?.el;if(!e?.isConnected)return null;const b=e.getBoundingClientRect();return {x:b.x,y:b.y,width:b.width,height:b.height};})()` }]);
+    const current = await wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: `(()=>{const r=window.__epochImages?.images[${r.n - 1}],e=r?.el;if(!e?.isConnected)return null;const b=e.getBoundingClientRect();return {x:b.x,y:b.y,width:b.width,height:b.height};})()` }]);
     if (!current || ['x', 'y', 'width', 'height'].some(k => Math.abs(current[k] - r[k]) > 1)) { stop({ ok: false, message: 'Images moved · try again' }); return; }
     const size = snapshot.getSize(), area = { x: Math.floor(r.x * zoom), y: Math.floor(r.y * zoom), width: Math.floor(r.width * zoom), height: Math.floor(r.height * zoom) };
     if (area.x < 0 || area.y < 0 || area.width < 2 || area.height < 2 || area.x + area.width > size.width || area.y + area.height > size.height) continue;

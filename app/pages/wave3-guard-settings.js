@@ -3,12 +3,12 @@
 // which ask Touch ID in main. A check result names a login's site and username only. textContent only.
 'use strict';
 (() => {
-  const api = window.dotInternal, byId = id => document.getElementById(id);
+  const api = window.epochInternal, byId = id => document.getElementById(id);
   if (!api) return;
   let S = null, dnsPick = null; // dnsPick: a provider chosen but not saved yet (it needs an ID or address first)
   const node = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const btn = (text, label, click) => { const b = node('button', 'btn quiet small', text); b.type = 'button'; if (label) b.setAttribute('aria-label', label); b.onclick = click; return b; };
-  const sentence = window.DotCopy?.sentence || (t => t);
+  const sentence = window.EpochCopy?.sentence || (t => t);
   const status = (id, r, ok) => { const p = byId(id); p.className = 'status ' + (r.ok ? 'ok' : 'err'); p.textContent = sentence(r.ok ? ok || '' : r.message || 'That did not work'); };
 
   async function put(key, value, ok) {

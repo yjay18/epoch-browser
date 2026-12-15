@@ -6,7 +6,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
   const S = code => shell.executeJavaScript(code, true); let tab, wc;
   const fixture = { token: 'shot-only', mode: 'sheet', name: 'Slack', origin: 'https://app.slack.com', host: 'app.slack.com', scheme: 'slack', private: false, symbols: require('../data/external-app-symbols.json') };
   try {
-    await until('App-link chrome ready', () => S('!!window.dotExternalAppsUI'));
+    await until('App-link chrome ready', () => S('!!window.epochExternalAppsUI'));
     for (const mode of ['dark', 'light']) {
       plugins.configure({ theme: 'dot-' + mode });
       await until('App-link theme ' + mode, () => S(`document.documentElement.dataset.epochTheme==='dot-${mode}'`));
@@ -18,8 +18,8 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     shell.send('external-apps:update', { ...fixture, mode: 'chip' }); await sleep(settle); await shoot(p + 'w6-browse-chip'); shell.send('external-apps:update', { closed: true });
     require('../store').writePrivate(file, JSON.stringify({ v: 1, allows: [{ origin: 'https://app.slack.com', scheme: 'slack', name: 'Slack' }, { origin: 'https://zoom.us', scheme: 'zoommtg', name: 'zoom.us' }] })); apps._drop(profile);
     tab = tabs.openSettings(); await loaded(tab); wc = tabs.wcOf(tab);
-    await until('App-link Settings list ready', () => wc.executeJavaScript('!!window.dotExternalAppSettings'));
-    await wc.executeJavaScript("openSettingsSection('permissions');dotExternalAppSettings.load();true");
+    await until('App-link Settings list ready', () => wc.executeJavaScript('!!window.epochExternalAppSettings'));
+    await wc.executeJavaScript("openSettingsSection('permissions');epochExternalAppSettings.load();true");
     await until('Remembered app rows', () => wc.executeJavaScript("document.getElementById('externalAppAllows').children.length===2"));
     await fit(wc, tabs.viewOf(tab).getBounds()); await wc.executeJavaScript("document.getElementById('externalAppAllows').previousElementSibling.scrollIntoView({block:'center',behavior:'instant'});true"); await sleep(settle);
     await shoot(p + 'w6-browse-settings'); await unfit(wc);

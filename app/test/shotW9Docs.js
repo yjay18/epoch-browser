@@ -10,11 +10,11 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
       { id: 'docs-reply', role: 'assistant', text: 'The report is ready. It covers context, editable drafts, and keeping a clear research trail.', docs: [{ id: doc.id, title: doc.title }], at: Date.now(), toolSteps: [{ kind: 'read', title: 'Research sources', host: 'fieldnotes.test', state: 'done' }] }
     ] });
     tab = tabs.create({ url: require('../tabs').CHAT_URL }); await loaded(tab); wc = tabs.wcOf(tab);
-    await until('W9 Docs chat renderer', () => wc.executeJavaScript("typeof viewer!=='undefined'&&!!window.dotDocs"));
+    await until('W9 Docs chat renderer', () => wc.executeJavaScript("typeof viewer!=='undefined'&&!!window.epochDocs"));
     plugins.configure({ theme: 'dot-dark' }); await until('W9 Docs dark', () => wc.executeJavaScript("document.documentElement.dataset.epochTheme==='dot-dark'"));
     await fit(wc, tabs.viewOf(tab).getBounds());
     if (!await wc.executeJavaScript(`openChat('${chatId}')`)) throw Error('W9 Docs chat bind failed');
-    const opened = await wc.executeJavaScript(`dotChat.openLink('epoch://docs/${doc.id}', '${chatId}')`);
+    const opened = await wc.executeJavaScript(`epochChat.openLink('epoch://docs/${doc.id}', '${chatId}')`);
     if (!opened.ok) throw Error('W9 Docs link failed: ' + (opened.error || opened.message));
     await until('W9 Docs pane ready', () => wc.executeJavaScript("document.body.classList.contains('viewer-open')&&!!document.querySelector('#viewerContent .doc-markdown table')&&!!document.querySelector('.doc-chip')"));
     await sleep(settle);

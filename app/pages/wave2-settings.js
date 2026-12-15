@@ -1,7 +1,7 @@
 // The existing settings writer validates the complete keyword/shortcut table before persisting it.
 'use strict';
 (() => {
-  const api = window.dotInternal, byId = id => document.getElementById(id), keys = window.DotShortcuts;
+  const api = window.epochInternal, byId = id => document.getElementById(id), keys = window.EpochShortcuts;
   let keywords = [], saved = {}, editing = null, recording = null, loaded = false;
   const node = (tag, cls, text) => { const n = document.createElement(tag); n.className = cls; if (text != null) n.textContent = text; return n; };
   const btn = (text, click) => { const b = node('button', 'btn quiet', text); b.type = 'button'; b.onclick = click; return b; };

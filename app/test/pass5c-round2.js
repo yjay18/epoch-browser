@@ -288,7 +288,7 @@ module.exports = async ({ P, check, reject }) => {
       norm: s => s.trim().toLowerCase().replace(/\s+/g, ' '),
       askMode: false,
       menuCommand: null,
-      dot: {
+      epoch: {
         chat: {
           ask: async text => {
             routeCalls.push(['ask', text]);
@@ -302,7 +302,7 @@ module.exports = async ({ P, check, reject }) => {
         return true;
       },
       echo: () => {},
-      document: { documentElement: { dataset: { dotAi: 'on' } } },
+      document: { documentElement: { dataset: { epochAi: 'on' } } },
       commandRows: [],
       rememberCommand() {},
       commands: () => [],

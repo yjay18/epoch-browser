@@ -50,9 +50,9 @@ module.exports = async h => {
   try {
     settings.set('ai', { provider: 'openai-compatible', model: 'front-chat', baseUrl: `http://127.0.0.1:${server.address().port}/v1`, mode: 'paid' });
     settings.set('search', { engine: 'custom', custom: 'https://search.test/?q=%s' }); // a *.test name: never a real search engine
-    if (!Wr.dockOpen) await S('dot.chat.toggle()');
+    if (!Wr.dockOpen) await S('epoch.chat.toggle()');
     const dwc = () => mainExports.windowOf(P0).dock.webContents, D = js => dwc().executeJavaScript(js, true);
-    await until(() => !dwc().isLoading() && D(`typeof send === 'function' && typeof dotChat === 'object'`));
+    await until(() => !dwc().isLoading() && D(`typeof send === 'function' && typeof epochChat === 'object'`));
     // the composer as the owner uses it: type, then send (simple commands need no model)
     const say = async (text, { background = false } = {}) => {
       await D(`(() => { newChat(); S.provider = 'custom'; S.model = 'front-chat'; setBg(${background}); const t = document.getElementById('input'); t.value = ${JSON.stringify(text)}; send(); return true; })()`);
@@ -98,7 +98,7 @@ module.exports = async h => {
     check('6 "search for X" is one search with the profile\'s engine', !!a && a.id !== web, a || active());
     if (a) opened.push(a.id);
     n0 = wire.length;
-    const d0 = await S(`dot.agent.do('open github')`);
+    const d0 = await S(`epoch.agent.do('open github')`);
     check('6 /do "open github" is instant too', d0.ok && d0.instant === true && d0.summary === 'Opened github.com' && wire.length === n0, d0);
     if (d0.tabId) opened.push(d0.tabId);
     tabs.activate(web);
@@ -126,7 +126,7 @@ module.exports = async h => {
     check('6 front screen: no ghost tab, the visible tab is the one read', ghost.list().length === 0 && active().id === web && JSON.stringify(wire.at(-1)).includes(BASE + '/next'));
     const focusReply = await D("activeReply().id");
     await D("$('input').value='Leave the first draft here';newChat().then(()=>{ $('input').value='New draft'; return true; })");
-    await S("dot.chat.toggle()");
+    await S("epoch.chat.toggle()");
     await until(() => !Wr.dockOpen);
     await S("workingEl.click();true");
     check('415 Steer preserves a new unsent draft before changing conversations', !!await until(() => Wr.dockOpen && D(
@@ -184,11 +184,11 @@ module.exports = async h => {
       && active().id === web && W(web).getURL() === BASE + '/next', gl);
     check('6 the bar offers Watch for a background task', await until(() => visible('#watch')) && await S(`document.querySelector('#watch').textContent`) === 'Watch');
     await S(`document.querySelector('#watch').click(); true`);
-    const peeked = await until(async () => (await S(`dot.ghosts.list()`)).peek === gl[0].id);
+    const peeked = await until(async () => (await S(`epoch.ghosts.list()`)).peek === gl[0].id);
     check('6 Watch shows the ghost live, without pausing it', peeked && takeover.list(P0).some(t => t.state === 'running' && t.ghosts.includes(gl[0].id))
       && await until(async () => (await S(`document.querySelector('#watch').textContent`)) === 'Stop watching'));
     await S(`document.querySelector('#watch').click(); true`);
-    check('6 Stop watching hides it again', !!await until(async () => (await S(`dot.ghosts.list()`)).peek === null &&
+    check('6 Stop watching hides it again', !!await until(async () => (await S(`epoch.ghosts.list()`)).peek === null &&
       await S("watchBtn.textContent==='Watch' && watchBtn.getAttribute('aria-pressed')==='false'")));
     // Two stored runs belong to an earlier result. A third, unrelated task
     // is live. A cold link must never request the default live frame.
@@ -206,9 +206,9 @@ module.exports = async h => {
       }
       Wr.panelReplay = example;
       await S(`document.querySelector('#watch').click();true`);
-      const watching = await until(async () => (await S('dot.ghosts.list()')).peek === gl[0].id);
+      const watching = await until(async () => (await S('epoch.ghosts.list()')).peek === gl[0].id);
       store.frame = (id, n) => { reads.push(id); return originalFrame(id, n); };
-      const opened = await S(`dot.agent.replay(${example.runId})`);
+      const opened = await S(`epoch.agent.replay(${example.runId})`);
       const wc = Wr.ghostView.webContents;
       await until(() => !wc.isLoading());
       const before = wc.getBackgroundThrottling();
@@ -218,7 +218,7 @@ module.exports = async h => {
           !!players.get(selectedReplay)?.shown && document.querySelectorAll('#replayIndex button:not([hidden])').length === 2`));
         check('387 a cold replay opens only the linked tabs and never fetches the unrelated live task',
           opened.ok && !!scoped && reads.length === 1 && related.includes(reads[0]), { opened, count:reads.length, scoped });
-        const afterWatch = (await S('dot.ghosts.list()')).peek;
+        const afterWatch = (await S('epoch.ghosts.list()')).peek;
         const stillRunning = takeover.list(P0).some(t => t.state === 'running' && t.ghosts.includes(gl[0].id));
         check('387 entering a recording ends this window’s Watch without pausing its live task',
           watching && afterWatch === null && stillRunning, { watching, afterWatch, stillRunning });
@@ -235,9 +235,9 @@ module.exports = async h => {
       } finally { wc.setBackgroundThrottling(before); }
     } finally {
       store.frame = originalFrame; Wr.panelReplay = previousReceipt;
-      if (Wr.ghostsOpen) await S('dot.ghosts.open()');
+      if (Wr.ghostsOpen) await S('epoch.ghosts.open()');
     }
-    await S('dot.ghosts.open()');
+    await S('epoch.ghosts.open()');
     const GP = mainExports.windowOf(P0).ghostView.webContents; await until(() => !GP.isLoading());
     const G = js => GP.executeJavaScript(js, true);
     const thumb = await until(() => G(`(li => li && li.classList.contains('has-thumb') && li.querySelector('img').src.startsWith('data:image/jpeg'))(document.querySelector('#list li'))`), 10000);
@@ -302,10 +302,10 @@ module.exports = async h => {
       check('387 the Chat link opens the exact recording and keeps the conversation beside it', !!await until(() =>
         Wr.ghostsOpen && Wr.dockOpen && G(`taskRecordings?.size === 1 && selectedReplay === ${JSON.stringify(chatRecording)} &&
           !!players.get(selectedReplay)?.shown && !document.getElementById('allReplays').hidden`)));
-      if (Wr.ghostsOpen) await S('dot.ghosts.open()');
+      if (Wr.ghostsOpen) await S('epoch.ghosts.open()');
 
       script.push({ text:'Reviewed the timetable.', hold:true });
-      const read = S(`dot.agent.do('Read the timetable and report its title', false, true)`);
+      const read = S(`epoch.agent.do('Read the timetable and report its title', false, true)`);
       if (!await until(() => hold && ghost.list().length, 10000)) throw Error('Missing receipt task');
       const commandRecording = await ghost.of(P0).get(ghost.list()[0].id).replayId();
       await until(() => store.recorded(commandRecording));
@@ -316,7 +316,7 @@ module.exports = async h => {
       check('387 web, Chat and stale bar receipts cannot open a command replay',
         (await h.invoke('agent:replay', W(web), {runId:result.runId})).error === 'forbidden' &&
         (await h.invoke('agent:replay', dwc(), {runId:result.runId})).error === 'forbidden' &&
-        (await S(`dot.agent.replay(${result.runId - 1})`)).error === 'unavailable' && !Wr.ghostsOpen);
+        (await S(`epoch.agent.replay(${result.runId - 1})`)).error === 'unavailable' && !Wr.ghostsOpen);
       await S(`agentOut.replaceChildren(receiptOf(${JSON.stringify(result.receipt)}));offerReplay(${JSON.stringify(result)});showPanel();
         agentOut.querySelector('.replay-result')?.click();true`);
       check('387 the receipt selects its own task, separate from the Chat recording', !!await until(() =>
@@ -325,7 +325,7 @@ module.exports = async h => {
       await G(`document.getElementById('allReplays').click();true`);
       check('387 All replays restores other recordings without losing the selected step', await G(
         `!taskRecordings && selectedReplay === ${JSON.stringify(commandRecording)} && !replayRows.get(${JSON.stringify(chatRecording)}).b.hidden`));
-      await S('dot.ghosts.open()');
+      await S('epoch.ghosts.open()');
       const standalone = tabs.openGhosts();
       opened.push(standalone); await loaded(standalone);
       const independent = js => W(standalone).executeJavaScript(js, true);
@@ -338,9 +338,9 @@ module.exports = async h => {
           !!await until(() => independent('panelOpen && !!players.get(selectedReplay)?.shown && !taskRecordings'), 4800),
           { initial, after:await independent('({open:panelOpen, hidden:document.hidden, polling:!!replayTimer, runs:replayRuns.length, players:players.size})') });
         await independent("window.drawerEvents=[]; api.on('ghosts:view', e=>window.drawerEvents.push(e));true");
-        await S(`dot.agent.replay(${result.runId})`);
+        await S(`epoch.agent.replay(${result.runId})`);
         const selected = await until(() => G(`taskRecordings?.size === 1 && selectedReplay === ${JSON.stringify(commandRecording)}`));
-        if (Wr.ghostsOpen) await S('dot.ghosts.open()');
+        if (Wr.ghostsOpen) await S('epoch.ghosts.open()');
         check('387 opening and closing a linked result does not redirect or suspend a separate Ghost tab',
           selected && await independent('panelOpen && !taskRecordings && window.drawerEvents.length===0'));
         await independent("setTimeout(()=>document.getElementById('closeGhosts').click(),0);true");
@@ -349,7 +349,7 @@ module.exports = async h => {
       } finally { if (tabs.has(standalone)) tabs.close(standalone); }
     } finally {
       release();
-      if (Wr.ghostsOpen) await S('dot.ghosts.open()');
+      if (Wr.ghostsOpen) await S('epoch.ghosts.open()');
       GP.setBackgroundThrottling(oldThrottle);
       await S('closePanel();true');
     }
@@ -362,10 +362,10 @@ module.exports = async h => {
       { text: 'Staying on the first page.' });
     await say('Read the sample page in the background', { background:true });
     if (!await until(() => hold && ghost.list().length, 10000)) throw Error('Missing first page');
-    await S('dot.ghosts.open()');
+    await S('epoch.ghosts.open()');
     const waitingModel = takeover.list(P0).find(t => t.ghosts.length);
     const steeredWhileLoading = await h.invoke('ghosts:steer', GP, { taskId:waitingModel.id, ghostId:waitingModel.ghosts[0], text:'Stay on this page' });
-    await S('dot.ghosts.open()');
+    await S('epoch.ghosts.open()');
     release(); await idle(); await until(() => !ghost.list().length);
     const newRequest = JSON.stringify(wire.at(-1).messages);
     check('371 a Ghost tab correction invalidates tool-only replies in flight', steeredWhileLoading.ok && !obsoleteVisits &&
@@ -378,7 +378,7 @@ module.exports = async h => {
       { text: 'Left the form alone.', hold: true });
     await say('Check the sample form in the background.\n' + 'Long form description. '.repeat(60), { background:true });
     if (!await until(() => hold && ghost.list().length, 10000)) throw Error('No background form');
-    await S('dot.ghosts.open()');
+    await S('epoch.ghosts.open()');
     if (!await until(() => G("!!document.querySelector('#list [data-act=steer]:not([hidden])')"))) throw Error('No Steer action');
     await G("document.querySelector('[data-act=steer]').click();const draft=document.querySelector('.steer textarea'); draft.value='Do not send'; draft.dispatchEvent(new Event('input'));true");
     release();
@@ -410,18 +410,18 @@ module.exports = async h => {
       check('367 Review returns to the original dock and focuses No without answering', !!await until(() =>
         !Wr.ghostsOpen && Wr.dockOpen && D("document.activeElement===" + openCard + "?.querySelector('.consent-no')")) && !hold);
     }
-    if (Wr.ghostsOpen) await S('dot.ghosts.open()');
+    if (Wr.ghostsOpen) await S('epoch.ghosts.open()');
     await D(openCard + ".querySelector('.consent-no').focus();true");
     await sleep(500);
     for (const type of ['keyDown', 'char', 'keyUp']) dwc().sendInputEvent({ type, keyCode: 'Return' });
     if (!await until(() => hold, 10000)) throw Error('Chat did not resume after the decline');
-    await S('dot.ghosts.open()');
+    await S('epoch.ghosts.open()');
     if (shown) {
       check('367 old requests expire while the task continues, without losing the note', !!await until(() =>
         G("!document.querySelector('.steer').hidden && !document.querySelector('.steer [type=submit]').hidden && document.querySelector('.steer textarea').value==='Do not send'")) &&
         !(await h.invoke('ghosts:review', GP, review)).ok && Wr.ghostsOpen);
     }
-    await S('dot.ghosts.open()');
+    await S('epoch.ghosts.open()');
     release(); await idle(); await until(() => !ghost.list().length);
 
     // The correction is still waiting for its first model step. Switch chats
@@ -499,7 +499,7 @@ module.exports = async h => {
       takeover.pause(P0, {taskId:first.id});
       const a = first.checkpoint(), b = second.checkpoint();
       check('341 a new pause cannot replace an active hand-back draft', !!await until(() => S("!pausedTask.hidden && pausedTask.value===" + JSON.stringify(second.id) + " && handNote.value==='Check return fares'")));
-      check('341 an untargeted note cannot go to both agents', (await S("dot.takeover.handBack({note:'No recipient'})")).error==='ambiguous' && second.state()==='paused' && first.state()==='paused');
+      check('341 an untargeted note cannot go to both agents', (await S("epoch.takeover.handBack({note:'No recipient'})")).error==='ambiguous' && second.state()==='paused' && first.state()==='paused');
       const select = id => S("pausedTask.value=" + JSON.stringify(id) + ";pausedTask.dispatchEvent(new Event('change'));handNote.value");
       check('341 switching targets keeps the other note out of the box', await select(first.id)==='');
       await S("handNote.value='Only direct services';true");
@@ -527,7 +527,7 @@ module.exports = async h => {
     settings.set('ai', savedAI); settings.set('search', savedSearch);
     for (const id of new Set([...opened, ...ids()])) if (!had.has(id)) { try { tabs.close(id); } catch {} }
     if (wasActive != null) tabs.activate(wasActive);
-    if (mainExports.windowOf(P0).dockOpen) await S('dot.chat.toggle()');
+    if (mainExports.windowOf(P0).dockOpen) await S('epoch.chat.toggle()');
     await new Promise(r => server.close(r));
   }
 };

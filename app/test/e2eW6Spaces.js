@@ -38,7 +38,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, base }) =
     const panel = owner.panels.get('mail').webContents;
     await until(() => !panel.isLoading() && panel.getURL().startsWith(base));
     check('W6 panel is signed in through the profile session', panel.session === sp.sessionFor('home') && /w6legacy0=kept0/.test(await panel.executeJavaScript('document.cookie')));
-    check('W6 panel has no shell bridge', await panel.executeJavaScript(`typeof dot === 'undefined' && typeof dotInternal === 'undefined'`));
+    check('W6 panel has no shell bridge', await panel.executeJavaScript(`typeof epoch === 'undefined' && typeof epochInternal === 'undefined'`));
     sidebar.close(owner);
     const ordinary = m.create({ url: base + '/?w6-sleep', space: 'home' }); await ready(ordinary);
     const audible = m.create({ url: base + '/?w6-audible', space: 'home' }); await ready(audible);

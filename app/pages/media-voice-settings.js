@@ -1,6 +1,6 @@
 // Voice lane rows live only in the foundation slot. Re-renders replace handlers and DOM together.
 'use strict';
-window.DotMediaSettings.register('media-voice', (container, { settings, capabilities, save }) => {
+window.EpochMediaSettings.register('media-voice', (container, { settings, capabilities, save }) => {
   const title = document.createElement('h3'); title.textContent = 'Voice chat';
   const group = document.createElement('div'); group.className = 'media-engine-segments'; group.setAttribute('role', 'group'); group.setAttribute('aria-label', 'Voice chat engine');
   const message = document.createElement('p'); message.setAttribute('role', 'status');
@@ -10,7 +10,7 @@ window.DotMediaSettings.register('media-voice', (container, { settings, capabili
     b.onclick = () => { if (engine === 'realtime' && !capabilities?.stt) { message.textContent = 'Add an OpenAI key in Settings › AI'; return; } save({ voiceEngine: engine }); }; group.append(b);
   }
   const controls = document.createElement('div'); controls.className = 'media-controls'; controls.hidden = settings.voiceEngine !== 'realtime' || !capabilities?.stt;
-  for (const [field, label, values] of [['realtimeModel', 'Realtime model', ['gpt-realtime', 'gpt-realtime-mini']], ['realtimeVoice', 'Realtime voice', ['marin', 'cedar', ...window.DotMediaConfig.VOICES]]]) {
+  for (const [field, label, values] of [['realtimeModel', 'Realtime model', ['gpt-realtime', 'gpt-realtime-mini']], ['realtimeVoice', 'Realtime voice', ['marin', 'cedar', ...window.EpochMediaConfig.VOICES]]]) {
     const row = document.createElement('label'), select = document.createElement('select'); row.textContent = label; select.className = 'field'; select.id = field;
     for (const value of values) { const o = document.createElement('option'); o.value = value; o.textContent = value; select.append(o); } select.value = settings[field]; select.onchange = () => save({ [field]: select.value }); row.append(select); controls.append(row);
   }

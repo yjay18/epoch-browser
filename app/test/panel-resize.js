@@ -7,7 +7,7 @@ let frameId = 0, state, captures = [];
 const handle = { style: {}, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, addEventListener(k, fn) { keys[k] = fn; } };
 const context = { surface: 'panelresize', innerWidth: 6, document: { documentElement: {
   classList: { add: c => classes.add(c), remove: c => classes.delete(c) }, setPointerCapture: id => captures.push(id)
-} }, $: () => handle, call: x => x, dot: { sidebar: { resize: (width, active) => calls.push({ width, active }) }, on: (_event, fn) => { state = fn; } },
+} }, $: () => handle, call: x => x, epoch: { sidebar: { resize: (width, active) => calls.push({ width, active }) }, on: (_event, fn) => { state = fn; } },
   addEventListener: (event, fn) => { handlers[event] = fn; }, requestAnimationFrame: fn => { frames.set(++frameId, fn); return frameId; }, cancelAnimationFrame: id => frames.delete(id) };
 vm.runInNewContext(source.slice(source.indexOf("if (surface === 'panelresize') {")), context);
 state({ width: 400, max: 768 });

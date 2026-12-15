@@ -36,10 +36,10 @@ function probe() {
   const submittable = !form || [...form.querySelectorAll('button[type=submit],input[type=submit],button:not([type])')].some(el => visible(el) && !el.disabled);
   const login = inputs.some(el => el.type === 'password' && visible(el));
   // a code-only step is the 2FA prompt; a code box beside a password is a sign-in form, which login(site) handles
-  return { dotVerification: true, kind: challenge ? 'verification check' : otp && !login ? 'one-time code' : null, login, payment, submittable };
+  return { epochVerification: true, kind: challenge ? 'verification check' : otp && !login ? 'one-time code' : null, login, payment, submittable };
 }
 const source = () => `(${probe})()`;
-async function inspect(page) { try { const r = await page.exec(source()); return r?.dotVerification === true ? r : null; } catch { return null; } }
+async function inspect(page) { try { const r = await page.exec(source()); return r?.epochVerification === true ? r : null; } catch { return null; } }
 async function loginWait(page) {
   const r = await inspect(page);
   return r ? { ...r, kind: r.kind || (r.login ? 'verification check' : null) } : null;

@@ -46,14 +46,14 @@ function sensitiveGuard(sites, refuse, classify) {
     return refuse({ url: location.href, title: document.title }, sites) || (el ? (field(el) ? 'This field contains password, payment or code data.' : '') : scan(document));
   }
   function watch(expected, options) {
-    let s = window.__dotRecallGuard;
+    let s = window.__epochRecallGuard;
     if (!options.start && (!s || s.doc !== document || s.url !== expected || s.token !== options.token)) return 'The document changed.';
     if (!s || s.doc !== document || s.url !== expected || s.token !== options.token) {
       const revoked = s?.doc === document && s.url === expected && s.revoked;
       s?.stop();
-      s = window.__dotRecallGuard = { doc: document, url: expected, token: options.token, revoked: !!revoked, notified: false, roots: new Set(), observers: [], stop() { this.observers.forEach(o => o.disconnect()); this.roots.forEach(r => r.removeEventListener?.('load', this.onload, true)); } };
+      s = window.__epochRecallGuard = { doc: document, url: expected, token: options.token, revoked: !!revoked, notified: false, roots: new Set(), observers: [], stop() { this.observers.forEach(o => o.disconnect()); this.roots.forEach(r => r.removeEventListener?.('load', this.onload, true)); } };
     }
-    const flag = () => { s.stop(); if (!s.notified) { s.notified = true; console.debug('__dotRecallSensitive:' + s.token); } };
+    const flag = () => { s.stop(); if (!s.notified) { s.notified = true; console.debug('__epochRecallSensitive:' + s.token); } };
     // Mutations are checked where they happen (added subtrees, changed controls and frames), never with a whole-document
     // scan: a busy page mutates many times a second. Main re-runs the full check every second (recall.js).
     const changed = r => r.type !== 'attributes' ? Array.from(r.addedNodes || []).some(n => n.querySelectorAll && scan(n))

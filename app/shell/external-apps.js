@@ -30,7 +30,7 @@
       site.textContent = 'From ' + (next.origin || next.host);
       label.hidden = next.private; remember.checked = false;
       text.textContent = 'Always allow ' + next.scheme + ': links from this site';
-      window.dotPanelPresets.addMasks(next.symbols); glyph.innerHTML = window.dotPanelPresets.symbol('external-app');
+      window.epochPanelPresets.addMasks(next.symbols); glyph.innerHTML = window.epochPanelPresets.symbol('external-app');
       sheet.hidden = false; anchorSheet(); syncOverlay(); cancel.focus({ preventScroll: true });
     } else {
       const notice = next.mode === 'notice';
@@ -45,7 +45,7 @@
   async function reply(yes) {
     if (!state?.token) return;
     const token = state.token; open.disabled = cancel.disabled = chip.disabled = true;
-    try { const r = await dotExternalApps.reply(token, yes, !!(yes && state.mode === 'sheet' && !state.private && remember.checked)); if (state?.token === token) render(r.ok || r.error === 'expired' ? { closed: true } : { ...state, mode: 'notice', message: r.message || 'Could not open this app' }); }
+    try { const r = await epochExternalApps.reply(token, yes, !!(yes && state.mode === 'sheet' && !state.private && remember.checked)); if (state?.token === token) render(r.ok || r.error === 'expired' ? { closed: true } : { ...state, mode: 'notice', message: r.message || 'Could not open this app' }); }
     finally { open.disabled = cancel.disabled = false; }
   }
   cancel.onclick = () => reply(false); open.onclick = () => reply(true); chip.onclick = () => reply(true);
@@ -63,7 +63,7 @@
     e.preventDefault(); e.stopImmediatePropagation(); reply(false);
   }, true);
   document.addEventListener('mousedown', e => { if (!sheet.hidden && !e.target.closest('#externalAppSheet,#externalAppChip')) reply(false); });
-  dot.on('external-apps:update', render);
+  epoch.on('external-apps:update', render);
   let reading = false, again = false;
   async function refresh() {
     if (reading) { again = true; return; }
@@ -74,13 +74,13 @@
         // A pushed offer or dismissal always supersedes an older state read.
         // In particular, never repaint a live sheet and reset Remember or focus.
         const before = state;
-        const next = await dotExternalApps.state();
+        const next = await epochExternalApps.state();
         if (state === before && next?.ok && (next.closed || next.token !== before?.token)) render(next);
       } while (again && !state?.closed);
     } finally { reading = false; }
   }
-  dot.on('tabs:update', () => { if (state?.token) void refresh(); });
+  epoch.on('tabs:update', () => { if (state?.token) void refresh(); });
   window.addEventListener('resize', () => { if (!sheet.hidden) anchorSheet(); });
-  window.dotExternalAppsUI = { open: () => !sheet.hidden };
+  window.epochExternalAppsUI = { open: () => !sheet.hidden };
   void refresh();
 })();

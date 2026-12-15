@@ -11,7 +11,7 @@ module.exports = async () => {
   const docs = require('../docs'), store = docs.create({ incognito: true }), d = store.add({ title: 'Pane', markdown: 'Before' });
   const elements = { app: new Node('main'), newTop: new Node('button') }, events = {}, timers = new Map();
   const document = { body: new Node('body'), createElement: tag => new Node(tag), getElementById: id => elements[id] };
-  const window = { DotChatMarkdown: { render: textContent => ({ textContent }) }, addEventListener() {} };
+  const window = { EpochChatMarkdown: { render: textContent => ({ textContent }) }, addEventListener() {} };
   const context = vm.createContext({ window, document, URL, Event: class {}, dispatchEvent() {}, addEventListener() {}, ResizeObserver: class { observe() {} },
     setTimeout: fn => { const id = {}; timers.set(id, fn); return id; }, clearTimeout: id => timers.delete(id) });
   const run = file => vm.runInContext(fs.readFileSync(require.resolve(file), 'utf8'), context);
@@ -20,12 +20,12 @@ module.exports = async () => {
     lock: async (id, dirty) => { store.lock(id, window, dirty); return { ok: true }; },
     update: async p => { try { return { ok: true, doc: store.update(p.id, { title: p.title, markdown: p.markdown }, 'owner', p.expected) }; } catch (e) { return { ok: false, message: e.message }; } }
   };
-  require('./docs-editor-fixture')(window); window.dotDocs = api; run('../pages/docs'); run('../pages/chat-viewer');
+  require('./docs-editor-fixture')(window); window.epochDocs = api; run('../pages/docs'); run('../pages/chat-viewer');
   let bound = null, release, delay, rejectBind = false;
   const chatId = 'aaaaaaaaaaaaaaaa', pages = [{ id: -1, docId: d.id, title: d.title }];
-  let hostRoot; const mount = window.DotDocs.mount;
-  window.DotDocs.mount = (...args) => { hostRoot = args[0]; return mount(...args); };
-  const viewer = window.DotChatViewer.install({ api: { on: (key, fn) => events[key] = fn, viewer: async p => {
+  let hostRoot; const mount = window.EpochDocs.mount;
+  window.EpochDocs.mount = (...args) => { hostRoot = args[0]; return mount(...args); };
+  const viewer = window.EpochChatViewer.install({ api: { on: (key, fn) => events[key] = fn, viewer: async p => {
     if (p.action !== 'bind') return { ok: true };
     if (rejectBind) return { ok: false, message: 'Bind failed' };
     bound = p.chatId; return { ok: true, chatId: bound, pages: bound ? pages : [], active: -1, open: !!bound, ratio: .5 };
@@ -100,7 +100,7 @@ module.exports = async () => {
   const showing = vm.runInContext('(async () => {' + showNew + '})()', context);
   a.equal(fields.get('input').value, ''); release(); delay = null; await showing;
   a.equal(S.chatId, null); a.equal(fields.get('input').value, 'Carried draft');
-  context.viewer = window.DotChatViewer.install({ api: {}, dock: true });
+  context.viewer = window.EpochChatViewer.install({ api: {}, dock: true });
   S.chatId = chatId; fields.get('input').value = 'Dock draft';
   a.equal(await vm.runInContext('newChat()', context), true); a.equal(S.chatId, null); a.equal(fields.get('input').value, '');
 
@@ -115,7 +115,7 @@ module.exports = async () => {
   vm.runInContext(sendSource, context);
   for (const dock of [true, false]) {
     let finishBind;
-    context.viewer = dock ? window.DotChatViewer.install({ api: {}, dock: true }) : {
+    context.viewer = dock ? window.EpochChatViewer.install({ api: {}, dock: true }) : {
       hasDocs: () => false, bind: () => new Promise(resolve => { finishBind = resolve; })
     };
     S.chatId = chatId; S.messages = [{ role: 'assistant', text: 'Previous answer' }];
@@ -151,12 +151,12 @@ module.exports = async () => {
   context.viewer = { hasDocs: () => false, bind: () => new Promise(resolve => { finishBind = resolve; }) };
   S.chatId = chatId;
   let showResult;
-  const show = vm.runInContext("window.dotShowChat({chatId:null,draft:'Expanded draft'})", context).then(ok => { showResult = ok; });
+  const show = vm.runInContext("window.epochShowChat({chatId:null,draft:'Expanded draft'})", context).then(ok => { showResult = ok; });
   await Promise.resolve(); a.equal(showResult, undefined); a.equal(fields.get('input').value, '');
   finishBind(false); await show;
   a.equal(showResult, false, 'a rejected viewer bind is not reported as a successful Expand');
   a.equal(fields.get('input').value, '', 'a rejected Expand does not insert its draft');
-  context.viewer = window.DotChatViewer.install({ api: {}, dock: true });
+  context.viewer = window.EpochChatViewer.install({ api: {}, dock: true });
 
   let seq = 0;
   class Contents extends EventEmitter {

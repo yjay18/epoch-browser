@@ -109,7 +109,7 @@ function fillPage(op, a, fieldKind, describe, classify) {
     // §174: a one-time code box (never a card's security code) lists codes from mail, Epoch TOTP, and 1Password OTP
     const otp = !token && el.tagName === 'INPUT' && !/^(password|hidden|checkbox|radio|submit|button|file)$/i.test(el.type) && !/card|cvv|cvc|csc/i.test(said) &&
       (/\bone-time-code\b/i.test(ac) || /\botp\b|one.?time|verification.?code|security.?code|passcode|\b2fa\b|\bmfa\b|(auth\w*|log.?in|sign.?in|confirm\w*|access)\s*code/i.test(said));
-    if (otp) { window.__dotFillField = el; const r = el.getBoundingClientRect(); return { token: 'one-time-code', otp: true, card: false, login: false, loginField: '', x: r.left, y: r.top, w: r.width, h: r.height }; }
+    if (otp) { window.__epochFillField = el; const r = el.getBoundingClientRect(); return { token: 'one-time-code', otp: true, card: false, login: false, loginField: '', x: r.left, y: r.top, w: r.width, h: r.height }; }
     const root = el.form || document;
     const pws = Array.from(root.querySelectorAll('input[type=password]')).filter(p => usable(p) && !classify(describe(p), true));
     const isNewPw = p => {
@@ -119,23 +119,23 @@ function fillPage(op, a, fieldKind, describe, classify) {
     const hasSignInPw = pws.some(p => !/\bnew-password\b/i.test(p.getAttribute('autocomplete') || ''));
     const hasCardInRoot = Array.from(root.querySelectorAll(FIELDS)).some(f => usable(f) && isCard(tokenOf(f)));
     if (el.tagName === 'INPUT' && el.type === 'password' && !hasCardInRoot && !classify(describe(el), true)) {
-      window.__dotFillField = el;
+      window.__epochFillField = el;
       const r = el.getBoundingClientRect();
       const isNew = isNewPw(el);
-      const forms = window.__dotFillForms || (window.__dotFillForms = new WeakMap());
+      const forms = window.__epochFillForms || (window.__epochFillForms = new WeakMap());
       let formKey = forms.get(root);
-      if (!formKey) { formKey = String((window.__dotFillFormSeq = (window.__dotFillFormSeq || 0) + 1)); forms.set(root, formKey); }
+      if (!formKey) { formKey = String((window.__epochFillFormSeq = (window.__epochFillFormSeq || 0) + 1)); forms.set(root, formKey); }
       return { token: isNew ? 'new-password' : 'current-password', card: false, login: true, loginField: isNew ? 'new-password' : 'password', newPassword: isNew, formKey, otp: false, x: r.left, y: r.top, w: r.width, h: r.height };
     }
     const userLike = !token && el.tagName === 'INPUT' && !/^(password|hidden|checkbox|radio|submit|button|file)$/i.test(el.type) && !hasCardInRoot &&
       (/\busername\b/.test(ac) || ((hasSignInPw || !pws.length) && /\buser(name|id)?\b|user.?name|user.?id|\blogin\b|account.?name|sign.?in/i.test(said)));
     if (userLike && (hasSignInPw || !pws.length)) {
-      window.__dotFillField = el;
+      window.__epochFillField = el;
       const r = el.getBoundingClientRect();
       return { token: 'username', card: false, login: true, loginField: hasSignInPw ? 'username' : 'username-only', otp: false, x: r.left, y: r.top, w: r.width, h: r.height };
     }
     if (!token || token === 'cc-csc') return null;
-    window.__dotFillField = el; // what a pick fills from; the fill checks it still has focus
+    window.__epochFillField = el; // what a pick fills from; the fill checks it still has focus
     const r = el.getBoundingClientRect();
     const login = pws.length > 0; // a sign-in form: the vault's
     const loginField = token === 'email' && !hasCardInRoot ? (hasSignInPw ? 'username' : !pws.length ? 'username-only' : '') : '';
@@ -143,7 +143,7 @@ function fillPage(op, a, fieldKind, describe, classify) {
   }
 
   if (op === 'fill') {
-    const el = window.__dotFillField;
+    const el = window.__epochFillField;
     if (!el || !el.isConnected || el !== document.activeElement || isCard(tokenOf(el)) !== !!a.card) return { ok: false, error: 'moved' };
     const v = a.values || {};
     const low = s => clean(s).toLowerCase();
@@ -188,7 +188,7 @@ function fillPage(op, a, fieldKind, describe, classify) {
       });
       if (!targets.includes(el)) return { ok: false, error: 'moved' };
       for (const p of targets) put(p, a.password);
-      const gf = window.__dotGenForms || (window.__dotGenForms = new WeakMap());
+      const gf = window.__epochGenForms || (window.__epochGenForms = new WeakMap());
       gf.set(root, targets);
       const cands = Array.from(root.querySelectorAll('input:not([type=password])')).filter(f =>
         usable(f) && /^(text|email|tel)$/i.test(f.type) && !isCard(tokenOf(f)) && !classify(describe(f), true) && f.value.trim());

@@ -1,9 +1,9 @@
 // Import controls mounted in the trusted shell. Source strings use textContent; secrets never reach this view.
 'use strict';
-window.DotImportMount = function(root, api, on, closeImport) {
+window.EpochImportMount = function(root, api, on, closeImport) {
 const entered=new WeakSet();
-const enterRows=box=>{if(window.DotPageMotion)return window.DotPageMotion.rows(box);if(!box.children.length||entered.has(box))return;entered.add(box);[...box.children].slice(0,8).forEach((row,i)=>{row.style.animation='page-row var(--t-base) var(--ease-out) backwards';row.style.animationDelay='calc(18ms * '+i+' * var(--motion-k,1))';});};
-const sentence=window.DotCopy?.sentence||(text=>text);
+const enterRows=box=>{if(window.EpochPageMotion)return window.EpochPageMotion.rows(box);if(!box.children.length||entered.has(box))return;entered.add(box);[...box.children].slice(0,8).forEach((row,i)=>{row.style.animation='page-row var(--t-base) var(--ease-out) backwards';row.style.animationDelay='calc(18ms * '+i+' * var(--motion-k,1))';});};
+const sentence=window.EpochCopy?.sentence||(text=>text);
 
 const $ = id => root.querySelector("#" + id);
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -17,7 +17,7 @@ const fail = r => (r && r.message) || (r?.error === 'incognito' ? 'Import is una
 for (const ev of ['dragover', 'drop']) root.addEventListener(ev, e => e.preventDefault());
 
 function sample(cat, s, source) {
-  const row = window.DotImportSamples.describe(cat, s), text = el('span', 'sample-text');
+  const row = window.EpochImportSamples.describe(cat, s), text = el('span', 'sample-text');
   text.append(el('span', 'sample-title', row.title), el('span', 'sample-detail', cat === 'extensions' && source ? source : row.detail));
   const body = el('span', 'sample-body'); body.append(text);
   if (row.badge) { const badge = el('span', 'sample-badge', row.badge); badge.dataset.on = String(s.enabled === true); badge.setAttribute('aria-label', row.badge + ' in source browser'); body.append(badge); }
@@ -45,7 +45,7 @@ function renderCats(box, p, cats, onChange) {
     }
     if (p.errors?.[cat]) wrap.append(el('p', 'sub', p.errors[cat]));
     if (p.limited?.[cat]) wrap.append(el('p', 'sub bad', 'More in the source · limit of ' + count(p.limited[cat], cat)));
-    const rows = (p.samples && p.samples[cat]) || [], list = cat === 'history' ? window.DotImportSamples.distinct(rows) : rows, extensionBoxes = [];
+    const rows = (p.samples && p.samples[cat]) || [], list = cat === 'history' ? window.EpochImportSamples.distinct(rows) : rows, extensionBoxes = [];
     if (cat === 'extensions') cb.addEventListener('change', () => { for (const pick of extensionBoxes) pick.checked = cb.checked; });
     if (list.length) {
       const ul = el('ul', 'samples');

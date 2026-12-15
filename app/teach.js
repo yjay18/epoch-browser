@@ -52,7 +52,7 @@ async function start(P) {
   if (reason) S.bad(reason);
   if (!wc || wc.isDestroyed()) S.bad('Open a web page to record');
   const rec = { steps: [], wc, id, P, ended: false, busy: false, url: '', sequence: 0 };
-  const binding = 'dotTeach' + require('node:crypto').randomBytes(12).toString('hex'), contexts = new Map();
+  const binding = 'epochTeach' + require('node:crypto').randomBytes(12).toString('hex'), contexts = new Map();
   const attached = !wc.debugger.isAttached();
   try { if (attached) wc.debugger.attach('1.3'); } catch { S.bad("Recording couldn't connect to the page debugger"); }
   const send = (method, params) => wc.debugger.sendCommand(method, params);

@@ -5,7 +5,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
   let tab, wc;
   try {
     tab = tabs.openChat(); await loaded(tab); wc = tabs.wcOf(tab);
-    await until('Reasoning picker ready', () => wc.executeJavaScript('!!S.cat && !!window.DotReasoning'));
+    await until('Reasoning picker ready', () => wc.executeJavaScript('!!S.cat && !!window.EpochReasoning'));
     looks.configure({ theme: 'dot-dark' });
     await until('Reasoning picker dark theme', () => wc.executeJavaScript("document.documentElement.dataset.epochTheme==='dot-dark'"));
     await fit(wc, tabs.viewOf(tab).getBounds());

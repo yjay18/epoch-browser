@@ -14,7 +14,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, shell, invoke, BASE })
   const freeze = async (design, look, moment, state = 'start', shape = 1, t = .5) => {
     if (activeLook !== look) { looks.configure({ theme: look === 'light' ? 'dot-light' : 'dot-dark', auto: { ...savedLook.auto, mode: 'off' } }); activeLook = look; }
     const args = { design, look, moment, state, shape, t, time: Date.UTC(2026, 10, 5, 14, 22) };
-    const accepted = await js(`DotThemeHost.freeze(${JSON.stringify(args)})`);
+    const accepted = await js(`EpochThemeHost.freeze(${JSON.stringify(args)})`);
     await until(() => js('window.__frameReady === true'));
     return accepted;
   };
@@ -23,17 +23,17 @@ module.exports = async ({ check, until, tabs, loaded, P0, shell, invoke, BASE })
     made.push(tabs.activeId()); await loaded(tabs.activeId());
     await invoke('themes:set', shell, { patch: { theme: 'dotted', pinned: null, shuffle: true } });
     home = tabs.create({ homeDefault: false }); made.push(home); await loaded(home); wc = tabs.wcOf(home); listen(wc);
-    check('Dotted host is installed on Home', await js("!!window.DotThemeHost && document.querySelector('[data-dotted-clock]') !== null"));
+    check('Dotted host is installed on Home', await js("!!window.EpochThemeHost && document.querySelector('[data-dotted-clock]') !== null"));
     for (const design of R.designs) for (const look of ['dark', 'light']) {
       await freeze(design.id, look, 'launch');
-      const nonblank = await js(`(() => { const c=document.querySelector('.dotted-stage canvas'),gl=c.getContext('webgl2');if(DotThemeHost.status().fallback)return false;const data=gl?new Uint8Array(c.width*c.height*4):c.getContext('2d').getImageData(0,0,c.width,c.height).data;if(gl)gl.readPixels(0,0,c.width,c.height,gl.RGBA,gl.UNSIGNED_BYTE,data);let count=0;for(let i=3;i<data.length;i+=4)if(data[i])count++;return count>100&&(!gl||gl.getError()===gl.NO_ERROR); })()`);
+      const nonblank = await js(`(() => { const c=document.querySelector('.dotted-stage canvas'),gl=c.getContext('webgl2');if(EpochThemeHost.status().fallback)return false;const data=gl?new Uint8Array(c.width*c.height*4):c.getContext('2d').getImageData(0,0,c.width,c.height).data;if(gl)gl.readPixels(0,0,c.width,c.height,gl.RGBA,gl.UNSIGNED_BYTE,data);let count=0;for(let i=3;i<data.length;i+=4)if(data[i])count++;return count>100&&(!gl||gl.getError()===gl.NO_ERROR); })()`);
       check(`Dotted ${design.id} Home is nonblank in ${look}`, nonblank);
       await shot(`${design.id}-${look}-launch`);
       await freeze(design.id, look, 'launch', 'start', 1, 1);
       // Area plus occupied tiles catches a diagonal streak even when its bounding box spans the canvas.
       const coverage = await js(`(() => {
         const c=document.querySelector('.dotted-stage canvas'),gl=c.getContext('webgl2');
-        if(!gl||DotThemeHost.status().fallback)return null;
+        if(!gl||EpochThemeHost.status().fallback)return null;
         const w=c.width,h=c.height,data=new Uint8Array(w*h*4),tiles=new Set();
         gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,data);
         let count=0,minX=w,maxX=0,minY=h,maxY=0;
@@ -48,20 +48,20 @@ module.exports = async ({ check, until, tabs, loaded, P0, shell, invoke, BASE })
       await shot(`${design.id}-${look}-rest`);
     }
     for (let shape = 1; shape <= 5; shape++) check(`Dotted kinetic shape ${shape} renders`, await freeze('kinetic', 'dark', 'launch', 'start', shape));
-    await js('DotThemeHost.freeze(null)');
+    await js('EpochThemeHost.freeze(null)');
     const opened = D.open(P0, D.of(P0).state.dashboards[0].id); dashboard = opened.tabId;
     check('Dotted opens the dashboard in the same tab', dashboard === home);
     await tabs.navigationOf(dashboard); await loaded(dashboard); wc = tabs.wcOf(dashboard); listen(wc);
     await until(() => js("document.querySelectorAll('.widget-card').length > 0"));
     for (const { id } of R.designs) for (const look of ['dark', 'light']) for (const moment of R.moments) {
       await freeze(id, look, moment, 'dash'); await shot(`${id}-${look}-${moment}`);
-      check(`Dotted ${id} ${moment} in ${look} has no GL error`, await js("(() => { const gl=document.querySelector('.dotted-stage canvas').getContext('webgl2');return !DotThemeHost.status().fallback && (!gl || gl.getError()===0); })()"));
+      check(`Dotted ${id} ${moment} in ${look} has no GL error`, await js("(() => { const gl=document.querySelector('.dotted-stage canvas').getContext('webgl2');return !EpochThemeHost.status().fallback && (!gl || gl.getError()===0); })()"));
     }
-    check('Dotted samples real dashboard rectangles', (await js('DotThemeHost.rects()')).length > 0);
-    await js('DotThemeHost.freeze(null)');
+    check('Dotted samples real dashboard rectangles', (await js('EpochThemeHost.rects()')).length > 0);
+    await js('EpochThemeHost.freeze(null)');
     // A plain tab switch must cancel a pending moment and never put up a plugin transition view.
     tabs.activate(made[0]); tabs.activate(dashboard);
-    check('Dotted tab activation has no overlay', !require('../plugin-host').transitions.has(P0.id) && !(await js('DotThemeHost.status().active')));
+    check('Dotted tab activation has no overlay', !require('../plugin-host').transitions.has(P0.id) && !(await js('EpochThemeHost.status().active')));
     await invoke('themes:set', shell, { patch: { pinned: 'nebula' } });
     H.of(P0).arrive('home', Date.now() + 3600000, () => 0);
     check('Dotted pin survives a due arrival', H.of(P0).state.current === 'nebula');
@@ -83,9 +83,9 @@ module.exports = async ({ check, until, tabs, loaded, P0, shell, invoke, BASE })
     try {
       await wc.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
       await freeze('kinetic', 'dark', 'open');
-      check('Dotted reduced motion uses crossfades', await js("DotThemeHost.status().reduced && document.documentElement.dataset.dottedMotion === 'crossfade'"));
+      check('Dotted reduced motion uses crossfades', await js("EpochThemeHost.status().reduced && document.documentElement.dataset.dottedMotion === 'crossfade'"));
     } finally { wc.debugger.detach(); }
-    await js('DotThemeHost.freeze(null)');
+    await js('EpochThemeHost.freeze(null)');
     await invoke('themes:set', shell, { patch: { theme: 'city' } });
     await until(() => tabs.wcOf(next)?.getURL().startsWith('dot-plugin://road/__epoch_home__.html'));
     check('City still uses the protected Road scene', (await tabs.homeState(next)).commands.some(c => c.c.startsWith('/car ')));

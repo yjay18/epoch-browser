@@ -1,11 +1,11 @@
 // Shared, data-only widget contract. Future custom code must use plugin-host's sandbox, never this renderer.
 (function (root) {
   'use strict';
-  const views=()=>typeof module!=='undefined'?require('./widget-view'):root.DotWidgetView;
-  const local=()=>typeof module!=='undefined'?require('./local-widget-kit'):root.DotLocalWidgets;
-  const carousel=()=>typeof module!=='undefined'?require('./carousel-widget'):root.DotCarousel;
-  const carouselMap=()=>typeof module!=='undefined'?require('./carousel-map'):root.DotCarouselMap;
-  const templates=()=>typeof module!=='undefined'?require('./widget-templates'):root.DotWidgetTemplates;
+  const views=()=>typeof module!=='undefined'?require('./widget-view'):root.EpochWidgetView;
+  const local=()=>typeof module!=='undefined'?require('./local-widget-kit'):root.EpochLocalWidgets;
+  const carousel=()=>typeof module!=='undefined'?require('./carousel-widget'):root.EpochCarousel;
+  const carouselMap=()=>typeof module!=='undefined'?require('./carousel-map'):root.EpochCarouselMap;
+  const templates=()=>typeof module!=='undefined'?require('./widget-templates'):root.EpochWidgetTemplates;
   const TYPES = ['stat','chart','table','list','feed','note','checklist','timer','countdown','time-until','clock','weather','links','image','watch','ai','agenda','queue','mail','packages','focus','habit','capture','carousel'];
   const LABELS = Object.fromEntries(TYPES.map(t => [t, t === 'ai' ? 'AI summary' : t === 'time-until' ? 'Time until' : t[0].toUpperCase() + t.slice(1)]));
   // Placement uses aligned logical rows; rendered content determines each row's height.
@@ -58,7 +58,7 @@
     if(start)progress=Math.min(1,Math.max(0,(current-start)/(end-start)));
     return {text:d.label ? d.label+' · '+(passed?'Passed':duration) : passed ? d.until+' passed' : duration+' until '+d.until,...(progress!==undefined?{progress}:{})};
   }
-  const connected = typeof module!=='undefined' ? require('./widget-accounts') : root.DotAccountWidgets;
+  const connected = typeof module!=='undefined' ? require('./widget-accounts') : root.EpochAccountWidgets;
   function data(type, d) {
     if(connected?.types.includes(type)&&plain(d))return connected.data({array,str,bad,plain},type,d);
     if (!TYPES.includes(type) || !plain(d)) bad('unknown widget type or invalid data');
@@ -131,7 +131,7 @@
     if (!plain(w)) bad('invalid widget');
     const out = { id: str(w.id, 80), type: str(w.type, 20), title: str(w.title || w.type, 120), grid: grid(w.grid), data: data(w.type, w.data || defaults(w.type)) };
     if(w.view!==undefined)out.view=views().validate(w.view);
-    if(w.design!==undefined)out.design=(typeof module!=='undefined'?require('./widget-design-css'):root.DotWidgetDesignCSS).design(w.design,carouselMap().canSwitch(out)?['carousel','table']:w.type);
+    if(w.design!==undefined)out.design=(typeof module!=='undefined'?require('./widget-design-css'):root.EpochWidgetDesignCSS).design(w.design,carouselMap().canSwitch(out)?['carousel','table']:w.type);
     if(w.subtitle!==undefined)out.subtitle=str(w.subtitle,200);
     if(w.display!==undefined)out.display=carouselMap().display(out,w.display);
     if(w.template){out.template=str(w.template,120);if(!plain(w.inputs)||JSON.stringify(w.inputs).length>100000)bad('invalid widget inputs');out.inputs=JSON.parse(JSON.stringify(w.inputs));}
@@ -207,7 +207,7 @@
         for(const s of parts){const m=/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(s);if(m){try{p.append(link({title:m[1],url:url(m[2])}));}catch{p.append(doc.createTextNode(s));}}else p.append(/^\*\*/.test(s)?el('strong','',s.slice(2,-2)):/^`/.test(s)?el('code','',s.slice(1,-1)):doc.createTextNode(s));}if(p.tagName.toLowerCase()==='li'){if(!list){list=el('ul');target.append(list);}list.append(p);}else {list=null;target.append(p);}}
     }
     const ask=()=>{const a=el('a','widget-fill','Ask chat to fill this');a.href='#';a.onclick=e=>{e.preventDefault();act('chat');};content.append(a);};
-    const finish=()=>{if(root.DotWidgetViewUI)root.DotWidgetViewUI.decorate(box,original,w,doc,ownerAct,now,()=>render(sourceWidget,doc,sourceAct,now));if(w.meta){const footer=freshness(box,w.meta,doc,act,now),renew=[...actions.children].find(n=>/\bwidget-again\b/.test(n.className));if(renew)footer.append(renew);if(actions.children.length)box.insertBefore?.(footer,actions);else actions.remove?.();}return box;};
+    const finish=()=>{if(root.EpochWidgetViewUI)root.EpochWidgetViewUI.decorate(box,original,w,doc,ownerAct,now,()=>render(sourceWidget,doc,sourceAct,now));if(w.meta){const footer=freshness(box,w.meta,doc,act,now),renew=[...actions.children].find(n=>/\bwidget-again\b/.test(n.className));if(renew)footer.append(renew);if(actions.children.length)box.insertBefore?.(footer,actions);else actions.remove?.();}return box;};
     if (!source(sourceWidget)) { box.setAttribute('data-state','no source');content.append(el('p','widget-meta widget-no-source','No data source'));ask();return finish(); }
     if ((w.recipe || w.computed) && !w.runtime?.hasValue && !(w.runtime?.hasValue===undefined && w.runtime?.status==='idle' && w.runtime?.checkedAt)) {
       box.setAttribute('data-state',w.runtime?.error?'error':'empty');content.append(el('p','widget-meta',w.runtime?.error || 'Not refreshed yet'));
@@ -268,7 +268,7 @@
     return finish();
   }
   const api={ TYPES,LABELS,numeric,alignNumbers,FONTS,SIZES,style,localZone,clockZones,timeUntil,minHeight,layout,plain,bad,str,number,array,url,data,recipe,interval,grid,defaults,source,widget,interact,estimate,render,freshness,view:v=>views().validate(v),templates:templates() };
-  if(typeof module!=='undefined') module.exports=api; else root.DotWidgets=api;
+  if(typeof module!=='undefined') module.exports=api; else root.EpochWidgets=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
 
 if(typeof module!=='undefined' && require.main === module){

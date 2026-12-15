@@ -29,9 +29,9 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports, invoke }) =>
     settings.set('ai', { provider: 'openai-compatible', model: 'w6-chat-model', baseUrl: base + '/v1', mode: 'paid' });
     settings.set('chat.readPages', true); settings.set('agent', { ...savedAgent, steps: 100, checkIn: 0 });
     tab = tabs.create({ url: base + '/fixture' }); await loaded(tab);
-    if (!wr.dockOpen) await S('dot.chat.open()');
+    if (!wr.dockOpen) await S('epoch.chat.open()');
     D = js => wr.dock.webContents.executeJavaScript(js);
-    await until(() => !wr.dock.webContents.isLoading() && D("typeof send === 'function' && !!window.DotChatContext"));
+    await until(() => !wr.dock.webContents.isLoading() && D("typeof send === 'function' && !!window.EpochChatContext"));
     const say = async (text, fresh = true) => {
       await D(`(() => { ${fresh ? 'newChat();' : ''} S.provider='custom';S.model='w6-chat-model';$('input').value=${JSON.stringify(text)};send();return true; })()`);
       await until(() => D('!S.busy && !S.live'), 45000);
@@ -72,7 +72,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports, invoke }) =>
     if (D) await D('newChat();true').catch(() => {});
     settings.set('ai', savedAI); settings.set('chat', savedChat); settings.set('agent', savedAgent);
     if (tab && tabs.has(tab)) tabs.close(tab); if (tabs.has(active)) tabs.activate(active);
-    if (!wasDock && wr.dockOpen) await S('dot.chat.toggle()');
+    if (!wasDock && wr.dockOpen) await S('epoch.chat.toggle()');
     server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
   }
 };

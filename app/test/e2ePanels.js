@@ -28,7 +28,7 @@ module.exports = async ({ S, check, until, sleep, tabs, loaded, P0, mainExports,
     store.set('sidebar', { enabled: true, panels: [{ id: 'overlayone', name: 'Messages', url, zoom: .8 }, { id: 'overlaytwo', name: 'Mail', url }] });
     await until(() => wr.sidebarView?.getVisible());
     const before = { ...tabs.viewOf(id).getBounds() }, pageZoom = tabs.wcOf(id).getZoomFactor();
-    await S(`dot.sidebar.open('overlayone')`);
+    await S(`epoch.sidebar.open('overlayone')`);
     await until(() => wr.panels?.get('overlayone')?.webContents.getURL() === url && !wr.panels.get('overlayone').webContents.isLoading());
     const view = wr.panels.get('overlayone'), wc = view.webContents, bar = wr.panelBar;
     await until(() => !bar.webContents.isLoading() && exec(bar, `typeof sidebarState === 'object' && sidebarState.active === 'overlayone'`));
@@ -38,7 +38,7 @@ module.exports = async ({ S, check, until, sleep, tabs, loaded, P0, mainExports,
     check('58 52 px strip anchors the 760 px overlay', !!await until(() => wr.sidebarView.getBounds().width === 52 && view.getBounds().x === 52 && view.getBounds().width === 760));
     check('58 all compact header controls are accessible', await exec(bar, `['panelMore','panelPin','panelClose'].every(id => document.getElementById(id).checkVisibility() && document.getElementById(id).hasAttribute('aria-label')) && document.getElementById('panelPin').getAttribute('aria-pressed') === 'false'`));
     check('motion panel close uses the shared 28 px icon', await exec(bar, `(()=>{const n=document.getElementById('panelClose'),s=getComputedStyle(n);return n.textContent==='×'&&n.getAttribute('aria-label')==='Close'&&n.title==='Close (Esc)'&&s.width==='28px'&&s.height==='28px';})()`));
-    await S(`dot.sidebar.resize(820, false)`);
+    await S(`epoch.sidebar.resize(820, false)`);
     check('58 panel zoom gives a responsive chat column room', !!await until(() => wc.getZoomFactor() === .8 && wc.executeJavaScript(`innerWidth >= 900 && getComputedStyle(document.getElementById('chat')).display !== 'none'`)));
     check('65 header offers zoom and reload in the overflow menu', await exec(bar, `!!document.getElementById('panelMore') && !document.getElementById('panelZoomOut')`));
     sidebar.action(wr, 'out');
@@ -58,7 +58,7 @@ module.exports = async ({ S, check, until, sleep, tabs, loaded, P0, mainExports,
       { panel: wr.panelId, visible: view.getVisible(), downs, prevented });
     tabs.wcOf(id).sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
     check('58 Esc closes even a pinned panel from the page', !!await until(() => !wr.panelId && !view.getVisible()));
-    await S(`dot.sidebar.open('overlayone')`); wc.focus();
+    await S(`epoch.sidebar.open('overlayone')`); wc.focus();
     // A hidden test window is never the key window, so Electron reports no focused WebContents: stand in for the focus the
     // owner's panel would have, and watch the page get it back.
     const electronWc = require('electron').webContents, realFocused = electronWc.getFocusedWebContents, pageWc = tabs.wcOf(id), realFocus = pageWc.focus;
@@ -68,19 +68,19 @@ module.exports = async ({ S, check, until, sleep, tabs, loaded, P0, mainExports,
       wc.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
       check('58 closing a focused panel returns typing to the page', !!await until(() => !wr.panelId && pageFocused > 0), { panel: wr.panelId, pageFocused });
     } finally { electronWc.getFocusedWebContents = realFocused; pageWc.focus = realFocus; }
-    await S(`dot.sidebar.open('overlaytwo')`); await S(`dot.sidebar.open('overlayone')`);
+    await S(`epoch.sidebar.open('overlaytwo')`); await S(`epoch.sidebar.open('overlayone')`);
     check('58 widths are remembered independently', !!await until(() => view.getBounds().x === 52 && view.getBounds().width === 820) && store.get('sidebar').panels[1].width === 760 && !wr.panelPinned);
     await pageClick(tabs.wcOf(id));
     check('58 an unpinned overlay hides on a page click, which still reaches the page', !!await until(() => !wr.panelId) && downs === 2 && prevented === 0, { panel: wr.panelId, downs, prevented });
-    await S(`dot.sidebar.open('overlayone')`);
+    await S(`epoch.sidebar.open('overlayone')`);
     await exec(wr.sidebarView, `document.querySelector('#panelPins button[aria-label=Messages]').click(); true`);
     await until(() => !wr.panelId);
     check('58 clicking the same strip entry closes it', !wr.panelId);
-    await S(`dot.sidebar.open('${sidebar.PERFORMANCE}')`);
+    await S(`epoch.sidebar.open('${sidebar.PERFORMANCE}')`);
     await until(() => wr.performanceView?.getVisible() && !wr.performanceView.webContents.isLoading());
     const perf = wr.performanceView;
     check('58 Performance is the first strip entry', await exec(wr.sidebarView, `document.getElementById('sidebarStrip').firstElementChild.id === 'performanceOpen'`));
-    check('58 Performance shows live dot gauges and steppers', !!await until(() => exec(perf, `document.querySelectorAll('.dot-gauge circle').length === 2 * (dotPerformance.DOTS + 4) && document.querySelectorAll('.dot-gauge circle.lit').length > 0 && /GB/.test(document.getElementById('ramUsage').textContent) && /%/.test(document.getElementById('cpuUsage').textContent) && performanceTimer != null`)));
+    check('58 Performance shows live dot gauges and steppers', !!await until(() => exec(perf, `document.querySelectorAll('.dot-gauge circle').length === 2 * (epochPerformance.DOTS + 4) && document.querySelectorAll('.dot-gauge circle.lit').length > 0 && /GB/.test(document.getElementById('ramUsage').textContent) && /%/.test(document.getElementById('cpuUsage').textContent) && performanceTimer != null`)));
     await exec(perf, `document.getElementById('ramEnabled').click(); true`);
     await until(() => store.get('limiter').ramGB > 0);
     await exec(perf, `document.querySelector('#ramLimit input').dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true,cancelable:true})); true`);
@@ -90,20 +90,20 @@ module.exports = async ({ S, check, until, sleep, tabs, loaded, P0, mainExports,
     check('58 web panels cannot invoke new owner actions', (await invoke('sidebar:action', wc, { op: 'pin' })).error === 'forbidden' && (await invoke('sidebar:open', wc, { id: sidebar.PERFORMANCE })).error === 'forbidden' && (await invoke('sidebar:edit', wc, { id: 'overlayone' })).error === 'forbidden' && (await invoke('sidebar:save', wc, {})).error === 'forbidden' && (await invoke('limiter:action', wc, { id, op: 'close' })).error === 'forbidden');
     check('65 Performance has a switch and stepper per limiter and available tab actions', await exec(perf, `['ramEnabled','cpuEnabled','sleepEnabled'].every(id => document.getElementById(id).getAttribute('role') === 'switch') && ['ramLimit','cpuLimit','performanceSleep'].every(id => document.querySelector('#' + id + ' [role=spinbutton]') && document.querySelectorAll('#' + id + ' .performance-arrows button').length === 2) && document.querySelector('#performanceTabs button[aria-label^="Close "]') !== null && !document.querySelector('#performanceTabs button[aria-label^="Sleep "]:disabled')`));
     const custom = tabs.create({ url: url + 'custom' }); ids.push(custom); await loaded(custom);
-    await S(`dot.sidebar.close(); dot.sidebar.edit({tabId:${custom},url:${JSON.stringify(url + 'custom')}})`);
+    await S(`epoch.sidebar.close(); epoch.sidebar.edit({tabId:${custom},url:${JSON.stringify(url + 'custom')}})`);
     await until(() => S(`!document.getElementById('panelEditor').hidden`));
     check('65 editor offers built-in dot glyphs', await S(`document.querySelectorAll('#panelIconPicker button').length >= 8`));
     await S(`document.getElementById('panelEditorName').value='Custom icon'; document.querySelector('#panelIconPicker [data-icon=heart]').click(); document.getElementById('panelColorEnabled').click(); document.getElementById('panelColor').value='#ff6a2b'; document.getElementById('panelEditorForm').requestSubmit(); true`);
     check('65 saving turns the tab into a profile panel', !!await until(() => !tabs.has(custom) && store.get('sidebar').panels.some(p => p.name === 'Custom icon' && p.icon.value === 'heart' && p.color === '#ff6a2b')));
     const customId = store.get('sidebar').panels.find(p => p.name === 'Custom icon').id;
-    await S(`dot.sidebar.edit({id:${JSON.stringify(customId)}})`);
+    await S(`epoch.sidebar.edit({id:${JSON.stringify(customId)}})`);
     await until(() => S(`document.getElementById('panelEditorTitle').textContent === 'Edit panel'`));
     await S(`document.getElementById('panelEmoji').value='⭐'; document.getElementById('panelEmoji').dispatchEvent(new Event('input')); document.getElementById('panelEditorForm').requestSubmit(); true`);
     check('65 saved panel icons can be edited later', !!await until(() => store.get('sidebar').panels.find(p => p.id === customId)?.icon.kind === 'emoji'));
-    await S(`dot.sidebar.close()`);
+    await S(`epoch.sidebar.close()`);
     check('58 closed Performance stops polling: its view is freed (§95)', !!await until(() => !wr.performanceView && (!perf.webContents || perf.webContents.isDestroyed())) && !wr.win.contentView.children.includes(perf));
   } finally {
-    await S('dot.sidebar.close()'); store.set('sidebar', saved); store.set('limiter', limiter);
+    await S('epoch.sidebar.close()'); store.set('sidebar', saved); store.set('limiter', limiter);
     for (const id of ids) if (tabs.has(id)) tabs.close(id, { quiet: true });
     if (tabs.has(active)) tabs.activate(active);
     await new Promise(resolve => server.close(resolve));

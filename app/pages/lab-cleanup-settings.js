@@ -1,7 +1,7 @@
 // The settings bridge is the only renderer allowed to list or remove workspaces.
 'use strict';
 (async () => {
-  const api = window.dotInternal, $ = id => document.getElementById(id), section = $('s-lab');
+  const api = window.epochInternal, $ = id => document.getElementById(id), section = $('s-lab');
   if (!api || !section) return;
   const node = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
   const button = (text, fn) => { const b = node('button', 'btn quiet small', text); b.type = 'button'; b.onclick = fn; return b; };
@@ -39,7 +39,7 @@
       const r = await api.labWorkspaces.list(); if (run !== generation) return;
       if (!r.ok) { status(r.message || 'Could not list workspaces'); return; }
       $('labWorkspaces').replaceChildren(...r.workspaces.map(row));
-      window.DotPageMotion?.rows($('labWorkspaces'));
+      window.EpochPageMotion?.rows($('labWorkspaces'));
     } catch { status('Could not list workspaces'); }
   }
   const initial = await api.settings.get();

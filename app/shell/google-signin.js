@@ -1,6 +1,6 @@
 // A failed Google sign-in has one owner action, scoped to the active tab.
 (() => {
-  if (dot.platform === 'win32') return;
+  if (epoch.platform === 'win32') return;
   const bar = document.createElement('div'); bar.id = 'googleSignInBar'; bar.hidden = true;
   bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Google sign-in');
   const dots = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -14,16 +14,16 @@
   const status = document.createElement('span'); status.setAttribute('role', 'status'); status.hidden = true;
   bar.append(dots, button, status); document.getElementById('term').append(bar);
   let tabId = null, dismissed = null, seq = 0, importing = false, reviewId = null;
-  dot.on('prompt:ask', p => {
+  epoch.on('prompt:ask', p => {
     if (importing && p.kind === 'signin-import') reviewId = p.id;
   });
-  dot.on('prompt:settled', p => {
+  epoch.on('prompt:settled', p => {
     if (p.id !== reviewId) return;
     reviewId = null;
     if (p.choice === 'import') { status.hidden = false; status.textContent = 'Importing…'; }
   });
   async function refresh() {
-    const n = ++seq, r = await dot.googleSignIn.state(); if (n !== seq || !r.ok) return;
+    const n = ++seq, r = await epoch.googleSignIn.state(); if (n !== seq || !r.ok) return;
     if (r.tabId !== tabId) { dismissed = null; status.hidden = true; status.textContent = ''; }
     tabId = r.tabId; bar.hidden = !r.rejected || dismissed === tabId;
   }
@@ -33,7 +33,7 @@
     let cancelled = false;
     status.hidden = true; status.textContent = '';
     try {
-      const r = await dot.googleSignIn.import(id);
+      const r = await epoch.googleSignIn.import(id);
       if (id === tabId) {
         cancelled = r.error === 'cancelled';
         status.hidden = r.ok || cancelled;
@@ -60,5 +60,5 @@
     const t = e.target.closest('[data-gsi-title]');
     if (t) { if (!t.title) t.title = t.dataset.gsiTitle; delete t.dataset.gsiTitle; }
   }, true);
-  dot.on('tabs:update', refresh); dot.on('tab:active', refresh); refresh();
+  epoch.on('tabs:update', refresh); epoch.on('tab:active', refresh); refresh();
 })();

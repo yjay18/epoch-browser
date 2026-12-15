@@ -189,7 +189,7 @@
 
   const api = { syllableCount, expectedTimes, createTimer, entranceOffset, WINDOW_S, MIN_SPACING_S };
   if (typeof module === 'object' && module.exports) module.exports = api;
-  else root.DotVizLyricTimer = api;
+  else root.EpochVizLyricTimer = api;
 
   if (typeof require === 'function' && typeof module === 'object' && require.main === module) {
     const assert = require('node:assert/strict');

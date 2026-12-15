@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const { clamp } = DotViz.util;
+  const { clamp } = EpochViz.util;
 
   // Height field shared by the flat map shader and the 3D slab mesh.
   const HEIGHT_GLSL = `
@@ -351,7 +351,7 @@ void main() {
   const P_UNIS = ['u_tilt', 'u_yaw', 'u_zoom', 'u_asp', 'u_yoff', 'u_persp', 'u_hs'];
   const NG = 11; // 0-9 + survey marker
 
-  DotViz.register({
+  EpochViz.register({
     id: 'topography',
     name: 'Topography',
     description: 'A living survey map: bass raises the peaks, the drop sends an earthquake through the land.',
@@ -515,7 +515,7 @@ void main() {
       }
 
       // Lyrics (§285): a bold survey-label face, rasterised once per line.
-      const LB = globalThis.DotVizLyricB?.create(ctx, { family: '"SF Pro Display", "Helvetica Neue", system-ui, "Segoe UI", sans-serif',
+      const LB = globalThis.EpochVizLyricB?.create(ctx, { family: '"SF Pro Display", "Helvetica Neue", system-ui, "Segoe UI", sans-serif',
         weight: 800, upper: true, tracking: 0.06, blur: 0.16, maxSize: 0.36 });
       const lyrTex = LB ? LB.canvases.map(cv => G.createTextureFromCanvas(cv)) : [];
       const lr = new Float32Array(4), la = new Float32Array(4), hr = new Float32Array(4), hb = new Float32Array(4);

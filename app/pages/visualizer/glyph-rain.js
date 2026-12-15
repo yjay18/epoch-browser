@@ -7,7 +7,7 @@
  */
 (function () {
   'use strict';
-  const { clamp, lerp, fract } = DotViz.util;
+  const { clamp, lerp, fract } = EpochViz.util;
 
   // ---------- tiny mat4 helpers (column-major, write into preallocated arrays) ----------
   function persp(o, fovy, asp, n, f) {
@@ -38,7 +38,7 @@
 
   // ---------- post: HDR scene -> (trails) -> 2-level bloom -> ACES composite ----------
   const FS_COMP = `#version 300 es
-${DotVizBloom.HDR}uniform sampler2D u_scene, u_b1, u_b2; uniform float u_k1, u_k2, u_exp, u_time, u_asp; uniform vec3 u_bg;
+${EpochVizBloom.HDR}uniform sampler2D u_scene, u_b1, u_b2; uniform float u_k1, u_k2, u_exp, u_time, u_asp; uniform vec3 u_bg;
 vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14), 0.0, 1.0); }
 void main(){
   vec3 c = texture(u_scene, v_uv).rgb + texture(u_b1, v_uv).rgb * u_k1 + texture(u_b2, v_uv).rgb * u_k2;
@@ -280,7 +280,7 @@ void main(){
   const ROWS = 44, MAXF = 2200, FOV = 1.05, CELL = 0.3, ZN = 3.4, ZF = 46;
   const TAN_HALF = Math.tan(FOV / 2);
 
-  DotViz.register({
+  EpochViz.register({
     id: 'glyph-rain',
     name: 'Glyph rain',
     description: 'Cinematic rain of runes in 3D that accelerates through the build, freezes on the drop and forms a glowing word.',
@@ -294,7 +294,7 @@ void main(){
       const G = ctx.gl;
       const gl = G.gl;
       const rand = ctx.rand;
-      const post = DotVizBloom.makePost(G, FS_COMP);
+      const post = EpochVizBloom.makePost(G, FS_COMP);
       const pRain = G.createProgram(VS_RAIN, FS_GLYPH);
       const pFree = G.createProgram(VS_FREE, FS_GLYPH);
       const pBg = G.createFullscreenProgram(FS_BG);
@@ -433,7 +433,7 @@ void main(){
 
       // Karaoke: the whole line appears dim just before it is sung; the lyric timer lights each word.
       // Line-only words fire on their expected times: on real mixes the vocal onset signal mistimed them (§275).
-      const timer = globalThis.DotVizLyricTimer?.createTimer({ onsets: false });
+      const timer = globalThis.EpochVizLyricTimer?.createTimer({ onsets: false });
       // The rain, flickers, beat words and big-word particles stay in the runic script (lyric words are letters).
       const glyphBase = 0, glyphCount = RUNE_COUNT;
       const randomGlyph = () => glyphBase + ((rand() * glyphCount) | 0);
@@ -454,7 +454,7 @@ void main(){
         const words = line?.words?.length ? line : null;
         if (line?.id !== lineId) {
           lineId = line?.id;
-          const lead = words ? globalThis.DotVizLyricTimer.entranceOffset(line) : 0;
+          const lead = words ? globalThis.EpochVizLyricTimer.entranceOffset(line) : 0;
           // Remove the previous letters before the next row resolves from the runes.
           for (let k = 0; k < MAXF; k++) if (falive[k] && fkind[k] === 0 && flyric[k]) {
             flife[k] = Math.min(flife[k], fage[k] - fdel[k] + 0.16 - lead); fword[k] = -1;

@@ -26,7 +26,7 @@
     const header = el('header'); title = el('h1'); title.id = 'welcomeTitle';
     const closeButton = button('×', () => close()); closeButton.className = 'close-button'; closeButton.setAttribute('aria-label', 'Close');
     header.append(title, closeButton); body = el('div'); body.id = 'welcomeBody'; foot = el('footer'); card.append(header, body, foot);
-    call(dot.welcome.visible(true)); syncOverlay(); card.focus();
+    call(epoch.welcome.visible(true)); syncOverlay(); card.focus();
   }
   async function close(remember = true, restoreFocus = true) {
     resume.hidden = true;
@@ -34,7 +34,7 @@
     const token = ++revision; clearTimeout(frame); moving = true;
     for (const input of card.querySelectorAll('input')) input.value = '';
     // Restore the native page before releasing the callout that owns the example.
-    await call(dot.welcome.visible(false));
+    await call(epoch.welcome.visible(false));
     if (token !== revision) return;
     moving = false;
     mode = ''; overlay.hidden = true; overlay.dataset.mode = '';
@@ -42,7 +42,7 @@
     card.replaceChildren();
     for (const [n, value] of inert) n.inert = value;
     inert = []; syncOverlay(); if (restoreFocus) previousFocus?.focus();
-    if (remember) call(dot.welcome.done());
+    if (remember) call(epoch.welcome.done());
   }
   function offer() {
     enter('offer'); title.textContent = 'Take a quick tour';
@@ -52,7 +52,7 @@
     const choices = [...body.querySelectorAll('[data-choice]')];
     if (choices.some(b => b.disabled)) return;
     for (const b of choices) b.disabled = true;
-    const token = revision, result = await call(dot.welcome.choose(value));
+    const token = revision, result = await call(epoch.welcome.choose(value));
     if (revision !== token) return;
     if (!result.ok) {
       for (const b of choices) b.disabled = false;
@@ -100,14 +100,14 @@
     const savedMode = mode; mode = ''; overlay.hidden = true;
     for (const input of card.querySelectorAll('input')) input.value = '';
     for (const [n, value] of inert) n.inert = value;
-    inert = []; resume.hidden = !aiOn(); call(dot.welcome.visible(false)); syncOverlay();
+    inert = []; resume.hidden = !aiOn(); call(epoch.welcome.visible(false)); syncOverlay();
     resume.onclick = () => {
       if (!aiOn()) { resume.hidden = true; card.replaceChildren(); return; }
       clearTimeout(echoTimer); unecho();
       previousFocus = document.activeElement; resume.hidden = true;
       inert = [...document.body.children].filter(n => n !== overlay).map(n => [n, n.inert]);
       for (const [n] of inert) n.inert = true;
-      mode = savedMode; overlay.hidden = false; call(dot.welcome.visible(true)); syncOverlay(); card.focus();
+      mode = savedMode; overlay.hidden = false; call(epoch.welcome.visible(true)); syncOverlay(); card.focus();
     };
   }
   async function providers() {
@@ -121,7 +121,7 @@
       proceed.disabled = true;
       await close(true, false);
       if (!mode && aiOn()) {
-        const r = await call(dot.settings.open('ai'));
+        const r = await call(epoch.settings.open('ai'));
         if (!r.ok) echo('Open Settings › AI to choose a model', 3500);
       }
     }, 'btn lead');
@@ -131,7 +131,7 @@
     };
     update();
     foot.append(later, proceed);
-    const result = await call(dot.ai.providers());
+    const result = await call(epoch.ai.providers());
     if (token !== revision) return;
     if (!result.ok) { body.textContent = 'Could not load providers'; return; }
     let activeEditor;
@@ -170,7 +170,7 @@
         if (url) {
           const link = el('a', '', p.id === 'ollama' ? 'Open docs' : 'Get a key'); link.href = url;
           link.setAttribute('aria-label', link.textContent + ' · ' + p.label);
-          link.onclick = e => { e.preventDefault(); suspend(); call(dot.tabs.new(url)); }; editor.append(link);
+          link.onclick = e => { e.preventDefault(); suspend(); call(epoch.tabs.new(url)); }; editor.append(link);
         }
         row.append(opener, editor, status);
         row.onsubmit = async e => {
@@ -179,8 +179,8 @@
           save.disabled = true; if (input) input.readOnly = true;
           connected.delete(p.id); paid.delete(p.id); update();
           status.textContent = 'Connecting'; status.dataset.state = '';
-          const saved = input ? await call(window.DotProviderKey.save({ keys: { set: dot.welcome.key } }, p.id, input)) : { ok: true };
-          const checked = saved.ok ? await call(dot.welcome.check(p.id)) : saved;
+          const saved = input ? await call(window.EpochProviderKey.save({ keys: { set: epoch.welcome.key } }, p.id, input)) : { ok: true };
+          const checked = saved.ok ? await call(epoch.welcome.check(p.id)) : saved;
           if (token !== revision) return;
           save.disabled = false; if (input) input.readOnly = false;
           if (!checked.ok || !checked.models?.length) {
@@ -201,7 +201,7 @@
     body.scrollTop = 0;
   }
   function start(enabled) {
-    enter('tour'); starting = call(dot.welcome.route('start', true)); steps = window.DotTour.steps(typeof enabled === 'boolean' ? enabled : aiOn()); index = 0;
+    enter('tour'); starting = call(epoch.welcome.route('start', true)); steps = window.EpochTour.steps(typeof enabled === 'boolean' ? enabled : aiOn()); index = 0;
     const text = el('p'); text.id = 'tourText'; body.append(text); card.setAttribute('aria-describedby', 'tourText');
     const count = el('span', 'tour-count'); count.id = 'tourCount';
     back = button('Back', () => move(-1)); back.id = 'tourBack';
@@ -217,7 +217,7 @@
     moving = true; next.disabled = true; back.disabled = true;
     // Keep the example's step showing until main has removed the page or its look.
     if (['shield', 'restyle'].includes(from) && to !== 'restyle') {
-      const result = await call(dot.welcome.route(to === 'shield' ? 'shield' : 'shell', true));
+      const result = await call(epoch.welcome.route(to === 'shield' ? 'shield' : 'shell', true));
       if (token !== revision || mode !== 'tour') return;
       if (!result.ok) { moving = false; back.disabled = index === 0; position(); return; }
     }
@@ -228,16 +228,16 @@
   async function quick() {
     if (moving) return;
     const token = ++revision; moving = true; next.disabled = true; back.disabled = true;
-    const result = await call(dot.welcome.route('shell', true));
+    const result = await call(epoch.welcome.route('shell', true));
     if (token !== revision || mode !== 'tour') return;
     moving = false;
     if (!result.ok) return;
-    steps = window.DotTour.steps(false); index = Math.min(index, steps.length - 1); paint();
+    steps = window.EpochTour.steps(false); index = Math.min(index, steps.length - 1); paint();
   }
   function paint() {
     revision++; remoteRect = null; lastPoll = 0; ready = false; attempts = 0;
     const step = steps[index]; overlay.dataset.step = String(index); overlay.dataset.total = String(steps.length);
-    overlay.dataset.target = step.target; overlay.dataset.route = step.route; title.textContent = step.title; $('#tourText').textContent = window.DotShortcuts.display(step.text, dot.platform);
+    overlay.dataset.target = step.target; overlay.dataset.route = step.route; title.textContent = step.title; $('#tourText').textContent = window.EpochShortcuts.display(step.text, epoch.platform);
     $('#tourCount').textContent = `${index + 1} / ${steps.length}`;
     back.disabled = index === 0; next.textContent = index === steps.length - 1 ? 'Finish' : 'Next';
     // AI disabled from another window: never retain steps describing unavailable actions.
@@ -249,7 +249,7 @@
     const token = revision, step = steps[index]; polling = true; lastPoll = performance.now();
     await starting;
     if (revision !== token || mode !== 'tour') { polling = false; return; }
-    const r = await call(dot.welcome.route(step.route, navigate));
+    const r = await call(epoch.welcome.route(step.route, navigate));
     if (revision === token) {
       remoteRect = r.ok ? r.rect : null;
       ready = r.ok && r.ready === true || ++attempts >= 20;
@@ -262,7 +262,7 @@
     const step = steps[index], target = document.querySelector(`[data-tour="${step.target}"]`);
     const painted = target && getComputedStyle(target);
     const box = step.route === 'ai' ? remoteRect : target?.getClientRects().length && painted.visibility !== 'hidden' && painted.opacity !== '0' ? target.getBoundingClientRect() : null;
-    const layout = window.DotTourLayout.place(ready ? box : null, card.offsetWidth, card.offsetHeight, innerWidth, innerHeight, step.placement);
+    const layout = window.EpochTourLayout.place(ready ? box : null, card.offsetWidth, card.offsetHeight, innerWidth, innerHeight, step.placement);
     overlay.dataset.centered = String(!layout.visible); overlay.dataset.ready = String(ready);
     next.disabled = !ready; spot.hidden = !layout.visible;
     if (layout.visible) Object.assign(spot.style, { left:`${Math.max(0,box.x - 4)}px`, top:`${Math.max(0,box.y - 4)}px`, width:`${Math.min(box.width + 8, innerWidth)}px`, height:`${Math.min(box.height + 8, innerHeight)}px` });
@@ -310,5 +310,5 @@
   }).observe(document.documentElement, { attributes:true, attributeFilter:['data-epoch-ai'] });
   addEventListener('resize', position);
   addEventListener('scroll', position, true);
-  window.dotWelcome = { show, start, close, active: () => !!mode, sheetOpen: () => !!mode && mode !== 'tour', tourOpen: () => mode === 'tour' };
+  window.epochWelcome = { show, start, close, active: () => !!mode, sheetOpen: () => !!mode && mode !== 'tour', tourOpen: () => mode === 'tour' };
 })();

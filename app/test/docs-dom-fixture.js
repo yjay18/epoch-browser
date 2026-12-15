@@ -60,5 +60,5 @@ module.exports = () => {
     }; }
 
   };
-  return { Node, document, window: { getSelection: () => selection, DotDocsBlocks: require('../pages/docs-blocks'), DotChatMarkdown: require('../pages/chat-markdown') } };
+  return { Node, document, window: { getSelection: () => selection, EpochDocsBlocks: require('../pages/docs-blocks'), EpochChatMarkdown: require('../pages/chat-markdown') } };
 };

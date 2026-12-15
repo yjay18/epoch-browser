@@ -5,9 +5,9 @@ module.exports = async ({ wc, store, id, check, until, label, selector = '.doc-e
   const run = code => wc.executeJavaScript(code), sel = JSON.stringify(selector);
   // sendInputEvent takes Electron accelerator names (Right, Down) and is queued apart from insertText, so wait for its keyup.
   const key = async (keyCode, modifiers = []) => {
-    const seen = await run("window.dotKeyups ??= (addEventListener('keyup', () => window.dotKeyups++, true), 0)");
+    const seen = await run("window.epochKeyups ??= (addEventListener('keyup', () => window.epochKeyups++, true), 0)");
     wc.focus(); for (const type of ['keyDown', 'keyUp']) wc.sendInputEvent({ type, keyCode, modifiers });
-    await until(() => run(`window.dotKeyups > ${seen}`));
+    await until(() => run(`window.epochKeyups > ${seen}`));
   };
   const type = async text => { wc.focus(); await wc.insertText(text); };
   await run(replace(selector, '', true)); await type('## '); await type('Live heading');

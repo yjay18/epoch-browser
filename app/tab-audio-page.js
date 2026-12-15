@@ -1,7 +1,7 @@
 // Runs only in Epoch's dedicated isolated world. There is no main-world bridge or page IPC.
 'use strict';
 function tabAudioPage(op, arg = {}) {
-  const key = '__dotTabAudio';
+  const key = '__epochTabAudio';
   if (op === 'fallback') { globalThis[key]?.fallback(); return true; }
   if (op === 'stop') { globalThis[key]?.close(); delete globalThis[key]; return true; }
   if (op === 'finish') return globalThis[key]?.finish() || [];
@@ -85,4 +85,4 @@ function tabAudioPage(op, arg = {}) {
   scan(); context.resume().then(() => { if (!arg.streaming) record(); }).catch(() => { s.error = 'Audio capture is unavailable'; s.close(); }); return true;
 }
 // Poll without sending the entire recorder source through the debugger on every read.
-module.exports = { PCM_RATE: 16000, tabAudioPage, POLL: 'globalThis.__dotTabAudio?.poll() ?? null' };
+module.exports = { PCM_RATE: 16000, tabAudioPage, POLL: 'globalThis.__epochTabAudio?.poll() ?? null' };

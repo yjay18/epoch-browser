@@ -1011,7 +1011,7 @@ async function e2e() {
     check('throwaway profile', userData.includes('epoch-test-'), userData);
     const shell = webContents.getAllWebContents().find(w => w.getURL().endsWith('/shell/index.html'));
     const S = js => shell.executeJavaScript(js, true);
-    await S("window.__asks = []; window.dot.on('prompt:ask', p => window.__asks.push(p)); true");
+    await S("window.__asks = []; window.epoch.on('prompt:ask', p => window.__asks.push(p)); true");
     check('register skipped the socket in test mode', !fs.existsSync(path.join(userData, DISCOVERY)));
     const { socket } = await start(register.ctx);
     check('socket under the throwaway profile', socket.startsWith(userData) || socket.startsWith(require('node:os').tmpdir()), socket);
@@ -1041,7 +1041,7 @@ async function e2e() {
     const first = tool('ghost_list');
     let ask = await card();
     check('approval card in the bar', ask && ask.kind === 'mcp' && ask.origin === 'e2e-agent' && ask.safe === 'later', ask);
-    await S(`window.dot.prompt.reply(${JSON.stringify(ask && ask.id)}, 'deny')`);
+    await S(`window.epoch.prompt.reply(${JSON.stringify(ask && ask.id)}, 'deny')`);
     check('denied agent gets an error', /not approved/.test(body(await first)));
     child.stdin.end(); await new Promise(r => child.on('exit', r));
 
@@ -1050,7 +1050,7 @@ async function e2e() {
     child.stdout.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const m = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1); const w = waits.get(m.id); if (w) { waits.delete(m.id); w(m); } } });
     const second = tool('ghost_open', { url: BASE });
     ask = await card();
-    await S(`window.dot.prompt.reply(${JSON.stringify(ask && ask.id)}, 'allow')`);
+    await S(`window.epoch.prompt.reply(${JSON.stringify(ask && ask.id)}, 'allow')`);
     const opened = await second;
     check('approved: token saved 0600 for the bridge', fs.existsSync(tokenFile) && (fs.statSync(tokenFile).mode & 0o777) === 0o600);
     check('approved agent listed for settings', registry.list().some(a => a.name === 'e2e-agent'));
@@ -1064,7 +1064,7 @@ async function e2e() {
       const consoleRead = tool('devtools_console', { id, level: 'error' });
       const devPrompt = await card();
       check('MCP developer tools prompt names the site', devPrompt?.text.includes('wants to use developer tools on ' + new URL(BASE).host));
-      await S(`window.dot.prompt.reply(${JSON.stringify(devPrompt?.id)}, 'allow')`);
+      await S(`window.epoch.prompt.reply(${JSON.stringify(devPrompt?.id)}, 'allow')`);
       const consoleOutput = body(await consoleRead);
       check('Approved MCP console returns the fixture error', consoleOutput.includes('fixture console error'), consoleOutput);
       const ran = body(await tool('devtools_eval', { id, expression: '6 * 7' }));
@@ -1072,7 +1072,7 @@ async function e2e() {
       const other = JSON.parse(body(await tool('ghost_open', { url: BASE.replace('127.0.0.1', 'localhost') }))).id;
       const declined = tool('devtools_console', { id: other });
       const deny = await card();
-      await S(`window.dot.prompt.reply(${JSON.stringify(deny?.id)}, 'deny')`);
+      await S(`window.epoch.prompt.reply(${JSON.stringify(deny?.id)}, 'deny')`);
       check('MCP honours No', (await declined).isError && body(await tool('devtools_console', { id: other })).includes('The owner declined'));
       await tool('ghost_close', { id: other });
       // §420: a field in another origin's frame in this process (google.com inside flow.google.com) has no debugger handle
@@ -1098,7 +1098,7 @@ async function e2e() {
         const respond = async choice => {
           const ask = await card();
           if (!ask) throw Error('missing upload card');
-          await S('window.dot.prompt.reply(' + JSON.stringify(ask.id) + ',' + JSON.stringify(choice) + ')');
+          await S('window.epoch.prompt.reply(' + JSON.stringify(ask.id) + ',' + JSON.stringify(choice) + ')');
           return ask;
         };
         check('frame upload requires takeover',body(await upload(first,'Embedded')).includes('request_takeover'));
@@ -1110,7 +1110,7 @@ async function e2e() {
         const shown = await card();
         check('upload card has site, full path and size',shown?.text.includes(new URL(BASE).origin) && shown.text.includes(first + ' (7\u00a0bytes)'));
         fs.writeFileSync(first,'replacement');
-        await S('window.dot.prompt.reply(' + JSON.stringify(shown?.id) + ',"always")');
+        await S('window.epoch.prompt.reply(' + JSON.stringify(shown?.id) + ',"always")');
         check('upload installs the checked bytes',!(await pending).isError && (await page()).title === 'checked');
         check('approved folder skips card',!(await upload(first)).isError && (await page()).title === 'replacement');
         fs.writeFileSync(first,'no field');
@@ -1118,7 +1118,7 @@ async function e2e() {
         const old = upload(other);
         const oldCard = await card();
         await require('./ghost').get(id).navigate(BASE);
-        await S('window.dot.prompt.reply(' + JSON.stringify(oldCard?.id) + ',"once")');
+        await S('window.epoch.prompt.reply(' + JSON.stringify(oldCard?.id) + ',"once")');
         check('reloaded upload document is stale',body(await old).includes('page changed') && (await page()).title === 'Fixture');
         const outside = upload(other);
         await respond('deny');
@@ -1188,7 +1188,7 @@ async function e2e() {
       if (lv) await require('./takeover').handBack(Pl, { taskId: lv.id });
       const la = await card();
       check('login asks the owner for that site first', la && la.kind === 'mcp' && /sign in to 127\.0\.0\.1/.test(la.text), la);
-      await S(`window.dot.prompt.reply(${JSON.stringify(la && la.id)}, 'allow')`);
+      await S(`window.epoch.prompt.reply(${JSON.stringify(la && la.id)}, 'allow')`);
       check('login without a saved login fails cleanly', (await lg).isError);
       check('ghost_close', !(await tool('ghost_close', { id })).isError && !require('./ghost').get(id));
       // pass 4.5 (17.6.3, integrator): Pause holds the next call over the real bridge; hand back returns it with the hand-back
@@ -1217,16 +1217,16 @@ async function e2e() {
       const held = tool('ghost_read', { id: id2 }).then(x => { heldDone = true; return x; });
       await new Promise(r => setTimeout(r, 1200));
       check('a call made while paused is held (no timeout on Epoch\'s side)', !heldDone && tk.list(Pm).some(t => t.ownerKind === 'mcp' && t.state === 'paused'));
-      await S(`dot.takeover.handBack({ note: 'carry on' })`);
+      await S(`epoch.takeover.handBack({ note: 'carry on' })`);
       const hr = await held, items = (hr && hr.content) || [];
       const hbAt = items.findIndex(c => c.type === 'text' && /^\[hand-back\]/.test(c.text));
       check('after hand back it returns its result plus the hand-back summary (pictures after it)', !hr.isError && /tangerine/.test(body(hr)) && hbAt === 1
         && /carry on/.test(items[1].text) && items.slice(2).every(c => c.type === 'image'), items.map(c => c.type + ':' + String(c.text || '').slice(0, 60)));
-      await S(`dot.takeover.pause('pause')`);
+      await S(`epoch.takeover.pause('pause')`);
       const held2 = tool('ghost_read', { id: id2 });
       await new Promise(r => setTimeout(r, 300));
       const tid = (tk.list(Pm).find(t => t.ownerKind === 'mcp') || {}).id;
-      await S(`dot.takeover.stop(${JSON.stringify(tid)})`);
+      await S(`epoch.takeover.stop(${JSON.stringify(tid)})`);
       const sr = await held2;
       check('stop while paused: the held call says "stopped by the owner"', sr && sr.isError && /stopped by the owner/.test(body(sr)), sr);
       const closeId = JSON.parse(body(await tool('ghost_open', { url: BASE, visible: true }))).id;
@@ -1242,7 +1242,7 @@ async function e2e() {
     const again = tool('ghost_list');
     ask = await card();
     check('revoked agent must be approved again', ask && ask.kind === 'mcp', ask);
-    await S(`window.dot.prompt.reply(${JSON.stringify(ask && ask.id)}, 'deny')`);
+    await S(`window.epoch.prompt.reply(${JSON.stringify(ask && ask.id)}, 'deny')`);
     check('...and is refused on deny', /not approved/.test(body(await again)));
   } catch (e) { check('no exception', false, String(e && e.stack || e)); }
   finally { try { child && child.stdin.end(); } catch {} stop(); server.close(); done(); }

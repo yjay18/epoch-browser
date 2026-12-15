@@ -29,7 +29,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     await S(`document.querySelector('#blocked').click(); true`);
     check('A shield uses the overlay and exposes permissions, zoom, data and safety', !!await until(() => S(`!document.querySelector('#shieldMenu').hidden && document.querySelectorAll('#sitePermissions select').length === 0 && document.querySelector('#siteAllPermissions').textContent === 'All permissions…' && document.querySelector('#shieldDomain').textContent === new URL(active().url).host && document.querySelector('#siteSafe').textContent === 'Safe Browsing · On'`)) && Wr.overlayOpen);
     const target = { tabId: first, url: base + '/one' };
-    let r = await S(`dot.site.set(${JSON.stringify(target)}, {op:'permission',permission:'notifications',value:'deny'})`);
+    let r = await S(`epoch.site.set(${JSON.stringify(target)}, {op:'permission',permission:'notifications',value:'deny'})`);
     check('A permission edits use the existing store', r.ok && require('../permissions').of(P0).origins.get(base)?.notifications === 'deny', r);
     await loaded(first);
     await S("closeShield();document.querySelector('#blocked').click();true");
@@ -51,10 +51,10 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     await S("document.getElementById('siteSavePermissions').click();true");
     check('406 A retry persists the choice without the refused allowance', !!await until(() => S("!document.getElementById('sitePending').checkVisibility() && !document.getElementById('siteClear').disabled")) &&
       !permissionStore.pending.has(base) && !onDisk());
-    r = await S(`dot.site.set(${JSON.stringify(target)}, {op:'zoom',value:'in'})`);
+    r = await S(`epoch.site.set(${JSON.stringify(target)}, {op:'zoom',value:'in'})`);
     check('A zoom uses nav-extras and resets', r.ok && W(first).getZoomFactor() > 1);
-    await S(`dot.site.set(${JSON.stringify(target)}, {op:'zoom',value:'reset'})`);
-    r = await S(`dot.site.set(${JSON.stringify(target)}, {op:'clear'})`);
+    await S(`epoch.site.set(${JSON.stringify(target)}, {op:'zoom',value:'reset'})`);
+    r = await S(`epoch.site.set(${JSON.stringify(target)}, {op:'clear'})`);
     check('A site clearing requires confirmation in main', !r.ok && await W(first).executeJavaScript(`localStorage.getItem('phaseA') === 'kept'`));
     await W(first).session.cookies.set({ url: base, name: 'phaseA-clear', value: 'local-only' });
     const otherOrigin = base.replace('127.0.0.1', 'localhost');
@@ -71,7 +71,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
       && (await W(first).session.cookies.get({ url: otherOrigin, name: 'phaseA-keep' })).length === 1);
     await loaded(first);
     tabs.activate(second);
-    r = await S(`dot.site.set(${JSON.stringify(target)}, {op:'clear',confirmed:true})`);
+    r = await S(`epoch.site.set(${JSON.stringify(target)}, {op:'clear',confirmed:true})`);
     check('A a stale shield cannot clear another tab', !r.ok);
     check('A web pages cannot invoke site or limiter IPC', (await invoke('site:set', W(second), { ...target, op: 'agent', value: 'never' })).error === 'forbidden'
       && (await invoke('limiter:status', W(second))).error === 'forbidden');
@@ -85,11 +85,11 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     const menu = require('electron').Menu.getApplicationMenu(), accelerators = menu.items.flatMap(i => i.submenu?.items || []);
     check('A sidebar has one unclashed shortcut', accelerators.filter(i => i.accelerator === 'CmdOrCtrl+Shift+S').length === 1);
     store.set('sidebar', { enabled: true, width: 400, panels: [{ id: 'fixture', name: 'Messages', url: base + '/panel' }] });
-    r = await S(`dot.sidebar.open('fixture')`);
+    r = await S(`epoch.sidebar.open('fixture')`);
     check('A panel opens in a separate sandboxed view beside the page', r.ok && !!await until(() => Wr.panels?.get('fixture')?.webContents.getURL() === base + '/panel'));
     const panel = Wr.panels.get('fixture'), wc = panel.webContents;
     await until(() => !wc.isLoading());
-    check('A panels share tab security and Chrome hints without an Epoch API', await wc.executeJavaScript(`typeof dot === 'undefined' && typeof require === 'undefined' && !/Electron|Epoch\\//.test(navigator.userAgent) && !!navigator.userAgentData`)
+    check('A panels share tab security and Chrome hints without an Epoch API', await wc.executeJavaScript(`typeof epoch === 'undefined' && typeof require === 'undefined' && !/Electron|Epoch\\//.test(navigator.userAgent) && !!navigator.userAgentData`)
       && wc.getLastWebPreferences().sandbox && wc.getLastWebPreferences().contextIsolation && !wc.getLastWebPreferences().nodeIntegration);
     check('A panels never enter tabs, page adapters or MCP targets', require('../tabs').managerOf(wc) === null && tabs.idOf(wc) === null
       && (await invoke('site:get', wc, target)).error === 'forbidden');
@@ -104,7 +104,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     await wc.session.cookies.set({ url: base, name: 'phaseA-panel', value: 'test-only', expirationDate: Date.now() / 1000 + 3600 });
     check('A panel cookies are shared with tabs and isolated from other profiles', (await W(first).session.cookies.get({ name: 'phaseA-panel' })).length === 1
       && (!PB || !(await sidebar.sessionFor(PB, 'fixture').cookies.get({ name: 'phaseA-panel' })).length));
-    await S(`dot.sidebar.close()`); await S(`dot.sidebar.open('fixture')`);
+    await S(`epoch.sidebar.close()`); await S(`epoch.sidebar.open('fixture')`);
     check('A closing and reopening keeps the panel session', Wr.panels.get('fixture') === panel && (await wc.session.cookies.get({ name: 'phaseA-panel' })).length === 1);
     check('A panels use the persistent profile session', wc.session === require('../spaces').of(P0).sessionFor(tabs.currentSpace()));
     plugins.of(P0).configure({ layout: { position: 'top', verticalTabs: true, autoHide: false, compact: false } });
@@ -112,21 +112,21 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     await S(`document.querySelector('#sidebarToggle').click(); true`);
     check('A sidebar button works with a vertical rail', !!await until(() => !store.get('sidebar').enabled && Wr.tabRail.getBounds().x === 0));
     await S(`document.querySelector('#sidebarToggle').click(); true`);
-    await until(() => store.get('sidebar').enabled); await S(`dot.sidebar.open('fixture')`);
+    await until(() => store.get('sidebar').enabled); await S(`epoch.sidebar.open('fixture')`);
     plugins.of(P0).configure({ layout: { position: 'bottom', verticalTabs: true, autoHide: false, compact: false } });
     await S(`document.querySelector('#sidebarToggle').click(); true`);
     check('A sidebar button works in the bottom bar', !!await until(() => !store.get('sidebar').enabled && S(`document.documentElement.classList.contains('bar-bottom') && document.querySelector('#sidebarToggle').getBoundingClientRect().width > 0`)));
     await S(`document.querySelector('#sidebarToggle').click(); true`); await until(() => store.get('sidebar').enabled);
     plugins.of(P0).configure({ layout: { position: 'top', verticalTabs: true, autoHide: false, compact: false } });
-    await S(`dot.sidebar.open('fixture')`);
+    await S(`epoch.sidebar.open('fixture')`);
     tabs.split(first, second);
     check('A split panes keep their frame under the overlay', !!await until(() => Wr.tabs.viewOf(first).getBounds().x === 236 && Wr.tabs.viewOf(second).getBounds().x > Wr.tabs.viewOf(first).getBounds().x));
     tabs.unsplit(first); tabs.activate(first); // leaving the split shows its other side; the checks below act on first with second hidden
     mainExports.toggleFullScreen(P0, true);
     check('A sidebar and panel survive macOS full screen layout', Wr.sidebarView.getVisible() && panel.getVisible());
     mainExports.toggleFullScreen(P0, false);
-    await S(`dot.sidebar.close(); dot.sidebar.quick()`);
-    check('A quick settings links to Performance and keeps Phase B controls', !!await until(() => S(`!document.querySelector('#quickSettings').hidden && !!window.dotQuickSettings && !!document.querySelector('#quickPerformance')`))
+    await S(`epoch.sidebar.close(); epoch.sidebar.quick()`);
+    check('A quick settings links to Performance and keeps Phase B controls', !!await until(() => S(`!document.querySelector('#quickSettings').hidden && !!window.epochQuickSettings && !!document.querySelector('#quickPerformance')`))
       && await S(`!document.querySelector('#quickReader').hidden && !document.querySelector('#quickTranslate').hidden`));
     check('65 quick settings has purpose groups, switches and one panel link', await S(`document.querySelectorAll('#quickSettings fieldset').length === 3 && document.querySelectorAll('#quickSettings input[type=checkbox]:not([role=switch])').length === 0 && document.getElementById('readingLanguage').tagName === 'SELECT' && document.getElementById('quickManage').textContent === 'Manage panels' && !document.getElementById('panelPresets')`));
     check('motion quick settings keeps reading actions with the page without dimming', await S(`document.getElementById('quickReadingSave').closest('fieldset').id==='quickPage' && !document.body.classList.contains('dimmed') && ['bookmarkFolder','readingLanguage'].every(id=>document.getElementById(id).hidden && document.getElementById(id+'Button').getAttribute('aria-haspopup')==='listbox')`));
@@ -140,7 +140,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     await ps.executeJavaScript(`document.querySelector('#sidebarCustom').open = true; document.querySelector('#sidebarName').value = 'Local panel'; document.querySelector('#sidebarUrl').value = ${JSON.stringify(base + '/custom-panel')}; document.querySelector('#sidebarAdd').requestSubmit(); true`);
     check('A Custom still adds a local web panel', !!await until(() => store.get('sidebar').panels.some(p => p.name === 'Local panel')));
     tabs.close(panelSettings); tabs.activate(first);
-    await S(`dot.sidebar.close(); dot.sidebar.quick()`);
+    await S(`epoch.sidebar.close(); epoch.sidebar.quick()`);
     await until(() => S(`!document.querySelector('#quickSettings').hidden`));
     await S(`document.querySelector('#quickTeach').click(); true`);
     check('A teaching is stored only in this profile', !!await until(() => store.get('teaching').recording) && (!PB || settings.of(PB).get('teaching').recording === false));
@@ -161,7 +161,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     check('A foreground activation restores frame rate', off ? W(second).getFrameRate() === frameRate : !W(second).getBackgroundThrottling());
     if (!off) W(second).setBackgroundThrottling(throttling);
     store.set('limiter', saved.limiter); tabs.activate(first);
-    await S(`dot.sidebar.close(); dot.sidebar.quick()`);
+    await S(`epoch.sidebar.close(); epoch.sidebar.quick()`);
     await until(() => S(`!document.querySelector('#quickSettings').hidden`));
     permissionStore.remember(base, ['notifications'], 'deny');
     await S(`document.querySelector('#quickManage').click(); true`);
@@ -183,7 +183,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
       check('406 Settings retries without reviving an old grant', !!await until(() => admin('!' + retry + " && document.getElementById('st-permissions').textContent.includes('saved')")) && !onDisk());
       tabs.close(manage.id, { quiet: true }); tabs.activate(first);
     }
-    await S(`dotPhaseA.closeQuick(); true`);
+    await S(`epochPhaseA.closeQuick(); true`);
     const old = W(second); await old.executeJavaScript(`history.pushState({},'', '/two-next'); true`); await sleep(50);
     const history = old.navigationHistory.getAllEntries();
     check('A active tabs cannot sleep', await tabs.discard(first) === false);
@@ -205,13 +205,13 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     const opened = await require('../incognito').open(P0); inc = mainExports.windowOf(require('../incognito').childOf(P0));
     if (opened.ok && inc) {
       const I = js => inc.shellView.webContents.executeJavaScript(js);
-      await until(() => I("typeof dot?.sidebar?.state === 'function'"));
-      check('A incognito has no panels and cannot enable persistence', !(await I('dot.sidebar.state()')).enabled && (await I('dot.sidebar.toggle()')).error === 'incognito'
-        && (await I(`dot.sidebar.open('fixture')`)).error === 'incognito' && (await I(`dot.sidebar.action('pin')`)).error === 'incognito' && JSON.stringify(store.get('sidebar')) === JSON.stringify(incSettings));
+      await until(() => I("typeof epoch?.sidebar?.state === 'function'"));
+      check('A incognito has no panels and cannot enable persistence', !(await I('epoch.sidebar.state()')).enabled && (await I('epoch.sidebar.toggle()')).error === 'incognito'
+        && (await I(`epoch.sidebar.open('fixture')`)).error === 'incognito' && (await I(`epoch.sidebar.action('pin')`)).error === 'incognito' && JSON.stringify(store.get('sidebar')) === JSON.stringify(incSettings));
     } else check('A incognito fixture opened', false, opened);
   } finally {
     if (inc?.win && !inc.win.isDestroyed()) inc.win.close();
-    await S(`dotPhaseA.closeQuick(); closeShield(); true`);
+    await S(`epochPhaseA.closeQuick(); closeShield(); true`);
     for (const [k, v] of Object.entries(saved)) store.set(k, v);
     plugins.of(P0).configure({ layout: layoutSaved });
     for (const id of ids) if (tabs.has(id)) tabs.close(id, { quiet: true });

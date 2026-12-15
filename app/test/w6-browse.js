@@ -17,7 +17,7 @@ async function promptOrdering() {
   const replies = [];
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../shell/external-apps.js'), 'utf8'), {
     URLSearchParams, location: { search: '' }, window: { addEventListener() {} }, document, syncOverlay() {},
-    dot: { on: (id, cb) => { events[id] = cb; } }, dotExternalApps: {
+    epoch: { on: (id, cb) => { events[id] = cb; } }, epochExternalApps: {
       state: () => new Promise(resolve => reads.push(resolve)),
       reply: async (token, yes) => { replies.push([token, yes]); return { ok: true }; }
     }

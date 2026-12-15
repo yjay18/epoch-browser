@@ -90,7 +90,7 @@ module.exports = async h => {
 
     // ---- 3. macOS full screen: the bar and tabs stay visible in the normal layout ----
     await fresh(V);
-    await S('document.activeElement?.blur(); dot.ui.revealBar(false); true'); W(V).focus();
+    await S('document.activeElement?.blur(); epoch.ui.revealBar(false); true'); W(V).focus();
     mainExports.toggleFullScreen(P0); await settled();
     check('FS View › Enter full screen puts the window in full screen', Wr.winFs && menuItem()?.label === 'Exit full screen');
     check('FS window full screen keeps the full bar and horizontal tabs above the page', Wr.shellView.getVisible()
@@ -104,7 +104,7 @@ module.exports = async h => {
     Menu.getApplicationMenu().items.find(i => i.label === 'Tab').submenu.items.find(i => i.label === 'Open location').click();
     check('FS ⌘L focuses the address without changing the layout', !!await until(() => S(`document.activeElement === document.querySelector('#cmd')`))
       && box(Wr.shellView) === before.shell && box(view(V)) === before.tab);
-    await S('document.activeElement?.blur(); dot.ui.revealBar(false); true');
+    await S('document.activeElement?.blur(); epoch.ui.revealBar(false); true');
     // A page's own full screen still takes the whole screen, then restores the window's bar.
     check('FS a page goes full screen inside macOS full screen too', await enter(V) && full(V) && !Wr.shellView.getVisible() && !Wr.fsOwned);
     await until(() => W(V).executeJavaScript('!!document.fullscreenElement'));
@@ -133,7 +133,7 @@ module.exports = async h => {
     tk.end();
     // A saved ordinary auto-hide layout resumes only after leaving window full screen.
     layout({ position: 'bottom', verticalTabs: true, autoHide: true });
-    await S('document.activeElement?.blur(); dot.ui.revealBar(false); true');
+    await S('document.activeElement?.blur(); epoch.ui.revealBar(false); true');
     check('FS window full screen keeps an auto-hide bottom bar and rail fully visible', Wr.shellView.getBounds().height === Wr.barH
       && Wr.shellView.getBounds().y === size()[1] - Wr.barH && Wr.tabRail.getBounds().width === 184 && Wr.tabRail.getBounds().y === 0
       && view(V).getBounds().x === 184 && view(V).getBounds().y === 0 && view(V).getBounds().height === size()[1] - Wr.barH);
@@ -257,7 +257,7 @@ module.exports = async h => {
       await W2.shellReady;
       // the owner back in the first window, then the pointer at the second one's bar edge (retried: the new window's own
       // start-up calls may still make it current once; a bar reveal never does, so with that broken this never holds)
-      const was = Wr.barRevealed, held = await until(async () => { await S('dot.tabs.all()'); await W2.shellView.webContents.executeJavaScript('dot.ui.revealBar(true)');
+      const was = Wr.barRevealed, held = await until(async () => { await S('epoch.tabs.all()'); await W2.shellView.webContents.executeJavaScript('epoch.ui.revealBar(true)');
         return mainExports.windowOf(P0) === Wr; }, 6000);
       check('FS the second window\'s bar edge reveals its own bar and never makes that window the current one', !!held && W2.barRevealed === true && Wr.barRevealed === was,
         { current: mainExports.windowOf(P0) === W2 ? 'second' : 'first', w2: W2.barRevealed, wr: [was, Wr.barRevealed] });
@@ -269,7 +269,7 @@ module.exports = async h => {
     const G2 = tabs.group([Y], { name: 'Rail' }), rj = js => Wr.tabRail.webContents.executeJavaScript(js, true);
     mainExports.toggleFullScreen(P0); await settled();
     await until(() => rj(`!!document.querySelector('.glabel[data-group="${G2}"]')`));
-    await rj(`dot.groups.menu(${G2})`); (tabActions._lastMenu() || []).find(i => i.label === 'Rename…')?.click();
+    await rj(`epoch.groups.menu(${G2})`); (tabActions._lastMenu() || []).find(i => i.label === 'Rename…')?.click();
     check('FS a group\'s name field focuses in the visible full-screen rail', !!await until(() => Wr.tabRail.getBounds().width === 184)
       && !!await until(() => rj(`document.activeElement === document.querySelector('.glabel[data-group="${G2}"] input')`)), box(Wr.tabRail));
     for (const type of ['keyDown', 'keyUp']) Wr.tabRail.webContents.sendInputEvent({ type, keyCode: 'Escape' });

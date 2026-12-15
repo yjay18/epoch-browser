@@ -23,7 +23,7 @@
     return { text: require('./media-text').redact(text), toPage, fromPage };
   }
   const position = (chunks, offset) => { const at = chunks.findIndex(c => c.end > offset); return at < 0 ? Math.max(0, chunks.length - 1) : at; };
-  if (typeof module === 'object') module.exports = { safeReading, sentences, position, register, start, layout, watch, menuItems, dispose: stop, privateAllowed: W => !!sessions.get(W)?.privateConfirmed }; else root.DotReadAloud = { sentences, position };
+  if (typeof module === 'object') module.exports = { safeReading, sentences, position, register, start, layout, watch, menuItems, dispose: stop, privateAllowed: W => !!sessions.get(W)?.privateConfirmed }; else root.EpochReadAloud = { sentences, position };
   let ctx;
   const sessions = new WeakMap(), requests = new WeakMap();
   const exec = (wc, op, arg = {}) => wc.executeJavaScriptInIsolatedWorld(1009, [{ code: `(${require('./read-aloud-page').readAloudPage})(${JSON.stringify(op)},${JSON.stringify(arg)})` }], true);
@@ -81,7 +81,7 @@
     const gone = () => { if (sessions.get(W)?.id === id) stop(W); };
     const request = (_e, input) => {
       if (!['mouseDown', 'keyDown'].includes(input?.type)) return;
-      setTimeout(async () => { if (wc.isDestroyed()) return; try { const clicked = await wc.executeJavaScriptInIsolatedWorld(1009, [{ code: 'window.__dotReading?.takeReadAloudRequest?.() || false' }]); if (clicked && W.tabs.activeId() === id) await start(W, id); } catch {} }, 50).unref?.();
+      setTimeout(async () => { if (wc.isDestroyed()) return; try { const clicked = await wc.executeJavaScriptInIsolatedWorld(1009, [{ code: 'window.__epochReading?.takeReadAloudRequest?.() || false' }]); if (clicked && W.tabs.activeId() === id) await start(W, id); } catch {} }, 50).unref?.();
     };
     wc.on('before-mouse-event', request); wc.on('before-input-event', request);
     wc.on('did-start-navigation', reset); wc.on('render-process-gone', gone); wc.once('destroyed', gone);

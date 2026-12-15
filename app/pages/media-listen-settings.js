@@ -1,6 +1,6 @@
 // Listen lane owns only this settings registry slot. No keys or capture in Settings.
 'use strict';
-DotMediaSettings.register('media-listen',(container,{settings,save})=>{
+EpochMediaSettings.register('media-listen',(container,{settings,save})=>{
  const el=(tag,text)=>{const n=document.createElement(tag);if(text)n.textContent=text;return n;};container.replaceChildren(el('h3','Captions and meeting notes'));
  const controls=el('div');controls.className='media-controls';container.append(controls);
  const langs=[['en','English'],['es','Spanish'],['fr','French'],['de','German'],['it','Italian'],['pt','Portuguese'],['ga','Irish'],['ar','Arabic'],['hi','Hindi'],['ja','Japanese'],['zh','Chinese'],['ko','Korean']];

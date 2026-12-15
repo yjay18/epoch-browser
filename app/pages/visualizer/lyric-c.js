@@ -5,7 +5,7 @@
   const bare = text => String(text || '').replace(/'/g, '');
 
   function createTrack(ctx) {
-    const timer = root.DotVizLyricTimer?.createTimer({ onsets: false });
+    const timer = root.EpochVizLyricTimer?.createTimer({ onsets: false });
     const state = { on: false, line: null, changed: false, seeked: false, lead: 0, fired: [], litAt: [], hook: -1, hookFired: false, word: null };
     const none = [];
     let lineId, chorusDone = false, wordAt = -9, lastWord = '', seed = 0;
@@ -32,7 +32,7 @@
         lineId = line?.id;
         state.line = line;
         state.changed = true;
-        if (line) state.lead = root.DotVizLyricTimer.entranceOffset(line);
+        if (line) state.lead = root.EpochVizLyricTimer.entranceOffset(line);
         state.hook = -1;
         if (line && !line.chorus) chorusDone = false;
         if (line && line.chorus && !chorusDone) {
@@ -69,5 +69,5 @@
     return { step, bare, restoreWords };
   }
 
-  root.DotVizLyricC = { createTrack };
+  root.EpochVizLyricC = { createTrack };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

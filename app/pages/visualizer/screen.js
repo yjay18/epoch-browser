@@ -8,14 +8,14 @@ const design = document.querySelector('#design'), palette = document.querySelect
 const controls = document.querySelector('#controls'), mic = document.querySelector('#mic');
 let mode = params.get('mode') || 'full', calm = false, active = true;
 document.body.dataset.mode = mode;
-const view = new DotViz.View(canvas, null, { mode, quality: mode, directGL: !fixed });
-for (const item of DotViz.designs) design.add(new Option(item.name, item.id));
-for (const item of DotViz.PALETTES) palette.add(new Option(item.name, item.id));
-design.value = DotViz.getDesign(params.get('design'))?.id || 'orbit';
-palette.value = DotViz.getPalette().id;
+const view = new EpochViz.View(canvas, null, { mode, quality: mode, directGL: !fixed });
+for (const item of EpochViz.designs) design.add(new Option(item.name, item.id));
+for (const item of EpochViz.PALETTES) palette.add(new Option(item.name, item.id));
+design.value = EpochViz.getDesign(params.get('design'))?.id || 'orbit';
+palette.value = EpochViz.getPalette().id;
 const swatch = document.querySelector('.swatch');
 function updateSwatch() {
-  const colors = DotViz.getPalette().colors;
+  const colors = EpochViz.getPalette().colors;
   document.body.style.setProperty('--song-accent', colors[1]);
   document.body.style.setProperty('--song-ink', colors[0]);
   swatch.style.background = `conic-gradient(${colors.join(', ')}, ${colors[0]})`;
@@ -32,10 +32,10 @@ function fitPopup(select) {
 updateSwatch();
 // The fixed clock can pose a scene before its first draw. In a live view,
 // wire the controls and the listener before starting any expensive GL work.
-if (fixed) view.set(DotViz.getDesign(design.value));
+if (fixed) view.set(EpochViz.getDesign(design.value));
 fitPopup(design);
-design.onchange = () => { view.set(DotViz.getDesign(design.value)); fitPopup(design); syncAct(); window.dotViz?.look({ design: design.value }); };
-palette.onchange = () => { DotViz.setPalette(palette.value); updateSwatch(); window.dotViz?.look({ palette: palette.value }); };
+design.onchange = () => { view.set(EpochViz.getDesign(design.value)); fitPopup(design); syncAct(); window.epochViz?.look({ design: design.value }); };
+palette.onchange = () => { EpochViz.setPalette(palette.value); updateSwatch(); window.epochViz?.look({ palette: palette.value }); };
 // Paradox only: jump straight to an act (the journey otherwise spends minutes in each).
 const actPopup = document.querySelector('#act-popup'), act = document.querySelector('#act');
 function syncAct() {
@@ -44,7 +44,7 @@ function syncAct() {
   if (inst?.stats && document.activeElement !== act) { act.value = String(inst.stats.act); fitPopup(act); }
 }
 act.onchange = () => {
-  if (!view.design) view.set(DotViz.getDesign(design.value));
+  if (!view.design) view.set(EpochViz.getDesign(design.value));
   view.inst?.jump?.(Number(act.value));
   fitPopup(act);
 };
@@ -115,7 +115,7 @@ gallery.onkeydown = event => {
 const lyricsControl = document.querySelector('#lyrics-control'), lyricsSwitch = document.querySelector('#lyrics');
 const pip = document.querySelector('#pip');
 const timing = document.querySelector('#timing'), offsetOut = document.querySelector('#offset');
-const nudge = delta => window.dotViz?.look({ lyricNudge: delta });
+const nudge = delta => window.epochViz?.look({ lyricNudge: delta });
 document.querySelector('#earlier').onclick = () => nudge(-0.05);
 document.querySelector('#later').onclick = () => nudge(0.05);
 let shownOffset = null;
@@ -129,12 +129,12 @@ function showTiming(value) {
   offsetOut.value = (offset > 0 ? '+' : offset < 0 ? '−' : '') + Math.abs(offset).toFixed(2) + ' s';
 }
 // Frames wait out the measured playback delay so the picture lands with the sound (Bluetooth).
-const frameQueue = DotVizAudio.createFrameQueue(receive);
+const frameQueue = EpochVizAudio.createFrameQueue(receive);
 let allowLyrics = false, canFind = false;
-const sheet = DotVizLyricSheet.create(showControls, () => frameQueue.clear());
+const sheet = EpochVizLyricSheet.create(showControls, () => frameQueue.clear());
 // Keep native Escape handling when there is no dialog, including if focus
 // has just returned from a modal or a menu in the renderer.
-const modal = new MutationObserver(() => window.dotViz?.look({ dialogOpen: gallery.open || sheet.open }));
+const modal = new MutationObserver(() => window.epochViz?.look({ dialogOpen: gallery.open || sheet.open }));
 for (const dialog of document.querySelectorAll('dialog')) modal.observe(dialog, { attributes: true, attributeFilter: ['open'] });
 let reading = false, temporary = false, errorTimer, providers = '';
 const lookError = document.querySelector('#look-error');
@@ -146,17 +146,17 @@ function lyricsButton(once, microphone) {
   lyricsSwitch.setAttribute('aria-label', once ? 'Lyrics for this song' : lyricsControl.title);
 }
 lyricsSwitch.onchange = async () => {
-  if (!temporary) return window.dotViz?.look({ lyrics: lyricsSwitch.checked });
+  if (!temporary) return window.epochViz?.look({ lyrics: lyricsSwitch.checked });
   const selected = lyrics;
-  if (await window.dotViz.lyrics({ op: 'clear', revision: selected.revision }) && lyrics?.revision === selected.revision) {
+  if (await window.epochViz.lyrics({ op: 'clear', revision: selected.revision }) && lyrics?.revision === selected.revision) {
     frameQueue.clear();
     receiveLyrics(null);
   }
 };
-pip.onclick = () => window.dotViz?.pip();
-document.querySelector('#close').onclick = () => window.dotViz?.close();
+pip.onclick = () => window.epochViz?.pip();
+document.querySelector('#close').onclick = () => window.epochViz?.close();
 document.body.onclick = event => {
-  if (mode === 'mini' && event.isTrusted && !event.target.closest('button, select')) window.dotViz?.restore();
+  if (mode === 'mini' && event.isTrusted && !event.target.closest('button, select')) window.epochViz?.restore();
 };
 function configure(policy) {
   if (!policy) return;
@@ -185,25 +185,25 @@ function configure(policy) {
     errorTimer = setTimeout(() => { lookError.textContent = ''; }, 4000);
   }
   pip.hidden = !policy.pipAvailable;
-  for (const item of DotViz.designs) {
+  for (const item of EpochViz.designs) {
     for (const option of item.settings) {
-      DotViz.setSetting(item, option.key, option.default, false);
+      EpochViz.setSetting(item, option.key, option.default, false);
     }
   }
   const nextDesign = design.value !== saved.design;
   design.value = saved.design;
   fitPopup(design);
   palette.value = saved.palette;
-  DotViz.setPalette(saved.palette);
+  EpochViz.setPalette(saved.palette);
   updateSwatch();
-  DotViz.setIntensity(calm ? Math.min(0.45, saved.intensity) : saved.intensity);
-  if (nextDesign && view.design) view.set(DotViz.getDesign(saved.design));
+  EpochViz.setIntensity(calm ? Math.min(0.45, saved.intensity) : saved.intensity);
+  if (nextDesign && view.design) view.set(EpochViz.getDesign(saved.design));
   syncAct();
   frameQueue.setDelay(policy.visualDelay);
   syncLoop();
   if (mode === 'mini') queuePaint();
 }
-window.dotViz?.onPolicy(configure);
+window.epochViz?.onPolicy(configure);
 let timer, holdUntil = 0;
 for (const select of [design, palette, act]) {
   // An open menu sends the page no mouse moves: hold the controls while it may be open; a choice lets them go.
@@ -247,7 +247,7 @@ const SYNC_TEXT = { finding: 'Finding lyrics', listening: 'Listening for lyrics'
   busy: 'LRCLIB is busy', unavailable: 'Can’t reach LRCLIB', instrumental: 'Instrumental', missing: 'Saved recording unavailable' };
 let shownSync = '', findOnly = false, syncTimer;
 // Resync (§279): look for where this video's lyrics sit again, with fresh clips.
-const resyncButton = document.querySelector('#resync'), resync = () => window.dotViz?.look({ lyricResync: true });
+const resyncButton = document.querySelector('#resync'), resync = () => window.epochViz?.look({ lyricResync: true });
 resyncButton.onclick = resync;
 function showSync(value) {
   const state = value?.sync || '';
@@ -292,7 +292,7 @@ window.addEventListener('keydown', event => {
   }
   if (mode === 'full' && event.key === 'Escape') {
     event.preventDefault();
-    dotViz.close();
+    epochViz.close();
   }
   if (mode === 'full' && event.key.toLowerCase() === 'r' && !event.metaKey && !event.ctrlKey && !event.altKey &&
       !resyncButton.hidden && event.target.tagName !== 'SELECT') {
@@ -315,9 +315,9 @@ window.addEventListener('keydown', event => {
 });
 let frame = null, frameAt = 0, seen = null, lyrics;
 const emptyLyrics = { enabled: false, status: '', words: [], latest: [] };
-const shotLyrics = fixed && params.get('lyrics') === 'fixture' && globalThis.DotVizLyricFixture;
+const shotLyrics = fixed && params.get('lyrics') === 'fixture' && globalThis.EpochVizLyricFixture;
 let shotTime, shotState;
-window.DotVizLyrics = { getState() {
+window.EpochVizLyrics = { getState() {
   if (reading) return emptyLyrics;
   if (!shotLyrics) return lyrics || emptyLyrics;
   if (shotTime !== view.lastT || !shotState) {
@@ -356,8 +356,8 @@ function receive(value) {
   if (!frame) seen = null;
   if (mode === 'mini') queuePaint();
 }
-window.dotViz?.onFrame(frameQueue.push);
-window.dotVizHome = value => {
+window.epochViz?.onFrame(frameQueue.push);
+window.epochVizHome = value => {
   if (mode !== 'home') return;
   configure(value.policy);
   receive(value);
@@ -405,20 +405,20 @@ function syncLoop() {
 }
 function subscribe() {
   if (!visible()) { frameQueue.clear(); frame = seen = null; }
-  dotViz.subscribe(visible() ? 60 : 0);
+  epochViz.subscribe(visible() ? 60 : 0);
   syncLoop();
 }
-if (!fixed && mode !== 'home' && window.dotViz) {
+if (!fixed && mode !== 'home' && window.epochViz) {
   document.addEventListener('visibilitychange', subscribe);
   subscribe();
 }
 function draw(now) {
   if (!view.design) {
-    view.set(DotViz.getDesign(design.value));
+    view.set(EpochViz.getDesign(design.value));
     syncAct();
   }
   const time = now / 1000;
-  let audio = DotVizAudio.idle();
+  let audio = EpochVizAudio.idle();
   if (frame) {
     const { events } = frame;
     const changed = name => !calm && (seen ? seen[name] !== events[name] : (frame[name]?.hit ?? frame[name] === true));
@@ -453,7 +453,7 @@ if (fixed) {
     // Screenshots of each design's lyrics play an invented synced song on the same fixed clock.
     for (let i = 0; i <= end; i++) {
       const time = i / 60;
-      const audio = DotVizAudio.fixture(time, section);
+      const audio = EpochVizAudio.fixture(time, section);
       if (i % 3 === 0 || i === end || audio.drop) view.render(audio, time, { fixedClock: true, skipBlit: i !== end });
     }
     if (mode === 'full') controls.style.visibility = 'hidden';

@@ -22,7 +22,7 @@ const api = {
   settings: { sections: async () => ({ ok: true, open: [] }) },
   on: (event, fn) => events.set(event, fn)
 };
-const window = { DotSettingsGlyphs:glyphs, dotInternal: api, addEventListener() {} };
+const window = { EpochSettingsGlyphs:glyphs, epochInternal: api, addEventListener() {} };
 const state = () => ({ mode: nodes.get('lookAuto').value, dayNightHidden: nodes.get('lookDayNight').hidden, scheduleHidden: nodes.get('lookScheduleControls').hidden });
 const flush = () => new Promise(resolve => setImmediate(resolve));
 (async () => {

@@ -7,7 +7,7 @@ function category(text) {
   return '';
 }
 function teachPage(op, sensitive, binding, category) {
-  const key = '__dotTeach';
+  const key = '__epochTeach';
   if (op === 'stop') { window[key]?.stop(); delete window[key]; return true; }
   if (op === 'take') { const q = window[key]?.queue || []; if (window[key]) window[key].queue = []; return q; }
   if (window[key]) return { ok: true };

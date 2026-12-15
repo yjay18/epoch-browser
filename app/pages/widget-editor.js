@@ -1,7 +1,7 @@
 // The sheet holds a local copy until Save; Test reads a temporary recipe through main's normal source path.
 (function(root){'use strict';
- const K=root.DotWidgets,V=root.DotWidgetView,clone=v=>JSON.parse(JSON.stringify(v));
- root.DotWidgetEditor=function({api,getState,getBoard,applyState,message,el,button,move,layoutEditor}){
+ const K=root.EpochWidgets,V=root.EpochWidgetView,clone=v=>JSON.parse(JSON.stringify(v));
+ root.EpochWidgetEditor=function({api,getState,getBoard,applyState,message,el,button,move,layoutEditor}){
   const $=id=>document.getElementById(id);let opener;
   const cardOf=w=>[...$('widgetGrid').children].find(c=>c.dataset.id===w.id);
   async function view(w,value){const active=document.activeElement,popover=active?.closest?.('.widget-view-popover')?.matches?.(':popover-open'),search=active?.classList.contains('widget-view-search'),label=active?.getAttribute('aria-label'),text=active?.textContent;const r=await api.edit(w.id,{view:V.validate(value)},getState().revision);if(r.ok){applyState(r);const card=cardOf(w);if(popover)card?.querySelector('.widget-view-popover')?.showPopover();const next=search?card?.querySelector('.widget-view-search'):[...(card?.querySelectorAll('button,input,select')||[])].find(b=>label?b.getAttribute('aria-label')===label:b.textContent===text);next?.focus();}else message(r.message||'Could not save view');}
@@ -12,9 +12,9 @@
     ['Edit widget',()=>edit(w)],['Move',()=>move(w,true)],['Remove',()=>remove(w)],
     ...(w.recipe||w.watch?[['Open source page',()=>api.link(w.recipe?.urls[0]||w.watch.url)]]:[]),
     ['Copy as Markdown',()=>operation(w,'copy-markdown')],['Copy as CSV',()=>operation(w,'copy-csv')],['Duplicate',()=>operation(w,'duplicate')],['Save as type',()=>saveType(w)],['Apply this widget’s look to all',()=>operation(w,'apply-look')],
-    ...(root.DotCarouselMap?.canSwitch(w)?[[(w.display||w.type)==='carousel'?'Show as list':'Show as carousel',()=>root.setWidgetDisplay(w,(w.display||w.type)==='carousel'?'table':'carousel')]]:[])];
+    ...(root.EpochCarouselMap?.canSwitch(w)?[[(w.display||w.type)==='carousel'?'Show as list':'Show as carousel',()=>root.setWidgetDisplay(w,(w.display||w.type)==='carousel'?'table':'carousel')]]:[])];
    for(const [name,fn]of entries){const b=button(name,async()=>{menu.hidden=true;try{await fn();}catch(e){message(e.message);}});b.setAttribute('role','menuitem');menu.append(b);}
-   root.DotPageMotion?.rows(menu,false);menu.firstElementChild?.focus();menu.onkeydown=e=>{const items=[...menu.children],i=items.indexOf(document.activeElement);if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){e.preventDefault();items[e.key==='Home'?0:e.key==='End'?items.length-1:(i+(e.key==='ArrowDown'?1:-1)+items.length)%items.length].focus();}else if(e.key==='Escape'){menu.hidden=true;opener?.focus();}};
+   root.EpochPageMotion?.rows(menu,false);menu.firstElementChild?.focus();menu.onkeydown=e=>{const items=[...menu.children],i=items.indexOf(document.activeElement);if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){e.preventDefault();items[e.key==='Home'?0:e.key==='End'?items.length-1:(i+(e.key==='ArrowDown'?1:-1)+items.length)%items.length].focus();}else if(e.key==='Escape'){menu.hidden=true;opener?.focus();}};
   }
   function sheet(title,w){const dialog=$('widgetDialog'),fields=$('widgetFields');fields.replaceChildren();$('widgetError').textContent='';$('widgetDialogTitle').textContent=title;$('widgetForm').querySelector('[type=submit]').textContent='Save';opener=document.activeElement?.closest?.('.widget-card')?document.activeElement:cardOf(w);const rect=opener?.getBoundingClientRect();if(rect)dialog.style.transformOrigin=(rect.left+rect.width/2-innerWidth/2+280)+'px '+(rect.top-innerHeight/2)+'px';$('widgetCancel').onclick=()=>dialog.close();dialog.onclose=()=>opener?.focus();return {dialog,fields};}
   function group(parent,title){const field=el('fieldset');field.append(el('legend','',title));parent.append(field);return field;}
@@ -63,7 +63,7 @@
    }
    draw();dialog.showModal();fields.querySelector('input')?.focus();
   }
-  function decorate(card,w){const b=button('⋯',()=>{const r=b.getBoundingClientRect();menu(w,r.left,r.bottom,b);},'Widget menu for '+w.title);b.className='widget-more';if(root.dotPanelPresets)b.innerHTML=root.dotPanelPresets.symbol('widget-more');card.querySelector('.widget-heading')?.append(b);}
+  function decorate(card,w){const b=button('⋯',()=>{const r=b.getBoundingClientRect();menu(w,r.left,r.bottom,b);},'Widget menu for '+w.title);b.className='widget-more';if(root.epochPanelPresets)b.innerHTML=root.epochPanelPresets.symbol('widget-more');card.querySelector('.widget-heading')?.append(b);}
   // Named designs: one choice restyles the whole dashboard (§165); a widget's own Design overrides it.
   const designs=(K.templates?.DESIGNS||[]).map(x=>[x,x[0].toUpperCase()+x.slice(1)]),picker=el('div','space-designs');picker.setAttribute('role','group');picker.setAttribute('aria-label','Design');const caption=el('span','space-menu-label','Design');caption.setAttribute('aria-hidden','true');picker.append(caption);
   for(const [name,label]of designs){const b=button(label,async()=>{const w=getBoard()?.widgets[0];$('spaceOptions').hidden=true;if(w)await operation(w,'set-design',{name});});b.dataset.design=name;b.setAttribute('role','menuitemradio');picker.append(b);}

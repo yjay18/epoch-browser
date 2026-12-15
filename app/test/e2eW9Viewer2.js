@@ -40,7 +40,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     settings.set('ai', { ...saved.ai, provider: 'openai-compatible', model: 'w9-viewer2-model', baseUrl: base + '/v1', mode: 'paid' }); settings.set('chat.readPages', true); settings.set('chatViewerRatio', .5);
     for (const t of tabs.list().tabs.filter(t => t.internal === 'chat')) tabs.close(t.id, { quiet: true }); // one full chat tab: this suite's
     const home = tabs.create({ url: url('/home') }); made.add(home); await loaded(home);
-    await S('dot.chat.open()'); await until(() => W.dock && !dock().isLoading() && D("typeof send==='function'"));
+    await S('epoch.chat.open()'); await until(() => W.dock && !dock().isLoading() && D("typeof send==='function'"));
     // 1. Docked research opens three real tabs, grouped as the chat's research.
     queue.push(browsing, act('new_tab', { url: url('/agentops') }), act('new_tab', { url: url('/braintrust') }), act('new_tab', { url: url('/opik') }), act('navigate', { url: url('/opik-pricing') }));
     await D('newChat();true'); await sendIn(D, 'Research agent observability tools');
@@ -132,7 +132,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     for (const id of backIds || []) made.add(id);
     check('W9 Viewer2 closing the full chat tab returns its pages to the strip', !!backIds && new Set(backIds.map(id => tabs.list().tabs.find(t => t.id === id).group)).size === 1);
     // 9. A brand-new chat expands as a new chat, keeping the draft.
-    await S('dot.chat.open()'); await until(() => W.dockOpen);
+    await S('epoch.chat.open()'); await until(() => W.dockOpen);
     await D("newChat();$('input').value='draft for later';$('expand').click();true");
     full = await until(() => fullTab(), 10000);
     check('W9 Viewer2 expanding a new chat opens a new chat with the draft', !!full && !!await until(() => F("S.chatId===null&&$('input').value==='draft for later'"), 10000));
@@ -169,7 +169,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     for (const id of made) if (tabs.has(id)) tabs.close(id, { quiet: true });
     for (const t of tabs.list().tabs.filter(t => base && t.url.startsWith(base))) tabs.close(t.id, { quiet: true });
     if (tabs.has(saved.active)) tabs.activate(saved.active);
-    if (!saved.dock && W.dockOpen) await S('dot.chat.toggle()');
+    if (!saved.dock && W.dockOpen) await S('epoch.chat.toggle()');
     chatModule._setDeps(null); settings.set('ai', saved.ai); settings.set('chat', saved.chat); settings.set('chatViewerRatio', saved.ratio);
     server.closeAllConnections(); await new Promise(r => server.close(r));
   }

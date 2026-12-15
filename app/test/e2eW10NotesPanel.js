@@ -4,16 +4,16 @@ const { replace } = require('./docs-input-fixture');
 module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke }) => {
   const W = mainExports.windowOf(P0), sidebar = require('../sidebar'), settings = require('../settings-store').of(P0), docs = require('../docs'), store = docs.of(P0);
   const saved = { sidebar: settings.get('sidebar'), active: tabs.activeId(), prefs: store.workspace().preferences }, ids = [], folders = []; let tab;
-  const quick = async () => { await S('dotPhaseA.closeQuick(); dot.sidebar.quick()'); await until(() => S('!document.getElementById("quickSettings").hidden && !!document.getElementById("quickNotes")')); };
+  const quick = async () => { await S('epochPhaseA.closeQuick(); epoch.sidebar.quick()'); await until(() => S('!document.getElementById("quickSettings").hidden && !!document.getElementById("quickNotes")')); };
   try {
     tab = docs.open(W).tabId; await loaded(tab); const twc = tabs.wcOf(tab), T = code => twc.executeJavaScript(code);
     await quick(); await S("document.getElementById('quickNotes').checked=true;document.getElementById('quickNotes').dispatchEvent(new Event('change'));true");
     check('W10 Notes quick settings adds the pin', !!await until(() => settings.get('sidebar').notes && W.sidebarView && !W.sidebarView.webContents.isLoading() && W.sidebarView.webContents.executeJavaScript("!!document.querySelector('#notesOpen svg circle')&&!document.getElementById('notesOpen').hidden")));
-    await S('dotPhaseA.closeQuick();true'); await W.sidebarView.webContents.executeJavaScript("document.getElementById('notesOpen').click();true");
+    await S('epochPhaseA.closeQuick();true'); await W.sidebarView.webContents.executeJavaScript("document.getElementById('notesOpen').click();true");
     check('W10 Notes pin opens its native panel', !!await until(() => W.panelId === '$notes' && W.notesView && !W.notesView.webContents.isLoading()));
     const wc = W.notesView.webContents, N = code => wc.executeJavaScript(code);
-    await until(() => N("!!document.querySelector('.notes-panel .notes-tree')&&!!window.dotDocs"));
-    check('W10 Notes panel has only its Docs bridge', await N("!window.dot&&!!window.dotDocs&&typeof dotDocs.approveSuggestion==='undefined'"));
+    await until(() => N("!!document.querySelector('.notes-panel .notes-tree')&&!!window.epochDocs"));
+    check('W10 Notes panel has only its Docs bridge', await N("!window.epoch&&!!window.epochDocs&&typeof epochDocs.approveSuggestion==='undefined'"));
     await N("[...document.querySelectorAll('.notes-toolbar button')].find(b=>b.textContent==='New doc').click();true");
     await until(() => N("!!window.docsEditor&&!document.querySelector('.doc-editor').hidden"));
     const id = await N("new URL(location.href).searchParams.get('id')"); ids.push(id);
@@ -60,7 +60,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     await quick(); await S("document.getElementById('quickNotes').checked=false;document.getElementById('quickNotes').dispatchEvent(new Event('change'));true");
     check('W10 Notes quick settings removes and closes the panel', !!await until(() => !settings.get('sidebar').notes && W.panelId !== '$notes' && W.sidebarView.webContents.executeJavaScript("document.getElementById('notesOpen').hidden")));
   } finally {
-    await S('dotPhaseA.closeQuick();true').catch(() => {}); sidebar.close(W);
+    await S('epochPhaseA.closeQuick();true').catch(() => {}); sidebar.close(W);
     if (tab && tabs.has(tab)) { tabs.close(tab, { quiet: true }); await until(() => !tabs.has(tab)); }
     for (const id of ids) if (store.has(id)) store.remove(id); for (const id of folders.reverse()) store.folderDelete(id);
     store.preferences(saved.prefs); settings.set('sidebar', saved.sidebar); if (tabs.has(saved.active)) tabs.activate(saved.active);

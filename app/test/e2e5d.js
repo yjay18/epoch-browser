@@ -104,7 +104,7 @@ module.exports = async h => {
     check('5d Enter searches the words', !!await until(() => urlOf(web) === 'https://search.test/?q=kumquat', 8000), urlOf(web));
     b = await until(async () => { const x = await bar(); return x.value === 'https://search.test/?q=kumquat' && !x.focused && x; });
     check('5d after a search the bar shows the new address, idle', !!b && b.idle && b.host === 'search.test', await bar());
-    await S(`dot.nav.go(${JSON.stringify(url)})`); await until(async () => (await bar()).value === url, 8000);
+    await S(`epoch.nav.go(${JSON.stringify(url)})`); await until(async () => (await bar()).value === url, 8000);
     // a blocked address keeps its text and focus, so it can be fixed; the reason shows beside it
     await click(at.x, at.y); type('file://remote-host/etc/passwd'); press('Return');
     b = await until(async () => { const x = await bar(); return x.focused && x.value === 'file://remote-host/etc/passwd' && await S(`document.getElementById('echo').offsetWidth > 0`) && x; });
@@ -148,7 +148,7 @@ module.exports = async h => {
 
     // ============ chat composer: one model button ============
     if (!keys.get(providers.slotOf('openrouter'))) await keys.set('sk-or-v1-e2e-' + 'r'.repeat(30), providers.slotOf('openrouter')); // a fake key: some provider is usable
-    await S(`dot.chat.open()`);
+    await S(`epoch.chat.open()`);
     const dockWc = () => mainExports.windowOf(P0).dock.webContents, D = js => dockWc().executeJavaScript(js, true);
     await until(() => !dockWc().isLoading() && D(`typeof openMenu === 'function' && !!S.cat`));
     await D(`loadModels().then(() => true)`);
@@ -169,7 +169,7 @@ module.exports = async h => {
     await D(`document.getElementById('modelBtn').click(); true`);
     let m = await until(() => D(`(menu => menu.hidden ? null : { provs: [...document.querySelectorAll('#provPane li[data-k=p]')].map(li => li.dataset.id),
       focused: document.activeElement?.dataset?.k, models: document.querySelectorAll('#modelPane li[data-k=m]').length })(document.getElementById('modelMenu'))`));
-    const cat = await D(`dotChat.ai.models()`);
+    const cat = await D(`epochChat.ai.models()`);
     check('5d the model menu lists only providers with a key, focused on the current one', !!m && m.focused === 'p' && m.provs.length > 0
       && JSON.stringify(m.provs) === JSON.stringify(cat.providers.filter(p => p.keySet).map(p => p.id)), { m, keyed: cat.providers.filter(p => p.keySet).map(p => p.id) });
     const target = cat.providers.find(p => p.keySet && p.models.length > 1 && p.id !== (cat.pick || {}).provider) || cat.providers.find(p => p.keySet && p.models.length);
@@ -181,7 +181,7 @@ module.exports = async h => {
     await D(`document.querySelector('#modelPane li[data-id=${JSON.stringify(pickId)}]').click(); true`);
     m = await D(`({ hidden: document.getElementById('modelMenu').hidden, p: S.provider, m: S.model, label: document.querySelector('#modelBtn .mn').textContent, focus: document.activeElement.id })`);
     check('5d picking a model closes the menu and the button names it', m.hidden && m.p === target.id && m.m === pickId && m.label === pickId.replace(/^.*\//, '') && m.focus === 'input', m);
-    check('5d the pick is remembered', !!await until(async () => { const c = await D(`dotChat.ai.models()`); return c.pick && c.pick.provider === target.id && c.pick.model === pickId; }));
+    check('5d the pick is remembered', !!await until(async () => { const c = await D(`epochChat.ai.models()`); return c.pick && c.pick.provider === target.id && c.pick.model === pickId; }));
     // the keyboard: ↓ opens, ↓ moves, → into the models, Enter picks, Esc closes back onto the button
     const key = k => D(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(k)}, bubbles: true, cancelable: true })); true`);
     await D(`document.getElementById('modelBtn').focus(); true`); await key('ArrowDown');
@@ -238,7 +238,7 @@ module.exports = async h => {
       else { process.stdout.write = realOut; process.stderr.write = realErr; } };
     const consoleLog = []; const onConsole = (e, ...a) => consoleLog.push(JSON.stringify([e && e.message, ...a]));
     shell.on('console-message', onConsole);
-    await S(`window.__keyAsks = []; dot.on('prompt:ask', p => __keyAsks.push(JSON.stringify(p))); true`);
+    await S(`window.__keyAsks = []; epoch.on('prompt:ask', p => __keyAsks.push(JSON.stringify(p))); true`);
     set = tabs.openSettings(); await loaded(set);
     const SW = W(set); SW.on('console-message', onConsole);
     await SW.executeJavaScript(`openSettingsSection('ai'); true`);
@@ -248,7 +248,7 @@ module.exports = async h => {
     dialog.showOpenDialog = async (_w, o) => { picked.push(o && o.properties); return { canceled: false, filePaths: [good] }; };
     // 1. cancel: nothing is saved
     tap(true);
-    let pending = SW.executeJavaScript(`dotInternal.keys.importFile()`);
+    let pending = SW.executeJavaScript(`epochInternal.keys.importFile()`);
     let c = await until(() => card());
     tap(false);
     check('5d the import card names only the providers, never a value', !!c && /Import keys for Anthropic, OpenCode, Command Code and ElevenLabs\? They are encrypted with your Mac's keychain/.test(c.text)
@@ -284,11 +284,11 @@ module.exports = async h => {
     // 3. refusals: too big, not a keys file, nothing we know; none of them shows a card or a value
     for (const [file, name, want] of [[big, 'over 64 KB', /64 KB/], [junk, 'not .env', /not in \.env format/], [none, 'no known names', /no known API keys/]]) {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
-      tap(true); r = await SW.executeJavaScript(`dotInternal.keys.importFile()`); tap(false);
+      tap(true); r = await SW.executeJavaScript(`epochInternal.keys.importFile()`); tap(false);
       check(`5d a file that is ${name} is refused without a card`, r.ok === false && want.test(r.message || '') && !await visible('#prompt') && !values.some(v => JSON.stringify(r).includes(v)), r);
     }
     dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] });
-    r = await SW.executeJavaScript(`dotInternal.keys.importFile()`);
+    r = await SW.executeJavaScript(`epochInternal.keys.importFile()`);
     check('5d closing the picker does nothing', r.ok === false && r.error === 'cancelled', r);
     const pageText = await SW.executeJavaScript(`document.documentElement.outerHTML + [...document.querySelectorAll('input')].map(i => i.value).join('|')`);
     check('5d the settings page never holds a value', !values.some(v => pageText.includes(v)));

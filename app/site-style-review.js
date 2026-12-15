@@ -63,8 +63,8 @@ function probe(start, contrast, hide = []) {
       if (el === document.documentElement || el === document.body || el.matches(protectedScope) || el.querySelector(protectedScope)) throw Error('Cannot hide page landmarks or focusable controls');
     }
   }
-  if (start) globalThis.__dotStyleAudit = { ids: new WeakMap(), next: 0, base: null };
-  const state = globalThis.__dotStyleAudit;
+  if (start) globalThis.__epochStyleAudit = { ids: new WeakMap(), next: 0, base: null };
+  const state = globalThis.__epochStyleAudit;
   if (!state) throw Error('Restyle audit expired');
   const nodes = [], walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   let scanned = 0;

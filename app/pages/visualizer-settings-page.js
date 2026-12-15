@@ -1,6 +1,6 @@
 'use strict';
 (() => {
-  const api = window.dotInternal;
+  const api = window.epochInternal;
   if (!api) return;
   const pane = document.getElementById('visualizerControls');
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -55,8 +55,8 @@
     pane.replaceChildren();
     const choices = items => items.map(item => [item.id, item.name[0].toUpperCase() + item.name.slice(1).toLowerCase()]);
     controls = {
-      design: field('design', 'Design', 'select', { options: choices(DotViz.designs) }),
-      palette: field('palette', 'Palette', 'select', { options: choices(DotViz.PALETTES) }),
+      design: field('design', 'Design', 'select', { options: choices(EpochViz.designs) }),
+      palette: field('palette', 'Palette', 'select', { options: choices(EpochViz.PALETTES) }),
       intensity: field('intensity', 'Intensity (Calm to Wild)', 'range', { min: 0.3, max: 1.7, step: 0.05 }),
       bar: field('bar', 'Bar pulse', 'toggle'),
       home: field('home', 'Home background', 'toggle'),

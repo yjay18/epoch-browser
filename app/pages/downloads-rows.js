@@ -1,8 +1,8 @@
 // One row implementation for the bar popover and the full downloads page.
 'use strict';
 (() => {
-  const F = window.DotDownloadsFormat, make = (tag, cls, text) => { const n = document.createElement(tag); n.className = cls || ''; if (text != null) n.textContent = text; return n; };
-  const symbol = id => window.dotPanelPresets.symbol(id);
+  const F = window.EpochDownloadsFormat, make = (tag, cls, text) => { const n = document.createElement(tag); n.className = cls || ''; if (text != null) n.textContent = text; return n; };
+  const symbol = id => window.epochPanelPresets.symbol(id);
   // A list may still be waiting for icons when a more recent progress event
   // arrives. Merge only matching ids, and let a later list supersede the read.
   function listTracker() {
@@ -111,5 +111,5 @@
       rows[next]?.focus();
     });
   }
-  window.DotDownloadsRows = { render, keys, listTracker };
+  window.EpochDownloadsRows = { render, keys, listTracker };
 })();

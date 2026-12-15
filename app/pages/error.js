@@ -3,7 +3,7 @@
 'use strict';
 (() => {
   const platform = navigator.userAgentData?.platform === 'Windows' || /^Win/.test(navigator.platform) ? 'win32' : '';
-  const shortcut = text => window.DotShortcuts.display(text, platform);
+  const shortcut = text => window.EpochShortcuts.display(text, platform);
   const hint = document.getElementById('hint');
   hint.textContent = shortcut(hint.textContent);
   const q = new URLSearchParams(location.search);

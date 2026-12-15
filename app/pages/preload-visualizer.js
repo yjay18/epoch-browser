@@ -3,7 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 const receive = (name, fn) => ipcRenderer.on('viz:' + name, (_event, value) => fn(value));
 const page = ipcRenderer.sendSync('epoch:internal-page');
 if (page === 'pages/visualizer/listener.html') {
-  contextBridge.exposeInMainWorld('dotViz', {
+  contextBridge.exposeInMainWorld('epochViz', {
     captureId: () => ipcRenderer.invoke('viz:capture-id'),
     onAnalysis: fn => receive('analysis', fn),
     onConfig: fn => receive('config', fn),
@@ -16,7 +16,7 @@ if (page === 'pages/visualizer/listener.html') {
     status: value => ipcRenderer.send('viz:status', value)
   });
 } else if (page === 'pages/visualizer.html') {
-  contextBridge.exposeInMainWorld('dotViz', {
+  contextBridge.exposeInMainWorld('epochViz', {
     look: value => ipcRenderer.send('viz:look', value),
     lyrics: value => ipcRenderer.invoke('viz:lyrics', value),
     onPolicy: fn => receive('policy', fn),

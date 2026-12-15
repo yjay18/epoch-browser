@@ -9,19 +9,19 @@ module.exports = async ({ p, profile, tabs, shell, loaded, until, fit, unfit, sh
   const data = [active, failed, finished, { ...finished, id: 8200, filename: 'Quarterly report.pdf', at: now - 86400000, endedAt: now - 86400000 }, { ...finished, id: 8199, filename: 'Archive of early sketches.zip', at: now - 4 * 86400000, endedAt: now - 4 * 86400000 }];
   let page, wc;
   try {
-    await until('downloads controls', () => S('!!window.dotDownloadsPanel'));
+    await until('downloads controls', () => S('!!window.epochDownloadsPanel'));
     await S('closeMenu();closeList();closePanel();closeStartPanel();closeProfileMenu();closeCommands();true');
     plugins.configure({ theme: 'dot-dark' });
-    await S(`dotDownloadsPanel.hide();dotDownloadsPanel.fixture(${JSON.stringify([finished])})`);
-    await S('dotDownloadsPanel.show().then(() => dotDownloadsPanel.hide())');
-    await S(`dotDownloadsPanel.fixture(${JSON.stringify([finished])}, Date.now()+60000)`); await sleep(settle); await shoot(p + 'w6-downloads-button-idle');
-    await S(`dotDownloadsPanel.fixture(${JSON.stringify([active, { ...active, id: 8204, filename: 'Type index.zip', received: 4000000 }])})`); await sleep(settle); await shoot(p + 'w6-downloads-button-progress');
-    await S(`dotDownloadsPanel.fixture(${JSON.stringify(data)})`);
+    await S(`epochDownloadsPanel.hide();epochDownloadsPanel.fixture(${JSON.stringify([finished])})`);
+    await S('epochDownloadsPanel.show().then(() => epochDownloadsPanel.hide())');
+    await S(`epochDownloadsPanel.fixture(${JSON.stringify([finished])}, Date.now()+60000)`); await sleep(settle); await shoot(p + 'w6-downloads-button-idle');
+    await S(`epochDownloadsPanel.fixture(${JSON.stringify([active, { ...active, id: 8204, filename: 'Type index.zip', received: 4000000 }])})`); await sleep(settle); await shoot(p + 'w6-downloads-button-progress');
+    await S(`epochDownloadsPanel.fixture(${JSON.stringify(data)})`);
     for (const mode of ['dark', 'light']) {
-      plugins.configure({ theme: 'dot-' + mode }); await S('dotDownloadsPanel.show()');
+      plugins.configure({ theme: 'dot-' + mode }); await S('epochDownloadsPanel.show()');
       await until('downloads shell theme ' + mode, () => S(`document.documentElement.dataset.epochTheme === 'dot-${mode}'`));
       await until('downloads panel ' + mode, () => S(`!document.getElementById('downloadsPanel').hidden && document.querySelectorAll('#downloadsPanel .download-row').length === 5`));
-      await sleep(settle); await shoot(p + 'w6-downloads-panel-' + mode); await S('dotDownloadsPanel.hide()');
+      await sleep(settle); await shoot(p + 'w6-downloads-panel-' + mode); await S('epochDownloadsPanel.hide()');
     }
     ipc._setDeps({ list: () => data });
     page = tabs.openInternal('downloads'); await loaded(page); wc = tabs.wcOf(page);
@@ -34,6 +34,6 @@ module.exports = async ({ p, profile, tabs, shell, loaded, until, fit, unfit, sh
     ipc._setDeps(null);
     if (wc && !wc.isDestroyed() && wc.debugger.isAttached()) await unfit(wc).catch(() => {});
     if (page && tabs.has(page)) tabs.close(page); if (tabs.has(previous)) tabs.activate(previous);
-    plugins.configure({ theme: oldTheme }); await S('dotDownloadsPanel.hide();dotDownloadsPanel.fixture(null)').catch(() => {});
+    plugins.configure({ theme: oldTheme }); await S('epochDownloadsPanel.hide();epochDownloadsPanel.fixture(null)').catch(() => {});
   }
 };

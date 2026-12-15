@@ -35,9 +35,9 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports, invoke }) =>
     settings.set('ai', { ...saved.ai, provider: 'openai-compatible', model: 'deepseek-w8-ctx', baseUrl: base + '/v1', mode: 'paid' });
     settings.set('chat.readPages', true); settings.set('agent', { ...saved.agent, steps: 100, checkIn: 0 });
     tab = tabs.create({ url: base + '/fixture' }); await loaded(tab);
-    if (!W.dockOpen) await S('dot.chat.open()');
+    if (!W.dockOpen) await S('epoch.chat.open()');
     D = js => W.dock.webContents.executeJavaScript(js);
-    await until(() => !W.dock.webContents.isLoading() && D("typeof send === 'function' && !!window.DotChatContext"));
+    await until(() => !W.dock.webContents.isLoading() && D("typeof send === 'function' && !!window.EpochChatContext"));
     const say = async text => {
       await D(`(()=>{newChat();S.provider='custom';S.model='deepseek-w8-ctx';$('input').value=${JSON.stringify(text)};send();return true})()`);
       await until(() => D('!S.busy && !S.live'), 45000);
@@ -70,7 +70,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports, invoke }) =>
     await styles.resolve(host, 'remove');
     settings.set('ai', saved.ai); settings.set('chat', saved.chat); settings.set('agent', saved.agent); module._setDeps(null);
     if (tab && tabs.has(tab)) tabs.close(tab); if (tabs.has(saved.active)) tabs.activate(saved.active);
-    if (!saved.dock && W.dockOpen) await S('dot.chat.toggle()');
+    if (!saved.dock && W.dockOpen) await S('epoch.chat.toggle()');
     server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
   }
 };

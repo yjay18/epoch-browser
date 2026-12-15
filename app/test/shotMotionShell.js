@@ -42,7 +42,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
   try {
     fixture = tabs.create({ url: base }); await loaded(fixture); require('../plugin-host').endTransition(profile);
     store.configure({ layout: { ...oldLayout, position: 'top', autoHide: false, verticalTabs: false, compact: false } }); layout();
-    await size(1280, 800); await S(`window.dotWave2?.cheat();window.dotWave2?.closeCheat()`);await sleep(200);await setup(shell);
+    await size(1280, 800); await S(`window.epochWave2?.cheat();window.epochWave2?.closeCheat()`);await sleep(200);await setup(shell);
     await S(`
       const makeRows=(prefix)=>Array.from({length:8},(_,i)=>{const n=el('li');n.append(el('span','t',prefix+' '+(i+1)),el('span','u','design.epoch.test/notes'));n.setAttribute('role','option');n.setAttribute('aria-selected',String(i===0));return n});
       __moPut('menu',...makeRows('/open'));__moPut('suggest',...makeRows('Design notes'));__moPut('listItems',...makeRows('Saved notes'));__moPut('tabResults',...makeRows('Open tab'));

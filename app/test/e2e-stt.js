@@ -14,8 +14,8 @@ module.exports = async ctx => {
     // Chat reads capabilities at load time, before runLane installs its streaming fixture.
     media._setBase(fakeChat.base); media._setDeps({ keys: { get: () => 'synthetic-loopback-stt' } });
     chat = tabs.openChat(); await loaded(chat); const wc = tabs.wcOf(chat);
-    await ctx.until(() => wc.executeJavaScript('!!window.dotVoiceChat'));
-    await wc.executeJavaScript('dotVoiceChat.ready');
+    await ctx.until(() => wc.executeJavaScript('!!window.epochVoiceChat'));
+    await wc.executeJavaScript('epochVoiceChat.ready');
     await runLane({ ...ctx, owner, tab, chat: wc, lane: 'voice' });
   } finally {
     require('../captions').closeWindow(owner, { save: false });
@@ -67,24 +67,24 @@ async function runLane({ check, until, P0, owner, tab, chat, invoke, lane }) {
       await original.executeJavaScript("document.getElementById('stt-site-video').remove();true");
     } else {
       const shell = js => owner.shellView.webContents.executeJavaScript(js, true);
-      await shell("DotAudio.fake([{level:.3,ms:250},{level:0,ms:900}]);dotVoicePill.start(true)");
+      await shell("EpochAudio.fake([{level:.3,ms:250},{level:0,ms:900}]);epochVoicePill.start(true)");
       check('STT voice pill streams with the shell bridge and fake microphone', !!await until(() => shell("document.getElementById('voicePill').textContent.includes('Words as you speak') && !!document.querySelector('#voicePill .dot-audio-meter')")));
-      await shell('dotVoicePill.stop();DotAudio.fake();true');
+      await shell('epochVoicePill.stop();EpochAudio.fake();true');
       const run = js => chat.executeJavaScript(js, true);
-      await run("dotVoiceChat.stop();document.getElementById('input').value='';dictate()");
+      await run("epochVoiceChat.stop();document.getElementById('input').value='';dictate()");
       await run("dictationCapture.push({level:.2,ms:250});true");
       check('STT dictation words appear before final', !!await until(() => run("document.getElementById('input').value.trim()==='Words as you speak'")));
       await run('dictationCapture.commit();true');
       check('STT dictation completion replaces interim', !!await until(() => run("document.getElementById('input').value==='Words as you speak.'")));
       await run("dictationCapture.close();document.getElementById('input').value='';true");
       settings.set('media', { ...settings.get('media'), voiceEngine: 'standard', naturalVoice: false });
-      await until(() => run("!dotVoiceChat.isRealtime()"));
-      await run('dotVoiceChat.start()'); await until(() => run('!!dotVoiceChat.testAudio()'));
-      await run('dotVoiceChat.testAudio().push({level:.3,ms:250});true');
+      await until(() => run("!epochVoiceChat.isRealtime()"));
+      await run('epochVoiceChat.start()'); await until(() => run('!!epochVoiceChat.testAudio()'));
+      await run('epochVoiceChat.testAudio().push({level:.3,ms:250});true');
       check('STT Standard voice shows interim speech in the composer', !!await until(() => run("document.getElementById('input').value.trim()==='Words as you speak'")));
-      await run('dotVoiceChat.testAudio().commit();true');
+      await run('epochVoiceChat.testAudio().commit();true');
       check('STT Standard voice sends completed speech to the local chat fixture', !!await until(() => run("S.messages.some(m=>m.role==='user'&&m.text==='Words as you speak.')")));
-      await run('dotVoiceChat.stop();true');
+      await run('epochVoiceChat.stop();true');
       check('STT voice input used the loopback WebSocket', fake.events.includes('input_audio_buffer.append') && fake.events.includes('input_audio_buffer.commit'));
       for (const ch of ['media:stt-start','media:stt-audio','media:stt-commit','media:stt-stop']) check('STT rejects page sender ' + ch, (await invoke(ch, original, {})).error === 'forbidden');
     }
@@ -97,8 +97,8 @@ async function runLane({ check, until, P0, owner, tab, chat, invoke, lane }) {
     }
     if (lane === 'captions') C.closeWindow(owner, { save: false });
     else {
-      await owner.shellView.webContents.executeJavaScript('dotVoicePill.stop();DotAudio.fake();true').catch(() => {});
-      await chat.executeJavaScript('dictationCapture?.close();dotVoiceChat.stop();true').catch(() => {});
+      await owner.shellView.webContents.executeJavaScript('epochVoicePill.stop();EpochAudio.fake();true').catch(() => {});
+      await chat.executeJavaScript('dictationCapture?.close();epochVoiceChat.stop();true').catch(() => {});
     }
     settings.set('media', saved); media._setBase(null); media._setDeps(null); await fake.close();
   }

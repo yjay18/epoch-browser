@@ -1,8 +1,8 @@
 // One disclosure above each tool-using answer; its open state belongs only to this DOM node.
 'use strict';
-window.DotChatSteps = {
+window.EpochChatSteps = {
   render(message, previous) {
-    const steps = window.DotToolSteps.rows(message);
+    const steps = window.EpochToolSteps.rows(message);
     if (!steps.length) return null;
     const old = previous?.querySelector('.tool-steps');
     if (old && old.dataset.streaming === String(!!message.streaming) && old.dataset.steps === JSON.stringify(steps)) return old;
@@ -10,15 +10,15 @@ window.DotChatSteps = {
     const block = el('section', 'tool-steps mono'), button = el('button', 'tool-steps-toggle'), icon = el('span', 'tool-steps-chevron');
     block.dataset.streaming = String(!!message.streaming); block.dataset.steps = JSON.stringify(steps);
     button.type = 'button'; icon.setAttribute('aria-hidden', 'true');
-    window.dotPanelPresets.addMasks(message.stepSymbols);
-    icon.innerHTML = window.dotPanelPresets.symbol('steps-chevron');
-    button.append(icon, el('span', '', window.DotToolSteps.summary(steps)));
+    window.epochPanelPresets.addMasks(message.stepSymbols);
+    icon.innerHTML = window.epochPanelPresets.symbol('steps-chevron');
+    button.append(icon, el('span', '', window.EpochToolSteps.summary(steps)));
     const wrap = el('div', 'tool-steps-wrap'), list = el('ol', 'tool-steps-list');
     list.id = 'tool-steps-' + message.id; button.setAttribute('aria-controls', list.id);
     const live = !!message.streaming, visible = live ? steps.slice(-4) : steps;
     if (live && steps.length > 4) list.append(el('li', 'tool-steps-earlier', '+' + (steps.length - 4) + ' earlier'));
     visible.forEach((step, i) => {
-      const row = el('li', 'tool-step', window.DotToolSteps.label(step)); row.tabIndex = -1; row.dataset.kind = step.kind; row.dataset.state = step.state;
+      const row = el('li', 'tool-step', window.EpochToolSteps.label(step)); row.tabIndex = -1; row.dataset.kind = step.kind; row.dataset.state = step.state;
       if (live && i === visible.length - 1) { row.classList.add('tool-step-current'); row.prepend(el('span', 'dots')); }
       list.append(row);
     });

@@ -36,7 +36,7 @@ module.exports = async h => {
   const takeover = require('../takeover'), host = require('../plugin-host'), userData = h.userData;
   const server = await fixture(), port = server.address().port, at = (host, p) => `http://${host}:${port}${p}`;
   const last0 = profiles.lastUsed();
-  let r = await S(`dot.profiles.create({ name: 'Tabs' })`);
+  let r = await S(`epoch.profiles.create({ name: 'Tabs' })`);
   const PT = r && r.ok && profiles.get(r.id), WT = PT && await until(() => mainExports.windowOf(PT));
   check('the tab pass checks run in a profile of their own, in a hidden window', !!WT && !WT.win.isVisible(), r);
   if (!WT) { server.close(); return; }
@@ -73,8 +73,8 @@ module.exports = async h => {
   const click = async (wc, p) => { for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, x: Math.round(p.x), y: Math.round(p.y), button: 'left', clickCount: 1 }); await sleep(150); };
   const key = (wc, keyCode) => { wc.sendInputEvent({ type: 'keyDown', keyCode }); wc.sendInputEvent({ type: 'keyUp', keyCode }); };
   const type = (wc, text) => { for (const ch of text) wc.sendInputEvent({ type: 'char', keyCode: ch }); };
-  const tabMenu = async (id, X = T) => { const res = await X(`dot.tabs.menu(${id})`); return res && res.ok ? split._lastMenu() : null; };
-  const groupMenu = async (gid, X = T) => { const res = await X(`dot.groups.menu(${gid})`); return res && res.ok ? tabActions._lastMenu() : null; };
+  const tabMenu = async (id, X = T) => { const res = await X(`epoch.tabs.menu(${id})`); return res && res.ok ? split._lastMenu() : null; };
+  const groupMenu = async (gid, X = T) => { const res = await X(`epoch.groups.menu(${gid})`); return res && res.ok ? tabActions._lastMenu() : null; };
   const item = (menu, label) => (menu || []).find(i => i.label === label);
   const fileHas = (file, s) => { try { return fs.readFileSync(file, 'utf8').includes(s); } catch { return false; } };
   const sessionFile = path.join(PT.dir, 'session.json');
@@ -158,7 +158,7 @@ module.exports = async h => {
     let g1 = await rl(G1); const cEnd = await rt(C);
     await drag(bar, { x: g1.cx, y: g1.cy }, { x: cEnd.x + cEnd.w - 3, y: g1.cy }, { steps: 12 });
     check('dragging a group\'s label moves the whole group, its order kept', !!await until(() => JSON.stringify(ids()) === JSON.stringify([A, D, H, C, B, E])) && JSON.stringify(m.groupOf(G1).tabs) === JSON.stringify([B, E]) && await drawn(), ids());
-    r = await T(`dot.tabs.act('pin', { id: ${D} })`);
+    r = await T(`epoch.tabs.act('pin', { id: ${D} })`);
     check('/pin\'s op pins a second tab at the end of the pinned zone', r.ok && !!await until(() => JSON.stringify(ids()) === JSON.stringify([A, D, H, C, B, E])) && st(D).pinned === true, r);
     const pa = await rt(A), pd = await rt(D);
     await drag(bar, { x: pa.cx, y: pa.cy }, { x: pd.x + pd.w * 0.8, y: pa.cy });
@@ -198,7 +198,7 @@ module.exports = async h => {
     // a space switch plays the start page's transition, which takes Esc and the focus until it ends (by itself in the app)
     const noTransition = () => until(() => { host.endTransition(PT); return !host.transitions.has(PT.id); });
     m.activate(N); m.setSpace('home'); await until(() => m.currentSpace() === 'home'); await noTransition();
-    r = await T(`dot.tabs.all()`);
+    r = await T(`epoch.tabs.all()`);
     const all1 = r.ok ? r.tabs.length : -1, here = r.ok ? r.tabs.filter(t => t.space === 'home' && !m.list().tabs.find(x => x.id === t.id)?.homeItem).map(t => t.id) : [];
     check('tabs:all: every tab of this window, the current space first in strip order, then the other space', r.ok && JSON.stringify(here) === JSON.stringify(ids())
       && r.tabs.slice(here.length).some(t => t.id === N && t.space === SP && t.spaceLabel === 'Reading' && t.current === false)
@@ -226,12 +226,12 @@ module.exports = async h => {
     await click(bar, { x: btn.cx, y: btn.cy });
     check('the button after + opens it too', !!btn && !!plus && btn.x > plus.x && !!await until(() => T(`!document.getElementById('tabSearch').hidden`)));
     key(bar, 'Escape'); await until(() => T(`document.getElementById('tabSearch').hidden`));
-    const switchRows = await T(`dot.omni.suggest('echo')`);
+    const switchRows = await T(`epoch.omni.suggest('echo')`);
     check('the bar\'s Switch to tab suggestions stay', !!switchRows && switchRows.ok && switchRows.items.some(i => i.kind === 'tab' && i.tabId === E), switchRows);
 
     // ================= mute: Chromium's audio state (never heard), the speaker, the menu =================
     const V = await open('/video', 'Tone and video');
-    r = await T(`dot.tabs.act('mute', { id: ${V} })`);
+    r = await T(`epoch.tabs.act('mute', { id: ${V} })`);
     check('mute (before any sound) answers muted', r.ok && r.muted === true && !!await until(() => st(V).muted === true), r);
     await m.wcOf(V).executeJavaScript(TONE, true);
     check('a muted tab playing sound reports both audible and muted', !!await until(() => st(V).audible === true && st(V).muted === true, 8000), st(V));
@@ -261,15 +261,15 @@ module.exports = async h => {
 
     // ================= duplicate =================
     m.navigate(B, at('127.0.0.1', '/b2?t=Bravo%20two')); await until(() => m.wcOf(B).getURL().includes('/b2') && !m.wcOf(B).isLoading());
-    r = await T(`dot.tabs.act('duplicate', { id: ${B} })`);
+    r = await T(`epoch.tabs.act('duplicate', { id: ${B} })`);
     const B2 = r && r.id;
     check('Duplicate puts the copy right after the tab, in its group, active, with its history', r.ok && ids()[ids().indexOf(B) + 1] === B2 && st(B2).group === G1 && m.activeId() === B2
       && !!await until(() => m.wcOf(B2).getURL().includes('/b2') && !m.wcOf(B2).isLoading()) && m.wcOf(B2).navigationHistory.canGoBack(), { r, strip: ids() });
-    r = await T(`dot.tabs.act('duplicate', { id: ${A} })`);
+    r = await T(`epoch.tabs.act('duplicate', { id: ${A} })`);
     check('a duplicated pinned tab is pinned, next to it', r.ok && st(r.id).pinned === true && ids()[ids().indexOf(A) + 1] === r.id, r);
     m.close(r.id);
     const SET = m.openSettings(); await wcLoaded(SET);
-    r = await T(`dot.tabs.act('duplicate', { id: ${SET} })`); menu = await tabMenu(SET);
+    r = await T(`epoch.tabs.act('duplicate', { id: ${SET} })`); menu = await tabMenu(SET);
     check('an Epoch page is not duplicated (one per space): refused, and disabled in its menu', r.error === 'bad-input' && item(menu, 'Duplicate').enabled === false && !item(menu, 'Mute tab'), r);
     m.close(SET);
 
@@ -316,11 +316,11 @@ module.exports = async h => {
       check('the page moved alive: its state survives, in a new tab id', !!C2 && C2.id !== C && (await W2.tabs.wcOf(C2.id).executeJavaScript('window.n', true)) === 42 && W2.tabs.list().tabs.length === 2, W2.tabs.list().tabs.map(t => t.url));
       const B2bar = W2.shellView.webContents, X2 = js => B2bar.executeJavaScript(js, true);
       check('the new window has its own bar with that tab', !!await until(() => X2(`document.querySelectorAll('#tabs .tab:not(.leaving)').length === 2 && document.querySelector('#tabs .tab:not(.leaving):not(.home-item) .t').textContent === 'Charlie'`)));
-      r = await X2(`dot.tabs.all()`);
-      const r1 = await T(`dot.tabs.all()`);
+      r = await X2(`epoch.tabs.all()`);
+      const r1 = await T(`epoch.tabs.all()`);
       check('the normal tab list still returns only its own window\'s tabs', r.ok && r.tabs.length === 2 && r.tabs.some(t => t.id === C2.id) && r1.ok && !r1.tabs.some(t => t.id === C2.id), r);
       const activeBefore = m.activeId();
-      check('349 cross-window focus requires a displayed result', !(await T(`dot.tabs.focusResult(${C2.id})`)).ok);
+      check('349 cross-window focus requires a displayed result', !(await T(`epoch.tabs.focusResult(${C2.id})`)).ok);
       check('349 a page cannot inventory open windows', (await invoke('tabs:search', W2.tabs.wcOf(C2.id), { open:true })).error==='forbidden');
       await T(`run('/tabs charlie')`);
       check('349 a remote result names the right window and space', !!await until(() => T(`
@@ -330,7 +330,7 @@ module.exports = async h => {
       check('349 archive search retains the current words', await T(`tabQuery.value==='charlie' && tabQuery.placeholder==='Search archived tabs'`));
       await T(`document.getElementById('openTabs').click();true`);
       await until(() => T(`!!document.getElementById('ts${C2.id}')`));
-      await X2(`dot.tabs.act('mute')`);
+      await X2(`epoch.tabs.act('mute')`);
       check('349 a mute in the other window updates open search without taking focus', !!await until(() => T(`
         document.querySelector('#ts${C2.id} [aria-label=Muted]') && !document.getElementById('audioTabs').hidden
       `)) && mainExports.windowOf(PT) === W2);
@@ -344,8 +344,8 @@ module.exports = async h => {
         !(await invoke('tabs:audio-result', W2.tabs.wcOf(C2.id), unmute)).ok &&
         !(await invoke('tabs:audio-result', B2bar, unmute)).ok &&
         !(await invoke('tabs:audio-result', bar, {...unmute,key:audioKey+1})).ok && W2.tabs.wcOf(C2.id).isAudioMuted());
-      await T('dot.tabs.all()');
-      await X2('dot.siteStyles.state({tabId:activeId,url:active().url})');
+      await T('epoch.tabs.all()');
+      await X2('epoch.siteStyles.state({tabId:activeId,url:active().url})');
       check('359 Background site-style reads after media updates leave the controlling bar current', mainExports.windowOf(PT)===WT);
       await T(soundBtn + '.click();true');
       const idleRemoved = await until(async () =>
@@ -354,7 +354,7 @@ module.exports = async h => {
         !!idleRemoved && m.activeId()===activeBefore && mainExports.windowOf(PT)===WT,
         { muted:W2.tabs.wcOf(C2.id).isAudioMuted(), idleRemoved, current:mainExports.windowOf(PT)===WT, same:m.activeId()===activeBefore,
           state:await T(`[tabQuery.value,tabSearch.hidden,tabResults.textContent,document.getElementById('tabAudioNote').textContent]`) });
-      await X2(`dot.tabs.act('mute')`);
+      await X2(`epoch.tabs.act('mute')`);
       await until(() => T(soundBtn + "?.title==='Unmute'"));
       check('359 An old button cannot unmute a reappearing result', !(await invoke('tabs:audio-result', bar, unmute)).ok && W2.tabs.wcOf(C2.id).isAudioMuted());
       const freshKey = await T(`tsRows.find(r=>r.id===${C2.id}).audio?.key`);
@@ -363,30 +363,30 @@ module.exports = async h => {
         !WT.tabSearchResults && mainExports.windowOf(PT)===W2 && await T('tabSearch.hidden')) && W2.tabs.activeId()===C2.id &&
         m.activeId()===activeBefore && (await W2.tabs.wcOf(C2.id).executeJavaScript('window.n'))===42);
       check('359 Closing search also revokes the last playback result', !(await invoke('tabs:audio-result', bar, {...unmute,key:freshKey})).ok && W2.tabs.wcOf(C2.id).isAudioMuted());
-      check('349 closing search drops the result binding', !(await T(`dot.tabs.focusResult(${C2.id})`)).ok);
-      await X2(`dot.tabs.act('unmute')`);
-      r = await X2(`dot.tabs.act('move-window')`);
+      check('349 closing search drops the result binding', !(await T(`epoch.tabs.focusResult(${C2.id})`)).ok);
+      await X2(`epoch.tabs.act('unmute')`);
+      r = await X2(`epoch.tabs.act('move-window')`);
       const m2 = await tabMenu(C2.id, X2);
       check('the only tab of a window cannot move to a new one', r.error === 'bad-input' && r.message === 'this is the only tab in this window' && item(m2, 'Move to new window').enabled === false, r);
       await X2(`run('/move window')`);
       check('the bar says why', !!await until(async () => /only tab in this window/i.test(await X2(`document.getElementById('echo').textContent`))));
-      r = await X2(`dot.tabs.act('mute')`);
+      r = await X2(`epoch.tabs.act('mute')`);
       check('calls from the second window\'s bar act on its own tabs', r.ok && W2.tabs.wcOf(C2.id).isAudioMuted() === true && mainExports.windowOf(PT) === W2, r);
-      await X2(`dot.tabs.act('unmute')`);
-      await X2(`dot.ghosts.open()`); await T(`dot.ghosts.open()`);
+      await X2(`epoch.tabs.act('unmute')`);
+      await X2(`epoch.ghosts.open()`); await T(`epoch.ghosts.open()`);
       check('each window has its own ghost overlay over its unchanged tab', W2.ghostsOpen && WT.ghostsOpen && W2.ghostView !== WT.ghostView && W2.tabs.activeId() === C2.id && !W2.tabs.list().tabs.some(t => t.internal === 'ghosts'));
-      await X2(`dot.ghosts.open()`);
+      await X2(`epoch.ghosts.open()`);
       check('closing one ghost view leaves the other open', !W2.ghostsOpen && WT.ghostsOpen);
-      await T(`dot.ghosts.open()`);
+      await T(`epoch.ghosts.open()`);
       check('its tabs are in the profile\'s session, as a second window', !!await until(() => { try { const s = JSON.parse(fs.readFileSync(sessionFile, 'utf8')); return s.windows && s.windows.length === 1 && JSON.stringify(s.windows).includes('/c?t=Charlie'); } catch { return false; } }, 6000));
       const closed = new Promise(res => W2.win.once('closed', res)); W2.win.close(); await closed;
-      check('closing it leaves the first window working and current', mainExports.windowsOf(PT).length === 1 && mainExports.windowOf(PT) === WT && (await T(`dot.tabs.all()`)).ok && profiles.isUnlocked(PT));
+      check('closing it leaves the first window working and current', mainExports.windowsOf(PT).length === 1 && mainExports.windowOf(PT) === WT && (await T(`epoch.tabs.all()`)).ok && profiles.isUnlocked(PT));
       const saved = JSON.parse(fs.readFileSync(sessionFile, 'utf8'));
       check('its tabs left the session with it (as in Chrome)', !saved.windows && !JSON.stringify(saved).includes('/c?t=Charlie'), Object.keys(saved));
     }
     // the agent's tab is busy; Move group to new window keeps the group
     const tk = takeover.task({ profile: PT, owner: 'Epoch agent', label: 'Read the notes', tabs: () => [m.pageFor(E)] });
-    r = await T(`dot.tabs.act('move-window', { id: ${E} })`);
+    r = await T(`epoch.tabs.act('move-window', { id: ${E} })`);
     menu = await groupMenu(G1);
     check('a tab the agent is using cannot move to another window', r.error === 'busy' && r.message === 'the agent is using this tab' && item(menu, 'Move group to new window').enabled === false, r);
     tk.end();
@@ -425,10 +425,10 @@ module.exports = async h => {
     x1 = await rt(L); const x2 = await rt(X);
     await drag(bar, { x: x1.cx, y: x1.cy }, { x: x2.cx + x2.w * 0.3, y: x1.cy });
     check('dragging a split member across its partner swaps the sides', !!await until(() => JSON.stringify(m.splitOf(L)) === JSON.stringify({ left: X, right: L, ratio: 0.5 })), m.splitOf(L));
-    r = await T(`dot.tabs.act('split-left', { id: ${L} })`);
+    r = await T(`epoch.tabs.act('split-left', { id: ${L} })`);
     check('split-left puts a member back on the left', r.ok && m.splitOf(L).left === L, r);
     m.unsplit(L);
-    r = await T(`dot.tabs.act('split-right', { id: ${R} })`);
+    r = await T(`epoch.tabs.act('split-right', { id: ${R} })`);
     check('split-right with no split on screen is refused', r.error === 'not-found', r);
 
     // ================= the agent organises tabs through the commands skill (27.10) =================
@@ -519,7 +519,7 @@ module.exports = async h => {
     check('Close other tabs keeps the pinned tabs and the menu\'s tab, which is active', !!await until(() => JSON.stringify(ids()) === JSON.stringify([...pinnedNow, L])) && m.activeId() === L, { now: ids(), pinnedNow });
     menu = await tabMenu(L);
     check('then Close other tabs is disabled', item(menu, 'Close other tabs').enabled === false);
-    r = await T(`dot.tabs.act('close-others', { id: ${pinnedNow[0]} })`);
+    r = await T(`epoch.tabs.act('close-others', { id: ${pinnedNow[0]} })`);
     check('from a pinned tab, Close other tabs closes the unpinned ones only', r.ok && r.closed === 1 && JSON.stringify(ids()) === JSON.stringify(pinnedNow), r);
 
     // ================= vertical tabs: the rail draws and drags groups on the y axis =================
@@ -614,24 +614,24 @@ module.exports = async h => {
       await IW.shellReady;
       const I = js => IW.shellView.webContents.executeJavaScript(js, true), mi = IW.tabs;
       check('incognito hides the ghost button with AI off', !!await until(() => I(`document.querySelector('#ghosts').hidden`)));
-      const off = await I(`dot.ghosts.open()`); check('incognito refuses the ghost view with AI off', off.error === 'incognito' && !IW.ghostsOpen);
-      await I(`dot.incognito.setAi(true)`); await I(`dot.ghosts.open()`);
+      const off = await I(`epoch.ghosts.open()`); check('incognito refuses the ghost view with AI off', off.error === 'incognito' && !IW.ghostsOpen);
+      await I(`epoch.incognito.setAi(true)`); await I(`epoch.ghosts.open()`);
       check('incognito hosts its ghost view in its own UI session', IW.ghostsOpen && IW.ghostView.webContents.session === incognito.uiSession(Pi));
-      await I(`dot.incognito.setAi(false)`);
+      await I(`epoch.incognito.setAi(false)`);
       check('turning AI off closes the incognito ghost view', !IW.ghostsOpen && !!await until(() => I(`document.querySelector('#ghosts').hidden`)));
       const i1 = await open('/hush1', 'Hush one', { host: 'quiet-incog.test', mm: mi }), i2 = await open('/hush2', 'Hush two', { host: 'quiet-incog.test', mm: mi });
-      const regular = await T('dot.tabs.search(true)'), privateList = await I('dot.tabs.search(true)');
+      const regular = await T('epoch.tabs.search(true)'), privateList = await I('epoch.tabs.search(true)');
       check('349 search in either direction excludes the other privacy context', regular.ok && regular.tabs.length > 0 &&
         !regular.tabs.some(t => t.id===i1 || t.id===i2 || t.url.includes('quiet-incog')) && privateList.ok &&
         privateList.tabs.some(t=>t.id===i1) && privateList.tabs.every(t=>mi.has(t.id) && !t.otherWindow));
       check('349 private search hides Archive and refuses cross-window actions', await I('tsArchiveBtn.hidden') &&
-        (await I(`dot.tabs.focusResult(${m.activeId()})`)).error==='incognito');
-      await I('dot.tabs.search(false)'); await T('dot.tabs.search(false)');
-      r = await I(`dot.tabs.act('group', { id: ${i1}, text: 'quiet-incog' })`);
-      const r2 = await I(`dot.tabs.act('pin', { id: ${i2} })`);
+        (await I(`epoch.tabs.focusResult(${m.activeId()})`)).error==='incognito');
+      await I('epoch.tabs.search(false)'); await T('epoch.tabs.search(false)');
+      r = await I(`epoch.tabs.act('group', { id: ${i1}, text: 'quiet-incog' })`);
+      const r2 = await I(`epoch.tabs.act('pin', { id: ${i2} })`);
       check('groups and pins work in an incognito window', r.ok && r.count === 2 && r2.ok && mi.list().tabs[1].id === i2 && mi.list().tabs[1].pinned && mi.groupOf(r.group.id).name === 'quiet-incog', r);
-      await I(`dot.groups.update(${r.group.id}, { name: 'Hushgroup' })`);
-      r = await I(`dot.tabs.act('move-window', { id: ${i1} })`);
+      await I(`epoch.groups.update(${r.group.id}, { name: 'Hushgroup' })`);
+      r = await I(`epoch.tabs.act('move-window', { id: ${i1} })`);
       menu = await tabMenu(i1, I);
       check('Move to new window is refused there and not in its menu', r.error === 'incognito' && !item(menu, 'Move to new window'), r);
       await sleep(1700); // longer than a save delay

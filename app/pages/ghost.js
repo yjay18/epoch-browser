@@ -4,9 +4,9 @@
 // 16.4 and 17.6.4. Every string here (owner names, steps, URLs, titles, reasons) can come from a model or a page:
 // textContent only, never innerHTML.
 'use strict';
-const sentence=window.DotCopy?.sentence||(text=>text);
+const sentence=window.EpochCopy?.sentence||(text=>text);
 
-const api = window.dotGhost;
+const api = window.epochGhost;
 // Wait for the main window's first view event. A reply can open this
 // panel directly into a group of recordings, even on a cold load.
 let panelOpen = false;
@@ -118,7 +118,7 @@ function statusLine(g, t, state) {
   if (state === 'pausing') return 'Pausing · finishing the current step';
   if (t?.review) return 'Waiting for your decision';
   if (state !== 'paused' && t && t.waiting) return t.waiting === 'steps' ? 'Paused at the step cap · answer in the bar' : 'Paused at the spending cap · answer in the bar';
-  if (state !== 'paused') return window.DotCopy.toolStatus(g.step || 'Starting');
+  if (state !== 'paused') return window.EpochCopy.toolStatus(g.step || 'Starting');
   if (t && g.shownAs == null) return 'Paused · waiting for you'; // "later" on its request: the tab is not out yet
   return 'Paused · you’re driving';
 }
@@ -228,11 +228,11 @@ function draw() {
     const fresh = !cards.has(g.id), n = card(g);
     if (fresh) n.classList.add('inserting');
     if (list.children[i] !== n) list.insertBefore(n, list.children[i] || null);
-    if (fresh) setTimeout(() => n.classList.remove('inserting'), window.DotPageMotion?.time('--t-slow') || 0);
+    if (fresh) setTimeout(() => n.classList.remove('inserting'), window.EpochPageMotion?.time('--t-slow') || 0);
   }
-  window.DotPageMotion?.rows(list);
+  window.EpochPageMotion?.rows(list);
   $('empty').hidden = ghosts.length > 0;
-  const count=$('count'),value=ghosts.length?String(ghosts.length):'',changed=count.textContent&&count.textContent!==value;count.textContent=value;if(changed)window.DotPageMotion?.pop(count);
+  const count=$('count'),value=ghosts.length?String(ghosts.length):'',changed=count.textContent&&count.textContent!==value;count.textContent=value;if(changed)window.EpochPageMotion?.pop(count);
   const needs = [...cards.values()].filter(c => c.attention).length;
   const filter = $('waiting');
   if (!needs || needs === ghosts.length) filtering = false;
@@ -262,7 +262,7 @@ const refresh = (previews = false) => {
   if (!panelOpen) return;
   const gv = ++ghostsVersion, tv = ++tasksVersion;
   api.list(previews === true).then(r => { if (gv === ghostsVersion && r?.ok) render(r); });
-  // takeover:list for the ghost panel is an integrator addition (dotGhost.tasks); without it the events and ghosts:list's paused flag carry the state
+  // takeover:list for the ghost panel is an integrator addition (epochGhost.tasks); without it the events and ghosts:list's paused flag carry the state
   if (typeof api.tasks === 'function') api.tasks().then(r => { if (tv === tasksVersion && r?.ok) setTasks(r.tasks); });
 };
 
@@ -369,7 +369,7 @@ function replayTitle(run) {
   const g = run.live && ghosts.find(g => g.id === run.ghostId);
   if (!run.live && taskRecordings?.has(run.id)) {
     const cue = run.frames.find(f => f.step);
-    if (cue) return window.DotCopy.toolStatus(cue.step);
+    if (cue) return window.EpochCopy.toolStatus(cue.step);
   }
   return g && taskOf(g)?.label || run.owner || 'Recorded task';
 }
@@ -385,7 +385,7 @@ function inspectFrame(p) {
   inspection = { player: p, frame: f.n };
   $('inspectTitle').textContent = p.title.textContent;
   const step = p.run.frames.findLast((x, i) => i <= p.index && x.step);
-  $('inspectStep').textContent = [elapsed(f.at - p.run.at), step && window.DotCopy.toolStatus(step.step)].filter(Boolean).join(' · ');
+  $('inspectStep').textContent = [elapsed(f.at - p.run.at), step && window.EpochCopy.toolStatus(step.step)].filter(Boolean).join(' · ');
   stage.append(p.img);
   viewer.showModal();
 }
@@ -471,7 +471,7 @@ function replayPlayer(run, jump) {
       if (inspection?.player === p && inspection.frame !== f.n) closeFrame();
       const progress = elapsed(f.at - p.run.at) + ' / ' + elapsed(p.run.frames.at(-1).at - p.run.at);
       p.position.textContent = p.run.frames.length === 1 ? (p.run.live ? 'Live · 1 frame' : '1 frame') : progress;
-      p.range.setAttribute('aria-valuetext', progress + (f.step ? ' · ' + window.DotCopy.toolStatus(f.step) : ''));
+      p.range.setAttribute('aria-valuetext', progress + (f.step ? ' · ' + window.EpochCopy.toolStatus(f.step) : ''));
       p.live.setAttribute('aria-pressed', String(p.following));
       const current = p.run.frames.findLastIndex((x, i) => i <= p.index && x.step);
       for (const b of p.steps.querySelectorAll('button')) b.setAttribute('aria-current', String(Number(b.dataset.frame) === current));
@@ -551,7 +551,7 @@ function replayPlayer(run, jump) {
       if (!f.step) return;
       let cue = p.cues.get(f.n);
       if (!cue) {
-        const name = window.DotCopy.toolStatus(f.step), li = replayNode('li');
+        const name = window.EpochCopy.toolStatus(f.step), li = replayNode('li');
         const b = replayNode('button'), marker = replayNode('button');
         b.type = marker.type = 'button';
         b.append(replayNode('span', elapsed(f.at - run.at)), replayNode('span', name));
@@ -567,7 +567,7 @@ function replayPlayer(run, jump) {
   }
   // One snapshot with its step as the title needs the whole picture,
   // not a second column repeating the same label as a one-item timeline.
-  p.steps.hidden = !p.cues.size || run.frames.length === 1 && p.title.textContent === window.DotCopy.toolStatus(run.frames[0].step);
+  p.steps.hidden = !p.cues.size || run.frames.length === 1 && p.title.textContent === window.EpochCopy.toolStatus(run.frames[0].step);
   if (jump >= 0 && run.frames[jump]) p.jump(jump);
   else p.seek(p.following ? run.frames.length - 1 : Math.max(0, run.frames.findIndex(f => f.n === old)));
   return p;
@@ -612,9 +612,9 @@ function replayRow(run, index, query) {
   const whole = !query || [name, run.owner, when, time].some(matches);
   // Match the visible wording as well as the stored step. Only a deliberate
   // selection jumps to the cue, never a keystroke or an index refresh.
-  row.match = whole ? -1 : run.frames.findIndex(f => f.step && (matches(f.step) || matches(window.DotCopy.toolStatus(f.step))));
+  row.match = whole ? -1 : run.frames.findIndex(f => f.step && (matches(f.step) || matches(window.EpochCopy.toolStatus(f.step))));
   const label = (run.frames[row.match] || run.frames.findLast(f => f.step))?.step;
-  const detail = label ? window.DotCopy.toolStatus(label) : '';
+  const detail = label ? window.EpochCopy.toolStatus(label) : '';
   const description = name === detail && run.owner && name !== run.owner ? run.owner + ' · ' + when : when;
   if (title.textContent !== name) title.textContent = name;
   if (meta.textContent !== description) meta.textContent = description;
@@ -779,7 +779,7 @@ async function refreshRoutineRuns() {
     return row;
   }));
   $('routineRuns').hidden = !r.runs.length;
-  if (r.runs.length) window.DotPageMotion?.rows($('routineRunList'));
+  if (r.runs.length) window.EpochPageMotion?.rows($('routineRunList'));
 }
 // A retained WebContentsView may still report visible after its drawer closes. Respect
 // both signals and keep the scrub position, without playing or decoding while away.

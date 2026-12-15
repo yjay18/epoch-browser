@@ -1,8 +1,8 @@
 // Settings › Extensions (ARCHITECTURE.md 31): this profile's Chrome extensions. OWNER: EXTENSIONS. Talks to main only
-// through window.dotInternal.extensions; names and descriptions reach the DOM through textContent only.
+// through window.epochInternal.extensions; names and descriptions reach the DOM through textContent only.
 (() => {
   'use strict';
-  const api = window.dotInternal;
+  const api = window.epochInternal;
   if (!api?.extensions) return;
   const $ = id => document.getElementById(id);
   const list = $('extList'), none = $('noExts'), status = $('st-extensions');

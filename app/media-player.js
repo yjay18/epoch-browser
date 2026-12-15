@@ -48,7 +48,7 @@ function tabPlayback(W, id) {
 // Run in the observer's isolated world. Never start the first idle video on
 // a page just because the real player is gone.
 async function changePlayback(op, epoch) {
-  const saved = globalThis.__dotPlayer;
+  const saved = globalThis.__epochPlayer;
   if (!saved || saved.epoch !== epoch) return 'refused';
   const media = [...document.querySelectorAll('audio,video')];
   if (!saved.ref) return media.length ? 'refused' : 'session';

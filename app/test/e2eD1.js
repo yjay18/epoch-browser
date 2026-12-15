@@ -127,7 +127,7 @@ module.exports = async h => {
       const C = open(at('127.0.0.1', '/d1/video-off')); await loaded(C); await sleep(1500); // kept: the button would show by now
       r = await pip.toggle(P0, C);
       check('a video with disablePictureInPicture is never popped out', r.error === 'not-found' && r.message === 'no video to pop out here' && st(C).video !== true, r);
-      r = await S(`dot.pip.toggle()`);
+      r = await S(`epoch.pip.toggle()`);
       check('the bar says so in the page\'s words', r.error === 'not-found', r);
       const E = open(at('127.0.0.1', '/d1/embed'));
       check('a video in a cross-origin frame counts', !!await until(() => st(E).video === true, 12000), st(E));
@@ -167,7 +167,7 @@ module.exports = async h => {
       const ready = await until(() => blocker.status().source !== 'domains' && blocker.status(), 60000);
       check('the shipped filter lists become the engine without delaying startup', !!ready && ['shipped', 'cache'].includes(ready.source) && ready.rules > 100000
         && ['easylist', 'easyprivacy', 'ublock-filters', 'ublock-privacy', 'ublock-unbreak', 'ublock-quick-fixes', 'epoch-domains'].every(id => ready.lists.some(l => l.id === id)), ready && { ...ready, lists: ready.lists.map(l => l.id) });
-      r = await S(`dot.blocker.status()`);
+      r = await S(`epoch.blocker.status()`);
       check('blocker:status reaches the bar', r.ok && r.rules === blocker.status().rules, r.source);
       const fetched = [], realFetch = globalThis.fetch;
       globalThis.fetch = (u, o) => { fetched.push(String(u)); return realFetch(u, o); };
@@ -184,7 +184,7 @@ module.exports = async h => {
         const s = blocker.status(), meta = JSON.parse(fs.readFileSync(path.join(cache, 'lists.json'), 'utf8'));
         check('the new engine is cached for the install, owner-only', s.source === 'cache' && s.updatedAt === later && mode('engine.bin') === 0o600 && mode('lists.json') === 0o600
           && meta.fetchedAt === later && Object.keys(meta.lists).join() === 'easylist,easyprivacy,epoch-domains', { s: s.source, lists: Object.keys(meta.lists) });
-        // Settings › Blocking: the filter lists row and Update now (dotInternal.blocker.update)
+        // Settings › Blocking: the filter lists row and Update now (epochInternal.blocker.update)
         const SET = tabs.openSettings(); opened.add(SET); const swc = W(SET), I = js => swc.executeJavaScript(js);
         await until(() => !swc.isLoading() && I(`document.querySelectorAll('#filterLists li').length >= 2`), 8000);
         await I(`openSettingsSection('browsing'); openSettingsSection('blocking'); true`);
@@ -245,29 +245,29 @@ module.exports = async h => {
       const tree = () => fs.readdirSync(userData, { recursive: true }).map(String).filter(f => !skip.test(f)).sort();
       await sleep(1600); // the parent's own saves settle first
       const treeBefore = tree();
-      r = await S(`dot.incognito.state()`);
+      r = await S(`epoch.incognito.state()`);
       check('a normal window is not incognito', r.ok && r.incognito === false && r.parent === null, r);
       await S(`run('/incognito')`);
       const Pi = await until(() => incognito.childOf(P0)), IW = Pi && mainExports.windowOf(Pi);
       check('/incognito opens the profile\'s incognito window, hidden in tests, titled Epoch Browser · incognito', !!IW && Pi.incognito && Pi.parent === P0 && !IW.win.isVisible()
         && IW.win.getTitle() === 'Epoch Browser · incognito', Pi && { id: Pi.id, title: IW && IW.win.getTitle() });
-      r = await S(`dot.incognito.open()`);
+      r = await S(`epoch.incognito.open()`);
       check('one incognito window per profile: asking again focuses it', r.ok && incognito.childOf(P0) === Pi && mainExports.windowOf(Pi) === IW);
       await IW.shellReady;
       const I = js => IW.shellView.webContents.executeJavaScript(js, true), m = IW.tabs, ses = session.fromPartition(Pi.partition);
       check('its bar has the incognito look and says incognito', !!await until(() => I(`document.documentElement.classList.contains('incognito') && document.querySelector('#profile .pn').textContent === 'incognito'`)));
-      r = await I(`dot.incognito.state()`);
+      r = await I(`epoch.incognito.state()`);
       check('incognito:state names the parent; AI starts off', r.ok && r.incognito && r.ai === false && r.parent.id === P0.id && r.parent.name === P0.name, r);
       check('its session is in memory, never a persist: partition, never the parent\'s', !Pi.partition.startsWith('persist:') && !ses.isPersistent()
         && Pi.dir.startsWith('/dev/null/'), Pi.partition);
-      await S(`(async () => { await dot.nav.go(${JSON.stringify(at('parent.test', '/d1/set-cookie?name=parentonly'))}); return true; })()`); // the parent sets its own cookie
+      await S(`(async () => { await epoch.nav.go(${JSON.stringify(at('parent.test', '/d1/set-cookie?name=parentonly'))}); return true; })()`); // the parent sets its own cookie
       await until(() => hits.some(x => x.host === 'parent.test'));
-      await I(`dot.nav.go(${JSON.stringify(at('incog.test', '/d1/set-cookie'))})`);
+      await I(`epoch.nav.go(${JSON.stringify(at('incog.test', '/d1/set-cookie'))})`);
       const id = m.activeId();
       await until(() => m.wcOf(id) && !m.wcOf(id).isLoading() && m.wcOf(id).getURL().endsWith('/d1/set-cookie'), 8000);
       const parentSes = session.fromPartition(require('../spaces').of(P0).partitionOf('home'));
       const inC = await ses.cookies.get({ name: 'secret' }), outC = await parentSes.cookies.get({ name: 'secret' });
-      await I(`dot.nav.go(${JSON.stringify(at('parent.test', '/d1/page?t=peek'))})`);
+      await I(`epoch.nav.go(${JSON.stringify(at('parent.test', '/d1/page?t=peek'))})`);
       await until(() => hits.some(x => x.host === 'parent.test' && x.url.includes('peek')), 8000);
       check('cookies never cross: incognito\'s stay there, the parent\'s are not sent', m.wcOf(id).session === ses && inC.length === 1 && outC.length === 0
         && hits.find(x => x.host === 'parent.test' && x.url.includes('peek')).cookie === '', { inC: inC.length, outC: outC.length });
@@ -276,21 +276,21 @@ module.exports = async h => {
         && !history.of(P0).search('peek', { limit: 50 }).some(x => String(x.url).includes('peek')));
       // AI and agents: off until the owner turns them on for this window; channels that would write are always off
       const isw = IW.shellView.webContents;
-      r = await I(`dot.agent.ask('hello')`);
+      r = await I(`epoch.agent.ask('hello')`);
       check('AI is off in an incognito window', r.error === 'incognito' && r.message === 'AI is off in this window', r);
       const ISET = m.openSettings(); await until(() => m.wcOf(ISET) && !m.wcOf(ISET).isLoading(), 8000); // its settings tab: the memory copy
       const offs = await Promise.all([['keys:set', isw], ['history:delete', isw], ['profiles:create', isw], ['lab:open', isw], ['privacy:clear', m.wcOf(ISET)],
         ['vault:list', m.wcOf(ISET)], ['plugins:configure', m.wcOf(ISET)], ['settings:pick-downloads-dir', m.wcOf(ISET)]].map(async ([ch, from]) => [ch, await invoke(ch, from, {})]));
       m.close(ISET);
       check('channels that would write outside the window are refused there', offs.every(([, x]) => x && x.error === 'incognito' && x.message === 'not in an incognito window'), offs.filter(([, x]) => !x || x.error !== 'incognito'));
-      await I(`window.__upd = []; dot.on('incognito:update', d => __upd.push(d)); true`);
-      r = await I(`dot.incognito.setAi(true)`);
+      await I(`window.__upd = []; epoch.on('incognito:update', d => __upd.push(d)); true`);
+      r = await I(`epoch.incognito.setAi(true)`);
       check('AI can be turned on for this window only, and its bar hears it', r.ok && r.ai === true && !!await until(() => I(`__upd.some(d => d.ai === true)`))
-        && (await S(`dot.incognito.state()`)).ai === false && (await S(`dot.incognito.setAi(true)`)).error === 'bad-input');
+        && (await S(`epoch.incognito.state()`)).ai === false && (await S(`epoch.incognito.setAi(true)`)).error === 'bad-input');
       r = await invoke('chat:toggle', isw, {});
       check('with AI on, chat is no longer refused there', !(r && r.error === 'incognito'), r);
       if (IW.dockOpen) await invoke('chat:toggle', isw, {});
-      await I(`dot.incognito.setAi(false)`);
+      await I(`epoch.incognito.setAi(false)`);
       await I(`document.getElementById('profile').click(); true`);
       check('its profile menu: AI in this window and Open main, nothing that makes or changes a profile', !!await until(() => I(`!document.getElementById('profileMenu').hidden`))
         && await I(`(m => !!m.querySelector('[data-act="ai"]') && !m.querySelector('[data-act="incognito"], [data-act="new"], [data-act="manage"]') && m.textContent.includes('Open ' + ${JSON.stringify(P0.name)}))(document.getElementById('profileMenu'))`),
@@ -301,13 +301,13 @@ module.exports = async h => {
       await I(`document.querySelector('#profileMenu [data-act="settings"] button').click(); true`);
       check('Settings from incognito focuses the parent profile\'s normal settings without a private tab', !!await until(() => tabs.activeId() === parentSettings)
         && m.activeId() === privateTab && !m.list().tabs.some(t => t.internal === 'settings')
-        && await W(parentSettings).executeJavaScript(`(async () => (await dotInternal.settings.get()).profile.id === ${JSON.stringify(P0.id)})()`));
+        && await W(parentSettings).executeJavaScript(`(async () => (await epochInternal.settings.get()).profile.id === ${JSON.stringify(P0.id)})()`));
       await S(`document.getElementById('profile').click(); true`);
       check('a normal window\'s profile menu offers New incognito window', !!await until(() => S(`!!document.querySelector('#profileMenu [data-act="incognito"]')`)));
       await S(`document.getElementById('profile').click(); true`);
-      r = await I(`dot.bookmarks.toggle()`);
+      r = await I(`epoch.bookmarks.toggle()`);
       check('private windows cannot persist bookmarks in the parent', r.error === 'incognito' && !require('../bookmarks').of(P0).list('home').some(b => b.url.includes('parent.test')), r);
-      check('private bookmark add and remove are also refused', (await I(`dot.bookmarks.add('https://parent.test/','Private')`)).error === 'incognito' && (await I(`dot.bookmarks.remove('https://parent.test/')`)).error === 'incognito');
+      check('private bookmark add and remove are also refused', (await I(`epoch.bookmarks.add('https://parent.test/','Private')`)).error === 'incognito' && (await I(`epoch.bookmarks.remove('https://parent.test/')`)).error === 'incognito');
       const items = labels(navExtras.contextMenuItems(id, { isEditable: true, misspelledWord: 'teh', dictionarySuggestions: ['the'], editFlags: {} }, Pi));
       check('spelling works there, without Add to dictionary (the session cannot keep words)', ses.isSpellCheckerEnabled() && items[0] === 'the' && !items.includes('Add to dictionary'), items);
       // Settings opened from incognito edit the parent: its browsing switches reach this window's memory copy at once
@@ -326,15 +326,15 @@ module.exports = async h => {
       const dItems = labels(navExtras.contextMenuItems(dr.tabId, { isEditable: true, misspelledWord: 'teh', dictionarySuggestions: ['the'], editFlags: {} }, Pi));
       check('nor Add to dictionary on its internal pages', dItems[0] === 'the' && !dItems.includes('Add to dictionary'), dItems);
       m.close(dr.tabId); m.activate(id);
-      await I(`dot.nav.go(${JSON.stringify(at('incog.test', '/d1/track'))})`);
+      await I(`epoch.nav.go(${JSON.stringify(at('incog.test', '/d1/track'))})`);
       check('ad and tracker blocking stays on in incognito', !!await until(() => (m.list().tabs.find(t => t.id === id) || {}).blocked >= 1, 8000) && !hits.some(x => x.path === '/collect-d1.js'),
         m.list().tabs.find(t => t.id === id));
-      await I(`window.__asks = []; dot.on('prompt:ask', p => __asks.push(p)); true`);
+      await I(`window.__asks = []; epoch.on('prompt:ask', p => __asks.push(p)); true`);
       m.wcOf(id).downloadURL(at('incog.test', '/d1/incog.txt'));
       const ask = await until(() => I(`__asks.find(a => a.kind === 'download')`), 8000);
       const stage = path.join(P0.dir, 'downloads-staging-incognito', Pi.id);
       check('a download asks in that window and waits in a staging folder of its own', !!ask && fs.existsSync(stage), ask && ask.kind);
-      await sleep(600); if (ask) await I(`dot.prompt.reply(${JSON.stringify(ask.id)}, 'save')`);
+      await sleep(600); if (ask) await I(`epoch.prompt.reply(${JSON.stringify(ask.id)}, 'save')`);
       check('and goes to the Downloads folder like any download', !!await until(() => fs.existsSync(path.join(dl, 'incognito-report.txt')), 8000));
       const gone = new Promise(res => IW.win.once('closed', res));
       IW.win.close(); await gone;
@@ -345,10 +345,10 @@ module.exports = async h => {
       check('closing it wipes the session: no cookies, no staging folder, no stores', !!await until(wiped, 6000), threw);
       check('the dashboard\'s tracker cookie never reached the saved default session', (await session.defaultSession.cookies.get({ name: 'trk' })).length === 0
         && (await dses.cookies.get({})).length === 0);
-      r = await S(`dot.incognito.open()`);
+      r = await S(`epoch.incognito.open()`);
       const Pj = incognito.childOf(P0), IW2 = Pj && mainExports.windowOf(Pj);
       await IW2.shellReady;
-      await IW2.shellView.webContents.executeJavaScript(`dot.nav.go(${JSON.stringify(at('incog.test', '/d1/page?t=again'))})`, true);
+      await IW2.shellView.webContents.executeJavaScript(`epoch.nav.go(${JSON.stringify(at('incog.test', '/d1/page?t=again'))})`, true);
       const again = await until(() => hits.find(x => x.host === 'incog.test' && x.url.includes('again')), 8000);
       check('a reopened incognito window starts empty: a new partition, no old cookie', r.ok && Pj !== Pi && Pj.partition !== Pi.partition && !!again && again.cookie === '', again);
       const g2 = new Promise(res => IW2.win.once('closed', res)); IW2.win.close(); await g2; await sleep(900);
@@ -383,7 +383,7 @@ module.exports = async h => {
         check(`split panes and the divider fill the frame: ${label}`, ok, { f, l, rr, g, ratio: s.ratio });
       };
       tabs.activate(L);
-      r = await S(`dot.split.new(${R})`);
+      r = await S(`epoch.split.new(${R})`);
       check('split:new puts the active tab left and the other right', r.ok && r.left === L && r.right === R && JSON.stringify(tabs.splitOf(L)) === JSON.stringify({ left: L, right: R, ratio: 0.5 }), r);
       check('each side\'s TabState says which split it is in', JSON.stringify(st(L).split) === JSON.stringify({ with: R, side: 'left', ratio: 0.5 }) && st(R).split.side === 'right');
       await panesOk(L, 'top bar');
@@ -399,39 +399,39 @@ module.exports = async h => {
         && !!await until(() => S(`document.getElementById('cmd').value.includes('right.test')`)) && tabs.viewOf(L).getVisible() && deact === 0, { active: tabs.activeId(), deact });
       pip.leave = pl;
       check('the bar\'s focus mark moves to that side', !!await until(() => S(`parseInt(document.getElementById('splitMark').style.left) === ${vb(R).x}`)));
-      await S(`dot.zoom.set('in')`);
+      await S(`epoch.zoom.set('in')`);
       check('zoom acts on the focused side only', !!await until(() => st(R).zoom === 110) && st(L).zoom === 100, [st(L).zoom, st(R).zoom]);
-      await S(`dot.zoom.set('reset')`);
+      await S(`epoch.zoom.set('reset')`);
       await S(`run('/block')`);
       check('/block acts on the focused side\'s site', !!await until(() => settings.get('blocker').exceptions.includes('right.test')) && !settings.get('blocker').exceptions.includes('left.test'));
       await S(`run('/block')`); await until(() => !settings.get('blocker').exceptions.includes('right.test'));
-      r = await S(`dot.print.print()`);
+      r = await S(`epoch.print.print()`);
       check('Print prints the focused side', r.ok && print._hooks().printed.at(-1).tabId === R, print._hooks().printed.at(-1));
       // layouts: vertical tabs, the bottom bar and the chat dock
       const store = plugins.of(P0), lay = o => { store.configure({ layout: { ...savedLayout, position: 'top', verticalTabs: false, autoHide: false, compact: false, ...o } }); Wr.win.emit('resize'); };
       lay({ verticalTabs: true }); await panesOk(R, 'vertical tabs');
       lay({ position: 'bottom' }); await panesOk(R, 'bottom bar');
       lay({});
-      if (!Wr.dockOpen) await S(`dot.chat.toggle()`);
+      if (!Wr.dockOpen) await S(`epoch.chat.toggle()`);
       check('the chat dock is open for the split layout check', !!await until(() => Wr.dockOpen));
       await panesOk(R, 'chat dock');
-      if (Wr.dockOpen) await S(`dot.chat.toggle()`);
+      if (Wr.dockOpen) await S(`epoch.chat.toggle()`);
       check('the chat dock closes before the next layout', !!await until(() => !Wr.dockOpen));
       store.configure({ layout: savedLayout }); Wr.win.emit('resize'); await sleep(200);
-      r = await S(`dot.split.swap()`);
+      r = await S(`epoch.split.swap()`);
       check('swap puts each side on the other', r.ok && JSON.stringify(tabs.splitOf(L)) === JSON.stringify({ left: R, right: L, ratio: 0.5 }) && vb(R).x < vb(L).x
         && tabs.list().tabs.findIndex(t => t.id === R) + 1 === tabs.list().tabs.findIndex(t => t.id === L));
       // the divider's own IPC: drag covers the frame, the ratio follows, release shrinks it back
       const spw = splitter().webContents, D = js => spw.executeJavaScript(js, true), f0 = await frameNow(); tabs.activate(R); await sleep(150);
-      r = await D(`dot.split.drag(true)`);
+      r = await D(`epoch.split.drag(true)`);
       check('dragging, the divider covers the whole content frame', r.ok && !!await until(() => JSON.stringify(splitter().getBounds()) === JSON.stringify(f0)), splitter().getBounds());
-      r = await D(`dot.split.ratio(0.3)`); await D(`dot.split.drag(false)`);
+      r = await D(`epoch.split.ratio(0.3)`); await D(`epoch.split.drag(false)`);
       check('the ratio follows the drag; released, it is the 6 px gap again', r.ok && tabs.splitOf(R).ratio === 0.3 && splitter().getBounds().width === 6
         && Math.abs(vb(R).width - Math.round((f0.width - 6) * 0.3)) <= 1, { ratio: tabs.splitOf(R).ratio, g: splitter().getBounds() });
-      await D(`dot.split.ratio(0.01)`);
+      await D(`epoch.split.ratio(0.01)`);
       check('the ratio is clamped (0.2 to 0.8, each pane at least 240 px)', tabs.splitOf(R).ratio >= 0.2 && vb(R).width >= 240, tabs.splitOf(R).ratio);
       // a real pointer drag on the divider (pointer events in its page)
-      await D(`dot.split.ratio(0.5)`); await sleep(150);
+      await D(`epoch.split.ratio(0.5)`); await sleep(150);
       const g0 = splitter().getBounds();
       spw.sendInputEvent({ type: 'mouseDown', x: 3, y: 40, button: 'left', clickCount: 1 });
       const covered = await until(async () => splitter().getBounds().width === f0.width && await D('innerWidth') === f0.width, 3000);
@@ -445,7 +445,7 @@ module.exports = async h => {
       r = await invoke('split:ratio', W(L), { ratio: 0.6 });
       check('a web page can never drive the split', !r.ok && tabs.splitOf(R).ratio !== 0.6, r);
       // the tab's own menu (recorded in tests, a native menu in the app)
-      r = await S(`dot.tabs.menu(${L})`);
+      r = await S(`epoch.tabs.menu(${L})`);
       const menu = split._lastMenu() || [];
       // the tab pass (27.7) composes the whole tab menu around split.js's three items, which keep their order
       const item = (mm, l) => mm.find(i => i.label === l), sw = item(menu, 'Split with…') || { submenu: [] };
@@ -453,13 +453,13 @@ module.exports = async h => {
         && labels(menu).indexOf('Leave split') + 1 === labels(menu).indexOf('Swap sides') + 2 && sw.submenu.some(i => i.label === 'Third') && !sw.submenu.some(i => i.label === 'Right page'), labels(menu));
       item(menu, 'Leave split').click();
       check('Leave split keeps both tabs', tabs.splitOf(L) === null && tabs.list().tabs.some(t => t.id === L) && tabs.list().tabs.some(t => t.id === R));
-      await S(`dot.tabs.menu(${L})`);
+      await S(`epoch.tabs.menu(${L})`);
       const m2 = split._lastMenu(); item(m2, 'Split with…').submenu.find(i => i.label === 'Right page').click();
       check('Split with… makes a split from the tab menu', JSON.stringify(tabs.splitOf(L)) === JSON.stringify({ left: L, right: R, ratio: 0.5 }), tabs.splitOf(L));
-      await S(`dot.split.close(${L})`);
+      await S(`epoch.split.close(${L})`);
       tabs.activate(L); await S(`run('/split third')`);
       check('/split <tab> splits with that tab', !!await until(() => JSON.stringify(tabs.splitOf(L)) === JSON.stringify({ left: L, right: T, ratio: 0.5 })), tabs.splitOf(L));
-      r = await S(`dot.split.close()`);
+      r = await S(`epoch.split.close()`);
       check('split:close ends the split and keeps both tabs', r.ok && tabs.splitOf(L) === null && tabs.splitOf(T) === null && tabs.list().tabs.some(t => t.id === T));
       // auto picture in picture in a split: never for the side that stays visible
       const V = open(at('127.0.0.1', '/d1/video')); await until(() => st(V).video === true, 12000); await ownerClick(W(V)); // the owner used it
@@ -471,7 +471,7 @@ module.exports = async h => {
       tabs.activate(L);
       check('and coming back to either side ends it', !!await until(() => st(V).pip === false, 6000), st(V));
       tabs.activate(V);
-      await S(`dot.tabs.close(${V})`); opened.delete(V);
+      await S(`epoch.tabs.close(${V})`); opened.delete(V);
       check('closing a side lets the other fill the frame', !!await until(() => tabs.splitOf(L) === null && tabs.activeId() === L) && !splitter().getVisible()
         && !!await until(() => S(`document.getElementById('splitMark').hidden`)), { split: tabs.splitOf(L), active: tabs.activeId() });
       const f1 = await frameNow(); tabs.activate(L); await sleep(150);
@@ -489,7 +489,7 @@ module.exports = async h => {
 
     // =========================== PDF viewer and print (25.6) ===========================
     if (part('print')) {
-      await S(`window.__d1asks = []; dot.on('prompt:ask', p => __d1asks.push(p.kind)); true`);
+      await S(`window.__d1asks = []; epoch.on('prompt:ask', p => __d1asks.push(p.kind)); true`);
       const X = open(at('127.0.0.1', '/d1/doc.pdf')); await loaded(X);
       const viewer = await until(() => W(X).mainFrame.framesInSubtree.find(f => f.url.startsWith('chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/')), 10000);
       await sleep(800);
@@ -513,10 +513,10 @@ module.exports = async h => {
       const [saved, said] = await S(`(async () => { const r = await run('/pdf'); return [r, document.getElementById('echo').textContent]; })()`);
       check('/pdf saves the page as a PDF in Downloads and says so', !!await until(() => fs.existsSync(file) && fs.readFileSync(file).subarray(0, 5).toString() === '%PDF-', 10000)
         && saved.ok && saved.file === 'Print me - now.pdf' && said === '✓ Saved Print me - now.pdf', { saved, said });
-      tabs.activate(X); r = await S(`dot.print.print()`);
+      tabs.activate(X); r = await S(`epoch.print.print()`);
       check('a PDF tab prints too', r.ok && print._hooks().printed.at(-1).tabId === X);
       const home = tabs.homeTab({ create: true }); tabs.activate(home);
-      r = await S(`dot.print.print()`);
+      r = await S(`epoch.print.print()`);
       const r2 = await print.savePdf(P0, home);
       check('the start page and internal pages are not printable', r.error === 'no-page' && r2.error === 'no-page', [r, r2]);
       const flat = items => items.flatMap(i => [i, ...(i.submenu ? flat(i.submenu.items || i.submenu) : [])]);

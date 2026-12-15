@@ -1,10 +1,10 @@
-// epoch://settings. Talks to main only through window.dotInternal (preload-internal.js); main checks the sender too.
+// epoch://settings. Talks to main only through window.epochInternal (preload-internal.js); main checks the sender too.
 // OWNER: PAGES builder (pass 4.5). Contract: ../ARCHITECTURE.md 14.7, 16.8, 17.10 and 25.9. textContent only: nothing here is
 // ever parsed as HTML. Everything on this page is the sender window's profile; main never lets it reach another one.
 'use strict';
-const sentence=window.DotCopy?.sentence||(text=>text);
+const sentence=window.EpochCopy?.sentence||(text=>text);
 
-const api = window.dotInternal;
+const api = window.epochInternal;
 const windows = api.platform === 'win32';
 if (windows) {
   document.documentElement.classList.add('windows');
@@ -114,7 +114,7 @@ function renderProfiles() {
   if (me) { paint($('who'), me.color); $('whoName').textContent = me.name; $('who').title = 'This window\'s profile'; }
   if (S.editing && document.activeElement && document.activeElement.closest('#profiles .edit')) return; // never rebuild a name being typed
   $('profiles').replaceChildren(...S.profiles.map(profileRow));
-  window.DotPageMotion?.rows($('profiles'));
+  window.EpochPageMotion?.rows($('profiles'));
 }
 function profileRow(p) {
   const li = el('li', 'profile');
@@ -587,7 +587,7 @@ const CUSTOM = 'custom';
 
 /** ai:providers -> presets, each with its cached models [{id, free, inPrice, outPrice, priceSource, source?, at?}], at, source, rec. */
 function normProviders(r) {
-  window.dotPanelPresets.addMasks(r.symbols);
+  window.epochPanelPresets.addMasks(r.symbols);
   const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
   const cache = isObj(r.models) ? r.models : isObj(r.cache) ? r.cache : {};
   return (Array.isArray(r.presets) ? r.presets : []).filter(p => p && typeof p.id === 'string' && typeof p.label === 'string').map(p => {
@@ -679,7 +679,7 @@ function renderAi() {
   $('translationModel').value = S.settings.translation.model;
   showProvider(cur);
   markDirty();
-  if (S.loadedMode === a.mode) window.DotAISettings.defaults();
+  if (S.loadedMode === a.mode) window.EpochAISettings.defaults();
   renderKey();
   if (S.loadedMode !== a.mode) loadProviders(); // the cached catalog also carries mode eligibility
   else if (S.provSig !== a.mode + '|' + cur + '|' + a.baseUrl) renderProviders(); // keeps open panels
@@ -692,7 +692,7 @@ async function setMode(m) {
   loadProviders();
 }
 function wireAi() {
-  window.DotAISettings.init(aiSettingsEnv());
+  window.EpochAISettings.init(aiSettingsEnv());
   $('translationForm').addEventListener('submit', async e => {
     e.preventDefault();
     const r = await call(api.settings.set('translation', { model: $('translationModel').value.trim() }));
@@ -752,7 +752,7 @@ const aiSettingsEnv = () => ({ S, api, call, fail, say, presetIdOf, customPreset
 function renderProviders() {
   const a = S.settings.ai;
   S.provSig = a.mode + '|' + presetIdOf(a) + '|' + a.baseUrl;
-  window.DotAISettings.providers(aiSettingsEnv());
+  window.EpochAISettings.providers(aiSettingsEnv());
 }
 
 function fillProvider(p, body) {
@@ -825,7 +825,7 @@ async function savePrice(p, m, price) {
   loadProviders();
 }
 async function saveKey(p, input, scope) {
-  const r = await window.DotProviderKey.save(api, p.id, input, scope);
+  const r = await window.EpochProviderKey.save(api, p.id, input, scope);
   if (!r.ok) { fail('prov', r); return; }
   S.rejected.delete(slotOf(p));
   say('prov', `✓ ${p.label} key saved${r.scope === 'profile' || scope === 'profile' ? ' for this profile only' : ' · Shared key'} · fetching its models`);
@@ -895,7 +895,7 @@ async function updateAgentDefault() {
   const r = await call(api.ai.agentDefault());
   if (version !== agentVersion || !r.ok) return;
   S.agentDefault = r.agent;
-  window.DotAISettings.showAgent();
+  window.EpochAISettings.showAgent();
 }
 async function loadProviders() {
   const version = ++catalogVersion, agent = ++agentVersion;
@@ -942,7 +942,7 @@ function showCaps(caps) {
     }
   }
   capControls();
-  window.DotAISettings.showCaps(currentCaps);
+  window.EpochAISettings.showCaps(currentCaps);
 }
 async function loadCaps() {
   const r = await call(api.usage.caps());
@@ -1547,13 +1547,13 @@ function wireSteps() {
 
 function renderSidebarSettings() {
   const c = S.settings.sidebar, locked = S.me?.incognito === true;
-  dotPanelPresets.render($('sidebarPresets'), c.panels, addSidebarPanel, locked);
+  epochPanelPresets.render($('sidebarPresets'), c.panels, addSidebarPanel, locked);
   $('sidebarOn').checked = c.enabled; $('sidebarOn').disabled = locked;
   $('sidebarPanels').replaceChildren(...c.panels.map(p => {
     const row = el('li', 'row'), name = el('span', '', p.name), remove = el('button', 'btn quiet', 'Remove');
     name.title = p.url; remove.disabled = locked;
     remove.onclick = () => save('sidebar', { ...S.settings.sidebar, panels: S.settings.sidebar.panels.filter(x => x.id !== p.id) }, 'sidebar', 'Panel removed');
-    const icon = el('span', 'settings-panel-icon'); dotPanelPresets.paintIcon(icon, p);
+    const icon = el('span', 'settings-panel-icon'); epochPanelPresets.paintIcon(icon, p);
     const label = el('label', 'switch-row', 'Unread count'), toggle = el('input', 'switch'); toggle.type = 'checkbox'; toggle.setAttribute('role', 'switch'); toggle.checked = p.showUnread !== false; toggle.disabled = locked; toggle.setAttribute('aria-label', 'Unread count for ' + p.name);
     toggle.onchange = () => save('sidebar', { ...S.settings.sidebar, panels: S.settings.sidebar.panels.map(x => x.id === p.id ? { ...x, showUnread: toggle.checked } : x) }, 'sidebar', 'Saved');
     label.append(toggle); row.append(icon, name, label, remove); return row;
@@ -1561,7 +1561,7 @@ function renderSidebarSettings() {
 }
 let addingSidebarPanel = false;
 async function addSidebarPanel(panel, preset = false) {
-  if (addingSidebarPanel || (preset && dotPanelPresets.added(S.settings.sidebar.panels, panel.url))) return;
+  if (addingSidebarPanel || (preset && epochPanelPresets.added(S.settings.sidebar.panels, panel.url))) return;
   addingSidebarPanel = true;
   try {
     const p = { id: crypto.randomUUID().replaceAll('-', ''), ...panel };
@@ -1602,7 +1602,7 @@ function renderLinks() {
 function wireLinks() {
   $('linkRuleForm').onsubmit = async e => {
     e.preventDefault();
-    const rules = window.DotLinkRules.rules([...S.settings.links.rules, { domain: $('linkDomain').value.trim(), profile: $('linkProfile').value, space: $('linkSpace').value.trim(), target: $('linkTarget').value }]);
+    const rules = window.EpochLinkRules.rules([...S.settings.links.rules, { domain: $('linkDomain').value.trim(), profile: $('linkProfile').value, space: $('linkSpace').value.trim(), target: $('linkTarget').value }]);
     if (!rules) return say('links', 'Enter a hostname and a target', 'err');
     const r = await call(api.settings.set('links', { rules }));
     if (!r.ok) return fail('links', r);
@@ -1610,14 +1610,14 @@ function wireLinks() {
   };
   $('linkTestForm').onsubmit = e => {
     e.preventDefault(); const url = $('linkTestUrl').value.trim();
-    if (!window.DotLinkRules.webUrl(url)) { $('linkTestResult').textContent = 'Enter an http or https URL'; return; }
-    const rule = !S.me?.id.startsWith('incognito-') && window.DotLinkRules.match(url, S.settings.links.rules);
+    if (!window.EpochLinkRules.webUrl(url)) { $('linkTestResult').textContent = 'Enter an http or https URL'; return; }
+    const rule = !S.me?.id.startsWith('incognito-') && window.EpochLinkRules.match(url, S.settings.links.rules);
     $('linkTestResult').textContent = rule ? routeLabel(rule) : 'This profile · Current space · Tab';
   };
 }
 
 const RENDER = { links: renderLinks, siteApps: renderSiteApps, navigation: renderBrowsing, sidebar: renderSidebarSettings, safeBrowsing: renderSafe, search: renderSearch, downloads: renderDownloads, blocker: renderBlocker, ai: renderAi, pip: renderBrowsing, spellcheck: renderBrowsing,
-  chat: renderChat, ghost: renderGhost, vault: renderVaultSetting, bookmarks: renderBookmarks, translation: () => window.DotAISettings.defaults(), agent: renderSteps, agentModel: () => window.DotAISettings.defaults(), agentSites: renderAgentSites, weather: renderWeather, reasoning: () => window.DotAISettings.defaults(), googleSignIn: () => { $('googleSignInOn').checked = S.settings.googleSignIn.enabled; }, fadeSleepingTabs: renderBrowsing };
+  chat: renderChat, ghost: renderGhost, vault: renderVaultSetting, bookmarks: renderBookmarks, translation: () => window.EpochAISettings.defaults(), agent: renderSteps, agentModel: () => window.EpochAISettings.defaults(), agentSites: renderAgentSites, weather: renderWeather, reasoning: () => window.EpochAISettings.defaults(), googleSignIn: () => { $('googleSignInOn').checked = S.settings.googleSignIn.enabled; }, fadeSleepingTabs: renderBrowsing };
 
 async function start() {
   if (!api) { $('settings').replaceChildren(el('p', 'empty', 'Open in Epoch')); return; }
@@ -1682,7 +1682,7 @@ async function start() {
 
 start();
 
-function panelLooks(look) { dotPanelPresets.setSymbols(look.panelSymbols); if (S.settings.sidebar) renderSidebarSettings(); }
+function panelLooks(look) { epochPanelPresets.setSymbols(look.panelSymbols); if (S.settings.sidebar) renderSidebarSettings(); }
 if (api) {
   api.on('looks:update', panelLooks);
   call(api.looks.get()).then(r => { if (r.ok) panelLooks(r); });
@@ -1691,7 +1691,7 @@ if (api) {
 function renderSiteApps() {
   $('installedApps').replaceChildren(...S.settings.siteApps.map(a => {
     const row = el('li', 'row'), icon = el('span', 'settings-panel-icon'), name = el('input', 'field');
-    dotPanelPresets.paintIcon(icon, a); name.value = a.name; name.maxLength = 40; name.setAttribute('aria-label', 'App name');
+    epochPanelPresets.paintIcon(icon, a); name.value = a.name; name.maxLength = 40; name.setAttribute('aria-label', 'App name');
     row.append(icon, name);
     for (const [op, label] of [['open', 'Open'], ['rename', 'Rename'], ['uninstall', 'Uninstall']]) {
       const b = el('button', 'btn quiet', label); b.type = 'button';

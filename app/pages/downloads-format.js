@@ -33,5 +33,5 @@
     return at >= +today ? 'Today' : at >= +yesterday ? 'Yesterday' : 'Earlier';
   }
   const api = { running, size, ago, middle, remaining, status, group };
-  if (typeof module === 'object') module.exports = api; else root.DotDownloadsFormat = api;
+  if (typeof module === 'object') module.exports = api; else root.EpochDownloadsFormat = api;
 })(globalThis);

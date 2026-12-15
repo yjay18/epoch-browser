@@ -82,10 +82,10 @@ module.exports = async h => {
     await load(wc, at('/st/page2'));
 
     // ---- an incognito window: the same ----
-    await S('dot.incognito.open()');
+    await S('epoch.incognito.open()');
     const Pi = await until(() => incognito.childOf(P0)); IW = Pi && mainExports.windowOf(Pi);
     await IW.shellReady;
-    await IW.shellView.webContents.executeJavaScript(`dot.nav.go(${JSON.stringify(at('/st/incognito'))})`, true);
+    await IW.shellView.webContents.executeJavaScript(`epoch.nav.go(${JSON.stringify(at('/st/incognito'))})`, true);
     const iwc = await until(() => { const w = IW.tabs.wcOf(IW.tabs.activeId()); return w && !w.isLoading() && w.getURL().endsWith('/st/incognito') && w; }, 10000);
     check('ST incognito: Chrome\'s hints in its headers and its pages', (await got('/st/incognito'))?.ch === want && !!iwc && fromPage(await iwc.executeJavaScript(UAD)));
     check('ST Clear Key works in an incognito tab', !!iwc && await iwc.executeJavaScript(MKSA('clearkey')) === 'org.w3.clearkey');

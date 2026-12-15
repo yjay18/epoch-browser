@@ -17,7 +17,7 @@ module.exports = async () => {
   const batch = { kind: 'doc', parentId: null, ids: [button.dataset.id] };
   await api.reorder(batch); a.equal(calls[2][0], 'docs:reorder'); a.deepEqual(calls[2][1], batch);
   let panelAPI;
-  vm.runInNewContext(source, { require: () => ({ ipcRenderer: { ...ipcRenderer, sendSync: () => 'pages/notes-panel.html' }, contextBridge: { exposeInMainWorld: (name, value) => { a.equal(name, 'dotDocs'); panelAPI = value; } } }), document: { addEventListener() {} } });
+  vm.runInNewContext(source, { require: () => ({ ipcRenderer: { ...ipcRenderer, sendSync: () => 'pages/notes-panel.html' }, contextBridge: { exposeInMainWorld: (name, value) => { a.equal(name, 'epochDocs'); panelAPI = value; } } }), document: { addEventListener() {} } });
   a.equal(typeof panelAPI.update, 'function'); a.equal(typeof panelAPI.open, 'function'); a.equal(panelAPI.approveSuggestion, undefined); a.equal(panelAPI.sidebar, undefined);
   let exposed = false;
   vm.runInNewContext(source, { require: () => ({ ipcRenderer: { sendSync: () => 'pages/chat.html' }, contextBridge: { exposeInMainWorld: () => exposed = true } }), document: { addEventListener: () => { throw Error('Untrusted page listener'); } } });

@@ -13,13 +13,13 @@ const REFRESH_MS = 5000;
 const bad = message => { throw Object.assign(new Error(message), { code: 'refused' }); };
 // An isolated-world observer reports only a safety boolean, never field values or page content.
 function safetyWatch(expected, sites, refuse, guarded, payment) {
-  globalThis.__dotRestyleWatch?.();
+  globalThis.__epochRestyleWatch?.();
   return new Promise(resolve => {
     const observer = new MutationObserver(() => check());
-    const finish = unsafe => { observer.disconnect(); removeEventListener('pagehide', cancel); delete globalThis.__dotRestyleWatch; resolve(unsafe); };
+    const finish = unsafe => { observer.disconnect(); removeEventListener('pagehide', cancel); delete globalThis.__epochRestyleWatch; resolve(unsafe); };
     const cancel = () => finish(false);
     const check = () => { try { if (!guarded(expected, sites, refuse, false, () => true, payment).ok) finish(true); } catch { finish(true); } };
-    globalThis.__dotRestyleWatch = cancel;
+    globalThis.__epochRestyleWatch = cancel;
     observer.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['type', 'autocomplete', 'name', 'id', 'placeholder', 'aria-label', 'style', 'class'] });
     addEventListener('pagehide', cancel, { once: true }); check();
   });
@@ -102,7 +102,7 @@ async function refresh(s, removeFirst = false) {
   // Undo, Off and Before queue the removal ahead of any other renderer call; only a replacement keeps the old sheet until the new one is in.
   if (!s.wc.isDestroyed() && (removeFirst || !wanted())) await remove();
   if (s.wc.isDestroyed() || s.disposed || seq !== s.seq) return;
-  await s.wc.executeJavaScriptInIsolatedWorld?.(1001, [{ code: 'globalThis.__dotRestyleWatch?.(); true' }]).catch(() => {});
+  await s.wc.executeJavaScriptInIsolatedWorld?.(1001, [{ code: 'globalThis.__epochRestyleWatch?.(); true' }]).catch(() => {});
   try {
     const row = wanted();
     if (row) {
@@ -146,7 +146,7 @@ function watch(P, id, wc, send, m) {
   }, 750); timer.unref?.();
   s.dispose = () => {
     s.disposed = true; s.seq++; clearInterval(timer); watchers.delete(s);
-    if (!wc.isDestroyed()) { if (s.key) wc.removeInsertedCSS(s.key).catch(() => {}); wc.executeJavaScriptInIsolatedWorld?.(1001, [{ code: 'globalThis.__dotRestyleWatch?.(); true' }]).catch(() => {}); }
+    if (!wc.isDestroyed()) { if (s.key) wc.removeInsertedCSS(s.key).catch(() => {}); wc.executeJavaScriptInIsolatedWorld?.(1001, [{ code: 'globalThis.__epochRestyleWatch?.(); true' }]).catch(() => {}); }
     wc.removeListener('did-start-navigation', start); wc.removeListener('did-finish-load', loaded); wc.removeListener('did-navigate-in-page', inPage); wc.removeListener('destroyed', s.dispose);
   };
   wc.on('destroyed', s.dispose); return s.dispose;
@@ -256,7 +256,7 @@ function ownerTurn(P, { m, t, text, signal, prompt, consent, read, canRead = () 
         reviewing = false; progress(null);
         const draftId = store.state(host).draftId;
         if (draftId && draftId !== originalDraft?.draftId) completed({ tabId: t.id, url: t.url, draftId });
-        if (!wc.isDestroyed()) wc.executeJavaScriptInIsolatedWorld(1001, [{ code: 'delete globalThis.__dotStyleAudit; true' }]).catch(() => {});
+        if (!wc.isDestroyed()) wc.executeJavaScriptInIsolatedWorld(1001, [{ code: 'delete globalThis.__epochStyleAudit; true' }]).catch(() => {});
       }
     }
     if (clean.hidden.length) { await review.audit(m.wcOf(t.id), true, clean.hidden); await preflight(); }

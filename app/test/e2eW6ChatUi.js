@@ -67,7 +67,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, invoke, base }) => {
       const hit = id => { const b = $(id).getBoundingClientRect(); return $(id).contains(document.elementFromPoint(b.x + b.width/2, b.y + b.height/2)); };
       return $('send').getAttribute('aria-label') === 'Steer' && hit('send') && hit('stop') && $('stop').getBoundingClientRect().right <= $('send').getBoundingClientRect().left;
     })()`));
-    check('Only the live Lab controls remain in the menu', await D("dotChat.platform==='win32' ? $('addAttachment').hidden : ($('addAttachment').click(), document.activeElement===$('labFiles') && attachmentItems().map(e => e.id).join(',')==='labFiles,lab')"));
+    check('Only the live Lab controls remain in the menu', await D("epochChat.platform==='win32' ? $('addAttachment').hidden : ($('addAttachment').click(), document.activeElement===$('labFiles') && attachmentItems().map(e => e.id).join(',')==='labFiles,lab')"));
     await D("closeChatMenus();$('input').focus();true");
     check('IME Enter and Escape do not steer or stop', await D("['Enter','Escape'].every(key => $('input').dispatchEvent(new KeyboardEvent('keydown',{key,isComposing:true,bubbles:true,cancelable:true}))) && $('input').value==='Hello' && S.busy"));
     await D("setBusy(false);$('input').value='';mediaStt=false;dictationAvailable=false;autosize();true");

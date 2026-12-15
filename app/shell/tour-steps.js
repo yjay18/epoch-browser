@@ -23,5 +23,5 @@
   const steps = enabled => [...quick, ...(enabled ? [restyle] : []), commands, ...(enabled ? ai : []), end];
   const model = { steps };
   if (typeof module !== 'undefined') module.exports = model;
-  else root.DotTour = model;
+  else root.EpochTour = model;
 })(typeof window === 'undefined' ? globalThis : window);

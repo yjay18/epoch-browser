@@ -11,15 +11,15 @@
     content.querySelector('#trashCsv').textContent = 'Move CSV to Recycle Bin';
     content.querySelector('#safariExport').remove();
   }
-  const listeners = new Map(), listen = (ch, fn) => { if (!listeners.has(ch)) { listeners.set(ch, []); dot.on(ch, d => listeners.get(ch).forEach(f => f(d))); } listeners.get(ch).push(fn); };
+  const listeners = new Map(), listen = (ch, fn) => { if (!listeners.has(ch)) { listeners.set(ch, []); epoch.on(ch, d => listeners.get(ch).forEach(f => f(d))); } listeners.get(ch).push(fn); };
   let view, importTab;
   function sync() {
-    if (!window.DotImportSamples) return;
+    if (!window.EpochImportSamples) return;
     const activeTab = active(), open = activeTab?.internal === 'import', wasHidden = host.hidden; host.hidden = !open;
     if (open && (wasHidden || activeTab.id !== importTab)) {
-      view ||= window.DotImportMount(shadow, dot.import, listen, () => {
+      view ||= window.EpochImportMount(shadow, epoch.import, listen, () => {
         const tab = active();
-        if (tab?.internal === 'import') return dot.tabs.close(tab.id);
+        if (tab?.internal === 'import') return epoch.tabs.close(tab.id);
       });
       if (activeTab.id !== importTab) { view.reset(); host.scrollTop = 0; }
       importTab = activeTab.id;
@@ -27,9 +27,9 @@
     }
     syncOverlay();
   }
-  window.dotWave3Import = { sync, pageOpen: () => !host.hidden, query: selector => shadow.querySelector(selector) };
-  dot.on('ui:focus', d => { if (d.target === 'internal-page' && !host.hidden) host.focus({ preventScroll: true }); });
-  dot.on('tabs:update', sync); dot.on('tab:active', sync);
-  dot.on('layout:update', d => { if (Number.isInteger(d.pageLeft)) host.style.left = d.pageLeft + 'px'; if (Number.isInteger(d.pageRight)) host.style.right = d.pageRight + 'px'; });
+  window.epochWave3Import = { sync, pageOpen: () => !host.hidden, query: selector => shadow.querySelector(selector) };
+  epoch.on('ui:focus', d => { if (d.target === 'internal-page' && !host.hidden) host.focus({ preventScroll: true }); });
+  epoch.on('tabs:update', sync); epoch.on('tab:active', sync);
+  epoch.on('layout:update', d => { if (Number.isInteger(d.pageLeft)) host.style.left = d.pageLeft + 'px'; if (Number.isInteger(d.pageRight)) host.style.right = d.pageRight + 'px'; });
   sync();
 })();

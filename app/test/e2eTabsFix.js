@@ -23,7 +23,7 @@ module.exports = async h => {
   const { webContents } = require('electron');
   const server = await fixture(), port = server.address().port, at = p => `http://127.0.0.1:${port}${encodeURI(p)}`;
   const last0 = profiles.lastUsed();
-  let r = await S(`dot.profiles.create({ name: 'Tab fixes' })`);
+  let r = await S(`epoch.profiles.create({ name: 'Tab fixes' })`);
   const PF = r && r.ok && profiles.get(r.id), W1 = PF && await until(() => mainExports.windowOf(PF));
   check('the review-fix checks run in a profile of their own, in a hidden window', !!W1 && !W1.win.isVisible(), r);
   if (!W1) { server.close(); return; }
@@ -50,7 +50,7 @@ module.exports = async h => {
 
     // ---------- security 3: a muted tab stays muted across a trip to the start page and back ----------
     const V = await open('/v?t=Video');
-    m.activate(V); r = await T(`dot.tabs.act('mute', { id: ${V} })`);
+    m.activate(V); r = await T(`epoch.tabs.act('mute', { id: ${V} })`);
     const wc0 = m.wcOf(V);
     m.navigate(V, tabsMod.HOME_URL);
     await until(() => m.activeId() === m.homeTab()); await sleep(300);
@@ -62,7 +62,7 @@ module.exports = async h => {
     const L1 = await open('/lh?t=Notes about lighthouses'); m.close(L1);
     const L2 = lazy('/lh?t=Notes about lighthouses');
     await drawn();
-    r = await T(`dot.tabs.all()`);
+    r = await T(`epoch.tabs.all()`);
     check('a restored tab not loaded yet is titled from history: tab search and /group find it by title', !m.wcOf(L2).getURL() && st(L2).title === 'Notes about lighthouses'
       && r.ok && r.tabs.some(t => t.id === L2 && t.title === 'Notes about lighthouses') && await T(`document.querySelector('.tab:not(.leaving)[data-id="${L2}"] .t').textContent === 'Notes about lighthouses'`), st(L2));
     m.close(L2);
@@ -146,7 +146,7 @@ module.exports = async h => {
 
     // ---------- real use 2: Close other tabs and Close group come back with one ⌘⇧T, in place and grouped ----------
     const keepId = many[20], order0 = urls(), gName = m.groupOf(G).name, gColor = m.groupOf(G).color, gCount = m.groupOf(G).tabs.length; // the drag above may have dropped a tab into the group
-    r = await T(`dot.tabs.act('close-others', { id: ${keepId} })`);
+    r = await T(`epoch.tabs.act('close-others', { id: ${keepId} })`);
     const left = ids().length;
     const R1 = navExtras.reopen(PF);
     await drawn();
@@ -189,11 +189,11 @@ module.exports = async h => {
       && W1.prompts.size === prompts0 && mainExports.windowsOf(PF).length === 1, { threw, r });
 
     // ---------- security 5: a task's commands stay in the window it started in ----------
-    r = await T(`dot.tabs.act('move-window', { id: ${A1} })`);
+    r = await T(`epoch.tabs.act('move-window', { id: ${A1} })`);
     const W2 = await until(() => mainExports.windowsOf(PF)[1]);
     if (W2) {
       await W2.shellReady;
-      await W2.shellView.webContents.executeJavaScript(`dot.tabs.all()`, true); // the owner is in the second window now
+      await W2.shellView.webContents.executeJavaScript(`epoch.tabs.all()`, true); // the owner is in the second window now
       const was = mainExports.windowOf(PF) === W2;
       m.activate(A2); await barShows(A2);
       r = await runCmd('/pin');
@@ -205,7 +205,7 @@ module.exports = async h => {
     const SL = await open('/sl?t=Left'), SR = await open('/sr?t=Right'), SX = await open('/sx?t=Incoming');
     const GS = m.group([SL], { name: 'Pair' }); m.split(SL, SR); m.activate(SL);
     await until(() => st(SR).group === GS);
-    r = await T(`dot.tabs.act('split-left', { id: ${SX} })`);
+    r = await T(`epoch.tabs.act('split-left', { id: ${SX} })`);
     check('a tab dropped on the left pane of a grouped pair: it takes that side and the group, the right side stays as it was', r.ok && JSON.stringify(m.splitOf(SX)) === JSON.stringify({ left: SX, right: SR, ratio: 0.5 })
       && st(SR).group === GS && st(SX).group === GS && st(SL).group === GS && ids().indexOf(SR) === ids().indexOf(SX) + 1, { r, split: m.splitOf(SX), groups: [st(SL).group, st(SR).group, st(SX).group], GS });
     m.unsplit(SX);
@@ -245,9 +245,9 @@ module.exports = async h => {
       const fileMenu = require('electron').Menu.getApplicationMenu()?.items.find(i => i.label === 'File')?.submenu.items || [];
       const newWinItem = fileMenu.find(i => i.label === 'New window');
       check('311 File -> New window exists with CmdOrCtrl+N shortcut', !!newWinItem && newWinItem.accelerator === 'CmdOrCtrl+N', newWinItem?.accelerator);
-      const nwRes = await T(`dot.windows.new()`);
+      const nwRes = await T(`epoch.windows.new()`);
       const NW1 = await until(() => mainExports.windowsOf(PF)[1]);
-      check('311 dot.windows.new opens a second Epoch window for the profile', nwRes.ok && !!NW1 && mainExports.windowsOf(PF).length === 2, { nwRes, count: mainExports.windowsOf(PF).length });
+      check('311 epoch.windows.new opens a second Epoch window for the profile', nwRes.ok && !!NW1 && mainExports.windowsOf(PF).length === 2, { nwRes, count: mainExports.windowsOf(PF).length });
       if (NW1) await NW1.shellReady;
       require('electron').app.emit('second-instance', {}, [process.execPath, '--profile=' + PF.id, '--new-window'], process.cwd());
       const NW2 = await until(() => mainExports.windowsOf(PF)[2]);
@@ -261,12 +261,12 @@ module.exports = async h => {
       const M1 = await open('/m1?t=Multi1'), M2 = await open('/m2?t=Multi2'), M3 = await open('/m3?t=Multi3'), M4 = await open('/m4?t=Multi4');
       await drawn();
       const idxM4 = ids().indexOf(M4);
-      const mvRes = await T(`dot.tabs.moveMany([${M1}, ${M3}], ${idxM4})`);
+      const mvRes = await T(`epoch.tabs.moveMany([${M1}, ${M3}], ${idxM4})`);
       const orderAfter = [M1, M2, M3, M4].map(id => ids().indexOf(id));
       check('311 tabs:move-many gathers and moves multi-selected tabs together', mvRes.ok && orderAfter[1] < orderAfter[0] && orderAfter[0] + 1 === orderAfter[2], { mvRes, orderAfter });
 
       // 3. Cross-window tab tear-off (drag out -> new Epoch window) preserves live DOM & JS state
-      await m.wcOf(M1).executeJavaScript(`window.__dotKeep = 'alive-311'; true`);
+      await m.wcOf(M1).executeJavaScript(`window.__epochKeep = 'alive-311'; true`);
       const wb1 = W1.win.getBounds();
       // Pick screen point well outside W1 and P0's window so tear-off spawns a new Epoch window
       const tearX = wb1.x + wb1.width + 260, tearY = wb1.y + 180;
@@ -281,7 +281,7 @@ module.exports = async h => {
           return 'data:image/png;base64,' + data;
         } finally { wc.debugger.detach(); }
       };
-      const lift = () => T(`dot.tabs.dragMove({ ids: [${M1}], screenX: ${tearX}, screenY: ${tearY} })`);
+      const lift = () => T(`epoch.tabs.dragMove({ ids: [${M1}], screenX: ${tearX}, screenY: ${tearY} })`);
       m.activate(M1); await drawn();
       const { BaseWindow } = require('electron');
       const ignore = BaseWindow.prototype.setIgnoreMouseEvents;
@@ -299,16 +299,16 @@ module.exports = async h => {
       await shot('lifted-card', ghost.view.webContents);
       check('312 heartbeat expiry destroys the panel', await until(() => ghost.win.isDestroyed(), 2500));
       await lift();
-      await T('dot.tabs.dragCancel()');
+      await T('epoch.tabs.dragCancel()');
       check('312 explicit cancel removes the panel', !mainExports.testDragGhost());
       await lift();
-      const tearRes = await T(`dot.tabs.dragEnd({ ids: [${M1}, ${M3}], screenX: ${tearX}, screenY: ${tearY} })`);
+      const tearRes = await T(`epoch.tabs.dragEnd({ ids: [${M1}, ${M3}], screenX: ${tearX}, screenY: ${tearY} })`);
       check('312 drop removes the panel', !mainExports.testDragGhost());
       const WT = await until(() => mainExports.windowsOf(PF)[1]);
       if (WT) await WT.shellReady;
       const wtTabs = WT ? WT.tabs.list().tabs.filter(t => !t.homeItem) : [];
       const keptM1 = wtTabs.find(t => t.url.includes('/m1'));
-      const jsState = keptM1 ? await WT.tabs.wcOf(keptM1.id).executeJavaScript('window.__dotKeep') : null;
+      const jsState = keptM1 ? await WT.tabs.wcOf(keptM1.id).executeJavaScript('window.__epochKeep') : null;
       check('311 dragging picked tabs out tears them off into a new Epoch window preserving live JS state',
         tearRes.ok && tearRes.mode === 'detach' && !!WT && wtTabs.length === 2 && !m.has(M1) && !m.has(M3) && jsState === 'alive-311',
         { tearRes, wtLen: wtTabs.length, jsState });
@@ -325,12 +325,12 @@ module.exports = async h => {
           const original = w.win.isFullScreen;
           w.win.isFullScreen = () => true;
           try {
-            const hover = await WTJ(`dot.tabs.dragMove({ ids: [${keptM1.id}], screenX: ${dropX}, screenY: ${dropY} })`);
+            const hover = await WTJ(`epoch.tabs.dragMove({ ids: [${keptM1.id}], screenX: ${dropX}, screenY: ${dropY} })`);
             check('312 full-screen ' + (w === WT ? 'source' : 'target') + ' excludes meld', hover.mode === 'detach');
-          } finally { w.win.isFullScreen = original; await WTJ('dot.tabs.dragCancel()'); }
+          } finally { w.win.isFullScreen = original; await WTJ('epoch.tabs.dragCancel()'); }
         }
         // Hover preview activates .meld-target and visible #dropIndicator on W1
-        const hoverRes = await WTJ(`dot.tabs.dragMove({ ids: [${keptM1.id}], screenX: ${dropX}, screenY: ${dropY} })`);
+        const hoverRes = await WTJ(`epoch.tabs.dragMove({ ids: [${keptM1.id}], screenX: ${dropX}, screenY: ${dropY} })`);
         const previewShown = await until(() => T(`document.getElementById('tabs').classList.contains('meld-target') && !document.getElementById('dropIndicator').hidden`), 3000);
         check('311 dragging a tab over another Epoch window shows live meld drop indicator', hoverRes.ok && hoverRes.mode === 'meld' && !!previewShown, hoverRes);
 
@@ -352,9 +352,9 @@ module.exports = async h => {
         })()`);
         fs.writeFileSync(path.join(captureDir, 'meld.png'), Buffer.from(combined.split(',')[1], 'base64'));
         // Drop first tab (M1) into W1 -> melds live WebContentsView, keeps JS state, WT stays open with M3
-        const meld1 = await WTJ(`dot.tabs.dragEnd({ ids: [${keptM1.id}], screenX: ${dropX}, screenY: ${dropY} })`);
+        const meld1 = await WTJ(`epoch.tabs.dragEnd({ ids: [${keptM1.id}], screenX: ${dropX}, screenY: ${dropY} })`);
         const meldedM1 = await until(() => m.list().tabs.find(t => t.url.includes('/m1')));
-        const keptAlive = meldedM1 ? await m.wcOf(meldedM1.id).executeJavaScript('window.__dotKeep') : null;
+        const keptAlive = meldedM1 ? await m.wcOf(meldedM1.id).executeJavaScript('window.__epochKeep') : null;
         const previewCleared = await until(() => T(`!document.getElementById('tabs').classList.contains('meld-target') && document.getElementById('dropIndicator').hidden`), 3000);
         check('311 dropping a tab into another Epoch window melds its live view at the slot and clears indicator',
           meld1.ok && meld1.mode === 'meld' && !!meldedM1 && keptAlive === 'alive-311' && !!previewCleared && mainExports.windowsOf(PF).length === 2,
@@ -362,10 +362,10 @@ module.exports = async h => {
 
         // Sole tab of WT dragged into empty desktop space repositions WT instead of failing
         const priorBounds = WT.win.getBounds();
-        await WTJ(`dot.tabs.dragMove({ ids: [${keptM3.id}], screenX: ${wb1.x + 30}, screenY: ${wb1.y + 240} })`);
+        await WTJ(`epoch.tabs.dragMove({ ids: [${keptM3.id}], screenX: ${wb1.x + 30}, screenY: ${wb1.y + 240} })`);
         const moved = WT.win.getBounds();
         check('312 sole tab moves before release', moved.x !== priorBounds.x || moved.y !== priorBounds.y);
-        const repoRes = await WTJ(`dot.tabs.dragEnd({ ids: [${keptM3.id}], screenX: ${tearX + 40}, screenY: ${tearY + 40} })`);
+        const repoRes = await WTJ(`epoch.tabs.dragEnd({ ids: [${keptM3.id}], screenX: ${tearX + 40}, screenY: ${tearY + 40} })`);
         check('311 dragging the sole tab of a window into empty space repositions that window', repoRes.ok && repoRes.mode === 'reposition' && mainExports.windowsOf(PF).length === 2, repoRes);
 
         // Drop last remaining tab (M3) from WT into W1 -> melds M3 AND closes the emptied WT window!
@@ -438,7 +438,7 @@ module.exports = async h => {
     const live0 = mine(), n0 = mainExports.windowsOf(PF).length;
     if (mainExports.windowsOf(PF).length > 1) {
       const current = m.list().tabs.find(t => !t.homeItem);
-      await T(`dot.tabs.dragMove({ ids: [${current.id}], screenX: 12000, screenY: 12000 })`);
+      await T(`epoch.tabs.dragMove({ ids: [${current.id}], screenX: 12000, screenY: 12000 })`);
     }
     const closingGhost = mainExports.testDragGhost();
     r = await profiles.remove(PF.id);

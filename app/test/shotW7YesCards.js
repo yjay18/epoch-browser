@@ -4,7 +4,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
   const plugins = require('../plugins').of(profile), theme = plugins.data.theme, previous = tabs.activeId();
   let id, wc;
   try {
-    id = tabs.openChat(); await loaded(id); wc = tabs.wcOf(id); await until('W7 yes cards renderer', () => wc.executeJavaScript("typeof renderLog==='function' && !!window.DotChatConsent"));
+    id = tabs.openChat(); await loaded(id); wc = tabs.wcOf(id); await until('W7 yes cards renderer', () => wc.executeJavaScript("typeof renderLog==='function' && !!window.EpochChatConsent"));
     await fit(wc, tabs.viewOf(id).getBounds());
     const icon = 'data:image/png;base64,' + require('node:fs').readFileSync(require('node:path').join(__dirname, 'fixtures/ext-basic/icon.png')).toString('base64');
     const scenes = [

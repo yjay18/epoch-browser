@@ -419,7 +419,7 @@ function homeFrame(s, value) {
     value = { ...value, audio: { ...audio, spectrum: Array.from(spectrum) } };
   }
   let result;
-  try { result = frame.executeJavaScript('window.dotVizHome?.(' + JSON.stringify(value) + ')'); }
+  try { result = frame.executeJavaScript('window.epochVizHome?.(' + JSON.stringify(value) + ')'); }
   catch { return finish(); }
   result.then(ready => {
     if (!initial || !ready || !flight || s.homeFlight !== flight || frame.detached || s.home !== frame.parent || s.homeFade) return;

@@ -21,9 +21,9 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports, invoke }) =>
     settings.set('ai', { provider: 'openai-compatible', model: 'w6-sched-fixture', baseUrl: base + '/v1', mode: 'paid' });
     settings.set('schedules', { ...oldSchedules, zone: 'Europe/Lisbon' });
     web = tabs.create({ url: base + '/fixture' }); await loaded(web);
-    if (!wr.dockOpen) await S('dot.chat.open()');
+    if (!wr.dockOpen) await S('epoch.chat.open()');
     wc = wr.dock.webContents; D = js => wc.executeJavaScript(js);
-    await until(() => !wc.isLoading() && D("typeof send === 'function' && !!window.DotChatSchedules"));
+    await until(() => !wc.isLoading() && D("typeof send === 'function' && !!window.EpochChatSchedules"));
     const say = async (name, data, text, fresh = false) => {
       tool = { name, input: data }; step = 0;
       await D(`(() => { ${fresh ? 'newChat();' : ''} S.provider='custom';S.model='w6-sched-fixture';$('input').value=${JSON.stringify(text)};send();return true; })()`);
@@ -89,16 +89,16 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports, invoke }) =>
     await D("$('input').value='';$('scheduleThis').click();true");
     check('W6 Schedules composer menu prefills the owner input', await D("$('input').value === 'Schedule: ' && document.activeElement === $('input')"));
     await S("run('/schedules')");
-    check('W6 Schedules command opens the schedules place', (await require('../command-sources').index(P0)).some(c => c.c === '/schedules' && c.ownerOnly) && wr.panelId === '$schedules' && !!await until(() => wr.schedulesView?.webContents.executeJavaScript("!!window.DotSchedules")));
+    check('W6 Schedules command opens the schedules place', (await require('../command-sources').index(P0)).some(c => c.c === '/schedules' && c.ownerOnly) && wr.panelId === '$schedules' && !!await until(() => wr.schedulesView?.webContents.executeJavaScript("!!window.EpochSchedules")));
   } finally {
     require('../sidebar').close(wr); settings.set('sidebar', oldSidebar);
     if (attached && wc && !wc.isDestroyed() && wc.debugger.isAttached()) wc.debugger.detach();
     for (const id of saved) if (routines.get(id)) routines.remove(id);
     for (const id of ids) await module.of(P0).remove(id);
     if (D) await D('newChat();true').catch(() => {});
-    if (!wasGhosts && wr.ghostsOpen) await S('dot.ghosts.open()');
+    if (!wasGhosts && wr.ghostsOpen) await S('epoch.ghosts.open()');
     if (settingsId && tabs.has(settingsId)) tabs.close(settingsId); if (web && tabs.has(web)) tabs.close(web); if (tabs.has(active)) tabs.activate(active);
-    if (!wasDock && wr.dockOpen) await S('dot.chat.toggle()');
+    if (!wasDock && wr.dockOpen) await S('epoch.chat.toggle()');
     settings.set('ai', oldAI); settings.set('schedules', oldSchedules);
     server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
   }

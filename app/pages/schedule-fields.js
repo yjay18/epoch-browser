@@ -41,5 +41,5 @@
     return d.toLocaleDateString([], { day: 'numeric', month: 'short' }) + ' ' + time;
   }
   const api = { start, value, cost, status, next, name, limits, when };
-  if (typeof module === 'object') module.exports = api; else window.DotScheduleFields = api;
+  if (typeof module === 'object') module.exports = api; else window.EpochScheduleFields = api;
 })();

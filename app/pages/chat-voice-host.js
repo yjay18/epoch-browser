@@ -1,8 +1,8 @@
 // Trusted chat host for the two engines. All provider exchanges and transcript persistence stay in main.
 'use strict';
 (() => {
-  window.DotVoiceHost = { install({ legacy, input, send, cancelSend, state, status, chatId, busy = () => false, onEngineChange = () => {}, onCaps = () => {} }) {
-    const media = window.dotMedia, api = window.dotChat, $ = id => document.getElementById(id);
+  window.EpochVoiceHost = { install({ legacy, input, send, cancelSend, state, status, chatId, busy = () => false, onEngineChange = () => {}, onCaps = () => {} }) {
+    const media = window.epochMedia, api = window.epochChat, $ = id => document.getElementById(id);
     let caps, preferences, engine = 'standard', current = legacy, capture, playback, speech, naturalToken, transcribeToken, epoch = 0, started = 0, clock, client, pc, remote, stream, callId, muted = false, cost = 0, connecting = false, testTransport;
     const menuButton = document.createElement('button'); menuButton.id = 'voiceEngineButton'; menuButton.className = 'icon voice-engine'; menuButton.type = 'button'; menuButton.title = 'Voice engine'; menuButton.setAttribute('aria-label', 'Choose voice engine'); menuButton.setAttribute('aria-haspopup', 'menu'); menuButton.setAttribute('aria-expanded', 'false'); menuButton.textContent = '⌄';
     $('voice').after(menuButton);
@@ -31,12 +31,12 @@
     function cancelSpeech() { playback?.stop(); playback = null; window.speechSynthesis?.cancel(); speech?.(); speech = null; }
     async function say(text) {
       const g = epoch;
-      for (const chunk of window.DotReadAloud.sentences(text)) {
+      for (const chunk of window.EpochReadAloud.sentences(text)) {
         if (g !== epoch) return false;
         if (preferences.naturalVoice && caps.naturalVoice && !preferences.voice.startsWith('system:')) {
           const result = await media.speak({ text: chunk.text, voice: preferences.voice, speed: preferences.speed, feature: 'voice', confirmationToken: naturalToken });
           if (!result.ok) return { ok: false, message: result.message }; if (g !== epoch) return false;
-          playback = window.DotAudio.play(result.audio); await playback.finished;
+          playback = window.EpochAudio.play(result.audio); await playback.finished;
         } else if (!await new Promise(resolve => {
           if (caps.isTest) return resolve(true);
           const locals = window.speechSynthesis?.getVoices().filter(v => v.localService) || [], voice = locals.find(v => 'system:' + v.name === preferences.voice) || locals[0];
@@ -47,14 +47,14 @@
       }
       return true;
     }
-    const audio = window.DotVoice.createAudio({
+    const audio = window.EpochVoice.createAudio({
       openMic: async opts => {
         const armed = await media.armMic(transcribeToken); if (!armed.ok) throw Object.assign(Error(), { voiceMessage: armed.message });
-        capture = await window.DotAudio.transcribingMic({ ...opts, confirmationToken: transcribeToken, onStatus: message => status(message), onTranscript: value => { if (!value.done) { input.value = value.text; input.dispatchEvent(new Event('input', { bubbles: true })); } opts.onTranscript?.(value); } }); $('voiceState').prepend(capture.meter); return capture;
+        capture = await window.EpochAudio.transcribingMic({ ...opts, confirmationToken: transcribeToken, onStatus: message => status(message), onTranscript: value => { if (!value.done) { input.value = value.text; input.dispatchEvent(new Event('input', { bubbles: true })); } opts.onTranscript?.(value); } }); $('voiceState').prepend(capture.meter); return capture;
       },
       transcribe: async blob => { const mime = blob.type || 'audio/webm', audio = new Uint8Array(await blob.arrayBuffer()); blob = null; return media.transcribe({ audio, mime, feature: 'voice', confirmationToken: transcribeToken }); },
       send: async text => { const g = epoch, until = Date.now() + 5000; while (busy() && g === epoch && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 20)); if (g !== epoch || busy()) return ''; input.value = text; return send(); },
-      speak: say, cancelSend, cancelSpeech: () => { epoch++; cancelSpeech(); }, stopMedia: () => window.DotAudio.close(),
+      speak: say, cancelSend, cancelSpeech: () => { epoch++; cancelSpeech(); }, stopMedia: () => window.EpochAudio.close(),
       error: message => status(message, true), state: (active, phase) => { state(active, phase); line.textContent = phase ? ' · ' + ({ listening: 'Listening', thinking: 'Thinking', speaking: 'Speaking' }[phase] || phase) : ''; }
     });
     function costPaint() { const seconds = Math.max(0, Math.floor((Date.now() - started) / 1000)); costLine.textContent = 'Realtime · ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0') + ' · $' + cost.toFixed(2) + ' so far · est.'; }
@@ -95,7 +95,7 @@
         if (g !== epoch) { if (r.ok) media.realtimeHangup(r.callId); return; }
         if (!r.ok) { status(r.message, true); stop(); return; }
         callId = r.callId;
-        client = window.DotRealtime.create({ transport, redact: text => text.replace(new RegExp(r.keyPattern, 'g'), '[hidden key]'),
+        client = window.EpochRealtime.create({ transport, redact: text => text.replace(new RegExp(r.keyPattern, 'g'), '[hidden key]'),
           transcript: p => media.realtimeTranscript({ ...p, callId }),
           meter: p => media.realtimeUsage({ ...p, callId }),
           tool: (name, args) => media.realtimeTool({ callId, toolId: crypto.randomUUID(), name, args }),
@@ -118,7 +118,7 @@
       }
       stream?.getAudioTracks().forEach(t => { t.enabled = !muted; }); if (!muted && remote) remote.play().catch(() => {}); mute.textContent = muted ? 'Unmute mic' : 'Mute mic'; mute.setAttribute('aria-pressed', String(muted));
     };
-    const ready = Promise.all([media.capabilities(), api.voiceState()]).then(([c, s]) => { caps = c; preferences = s.settings; window.dotPanelPresets.addMasks(c.symbols); menuButton.innerHTML = window.dotPanelPresets.symbol('voice-menu'); $('voice').innerHTML = window.dotPanelPresets.symbol('voice-wave', 'currentColor'); $('voice').dataset.glyph = 'voice-wave'; engine = preferences.voiceEngine; if (engine === 'realtime' && !caps.stt) engine = 'standard'; paintEngine(); });
+    const ready = Promise.all([media.capabilities(), api.voiceState()]).then(([c, s]) => { caps = c; preferences = s.settings; window.epochPanelPresets.addMasks(c.symbols); menuButton.innerHTML = window.epochPanelPresets.symbol('voice-menu'); $('voice').innerHTML = window.epochPanelPresets.symbol('voice-wave', 'currentColor'); $('voice').dataset.glyph = 'voice-wave'; engine = preferences.voiceEngine; if (engine === 'realtime' && !caps.stt) engine = 'standard'; paintEngine(); });
     api.on('voice:settings', ({ settings: next }) => {
       const previous = preferences; preferences = next;
       if (previous && next.voiceEngine !== engine) { stop(); engine = next.voiceEngine; paintEngine(); }
@@ -152,7 +152,7 @@
       }
       if (g !== epoch) return; connecting = false; return current.start();
     }, active: () => connecting || !!client?.active() || current.active(), stop, changed: composing => current.changed(composing), delta: text => { if (current === audio) audio.delta(text); }, isRealtime: () => !!client || connecting && engine === 'realtime', canStartWithoutModel: () => engine === 'realtime' && caps?.stt === true,
-      async fixtureState(phase) { await ready; if (caps.isTest) { const fake = await window.DotAudio.openMic({}); capture = fake; $('voiceState').prepend(fake.meter); fake.push(.65); state(true, phase); line.textContent = ' · ' + (phase === 'speaking' ? 'Speaking' : 'Listening'); } },
+      async fixtureState(phase) { await ready; if (caps.isTest) { const fake = await window.EpochAudio.openMic({}); capture = fake; $('voiceState').prepend(fake.meter); fake.push(.65); state(true, phase); line.textContent = ' · ' + (phase === 'speaking' ? 'Speaking' : 'Listening'); } },
       async fixture(events) { await ready; if (!caps.isTest) return; await refreshCaps(); stop(); engine = 'realtime'; paintEngine(); epoch++; await realtime(epoch); for (const event of events || []) await testTransport?.emit(event); },
       testEvent: event => caps?.isTest ? testTransport?.emit(event) : undefined,
       testAudio: () => caps?.isTest ? capture : null,

@@ -1,7 +1,7 @@
 // The owner reviews the exact draft, tests it in watched ghosts, then saves that version.
 'use strict';
 (async () => {
-  const api = window.dotInternal, $ = id => document.getElementById(id), editor = $('routineEditor');
+  const api = window.epochInternal, $ = id => document.getElementById(id), editor = $('routineEditor');
   let current, prefs;
   const node = (tag, text) => { const e = document.createElement(tag); if (text) e.textContent = text; return e; };
   const button = (text, fn) => { const b = node('button', text); b.type = 'button'; b.className = 'btn quiet'; b.onclick = fn; return b; };
@@ -13,12 +13,12 @@
     for (const [k, label] of [['name', 'Parameter name'], ['default', 'Default value']]) { const input = node('input'); input.className = 'field'; input.value = p[k]; input.placeholder = label; input.setAttribute('aria-label', label); input.dataset.key = k; row.append(input); }
     row.append(button('Remove', () => { row.remove(); dirty(); })); $('routineParameters').append(row);
   }
-  const trigger = t => window.DotRoutineEditor.trigger($('routineTriggers'), prefs.zone, dirty, t);
+  const trigger = t => window.EpochRoutineEditor.trigger($('routineTriggers'), prefs.zone, dirty, t);
   function value() {
     return { name: $('routineName').value, goal: $('routineGoal').value, steps: lines('routineSteps'), sites: lines('routineSites'), checks: lines('routineChecks'),
       parameters: [...$('routineParameters').children].map(row => Object.fromEntries([...row.querySelectorAll('input')].map(i => [i.dataset.key, i.value]))),
-      triggers: window.DotRoutineEditor.triggers(editor),
-      budgets: window.DotRoutineEditor.caps(editor), paused: $('routinePaused').checked };
+      triggers: window.EpochRoutineEditor.triggers(editor),
+      budgets: window.EpochRoutineEditor.caps(editor), paused: $('routinePaused').checked };
   }
   function edit(r = {}, meta = r) {
     current = meta.id ? meta : null; editor.hidden = false; $('routineHeading').textContent = r.id ? r.name + ' · Version ' + r.version : 'Draft schedule';
@@ -40,7 +40,7 @@
   $('routineNew').onclick = () => edit(); $('routineAddParameter').onclick = () => { parameter(); dirty(); }; $('routineAddTrigger').onclick = () => { trigger(); dirty(); };
   editor.addEventListener('input', dirty); editor.addEventListener('change', dirty);
   $('routineDiscard').onclick = async () => { if (session.busy()) return; await api.teach.discard(); editor.hidden = true; current = null; $('routineStatus').textContent = ''; };
-  const session = window.DotRoutineEditor.session({ root: editor, api: api.routines, value, current: () => current, status: $('routineStatus'), saved: async () => {
+  const session = window.EpochRoutineEditor.session({ root: editor, api: api.routines, value, current: () => current, status: $('routineStatus'), saved: async () => {
     editor.hidden = true; current = null; $('routineStatus').textContent = 'Schedule saved'; await load();
   } });
   const settings = await api.settings.get(); if (!settings.ok) return;

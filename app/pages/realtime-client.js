@@ -88,5 +88,5 @@
     };
   }
   const api = { create, usageTokens };
-  if (typeof module === 'object') module.exports = api; else root.DotRealtime = api;
+  if (typeof module === 'object') module.exports = api; else root.EpochRealtime = api;
 })(typeof window === 'undefined' ? globalThis : window);

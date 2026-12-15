@@ -1524,13 +1524,13 @@
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = { movementLayout, patentStudy, profiles, pitchRadius, toothAngle, train, oddTrain, oddRear, escapeWheel, escapeRadius, wheelAngle, wheelApproach, seatWheel, dolly, deckView, chapters, strikeTime, platingSpan, platingEnd };
   }
-  if (typeof DotViz === 'undefined') return;
+  if (typeof EpochViz === 'undefined') return;
 
-  DotViz._paradoxMovement = { patentStudy, profiles, pitchRadius, escapeRadius, DRAFT_SIZE };
+  EpochViz._paradoxMovement = { patentStudy, profiles, pitchRadius, escapeRadius, DRAFT_SIZE };
 
-  (DotViz._paradoxActs = DotViz._paradoxActs || {}).act4 = {
+  (EpochViz._paradoxActs = EpochViz._paradoxActs || {}).act4 = {
     create(ctx) {
-      const drawLyrics = globalThis.DotVizParadoxLyrics?.create(ctx, 4) || (() => {});
+      const drawLyrics = globalThis.EpochVizParadoxLyrics?.create(ctx, 4) || (() => {});
       const G = ctx.gl, gl = G.gl;
       const meshes = buildMeshes(G);
       function program(vs, fs, names) {
@@ -1550,7 +1550,7 @@
       const sceneTarget = G.createTarget(2, 2, { type: 'half' });
       const bloomA = G.createTarget(2, 2, { type: 'half' });
       const bloomB = G.createTarget(2, 2, { type: 'half' });
-      // Shared depth renderbuffer for DotVizGL implementations whose colour target lacks one.
+      // Shared depth renderbuffer for EpochVizGL implementations whose colour target lacks one.
       const sceneDepth = G.createRenderbuffer();
       const depthTex = G.createTexture();
       const shadowFbo = G.createFramebuffer();
