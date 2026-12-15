@@ -11,7 +11,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     if (!await wc.executeJavaScript("!document.querySelector('#mediaProvider, #mediaSampleCost, #s-media .section-summary, #s-media small')")) throw Error('Voice and images contains helper copy');
     for (const mode of ['dark', 'light']) {
       plugins.configure({ theme: 'dot-' + mode });
-      await until('settings in ' + mode, () => wc.executeJavaScript(`document.documentElement.dataset.dotTheme === 'dot-${mode}'`).catch(() => false));
+      await until('settings in ' + mode, () => wc.executeJavaScript(`document.documentElement.dataset.epochTheme === 'dot-${mode}'`).catch(() => false));
       await fit(wc, tabs.viewOf(tab).getBounds()); await sleep(settle);
       await shoot(p + 'w5-base-settings-' + mode); await unfit(wc);
     }

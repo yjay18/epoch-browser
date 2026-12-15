@@ -7,7 +7,7 @@ function watchPage(op, arg = {}) {
     const form=e.closest('form,fieldset,[data-sensitive],label');
     if(form&&form!==e&&form.querySelector('input[type="password"],[autocomplete="one-time-code"],[autocomplete^="cc-"],[name*="card" i],[name*="cvv" i]'))return true;
     const controls=[...(e.matches('input,textarea,select,[contenteditable="true"]')?[e]:[]),...e.querySelectorAll('input,textarea,select,[contenteditable="true"]')];
-    return controls.some(n=>{const label=clean((n.labels ? [...n.labels].map(l=>l.textContent).join(' '):'')+' '+n.outerHTML.replace(/value\s*=\s*("[^"]*"|'[^']*')/gi,''));return /password|one.time|otp|verification|security.code|cc-|card|credit|debit|cvv|cvc|payment|iban|routing|account.number|pin\b/i.test(label);}) || !!e.closest('[data-dot-watch-ui],script,style,noscript,iframe');
+    return controls.some(n=>{const label=clean((n.labels ? [...n.labels].map(l=>l.textContent).join(' '):'')+' '+n.outerHTML.replace(/value\s*=\s*("[^"]*"|'[^']*')/gi,''));return /password|one.time|otp|verification|security.code|cc-|card|credit|debit|cvv|cvc|payment|iban|routing|account.number|pin\b/i.test(label);}) || !!e.closest('[data-epoch-watch-ui],script,style,noscript,iframe');
   };
   const safe = t => t && t.length<=2000 && !/(?:\d[ -]?){13,19}|\b(?:password|one.time.code|cvv|cvc|card.number|security.code)\s*[:=]/i.test(t) && !/\b(?:sk-[A-Za-z0-9_-]{20,}|(?:gsk|fw|hf)_[A-Za-z0-9]{20,})/.test(t) ? t : null;
   const value = e => {
@@ -52,7 +52,7 @@ function watchPage(op, arg = {}) {
   if(op==='pick') {
     window.__dotWatchPicker?.cleanup();
     const colors=arg.colors||{},accent=typeof colors.accent==='string'?colors.accent:'#ff6a2b',bg=typeof colors.panel==='string'?colors.panel:'#151516',fg=typeof colors.fg==='string'?colors.fg:'#ecebe6';
-    const host=document.createElement('div');host.dataset.dotWatchUi='true';host.style.cssText='all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483647';
+    const host=document.createElement('div');host.dataset.epochWatchUi='true';host.style.cssText='all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483647';
     const root=host.attachShadow({mode:'closed'}),outline=document.createElement('div'),label=document.createElement('div');
     outline.style.cssText='position:fixed;border:2px solid;border-radius:4px;box-sizing:border-box;pointer-events:none';outline.style.borderColor=accent;
     label.style.cssText='position:fixed;top:14px;left:14px;padding:12px 16px;font:12px ui-monospace,monospace;border-radius:8px;pointer-events:none';label.style.background=bg;label.style.color=fg;label.textContent='Watch · Click a value · Esc cancels';

@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const { EventEmitter } = require('node:events'), vm = require('node:vm');
 const activity = require('../tab-activity'), settings = require('../settings-store'), session = require('../session');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w8-tabs2-'));
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-w8-tabs2-'));
 let next = 0;
 class Contents extends EventEmitter {
   constructor() { super(); this.id = ++next; this.url = ''; this.mainFrame = {}; this.navigationHistory = { canGoBack: () => false, canGoForward: () => false, getAllEntries: () => [{ url: this.url }], getActiveIndex: () => 0, restore: async h => { this.url = h.entries[h.index].url; } }; }

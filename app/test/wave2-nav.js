@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), vm = require('node:vm');
 const { EventEmitter } = require('node:events');
 const rules = require('../pages/link-rules'), settings = require('../settings-store'), archives = require('../archived-tabs');
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-wave2-'));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-wave2-'));
 const P = { id: 'default', dir: path.join(tmp, 'A') }, B = { id: 'bbbbbbbb', dir: path.join(tmp, 'B'), locked: true };
 const wait = ms => new Promise(r => setTimeout(r, ms));
 (async () => {

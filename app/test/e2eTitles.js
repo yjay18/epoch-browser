@@ -27,7 +27,7 @@ module.exports = async ({ check, until, P0, mainExports }) => {
     await send();
     const T = require('../chat-title');
     check('titles: only replies one and three request titles', fake.requests.length === 4 && JSON.stringify(fake.requests.map(q => JSON.stringify(q.body).includes(T.INSTRUCTION))) === '[true,false,true,false]');
-    check('titles: no tag reaches the renderer or stored history', await C(`!titleDeltas.join('').includes('<dot') && !JSON.stringify(S.messages).includes('dot-title') && !document.querySelector('#log').textContent.includes('dot-title')`) && !JSON.stringify(chats._chats().find(c => c.id === first.chatId)).includes('dot-title'));
+    check('titles: no tag reaches the renderer or stored history', await C(`!titleDeltas.join('').includes('<epoch') && !JSON.stringify(S.messages).includes('epoch-title') && !document.querySelector('#log').textContent.includes('epoch-title')`) && !JSON.stringify(chats._chats().find(c => c.id === first.chatId)).includes('epoch-title'));
     await C(`newChat(); true`); fake.title = 'Automatic title';
     const renamed = await send(); ids.push(renamed.chatId);
     await C(`dotChat.rename(S.chatId,'Owner project')`);

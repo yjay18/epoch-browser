@@ -26,7 +26,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     await refit();
     for (const theme of ['dark', 'light']) {
       plugins.configure({ theme: 'dot-' + theme });
-      await until('W6 schedule panel theme', () => wc.executeJavaScript(`document.documentElement.dataset.dotTheme === 'dot-${theme}'`));
+      await until('W6 schedule panel theme', () => wc.executeJavaScript(`document.documentElement.dataset.epochTheme === 'dot-${theme}'`));
       await shot("DotSchedules.show('list');DotSchedules.refresh()", 'w6-sched-panel-list-' + theme);
       if (theme === 'dark') {
         await shot(`document.querySelector('[data-id="${r.id}"] .schedule-open').click()`, 'w6-sched-panel-detail-dark');

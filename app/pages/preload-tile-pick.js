@@ -1,6 +1,6 @@
 // Preload for pages/tile-pick.html only (§198): show the page picture, send back the chosen box or a cancel.
 const { contextBridge, ipcRenderer } = require('electron');
-const trustedPage = ipcRenderer.sendSync('dot:internal-page');
+const trustedPage = ipcRenderer.sendSync('epoch:internal-page');
 if (trustedPage === 'pages/tile-pick.html') {
   contextBridge.exposeInMainWorld('dotTile', {
     done: p => ipcRenderer.invoke('tile:done', p),

@@ -4,7 +4,7 @@ const a = require('node:assert/strict'), fs = require('node:fs'), os = require('
 const { EventEmitter } = require('node:events');
 const { pathToFileURL } = require('node:url');
 const tabs = require('../tabs'), local = require('../local-file-session'), sessions = require('../session');
-const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dot-file-round2-')));
+const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-file-round2-')));
 const url = p => pathToFileURL(p).href, tick = () => new Promise(r => setImmediate(r));
 const P = { id: 'file-round2' }, webSession = { partition: 'persist:fixture-web' }, managers = [], windows = [];
 let sequence = 0, holdWebLoad = null;

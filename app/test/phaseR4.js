@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), vm = require('node:vm');
 const profiles = require('../profiles'), settings = require('../settings-store'), spaces = require('../spaces');
 const commands = require('../command-menu'), voice = require('../pages/chat-voice'), dictation = require('../dictation');
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-r4-'));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-r4-'));
 const tick = () => new Promise(r => setImmediate(r));
 async function voices() {
   let text = '', timer, time, listening = 0, sent = 0, speech = [], states = [], complete;
@@ -46,7 +46,7 @@ function animation(reduced = false, unsafe = false) {
   if (unsafe) { assert.equal(batch.length, 0, 'editable and excluded regions never enter a batch'); return; }
   run('apply', [{ id: batch[0].id, text: 'Hello' }]); assert.equal(value, 'Hello'); assert.equal(swaps, 1);
   if (reduced) assert.equal(hosts.length, 0, 'reduced motion is instant');
-  else { assert.equal(hosts.length, 1, 'safe node gets a temporary overlay'); assert.equal(highlights.get('dot-translate').size, 1); for (const fn of raf.splice(0)) fn(250); assert.equal(value, 'Hello'); for (const fn of timers.splice(0)) fn(); assert.equal(hosts.length, 0); assert.equal(highlights.get('dot-translate').size, 0); }
+  else { assert.equal(hosts.length, 1, 'safe node gets a temporary overlay'); assert.equal(highlights.get('epoch-translate').size, 1); for (const fn of raf.splice(0)) fn(250); assert.equal(value, 'Hello'); for (const fn of timers.splice(0)) fn(); assert.equal(hosts.length, 0); assert.equal(highlights.get('epoch-translate').size, 0); }
   run('stop'); assert.equal(value, 'Bonjour', 'same-node original restoration uses the same swap');
   for (const fn of timers.splice(0)) fn(); assert.equal(hosts.length, 0);
 }

@@ -1,6 +1,6 @@
 /* §164: one column laid out by its own width; the document is the only scroller. Looks override these tokens. */
 :root { --bg:#09090a; --fg:#ecebe6; --muted:#8b8982; --line:rgba(255,255,255,.08); --line-strong:rgba(255,255,255,.14); --hover:rgba(255,255,255,.06); --panel:#0d0d0e; --menu:rgba(14,14,16,.97); --warn:#ff9a70; --accent:#ff6a2b; --sans:Geist,system-ui,sans-serif; --mono:"Geist Mono",monospace; --display: Doto, var(--sans); --control:34px; --r:var(--radius,8px); color-scheme:dark; }
-:root[data-dot-theme="dot-light"] { color-scheme:light; }
+:root[data-epoch-theme="dot-light"] { color-scheme:light; }
 * { box-sizing:border-box; min-width:0; }
 html { scrollbar-gutter:stable; overflow-x:hidden; }
 body { margin:0; background:var(--bg); color:var(--fg); font:13px/1.5 var(--sans); -webkit-font-smoothing:antialiased; }

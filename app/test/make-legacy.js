@@ -112,7 +112,7 @@ function main() {
   if (fs.existsSync(real) && fs.readdirSync(real).length) { process.stderr.write(`refused: ${outDir} is not empty\n`); process.exit(2); }
   fs.mkdirSync(real, { recursive: true });
   const repo = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: __dirname, encoding: 'utf8' }).trim();
-  const tree = fs.mkdtempSync(path.join(tmpRoot, 'dot-legacy-tree-'));
+  const tree = fs.mkdtempSync(path.join(tmpRoot, 'epoch-legacy-tree-'));
   fs.rmdirSync(tree); // git worktree add wants to create it
   const electron = require(path.join(__dirname, '..', 'node_modules', 'electron')); // the binary's path (plain Node)
   const finish = res => {

@@ -89,7 +89,7 @@ async function lifecycleChecks(tmp) {
   // Boundary validation remains in production handlers, including a forged oversized audio upload.
   assert.equal((await handlers['listen:start']({ mode: 'oops' }, { W })).ok, false);
   const s = make(); assert.equal((await handlers['listen:options']({ x: NaN }, { W })).ok, false); assert.equal((await handlers['listen:options']({ translateTo: 'en;inject' }, { W })).ok, false); assert.equal((await handlers['listen:options']({ language: {} }, { W })).ok, false);
-  const Pi = { id: 'private-test', incognito: true, dir: '/dev/null/dot-incognito' }; assert.deepEqual(await captions.begin({ profile: Pi }, 'notes'), notes.PRIVATE); assert.deepEqual(await captions.begin({ profile: Pi }, 'sheet'), notes.PRIVATE); assert.deepEqual(await notes.summarise(Pi, {}), notes.PRIVATE);
+  const Pi = { id: 'private-test', incognito: true, dir: '/dev/null/epoch-incognito' }; assert.deepEqual(await captions.begin({ profile: Pi }, 'notes'), notes.PRIVATE); assert.deepEqual(await captions.begin({ profile: Pi }, 'sheet'), notes.PRIVATE); assert.deepEqual(await notes.summarise(Pi, {}), notes.PRIVATE);
   const privateHandlers = {};notes.register({ windows: () => [], handle: (ch, fn) => { privateHandlers[ch] = fn; } });for (const fn of Object.values(privateHandlers)) assert.deepEqual(await fn({}, { profile: Pi, W: { profile: Pi } }), notes.PRIVATE);
   const privateTab = { id: 1, url: 'https://call.example.test/room?secret=not-saved' }, privateWindow = { profile: Pi, tabs: { activeId: () => 1, listAll: () => ({ spaces: { home: { tabs: [privateTab] } } }), wcOf: () => source() }, win: { isDestroyed: () => false } };
   const capabilities = media.capabilities;media.capabilities = () => ({ stt: true });require('../incognito').setAi(Pi, true);
@@ -117,7 +117,7 @@ async function storageChecks(tmp) {
   store.remove(n.id); assert.equal(notes.create(P).list().length, 0);
 }
 async function main() {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-listen-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-listen-'));
   try {
     assert.equal(captions.dedupe('We agreed on Friday.', 'on Friday we review the copy'), 'we review the copy'); assert.equal(captions.dedupe('hello world', 'different line'), 'different line'); assert.equal(captions.dedupe('One two', 'One two'), ''); assert.equal(captions.dedupe('你好 世界', '世界 再见'), '再见');
     await captureChecks(); await recorderChecks(); await modelChecks(); await storageChecks(tmp); await lifecycleChecks(path.join(tmp, 'life'));

@@ -3,7 +3,7 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), os = requ
 const { EventEmitter } = require('node:events');
 const reading = require('../reading'), { readingPage } = require('../reading-page');
 const settings = require('../settings-store'), bookmarks = require('../bookmarks'), usage = require('../usage');
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-phase-b-'));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-phase-b-'));
 // A small DOM fixture exercises node identity and observer work without starting a browser.
 class Element {
   constructor(tag, attrs = {}) { this.nodeType = 1; this.tagName = tag.toUpperCase(); this.attrs = attrs; this.childNodes = []; this.isConnected = true; this.y = 0; this.id = attrs.id || ''; this.style = { setProperty() {} }; }

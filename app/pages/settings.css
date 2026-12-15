@@ -480,7 +480,7 @@ html body #s-media .section-toggle { font: inherit; }
 #s-media select.field:hover { background-color: var(--fill-hover); }
 .switch-row > input.field:not(.num), .switch-row .money > input.field:not(.num) { width: 240px; }
 
-:root[data-dot-ai="off"] .visualizer-ai { display: none; }
+:root[data-epoch-ai="off"] .visualizer-ai { display: none; }
 .visualizer-ai form { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; }
 .visualizer-ai form label { display: grid; gap: 4px; }
 

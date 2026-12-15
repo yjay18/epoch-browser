@@ -1,6 +1,6 @@
 // Only the trusted local dashboard receives this named API. Web/plugin views have no preload.
 const {contextBridge,ipcRenderer}=require('electron');
-const trustedPage = ipcRenderer.sendSync('dot:internal-page');
+const trustedPage = ipcRenderer.sendSync('epoch:internal-page');
 if(trustedPage === 'pages/dashboard.html'){
  const call=(ch,p={})=>ipcRenderer.invoke(ch,p);
  contextBridge.exposeInMainWorld('dotDashboard',{

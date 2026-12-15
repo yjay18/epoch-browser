@@ -4,7 +4,7 @@
 (() => {
   const back = document.getElementById('back'); if (!back) return;
   const ROW = 28, COL = 14, PAD = 12, NS = 'http://www.w3.org/2000/svg';
-  const pop = document.createElement('section'); pop.id = 'trailPopover'; pop.className = 'dot-floating'; pop.hidden = true;
+  const pop = document.createElement('section'); pop.id = 'trailPopover'; pop.className = 'epoch-floating'; pop.hidden = true;
   pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Trail'); document.body.append(pop);
   let timer = 0, held = false;
   const svgEl = (tag, attrs) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };

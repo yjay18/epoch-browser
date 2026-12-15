@@ -114,7 +114,7 @@ async function selftest() {
   assert.equal(state(), 'rest', 'shot/e2e fixtures can deterministically paint after the recent deadline');
   apiEvents['shortcuts:update']({}); assert.equal(state(), 'rest', 'a repaint cannot revive expired recent state');
   await window.dotDownloadsPanel.fixture(null);
-  assert.equal(panel.querySelector('.dot-close'), undefined); assert.equal(panel.querySelector('header').textContent, 'Downloads');
+  assert.equal(panel.querySelector('.epoch-close'), undefined); assert.equal(panel.querySelector('header').textContent, 'Downloads');
   assert.deepEqual(foot.children.map(n => n.textContent), ['Open Downloads folder', 'Show all']); assert.ok(!panel.textContent.includes('Clear list'));
   await button.onclick(); assert.equal(panel.hidden, false); assert.equal(button.hidden, false); assert.equal(panel.style.top, '89px'); assert.equal(document.activeElement, foot.children[0]);
   button.onclick(); assert.equal(panel.hidden, true); assert.equal(document.activeElement, button); assert.equal(button.attrs['aria-expanded'], 'false');

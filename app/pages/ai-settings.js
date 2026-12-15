@@ -9,7 +9,7 @@
     input.checked = confirmed;
     error.hidden = true;
     const v = confirmed ? 'on' : 'off';
-    if (document.documentElement.dataset.dotAi !== v) document.documentElement.dataset.dotAi = v;
+    if (document.documentElement.dataset.epochAi !== v) document.documentElement.dataset.epochAi = v;
   };
   input.disabled = true;
   input.onchange = async () => {
@@ -94,7 +94,7 @@ window.DotAISettings = (() => {
     text.append(el('span', 'label', label), source);
     trigger.hidden = !options.length;
     row.append(text, trigger);
-    const available = () => document.documentElement.dataset.dotAi !== 'off' &&
+    const available = () => document.documentElement.dataset.epochAi !== 'off' &&
       env.S.loadedMode === env.S.settings.ai.mode && trigger.isConnected &&
       !trigger.closest('[hidden],[inert],details:not([open])');
     function open() {
@@ -240,13 +240,13 @@ window.DotAISettings = (() => {
     };
     select.onchange = showRate; showRate();
     const activate = button('Use paid models', async () => {
-      if (activate.disabled || !root.contains(select) || !models.has(select.value) || document.documentElement.dataset.dotAi === 'off') return;
+      if (activate.disabled || !root.contains(select) || !models.has(select.value) || document.documentElement.dataset.epochAi === 'off') return;
       const { p, m } = models.get(select.value), shownCaps = savedCaps;
       select.disabled = activate.disabled = true;
       try {
         // A second window can replace the key, change the rate or turn AI off while this sheet is open.
         const fresh = await call(api.ai.providers(true));
-        if (!root.contains(select) || document.documentElement.dataset.dotAi === 'off') return;
+        if (!root.contains(select) || document.documentElement.dataset.epochAi === 'off') return;
         const current = fresh.presets?.find(x => x.id === p.id), model = current?.models.find(x => x.id === m.id);
         if (!fresh.ok || fresh.mode !== 'free' || !current?.keySet || current.rejected || !model || stamp(current, model) !== stamp(p, m)) {
           await env.loadProviders();
@@ -254,7 +254,7 @@ window.DotAISettings = (() => {
           return;
         }
         const latest = await call(api.usage.caps());
-        if (!root.contains(select) || document.documentElement.dataset.dotAi === 'off') return;
+        if (!root.contains(select) || document.documentElement.dataset.epochAi === 'off') return;
         if (!latest.ok || !latest.caps) {
           warning.textContent = 'Could not check the spending limits. Try again.'; warning.hidden = false; return;
         }

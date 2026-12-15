@@ -1,7 +1,7 @@
 // Preload for the shell view (the top bar) only. Web tabs get no preload; the settings page has its own (pages/).
 // This file is the shell<->main contract (ARCHITECTURE.md sections 5, 13.8, 14.10, 16.1, 17.12, 25.10 and 27.11). OWNER: architect; change it only with the contract.
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
-const trustedPage = ipcRenderer.sendSync('dot:internal-page');
+const trustedPage = ipcRenderer.sendSync('epoch:internal-page');
 
 // main -> shell events the shell may subscribe to; anything else is refused.
 const EVENTS = ['viz:bar', 'navigation:update', 'tabs:update', 'tabs:search-changed', 'tabs:routed', 'presentation:update', 'ui:echo', 'tab:active', 'agent:log', 'agent:confirm', 'ui:focus',

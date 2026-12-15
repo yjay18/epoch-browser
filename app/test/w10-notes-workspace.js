@@ -41,7 +41,7 @@ module.exports = async (panel = false) => {
   const more = all(root).find(n => n.getAttribute('aria-label') === 'Notes menu'); more.onclick(event(more));
   const popup = find('notes-menu'); a.ok(popup.children.some(n => n.textContent === 'Auto-sort new docs')); a.ok(!popup.textContent.includes('Sort unsorted'));
   await popup.children.find(n => n.textContent === 'Auto-sort new docs').onclick(); await tick(); a.equal(store.workspace().preferences.autoSort, false);
-  const from = item(unsorted.id), to = item(folder.id), data = {}; const dataTransfer = { setData: (key, value) => data[key] = value, getData: key => data[key], types: ['application/x-dot-note'] };
+  const from = item(unsorted.id), to = item(folder.id), data = {}; const dataTransfer = { setData: (key, value) => data[key] = value, getData: key => data[key], types: ['application/x-epoch-note'] };
   from.ondragstart(event(from, { dataTransfer })); await to.ondrop(event(to, { dataTransfer })); a.equal(store.get(unsorted.id).folderId, folder.id);
   await changed({ id: unsorted.id, filed: folder.id, folder: '<Research>', previous: null, placementVersion: store.get(unsorted.id).placementVersion }); a.match(find('notes-toast').textContent, /Filed in <Research>/);
   const toast = find('notes-toast'); await toast.children[1].onclick(); a.equal(store.get(unsorted.id).folderId, null);

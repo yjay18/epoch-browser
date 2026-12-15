@@ -2,7 +2,7 @@
 'use strict';
 const a = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const Q = require('../schedules-chat'), R = require('../routines'), F = require('../routine-format');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w6-sched-')), P = { id: 'w6-sched', dir: root };
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-w6-sched-')), P = { id: 'w6-sched', dir: root };
 const input = { name: 'Fixture check', goal: 'Check the example fixture', trigger: { kind: 'weekday', time: '09:00', zone: 'Europe/Lisbon' }, startUrl: 'https://example.test/' };
 async function main() {
   const store = R.of(P); let runs = 0, updates = 0;

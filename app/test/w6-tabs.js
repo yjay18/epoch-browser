@@ -29,7 +29,7 @@ assert.equal(state.decide(empty, page({ duration: 1 }), true, 0, 10000).eligible
   Module._load = function(id, ...args) { return id === 'electron' ? { ipcMain: { on: (n, fn) => { channels[n] = fn; } } } : load.call(this, id, ...args); };
   const wc = new EventEmitter(); let current = page(), isolatedPage, dead = false, flags = { metadata: false, playing: false, paused: false };
   Object.assign(wc, { isDestroyed: () => dead, executeJavaScriptInIsolatedWorld: async (world, scripts) => { assert.equal(world, state.WORLD); assert.ok(scripts[0].code.includes('audio,video')); return isolatedPage ? vm.runInNewContext(scripts[0].code, isolatedPage) : current; }, mainFrame: { send: (_ch, n, op) => {
-    const answer = channels['dot:media-done'];
+    const answer = channels['epoch:media-done'];
     answer({ sender: wc, senderFrame: {} }, n, { metadata: true, playing: true, paused: false });
     answer({ sender: wc, senderFrame: wc.mainFrame }, n, op === 'state' ? flags : false);
   } } });

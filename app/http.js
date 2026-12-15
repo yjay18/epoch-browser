@@ -83,12 +83,12 @@ const fresh = async () => { if (swap) swap(); };
 /** Replace globalThis.fetch in the main process. @returns {{ ses, nodeFetch }} */
 function install(electron = require('electron')) {
   const { session, net } = electron;
-  let ses = session.fromPartition('dot-http'), generation = 0; // no "persist:": in memory only
-  swap = () => { ses = session.fromPartition('dot-http-' + ++generation); };
+  let ses = session.fromPartition('epoch-http'), generation = 0; // no "persist:": in memory only
+  swap = () => { ses = session.fromPartition('epoch-http-' + ++generation); };
   const nodeFetch = globalThis.fetch;
   globalThis.fetch = (input, init = {}) => {
-    const { dotSession, ...request } = init;
-    if (dotSession) return dotSession.fetch(input, { ...request, credentials: 'include' }); // owner-picked image, main-only session
+    const { epochSession, ...request } = init;
+    if (epochSession) return epochSession.fetch(input, { ...request, credentials: 'include' }); // owner-picked image, main-only session
     if (!/^https?:/i.test(typeof input === 'string' ? input : input?.url || String(input))) return nodeFetch(input, request); // local schemes stay local
     const opts = { ...request, credentials: 'omit' };
     return opts.redirect === 'manual' || opts.validateIP ? manual(net, ses, input, opts) : ses.fetch(input, opts);
@@ -96,7 +96,7 @@ function install(electron = require('electron')) {
   return { ses, nodeFetch };
 }
 
-const fetchInSession = (ses, url, init = {}) => globalThis.fetch(url, { ...init, dotSession: ses, credentials: 'include' });
+const fetchInSession = (ses, url, init = {}) => globalThis.fetch(url, { ...init, epochSession: ses, credentials: 'include' });
 module.exports = { install, fresh, flatHeaders, headerPairs, fetchInSession };
 
 if (require.main === module) {
@@ -112,12 +112,12 @@ if (require.main === module) {
   const { nodeFetch } = install(fake);
   assert.equal(nodeFetch, realFetch);
   globalThis.fetch('https://api.example/', { method: 'POST', redirect: 'error' }).then(r => {
-    assert.equal(r, 'net'); assert.equal(calls[0][0], 'dot-http'); assert.equal(calls[0][2].credentials, 'omit'); assert.equal(calls[0][2].redirect, 'error');
+    assert.equal(r, 'net'); assert.equal(calls[0][0], 'epoch-http'); assert.equal(calls[0][2].credentials, 'omit'); assert.equal(calls[0][2].redirect, 'error');
     return globalThis.fetch('data:text/plain,hi').then(r => r.text()).then(t => { assert.equal(t, 'hi', 'data: URLs stay on Node'); assert.equal(calls.length, 1); });
   }).then(async () => {
     await fresh(); await globalThis.fetch('https://api.example/again');
     assert.equal(closed, 0, 'fresh never closes connections that other requests may be using');
-    assert.deepEqual(calls.map(c => c[0]), ['dot-http', 'dot-http-1'], 'requests after fresh use a new partition');
+    assert.deepEqual(calls.map(c => c[0]), ['epoch-http', 'epoch-http-1'], 'requests after fresh use a new partition');
     globalThis.fetch = realFetch;
     console.log('http.js self-check ok · session fetch, no cookies, manual redirects via net.request, data: stays local');
   });

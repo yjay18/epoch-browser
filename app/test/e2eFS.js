@@ -190,7 +190,7 @@ module.exports = async h => {
     await fresh(V); await until(() => st(V).video === true, 12000);
     await pip.toggle(P0, V); await until(() => st(V).pip === true);
     check('FS the video in picture in picture comes back into the page when it goes full screen', await enter(V) && !!await until(() => st(V).pip === false, 6000)
-      && !await W(V).mainFrame.executeJavaScript(`!!document.querySelector('[data-dot-pip="1"]')`), st(V));
+      && !await W(V).mainFrame.executeJavaScript(`!!document.querySelector('[data-epoch-pip="1"]')`), st(V));
     esc(V); await left();
     const U = open(at('127.0.0.1', '/fs/video?other')); await loaded(U); await until(() => st(U).video === true, 12000);
     await pip.toggle(P0, U); await until(() => st(U).pip === true);

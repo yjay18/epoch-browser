@@ -433,7 +433,7 @@ module.exports = { markAgent(wc, on) { if (on) agents.add(wc); else agents.delet
 // Plain Node: fixture feeds and a fake Google server only; no Electron, Keychain or external network.
 if (isMainThread && require.main === module) (async () => {
   const assert = require('node:assert'), os = require('node:os'), http = require('node:http');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-safe-')), P = { id: 'safe-test', dir };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-safe-')), P = { id: 'safe-test', dir };
   const settings = require('./settings-store'); let enabled = true;
   settings.of = () => ({ get: () => ({ enabled }) });
   const vector = [

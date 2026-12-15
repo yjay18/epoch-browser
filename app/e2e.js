@@ -482,7 +482,7 @@ async function main() {
 
   // --- session.js on its own (temp folder)
   const tabSession = require(APP + '/session.js');
-  const sdir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-session-')), sfile = path.join(sdir, 'session.json');
+  const sdir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-e2e-session-')), sfile = path.join(sdir, 'session.json');
   try {
     tabSession.save(sdir, { activeId: 2, tabs: [{ id: 1, url: 'epoch://home' }, { id: 2, url: BASE + '/' }] });
     check('session round trip', JSON.stringify(tabSession.load(sdir)) === JSON.stringify([{ url: BASE + '/', active: true }]));
@@ -658,7 +658,7 @@ async function main() {
   check('a name that cannot resolve shows "dns"', !!await until(() => stateOf(E).error === 'dns' && !stateOf(E).loading));
   pg = await until(() => page()); check('dns page copy', pg && pg[0] === "Cannot find nope.invalid", pg);
   // a self-signed certificate from a throwaway folder: Chromium refuses it and there is no way past
-  const certDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-cert-'));
+  const certDir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-e2e-cert-'));
   let tls = null;
   try {
     const key = path.join(certDir, 'k.pem'), crt = path.join(certDir, 'c.pem');
@@ -1140,7 +1140,7 @@ async function main() {
 
   INLINE.shot = async () => {
   // --- screenshot mode: a separate run must write exactly shot.js EXPECTED_PNGS, including the Dotted Home scenes.
-  const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-shot-'));
+  const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-e2e-shot-'));
   try {
     const shot = await child(['.', '--shot', shotDir], {}, 920000);
     let out = null; try { out = JSON.parse(shot.out.trim().split('\n').pop()); } catch {}

@@ -270,7 +270,7 @@ function realm(privateWindow = false) {
   // Actual preload gate: Epoch's own file pages, local-file tabs, extensions and Cloudflare retain native APIs.
   for (const url of ['file:///tmp/local.html','file:///app/pages/settings.html','chrome-extension://id/page.html','https://challenges.cloudflare.com/verify']) {
     const context = { location: new URL(url), window: {}, addEventListener() {}, require: () => ({ipcRenderer:{sendSync:ch=> {
-      a.equal(ch, 'dot:page-policy'); return {native:true};
+      a.equal(ch, 'epoch:page-policy'); return {native:true};
     }},contextBridge:{executeInMainWorld:()=>a.fail('excluded page patched')}}) };
     vm.runInNewContext(fs.readFileSync(require.resolve('../preload-page'), 'utf8'), context);
   }

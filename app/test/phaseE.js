@@ -2,7 +2,7 @@
 'use strict';
 const a = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), os = require('node:os'), vm = require('node:vm'), { EventEmitter } = require('node:events');
 const F = require('../routine-format'), R = require('../routines'), teach = require('../teach'), TP = require('../teach-page'), confirm = require('../agent-confirm');
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-phase-e-'));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-phase-e-'));
 const P = { id: 'a', dir: path.join(tmp, 'a') }, B = { id: 'b', dir: path.join(tmp, 'b') };
 fs.mkdirSync(P.dir); fs.mkdirSync(B.dir);
 const draft = (extra = {}) => F.clean({ name: 'Orders review', goal: 'Review new orders', steps: ['Open https://orders.test', 'Find {{query}}'], parameters: [{ name: 'query', default: 'new orders' }], sites: ['https://orders.test'], checks: ['A table is visible'], budgets: { steps: 40, minutes: 10, spend: 0.5, daily: 2 }, ...extra });

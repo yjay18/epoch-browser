@@ -83,7 +83,7 @@ async function workspaceRegression(panel) {
   } finally { store.dispose(); }
 }
 (async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w16-b-')), instances = [], make = p => { const s = docs.create(p); instances.push(s); return s; };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-w16-b-')), instances = [], make = p => { const s = docs.create(p); instances.push(s); return s; };
   try {
     await workspaceRegression(false); await workspaceRegression(true);
     const P = { id: 'w16-b', dir }, s = make(P), f = s.folderAdd({ name: 'Projects' });

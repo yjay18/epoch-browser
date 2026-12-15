@@ -37,12 +37,12 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     check('Wave 5 Voice reading state shows pause and named speed', !!await until(() => R("document.getElementById('readPlay').getAttribute('aria-label')==='Pause' && document.getElementById('readSpeed').selectedOptions[0].textContent.endsWith('×')")));
     const data = await invoke('read-aloud:data', player, {});
     check('Wave 5 Voice read aloud excludes password card OTP and hidden text', data.ok && ['PASSWORD-VOICE-TRAP', '4111111111111111', 'OTP-VOICE-TRAP', 'HIDDEN-VOICE-TRAP'].every(s => !data.text.includes(s)));
-    const high = () => tabs.wcOf(web).executeJavaScriptInIsolatedWorld(1009, [{ code: "CSS.highlights.get('dot-read-aloud')?.size || 0" }]);
+    const high = () => tabs.wcOf(web).executeJavaScriptInIsolatedWorld(1009, [{ code: "CSS.highlights.get('epoch-read-aloud')?.size || 0" }]);
     check('Wave 5 Voice isolated sentence highlight appears', !!await until(high));
-    const firstHighlight = await tabs.wcOf(web).executeJavaScriptInIsolatedWorld(1009, [{ code: "[...CSS.highlights.get('dot-read-aloud')][0].toString()" }]);
+    const firstHighlight = await tabs.wcOf(web).executeJavaScriptInIsolatedWorld(1009, [{ code: "[...CSS.highlights.get('epoch-read-aloud')][0].toString()" }]);
     const first = await R("document.getElementById('readStatus').textContent"); await click(player, '#readNext');
     check('Wave 5 Voice player sentence controls move the highlight', !!await until(() => R(`document.getElementById('readStatus').textContent !== ${JSON.stringify(first)}`)));
-    check('Wave 5 Voice highlight moves to a different sentence range', (await tabs.wcOf(web).executeJavaScriptInIsolatedWorld(1009, [{ code: "[...CSS.highlights.get('dot-read-aloud')][0].toString()" }])) !== firstHighlight);
+    check('Wave 5 Voice highlight moves to a different sentence range', (await tabs.wcOf(web).executeJavaScriptInIsolatedWorld(1009, [{ code: "[...CSS.highlights.get('epoch-read-aloud')][0].toString()" }])) !== firstHighlight);
     await R("document.getElementById('readSpeed').value='1.5';document.getElementById('readSpeed').dispatchEvent(new Event('change'));true");
     check('Wave 5 Voice player speed and voice controls work', await R("document.getElementById('readSpeed').value==='1.5' && document.getElementById('readVoice').options.length===2"));
     const other = tabs.create({ url: site.url }); made.push(other); await loaded(other);

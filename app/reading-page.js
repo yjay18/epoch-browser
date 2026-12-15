@@ -3,7 +3,7 @@
 function readingPage(op, arg = {}) {
   let state = window.__dotReading;
   if (!state) {
-    const blocked = 'input,textarea,select,option,[contenteditable]:not([contenteditable="false"]),pre,code,script,style,noscript,template,iframe,object,embed,svg,canvas,[autocomplete^="cc-"],[data-dot-reader]';
+    const blocked = 'input,textarea,select,option,[contenteditable]:not([contenteditable="false"]),pre,code,script,style,noscript,template,iframe,object,embed,svg,canvas,[autocomplete^="cc-"],[data-epoch-reader]';
     const records = new Map(), nodes = new WeakMap(), roots = new Set();
     let seq = 0, active = false, observer, intersection, overlay, scroll, bodyInert, savedArticle, readerRoot, readAloudRequested = false;
     const excluded = e => !e || !!e.closest(blocked) || e.isContentEditable || /password|cc.?num|card.?num|credit.?card|\bcvv\b|\bcvc\b/i.test([e.id, e.getAttribute('name'), e.getAttribute('autocomplete')].join(' '));
@@ -84,10 +84,10 @@ function readingPage(op, arg = {}) {
         if (width * height > 600000) throw new Error('large overlay');
         if (!highlight) {
           highlight = new Highlight(); sheet = new CSSStyleSheet();
-          sheet.replaceSync('::highlight(dot-translate){color:transparent!important;text-shadow:none!important}');
-          document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]; CSS.highlights.set('dot-translate', highlight);
+          sheet.replaceSync('::highlight(epoch-translate){color:transparent!important;text-shadow:none!important}');
+          document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]; CSS.highlights.set('epoch-translate', highlight);
         }
-        host = document.createElement('div'); host.dataset.dotDissolve = ''; host.setAttribute('aria-hidden', 'true');
+        host = document.createElement('div'); host.dataset.epochDissolve = ''; host.setAttribute('aria-hidden', 'true');
         for (const [k, v] of Object.entries({ all: 'initial', display: 'block', position: 'fixed', left: left + 'px', top: top + 'px', width: width + 'px', height: height + 'px', pointerEvents: 'none', zIndex: '2147483646', contain: 'strict' }))
           host.style.setProperty(k.replace(/[A-Z]/g, c => '-' + c.toLowerCase()), v, 'important');
         const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
@@ -223,7 +223,7 @@ function readingPage(op, arg = {}) {
         if (overlay) { overlay.remove(); overlay = null; document.body.inert = bodyInert; window.scrollTo(scroll.x, scroll.y); return false; }
         const a = article(); if (!a) return false; savedArticle = a;
         stop(); scroll = { x: scrollX, y: scrollY };
-        overlay = document.createElement('div'); overlay.dataset.dotReader = ''; overlay.setAttribute('role', 'dialog'); overlay.setAttribute('aria-label', 'Reader mode'); overlay.setAttribute('aria-modal', 'true'); overlay.tabIndex = -1;
+        overlay = document.createElement('div'); overlay.dataset.epochReader = ''; overlay.setAttribute('role', 'dialog'); overlay.setAttribute('aria-label', 'Reader mode'); overlay.setAttribute('aria-modal', 'true'); overlay.tabIndex = -1;
         for (const [key, value] of Object.entries({ all: 'initial', position: 'fixed', inset: '0', width: '100%', height: '100%', border: '0', zIndex: '2147483647', background: arg.background, overflow: 'auto' })) overlay.style.setProperty(key.replace(/[A-Z]/g, c => '-' + c.toLowerCase()), value, 'important');
         const shadow = overlay.attachShadow({ mode: 'closed' }), main = document.createElement('main');
         // Constructed styles and binary fonts work on CSP-restricted pages without relaxing their policy.
@@ -242,7 +242,7 @@ function readingPage(op, arg = {}) {
           }
         };
         add(a.content, main); readerRoot = main;
-        const aloud = document.createElement('button'); aloud.textContent = 'Read aloud'; aloud.dataset.dotReadControl = ''; aloud.type = 'button';
+        const aloud = document.createElement('button'); aloud.textContent = 'Read aloud'; aloud.dataset.epochReadControl = ''; aloud.type = 'button';
         aloud.addEventListener('click', e => { if (e.isTrusted) readAloudRequested = true; });
         const toolbar = document.createElement('nav'); toolbar.append(aloud); shadow.append(toolbar, main);
         const controls = new CSSStyleSheet(); controls.replaceSync('nav{position:fixed;right:24px;top:16px}button{font:14px "Epoch Reader Geist",sans-serif;color:inherit;background:transparent;border:1px solid #8886;border-radius:12px;padding:8px 14px;cursor:pointer;transition:background var(--t-quick,120ms) var(--ease-std,ease)}button:hover{background:#ff6a2b22}button:focus-visible{outline:2px solid #ff6a2b}@media(prefers-reduced-motion:reduce){button{transition:none}}'); shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, controls];

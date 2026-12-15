@@ -32,7 +32,7 @@ async function main() {
   const session = { resolveHost: async () => ({ endpoints: [{ address: '8.8.8.8' }] }) }, wc = { session, getURL: () => 'https://signed-in.test/', isDestroyed: () => false };
   try {
     safe.assertPage = () => {};
-    globalThis.fetch = async (url, init) => { a.equal(url, 'https://signed-in.test/image'); a.equal(init.dotSession, session); a.equal(init.credentials, 'include'); a.equal(init.redirect, 'error'); return new Response(PNG); };
+    globalThis.fetch = async (url, init) => { a.equal(url, 'https://signed-in.test/image'); a.equal(init.epochSession, session); a.equal(init.credentials, 'include'); a.equal(init.redirect, 'error'); return new Response(PNG); };
     a((await S.fetchImage(wc, 'https://signed-in.test/image')).bytes.equals(PNG));
     await a.rejects(S.fetchImage({ ...wc, getURL: () => 'epoch://settings' }, 'https://signed-in.test/image'));
   } finally { safe.assertPage = oldAssert; globalThis.fetch = fetch; }
@@ -40,7 +40,7 @@ async function main() {
     const calls = [], own = { fetch: async (_u, o) => { calls.push(o); return new Response(PNG); } };
     require('../http').install({ session: { fromPartition: () => ({ fetch: async (_u, o) => { a.equal(o.credentials, 'omit'); return new Response(PNG); } }) } });
     await require('../http').fetchInSession(own, 'https://signed-in.test/image', { redirect: 'error' });
-    a.equal(calls[0].credentials, 'include'); a.equal(calls[0].dotSession, undefined);
+    a.equal(calls[0].credentials, 'include'); a.equal(calls[0].epochSession, undefined);
     await globalThis.fetch('https://api.example.test/model');
   } finally { globalThis.fetch = fetch; }
   a.equal(S.OCR_PROMPT.toLowerCase(), 'transcribe the visible text exactly, keep line breaks, output text only.');
@@ -56,7 +56,7 @@ async function main() {
   a.deepEqual(Array.from(filtered, r => r.x), [10, 110]); a.equal(window.__dotImages.images[0].el, normal);
   document.images = Array.from({ length: 30 }, (_, i) => img(10 + i)); document.querySelectorAll = () => [];
   a.equal(vm.runInNewContext(`(${D.probe})(${require('../takeover').captureClassifierSource()})`, sandbox).length, 20);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-image-')), P = { id: 'syntheticimage', dir }, Pi = { id: 'privateimage', incognito: true, dir: path.join(dir, 'must-not-exist') };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-image-')), P = { id: 'syntheticimage', dir }, Pi = { id: 'privateimage', incognito: true, dir: path.join(dir, 'must-not-exist') };
   try {
     const lib = A.library(P), row = lib.add(PNG, 'Synthetic art'); a(lib.read(row.id).equals(PNG)); a.equal(lib.list().length, 1); a.equal(fs.statSync(path.join(dir, 'art', row.id + '.png')).mode & 0o777, 0o600);
     a.equal(A.library(P).list()[0].id, row.id); a.throws(() => lib.read('../escape'));
@@ -88,7 +88,7 @@ async function main() {
     ClipboardItem, dialog: { showSaveDialog: async () => ({ canceled: false, filePath: savePath }) }, nativeImage: { createFromBuffer(bytes) { a.deepEqual(bytes, PNG); return { toPNG: () => encoded, getSize: () => ({ width: 1, height: 1 }), isEmpty: () => false }; } },
     clipboard: { write(items) { written = items; return new Promise((resolve, reject) => { finishWrite = resolve; failWrite = reject; }); } }
   } };
-  const saveDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w5-save-'));
+  const saveDir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-w5-save-'));
   try {
     const c = { isTest: true, handle: (channel, fn) => { handlers[channel] = fn; } }; actions.register(c); A.register(c);
     for (const channel of ['image:card-action', 'image:output']) {

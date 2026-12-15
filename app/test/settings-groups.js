@@ -39,7 +39,7 @@ events.hashchange();
 assert.deepEqual(visible(), ['s-looks', 's-visualizer']);
 nodes.get('s-lab').dataset.unavailable = 'true';
 assert.equal(show('lab'), false);
-globals.document.documentElement.dataset.dotAi = 'off';
+globals.document.documentElement.dataset.epochAi = 'off';
 show('general');
 assert.ok(nav.children.find((n) => n.dataset.page === 'usage').hidden);
 const section = nodes.get('s-browsing'),

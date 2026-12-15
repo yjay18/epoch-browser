@@ -58,7 +58,7 @@ module.exports = { start, watch, started, quitting, safe, FILE, STARTED, SAFE_AF
 
 if (require.main === module) {
   const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-launch-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-launch-'));
   try {
     assert.deepEqual(start(dir, '1.0.0'), { safe: false, failed: 0 }, 'a first launch');
     assert.deepEqual(start(dir, '1.0.0'), { safe: false, failed: 1 }, 'the last one never started: one failure');

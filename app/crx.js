@@ -182,7 +182,7 @@ module.exports = { ID_RE, storeIdOf, crxUrl, updateUrl, parseUpdate, newer, pars
 if (require.main === module) {
   const assert = require('node:assert/strict');
   const os = require('node:os');
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-crx-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-crx-'));
   try {
     const ID = 'cjpalhdlnbpafiamejdnhcphjbkeiagm';
     assert.equal(storeIdOf(`https://chromewebstore.google.com/detail/ublock-origin/${ID}`), ID);

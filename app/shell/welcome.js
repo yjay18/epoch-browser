@@ -10,7 +10,7 @@
   let mode = '', steps = [], index = 0, previousFocus, inert = [], frame = 0, revision = 0, remoteRect = null, lastPoll = 0, polling = false;
   let title, body, foot, next, back, starting, ready = false, attempts = 0, moving = false;
   const button = (text, action, cls = 'btn') => { const b = el('button', cls, text); b.type = 'button'; b.onclick = action; return b; };
-  const aiOn = () => document.documentElement.dataset.dotAi !== 'off' && !incog.on;
+  const aiOn = () => document.documentElement.dataset.epochAi !== 'off' && !incog.on;
   function enter(value) {
     revision++; moving = false; clearTimeout(echoTimer); unecho();
     if (!mode) {
@@ -307,7 +307,7 @@
       if (mode === 'providers') offer();
       else if (!mode) card.replaceChildren();
     }
-  }).observe(document.documentElement, { attributes:true, attributeFilter:['data-dot-ai'] });
+  }).observe(document.documentElement, { attributes:true, attributeFilter:['data-epoch-ai'] });
   addEventListener('resize', position);
   addEventListener('scroll', position, true);
   window.dotWelcome = { show, start, close, active: () => !!mode, sheetOpen: () => !!mode && mode !== 'tour', tourOpen: () => mode === 'tour' };

@@ -27,7 +27,7 @@ async function capabilities(report, name) {
   if (decrypted.join() !== input.join()) throw Error('AES-GCM round trip');
   report('crypto', 'ok'); report('indexedDB', 'running');
   const db = await new Promise((resolve, reject) => {
-    const r = indexedDB.open('dot-worker-' + name, 1);
+    const r = indexedDB.open('epoch-worker-' + name, 1);
     r.onupgradeneeded = () => r.result.createObjectStore('values');
     r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error);
     r.onblocked = () => reject(Error('IndexedDB open blocked'));
@@ -136,7 +136,7 @@ async function run() {
   quit = app.exit.bind(app);
   app.commandLine.appendSwitch('disable-component-update');
   app.commandLine.appendSwitch('disable-background-networking');
-  const off = parseOff(process.env.EPOCH_PROBE_OFF), root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-1password-probe-'));
+  const off = parseOff(process.env.EPOCH_PROBE_OFF), root = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-1password-probe-'));
   process.env.EPOCH_TEST_USER_DATA = root; delete process.env.ANTHROPIC_API_KEY;
   process.argv = [process.argv[0], process.argv[1], '--smoke'];
   process.on('exit', () => require('node:child_process').spawn('/bin/sh', ['-c', 'sleep 2; rm -rf "$0"', root], { detached: true, stdio: 'ignore' }).unref());
@@ -172,9 +172,9 @@ async function run() {
   });
   const on = ipcMain.on.bind(ipcMain);
   ipcMain.on = (channel, listener) => on(channel, (e, ...args) => {
-    if (off.has('scriptlets') && channel === 'dot:scriptlets') { e.returnValue = null; return; }
-    if (off.has('identity') && channel === 'dot:google-identity') { e.returnValue = null; return; }
-    if (off.has('identity') && channel === 'dot:page-policy') { e.returnValue = { native: require('../cloudflare').forFrame(e.sender, e.senderFrame), identity: false }; return; }
+    if (off.has('scriptlets') && channel === 'epoch:scriptlets') { e.returnValue = null; return; }
+    if (off.has('identity') && channel === 'epoch:google-identity') { e.returnValue = null; return; }
+    if (off.has('identity') && channel === 'epoch:page-policy') { e.returnValue = { native: require('../cloudflare').forFrame(e.sender, e.senderFrame), identity: false }; return; }
     return listener(e, ...args);
   });
   require('../spaces').onSession((ses, _id, P) => {
@@ -184,7 +184,7 @@ async function run() {
       ...(off.has('blocker') ? [['blocker', { ...s.get('blocker'), enabled: false }]] : [])
     ]) { if (!s.set(key, value).ok) throw Error('Probe setting failed: ' + key); }
     const register = ses.registerPreloadScript.bind(ses);
-    ses.registerPreloadScript = script => off.has('identity') && script.id.startsWith('dot-google-') ? undefined : register(script);
+    ses.registerPreloadScript = script => off.has('identity') && script.id.startsWith('epoch-google-') ? undefined : register(script);
   });
   const originalUA = app.userAgentFallback;
   if (off.has('identity')) require('../google-signin').headers = (_url, h) => h;
@@ -210,8 +210,8 @@ async function run() {
     await patchedWC.loadURL(url); const patched = await readResult(patchedWC);
     await plain.loadURL(url); const native = await readResult(plain.webContents);
     const patchedPreloads = patchedWC.session.getPreloadScripts().map(s => s.id), plainPreloads = plain.webContents.session.getPreloadScripts().map(s => s.id);
-    const setupPassed = patchedPreloads.includes('dot-page') && plainPreloads.length === 0
-      && (off.has('identity') || patchedPreloads.includes('dot-google-identity') && patched.identity.brands?.some(b => b.brand === 'Google Chrome'));
+    const setupPassed = patchedPreloads.includes('epoch-page') && plainPreloads.length === 0
+      && (off.has('identity') || patchedPreloads.includes('epoch-google-identity') && patched.identity.brands?.some(b => b.brand === 'Google Chrome'));
     result = { passed: setupPassed && patched.passed && native.passed && failures.length === 0, off: [...off], url, csp: CSP,
       patched: { id: patchedWC.id, preloads: patchedPreloads, ...patched },
       plain: { id: plain.webContents.id, preloads: plainPreloads, ...native },

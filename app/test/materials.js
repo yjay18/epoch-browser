@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
 const MATERIALS = ['smoked', 'instrument', 'ink', 'phosphor'];
-const SCOPE = ':root:is(' + MATERIALS.map(name => `[data-dot-material="${name}"]`).join(',') + ')';
+const SCOPE = ':root:is(' + MATERIALS.map(name => `[data-epoch-material="${name}"]`).join(',') + ')';
 const rules = css => [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({ selector: selector.trim(), body }));
 // Only split selector lists at the top level, never commas inside :is(), :has() or attributes.
 function selectors(list) {
@@ -40,7 +40,7 @@ function styles() {
   const sheets = Object.fromEntries(['base', ...MATERIALS].map(name => [name, read(`shell/materials/${name}.css`)]));
   for (const [name, css] of Object.entries(sheets)) {
     assert.ok(sheets.base.includes(SCOPE + ' ::before,') && sheets.base.includes(SCOPE + ' ::after { pointer-events: none; }'), 'shared pseudo-elements ignore input');
-    const scope = name === 'base' ? SCOPE : `:root[data-dot-material="${name}"]`;
+    const scope = name === 'base' ? SCOPE : `:root[data-epoch-material="${name}"]`;
     for (const { selector, body } of rules(css)) {
       for (const item of selectors(selector)) {
         assert.ok(item.startsWith(scope), 'every selector is scoped: ' + item);
@@ -64,8 +64,8 @@ function styles() {
   return { ...contrast(sheets), modes: schemeContrast(sheets) };
 }
 function materialRegressions(sheets) {
-  const opaque = SCOPE + ':not([data-dot-material="smoked"])';
-  const inverse = opaque + ':not([data-dot-material="instrument"])';
+  const opaque = SCOPE + ':not([data-epoch-material="smoked"])';
+  const inverse = opaque + ':not([data-epoch-material="instrument"])';
   const entries = css => rules(css).flatMap(({ selector, body }) => selectors(selector).map(selector => ({ selector, body })));
   const base = entries(sheets.base);
   const bodyOf = selector => {
@@ -82,8 +82,8 @@ function materialRegressions(sheets) {
     bodyOf(inverse + ' :is(#menu,#suggest,#tabResults,#listItems,.fill) li:is(:hover,.current,[aria-selected="true"]) ' + child + ':not(:where(.row-menu,.row-menu *))');
   }
   for (const selector of [
-    ':is(.btn.lead,.primary,.dot-primary,#siteStyleKeep,#allow,#panelEditorSave,#aiAccept,#promote)',
-    '#externalAppSheet button.dot-primary', '#schedulesPanel button.primary'
+    ':is(.btn.lead,.primary,.epoch-primary,#siteStyleKeep,#allow,#panelEditorSave,#aiAccept,#promote)',
+    '#externalAppSheet button.epoch-primary', '#schedulesPanel button.primary'
   ]) {
     const body = bodyOf(opaque + ' ' + selector);
     for (const declaration of ['border-color: transparent !important', 'background: var(--m-lead-bg) !important', 'color: var(--m-lead-fg) !important']) assert.ok(body.includes(declaration), 'primary paint beats media-chrome: ' + declaration);
@@ -93,7 +93,7 @@ function materialRegressions(sheets) {
   assert.equal(ink['--m-lead-bg'], 'var(--fg)', 'Ink primary fill cannot resolve to media orange');
   assert.equal(ink['--m-lead-fg'], 'var(--bg)');
   assert.equal(ink['--m-lead-hover-bg'], 'color-mix(in srgb, var(--fg) 85%, var(--bg))');
-  assert.ok(entries(sheets.ink).some(rule => rule.selector === ':root[data-dot-material="ink"] .xbadge' && /color: var\(--fg\);/.test(rule.body)), 'Ink badge text ignores extension accent');
+  assert.ok(entries(sheets.ink).some(rule => rule.selector === ':root[data-epoch-material="ink"] .xbadge' && /color: var\(--fg\);/.test(rule.body)), 'Ink badge text ignores extension accent');
 }
 function smokedMapping(sheets) {
   // Fixed §228 declaration fingerprint, before extraction. Expanding new aliases must
@@ -103,9 +103,9 @@ function smokedMapping(sheets) {
   const expand = value => value.replace(/var\((--[\w-]+)\)/g, (match, key) => !original.has(key) && aliases[key] ? expand(aliases[key]) : match);
   const mapping = new Map([['root values', [JSON.stringify([...original].map(key => [key, aliases[key]]))]]]);
   for (const { selector, body } of rules(sheets.base + sheets.smoked)) {
-    if (selector.includes('[data-dot-scheme=') || selector.includes(':not([data-dot-material="smoked"])') || selector === SCOPE + ' ::before,\n' + SCOPE + ' ::after') continue;
-    const key = selector.replaceAll(SCOPE, ':root[data-dot-material="smoked"]').replace(/\s+/g, ' ');
-    if (key === ':root[data-dot-material="smoked"]') continue;
+    if (selector.includes('[data-epoch-scheme=') || selector.includes(':not([data-epoch-material="smoked"])') || selector === SCOPE + ' ::before,\n' + SCOPE + ' ::after') continue;
+    const key = selector.replaceAll(SCOPE, ':root[data-epoch-material="smoked"]').replace(/\s+/g, ' ');
+    if (key === ':root[data-epoch-material="smoked"]') continue;
     // The fallback dot expression is resolved on the input, keeping its local focus variable live.
     const declarations = expand(body.replace('var(--m-field-decoration, radial-gradient(circle, var(--m-field-dot) 1px, transparent 1.4px) left bottom 2px / 4px 3px repeat-x)', 'radial-gradient(circle, var(--m-field-dot) 1px, transparent 1.4px) left bottom 2px / 4px 3px repeat-x')).replace(/\s+/g, ' ').trim();
     mapping.set(key, [...mapping.get(key) || [], declarations]);
@@ -180,7 +180,7 @@ function contrast(sheets) {
     for (const text of texts) { const n = ratio(text, bg); homeWorst = Math.min(homeWorst, n); assert.ok(n >= 4.5, `Home ${look} text contrast ${n.toFixed(2)}:1`); }
   }
   result.home = homeWorst.toFixed(2) + ':1';
-  const shell = read('shell/shell.css'), lightScope = ':root:is([data-dot-material="ink"],[data-dot-material="instrument"],[data-dot-theme="dot-light"][data-dot-material="classic"])';
+  const shell = read('shell/shell.css'), lightScope = ':root:is([data-epoch-material="ink"],[data-epoch-material="instrument"],[data-epoch-theme="dot-light"][data-epoch-material="classic"])';
   assert.equal(declaration(shell, lightScope + ' :is(.modetag,#blocked.off)', 'opacity'), '1');
   for (const selector of ['.bar::after', ':not(.rail) .tab.separator::before']) {
     assert.equal(declaration(shell, lightScope + (selector.startsWith(':') ? '' : ' ') + selector, 'background'), 'var(--muted)');
@@ -197,28 +197,28 @@ function contrast(sheets) {
       assert.ok(ratio(muted, fill) >= 3, name + ' separators and placeholder icons');
     }
   }
-  const led = rgb(declaration(sheets.instrument, ':root[data-dot-material="instrument"] .tab .led', 'background'));
+  const led = rgb(declaration(sheets.instrument, ':root[data-epoch-material="instrument"] .tab .led', 'background'));
   for (const fill of ['#d0cec7', '#dbd9d2', '#ebe9e4']) assert.ok(ratio(led, rgb(fill)) >= 3, 'Instrument LED/ring');
-  const count = declaration(sheets.instrument, ':root[data-dot-material="instrument"] .term #dl .downloads-count', 'background');
+  const count = declaration(sheets.instrument, ':root[data-epoch-material="instrument"] .term #dl .downloads-count', 'background');
   assert.equal(count, 'var(--m-field-quiet)');
-  assert.equal(declaration(sheets.instrument, ':root[data-dot-material="instrument"] .term #dl .downloads-count'), 'var(--m-field-bg)');
+  assert.equal(declaration(sheets.instrument, ':root[data-epoch-material="instrument"] .term #dl .downloads-count'), 'var(--m-field-bg)');
   assert.ok(ratio(rgb(variables(sheets.instrument)['--m-field-quiet']), rgb(variables(sheets.instrument)['--m-field-bg'])) >= 4.5, 'Instrument downloads count');
   const light = JSON.parse(read('plugin-starters/dot-light/tokens.json'));
-  const track = rgb(declaration(shell, ':root[data-dot-material="ink"] #dl .downloads-ring', 'background').match(/#[\da-f]+/i)[0]);
+  const track = rgb(declaration(shell, ':root[data-epoch-material="ink"] #dl .downloads-ring', 'background').match(/#[\da-f]+/i)[0]);
   for (const name of ['ink', 'light']) {
     const tokens = JSON.parse(read(`plugin-starters/dot-${name}/tokens.json`));
     assert.ok(ratio(track, rgb(tokens.bg)) >= 3 && ratio(track, rgb(tokens.fg)) >= 3, name + ' download track contrasts with chrome and progress');
   }
   for (const { selector } of rules(shell)) for (const item of selectors(selector)) {
-    if (item.includes('[data-dot-theme="dot-light"]')) assert.ok(item.includes('[data-dot-theme="dot-light"][data-dot-material="classic"]'), 'Epoch light corrections exclude named materials');
+    if (item.includes('[data-epoch-theme="dot-light"]')) assert.ok(item.includes('[data-epoch-theme="dot-light"][data-epoch-material="classic"]'), 'Epoch light corrections exclude named materials');
   }
-  const lead = declaration(shell, ':root[data-dot-theme="dot-light"][data-dot-material="classic"] :is(.btn.lead,#panelEditor #panelEditorSave,#aiPopover #aiAccept)');
+  const lead = declaration(shell, ':root[data-epoch-theme="dot-light"][data-epoch-material="classic"] :is(.btn.lead,#panelEditor #panelEditorSave,#aiPopover #aiAccept)');
   assert.equal(lead, 'var(--bg)', 'primary label follows the theme background');
-  const accentText = declaration(shell, ':root[data-dot-theme="dot-light"][data-dot-material="classic"] :is(.agent-head .q,.log .tool)::before');
+  const accentText = declaration(shell, ':root[data-epoch-theme="dot-light"][data-epoch-material="classic"] :is(.agent-head .q,.log .tool)::before');
   assert.equal(accentText, 'color-mix(in srgb, var(--accent) 72%, var(--fg))');
   const text = mix(rgb(light.accent), rgb(light.fg), .72);
   for (const fill of [light.bg, light.panel, '#fff']) assert.ok(ratio(text, rgb(fill)) >= 4.5, 'Epoch light accent labels');
-  assert.equal(declaration(shell, ':root[data-dot-theme="dot-light"][data-dot-material="classic"] :is(.btn.lead,#panelEditor #panelEditorSave,#aiPopover #aiAccept)', 'background'), accentText);
+  assert.equal(declaration(shell, ':root[data-epoch-theme="dot-light"][data-epoch-material="classic"] :is(.btn.lead,#panelEditor #panelEditorSave,#aiPopover #aiAccept)', 'background'), accentText);
   result.lightAccent = ratio(text, rgb(light.bg)).toFixed(2) + ':1';
   return result;
 }
@@ -227,7 +227,7 @@ function schemeContrast(sheets) {
   for (const material of MATERIALS) for (const mode of ['light', 'dark']) {
     const source = JSON.parse(read(`plugin-starters/dot-${material}/tokens.json`)), tokens = { ...source, ...source.modes[mode] };
     const vars = { ...variables(sheets[material]) };
-    const scope = `:root[data-dot-material="${material}"][data-dot-scheme="${mode}"]`;
+    const scope = `:root[data-epoch-material="${material}"][data-epoch-scheme="${mode}"]`;
     // Use the first matching scheme block; reduced-transparency only makes Smoked more opaque.
     const scheme = rules(sheets[material]).find(r => r.selector === scope);
     if (scheme) for (const [, key, value] of scheme.body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) vars[key] = value.trim();
@@ -282,8 +282,8 @@ async function shots(fail = false) {
       }
       if (script.includes('status().fallback')) return false;
       if (script.includes("getElementById('blocked').click()")) height = 800;
-      if (script.includes('dataset.dotMaterial')) { materialPolls++; if (materialPolls < 3) return false; return script.includes(JSON.stringify(material)) && script.endsWith(JSON.stringify(mode)); }
-      if (script.includes('dataset.dotTheme')) return script.includes(JSON.stringify('dot-' + material));
+      if (script.includes('dataset.epochMaterial')) { materialPolls++; if (materialPolls < 3) return false; return script.includes(JSON.stringify(material)) && script.endsWith(JSON.stringify(mode)); }
+      if (script.includes('dataset.epochTheme')) return script.includes(JSON.stringify('dot-' + material));
       if (script.includes("['menu','suggest','agent'")) return false;
       return true;
     }, send: (channel, data) => { if (channel === 'ui:focus' || channel === 'agent:confirm' && !data.settled) height = 800; },

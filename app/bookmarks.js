@@ -201,7 +201,7 @@ if (require.main === module) {
     encoded = new URL(unicode).href;
   assert.ok(encoded.length > 2048 && normalize(unicode)===unicode && normalize(encoded)===unicode);
   assert.equal(new URL(normalize(encoded)).href,encoded,'a previously saved long escape sequence opens the original URL');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-bm-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-bm-'));
   const PA = { id: 'a', dir }, PB = { id: 'b', dir: path.join(dir, 'B') };
   fs.mkdirSync(PB.dir);
   let M = null; // profile A's instance; init re-reads its file

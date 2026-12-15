@@ -2,7 +2,7 @@
 'use strict';
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), os = require('node:os'), vm = require('node:vm');
 const profiles = require('../profiles'), D = require('../dashboards'), service = require('../widget-service'), capture = require('../page-capture');
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-phase-d-'));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-phase-d-'));
 (async () => { const originalOpen = D.open; try {
   await profiles.init(tmp); const P = profiles.fallback(), s = D.of(P), d = s.get('work');
   D.open = (_P, id) => ({ ok: true, dashboard: s.get(id) });
@@ -77,7 +77,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-phase-d-'));
     const pending = channels['chat:select-page']({request:5}, meta);
     assert.equal(channels['chat:cancel-selection']({request:5}, {...meta,sender:{}}).ok, false);
     assert.equal(waiting.aborted, false);
-    sender.emit('dot-chat-closed');
+    sender.emit('epoch-chat-closed');
     assert.equal((await pending).error,'cancelled');
     assert.ok(waiting.aborted);
     assert.equal(sender.eventNames().length,0);

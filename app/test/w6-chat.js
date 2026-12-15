@@ -39,7 +39,7 @@ async function main() {
   const withImage = [{ role: 'user', content: 'Earlier request' }, { role: 'assistant', content: 'z'.repeat(40000) }, { role: 'user', content: [{ type: 'text', text: 'Use this picture' }, { type: 'image', source: { type: 'base64', data: 'cGljdHVyZQ==' } }] }];
   const imageFit = await C.fit(withImage, { budget: 18000, ownerText: 'Use this picture', summarize: async () => 'Earlier conversation summary' });
   assert.equal(imageFit.ok, true); assert.equal(imageFit.summarized, true); assert.ok(JSON.stringify(withImage).includes('cGljdHVyZQ=='), 'summary preserves the current image');
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w6-chat-')), original = globalThis.fetch;
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-w6-chat-')), original = globalThis.fetch;
   const settings = require('../settings-store').create({}); settings.set('ai', { provider: 'openrouter', model: 'deepseek-test', mode: 'paid' });
   const records = [], gates = [], requests = [];
   let answer = 'x'.repeat(50000), failSummary = false, summaryCalls = 0, blocked = false;

@@ -1,7 +1,7 @@
 // The whiteboard's narrow bridge (§159); main checks the exact page, main frame and profile again on every call.
 'use strict';
 const { contextBridge, ipcRenderer } = require('electron');
-if (ipcRenderer.sendSync('dot:internal-page') === 'pages/draw.html') {
+if (ipcRenderer.sendSync('epoch:internal-page') === 'pages/draw.html') {
   const call = (name, p) => ipcRenderer.invoke('draw:' + name, p);
   contextBridge.exposeInMainWorld('dotDraw', {
     fresh: () => call('fresh', {}), get: id => call('get', { id }), save: (id, scene, expected, preview) => call('save', preview === undefined ? { id, scene, expected } : { id, scene, expected, preview }),

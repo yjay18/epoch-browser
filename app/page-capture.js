@@ -73,7 +73,7 @@ function closedMasks(wc, filledOnly = false) {
 }
 async function readClosedMasks(wc, filledOnly) {
   const sensitive = eval(require('./takeover').captureClassifierSource()), send = (m, p) => wc.debugger.sendCommand(m, p);
-  const out = { masks: [], frames: false }, objectGroup = filledOnly ? 'dot-field-check' : 'dot-capture';
+  const out = { masks: [], frames: false }, objectGroup = filledOnly ? 'epoch-field-check' : 'epoch-capture';
   // Stays attached for the page's life: attaching and detaching several times a second raced other debugger clients.
   if (!wc.debugger.isAttached()) wc.debugger.attach();
   try {
@@ -87,7 +87,7 @@ async function readClosedMasks(wc, filledOnly) {
     }
     if (!ids.size) return out;
     const { frameTree } = await send('Page.getFrameTree');
-    const { executionContextId } = await send('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: 'dot-capture' });
+    const { executionContextId } = await send('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: 'epoch-capture' });
     const objects = [];
     for (const nodeId of ids) {
       // A field of another origin's frame in this process (a google.com frame on flow.google.com) resolves with no handle.

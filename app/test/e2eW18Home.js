@@ -3,7 +3,7 @@
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 module.exports = async ({ S, check, until, mainExports, invoke, BASE, child }) => {
   const profiles = require('../profiles'), model = require('../tabs'), actions = require('../tab-actions');
-  const original = profiles.lastUsed(), root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w18-home-'));
+  const original = profiles.lastUsed(), root = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-w18-home-'));
   let P;
   try {
     // Startup errors must reach the hidden launcher before migration creates

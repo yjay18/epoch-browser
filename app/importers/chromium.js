@@ -328,7 +328,7 @@ if (require.main === module) {
   const { fixture } = require('./fixture');
   (async () => {
     const fx = fixture();
-    const temps = () => fs.readdirSync(os.tmpdir()).filter(n => n.startsWith('dot-import-')).sort().join();
+    const temps = () => fs.readdirSync(os.tmpdir()).filter(n => n.startsWith('epoch-import-')).sort().join();
     const tempsBefore = temps();
     try {
       assert.deepEqual(detect(fx.appSupport).filter(b => b.id !== 'helium'), [{ id: 'brave', name: 'Brave', profiles: ['Default', 'Profile 1'], profileNames: { Default: 'Personal', 'Profile 1': 'Work' } }]);

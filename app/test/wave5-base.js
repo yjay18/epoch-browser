@@ -127,7 +127,7 @@ async function main() {
     assert(S.set('media', { voice: 'system:Samantha' }).ok); S.dispose();
     for (const method of ['generateImage', 'editImage']) assert.equal((await media[method]({ ...P, incognito: true }, { feature: 'image' })).ok, false);
     await audioChecks(); await ipcChecks();
-    const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), usage = require('../usage'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-wave5-')), h = {};
+    const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), usage = require('../usage'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-wave5-')), h = {};
     try {
       usage.register({ userData: dir, isTest: true, handle: (ch, fn) => h[ch] = fn });
       h['usage:caps']({ caps: { browser: .01 } });

@@ -1,7 +1,7 @@
 // Each visualizer document receives only its own fixed channels.
 const { contextBridge, ipcRenderer } = require('electron');
 const receive = (name, fn) => ipcRenderer.on('viz:' + name, (_event, value) => fn(value));
-const page = ipcRenderer.sendSync('dot:internal-page');
+const page = ipcRenderer.sendSync('epoch:internal-page');
 if (page === 'pages/visualizer/listener.html') {
   contextBridge.exposeInMainWorld('dotViz', {
     captureId: () => ipcRenderer.invoke('viz:capture-id'),

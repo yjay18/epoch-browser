@@ -25,13 +25,13 @@ const tick = () => new Promise(r => setImmediate(r));
   assert.ok(Buffer.byteLength(large) >= 12288 && Buffer.byteLength(large) < 13000);
   const clean = F.sanitize(large);
   assert.equal(clean.dropped.length, 20); assert.ok(clean.css.includes('@media')); assert.ok(clean.css.includes('calc(100% - 20px)'));
-  assert.equal((F.userCSS(clean.css).match(/@layer dot-site-style/g) || []).length, 1);
+  assert.equal((F.userCSS(clean.css).match(/@layer epoch-site-style/g) || []).length, 1);
   assert.ok(!/position:|backdrop-filter:/.test(clean.css));
   assert.ok(F.css('body{background:url("data:image/png;base64,aGVsbG8=")}').includes('data:image'));
   assert.throws(() => F.css('body{position:fixed}'), /No usable/);
   assert.throws(() => F.css('body{color:red}', ['p>span']), /injection marker/);
 
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w8-restyle-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-w8-restyle-'));
   const disposers = [];
   let privateP;
   try {

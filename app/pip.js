@@ -27,10 +27,10 @@ const dep = { tabs: () => require('./tabs'), settings: () => require('./settings
 // In-page code, sent as source text. op: probe | enter (largest capable video) | auto (largest audible playing one of at
 // least 320x180) | at (the video under x,y, else the largest) | exit | fs (exit for a video inside the page's full-screen
 // element: the same video went full screen, pass FS). Capable: readyState >= 2, videoWidth > 0, no
-// disablePictureInPicture, no mediaKeys (EME / DRM). Fake mode marks the video data-dot-pip="1" instead of calling the
+// disablePictureInPicture, no mediaKeys (EME / DRM). Fake mode marks the video data-epoch-pip="1" instead of calling the
 // PiP API, and like the real API only with a user activation. active: the owner has used this page (sticky activation).
 async function inPage(op, fake, x, y) {
-  const MARK = 'data-dot-pip', MIN = 320 * 180, roots = [];
+  const MARK = 'data-epoch-pip', MIN = 320 * 180, roots = [];
   const walk = (root, depth) => { // the document, its open shadow roots and its same-origin frames
     roots.push(root);
     for (const el of root.querySelectorAll('*')) {
@@ -359,7 +359,7 @@ if (require.main === module) {
       return d;
     }
     const run = (d, op, x, y) => vm.runInNewContext(snippet(op, x, y), { document: d });
-    const marked = vs => vs.map(v => v.getAttribute('data-dot-pip') === '1');
+    const marked = vs => vs.map(v => v.getAttribute('data-epoch-pip') === '1');
     {
       const small = vid({ rect: [0, 0, 320, 180] }), big = vid({ rect: [0, 200, 960, 540] }), off = vid({ rect: [0, 5000, 1920, 1080] });
       const d = doc([small, big, off]);
@@ -479,7 +479,7 @@ if (require.main === module) {
 
     // the owner closes the floating window: the poll notices
     assert.ok(poll, 'polls while a tab is in PiP');
-    vB.removeAttribute('data-dot-pip'); tick(); await flush();
+    vB.removeAttribute('data-epoch-pip'); tick(); await flush();
     assert.deepEqual([entries.get(2).state, metaOf(2).pip, poll], ['ready', false, null], 'closing the floating window shows; the poll stops');
 
     // navigation ends it; the paused video hides #pip

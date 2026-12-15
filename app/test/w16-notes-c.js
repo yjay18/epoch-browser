@@ -116,7 +116,7 @@ async function previewRegression() {
   edit.pending = snapshot; host.preview(profile, 'fixture'); loads.at(-1)(Error('Current load failed')); await Promise.resolve(); await Promise.resolve(); a.equal(host.previews.has(profile.id), false, 'a live failure still closes its own preview');
 }
 (async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w16-c-')), P = { id: 'w16-c', dir }, Q = { id: 'w16-other', dir: path.join(dir, 'other') }, privateP = { id: 'private', incognito: true, get dir() { throw Error('Private path accessed'); } };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-w16-c-')), P = { id: 'w16-c', dir }, Q = { id: 'w16-other', dir: path.join(dir, 'other') }, privateP = { id: 'private', incognito: true, get dir() { throw Error('Private path accessed'); } };
   let encodes = 0;
   const nativeImage = { createFromBuffer: bytes => ({ isEmpty: () => !['png', 'jpg'].includes(assets.sniff(bytes)), getSize: () => ({ width: 1, height: 1 }), toBitmap: () => Buffer.alloc(4), toPNG: () => { throw Error('Must rebuild pixels to strip PNG metadata'); } }), createFromBitmap: () => ({ toPNG: () => { encodes++; return png; } }) };
   try {

@@ -13,22 +13,22 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     const start = tabs.homeTab({ create: true }); await loaded(start);
     await until('first launch Home ready', () => require('./home-harness').homeReady(tabs.wcOf(start), profile));
     store.set('aiFeatures', { enabled: true });
-    await until('AI on for first launch', () => shell.executeJavaScript("document.documentElement.dataset.dotAi === 'on'"));
+    await until('AI on for first launch', () => shell.executeJavaScript("document.documentElement.dataset.epochAi === 'on'"));
     await fit(shell, owner.shellView.getBounds()); fitted.add(shell);
     await require('./shotWelcome')({ p, profile, until, shoot, sleep, settle, owner, fit });
     await until('shell overlays released after welcome captures', () => !owner.overlayOpen);
     store.set('aiFeatures', { enabled: false });
-    await until('AI off shell', () => shell.executeJavaScript("document.documentElement.dataset.dotAi === 'off'"));
+    await until('AI off shell', () => shell.executeJavaScript("document.documentElement.dataset.epochAi === 'off'"));
     await fit(shell, owner.shellView.getBounds()); fitted.add(shell);
     await sleep(settle); await shoot(p + 'ai-off-bar', [], { on: owner });
     settings = tabs.openSettings(); await loaded(settings);
     const wc = tabs.wcOf(settings); await wc.executeJavaScript("openSettingsSection('ai'); true");
-    await until('AI off Settings', () => wc.executeJavaScript("document.documentElement.dataset.dotAi === 'off'"));
+    await until('AI off Settings', () => wc.executeJavaScript("document.documentElement.dataset.epochAi === 'off'"));
     await fit(wc, tabs.viewOf(settings).getBounds()); fitted.add(wc);
     await sleep(settle); await shoot(p + 'ai-off-settings', [], { on: owner });
     const home = tabs.create({ homeDefault: false }); tabs.activate(home); await loaded(home);
     const hw = tabs.wcOf(home); await until('AI off Home ready', () => require('./home-harness').homeReady(hw, profile));
-    await until('AI off Home', () => hw.executeJavaScript("document.documentElement.dataset.dotAi === 'off'")); await fit(hw, tabs.viewOf(home).getBounds()); fitted.add(hw);
+    await until('AI off Home', () => hw.executeJavaScript("document.documentElement.dataset.epochAi === 'off'")); await fit(hw, tabs.viewOf(home).getBounds()); fitted.add(hw);
     await sleep(settle); await shoot(p + 'ai-off-home', [], { on: owner });
   } finally {
     store.set('aiFeatures', saved);

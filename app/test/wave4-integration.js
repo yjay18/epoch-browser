@@ -2,7 +2,7 @@
 'use strict';
 const a=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const D=require('../dashboards'),K=require('../widget-kit'),S=require('../source-local'),G=require('../dashboard-gallery'),A=require('../accounts'),profiles=require('../profiles'),tabs=require('../tabs'),H=require('../history'),T=require('../site-time');
-const root=fs.mkdtempSync(path.join(os.tmpdir(),'dot-w4-integration-')),original={window:profiles.windowOf,tabs:tabs.of,accounts:A.of,history:H.of,time:T.of,fetch:globalThis.fetch};
+const root=fs.mkdtempSync(path.join(os.tmpdir(),'epoch-w4-integration-')),original={window:profiles.windowOf,tabs:tabs.of,accounts:A.of,history:H.of,time:T.of,fetch:globalThis.fetch};
 class Node{
  constructor(tag){this.tagName=tag.toUpperCase();this.children=[];this.attrs={};this.dataset={};this.classList={add(){}};}
  append(...nodes){this.children.push(...nodes);}setAttribute(k,v){this.attrs[k]=v;}getAttribute(k){return this.attrs[k];}

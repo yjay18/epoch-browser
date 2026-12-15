@@ -882,7 +882,7 @@ if (require.main === module) {
     systemPreferences: { canPromptTouchID: () => { throw new Error('real Touch ID touched in a test'); } }
   };
   (async () => {
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-op-'));
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-op-'));
     const vaultMod = require('./vault');
     const ss = require('./settings-store');
     try {

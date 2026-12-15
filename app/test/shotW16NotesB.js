@@ -9,7 +9,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     ids.push(store.add({ title: 'Meeting notes', markdown: 'Follow up with [[Studio planning]]. #meetings' }).id);
     store.preferences({ sidebarHidden: false, width: 280, collapsed: [] }); tab = docs.open(require('../profiles').windowOf(profile), note.id).tabId; await loaded(tab); wc = tabs.wcOf(tab); await fit(wc, tabs.viewOf(tab).getBounds());
     for (const theme of ['dot-dark', 'dot-light']) {
-      plugins.configure({ theme }); await until('W16 B ' + theme + ' scene', () => wc.executeJavaScript(`document.documentElement.dataset.dotTheme===${JSON.stringify(theme)}&&document.querySelector('.doc-title')?.value==='Studio planning'&&!!document.querySelector('[data-key=pinned]')&&!!document.querySelector('.doc-tag')&&!!document.querySelector('.notes-backlinks button')`));
+      plugins.configure({ theme }); await until('W16 B ' + theme + ' scene', () => wc.executeJavaScript(`document.documentElement.dataset.epochTheme===${JSON.stringify(theme)}&&document.querySelector('.doc-title')?.value==='Studio planning'&&!!document.querySelector('[data-key=pinned]')&&!!document.querySelector('.doc-tag')&&!!document.querySelector('.notes-backlinks button')`));
       await wc.executeJavaScript('document.activeElement?.blur();true'); await sleep(settle); await shoot(p + 'w16-notes-b-' + theme.slice(4));
     }
   } finally {

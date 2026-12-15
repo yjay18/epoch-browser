@@ -2,7 +2,7 @@
 'use strict';
 const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const merge = require('../space-merge'), sleep = require('../space-sleep'), history = require('../history');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w6-spaces-'));
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-w6-spaces-'));
 const P = { id: 'abcd1234', dir: path.join(root, 'Profiles', 'abcd1234') };
 fs.mkdirSync(P.dir, { recursive: true });
 const cookie = (name, value, extra = {}) => ({ name, value, domain: 'example.test', path: '/', hostOnly: true, secure: true, httpOnly: true, sameSite: 'lax', ...extra });

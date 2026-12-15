@@ -417,7 +417,7 @@ function register(ctx, deps = {}) {
     if (!built.ok) return built;
     prep.sending = true;
     try {
-      // main installs http.js's cookie-less dot-http fetch before registering these handlers.
+      // main installs http.js's cookie-less epoch-http fetch before registering these handlers.
       const res = await (deps.fetch || globalThis.fetch)(cfg.feedbackURL, {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'x-dot-feedback': cfg.feedbackKey || '' },
         body: built.body, redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS)

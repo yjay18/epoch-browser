@@ -2,7 +2,7 @@
 'use strict';
 const assert = require('node:assert/strict'), vm = require('node:vm'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const G = require('../google-signin'), settings = require('../settings-store'), spaces = require('../spaces'), importer = require('../importers');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w8-google-'));
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-w8-google-'));
 const P = { id: 'google-check', dir: root }, handlers = {}, ipc = {};
 require('electron'); const electron = require.cache[require.resolve('electron')], originalElectron = electron.exports;
 const oldSession = spaces.onSession, oldSpaces = spaces.of, backup = require('../backup'), oldBackup = backup.beforeImport;
@@ -225,20 +225,20 @@ function review7() {
     // Electron replies to a sync IPC on the first returnValue assignment; later assignments are lost.
     const sync = o => { const r = []; return Object.defineProperties(o, { returnValue: { set: v => r.push(v), get: () => r[0] }, replies: { get: () => r.length } }); };
     const sender = { session: ses }; G.response({ webContents: sender, resourceType: 'mainFrame', url: rejected, responseHeaders: {} });
-    const e = sync({ sender, senderFrame: { url: rejected } }); ipc['dot:google-identity'](e); assert.equal(e.returnValue.frames, true); assert.equal(e.returnValue.workerBlob, true); assert.equal(e.replies, 1);
+    const e = sync({ sender, senderFrame: { url: rejected } }); ipc['epoch:google-identity'](e); assert.equal(e.returnValue.frames, true); assert.equal(e.returnValue.workerBlob, true); assert.equal(e.replies, 1);
     for (const policy of ["worker-src 'self'", "worker-src 'self' blob:; script-src 'self' blob:", "default-src 'none'", "script-src 'self'"]) {
       G.response({ webContents: sender, resourceType: 'mainFrame', url: rejected, responseHeaders: { 'Content-Security-Policy': [policy] } });
-      const limited = sync({ sender, senderFrame: { url: rejected } }); ipc['dot:google-identity'](limited);
+      const limited = sync({ sender, senderFrame: { url: rejected } }); ipc['epoch:google-identity'](limited);
       assert.equal(limited.returnValue.workerBlob, false, policy);
     }
     G.response({ webContents: sender, resourceType: 'mainFrame', url: rejected, responseHeaders: { 'Content-Security-Policy-Report-Only': ["default-src 'none'"] } });
-    const reporting = sync({ sender, senderFrame: { url: rejected } }); ipc['dot:google-identity'](reporting); assert.equal(reporting.returnValue.workerBlob, true);
-    const unknown = sync({ sender: { session: ses }, senderFrame: { url: rejected } }); ipc['dot:google-identity'](unknown); assert.equal(unknown.returnValue.workerBlob, false);
-    const blank = sync({ sender: { session: ses }, senderFrame: { url: 'about:blank', parent: { url: rejected } } }); ipc['dot:google-identity'](blank); assert.equal(blank.returnValue.frames, true); assert.equal(blank.returnValue.workerBlob, false); assert.equal(blank.replies, 1);
-    const outsider = sync({ sender: { session: {} }, senderFrame: { url: rejected } }); ipc['dot:google-identity'](outsider); assert.equal(outsider.returnValue, null); assert.equal(outsider.replies, 1);
+    const reporting = sync({ sender, senderFrame: { url: rejected } }); ipc['epoch:google-identity'](reporting); assert.equal(reporting.returnValue.workerBlob, true);
+    const unknown = sync({ sender: { session: ses }, senderFrame: { url: rejected } }); ipc['epoch:google-identity'](unknown); assert.equal(unknown.returnValue.workerBlob, false);
+    const blank = sync({ sender: { session: ses }, senderFrame: { url: 'about:blank', parent: { url: rejected } } }); ipc['epoch:google-identity'](blank); assert.equal(blank.returnValue.frames, true); assert.equal(blank.returnValue.workerBlob, false); assert.equal(blank.replies, 1);
+    const outsider = sync({ sender: { session: {} }, senderFrame: { url: rejected } }); ipc['epoch:google-identity'](outsider); assert.equal(outsider.returnValue, null); assert.equal(outsider.replies, 1);
     const swMain = { ipc: new EventEmitter(), scriptURL: 'https://accounts.google.com/sw.js' }; sw.getWorkerFromVersionID = id => id === 4 ? swMain : undefined;
     sw.emit('running-status-changed', { versionId: 4, runningStatus: 'starting' });
-    const swe = sync({ session: ses, serviceWorker: swMain }); swMain.ipc.emit('dot:google-identity', swe); assert.equal(swe.returnValue.ua, G.identity('https://accounts.google.com/').ua); assert.equal(swe.replies, 1);
+    const swe = sync({ session: ses, serviceWorker: swMain }); swMain.ipc.emit('epoch:google-identity', swe); assert.equal(swe.returnValue.ua, G.identity('https://accounts.google.com/').ua); assert.equal(swe.replies, 1);
     const W = { profile: P, tabs: { activeId: () => 7, wcOf: () => ({ getURL: () => rejected }), currentSpace: () => 'home' } };
     assert.equal(handlers['google-signin:state']({}, { W }).rejected, true);
     assert.equal((await handlers['google-signin:import']({ tabId: '7' }, { W, profile: P })).error, 'bad-input');

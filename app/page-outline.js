@@ -55,7 +55,7 @@ let popup = null; // tests record the menu instead of showing it
 function register(ctx) {
   if (ctx.isTest) popup = t => { lastMenu = t; };
   ctx.handle('page:outline', (_p, { W }) => outline(W), ['shell']);
-  require('electron').ipcMain.on('dot:read-mark', (e, at) => { // the page preload, top frame of a tab only
+  require('electron').ipcMain.on('epoch:read-mark', (e, at) => { // the page preload, top frame of a tab only
     try {
       if (e.senderFrame !== e.sender.mainFrame || require('./tabs').idOf(e.sender) == null) return;
       mark(require('./profiles').ofWebContents(e.sender), e.sender.getURL(), at);

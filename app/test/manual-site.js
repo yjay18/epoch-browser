@@ -1,10 +1,10 @@
 // A tiny local site for hand-testing Epoch's sign-in grants and routines: node app/test/manual-site.js [port]
-// Serves on 127.0.0.1 only. /login takes any username with the password "dot-manual-test" (a throwaway test value),
+// Serves on 127.0.0.1 only. /login takes any username with the password "epoch-manual-test" (a throwaway test value),
 // then /account; /notes is a plain page for Teach Epoch and routines. Stop it with Ctrl-C.
 'use strict';
 const http = require('node:http');
 
-const PORT = Number(process.argv[2]) || 8765, PASSWORD = 'dot-manual-test';
+const PORT = Number(process.argv[2]) || 8765, PASSWORD = 'epoch-manual-test';
 const page = (title, body) => `<!doctype html><meta charset="utf-8"><title>${title}</title>
 <style>body{font:16px system-ui;max-width:480px;margin:60px auto}input,button{font:inherit;padding:8px;margin:4px 0;width:100%}</style>
 <h1>${title}</h1>${body}`;

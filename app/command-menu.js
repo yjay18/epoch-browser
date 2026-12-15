@@ -58,7 +58,7 @@
     return terms.every(t => text.includes(t)) ? 3 : -1;
   }
   function groups(rows, filter = '', recent = []) {
-    const on = typeof module !== 'undefined' ? require('./settings-store').aiOn() : document.documentElement.dataset.dotAi !== 'off';
+    const on = typeof module !== 'undefined' ? require('./settings-store').aiOn() : document.documentElement.dataset.epochAi !== 'off';
     if (!on) rows = rows.filter(row => !row.ai && row.category !== 'AI' && !(typeof module !== 'undefined' ? require('./command-list') : DotCommands).some(c => c.ai && (row.c === c.c || row.c.startsWith(c.c + ' '))));
     const q = clean(filter.trim()), out = new Map();
     if (q) {

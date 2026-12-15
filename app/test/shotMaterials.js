@@ -59,7 +59,7 @@ module.exports = async ({ p, profile, until, fit, unfit, shoot, sleep, settle })
     homeThrottling = homeWC.getBackgroundThrottling();
     await until('material Home loaded', () => !homeWC.isLoading() && execute(homeWC, '!!window.DotThemeHost && !!document.querySelector(".dotted-clock")'));
     const homeLook = async (theme, look) => {
-      await until('material Home live look ' + theme, () => execute(homeWC, `document.documentElement.dataset.dotTheme === ${JSON.stringify(theme)} && document.documentElement.dataset.dottedLook === ${JSON.stringify(look)}`));
+      await until('material Home live look ' + theme, () => execute(homeWC, `document.documentElement.dataset.epochTheme === ${JSON.stringify(theme)} && document.documentElement.dataset.dottedLook === ${JSON.stringify(look)}`));
     };
     const captureHome = async (name, look, theme = name === 'dotlight' ? 'dot-light' : 'dot-' + name) => {
       tabs.activate(home); homeWC.setBackgroundThrottling(false); await close(); await homeLook(theme, look);
@@ -84,12 +84,12 @@ module.exports = async ({ p, profile, until, fit, unfit, shoot, sleep, settle })
         { name: material + '-colours', mode: native, kind: 'colours' }
       ]) {
         plugins.configure({ theme: 'dot-dark', mode: 'dark', colors: {} }); await homeLook('dot-dark', 'dark');
-        await until('material reset applied', () => S('document.documentElement.dataset.dotTheme === "dot-dark"'));
+        await until('material reset applied', () => S('document.documentElement.dataset.epochTheme === "dot-dark"'));
         const colors = scenario.kind === 'colours' ? { ['dot-' + material]: { main: '#2f6fed', second: '#3b5bdb' } } : {};
         plugins.configure({ theme: 'dot-' + material, mode: scenario.mode, colors });
-        try { await until('material applied to shell', () => S(`document.documentElement.dataset.dotMaterial === ${JSON.stringify(material)} && document.documentElement.dataset.dotScheme === ${JSON.stringify(scenario.mode)}`)); }
+        try { await until('material applied to shell', () => S(`document.documentElement.dataset.epochMaterial === ${JSON.stringify(material)} && document.documentElement.dataset.epochScheme === ${JSON.stringify(scenario.mode)}`)); }
         catch (e) { // say what the shell and the look store held, so a full-run-only stall can be diagnosed
-          const shellState = await S('JSON.stringify({ theme: document.documentElement.dataset.dotTheme, material: document.documentElement.dataset.dotMaterial })').catch(x => 'shell unreachable: ' + x.message);
+          const shellState = await S('JSON.stringify({ theme: document.documentElement.dataset.epochTheme, material: document.documentElement.dataset.epochMaterial })').catch(x => 'shell unreachable: ' + x.message);
           let look = ''; try { look = require('../plugins').look(profile, new Date(), require('electron').nativeTheme.shouldUseDarkColors).theme; } catch (x) { look = 'look failed: ' + x.message; }
           throw Error(`${e.message}; shell ${shellState}; stored theme ${plugins.data.theme}; auto ${JSON.stringify(plugins.data.auto)}; look ${look}; enabled ${plugins.state('dot-' + material)?.enabled}`);
         }
@@ -131,7 +131,7 @@ module.exports = async ({ p, profile, until, fit, unfit, shoot, sleep, settle })
     }
     plugins.configure({ theme: 'dot-dark', mode: 'dark', colors: {} }); await homeLook('dot-dark', 'dark');
     plugins.configure({ theme: 'dot-light' });
-    await until('Epoch light applied to shell', () => S('document.documentElement.dataset.dotTheme === "dot-light"'));
+    await until('Epoch light applied to shell', () => S('document.documentElement.dataset.epochTheme === "dot-light"'));
     await captureHome('dotlight', 'light');
     plugins.configure({ theme: 'dot-smoked', mode: 'dark', colors: {} });
     const settings = tabs.openSettings(); tabs.activate(settings); const settingsWC = tabs.wcOf(settings);

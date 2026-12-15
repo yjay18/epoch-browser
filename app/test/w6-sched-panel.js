@@ -2,7 +2,7 @@
 'use strict';
 const a = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), vm = require('node:vm');
 const R = require('../routines'), Q = require('../schedules-chat'), panel = require('../schedules-panel'), fields = require('../pages/schedule-fields');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w6-panel-')), P = { id: 'panel', dir: root }, store = R.of(P);
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-w6-panel-')), P = { id: 'panel', dir: root }, store = R.of(P);
 const input = { name: 'Panel fixture', goal: 'Check the fixture', startUrl: 'https://example.test/path', trigger: { kind: 'weekday', time: '09:00', zone: 'Europe/Lisbon' } };
 async function main() {
   const draft = Q.draft(input), r = store.save(draft), version = r.version, clocks = structuredClone(r.clocks);

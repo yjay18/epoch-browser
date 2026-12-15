@@ -558,7 +558,7 @@ module.exports = async h => {
           await rw.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 0, mobile: false });
           for (const theme of ['dot-dark', 'dot-light']) {
             store.configure({ theme });
-            if (!await until(() => RJ('document.documentElement.dataset.dotTheme === ' + JSON.stringify(theme)))) throw Error('Rail theme failed to load');
+            if (!await until(() => RJ('document.documentElement.dataset.epochTheme === ' + JSON.stringify(theme)))) throw Error('Rail theme failed to load');
             await sleep(250); // Allow the hidden offscreen view to paint the new theme.
             const image = await rw.capturePage(undefined, { stayHidden: true });
             if (image.isEmpty()) throw Error('Empty rail capture');
@@ -653,7 +653,7 @@ module.exports = async h => {
     m.setMuted(P2a, false);
 
     // ================= a quit with two windows, then a relaunch (child runs on their own throwaway folder) =================
-    const qdir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-tabs-'));
+    const qdir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-e2e-tabs-'));
     try {
       const q = await child(['e2e.js', '--tabs-quit-probe'], { EPOCH_TEST_USER_DATA: qdir, EPOCH_TABS_BASE: at('127.0.0.1', '') }, 90000);
       let qo = null; try { qo = JSON.parse(q.out.trim().split('\n').pop()); } catch {}

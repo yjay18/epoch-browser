@@ -4,7 +4,7 @@ const fs = require('node:fs'), os = require('node:os'), path = require('node:pat
 const { pathToFileURL } = require('node:url');
 module.exports = async ({ S, check, until, sleep, tabs, loaded, P0, mainExports, invoke, shell }) => {
   const before = new Set(Object.values(tabs.listAll().spaces).flatMap(s => s.tabs.map(t => t.id)));
-  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dot-file-e2e-'))), active = tabs.activeId(), ids = [];
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-file-e2e-'))), active = tabs.activeId(), ids = [];
   const file = path.join(dir, 'scene space', 'index.html'), other = path.join(path.dirname(file), 'other.html'), fake = path.join(dir, 'pages/chat.html');
   const url = pathToFileURL(file).href, otherUrl = pathToFileURL(other).href;
   const outside = path.join(dir, 'outside', 'secret.json'), escape = path.join(path.dirname(file), 'escape.json');

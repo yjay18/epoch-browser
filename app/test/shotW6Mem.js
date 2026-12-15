@@ -12,7 +12,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, shoot, sleep, settle,
     tab = tabs.openInternal('tasks'); await loaded(tab); await until('memory renderer', () => S('!!window.DotMemoryUI && !!document.getElementById("wave2Page")'));
     await S(`window.__memoryPaint=DotMemoryUI.tasks;DotMemoryUI.tasks=(page,items,options)=>__memoryPaint(page,${JSON.stringify(fixture)},options);true`);
     for (const mode of ['dark', 'light']) {
-      plugins.configure({ theme: 'dot-' + mode }); await until('memory theme ' + mode, () => S(`document.documentElement.dataset.dotTheme==='dot-${mode}'`));
+      plugins.configure({ theme: 'dot-' + mode }); await until('memory theme ' + mode, () => S(`document.documentElement.dataset.epochTheme==='dot-${mode}'`));
       await S('dotWave2.refreshTasks();true');
       await until('memory grouped list', () => S("document.querySelectorAll('.memory-group').length===4")); await sleep(settle); await shoot(p + 'w6-mem-tasks-' + mode);
     }

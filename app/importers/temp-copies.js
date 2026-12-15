@@ -3,7 +3,7 @@
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), crypto = require('node:crypto');
 const { AsyncLocalStorage } = require('node:async_hooks');
 const context = new AsyncLocalStorage(), active = new Set();
-const uid = process.getuid?.() ?? 0, prefix = `dot-import-owned-v1-${uid}-`, marker = 'Epoch import copies v1\n';
+const uid = process.getuid?.() ?? 0, prefix = `epoch-import-owned-v1-${uid}-`, marker = 'Epoch import copies v1\n';
 let tempRoot = os.tmpdir(), stopping = false;
 const cancelled = () => Object.assign(new Error('Import cancelled'), { code: 'cancelled' });
 function check() { if (stopping || context.getStore()?.controller.signal.aborted) throw cancelled(); }
@@ -12,7 +12,7 @@ function startup(options = {}) {
   tempRoot = options.tempRoot || os.tmpdir(); stopping = false;
   fs.mkdirSync(tempRoot, { recursive: true, mode: 0o700 });
   for (const name of fs.readdirSync(tempRoot)) {
-    const match = new RegExp('^' + prefix + '([1-9][0-9]*)-[a-f0-9]{32}$').exec(name);
+    const match = new RegExp(`^(?:epoch|dot)-import-owned-v1-${uid}-([1-9][0-9]*)-[a-f0-9]{32}$`).exec(name);
     if (!match) continue;
     const dir = path.join(tempRoot, name);
     try {

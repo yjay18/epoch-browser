@@ -7,7 +7,7 @@ const fs = require('node:fs'),
 const SB = require('../lab-sandbox');
 const q = s => "'" + s.replace(/'/g, "'\\''") + "'";
 async function probes() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-lab-native-')),
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-lab-native-')),
     home = path.join(root, 'owner'),
     workspace = path.join(home, 'Epoch/Profiles/test/Workspaces/main'),
     results = [];

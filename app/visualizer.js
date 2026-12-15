@@ -424,7 +424,7 @@ function homeFrame(s, value) {
   result.then(ready => {
     if (!initial || !ready || !flight || s.homeFlight !== flight || frame.detached || s.home !== frame.parent || s.homeFade) return;
     s.lastHomeFrame = frame;
-    s.home.executeJavaScript("document.getElementById('dot-viz-home')?.classList.add('ready', 'playing')").catch(() => {});
+    s.home.executeJavaScript("document.getElementById('epoch-viz-home')?.classList.add('ready', 'playing')").catch(() => {});
   }).then(finish, finish);
   function finish() {
     if (!flight || s.homeFlight !== flight) return;
@@ -450,7 +450,7 @@ function allowsHomeFrame(wc, event, target) {
 function removeHome(s) {
   if (!s.home) return;
   clearTimeout(s.homeFade);
-  if (!s.home.detached) s.home.executeJavaScript("document.getElementById('dot-viz-home')?.remove()").catch(() => {});
+  if (!s.home.detached) s.home.executeJavaScript("document.getElementById('epoch-viz-home')?.remove()").catch(() => {});
   s.home = null;
   s.homeFlight = null;
   s.lastHomeFrame = null;
@@ -536,7 +536,7 @@ function sync(W, snapshot) {
         s.home = home;
         s.homeFrame = 0;
         home.executeJavaScript(`(() => {
-          const id = 'dot-viz-home';
+          const id = 'epoch-viz-home';
           if (document.getElementById(id)) return;
           const frame = document.createElement('iframe');
           frame.id = id;
@@ -552,7 +552,7 @@ function sync(W, snapshot) {
       homeFrame(s, { policy: policy(W, 'home'), active: true });
     } else if (s.home && !s.homeFade) {
       s.lastHomeFrame = null;
-      s.home.executeJavaScript("document.getElementById('dot-viz-home')?.classList.remove('playing')").catch(() => {});
+      s.home.executeJavaScript("document.getElementById('epoch-viz-home')?.classList.remove('playing')").catch(() => {});
       homeFrame(s, { active: false });
       s.homeFade = setTimeout(() => removeHome(s), FADE);
     }

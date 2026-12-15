@@ -1,7 +1,7 @@
 // Preload for the ghost-panel internal page (pages/ghost.html) only. Web tabs never get a preload. OWNER: GHOST builder
 // (pass 4). Contract: ARCHITECTURE.md 16 and 17.6.4 (pass 4.5). Main checks every call's sender too (tabs.isInternalSender(e, 'ghosts')).
 const { contextBridge, ipcRenderer } = require('electron');
-const trustedPage = ipcRenderer.sendSync('dot:internal-page');
+const trustedPage = ipcRenderer.sendSync('epoch:internal-page');
 
 if (trustedPage === 'pages/ghost.html') {
   // ghost list changes, per-ghost live thumbnails, and (pass 4.5) which tasks are paused

@@ -171,7 +171,7 @@ if (require.main === module) {
   assert.equal(cleanName(''), 'mcp agent');
   assert.equal(cleanName('x'.repeat(99)).length, 60);
 
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-agents-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-agents-'));
   let R = null; // a fresh read of tmp's registry each init
   const init = d => { R = create({ userData: d }); };
   const list = () => R.list(), approve = o => R.approve(o), revoke = id => R.revoke(id), isActive = id => R.isActive(id), verify = t => R.verify(t);
@@ -185,7 +185,7 @@ if (require.main === module) {
     assert.equal(verify(42), null);
     assert.deepEqual(Object.keys(list()[0]), ['id', 'name', 'approvedAt', 'isolated'], 'list never carries the token or its hash');
     { // §204: one agent can work signed out; the setting survives a restart and a revoked agent has none
-      const dir = require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'dot-agents-'));
+      const dir = require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'epoch-agents-'));
       try {
         const r = create({ userData: dir }), id = r.approve({ name: 'outside', tokenHash: hashToken('x'.repeat(40)) });
         assert.ok(r.setIsolated(id, true) && create({ userData: dir }).isIsolated(id) && create({ userData: dir }).list()[0].isolated === true);

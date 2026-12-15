@@ -169,7 +169,7 @@ const flush=()=>new Promise(setImmediate);
  assert.equal(chatNodes.get('send').disabled,true,'no provider/model leaves send disabled');
  vm.runInContext(`S.provider='fixture';S.model='fixture-model';renderAction();`,chatContext);
  assert.equal(chatNodes.get('send').disabled,false,'configured model enables send');
- const S=require('../widget-service'),plugins=require('../plugins'),profiles=require('../profiles'),tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dot-picker-regression-'));
+ const S=require('../widget-service'),plugins=require('../plugins'),profiles=require('../profiles'),tmp=fs.mkdtempSync(path.join(os.tmpdir(),'epoch-picker-regression-'));
  try{
   await profiles.init(tmp);plugins.init(tmp);const P=profiles.fallback(),initial=require('../dashboards').of(P).state.dashboards.flatMap(d=>d.widgets).length,wc=new EventEmitter();let cleanups=0,prevented=0,resolveResult;
   Object.assign(wc,{isDestroyed:()=>false,getURL:()=> 'https://example.test/',focus(){},executeJavaScriptInIsolatedWorld:async(_world,[{code}])=>{if(code.includes('"cleanup"'))cleanups++;if(code.includes('"result"'))return new Promise(resolve=>resolveResult=resolve);return null;}});

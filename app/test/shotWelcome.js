@@ -15,10 +15,10 @@ module.exports = async ({ p, profile, until, shoot, sleep, settle, owner, fit })
     await until('welcome native overlay', () => owner.overlayOpen && owner.shellView.getBounds().height > 200);
     await fit(owner.shellView.webContents, owner.shellView.getBounds());
     looks.configure({ theme: 'dot-light' });
-    await until('welcome light look', () => S("document.documentElement.dataset.dotTheme==='dot-light'"));
+    await until('welcome light look', () => S("document.documentElement.dataset.epochTheme==='dot-light'"));
     await capture('welcome');
     looks.configure({ theme: 'dot-dark' });
-    await until('welcome dark look', () => S("document.documentElement.dataset.dotTheme==='dot-dark'"));
+    await until('welcome dark look', () => S("document.documentElement.dataset.epochTheme==='dot-dark'"));
     owner.shellView.webContents.sendInputEvent({type:'keyDown',keyCode:'Right'});
     owner.shellView.webContents.sendInputEvent({type:'keyUp',keyCode:'Right'});
     await until('welcome keyboard focus',()=>S("document.activeElement.dataset.choice==='ai' && document.activeElement.matches(':focus-visible')"));
@@ -28,7 +28,7 @@ module.exports = async ({ p, profile, until, shoot, sleep, settle, owner, fit })
     await fit(owner.shellView.webContents,owner.shellView.getBounds());
     for(const look of ['dark','light']) {
       looks.configure({theme:'dot-'+look});
-      await until('narrow welcome '+look,()=>S(`innerWidth===420 && document.documentElement.dataset.dotTheme==='dot-${look}' && getComputedStyle(document.querySelector('.welcome-choices')).gridTemplateColumns.split(' ').length===1`));
+      await until('narrow welcome '+look,()=>S(`innerWidth===420 && document.documentElement.dataset.epochTheme==='dot-${look}' && getComputedStyle(document.querySelector('.welcome-choices')).gridTemplateColumns.split(' ').length===1`));
       await capture('welcome-narrow-'+look);
     }
     owner.win.setContentSize(...savedSize); owner.win.setMinimumSize(...savedMinimum); owner.win.emit('resize');
@@ -43,7 +43,7 @@ module.exports = async ({ p, profile, until, shoot, sleep, settle, owner, fit })
     // Both result rows in view; no password value remains in the scene.
     await until('provider list starts at the top', () => S("document.getElementById('welcomeBody').scrollTop===0"));
     looks.configure({ theme: 'dot-dark' });
-    await until('provider dark look', () => S("document.documentElement.dataset.dotTheme==='dot-dark'"));
+    await until('provider dark look', () => S("document.documentElement.dataset.epochTheme==='dot-dark'"));
     await capture('welcome-providers');
     await click('Continue');
     for(let i=0;i<6;i++) await click('Next');
@@ -56,10 +56,10 @@ module.exports = async ({ p, profile, until, shoot, sleep, settle, owner, fit })
     await capture('tour-ai');
     await S("window.dotWelcome.close(false, false).then(() => true)");
     store.set('aiFeatures', { enabled: false });
-    await until('minimal tour mode', () => S("document.documentElement.dataset.dotAi==='off'"));
+    await until('minimal tour mode', () => S("document.documentElement.dataset.epochAi==='off'"));
     await S("window.dotWelcome.start();true");
     looks.configure({ theme: 'dot-light' });
-    await until('tour light look', () => S("document.documentElement.dataset.dotTheme==='dot-light'"));
+    await until('tour light look', () => S("document.documentElement.dataset.epochTheme==='dot-light'"));
     await capture('tour-quick');
     await S("window.dotWelcome.close(false, false).then(() => true)");
     await until('welcome DOM hidden and native modal released', () => S("document.getElementById('welcomeOverlay').hidden").then(hidden => hidden && !owner.welcomeModal));

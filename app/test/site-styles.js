@@ -3,14 +3,14 @@
 const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), vm = require('node:vm');
 const { EventEmitter } = require('node:events');
 const F = require('../site-style-format'), styles = require('../site-styles'), profiles = require('../profiles');
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-site-styles-'));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-site-styles-'));
 const tick = () => new Promise(r => setImmediate(r));
 (async () => {
   let dispose;
   try {
     const allowed = 'body{font-family:Arial;font-size:20px;color:#eee;background:#121212!important;padding:24px} main{display:grid;grid-template-columns:repeat(2,1fr);gap:20px} @media (prefers-color-scheme: dark){a{color:rgb(140,180,255)}}';
     assert.equal(F.css(allowed), allowed);
-    assert.equal(F.userCSS('p{color:red} @media (prefers-color-scheme: dark){p{color:white!important}}'), '@layer dot-site-style{p{color:red!important} @media (prefers-color-scheme: dark){p{color:white!important}}}');
+    assert.equal(F.userCSS('p{color:red} @media (prefers-color-scheme: dark){p{color:white!important}}'), '@layer epoch-site-style{p{color:red!important} @media (prefers-color-scheme: dark){p{color:white!important}}}');
     assert.equal(F.css('button{appearance:none;background:#304e3b}'), 'button{appearance:none;background:#304e3b}');
     assert.equal(F.css('p{color:red}', ['.ad']), 'p{color:red}\n.ad{display:none!important}');
     assert.match(F.css('main{background-image:url("data:image/png;base64,aGVsbG8=")}'), /data:image/);

@@ -1008,7 +1008,7 @@ async function e2e() {
   try {
     check('smoke boot', (await smoke) === 0);
     const userData = app.getPath('userData');
-    check('throwaway profile', userData.includes('dot-test-'), userData);
+    check('throwaway profile', userData.includes('epoch-test-'), userData);
     const shell = webContents.getAllWebContents().find(w => w.getURL().endsWith('/shell/index.html'));
     const S = js => shell.executeJavaScript(js, true);
     await S("window.__asks = []; window.dot.on('prompt:ask', p => window.__asks.push(p)); true");

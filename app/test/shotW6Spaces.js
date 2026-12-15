@@ -8,7 +8,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     for (const [mode, section] of [['dark', 'profiles'], ['light', 'clear']]) {
       plugins.configure({ theme: 'dot-' + mode });
       await wc.executeJavaScript(`openSettingsSection(${JSON.stringify(section)});true`);
-      await until('W6 shared-profile copy in ' + mode, () => wc.executeJavaScript(`document.documentElement.dataset.dotTheme === 'dot-${mode}' && !document.getElementById('s-${section}').hidden`));
+      await until('W6 shared-profile copy in ' + mode, () => wc.executeJavaScript(`document.documentElement.dataset.epochTheme === 'dot-${mode}' && !document.getElementById('s-${section}').hidden`));
       await wc.executeJavaScript(section === 'profiles' ? "document.getElementById('h-spaces').scrollIntoView({block:'center'});true" : "document.getElementById('clearAsk').click();document.getElementById('clearConfirm').scrollIntoView({block:'center'});true");
       await fit(wc, tabs.viewOf(tab).getBounds()); await sleep(settle);
       await shoot(p + 'w6-spaces-' + section); await unfit(wc);

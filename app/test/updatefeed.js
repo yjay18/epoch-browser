@@ -13,7 +13,7 @@ function makeZip(name = 'Epoch Browser.app/Contents/Info.plist') {
   return Buffer.concat([local, n, central, n, end]);
 }
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-feed-'));
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-feed-'));
 (async () => {
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
   const { publicKey: wrongPub } = crypto.generateKeyPairSync('ed25519');

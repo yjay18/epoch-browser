@@ -46,7 +46,7 @@ module.exports = async h => {
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const port = server.address().port, at = p => `http://127.0.0.1:${port}${p}`, atHost = (host, p) => `http://${host}:${port}${p}`;
   const opened = new Set(), open = url => { const id = tabs.create({ url, space: 'home' }); opened.add(id); return id; }; // home: its session is `ses`
-  const marked = async (id, key = 'dotExt') => { await loaded(id); return W(id).executeJavaScript(`document.documentElement.dataset.${key} || null`); };
+  const marked = async (id, key = 'epochExt') => { await loaded(id); return W(id).executeJavaScript(`document.documentElement.dataset.${key} || null`); };
   const ranIn = async (id, key) => !!await until(() => marked(id, key).then(v => v === 'ran'), 5000);
   /** a page's console lines (the library logs an API refusal there; the call itself then answers undefined) */
   const consoleOf = wc => { const lines = []; wc.on('console-message', e => lines.push(String(e.message || ''))); return lines; };
@@ -139,7 +139,7 @@ module.exports = async h => {
     check('31 content scripts never run in an owner-opened file page', fileMark === null && W(TF).getURL() === pathToFileURL(filePage).href
       && W(TF).session !== ses && require('../local-file-session').isSession(W(TF).session) && W(TF).session.extensions.getAllExtensions().length === 0,
       { fileMark, url: W(TF).getURL(), same: W(TF).session === ses, space: tabs.spaceOf(TF), cur: tabs.currentSpace() });
-    check('31 never in Epoch\'s settings page', await I(`document.documentElement.dataset.dotExt || null`) === null && W(SET).session !== ses);
+    check('31 never in Epoch\'s settings page', await I(`document.documentElement.dataset.epochExt || null`) === null && W(SET).session !== ses);
     tabs.activate(T1); // Options opens in the window's current space: home, beside the tabs above
     const OPT = (await I(`dotInternal.extensions.options(${JSON.stringify(ID)})`)).id; opened.add(OPT);
     check('31 Options opens the extension\'s page in a tab', !!OPT && !!await until(() => W(OPT) && W(OPT).getURL() === `chrome-extension://${ID}/options.html` && !W(OPT).isLoading()));
@@ -214,7 +214,7 @@ module.exports = async h => {
       await delayedSession.cookies.set({ url: at('/'), name: 'owner', value: 'signed-in' }); releaseSeed();
       await adopted.ready; await adopted.settle();
       check('W9 extension adoption restores authenticated history after seeding', await adopted.exec('document.title') === 'adopt authenticated' && !ext.inSession(delayedSession) &&
-        await adopted.exec('document.documentElement.dataset.dotExt || null') === null &&
+        await adopted.exec('document.documentElement.dataset.epochExt || null') === null &&
         hits.slice(beforeAdopt).some(h => h.url === '/x/adopt-auth' && h.cookie.includes('owner=signed-in')) &&
         !hits.slice(beforeAdopt).some(h => h.url === '/x/adopt-signin'));
     } finally { ext.ghostTwin = realTwin; releaseSeed(); adopted?.close(); await seedSession.clearStorageData(); }
@@ -240,7 +240,7 @@ module.exports = async h => {
     }
     const g = ghost.open({ owner: 'extension test', ownerKind: 'plugin', profile: P0, space: 'home' });
     r = await g.navigate(at('/x/cookie'));
-    const gTitle = await g.exec('document.title'), gMark = await g.exec('document.documentElement.dataset.dotExt || null');
+    const gTitle = await g.exec('document.title'), gMark = await g.exec('document.documentElement.dataset.epochExt || null');
     check('31 never in a ghost tab: its page is unmarked', r.ok && gMark === null, { r, gMark });
     check('31 … and the ghost carries the space\'s sign-in cookies', /owner=signed-in/.test(gTitle), gTitle);
     const gses = twinOf(at('/x/cookie'));
@@ -275,7 +275,7 @@ module.exports = async h => {
       && webContents.getAllWebContents().some(w => w.getURL() === at('/x/page?t=shared') && w.session === ses));
     await I(`dotInternal.extensions.set(${JSON.stringify(ID)}, { enabled: true })`);
     await sleep(500); await g2.navigate(at('/x/page?t=shared2')); await sleep(400);
-    check('31 … turning one on then does not load it into the ghost\'s session', !ses.extensions.getExtension(ID) && await g2.exec('document.documentElement.dataset.dotExt || null') === null);
+    check('31 … turning one on then does not load it into the ghost\'s session', !ses.extensions.getExtension(ID) && await g2.exec('document.documentElement.dataset.epochExt || null') === null);
     g2.close();
     check('31 … it loads once the ghost ends', !!await until(() => ses.extensions.getExtension(ID)));
 
@@ -286,7 +286,7 @@ module.exports = async h => {
       await IW.shellReady;
       const m = IW.tabs, iid = m.create({ url: at('/x/page?t=incog') });
       await until(() => m.wcOf(iid) && !m.wcOf(iid).isLoading(), 8000); await sleep(400);
-      const mark = await m.wcOf(iid).executeJavaScript(`document.documentElement.dataset.dotExt || null`);
+      const mark = await m.wcOf(iid).executeJavaScript(`document.documentElement.dataset.epochExt || null`);
       check('31 never in an incognito window', mark === null && m.wcOf(iid).session.extensions.getAllExtensions().length === 0, mark);
       r = await IW.shellView.webContents.executeJavaScript(`dot.extensions.bar()`);
       check('31 an incognito bar shows no extensions and no Add to Epoch (the channel is refused there)', !r.ok && r.error === 'incognito'
@@ -398,7 +398,7 @@ module.exports = async h => {
     const smf = { ...mf, name: 'Epoch store test', permissions: ['storage', 'cookies'], host_permissions: ['http://127.0.0.1/*'],
       content_scripts: [{ matches: ['http://*/*', 'https://*/*'], js: ['content.js'], run_at: 'document_end' }] };
     const writeM = m => fs.writeFileSync(path.join(sdir, 'manifest.json'), JSON.stringify(m));
-    writeM(smf); fs.writeFileSync(path.join(sdir, 'content.js'), `document.documentElement.dataset.dotStore = 'ran';`);
+    writeM(smf); fs.writeFileSync(path.join(sdir, 'content.js'), `document.documentElement.dataset.epochStore = 'ran';`);
     const v1 = crx._pack(sdir), SID = v1.id;
     writeM({ ...smf, version: '1.0.1' }); const v2 = crx._pack(sdir, v1.privateKey);
     store = { [`/store/${SID}.crx`]: v1.crx, [`/update/${SID}`]: Buffer.from('<gupdate><app appid="none"/></gupdate>') };
@@ -436,7 +436,7 @@ module.exports = async h => {
       && JSON.parse(fs.readFileSync(path.join(inst, 'manifest.json'), 'utf8')).key === crx.parse(v1.crx).key && !!await until(() => ses.extensions.getExtension(SID)), added);
     check('31 … the chip goes once it is installed', !!await until(async () => (await bar()).add === null));
     const T5 = open(at('/x/page?t=store'));
-    check('31 … and it runs', await ranIn(T5, 'dotStore'));
+    check('31 … and it runs', await ranIn(T5, 'epochStore'));
 
     // what an extension with "cookies" and host access to 127.0.0.1 only may see
     const SO = tabs.create({ url: `chrome-extension://${SID}/options.html`, space: 'home' }); opened.add(SO);

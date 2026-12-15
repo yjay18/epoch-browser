@@ -2084,7 +2084,7 @@ if (require.main === module) {
     });
   });
   (async () => {
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-chat-'));
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-chat-'));
     const memoryStores = new Map();
     _setDeps({ memories: { of: P => { if (!memoryStores.has(P.id)) memoryStores.set(P.id, require('./memories').create({ profile: P, userData: P.dir }, () => fakeSafe)); return memoryStores.get(P.id); } } });
     PA.dir = tmp; PB.dir = path.join(tmp, 'B'); fs.mkdirSync(PB.dir);
@@ -2946,7 +2946,7 @@ if (require.main === module) {
       for (const [provider, model] of [['anthropic', 'claude-sonnet-5'], ['anthropic', 'claude-haiku-5-5'], ['openrouter', 'x/y:free']]) {
         realProviders._setBase(provider, { baseUrl: base });
         const n = reqs.length;
-        pageScript.push({ chunks: ['Answer\n<do', 't-title>"FIRST TITLE!"</dot-', 'title>'] });
+        pageScript.push({ chunks: ['Answer\n<ep', 'och-title>"FIRST TITLE!"</epoch-', 'title>'] });
         const first = await C.send({ provider, model, text: 'Discuss the next project' });
         assert.ok(first.ok, JSON.stringify(first));
         assert.equal(reqs.length, n + 1, 'no separate title request');
@@ -2958,20 +2958,20 @@ if (require.main === module) {
         pageScript.push({ text: 'Second answer' });
         await C.send({ chatId: chat.id, provider, model, text: 'A follow-up' }); bodies.push(reqs.at(-1).body);
         // Two model calls, one assistant reply. The final answer refines the title on reply three.
-        pageScript.push({ name: 'read_page', input: {} }, { chunks: ['Refined answer\n<dot-', 'title>REFINED PROJECT TITLE.</dot-title>'] });
+        pageScript.push({ name: 'read_page', input: {} }, { chunks: ['Refined answer\n<epoch-', 'title>REFINED PROJECT TITLE.</epoch-title>'] });
         const start = reqs.length;
         await C.send({ chatId: chat.id, provider, model, text: 'Read this page too' });
         bodies.push(...reqs.slice(start).map(q => q.body));
         assert.equal(chat.messages.filter(m => m.role === 'assistant').length, 3);
         assert.equal(chat.title, 'Refined project title');
         assert.ok(chat.messages.at(-1).wire?.length, 'test the retained tool transcript too');
-        pageScript.push({ text: 'Fourth answer\n<dot-title>UNSOLICITED TITLE</dot-title>' });
+        pageScript.push({ text: 'Fourth answer\n<epoch-title>UNSOLICITED TITLE</epoch-title>' });
         await C.send({ chatId: chat.id, provider, model, text: 'One more question' }); bodies.push(reqs.at(-1).body);
         assert.equal(chat.title, 'Refined project title', 'no title changes after reply three');
         assert.deepEqual(bodies.map(b => JSON.stringify(b).includes(titles.INSTRUCTION)), [true, false, true, true, false]);
         if (provider === 'anthropic') assert.equal(require('./test/prompt-cache').prefix(bodies[1]), require('./test/prompt-cache').prefix(bodies[2], bodies[1].messages.length), 'reply three leaves the earlier cached conversation prefix byte-identical');
         for (const b of bodies) {
-          assert.ok(!JSON.stringify(b.messages.filter(m => m.role === 'assistant')).includes('dot-title'), 'tags are not sent back');
+          assert.ok(!JSON.stringify(b.messages.filter(m => m.role === 'assistant')).includes('epoch-title'), 'tags are not sent back');
           if (provider === 'anthropic') {
             assert.equal(require('./test/prompt-cache').prefix(b, 0), require('./test/prompt-cache').prefix(bodies[0], 0), 'cached tools/system prefix stays byte-identical on all replies');
             if (JSON.stringify(b).includes(titles.INSTRUCTION)) {
@@ -2981,35 +2981,35 @@ if (require.main === module) {
             }
           }
         }
-        assert.ok(!JSON.stringify(chat).includes('dot-title'), 'tags and instructions never enter stored history');
+        assert.ok(!JSON.stringify(chat).includes('epoch-title'), 'tags and instructions never enter stored history');
         const deltas = sent.filter(([ch, d]) => ch === 'chat:delta' && d.chatId === chat.id).map(([, d]) => d.text).join('');
-        assert.ok(!deltas.includes('<do') && !deltas.includes('TITLE'), 'even partial tags stay offscreen');
+        assert.ok(!deltas.includes('<ep') && !deltas.includes('TITLE'), 'even partial tags stay offscreen');
         await C.queue; await C.load();
         assert.equal((await C.getChat(chat.id)).chat.title, 'Refined project title');
-        assert.ok(!JSON.stringify(C._chats().find(c => c.id === chat.id)).includes('dot-title'));
+        assert.ok(!JSON.stringify(C._chats().find(c => c.id === chat.id)).includes('epoch-title'));
 
-        pageScript.push({ text: 'Initial answer\n<dot-title>Automatic title</dot-title>' });
+        pageScript.push({ text: 'Initial answer\n<epoch-title>Automatic title</epoch-title>' });
         const renamed = await C.send({ provider, model, text: 'Another project' });
         await C.rename(renamed.chatId, 'Owner title'); await C.queue; await C.load();
         assert.equal(C._chats().find(c => c.id === renamed.chatId).renamed, true);
         for (let i = 0; i < 2; i++) {
-          pageScript.push({ text: 'Reply\n<dot-title>Overwrite attempt</dot-title>' });
+          pageScript.push({ text: 'Reply\n<epoch-title>Overwrite attempt</epoch-title>' });
           await C.send({ chatId: renamed.chatId, provider, model, text: 'Continue the project' });
           assert.ok(!JSON.stringify(reqs.at(-1).body).includes(titles.INSTRUCTION));
           assert.equal((await C.getChat(renamed.chatId)).chat.title, 'Owner title');
         }
-        for (const text of ['No title supplied', 'Answer\n<dot-title>Malformed title']) {
+        for (const text of ['No title supplied', 'Answer\n<epoch-title>Malformed title']) {
           pageScript.push({ text });
           const missing = await C.send({ provider, model, text: 'Keep the fallback title' });
           assert.equal((await C.getChat(missing.chatId)).chat.title, 'Keep the fallback title');
         }
         const old = C._chats().find(c => c.id === renamed.chatId); delete old.autoTitle; delete old.renamed;
-        pageScript.push({ text: 'Reply\n<dot-title>Legacy overwrite</dot-title>' });
+        pageScript.push({ text: 'Reply\n<epoch-title>Legacy overwrite</epoch-title>' });
         await C.send({ chatId: old.id, provider, model, text: 'An older chat' });
         assert.equal(old.title, 'Owner title'); assert.ok(!JSON.stringify(reqs.at(-1).body).includes(titles.INSTRUCTION));
       }
       // A manual rename while the request is in flight wins over its automatic title.
-      pageScript.push({ text: 'Answer\n<dot-title>Automatic overwrite</dot-title>' });
+      pageScript.push({ text: 'Answer\n<epoch-title>Automatic overwrite</epoch-title>' });
       const titleFetch = globalThis.fetch;
       globalThis.fetch = async (url, init) => {
         const active = C._chats().find(c => c.messages.at(-1)?.streaming);

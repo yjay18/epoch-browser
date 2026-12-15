@@ -5,7 +5,7 @@ const a = require('node:assert/strict'),
   path = require('node:path'),
   os = require('node:os'),
   vm = require('node:vm');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-5c-')),
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-5c-')),
   P = { id: 'labtesta', name: 'A', dir: path.join(root, 'A') },
   B = { id: 'labtestb', name: 'B', dir: path.join(root, 'B') };
 fs.mkdirSync(P.dir);

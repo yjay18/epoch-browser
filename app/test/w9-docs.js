@@ -11,7 +11,7 @@ class Node {
 const document = { createElement: t => new Node(t), createTextNode: t => new Node('#text', t), createDocumentFragment: () => new Node('#fragment') };
 const all = (n, tag) => n.childNodes.flatMap(c => [...(c.tagName === tag ? [c] : []), ...all(c, tag)]);
 (async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w9-docs-')), P = { id: 'w9-docs', dir }, privateP = { id: 'w9-private', dir: path.join(dir, 'must-not-exist'), incognito: true };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-w9-docs-')), P = { id: 'w9-docs', dir }, privateP = { id: 'w9-private', dir: path.join(dir, 'must-not-exist'), incognito: true };
   try {
     const s = docs.create(P), chatId = 'abcdef1234567890', otherChat = '1111111111111111';
     const owner = s.add({ title: '<Owner>', markdown: '# Notes' }), ai = s.add({ title: 'Research', markdown: '' }, 'ai', chatId), other = s.add({ title: 'Other chat', markdown: '' }, 'ai', otherChat);

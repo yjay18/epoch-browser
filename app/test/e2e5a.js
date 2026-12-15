@@ -5,7 +5,7 @@ module.exports = async h => {
   const { S, shell, check, until, sleep, tabs, agent, W, loaded, F, P0, PB, mainExports, invoke, BASE, hits } = h;
   const plugins = require('../plugins'), host = require('../plugin-host'), profiles = require('../profiles'), usage = require('../usage');
   const oldAI = require('../settings-store').of(P0).get('ai');
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-plugins-')), store = plugins.of(P0), saved = JSON.parse(JSON.stringify(store.data));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-e2e-plugins-')), store = plugins.of(P0), saved = JSON.parse(JSON.stringify(store.data));
   const win = mainExports.windowOf(P0), SET = tabs.openSettings(); await loaded(SET);
   const I = js => W(SET).executeJavaScript(js), css = (wc,k) => wc.executeJavaScript(`getComputedStyle(document.documentElement).getPropertyValue(${JSON.stringify('--'+k)}).trim()`);
   await I(`openSettingsSection('looks'); openSettingsSection('plugins'); true`);
@@ -104,23 +104,23 @@ module.exports = async h => {
     const timeControls = await until(async () => { autoDetail = await autoControls(); return autoDetail.mode === 'time' && autoDetail.dayNightHidden === false && autoDetail.scheduleHidden === true; });
     check('automatic theme settings show only the applicable controls', !!timeControls, autoDetail);
     store.configure({auto:{mode:'system',day:'dot-light',night:'dot-dark',schedule:[]}});check('macOS light and dark theme mapping',plugins.look(P0,new Date(),false).theme==='dot-light'&&plugins.look(P0,new Date(),true).theme==='dot-dark');
-    store.configure({auto:{mode:'schedule',day:'dot-light',night:'dot-dark',schedule:[{at:'00:00',theme:'dot-light'}]}});check('schedule switches the rendered shell live',!!await until(()=>S(`document.documentElement.dataset.dotTheme==='dot-light'`)));
+    store.configure({auto:{mode:'schedule',day:'dot-light',night:'dot-dark',schedule:[{at:'00:00',theme:'dot-light'}]}});check('schedule switches the rendered shell live',!!await until(()=>S(`document.documentElement.dataset.epochTheme==='dot-light'`)));
     const scheduleControls = await until(async () => { autoDetail = await autoControls(); return autoDetail.mode === 'schedule' && autoDetail.dayNightHidden === true && autoDetail.scheduleHidden === false && autoDetail.radius === autoDetail.half; });
     check('schedule mode shows its editor and keeps switches pill-shaped', !!scheduleControls, autoDetail);
     store.configure({auto:{...saved.auto,mode:'off'},theme:m.id});
     // §227: each material starter stamps its material on the shell, whose material stylesheets loaded
-    for (const material of ['smoked','instrument','ink','phosphor']) { store.configure({theme:'dot-'+material}); check('the '+material+' starter stamps its material on the shell', !!await until(()=>S(`document.documentElement.dataset.dotMaterial===${JSON.stringify(material)}&&[...document.styleSheets].some(s=>s.href&&s.href.endsWith('materials/${material}.css'))`))); }
-    store.configure({theme:'dot-dark'}); check('a theme without a material is classic', !!await until(()=>S(`document.documentElement.dataset.dotMaterial==='classic'`)));
+    for (const material of ['smoked','instrument','ink','phosphor']) { store.configure({theme:'dot-'+material}); check('the '+material+' starter stamps its material on the shell', !!await until(()=>S(`document.documentElement.dataset.epochMaterial===${JSON.stringify(material)}&&[...document.styleSheets].some(s=>s.href&&s.href.endsWith('materials/${material}.css'))`))); }
+    store.configure({theme:'dot-dark'}); check('a theme without a material is classic', !!await until(()=>S(`document.documentElement.dataset.epochMaterial==='classic'`)));
     // §233: variants and colour controls through the installed Settings bridge and live shell.
     const appearance = require('electron').nativeTheme, savedAppearance = appearance.themeSource;
     try {
       store.configure({ theme: 'dot-smoked', mode: 'light', colors: {} });
-      check('Smoked light stamps its scheme and light surface live', !!await until(async () => await S(`document.documentElement.dataset.dotScheme==='light'`) && await css(shell, 'bg') === '#efeeea'));
+      check('Smoked light stamps its scheme and light surface live', !!await until(async () => await S(`document.documentElement.dataset.epochScheme==='light'`) && await css(shell, 'bg') === '#efeeea'));
       store.configure({ mode: 'system' });
       for (const scheme of ['dark', 'light']) {
         appearance.themeSource = scheme;
         require('../looks').refresh(P0);
-        check('Match Mac follows the faked ' + scheme + ' appearance', !!await until(() => S(`document.documentElement.dataset.dotScheme===${JSON.stringify(scheme)}`)));
+        check('Match Mac follows the faked ' + scheme + ' appearance', !!await until(() => S(`document.documentElement.dataset.epochScheme===${JSON.stringify(scheme)}`)));
       }
       store.configure({ theme: 'dot-phosphor', mode: 'dark', colors: {} });
       const stock = plugins.look(P0, new Date(), true).tokens.accent;

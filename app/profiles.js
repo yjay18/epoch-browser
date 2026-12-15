@@ -481,7 +481,7 @@ module.exports = { DEFAULT_ID, PALETTE, ID_RE, init, list, get, fallback, lastUs
 if (require.main === module) {
   const assert = require('node:assert/strict');
   const os = require('node:os');
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-profiles-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-profiles-'));
   (async () => {
     try {
       // a fresh root gets one default profile with one space

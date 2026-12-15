@@ -992,7 +992,7 @@ cmd.addEventListener('keydown', e => {
 // Words and addresses keep their text on a refusal (a blocked address stays, so it can be fixed); commands and keys clear it.
 async function submit(v, pick) {
   const text = v.trim();
-  if (document.documentElement.dataset.dotAi === 'off') askMode = false;
+  if (document.documentElement.dataset.epochAi === 'off') askMode = false;
   if (!text || text.startsWith('/') && (!fileInput(text) || pick?.c?.startsWith(norm(text))) || KEYISH.test(text) || (askMode && !await siteAddress(text))) {
     cmd.value = '';
     const r = run(v, pick);
@@ -1484,7 +1484,7 @@ const noPrivateCommand = new Set(['/import','/extensions','/resume','/recall','/
 function commandVisible(row) {
   if (row.feedback && !feedbackAvailable) return false;
   if (incog.on && (noPrivateCommand.has(row.c) || row.source && row.source !== 'epoch')) return false;
-  const ai = document.documentElement.dataset.dotAi !== 'off' && (!incog.on || incog.ai);
+  const ai = document.documentElement.dataset.epochAi !== 'off' && (!incog.on || incog.ai);
   return ai || !(row.ai || row.category === 'AI' || DotCommands.some(c => c.ai && (row.c === c.c || row.c.startsWith(c.c + ' '))));
 }
 function setHomeCmds(state) {
@@ -1509,7 +1509,7 @@ function commands() {
   return [...(windows ? [] : [{ c: '/send to phone', d: 'Send to phone', run: commandHandlers['/send to phone'] }]), ...routineCmds, ...dashboardCmds, ...home, ...pluginCmds.filter(shownCmd), ...BROWSER.filter(b => !home.some(h => h.c === b.c))].filter(commandVisible);
 }
 
-new MutationObserver(() => { closeCommands(); if (document.documentElement.dataset.dotAi === 'off') { setAskMode(false, false); closeMenu(); closeSuggest(); } else loadMode(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-dot-ai'] });
+new MutationObserver(() => { closeCommands(); if (document.documentElement.dataset.epochAi === 'off') { setAskMode(false, false); closeMenu(); closeSuggest(); } else loadMode(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-epoch-ai'] });
 let matches = [], sel = 0;
 function renderMenu() {
   const q = norm(cmd.value);
@@ -1555,7 +1555,7 @@ async function run(raw, pick) {
   if (globalThis.window?.dotWelcome?.active() || globalThis.window?.dotFeedback?.active()) return { ok: false, error: 'busy' };
   const text = String(raw).trim(), q = norm(text);
   if (!text) return;
-  if (document.documentElement.dataset.dotAi === 'off' && (!text.startsWith('/') || DotCommands.some(row => row.ai && (q === row.c || q.startsWith(row.c + ' '))))) return go(text);
+  if (document.documentElement.dataset.epochAi === 'off' && (!text.startsWith('/') || DotCommands.some(row => row.ai && (q === row.c || q.startsWith(row.c + ' '))))) return go(text);
   // "/key <anything>": the argument may be the key itself, so it is dropped unread and the hidden field opens.
   if (/^\/key\s/i.test(text) && q !== '/key clear') { enterKeyMode(); return echo('Paste the key into the hidden field'); }
   if (KEYISH.test(text)) return echo(ERR['key-in-text'], 4000);
@@ -3374,7 +3374,7 @@ if (!isRail && !isSplit) {
 
 // The slash button is a compact catalog; typing slash still uses the existing completion list.
 function rememberCommand(row) {
-  const key = { c: row.c, source: row.source || 'dot' };
+  const key = { c: row.c, source: row.source || 'epoch' };
   commandRecent = [key, ...commandRecent.filter(x => x.c !== key.c || x.source !== key.source)].slice(0, 6);
 }
 let commandRows = [], commandOpen = new Set(['Recent']), commandRecent = [], commandVisit = 0;
@@ -3440,7 +3440,7 @@ $('#commandButton').onclick = async () => {
   if (commandPop.hidden || visit !== commandVisit) return;
   feedbackAvailable = feedback.ok && feedback.configured;
   const all = [...dashboardCmds, ...routineCmds.map(row => ({ ...row, source: 'epoch', category: 'AI' })),
-    ...DotCommands.available(document.documentElement.dataset.dotAi !== 'off', feedbackAvailable).map(row => ({ ...row, source: 'epoch' })),
+    ...DotCommands.available(document.documentElement.dataset.epochAi !== 'off', feedbackAvailable).map(row => ({ ...row, source: 'epoch' })),
     ...(r.ok ? r.commands : [])];
   const held = document.activeElement;
   const hadPlace = commandPlaces.contains(held), parent = held.closest('details')?.querySelector('summary')?.textContent;

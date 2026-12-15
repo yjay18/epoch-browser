@@ -1,6 +1,6 @@
 // Request-only chat titles: never part of the pinned prompt or retained transcript.
 'use strict';
-const INSTRUCTION = 'After your answer, on its own last line, write a 2–6 word sentence-case title for this conversation as <dot-title>…</dot-title>.';
+const INSTRUCTION = 'After your answer, on its own last line, write a 2–6 word sentence-case title for this conversation as <epoch-title>…</epoch-title>.';
 const wanted = chat => chat.autoTitle === true && !chat.renamed && [0, 2].includes(chat.messages.filter(m => m.role === 'assistant').length);
 
 function append(messages, anthropic) {
@@ -28,13 +28,13 @@ function filter() {
     feed(chunk) {
       pending += chunk;
       if (hidden) return '';
-      const match = /<\/?dot-title/i.exec(pending);
+      const match = /<\/?epoch-title/i.exec(pending);
       let end = pending.length;
       if (match) { end = match.index; hidden = true; }
       else {
-        for (let n = 1; n <= Math.min(pending.length, 11); n++) {
+        for (let n = 1; n <= Math.min(pending.length, 13); n++) {
           const tail = pending.slice(-n).toLowerCase();
-          if ('<dot-title'.startsWith(tail) || '</dot-title'.startsWith(tail)) end = Math.min(end, pending.length - n);
+          if ('<epoch-title'.startsWith(tail) || '</epoch-title'.startsWith(tail)) end = Math.min(end, pending.length - n);
         }
       }
       const text = pending.slice(0, end).replace(/\s+$/, '');
@@ -44,10 +44,10 @@ function filter() {
       return text;
     },
     finish() {
-      const match = hidden && ownLine && /^\s*<dot-title>([^<>\r\n]+)<\/dot-title>\s*$/.exec(pending);
+      const match = hidden && ownLine && /^\s*<epoch-title>([^<>\r\n]+)<\/epoch-title>\s*$/.exec(pending);
       const title = match ? clean(match[1]) : '';
       const tail = pending.trim().toLowerCase();
-      const partial = tail && ['<dot-title', '</dot-title'].some(tag => tag.startsWith(tail));
+      const partial = tail && ['<epoch-title', '</epoch-title'].some(tag => tag.startsWith(tail));
       const text = hidden || partial ? '' : pending;
       pending = '';
       return { text, title };

@@ -141,7 +141,7 @@ async function toolsUI() {
 (async () => {
   await nativeFindRoute();
   await toolsUI();
-  const docs = require('../docs'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w16a-')), P = { id: 'w16a', dir };
+  const docs = require('../docs'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-w16a-')), P = { id: 'w16a', dir };
   try {
     const s = docs.create(P), d = s.add({ title: 'Legacy', markdown: '==safe==\r\n\r\n```js\r\nconst x = 1;\r\n```' });
     const old = { ...d }; delete old.folderId; delete old.order; delete old.placementVersion; fs.writeFileSync(path.join(dir, 'docs', d.id + '.json'), JSON.stringify(old));

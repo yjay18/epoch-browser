@@ -19,7 +19,7 @@ module.exports = async ({ p, profile, tabs, web, url, shell, S, until, overlay, 
     await run('newChat().then(() => true)');
     await sleep(settle);
     const reply = { id: 'r1', role: 'assistant', text: 'I found three services. The first direct train leaves at 07:30.',
-      at: Date.now(), streaming: true, model: 'dot-demo', toolSteps: [{ kind: 'read', title: 'Journey planner', host: 'rail.example', state: 'running' }],
+      at: Date.now(), streaming: true, model: 'epoch-demo', toolSteps: [{ kind: 'read', title: 'Journey planner', host: 'rail.example', state: 'running' }],
       stepSymbols: require('../data/chat-steps-symbols.json'), steers: [{ text: 'Direct trains only, please.', at: 23, order: 0 }] };
     if (form === 'approval') reply.consentCards = [{ id: 'dccccccc-cccc-cccc-cccc-cccccccccccc', origin: 'rail.example',
       question: 'Click “Reserve” on rail.example?', reason: 'This will hold the selected seats.', tainted: true, at: reply.text.length, order: 1, answer: null }];

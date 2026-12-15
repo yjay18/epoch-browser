@@ -22,7 +22,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     const nested = inner.map(e => core.translate(e, sign.x + sign.w / 2 - ib.w / 2 - ib.x, sign.y + sign.h * .8 - ib.h / 2 - ib.y)), nb = core.union(nested);
     const first = store.drawings.main(); store.drawings.save(MAIN, { ...made, elements: [...made.elements, ...nested], camera: core.fit(nb, 1100, 700, .7) }, first.updatedAt);
     const { wc } = await open(MAIN), D = code => wc.executeJavaScript(code);
-    await until('W22 dark Look', () => D("document.documentElement.dataset.dotTheme === 'dot-dark'"));
+    await until('W22 dark Look', () => D("document.documentElement.dataset.epochTheme === 'dot-dark'"));
     await until('W22 inside Sign in', async () => { const s = await D('window.DotDraw.state()'); return s.zoom > 20 && s.crumbs.at(-1) === 'Sign in'; }); await sleep(settle); await shoot(p + 'w22-draw-nested-dark');
     key(wc, '1', ['shift']);
     await until('W22 whole canvas', async () => (await D('window.DotDraw.state()')).zoom < 2 && !(await D('window.DotDraw.state()')).crumbs.length); await sleep(700);
@@ -58,7 +58,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     await until('W22 note picture', () => /^epoch-asset:/.test(store.drawings.get(fig.id).preview || ''), 15000); await drawn.wc.executeJavaScript('window.DotDocs.leave()');
     note = store.add({ title: 'Checkout redesign', markdown: '## Flow\n\nThe signed-out path sends people to sign in before they can pay.\n\n![](epoch-draw:' + fig.id + ')\n\nNext: test the guest path.\n' });
     const noteTab = docs.open(W, note.id).tabId; opened.push(noteTab); await loaded(noteTab); const nwc = tabs.wcOf(noteTab); await fit(nwc, tabs.viewOf(noteTab).getBounds()); fitted.push(nwc); await looks.apply(nwc, profile, 'docs');
-    await until('W22 note figure', () => nwc.executeJavaScript("document.documentElement.dataset.dotTheme === 'dot-light' && !!document.querySelector('.doc-drawing img')?.src.startsWith('data:image/png;base64,') && document.querySelector('.doc-drawing img').naturalWidth > 0"));
+    await until('W22 note figure', () => nwc.executeJavaScript("document.documentElement.dataset.epochTheme === 'dot-light' && !!document.querySelector('.doc-drawing img')?.src.startsWith('data:image/png;base64,') && document.querySelector('.doc-drawing img').naturalWidth > 0"));
     await sleep(settle); await shoot(p + 'w22-draw-note-light');
     // §181: the Boards canvas with a tab card (snapshot), a Notes page, a drawing and clipped words, in a frame
     { const { nativeImage } = require('electron'), n = 480 * 270, px = Buffer.alloc(n * 4);

@@ -506,7 +506,7 @@ module.exports = { aiOn, requireAI, AI_OFF, of, create, shared, SHARED_KEYS, DEF
 if (require.main === module) {
   const assert = require('node:assert');
   const os = require('node:os');
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-settings-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-settings-'));
   const errWrite = process.stderr.write.bind(process.stderr);
   process.stderr.write = () => true; // store.js reports the .bad move; keep the check's output to one line
   try {

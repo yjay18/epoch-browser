@@ -17,12 +17,12 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     await fit(wc, tabs.viewOf(tab).getBounds());
     for (const mode of ['dark', 'light']) {
       looks.configure({ theme: 'dot-' + mode });
-      await until('AI ' + mode + ' theme', () => wc.executeJavaScript(`document.documentElement.dataset.dotTheme==='dot-${mode}'`));
+      await until('AI ' + mode + ' theme', () => wc.executeJavaScript(`document.documentElement.dataset.epochTheme==='dot-${mode}'`));
       await wc.executeJavaScript("document.getElementById('aiDefaults').scrollIntoView({block:'start',behavior:'instant'});true");
       await sleep(settle); await shoot(p + 'w6-aiset-' + mode);
     }
     looks.configure({ theme: 'dot-dark' });
-    await until('AI expanded theme', () => wc.executeJavaScript("document.documentElement.dataset.dotTheme==='dot-dark'"));
+    await until('AI expanded theme', () => wc.executeJavaScript("document.documentElement.dataset.epochTheme==='dot-dark'"));
     await wc.executeJavaScript("document.querySelector('.ai-models[data-provider=anthropic]').open=true;document.querySelector('#provList>[data-provider=anthropic]').scrollIntoView({block:'start',behavior:'instant'});true");
     await sleep(settle); await shoot(p + 'w6-aiset-provider');
   } finally {

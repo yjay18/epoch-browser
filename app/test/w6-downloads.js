@@ -2,7 +2,7 @@
 'use strict';
 const a = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), os = require('node:os'), { EventEmitter } = require('node:events');
 const recent = require('../downloads-recent'), F = require('../pages/downloads-format'), downloads = require('../downloads'), ipc = require('../downloads-ipc');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w6-downloads-'));
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-w6-downloads-'));
 const dir = path.join(root, 'profile'), out = path.join(root, 'files'); fs.mkdirSync(dir); fs.mkdirSync(out);
 const settings = require('../settings-store'), safety = require('../safe-browsing'), savedSettings = settings.of, savedCheck = safety.check;
 settings.of = () => ({ get: () => ({ dir: out }) }); safety.check = async () => null;

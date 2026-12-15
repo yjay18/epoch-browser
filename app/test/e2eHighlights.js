@@ -15,7 +15,7 @@ module.exports = async ({ check, until, tabs, loaded, P0 }) => {
     await wc.executeJavaScript("(() => { const t = document.getElementById('two').firstChild, r = document.createRange(); r.setStart(t, 5); r.setEnd(t, 21); getSelection().removeAllRanges(); getSelection().addRange(r); return getSelection().toString(); })()");
     const h = await H.highlight(P0, wc);
     check('179 Highlight stores the selected words with their page', !!h && h.quote === 'the tide came in' && h.url === url && H.of(P0).forUrl(url).length === 1, h);
-    const painted = () => wc.executeJavaScript("CSS.highlights.has('dot-highlight') ? [...CSS.highlights.get('dot-highlight')].map(r => r.toString() + '@' + r.startContainer.parentElement.id) : []");
+    const painted = () => wc.executeJavaScript("CSS.highlights.has('epoch-highlight') ? [...CSS.highlights.get('epoch-highlight')].map(r => r.toString() + '@' + r.startContainer.parentElement.id) : []");
     check('179 it is painted without changing the page', JSON.stringify(await painted()) === '["the tide came in@two"]' && await wc.executeJavaScript("document.body.innerHTML.includes('<mark') === false"));
     wc.reload(); await until(() => !wc.isLoading());
     check('179 it comes back on the next visit, on the right occurrence', !!await until(async () => JSON.stringify(await painted()) === '["the tide came in@two"]', 5000), await painted());

@@ -97,7 +97,7 @@ module.exports = async h => {
       await g.navigate(at(p));
       const gwc = webContents.getAllWebContents().find(w => !w.isDestroyed() && w.getURL().endsWith(p) && ghost.ownerOf(w));
       check(`ST ${a} ghost tab sends and shows Chrome's brands`, (await got(p))?.ch === want && !!gwc && fromPage(await gwc.executeJavaScript(UAD)));
-      if (!isolated) check('ST a ghost never shares a renderer process with a normal tab of the same site (--dot-ghost stays in the ghost)',
+      if (!isolated) check('ST a ghost never shares a renderer process with a normal tab of the same site (--epoch-ghost stays in the ghost)',
         !!gwc && gwc.getOSProcessId() !== wc.getOSProcessId() && new URL(gwc.getURL()).origin === new URL(wc.getURL()).origin, [gwc && gwc.getOSProcessId(), wc.getOSProcessId()]);
       if (!gwc) continue;
       await gwc.executeJavaScript(FRAME(at(`/st/ghost-inner-${isolated}`, 'localhost')));

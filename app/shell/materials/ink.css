@@ -1,5 +1,5 @@
 /* Ink: core material values and its distinctive surface treatment. */
-:root[data-dot-material="ink"] {
+:root[data-epoch-material="ink"] {
   --m-field-dot-idle: transparent;
   --m-field-decoration: none;
   --m-row-lamp: none;
@@ -43,22 +43,22 @@
   --m-tint-bg: var(--bg);
   --m-field-quiet: var(--fg);
 }
-:root[data-dot-material="ink"] .bar::after {
+:root[data-epoch-material="ink"] .bar::after {
   height: 10px; background: radial-gradient(circle, var(--fg) 1.2px, transparent 1.5px) 0 0 / 4px 4px;
   mask: linear-gradient(transparent, #000); pointer-events: none;
 }
-:root[data-dot-material="ink"] .bar::before { pointer-events: none; }
-:root[data-dot-material="ink"] .tab .led { background: none; box-shadow: inset 0 0 0 1.2px var(--fg); opacity: 1; }
-:root[data-dot-material="ink"] .tab:is([aria-selected="true"],.loading,.home) .led { background: var(--fg); box-shadow: none; }
-:root[data-dot-material="ink"] .tab[aria-selected="true"] .t { font-weight: 600; }
-:root[data-dot-material="ink"] .term > :is(.chip,.badge,.tk,.hint,.stop,.prompt,.meter,.working,.becho,.urlview,.findtools,.restyle-strip),
-:root[data-dot-material="ink"] .term > :is(.urlview,.meter,.findtools) :is(span,button,kbd) { color: var(--fg); }
+:root[data-epoch-material="ink"] .bar::before { pointer-events: none; }
+:root[data-epoch-material="ink"] .tab .led { background: none; box-shadow: inset 0 0 0 1.2px var(--fg); opacity: 1; }
+:root[data-epoch-material="ink"] .tab:is([aria-selected="true"],.loading,.home) .led { background: var(--fg); box-shadow: none; }
+:root[data-epoch-material="ink"] .tab[aria-selected="true"] .t { font-weight: 600; }
+:root[data-epoch-material="ink"] .term > :is(.chip,.badge,.tk,.hint,.stop,.prompt,.meter,.working,.becho,.urlview,.findtools,.restyle-strip),
+:root[data-epoch-material="ink"] .term > :is(.urlview,.meter,.findtools) :is(span,button,kbd) { color: var(--fg); }
 /* The shadow lives on the body, outside each panel's scrolling/transform clip.
    Only outermost surfaces receive a shadow; nested cards keep their ink rule. */
-:root[data-dot-material="ink"] :is(#menu,#suggest,#commandPopover,#tabSearch,#list,#startPanel,#profileMenu,#shieldMenu,#takeOverMenu,#quickSettings,#panelEditor,#phonePopover,#aiPopover,.agent,#schedulesPanel,#scheduleMenu,#scheduleConfirm,#peekHeader,#hover,.wave2-cheat,#imagePopover,#externalAppSheet,#trailPopover):not([hidden]):not(:where(:is(#menu,#suggest,#commandPopover,#tabSearch,#list,#startPanel,#profileMenu,#shieldMenu,#takeOverMenu,#quickSettings,#panelEditor,#phonePopover,#aiPopover,.agent,#schedulesPanel,#scheduleMenu,#scheduleConfirm,#peekHeader,#hover,.wave2-cheat,#imagePopover,#externalAppSheet,#trailPopover,.pcard,.confirm) *)) { anchor-name: --m-ink-popover; }
-:root[data-dot-material="ink"] :is(.pcard,.confirm,#quickSettings .quick-options,#listItems .row-menu):not([hidden]):not(:where(:is(#menu,#suggest,#commandPopover,#tabSearch,#list,#startPanel,#profileMenu,#shieldMenu,#takeOverMenu,#quickSettings,#panelEditor,#phonePopover,#aiPopover,.agent,#schedulesPanel,#scheduleMenu,#scheduleConfirm,#peekHeader,#hover,.wave2-cheat,#imagePopover,#externalAppSheet,#trailPopover,.pcard,.confirm) *)) { anchor-name: --m-ink-card; }
-:root[data-dot-material="ink"] body::after,
-:root[data-dot-material="ink"]::after {
+:root[data-epoch-material="ink"] :is(#menu,#suggest,#commandPopover,#tabSearch,#list,#startPanel,#profileMenu,#shieldMenu,#takeOverMenu,#quickSettings,#panelEditor,#phonePopover,#aiPopover,.agent,#schedulesPanel,#scheduleMenu,#scheduleConfirm,#peekHeader,#hover,.wave2-cheat,#imagePopover,#externalAppSheet,#trailPopover):not([hidden]):not(:where(:is(#menu,#suggest,#commandPopover,#tabSearch,#list,#startPanel,#profileMenu,#shieldMenu,#takeOverMenu,#quickSettings,#panelEditor,#phonePopover,#aiPopover,.agent,#schedulesPanel,#scheduleMenu,#scheduleConfirm,#peekHeader,#hover,.wave2-cheat,#imagePopover,#externalAppSheet,#trailPopover,.pcard,.confirm) *)) { anchor-name: --m-ink-popover; }
+:root[data-epoch-material="ink"] :is(.pcard,.confirm,#quickSettings .quick-options,#listItems .row-menu):not([hidden]):not(:where(:is(#menu,#suggest,#commandPopover,#tabSearch,#list,#startPanel,#profileMenu,#shieldMenu,#takeOverMenu,#quickSettings,#panelEditor,#phonePopover,#aiPopover,.agent,#schedulesPanel,#scheduleMenu,#scheduleConfirm,#peekHeader,#hover,.wave2-cheat,#imagePopover,#externalAppSheet,#trailPopover,.pcard,.confirm) *)) { anchor-name: --m-ink-card; }
+:root[data-epoch-material="ink"] body::after,
+:root[data-epoch-material="ink"]::after {
   content: ''; position: fixed; position-visibility: anchors-visible;
   top: calc(anchor(top) + 9px); right: calc(anchor(right) - 9px);
   bottom: calc(anchor(bottom) - 9px); left: calc(anchor(left) + 9px);
@@ -66,24 +66,24 @@
   background: radial-gradient(circle, var(--fg) 1.2px, transparent 1.5px) 0 0 / 4px 4px;
   clip-path: polygon(calc(100% - 8px) 0, 100% 0, 100% 100%, 0 100%, 0 calc(100% - 8px), calc(100% - 8px) calc(100% - 8px));
 }
-:root[data-dot-material="ink"] :is(.pcard,.confirm,#prompt.consent-sheet) :is(.btn.lead,.btn.primary,#allow) :is(span,kbd) { color: var(--m-lead-fg); }
-:root[data-dot-material="ink"] :is(.bar,.bar *,#menu *,#suggest *,#profileMenu *,.agent *,.pcard *,.confirm *) { text-shadow: none; }
-:root[data-dot-material="ink"] :is(.pcard,.tkstrip)::before,
-:root[data-dot-material="ink"] .thinking .led { box-shadow: none; }
-:root[data-dot-material="ink"] :is(.sp-chip[aria-pressed="true"],#panelPin[aria-pressed="true"],#pip[aria-pressed="true"],.archive-toggle[aria-pressed="true"],#panelIconPicker button[aria-pressed="true"],.tab:hover):not(:where(.sp-row:hover *)) { background: var(--bg); }
-:root[data-dot-material="ink"] :is(#tabs > .tab.dragging,.lab-card,#aiDraft,.xbadge) { background: var(--bg); box-shadow: inset 0 0 0 1.5px var(--fg); }
-:root[data-dot-material="ink"] .term input::placeholder { color: var(--fg); opacity: 1; }
+:root[data-epoch-material="ink"] :is(.pcard,.confirm,#prompt.consent-sheet) :is(.btn.lead,.btn.primary,#allow) :is(span,kbd) { color: var(--m-lead-fg); }
+:root[data-epoch-material="ink"] :is(.bar,.bar *,#menu *,#suggest *,#profileMenu *,.agent *,.pcard *,.confirm *) { text-shadow: none; }
+:root[data-epoch-material="ink"] :is(.pcard,.tkstrip)::before,
+:root[data-epoch-material="ink"] .thinking .led { box-shadow: none; }
+:root[data-epoch-material="ink"] :is(.sp-chip[aria-pressed="true"],#panelPin[aria-pressed="true"],#pip[aria-pressed="true"],.archive-toggle[aria-pressed="true"],#panelIconPicker button[aria-pressed="true"],.tab:hover):not(:where(.sp-row:hover *)) { background: var(--bg); }
+:root[data-epoch-material="ink"] :is(#tabs > .tab.dragging,.lab-card,#aiDraft,.xbadge) { background: var(--bg); box-shadow: inset 0 0 0 1.5px var(--fg); }
+:root[data-epoch-material="ink"] .term input::placeholder { color: var(--fg); opacity: 1; }
 
-:root[data-dot-material="ink"] body::after { position-anchor: --m-ink-popover; }
-:root[data-dot-material="ink"]::after { position-anchor: --m-ink-card; }
+:root[data-epoch-material="ink"] body::after { position-anchor: --m-ink-popover; }
+:root[data-epoch-material="ink"]::after { position-anchor: --m-ink-card; }
 
-:root[data-dot-material="ink"] .xbadge { color: var(--fg); }
-:root[data-dot-material="ink"] #tabs > .tab.pinned[aria-selected="true"] { background: var(--m-tab-bg); }
-:root[data-dot-material="ink"] #tabs > .tab.pinned[aria-selected="true"] :is(.aud,.pipmark) { background: var(--m-tab-bg); color: var(--fg); }
-:root[data-dot-material="ink"] #swipe { background: var(--bg); }
-:root[data-dot-material="ink"] #swipe :is(#fill,#arrow) { stroke: var(--fg); }
-:root[data-dot-material="ink"] #swipe .track { stroke: color-mix(in srgb, var(--fg) 20%, var(--bg)); }
-:root[data-dot-material="ink"] :is(.btn.lead,.primary,.dot-primary,#siteStyleKeep,#allow,#panelEditorSave,#aiAccept,#promote):hover:not(:disabled) { filter: none; }
+:root[data-epoch-material="ink"] .xbadge { color: var(--fg); }
+:root[data-epoch-material="ink"] #tabs > .tab.pinned[aria-selected="true"] { background: var(--m-tab-bg); }
+:root[data-epoch-material="ink"] #tabs > .tab.pinned[aria-selected="true"] :is(.aud,.pipmark) { background: var(--m-tab-bg); color: var(--fg); }
+:root[data-epoch-material="ink"] #swipe { background: var(--bg); }
+:root[data-epoch-material="ink"] #swipe :is(#fill,#arrow) { stroke: var(--fg); }
+:root[data-epoch-material="ink"] #swipe .track { stroke: color-mix(in srgb, var(--fg) 20%, var(--bg)); }
+:root[data-epoch-material="ink"] :is(.btn.lead,.primary,.epoch-primary,#siteStyleKeep,#allow,#panelEditorSave,#aiAccept,#promote):hover:not(:disabled) { filter: none; }
 
-:root[data-dot-material="ink"][data-dot-scheme="light"] { --m-field-bg: #fff; }
-:root[data-dot-material="ink"][data-dot-scheme="dark"] { --m-field-bg: var(--bg); }
+:root[data-epoch-material="ink"][data-epoch-scheme="light"] { --m-field-bg: #fff; }
+:root[data-epoch-material="ink"][data-epoch-scheme="dark"] { --m-field-bg: var(--bg); }

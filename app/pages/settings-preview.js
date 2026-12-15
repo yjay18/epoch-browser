@@ -107,7 +107,7 @@
   });
   new MutationObserver(() => {
     if (instance && motion.matches) draw(performance.now());
-  }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-dot-scheme'] });
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-epoch-scheme'] });
   new ResizeObserver(resize).observe(box);
   document.addEventListener('visibilitychange', resize);
   window.DotLooksPreview = {

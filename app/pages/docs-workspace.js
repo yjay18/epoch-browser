@@ -150,11 +150,11 @@ if (window.dotDocs && document.getElementById('docsPage')) (async () => {
         else if (e.key === 'F2' && item.id) { e.preventDefault(); rename(item); }
         else if (e.key === 'ContextMenu' || e.key === 'F10' && e.shiftKey) { e.preventDefault(); menu(e, item); }
       };
-      if (item.id && parentKey !== 'pinned') { r.draggable = true; r.ondragstart = e => { e.dataTransfer.setData('application/x-dot-note', JSON.stringify({ kind: item.kind, id: item.id })); e.dataTransfer.effectAllowed = 'move'; }; }
-      r.ondragover = e => { if (e.dataTransfer.types.includes('application/x-dot-note')) { e.preventDefault(); r.classList.add('drop-target'); } }; r.ondragleave = () => r.classList.remove('drop-target');
+      if (item.id && parentKey !== 'pinned') { r.draggable = true; r.ondragstart = e => { e.dataTransfer.setData('application/x-epoch-note', JSON.stringify({ kind: item.kind, id: item.id })); e.dataTransfer.effectAllowed = 'move'; }; }
+      r.ondragover = e => { if (e.dataTransfer.types.includes('application/x-epoch-note')) { e.preventDefault(); r.classList.add('drop-target'); } }; r.ondragleave = () => r.classList.remove('drop-target');
       r.ondrop = async e => {
         if (item.kind === 'pinned' || parentKey === 'pinned') return;
-        e.preventDefault(); e.stopPropagation(); r.classList.remove('drop-target'); let data; try { data = JSON.parse(e.dataTransfer.getData('application/x-dot-note')); } catch { return; }
+        e.preventDefault(); e.stopPropagation(); r.classList.remove('drop-target'); let data; try { data = JSON.parse(e.dataTransfer.getData('application/x-epoch-note')); } catch { return; }
         const source = data.kind === 'doc' ? docs.find(d => d.id === data.id) : data.kind === 'folder' ? folders.find(f => f.id === data.id) : null; if (!source || source.id === item.id) return;
         const dragged = { ...source, kind: data.kind }, parent = item.kind === 'doc' ? item.folderId : item.id ?? null;
         if (data.kind === 'folder' && descendant(source.id, parent)) return;

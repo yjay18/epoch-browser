@@ -6,7 +6,7 @@
     let caps, preferences, engine = 'standard', current = legacy, capture, playback, speech, naturalToken, transcribeToken, epoch = 0, started = 0, clock, client, pc, remote, stream, callId, muted = false, cost = 0, connecting = false, testTransport;
     const menuButton = document.createElement('button'); menuButton.id = 'voiceEngineButton'; menuButton.className = 'icon voice-engine'; menuButton.type = 'button'; menuButton.title = 'Voice engine'; menuButton.setAttribute('aria-label', 'Choose voice engine'); menuButton.setAttribute('aria-haspopup', 'menu'); menuButton.setAttribute('aria-expanded', 'false'); menuButton.textContent = '⌄';
     $('voice').after(menuButton);
-    const menu = document.createElement('div'); menu.id = 'voiceEngineMenu'; menu.className = 'voice-engine-menu dot-floating'; menu.hidden = true; menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', 'Voice engine');
+    const menu = document.createElement('div'); menu.id = 'voiceEngineMenu'; menu.className = 'voice-engine-menu epoch-floating'; menu.hidden = true; menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', 'Voice engine');
     for (const [value, title] of [['standard', 'Standard'], ['realtime', 'Realtime']]) {
       const b = document.createElement('button'); b.type = 'button'; b.dataset.engine = value; b.setAttribute('role', 'menuitemradio');
       b.textContent = title;
@@ -21,7 +21,7 @@
     controls.append(costLine, mute, end); $('voiceState').after(controls);
     const card = document.createElement('div'); card.id = 'voiceToolCard'; card.hidden = true; const question = document.createElement('p');
     card.append(question);
-    for (const [label, yes] of [['Cancel', false], ['Confirm', true]]) { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; if (yes) b.className = 'dot-primary'; b.onclick = e => { if (!e.isTrusted) return; card.hidden = true; client?.confirm(yes); }; card.append(b); }
+    for (const [label, yes] of [['Cancel', false], ['Confirm', true]]) { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; if (yes) b.className = 'epoch-primary'; b.onclick = e => { if (!e.isTrusted) return; card.hidden = true; client?.confirm(yes); }; card.append(b); }
     controls.after(card);
     function paintEngine() { if (engine === 'realtime' && !caps?.stt) engine = 'standard'; for (const b of menu.querySelectorAll('button')) { b.hidden = b.dataset.engine === 'realtime' && !caps?.stt; b.setAttribute('aria-checked', String(b.dataset.engine === engine)); } menuButton.title = 'Voice engine · ' + (engine === 'realtime' ? 'Realtime' : 'Standard'); onEngineChange(); }
     menuButton.onclick = () => { menu.hidden = !menu.hidden; menuButton.setAttribute('aria-expanded', String(!menu.hidden)); if (!menu.hidden) menu.querySelector('button[aria-checked="true"]').focus(); };

@@ -31,7 +31,7 @@ async function renderer() {
 }
 (async () => {
   await renderer();
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-reasoning-')), originalFetch = globalThis.fetch;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-reasoning-')), originalFetch = globalThis.fetch;
   const P = { id: 'reasoning', dir: path.join(tmp, 'profile') }, B = { id: 'other', dir: path.join(tmp, 'other') };
   fs.mkdirSync(P.dir); fs.mkdirSync(B.dir);
   let C, reject = false, status = 200, rows = [], requests = [];

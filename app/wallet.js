@@ -309,7 +309,7 @@ if (require.main === module) {
   }
 
   (async () => {
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-wallet-'));
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-wallet-'));
     const PA = { id: 'a', dir: tmp }, PB = { id: 'b', dir: path.join(tmp, 'B') }, PI = { id: 'i', incognito: true, parent: PA };
     fs.mkdirSync(PB.dir);
     try {

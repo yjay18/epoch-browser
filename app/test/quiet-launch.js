@@ -89,7 +89,7 @@ async function run() {
   assert.equal(gate.observe('https://fixture.test/', true), false);
   await Promise.resolve(); assert.equal(calls, 1, 'resolves only once across tabs/windows');
   const secure = create(); assert.equal(secure.observe('https://fixture.test/', true), true); await secure.ready;
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-quiet-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-quiet-'));
   try {
     assert.equal(minimal.isFreshInstall(dir), true);
     fs.writeFileSync(path.join(dir, 'profiles.json'), '{}');

@@ -109,7 +109,7 @@ async function main() {
   const priorTurn = [{ role: 'user', content: 'Earlier request' }, call('old', 'context'), result('old', page()), { role: 'assistant', content: 'old complete answer '.repeat(3000) }, { role: 'user', content: 'Try again' }];
   const priorFit = await C.fit(priorTurn, { budget: 12000, rounds: true, roundStart: priorTurn.length, ownerText: 'Try again', summarize: async source => { assert.ok(source.includes('old complete answer')); return 'Earlier progress.'; } });
   assert.equal(priorFit.ok, true, 'a previous turn is summarizable even when it had tools');
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w8-ctx-')), savedFetch = globalThis.fetch, savedSession = skills.session;
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-w8-ctx-')), savedFetch = globalThis.fetch, savedSession = skills.session;
   const settings = require('../settings-store').create({}), requests = [], records = [];
   let store, step = 0, summaryCalls = 0, mode = 'summaries';
   try {

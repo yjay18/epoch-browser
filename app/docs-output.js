@@ -69,7 +69,7 @@ async function run({ W, profile }, doc, format, folder = false) {
 function write(destination, bytes) {
   const refuseLink = () => { try { if (fs.lstatSync(destination).isSymbolicLink()) throw Error('Invalid destination'); } catch (e) { if (e.code !== 'ENOENT') throw e; } };
   refuseLink();
-  const temporary = path.join(path.dirname(destination), '.dot-export-' + require('node:crypto').randomBytes(16).toString('hex'));
+  const temporary = path.join(path.dirname(destination), '.epoch-export-' + require('node:crypto').randomBytes(16).toString('hex'));
   const fd = fs.openSync(temporary, 'wx', 0o600);
   try {
     try { fs.writeFileSync(fd, bytes); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }

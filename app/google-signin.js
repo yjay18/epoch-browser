@@ -163,7 +163,7 @@ function installIdentity(o, g = globalThis, names = new WeakMap(), outer = null,
 
 if (typeof process !== 'undefined' && ['renderer', 'service-worker'].includes(process.type)) {
   const { ipcRenderer, contextBridge } = require('electron');
-  const o = ipcRenderer.sendSync('dot:google-identity');
+  const o = ipcRenderer.sendSync('epoch:google-identity');
   if (o) contextBridge.executeInMainWorld({ func: installIdentity, args: [o] });
 } else {
   const ACCOUNTS = Object.freeze(['accounts.google.com', 'accounts.youtube.com']);
@@ -263,15 +263,15 @@ if (typeof process !== 'undefined' && ['renderer', 'service-worker'].includes(pr
     if (sessions.has(ses)) return;
     sessions.set(ses, P);
     const preload = { filePath: __filename };
-    ses.registerPreloadScript({ ...preload, type: 'frame', id: 'dot-google-identity' });
-    ses.registerPreloadScript({ ...preload, type: 'service-worker', id: 'dot-google-worker-identity' });
+    ses.registerPreloadScript({ ...preload, type: 'frame', id: 'epoch-google-identity' });
+    ses.registerPreloadScript({ ...preload, type: 'service-worker', id: 'epoch-google-worker-identity' });
     if (!ses.serviceWorkers) return;
     const bound = new WeakSet();
     const bindWorker = versionId => {
       const worker = ses.serviceWorkers.getWorkerFromVersionID(versionId);
       if (!worker || bound.has(worker)) return; bound.add(worker);
       // Electron sends a sync reply on the first returnValue assignment, so each path assigns exactly once.
-      worker.ipc.on('dot:google-identity', e => {
+      worker.ipc.on('epoch:google-identity', e => {
         let value = null;
         try { if (e.session === ses && e.serviceWorker === worker && !require('./cloudflare').challengeURL(worker.scriptURL)) value = identity(worker.scriptURL, enabled(P)); } catch {}
         e.returnValue = value;
@@ -284,7 +284,7 @@ if (typeof process !== 'undefined' && ['renderer', 'service-worker'].includes(pr
     testMode = ctx.isTest === true; chromeUA = chromeUserAgent(ctx.app.userAgentFallback);
     require('./spaces').onSession((ses, _id, P) => hook(ses, P));
     const { ipcMain } = require('electron');
-    ipcMain.on('dot:google-identity', e => {
+    ipcMain.on('epoch:google-identity', e => {
       let value = null; // one assignment: the first returnValue set is the reply the frame gets
       try {
         const P = sessions.get(e.sender.session), f = e.senderFrame;

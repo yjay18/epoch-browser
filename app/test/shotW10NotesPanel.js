@@ -14,7 +14,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     settings.set('sidebar', { ...saved.sidebar, enabled: true, notes: true }); sidebar.open(W, '$notes'); require('../profiles').windowOf(profile).win.emit('resize');
     await until('Notes sidebar loaded', () => W.notesView && !W.notesView.webContents.isLoading()); const wc = W.notesView.webContents;
     await selectPanelNote(wc, doc.id, until); await require('../looks').apply(wc, profile, 'docs');
-    await until('Notes sidebar light doc', () => renderer(wc)("document.documentElement.dataset.dotTheme==='dot-light'&&document.querySelector('.doc-title')?.value==='Research notebook'&&!!document.querySelector('.notes-back')"));
+    await until('Notes sidebar light doc', () => renderer(wc)("document.documentElement.dataset.epochTheme==='dot-light'&&document.querySelector('.doc-title')?.value==='Research notebook'&&!!document.querySelector('.notes-back')"));
     for (const view of [tabs.viewOf(tab), W.notesView, W.panelBar, W.panelFrame, W.panelDivider, W.sidebarView]) if (view?.getVisible()) { await fit(view.webContents, view.getBounds()); fitted.push(view.webContents); }
     await renderer(wc)('docsEditor.focus();true'); await sleep(settle); await shoot(p + 'w10-notes-sidebar-light');
   } finally {

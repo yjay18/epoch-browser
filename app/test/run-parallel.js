@@ -52,7 +52,7 @@ const diedAfterPassing = (checks, code, signal) => !!(code || signal) && checks.
 const idleMinutes = chunk => process.env.EPOCH_E2E_IDLE_MIN ? IDLE_MIN : chunk.names.includes('shot') ? 20 : IDLE_MIN;
 /** Runs one chunk; resolves { checks, code, ms, maxLoad, stderr }. Never rejects. */
 function runChunk(chunk, sampleLoad, command = [require('electron'), 'e2e.js']) {
-  const file = path.join(os.tmpdir(), `dot-e2e-chunk-${process.pid}-${chunk.id}-${Date.now()}.json`);
+  const file = path.join(os.tmpdir(), `epoch-e2e-chunk-${process.pid}-${chunk.id}-${Date.now()}.json`);
   const t0 = Date.now(), idleMin = idleMinutes(chunk);
   return new Promise(resolve => {
     const p = spawnLocked(command, { cwd: APP,

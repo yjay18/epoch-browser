@@ -19,7 +19,7 @@ module.exports = async ({ p, profile, tabs, shell, loaded, until, fit, unfit, sh
     await S(`dotDownloadsPanel.fixture(${JSON.stringify(data)})`);
     for (const mode of ['dark', 'light']) {
       plugins.configure({ theme: 'dot-' + mode }); await S('dotDownloadsPanel.show()');
-      await until('downloads shell theme ' + mode, () => S(`document.documentElement.dataset.dotTheme === 'dot-${mode}'`));
+      await until('downloads shell theme ' + mode, () => S(`document.documentElement.dataset.epochTheme === 'dot-${mode}'`));
       await until('downloads panel ' + mode, () => S(`!document.getElementById('downloadsPanel').hidden && document.querySelectorAll('#downloadsPanel .download-row').length === 5`));
       await sleep(settle); await shoot(p + 'w6-downloads-panel-' + mode); await S('dotDownloadsPanel.hide()');
     }
@@ -27,7 +27,7 @@ module.exports = async ({ p, profile, tabs, shell, loaded, until, fit, unfit, sh
     page = tabs.openInternal('downloads'); await loaded(page); wc = tabs.wcOf(page);
     await until('downloads page fixtures', () => wc.executeJavaScript('document.querySelectorAll(".download-row").length === 5'));
     for (const mode of ['dark', 'light']) {
-      plugins.configure({ theme: 'dot-' + mode }); await until('downloads page theme ' + mode, () => wc.executeJavaScript(`document.documentElement.dataset.dotTheme === 'dot-${mode}'`).catch(() => false));
+      plugins.configure({ theme: 'dot-' + mode }); await until('downloads page theme ' + mode, () => wc.executeJavaScript(`document.documentElement.dataset.epochTheme === 'dot-${mode}'`).catch(() => false));
       await fit(wc, tabs.viewOf(page).getBounds()); await sleep(settle); await shoot(p + 'w6-downloads-page-' + mode, [], { fullPage: true }); await unfit(wc);
     }
   } finally {

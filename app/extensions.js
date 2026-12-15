@@ -789,7 +789,7 @@ function storeNotify(P) {
   for (const [key, d] of storeDocs) {
     if (d.P.id !== P.id) continue;
     if (d.wc.isDestroyed() || storeFrame(d.wc, d.wc.mainFrame) !== P) { storeDocs.delete(key); continue; } // left the store, or no longer allowed
-    for (const ev of events) try { d.wc.mainFrame.send('dot:store-event', ev); } catch {}
+    for (const ev of events) try { d.wc.mainFrame.send('epoch:store-event', ev); } catch {}
   }
 }
 /** The agent's install_extension (34): a store detail address or an id; the owner's Yes first, then the same card. null: declined.
@@ -874,8 +874,8 @@ function register(c) {
   c.handle('extensions:install', (p, meta) => (id(p) ? install(meta.profile, p.id, meta.ctx) : BAD));
   // 34: the store page's shim, through the page preload: whether it runs in this frame (sync, once per store top frame), then its calls
   const { ipcMain } = require('electron');
-  ipcMain.on('dot:store', e => { e.returnValue = storeAllowed(e.sender, e.senderFrame); });
-  ipcMain.handle('dot:store-call', (e, op, arg) => storeCall(e.sender, e.senderFrame, op, arg));
+  ipcMain.on('epoch:store', e => { e.returnValue = storeAllowed(e.sender, e.senderFrame); });
+  ipcMain.handle('epoch:store-call', (e, op, arg) => storeCall(e.sender, e.senderFrame, op, arg));
   c.handle('extensions:load-unpacked', async (_p, meta) => {
     let dir = null;
     if (picker) dir = await picker();
@@ -1005,7 +1005,7 @@ if (require.main === module) {
   // 34: the store page's shim, main's side (fake tabs and frames; the card is a fake prompt the check answers)
   (async () => {
     const os = require('node:os'), EventEmitter = require('node:events');
-    const pdir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-ext-'));
+    const pdir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-ext-'));
     fs.writeFileSync(path.join(pdir, FILE), JSON.stringify({ v: 1, items: [{ id: B, kind: 'store', enabled: true, name: 'Bee', version: '1.0' }, { id: 'c'.repeat(32), kind: 'unpacked', path: '/x', enabled: false, name: 'Sea' }] }));
     const P = { id: 'storep01', dir: pdir }, ses = {}, other = {};
     const registry = of(P), save = registry.save;
@@ -1113,10 +1113,10 @@ if (require.main === module) {
     assert.ok(storeAllowed(s1, s1.mainFrame) && storeAllowed(s2, s2.mainFrame) && !storeAllowed(s3, s3.mainFrame));
     s2.mainFrame.url = 'https://other.test/'; // left the store
     of(P).items.push({ id: SID, kind: 'store', enabled: true, pinned: false, name: 'New', version: '1.0.0' }); storeNotify(P);
-    assert.deepEqual(s1.mainFrame.sent, [['dot:store-event', { type: 'installed', item: { id: SID, name: 'New', version: '1.0.0', enabled: true, type: 'extension', installType: 'normal' } }]]);
+    assert.deepEqual(s1.mainFrame.sent, [['epoch:store-event', { type: 'installed', item: { id: SID, name: 'New', version: '1.0.0', enabled: true, type: 'extension', installType: 'normal' } }]]);
     assert.ok(!s2.mainFrame.sent.length && !s3.mainFrame.sent.length && !storeDocs.has(s2.id), 'a page that left the store is told nothing and dropped');
     of(P).items.pop(); storeNotify(P); storeNotify(P);
-    assert.deepEqual(s1.mainFrame.sent[1], ['dot:store-event', { type: 'uninstalled', id: SID }]);
+    assert.deepEqual(s1.mainFrame.sent[1], ['epoch:store-event', { type: 'uninstalled', id: SID }]);
     assert.equal(s1.mainFrame.sent.length, 2, 'only changes are told');
     // the agent's tool: an id or a store address; the owner's Yes before anything (the card is checked in e2e)
     let asked = 0; const no = async () => { asked++; return false; };

@@ -53,7 +53,7 @@ async function renderer() {
   await dock.ready; dock.setOpen(true); dock.width(300, true); dock.closeDrawer(); assert.equal(saved.length, before, 'docked drawer never saves full-tab visibility');
 }
 (async () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-chatui-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-chatui-'));
   try {
     profiles.register({ userData: tmp, isTest: true, handle() {}, notify() {} }); await profiles.init(tmp); settings.init(tmp);
     const P = profiles.fallback(), handlers = {};

@@ -221,7 +221,7 @@ module.exports = async h => {
     tabs.activate(web);
 
     // ============ one-time key import ============
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-keys-'));
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-e2e-keys-'));
     const KA = 'sk-ant-e2e-' + 'a'.repeat(32), KO = 'oc-e2e-' + 'o'.repeat(32), KC = 'cc-e2e-' + 'c'.repeat(32), KG = 'gsk_e2e' + 'g'.repeat(32);
     const KE = 'synthetic-elevenlabs-import-fixture';
     const values = [KA, KO, KC, KG, KE];

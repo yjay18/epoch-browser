@@ -5,7 +5,7 @@ function readAloudPage(op, arg = {}) {
   if (op === 'extract') {
     s?.stop();
     const root = window.__dotReading?.readAloudRoot?.() || document.querySelector('article,main,[role="main"]') || document.body;
-    const blocked = 'input,textarea,select,option,button,form,[contenteditable]:not([contenteditable="false"]),script,style,noscript,template,iframe,frame,object,embed,svg,canvas,nav,header,footer,[hidden],[aria-hidden="true"],[autocomplete],[data-dot-read-control]';
+    const blocked = 'input,textarea,select,option,button,form,[contenteditable]:not([contenteditable="false"]),script,style,noscript,template,iframe,frame,object,embed,svg,canvas,nav,header,footer,[hidden],[aria-hidden="true"],[autocomplete],[data-epoch-read-control]';
     const safe = e => {
       for (let p = e; p; p = p.parentElement) {
         const style = getComputedStyle(p);
@@ -56,8 +56,8 @@ function readAloudPage(op, arg = {}) {
         if (!from || !to || !from.node.isConnected || !to.node.isConnected || from.node.textContent !== from.value || to.node.textContent !== to.value || !safe(from.node.parentElement) || !safe(to.node.parentElement)) return false;
         const range = document.createRange(); range.setStart(from.node, a - from.start); range.setEnd(to.node, b - to.start);
         if (typeof Highlight !== 'undefined' && CSS.highlights) {
-          if (!style) { style = new CSSStyleSheet(); style.replaceSync('::highlight(dot-read-aloud){background:transparent;color:inherit}'); if (root.getRootNode() instanceof ShadowRoot) root.getRootNode().adoptedStyleSheets = [...root.getRootNode().adoptedStyleSheets, style]; else document.adoptedStyleSheets = [...document.adoptedStyleSheets, style]; }
-          CSS.highlights.set('dot-read-aloud', new Highlight(range));
+          if (!style) { style = new CSSStyleSheet(); style.replaceSync('::highlight(epoch-read-aloud){background:transparent;color:inherit}'); if (root.getRootNode() instanceof ShadowRoot) root.getRootNode().adoptedStyleSheets = [...root.getRootNode().adoptedStyleSheets, style]; else document.adoptedStyleSheets = [...document.adoptedStyleSheets, style]; }
+          CSS.highlights.set('epoch-read-aloud', new Highlight(range));
           activeRange = range; drawHighlight();
         }
         const e = from.node.parentElement, r = e.getBoundingClientRect();
@@ -65,7 +65,7 @@ function readAloudPage(op, arg = {}) {
         return true;
       },
       poll() { const value = jump; jump = null; return value; },
-      stop() { activeRange = null; highlightHost?.remove(); window.removeEventListener('scroll',drawHighlight,true); window.removeEventListener('resize',drawHighlight); root.removeEventListener('click', clicked, true); CSS.highlights?.delete('dot-read-aloud'); if (style) { document.adoptedStyleSheets = document.adoptedStyleSheets.filter(s => s !== style); if (root.getRootNode() instanceof ShadowRoot) root.getRootNode().adoptedStyleSheets = root.getRootNode().adoptedStyleSheets.filter(s => s !== style); } nodes.length = 0; text = ''; }
+      stop() { activeRange = null; highlightHost?.remove(); window.removeEventListener('scroll',drawHighlight,true); window.removeEventListener('resize',drawHighlight); root.removeEventListener('click', clicked, true); CSS.highlights?.delete('epoch-read-aloud'); if (style) { document.adoptedStyleSheets = document.adoptedStyleSheets.filter(s => s !== style); if (root.getRootNode() instanceof ShadowRoot) root.getRootNode().adoptedStyleSheets = root.getRootNode().adoptedStyleSheets.filter(s => s !== style); } nodes.length = 0; text = ''; }
     };
     return { text, start, title: document.title.slice(0, 200) };
   }

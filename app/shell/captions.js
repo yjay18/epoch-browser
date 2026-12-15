@@ -16,7 +16,7 @@ else (() => {
   }
   function check(parent, label, id, checked) { const row = el('label', 'listen-switch', label), input = el('input'); input.id = id; input.type = 'checkbox'; input.className = 'switch'; input.setAttribute('role','switch'); input.checked = checked; row.append(input); parent.append(row); return input; }
   function buildMenu(s) {
-    menu=el('div','listen-menu dot-floating');menu.id='captionMenu';host.replaceChildren(menu);
+    menu=el('div','listen-menu epoch-floating');menu.id='captionMenu';host.replaceChildren(menu);
     if (!s.site) select(menu,'Language','captionLanguage',langs,s.language,v=>api.options({language:v}));
     select(menu,'Translate to','captionTranslate',[['','Off'],...langs.slice(1)],s.translateTo,v=>api.options({translateTo:v}));
     select(menu,'Text size','captionSize',[['S','Small'],['M','Medium'],['L','Large']],s.size,v=>api.options({size:v}));
@@ -35,15 +35,15 @@ else (() => {
       document.getElementById('captionCost').textContent=s.site&&!s.usd&&!s.translateTo?'Free':'$'+s.usd.toFixed(2)+' so far · est.';return;
     }
     if (changed || !plate) {
-      host.replaceChildren(); plate = el('article', 'listen-plate dot-floating'); plate.id = 'captionPlate'; host.append(plate);
+      host.replaceChildren(); plate = el('article', 'listen-plate epoch-floating'); plate.id = 'captionPlate'; host.append(plate);
       if (s.mode === 'sheet') {
         plate.classList.add('listen-start'); plate.setAttribute('role','dialog'); plate.setAttribute('aria-label','Take meeting notes');
         const icon = el('span','listen-symbol'); window.dotPanelPresets.addMasks(s.symbols); icon.innerHTML = window.dotPanelPresets.symbol('notes');
-        const heading = el('h1','','Take meeting notes'), head = el('div','dot-card-header'); icon.classList.add('dot-card-glyph'); head.append(icon, heading); plate.append(head, el('p','sub',s.title));
+        const heading = el('h1','','Take meeting notes'), head = el('div','epoch-card-header'); icon.classList.add('epoch-card-glyph'); head.append(icon, heading); plate.append(head, el('p','sub',s.title));
         const include = check(plate,'Include my microphone','notesIncludeMic',true), save = check(plate,'Save transcript','notesSaveTranscript',s.saveTranscript);
         const actions = el('div','actions'); actions.append(button('Cancel',()=>api.stop()),button('Start notes',()=>api.confirmNotes({ includeMic: include.checked, saveTranscript: save.checked }).then(r=>{if(!r.ok)message.textContent=r.message||'Could not start notes';}),'btn primary')); plate.append(actions); message=el('p','listen-message'); plate.append(message); return;
       }
-      const header = el('header','dot-card-header'), dot = el('i','listen-dot'), title = el('strong','title',s.mode === 'notes' ? 'Taking notes · '+s.title : s.site ? 'Epoch captions' : 'Live captions'); header.id = 'captionDrag'; dot.hidden = !!s.site; const glyph=el('i','dot-card-glyph'); window.dotPanelPresets.addMasks(s.symbols);glyph.innerHTML=window.dotPanelPresets.symbol(s.mode==='notes'?'notes':'captions');header.append(glyph,dot,title);
+      const header = el('header','epoch-card-header'), dot = el('i','listen-dot'), title = el('strong','title',s.mode === 'notes' ? 'Taking notes · '+s.title : s.site ? 'Epoch captions' : 'Live captions'); header.id = 'captionDrag'; dot.hidden = !!s.site; const glyph=el('i','epoch-card-glyph'); window.dotPanelPresets.addMasks(s.symbols);glyph.innerHTML=window.dotPanelPresets.symbol(s.mode==='notes'?'notes':'captions');header.append(glyph,dot,title);
       const more = button('Options',()=> { api.options({menu:!state.menu}); }); more.id='captionMenuButton';
       if (s.mode === 'captions') header.append(more); header.append(button('Stop',()=>api.stop())); plate.append(header);
       if(s.mode==='notes') { transcript=el('div','listen-transcript');transcript.id='liveTranscript';transcript.setAttribute('aria-live','polite');plate.append(transcript); }

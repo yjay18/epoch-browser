@@ -233,7 +233,7 @@ if (require.main === module) {
   assert.ok(code.includes('[["speed",1.2],["spacing",0.8]]') && code.includes('force = false') && code.includes('"#6dff8b"'));
   assert.equal(tweakSnippet({ speed: null, force: null, accent: 'javascript:x' }), null);
 
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-startpage-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-startpage-'));
   (async () => {
     try {
       const pr = require('./profiles');

@@ -16,7 +16,7 @@ const F = require('../site-style-format'), styles = require('../site-styles'), Q
   const args = vm.runInNewContext(shell.match(/const WITH_ARGS = (.+);/)[1]); assert.equal(args.exec('/restyle bigger text without a poster')[2], 'bigger text without a poster');
   const handler = vm.runInNewContext('(' + shell.match(/'\/restyle': (.+)\n/)[1] + ')', { call: async r => ({ ok: true, text: r }), echo() {}, errText: r => r.message, dot: { chat: { ask: text => text } } });
   assert.equal((await handler('')).text, '/restyle'); assert.equal((await handler('bigger text')).text, '/restyle bigger text');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w7-restyle-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-w7-restyle-'));
   let dispose, privateP;
   try {
     profiles.register({ isTest: true, userData: dir, root: dir, handle() {} }); await profiles.init(dir);

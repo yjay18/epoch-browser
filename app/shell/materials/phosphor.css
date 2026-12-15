@@ -1,5 +1,5 @@
 /* Phosphor: core material values and its distinctive surface treatment. */
-:root[data-dot-material="phosphor"] {
+:root[data-epoch-material="phosphor"] {
   --m-text-glow: 0 0 9px rgb(from var(--accent) r calc(g - 45) calc(b - 44) / .6);
   --m-spill: rgb(from var(--accent) r calc(g - 40) calc(b - 44) / .2);
   --m-field-dot-idle: transparent;
@@ -44,46 +44,46 @@
   --m-tint-bg: var(--m-field-bg);
   --m-field-quiet: var(--accent);
 }
-:root[data-dot-material="phosphor"] .bar,
-:root[data-dot-material="phosphor"] :is(.tab,.term input,.term > button,.term .urlview,.term .urlview span,.term .becho,.term .hint,.term .chip,.term .badge,.term .stop,.term .meter,.term .meter *,.term .findtools,.term .findtools *,.term .working,.term .tkstrip,.term .restyle-strip,.term .tkwrap > button),
-:root[data-dot-material="phosphor"] :is(#menu,#suggest,#commandPopover,#tabSearch,#tabResults,#listItems,#profileMenu,#shieldMenu,#takeOverMenu,#quickSettings,#scheduleMenu,#aiList,.fill),
-:root[data-dot-material="phosphor"] :is(#menu,#suggest,#commandPopover,#tabSearch,#tabResults,#listItems,#profileMenu,#shieldMenu,#takeOverMenu,#quickSettings,#scheduleMenu,#aiList,.fill) *,
-:root[data-dot-material="phosphor"] :is(.agent-head,.agent-head *,.pcard .ptext,.confirm .ask,.confirm .what,.confirm .what b,.confirm .why,#aiTitle,.consent-heading,.consent-heading *,#panelEditorUrl,#phoneUrl,#aiQuestion,#aiScope),
-:root[data-dot-material="phosphor"] :is(button,kbd,.chip,.badge,.foot,.sm-n,.sm-when,label) { font-family: var(--mono); color: var(--accent); text-shadow: var(--m-text-glow); }
-:root[data-dot-material="phosphor"] .bar::after { height: 10px; background: linear-gradient(transparent, var(--m-spill)); mask: none; pointer-events: none; }
-:root[data-dot-material="phosphor"] .bar::before { pointer-events: none; }
-:root[data-dot-material="phosphor"] .tab:not(.loading):not(.home) .led { visibility: hidden; }
-:root[data-dot-material="phosphor"] .term input { caret-color: var(--accent); }
-:root[data-dot-material="phosphor"] .term input::placeholder { color: var(--accent); opacity: 1; }
-@supports (caret-shape: block) { :root[data-dot-material="phosphor"] .term input { caret-shape: block; } }
+:root[data-epoch-material="phosphor"] .bar,
+:root[data-epoch-material="phosphor"] :is(.tab,.term input,.term > button,.term .urlview,.term .urlview span,.term .becho,.term .hint,.term .chip,.term .badge,.term .stop,.term .meter,.term .meter *,.term .findtools,.term .findtools *,.term .working,.term .tkstrip,.term .restyle-strip,.term .tkwrap > button),
+:root[data-epoch-material="phosphor"] :is(#menu,#suggest,#commandPopover,#tabSearch,#tabResults,#listItems,#profileMenu,#shieldMenu,#takeOverMenu,#quickSettings,#scheduleMenu,#aiList,.fill),
+:root[data-epoch-material="phosphor"] :is(#menu,#suggest,#commandPopover,#tabSearch,#tabResults,#listItems,#profileMenu,#shieldMenu,#takeOverMenu,#quickSettings,#scheduleMenu,#aiList,.fill) *,
+:root[data-epoch-material="phosphor"] :is(.agent-head,.agent-head *,.pcard .ptext,.confirm .ask,.confirm .what,.confirm .what b,.confirm .why,#aiTitle,.consent-heading,.consent-heading *,#panelEditorUrl,#phoneUrl,#aiQuestion,#aiScope),
+:root[data-epoch-material="phosphor"] :is(button,kbd,.chip,.badge,.foot,.sm-n,.sm-when,label) { font-family: var(--mono); color: var(--accent); text-shadow: var(--m-text-glow); }
+:root[data-epoch-material="phosphor"] .bar::after { height: 10px; background: linear-gradient(transparent, var(--m-spill)); mask: none; pointer-events: none; }
+:root[data-epoch-material="phosphor"] .bar::before { pointer-events: none; }
+:root[data-epoch-material="phosphor"] .tab:not(.loading):not(.home) .led { visibility: hidden; }
+:root[data-epoch-material="phosphor"] .term input { caret-color: var(--accent); }
+:root[data-epoch-material="phosphor"] .term input::placeholder { color: var(--accent); opacity: 1; }
+@supports (caret-shape: block) { :root[data-epoch-material="phosphor"] .term input { caret-shape: block; } }
 /* Reading bodies stay neutral and sans, including message bodies nested in the bar. */
-:root[data-dot-material="phosphor"] :is(.agent .out,#aiDraft,#aiMessage,.markdown,.markdown-body),
-:root[data-dot-material="phosphor"] :is(.agent .out,#aiDraft,#aiMessage,.markdown,.markdown-body) :is(p,span,li,strong,em,blockquote,div) { color: var(--fg); font-family: var(--sans); text-shadow: none; }
-:root[data-dot-material="phosphor"] :is(.agent .out,#aiDraft,#aiMessage) :is(code,pre,kbd) { color: var(--fg); font-family: var(--mono); text-shadow: none; }
-:root[data-dot-material="phosphor"] .tab[aria-selected="true"],
-:root[data-dot-material="phosphor"] .tab[aria-selected="true"] :is(.t,.x,.aud,.pipmark),
-:root[data-dot-material="phosphor"] :is(.btn.lead,.btn.primary,#allow,#siteStyleKeep,#panelEditorSave,#aiAccept,#promote),
-:root[data-dot-material="phosphor"] :is(.btn.lead,.btn.primary,#allow,#siteStyleKeep,#panelEditorSave,#aiAccept,#promote) :is(span,kbd) { color: var(--m-lead-fg); text-shadow: none; }
+:root[data-epoch-material="phosphor"] :is(.agent .out,#aiDraft,#aiMessage,.markdown,.markdown-body),
+:root[data-epoch-material="phosphor"] :is(.agent .out,#aiDraft,#aiMessage,.markdown,.markdown-body) :is(p,span,li,strong,em,blockquote,div) { color: var(--fg); font-family: var(--sans); text-shadow: none; }
+:root[data-epoch-material="phosphor"] :is(.agent .out,#aiDraft,#aiMessage) :is(code,pre,kbd) { color: var(--fg); font-family: var(--mono); text-shadow: none; }
+:root[data-epoch-material="phosphor"] .tab[aria-selected="true"],
+:root[data-epoch-material="phosphor"] .tab[aria-selected="true"] :is(.t,.x,.aud,.pipmark),
+:root[data-epoch-material="phosphor"] :is(.btn.lead,.btn.primary,#allow,#siteStyleKeep,#panelEditorSave,#aiAccept,#promote),
+:root[data-epoch-material="phosphor"] :is(.btn.lead,.btn.primary,#allow,#siteStyleKeep,#panelEditorSave,#aiAccept,#promote) :is(span,kbd) { color: var(--m-lead-fg); text-shadow: none; }
 /* Beat ID-scoped quiet labels without tinting the reading bodies. */
-:root[data-dot-material="phosphor"] :is(#agent,#aiPopover) :is(.out,#aiDraft,#aiMessage),
-:root[data-dot-material="phosphor"] :is(#agent,#aiPopover) :is(.out,#aiDraft,#aiMessage) * { color: var(--fg); font-family: var(--sans); text-shadow: none; }
-:root[data-dot-material="phosphor"] :is(#agent,#aiPopover) :is(.out,#aiDraft,#aiMessage) :is(code,pre,kbd) { font-family: var(--mono); }
-:root[data-dot-material="phosphor"] :is(#panelEditor,#phonePopover,#aiPopover,#schedulesPanel,#scheduleConfirm,#hover,#imagePopover,#externalAppSheet) :is(h1,h2,h3,strong,label) { color: var(--accent); font-family: var(--mono); text-shadow: var(--m-text-glow); }
-:root[data-dot-material="phosphor"] .tab:is(.loading,.home)[aria-selected="true"] .led { background: var(--m-row-fg); box-shadow: none; }
-:root[data-dot-material="phosphor"] :is(.bar,.tab,.term,.agent,.pcard,.confirm,#menu,#suggest,#commandPopover,#tabSearch,#list,#profileMenu,#shieldMenu,#quickSettings,#aiPopover,#schedulesPanel) { border-color: transparent; }
+:root[data-epoch-material="phosphor"] :is(#agent,#aiPopover) :is(.out,#aiDraft,#aiMessage),
+:root[data-epoch-material="phosphor"] :is(#agent,#aiPopover) :is(.out,#aiDraft,#aiMessage) * { color: var(--fg); font-family: var(--sans); text-shadow: none; }
+:root[data-epoch-material="phosphor"] :is(#agent,#aiPopover) :is(.out,#aiDraft,#aiMessage) :is(code,pre,kbd) { font-family: var(--mono); }
+:root[data-epoch-material="phosphor"] :is(#panelEditor,#phonePopover,#aiPopover,#schedulesPanel,#scheduleConfirm,#hover,#imagePopover,#externalAppSheet) :is(h1,h2,h3,strong,label) { color: var(--accent); font-family: var(--mono); text-shadow: var(--m-text-glow); }
+:root[data-epoch-material="phosphor"] .tab:is(.loading,.home)[aria-selected="true"] .led { background: var(--m-row-fg); box-shadow: none; }
+:root[data-epoch-material="phosphor"] :is(.bar,.tab,.term,.agent,.pcard,.confirm,#menu,#suggest,#commandPopover,#tabSearch,#list,#profileMenu,#shieldMenu,#quickSettings,#aiPopover,#schedulesPanel) { border-color: transparent; }
 /* Neutralise existing separator/control strokes; focus uses the explicit quiet outline. */
-:root[data-dot-material="phosphor"] :is(.bar,.agent,.pcard,.confirm,#menu,#suggest,#commandPopover,#tabSearch,#list,#profileMenu,#shieldMenu,#quickSettings,#aiPopover,#schedulesPanel) * { border-color: transparent; }
-:root[data-dot-material="phosphor"] :is(#agent,#aiPopover) :is(.out,#aiDraft,#aiMessage) code * { font-family: var(--mono); }
-:root[data-dot-material="phosphor"] #externalAppSheet button.dot-primary,
-:root[data-dot-material="phosphor"] #schedulesPanel button.primary { color: var(--m-lead-fg); text-shadow: none; }
+:root[data-epoch-material="phosphor"] :is(.bar,.agent,.pcard,.confirm,#menu,#suggest,#commandPopover,#tabSearch,#list,#profileMenu,#shieldMenu,#quickSettings,#aiPopover,#schedulesPanel) * { border-color: transparent; }
+:root[data-epoch-material="phosphor"] :is(#agent,#aiPopover) :is(.out,#aiDraft,#aiMessage) code * { font-family: var(--mono); }
+:root[data-epoch-material="phosphor"] #externalAppSheet button.epoch-primary,
+:root[data-epoch-material="phosphor"] #schedulesPanel button.primary { color: var(--m-lead-fg); text-shadow: none; }
 
-:root[data-dot-material="phosphor"] #tabs > .tab.pinned[aria-selected="true"] { background: var(--m-tab-bg); }
-:root[data-dot-material="phosphor"] #tabs > .tab[aria-selected="true"] :is(.aud,.pipmark) { color: var(--m-row-fg); text-shadow: none; }
-:root[data-dot-material="phosphor"] #tabs > .tab.pinned[aria-selected="true"] :is(.aud,.pipmark) { background: var(--m-tab-bg); }
-:root[data-dot-material="phosphor"] #swipe :is(#fill,#arrow) { stroke: var(--accent); }
+:root[data-epoch-material="phosphor"] #tabs > .tab.pinned[aria-selected="true"] { background: var(--m-tab-bg); }
+:root[data-epoch-material="phosphor"] #tabs > .tab[aria-selected="true"] :is(.aud,.pipmark) { color: var(--m-row-fg); text-shadow: none; }
+:root[data-epoch-material="phosphor"] #tabs > .tab.pinned[aria-selected="true"] :is(.aud,.pipmark) { background: var(--m-tab-bg); }
+:root[data-epoch-material="phosphor"] #swipe :is(#fill,#arrow) { stroke: var(--accent); }
 
 /* Daylight print has inverse red ink blocks and no emitted light. */
-:root[data-dot-material="phosphor"][data-dot-scheme="light"] {
+:root[data-epoch-material="phosphor"][data-epoch-scheme="light"] {
   --m-bar: var(--bg);
   --m-pop: var(--panel);
   --m-card: var(--panel);

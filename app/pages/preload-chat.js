@@ -2,7 +2,7 @@
 // Contract: ARCHITECTURE.md 16.3. Main checks every call's sender too (tabs.isInternalSender(e, 'chat')).
 // Every channel here is chat-store's own ('chat' sender), so the page never needs a shell or settings channel.
 const { contextBridge, ipcRenderer } = require('electron');
-const trustedPage = ipcRenderer.sendSync('dot:internal-page');
+const trustedPage = ipcRenderer.sendSync('epoch:internal-page');
 
 // Defense in depth: expose nothing unless this document is the chat page itself.
 if (trustedPage === 'pages/chat.html') {

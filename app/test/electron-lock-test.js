@@ -6,7 +6,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 
 module.exports = async function () {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-lock-test-')), running = new Set(), groups = new Set();
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-lock-test-')), running = new Set(), groups = new Set();
   const runner = path.join(__dirname, 'run-parallel.js');
   const helper = require('./electron-lock');
   // ps is forbidden in some sandboxes; exercise the real probe wherever it is available.

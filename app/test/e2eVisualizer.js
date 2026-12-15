@@ -523,7 +523,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       await homeChild()?.executeJavaScript("getComputedStyle(canvas).opacity === '1'"));
     check('Home content is above the visualizer and receives clicks', await homeWC.executeJavaScript(`(() => {
       const clock = document.querySelector('.dotted-clock-block');
-      const iframe = document.querySelector('#dot-viz-home');
+      const iframe = document.querySelector('#epoch-viz-home');
       const button = document.createElement('button');
       button.style.pointerEvents = 'auto';
       clock.append(button);

@@ -6,7 +6,7 @@
 // Self-check: node ghost.js
 'use strict';
 
-const DOT_AGENT_CAP = 4;   // Epoch's own agents: at most this many ghost tabs per task (settings ghost.cap). MCP/plugins: unlimited.
+const EPOCH_AGENT_CAP = 4;   // Epoch's own agents: at most this many ghost tabs per task (settings ghost.cap). MCP/plugins: unlimited.
 const KINDS = ['agent', 'plugin', 'mcp'];
 const WAIT_MS = 15000;     // exec/navigate wait, as tabs.pageFor: a page stuck in a slow load must not hang the caller
 const THUMB_MS = 1500;     // one thumbnail round this often, and only while the ghost panel is the tab on screen
@@ -34,13 +34,13 @@ const pc = P => (ctx && P && typeof ctx.forProfile === 'function' ? ctx.forProfi
 const T = P => require('./tabs').of(P);
 
 /** Owners are capped only for Epoch's own agents. @returns {boolean} */
-function underCap(ownerKind, taskCount, cap = DOT_AGENT_CAP) { return ownerKind !== 'agent' || taskCount < cap; }
+function underCap(ownerKind, taskCount, cap = EPOCH_AGENT_CAP) { return ownerKind !== 'agent' || taskCount < cap; }
 
 /** The owner's ghost settings (settings-store `ghost`), re-checked here; missing or bad -> defaults. */
 function prefs(P) {
   let s; try { const ss = require('./settings-store'); s = (P ? ss.of(P) : ss).get('ghost'); } catch {}
   s = s && typeof s === 'object' ? s : {};
-  return { cap: Number.isInteger(s.cap) && s.cap >= 1 && s.cap <= 16 ? s.cap : DOT_AGENT_CAP, session: s.session === 'isolated' ? 'isolated' : 'space' };
+  return { cap: Number.isInteger(s.cap) && s.cap >= 1 && s.cap <= 16 ? s.cap : EPOCH_AGENT_CAP, session: s.session === 'isolated' ? 'isolated' : 'space' };
 }
 
 /** Pure: the session a new ghost gets. Shared = its profile's Home partition (logins carry); isolated = in-memory throwaway. */
@@ -941,7 +941,7 @@ function closeAll(P) {
 function of(P) {
   return { list: () => list(P), open: o => open({ ...o, profile: P }), get: id => get(id, P), close: (id, reason) => close(id, reason, P),
     takeOver: id => takeOver(id, P), adopt: (tabId, o) => adopt(tabId, o, P), peek: (id, on) => peek(id, on, P), surface: (id, o) => surface(id, o, P), submerge: id => submerge(id, P),
-    keep: id => keep(id, P), closeAll: () => closeAll(P), ownerOf, refresh, underCap, pickSession, DOT_AGENT_CAP };
+    keep: id => keep(id, P), closeAll: () => closeAll(P), ownerOf, refresh, underCap, pickSession, EPOCH_AGENT_CAP };
 }
 
 /** A tab came to the front or a split moved (main): recording ghosts paint below a native cover; previews only run on screen,
@@ -949,7 +949,7 @@ function of(P) {
 function paint() { relayout(); thumbRound(); }
 
 function contents(id, P) { const g = ghosts.get(id); return g && same(g, P) ? { view: g.view, wc: g.wc } : null; }
-module.exports = { of, DOT_AGENT_CAP, underCap, pickSession, list, open, get, close, takeOver, peek, surface, submerge, keep, refresh, closeAll, ownerOf, register, paint, panelClosed, raisePeek,
+module.exports = { of, EPOCH_AGENT_CAP, underCap, pickSession, list, open, get, close, takeOver, peek, surface, submerge, keep, refresh, closeAll, ownerOf, register, paint, panelClosed, raisePeek,
   _views: P => [...ghosts.values()].filter(g => same(g, P)).map(g => ({ id: g.id, view: g.view, shield: g.shield, revealed: !!g.revealed })), contents }; // e2e: where each ghost's view is
 
 // node ghost.js : cap logic, the public list() shape, session choice, IPC payload rules and the in-page refusals.
@@ -959,7 +959,7 @@ if (require.main === module) {
   assert.ok(underCap('agent', 3));                             // under the default cap of 4
   assert.ok(!underCap('agent', 4));                            // at the cap
   assert.ok(underCap('agent', 4, 8));                          // configurable cap
-  assert.deepEqual(prefs(), { cap: DOT_AGENT_CAP, session: 'space' }); // no ghost settings yet -> defaults
+  assert.deepEqual(prefs(), { cap: EPOCH_AGENT_CAP, session: 'space' }); // no ghost settings yet -> defaults
   // session choice: shared = the profile's Home partition; isolated = a fresh in-memory one (never persist:)
   assert.deepEqual(pickSession({ space: 'work' }), { isolated: false, partition: 'persist:space-home' });
   assert.deepEqual(pickSession({ space: 'work', isolated: false }, 'isolated'), { isolated: false, partition: 'persist:space-home' });
@@ -996,7 +996,7 @@ if (require.main === module) {
   assert.equal(h['ghosts:open'].fn({}, { W: windowA }).open, false);
   assert.deepEqual(h['ghosts:list'].from, ['shell', 'ghosts']);
   for (const ch of ['ghosts:stop', 'ghosts:take-over', 'ghosts:peek']) assert.equal(h[ch].from, 'ghosts');
-  assert.deepEqual(h['ghosts:list'].fn({}, { from: 'shell' }), { ok: true, ghosts: [], cap: DOT_AGENT_CAP, peek: null });
+  assert.deepEqual(h['ghosts:list'].fn({}, { from: 'shell' }), { ok: true, ghosts: [], cap: EPOCH_AGENT_CAP, peek: null });
   for (const id of [undefined, 0, -1, 1.5, '3', null]) { assert.deepEqual(h['ghosts:stop'].fn({ id }), BAD); assert.deepEqual(h['ghosts:take-over'].fn({ id }), BAD); }
   assert.deepEqual(h['ghosts:stop'].fn({ id: 99 }), NOT_FOUND);
   assert.deepEqual(h['ghosts:take-over'].fn({ id: 99 }), NOT_FOUND);

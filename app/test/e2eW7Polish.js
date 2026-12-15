@@ -24,7 +24,7 @@ module.exports = async ({ check, until, P0, mainExports }) => {
       await until(() => D(`innerWidth===${width}`));
       for (const theme of ['dark', 'light']) {
         const tokens = require('../plugin-starters/dot-' + theme + '/tokens.json');
-        await D(`document.documentElement.dataset.dotTheme='dot-${theme}';Object.entries(${JSON.stringify(tokens)}).forEach(([k,v])=>{if(typeof v==='string')document.documentElement.style.setProperty('--'+k,v);});true`);
+        await D(`document.documentElement.dataset.epochTheme='dot-${theme}';Object.entries(${JSON.stringify(tokens)}).forEach(([k,v])=>{if(typeof v==='string')document.documentElement.style.setProperty('--'+k,v);});true`);
         {const ok=await D(`(() => {
           const values=[...document.querySelectorAll('.widget-number,.widget-time-value')];
           const fits=n=>{const b=n.closest('.widget-content').getBoundingClientRect(),r=document.createRange();r.selectNodeContents(n);return [...r.getClientRects()].every(t=>t.left>=b.left-1&&t.right<=b.right+1);};

@@ -34,7 +34,7 @@ function forRequest(d) {
     || forFrame(d.webContents, d.webContents?.mainFrame) || challengeURL(d.referrer);
 }
 function register() {
-  require('electron').ipcMain.on('dot:page-policy', e => {
+  require('electron').ipcMain.on('epoch:page-policy', e => {
     // 156: one blocking call per frame. Every path answers, or the frame waits; a failed part answers null.
     const native = forFrame(e.sender, e.senderFrame), part = fn => { try { return fn() ?? null; } catch { return null; } };
     e.returnValue = native ? { native } : { native,

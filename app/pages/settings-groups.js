@@ -141,7 +141,7 @@
     sections.has(id) &&
     !(api?.platform === 'win32' && ['apps', 'lab', 'agents'].includes(id)) &&
     sections.get(id).dataset.unavailable !== 'true' &&
-    !(document.documentElement.dataset.dotAi === 'off' && aiGroups.has(id));
+    !(document.documentElement.dataset.epochAi === 'off' && aiGroups.has(id));
   function content(el) {
     const controls = [el, ...el.querySelectorAll('input,select,textarea')];
     return [el.textContent, ...controls.map((c) => (c.id || '') + ' ' + (c.placeholder || ''))].join(' ').toLowerCase();
@@ -221,7 +221,7 @@
         if (!g) continue;
         g.removeAttribute('data-search-destination');
         g.style.order = originalOrder.get(g);
-        const off = document.documentElement.dataset.dotAi === 'off' && id === 'ai';
+        const off = document.documentElement.dataset.epochAi === 'off' && id === 'ai';
         const heading = headingText(g).toLowerCase();
         const text = off
           ? 'ai features ai off minimal'
@@ -400,7 +400,7 @@
     if (search.value.trim()) display();
   });
   for (const g of groups) rowsObserver.observe(g.querySelector('.section-body'), { childList: true, subtree: true });
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-dot-ai'] });
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-epoch-ai'] });
   for (const g of groups) observer.observe(g, { attributes: true, attributeFilter: ['data-unavailable'] });
   display();
   hash();

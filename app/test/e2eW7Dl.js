@@ -25,12 +25,12 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     await S(`dotDownloadsPanel.hide();dotDownloadsPanel.fixture(${JSON.stringify(data)})`);
     for (const theme of ['dark', 'light']) {
       plugins.configure({ theme: 'dot-' + theme });
-      await until(() => S(`document.documentElement.dataset.dotTheme === 'dot-${theme}'`));
+      await until(() => S(`document.documentElement.dataset.epochTheme === 'dot-${theme}'`));
       await S(`dotDownloadsPanel.fixture([]).then(() => dotDownloadsPanel.fixture(${JSON.stringify(data)}))`);
       await buttonState(theme, 'attention');
       await S("document.getElementById('dl').click();true"); await until(opened);
       await buttonState(theme, 'recent');
-      check('W7 Downloads ' + theme + ' has no close or Clear list', await S("!document.querySelector('#downloadsPanel .dot-close,#downloadsPanel [aria-label=\"Close downloads\"],#downloadsPanel [data-action=clear]') && !document.getElementById('downloadsPanel').textContent.includes('Clear list') && [...document.querySelectorAll('#downloadsPanel footer button')].map(n=>n.textContent).join('|') === 'Open Downloads folder|Show all'"));
+      check('W7 Downloads ' + theme + ' has no close or Clear list', await S("!document.querySelector('#downloadsPanel .epoch-close,#downloadsPanel [aria-label=\"Close downloads\"],#downloadsPanel [data-action=clear]') && !document.getElementById('downloadsPanel').textContent.includes('Clear list') && [...document.querySelectorAll('#downloadsPanel footer button')].map(n=>n.textContent).join('|') === 'Open Downloads folder|Show all'"));
       {const okv=!!await until(() => S(`(() => {
         const b=document.getElementById('dl'),p=document.getElementById('downloadsPanel'),r=b.getBoundingClientRect(),v=p.getBoundingClientRect(),bar=document.querySelector('.bar').getBoundingClientRect();
         return !b.hidden && v.top>=Math.max(r.bottom,bar.bottom)+7 && b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));

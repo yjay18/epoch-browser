@@ -25,7 +25,7 @@ function turn({ chatId, message, signal, running, changed, source, tainted = () 
   const abort = () => close();
   signal?.addEventListener('abort', abort, { once: true });
   source?.once?.('destroyed', abort);
-  source?.on?.('dot-chat-closed', abort);
+  source?.on?.('epoch-chat-closed', abort);
   const navigation = (d, _url, inPlace, main) => {
     const isMain = d && d.isMainFrame !== undefined ? d.isMainFrame : main;
     const same = d && d.isSameDocument !== undefined ? d.isSameDocument : inPlace;
@@ -78,7 +78,7 @@ function turn({ chatId, message, signal, running, changed, source, tainted = () 
       waiting.get(input.cardId)(input.yes); return { ok: true };
     },
     close,
-    dispose() { close(); signal?.removeEventListener('abort', abort); source?.removeListener?.('destroyed', abort); source?.removeListener?.('dot-chat-closed', abort); source?.removeListener?.('did-start-navigation', navigation); }
+    dispose() { close(); signal?.removeEventListener('abort', abort); source?.removeListener?.('destroyed', abort); source?.removeListener?.('epoch-chat-closed', abort); source?.removeListener?.('did-start-navigation', navigation); }
   };
 }
 const nouns = noun => noun === 'widget' ? '(?:widget|' + require('./widget-kit').TYPES.filter(t => /^[a-z-]+$/.test(t) && !['ai', 'image', 'watch', 'focus', 'capture'].includes(t)).join('|') + ')' : noun; // "make a carousel" asks for a widget

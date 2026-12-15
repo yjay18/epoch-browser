@@ -3,10 +3,10 @@
 (() => {
   if (new URLSearchParams(location.search).has('rail')) return;
   const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'voice-pill.css'; document.head.append(css);
-  const pill = document.createElement('section'); pill.id = 'voicePill'; pill.className = 'dot-floating'; pill.hidden = true; pill.setAttribute('role', 'dialog'); pill.setAttribute('aria-label', 'Talk to Epoch');
-  const head = document.createElement('div'); head.className = 'voice-top dot-card-header'; const title = document.createElement('strong'); title.textContent = 'Talk to Epoch';
-  const close = document.createElement('button'); close.type = 'button'; close.id = 'voiceClose'; close.className = 'dot-close'; close.textContent = '×'; close.setAttribute('aria-label', 'Cancel voice command');
-  const glyph = document.createElement('i'); glyph.className = 'dot-card-glyph'; head.append(glyph, title, close);
+  const pill = document.createElement('section'); pill.id = 'voicePill'; pill.className = 'epoch-floating'; pill.hidden = true; pill.setAttribute('role', 'dialog'); pill.setAttribute('aria-label', 'Talk to Epoch');
+  const head = document.createElement('div'); head.className = 'voice-top epoch-card-header'; const title = document.createElement('strong'); title.textContent = 'Talk to Epoch';
+  const close = document.createElement('button'); close.type = 'button'; close.id = 'voiceClose'; close.className = 'epoch-close'; close.textContent = '×'; close.setAttribute('aria-label', 'Cancel voice command');
+  const glyph = document.createElement('i'); glyph.className = 'epoch-card-glyph'; head.append(glyph, title, close);
   const words = document.createElement('p'); words.setAttribute('aria-live', 'polite');
   const status = document.createElement('p'), meter = document.createElement('div'), actions = document.createElement('div'); actions.className = 'voice-actions';
   status.setAttribute('role', 'status'); pill.append(head, meter, words, status, actions); document.body.append(pill);
@@ -18,7 +18,7 @@
     window.DotAudio.close(); if (hide) { pill.hidden = true; syncOverlay(); }
   }
   function action(text, run, primary = false) {
-    const b = document.createElement('button'); b.type = 'button'; b.textContent = text; if (primary) b.className = 'dot-primary';
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = text; if (primary) b.className = 'epoch-primary';
     b.onclick = e => { if (e.isTrusted) run(); }; actions.append(b); return b;
   }
   async function understood(text) {
@@ -52,9 +52,9 @@
       const text = (heldText ? heldText + ' ' : '') + r.text; heldText = ''; await understood(text);
     } catch { if (turn === generation) { pending = false; show('Could not hear that · try again'); } }
   }
-  if (typeof MutationObserver !== 'undefined') new MutationObserver(() => { if (document.documentElement.dataset.dotAi === 'off') stop(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-dot-ai'] });
+  if (typeof MutationObserver !== 'undefined') new MutationObserver(() => { if (document.documentElement.dataset.epochAi === 'off') stop(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-epoch-ai'] });
   async function start(held = false) {
-    if (document.documentElement.dataset.dotAi === 'off') return;
+    if (document.documentElement.dataset.epochAi === 'off') return;
     stop(); heldText = ''; const turn = generation; pending = true; push = held; elapsed = performance.now();
     show('Listening');
     try {

@@ -64,7 +64,7 @@ module.exports = async ({check,until,tabs,loaded,P0,mainExports,BASE}) => {
       if(crowded)for(let i=0;i<10;i++)m.create({url:BASE+'/tour-fixture?tab='+i,activate:false,lazy:true});
       const origin=crowded?m.create({regular:true}):fixed;await loaded(origin);m.activate(origin);
       for(const enabled of [false,true]) {
-        store.set('aiFeatures',{enabled});await wait("AI feature state",()=>S(`document.documentElement.dataset.dotAi==='${enabled?'on':'off'}'`));
+        store.set('aiFeatures',{enabled});await wait("AI feature state",()=>S(`document.documentElement.dataset.epochAi==='${enabled?'on':'off'}'`));
         const before=store.all(), ids=m.list().tabs.map(t=>t.id), steps=model.steps(enabled);
         if(!enabled)stopRecording=await recordQuick();
         await S('window.dotWelcome.start();true');

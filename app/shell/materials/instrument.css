@@ -1,5 +1,5 @@
 /* Instrument: core material values and its distinctive surface treatment. */
-:root[data-dot-material="instrument"] {
+:root[data-epoch-material="instrument"] {
   --m-field-dot-idle: transparent;
   --m-field-decoration: none;
   --m-row-lamp: radial-gradient(circle at 4px 50%, var(--accent) 1.5px, transparent 2px);
@@ -42,50 +42,50 @@
   --m-tint-bg: rgb(from var(--bg) calc(r + -6) calc(g + -6) calc(b + -6));
   --m-field-quiet: #c8c5bc;
 }
-:root[data-dot-material="instrument"] .bar { box-shadow: inset 0 1px 0 #fff, inset 0 -1px 0 #0003, 0 3px 8px #0004; }
-:root[data-dot-material="instrument"] .tab .t { font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: .07em; text-transform: uppercase; }
-:root[data-dot-material="instrument"] .tab .led { background: #55524b; opacity: 1; box-shadow: inset 0 1px 1px #0006; }
-:root[data-dot-material="instrument"] .tab:is([aria-selected="true"],.loading,.home) .led { background: var(--accent); box-shadow: 0 0 6px 1px color-mix(in srgb, var(--accent) 80%, transparent), inset 0 0 0 1px #55524b; }
+:root[data-epoch-material="instrument"] .bar { box-shadow: inset 0 1px 0 #fff, inset 0 -1px 0 #0003, 0 3px 8px #0004; }
+:root[data-epoch-material="instrument"] .tab .t { font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: .07em; text-transform: uppercase; }
+:root[data-epoch-material="instrument"] .tab .led { background: #55524b; opacity: 1; box-shadow: inset 0 1px 1px #0006; }
+:root[data-epoch-material="instrument"] .tab:is([aria-selected="true"],.loading,.home) .led { background: var(--accent); box-shadow: 0 0 6px 1px color-mix(in srgb, var(--accent) 80%, transparent), inset 0 0 0 1px #55524b; }
 /* Do not recolour the nested light popovers or the consent card as display-window children. */
-:root[data-dot-material="instrument"] .term > :is(input,button,.urlview,.becho,.preview-controls,.meter,.findtools,.working,.tkstrip,.restyle-strip),
-:root[data-dot-material="instrument"] .term > :is(button,.urlview,.becho,.preview-controls,.meter,.findtools,.working,.tkstrip,.restyle-strip) :is(span,button,kbd,svg,input),
-:root[data-dot-material="instrument"] .term .tkwrap > button { color: var(--m-field-fg); caret-color: var(--m-field-fg); }
-:root[data-dot-material="instrument"] .term > input::placeholder,
-:root[data-dot-material="instrument"] .term #handNote::placeholder { color: #c8c5bc; opacity: 1; }
-:root[data-dot-material="instrument"] .term > :is(.meter,.findtools,.working,.tkstrip) :is(.modetag,.count,.wt,kbd),
-:root[data-dot-material="instrument"] .term > .urlview :is(.s,.p,.i) { color: #c8c5bc; opacity: 1; }
-:root[data-dot-material="instrument"] .term > :is(button,.meter,.findtools,.tkstrip,.restyle-strip) :is(button,kbd),
-:root[data-dot-material="instrument"] .term > button { border-color: transparent; }
-:root[data-dot-material="instrument"] .term > button:is(:hover,[aria-pressed="true"],[aria-expanded="true"]),
-:root[data-dot-material="instrument"] .term > :is(.meter,.findtools,.tkstrip,.restyle-strip) button:hover { background-color: #353530; color: var(--m-field-fg); }
-:root[data-dot-material="instrument"] .term #cmd::selection { background: #f0ede4; color: #151513; }
-:root[data-dot-material="instrument"] .term #handBack { background: var(--m-lead-bg); color: var(--m-lead-fg); }
-:root[data-dot-material="instrument"] .term #handBack :is(span,kbd) { color: var(--m-lead-fg); }
+:root[data-epoch-material="instrument"] .term > :is(input,button,.urlview,.becho,.preview-controls,.meter,.findtools,.working,.tkstrip,.restyle-strip),
+:root[data-epoch-material="instrument"] .term > :is(button,.urlview,.becho,.preview-controls,.meter,.findtools,.working,.tkstrip,.restyle-strip) :is(span,button,kbd,svg,input),
+:root[data-epoch-material="instrument"] .term .tkwrap > button { color: var(--m-field-fg); caret-color: var(--m-field-fg); }
+:root[data-epoch-material="instrument"] .term > input::placeholder,
+:root[data-epoch-material="instrument"] .term #handNote::placeholder { color: #c8c5bc; opacity: 1; }
+:root[data-epoch-material="instrument"] .term > :is(.meter,.findtools,.working,.tkstrip) :is(.modetag,.count,.wt,kbd),
+:root[data-epoch-material="instrument"] .term > .urlview :is(.s,.p,.i) { color: #c8c5bc; opacity: 1; }
+:root[data-epoch-material="instrument"] .term > :is(button,.meter,.findtools,.tkstrip,.restyle-strip) :is(button,kbd),
+:root[data-epoch-material="instrument"] .term > button { border-color: transparent; }
+:root[data-epoch-material="instrument"] .term > button:is(:hover,[aria-pressed="true"],[aria-expanded="true"]),
+:root[data-epoch-material="instrument"] .term > :is(.meter,.findtools,.tkstrip,.restyle-strip) button:hover { background-color: #353530; color: var(--m-field-fg); }
+:root[data-epoch-material="instrument"] .term #cmd::selection { background: #f0ede4; color: #151513; }
+:root[data-epoch-material="instrument"] .term #handBack { background: var(--m-lead-bg); color: var(--m-lead-fg); }
+:root[data-epoch-material="instrument"] .term #handBack :is(span,kbd) { color: var(--m-lead-fg); }
 /* Orange is a lamp or key, never low-contrast text on metal. */
-:root[data-dot-material="instrument"] :is(#menu,#suggest,#commandPopover,#tabSearch,#list,#profileMenu,#shieldMenu,#quickSettings,#aiPopover,.agent,.pcard,.confirm) :is(a,.n,.c,.ico,.ptext,.t,.u,mark) { color: var(--fg); }
-:root[data-dot-material="instrument"] :is(#aiMessage,.chip,.restyle-strip,#watch[aria-pressed="true"]) { color: var(--fg); }
-:root[data-dot-material="instrument"] .term > :is(.chip,.restyle-strip),
-:root[data-dot-material="instrument"] .term #watch[aria-pressed="true"],
-:root[data-dot-material="instrument"] .pcard .prompt-field { color: var(--m-field-fg); }
-:root[data-dot-material="instrument"] .term > .urlview > span { color: #c8c5bc; }
-:root[data-dot-material="instrument"] .term > .urlview .h { color: var(--m-field-fg); }
-:root[data-dot-material="instrument"] .term :is(#echo,#pluginPreview) button { color: var(--m-field-fg); background: #353530; }
-:root[data-dot-material="instrument"] :is(#panelEditorMessage,#phoneMessage,.confirm .what b,.tab .pipmark,.icon[aria-pressed="true"],#sidebarStrip button[aria-pressed="true"],#panelToolbar button[aria-pressed="true"]) { color: var(--fg); }
-:root[data-dot-material="instrument"] .term > :is(button,.tkstrip,.restyle-strip) :focus-visible,
-:root[data-dot-material="instrument"] .term > button:focus-visible { outline-color: #c8c5bc; }
-:root[data-dot-material="instrument"] .xbadge { color: var(--fg); }
+:root[data-epoch-material="instrument"] :is(#menu,#suggest,#commandPopover,#tabSearch,#list,#profileMenu,#shieldMenu,#quickSettings,#aiPopover,.agent,.pcard,.confirm) :is(a,.n,.c,.ico,.ptext,.t,.u,mark) { color: var(--fg); }
+:root[data-epoch-material="instrument"] :is(#aiMessage,.chip,.restyle-strip,#watch[aria-pressed="true"]) { color: var(--fg); }
+:root[data-epoch-material="instrument"] .term > :is(.chip,.restyle-strip),
+:root[data-epoch-material="instrument"] .term #watch[aria-pressed="true"],
+:root[data-epoch-material="instrument"] .pcard .prompt-field { color: var(--m-field-fg); }
+:root[data-epoch-material="instrument"] .term > .urlview > span { color: #c8c5bc; }
+:root[data-epoch-material="instrument"] .term > .urlview .h { color: var(--m-field-fg); }
+:root[data-epoch-material="instrument"] .term :is(#echo,#pluginPreview) button { color: var(--m-field-fg); background: #353530; }
+:root[data-epoch-material="instrument"] :is(#panelEditorMessage,#phoneMessage,.confirm .what b,.tab .pipmark,.icon[aria-pressed="true"],#sidebarStrip button[aria-pressed="true"],#panelToolbar button[aria-pressed="true"]) { color: var(--fg); }
+:root[data-epoch-material="instrument"] .term > :is(button,.tkstrip,.restyle-strip) :focus-visible,
+:root[data-epoch-material="instrument"] .term > button:focus-visible { outline-color: #c8c5bc; }
+:root[data-epoch-material="instrument"] .xbadge { color: var(--fg); }
 /* Match ID-scoped active/hover colours in the existing address controls. */
-:root[data-dot-material="instrument"] .term > :is(#cmd,#key,#find,#reload,#barMode,#pip,#zoom,#dl,#extAdd,#commandButton,#teachRecord,#watch,#stop,#readerBook,#translationOffer,#localFile,#blocked,#skipTransition),
-:root[data-dot-material="instrument"] .term :is(#spend,#mode,#findCount,#findPrev,#findNext,#findClose,#takeoverText,#handNote,#showTab,#keepTab,#working,#echo,#pluginPreview,#takeOver) { color: var(--m-field-fg); }
-:root[data-dot-material="instrument"] .term #siteStyleKeep { background: var(--m-lead-bg); color: var(--m-lead-fg); }
-:root[data-dot-material="instrument"] #externalAppChip > span:last-child { color: var(--fg); }
-:root[data-dot-material="instrument"] #swipe :is(#fill,#arrow) { stroke: var(--accent); }
-:root[data-dot-material="instrument"] .term #dl .downloads-count { background: var(--m-field-quiet); color: var(--m-field-bg); }
-:root[data-dot-material="instrument"] .term #dl .downloads-ring { background: conic-gradient(currentColor var(--download-progress), #85837c 0); }
-:root[data-dot-material="instrument"] :is(#ghosts.lit,.ghost-count,.lab-on .lab-toggle,.mini-mark) { color: var(--fg); }
+:root[data-epoch-material="instrument"] .term > :is(#cmd,#key,#find,#reload,#barMode,#pip,#zoom,#dl,#extAdd,#commandButton,#teachRecord,#watch,#stop,#readerBook,#translationOffer,#localFile,#blocked,#skipTransition),
+:root[data-epoch-material="instrument"] .term :is(#spend,#mode,#findCount,#findPrev,#findNext,#findClose,#takeoverText,#handNote,#showTab,#keepTab,#working,#echo,#pluginPreview,#takeOver) { color: var(--m-field-fg); }
+:root[data-epoch-material="instrument"] .term #siteStyleKeep { background: var(--m-lead-bg); color: var(--m-lead-fg); }
+:root[data-epoch-material="instrument"] #externalAppChip > span:last-child { color: var(--fg); }
+:root[data-epoch-material="instrument"] #swipe :is(#fill,#arrow) { stroke: var(--accent); }
+:root[data-epoch-material="instrument"] .term #dl .downloads-count { background: var(--m-field-quiet); color: var(--m-field-bg); }
+:root[data-epoch-material="instrument"] .term #dl .downloads-ring { background: conic-gradient(currentColor var(--download-progress), #85837c 0); }
+:root[data-epoch-material="instrument"] :is(#ghosts.lit,.ghost-count,.lab-on .lab-toggle,.mini-mark) { color: var(--fg); }
 
 /* Black anodised metal: the display stays recessed below both brushed metal endpoints. */
-:root[data-dot-material="instrument"][data-dot-scheme="dark"] {
+:root[data-epoch-material="instrument"][data-epoch-scheme="dark"] {
   --m-bar: repeating-linear-gradient(90deg, #ffffff08 0 1px, transparent 1px 3px), linear-gradient(var(--panel), var(--bg));
   --m-pop: linear-gradient(var(--panel), var(--bg));
   --m-card: linear-gradient(var(--panel), var(--bg));
@@ -106,6 +106,6 @@
   --m-tint-bg: var(--panel);
   --m-drop-bg: color-mix(in srgb, var(--panel) 50%, transparent);
 }
-:root[data-dot-material="instrument"][data-dot-scheme="dark"] .bar { box-shadow: inset 0 1px 0 #ffffff24, inset 0 -1px 0 #0008, 0 3px 8px #0006; }
-:root[data-dot-material="instrument"][data-dot-scheme="dark"] .tab .led { background: var(--muted); }
-:root[data-dot-material="instrument"][data-dot-scheme="dark"] .tab:is([aria-selected="true"],.loading,.home) .led { background: var(--accent); }
+:root[data-epoch-material="instrument"][data-epoch-scheme="dark"] .bar { box-shadow: inset 0 1px 0 #ffffff24, inset 0 -1px 0 #0008, 0 3px 8px #0006; }
+:root[data-epoch-material="instrument"][data-epoch-scheme="dark"] .tab .led { background: var(--muted); }
+:root[data-epoch-material="instrument"][data-epoch-scheme="dark"] .tab:is([aria-selected="true"],.loading,.home) .led { background: var(--accent); }

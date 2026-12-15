@@ -19,7 +19,7 @@ const OFF_CHANNELS = Object.freeze(['welcome:choose', 'viz:lyrics', 'visualizer:
   'plugins:set', 'plugins:configure', 'plugins:patch', 'plugins:resolve', 'plugins:restore', 'plugins:undo',
   'plugins:restore-look', 'plugins:preview', 'plugins:preview-resolve', 'plugins:close-preview', 'plugins:review-skill',
   'plugins:command', 'ai:set-price', 'ai:key-expiry', 'settings:pick-downloads-dir', 'usage:caps', 'usage:plans', 'looks:change',
-  'site-app:', 'site-apps:', 'phone:send', 'extensions:', 'dot:store-call', 'wallet:', 'sidebar:toggle', 'sidebar:open', 'sidebar:menu', 'sidebar:configure', 'sidebar:resize', 'sidebar:action', 'sidebar:edit', 'sidebar:save', 'sidebar:cancel-edit', 'replays:', 'passwords:', 'recall:', 'write-ai:', 'accounts:', 'media:generate-image', 'media:edit-image', 'image:open-art', 'image:library', 'image:read-art', 'image:generate', 'image:save-library', 'image:use-art', 'image:edit', 'image:describe-page', 'external-apps:remove', 'ai:recommended', 'schedules:', 'widget:action', 'lab-workspaces:', 'google-signin:import']); // 70: recall stores page text; AI where you type is never offered in private windows // 42: saved cards and addresses are the parent's (settings only); 31: Electron cannot load an extension into an in-memory session, and an install writes the parent's list; 34's page channel refuses incognito itself // §311: incognito stays single-window (no tear-off/meld)
+  'site-app:', 'site-apps:', 'phone:send', 'extensions:', 'epoch:store-call', 'wallet:', 'sidebar:toggle', 'sidebar:open', 'sidebar:menu', 'sidebar:configure', 'sidebar:resize', 'sidebar:action', 'sidebar:edit', 'sidebar:save', 'sidebar:cancel-edit', 'replays:', 'passwords:', 'recall:', 'write-ai:', 'accounts:', 'media:generate-image', 'media:edit-image', 'image:open-art', 'image:library', 'image:read-art', 'image:generate', 'image:save-library', 'image:use-art', 'image:edit', 'image:describe-page', 'external-apps:remove', 'ai:recommended', 'schedules:', 'widget:action', 'lab-workspaces:', 'google-signin:import']); // 70: recall stores page text; AI where you type is never offered in private windows // 42: saved cards and addresses are the parent's (settings only); 31: Electron cannot load an extension into an in-memory session, and an install writes the parent's list; 34's page channel refuses incognito itself // §311: incognito stays single-window (no tear-off/meld)
 /** Stopping never calls a model, so it works with AI off (the owner may turn AI off while a run goes on). */
 const STOPS = new Set(['agent:stop', 'chat:stop', 'ghosts:stop', 'takeover:stop']);
 const STAGING = 'downloads-staging-incognito'; // <B.dir>/<STAGING>/<Pi.id>/ holds the window's .part files (downloads.js)
@@ -191,7 +191,7 @@ if (require.main === module) {
   for (const ch of found) assert.ok(listed(OFF_CHANNELS, ch) || listed(AI_CHANNELS, ch) || listed(MEMORY, ch) || ALLOWED.has(ch), `${ch}: add it to AI_CHANNELS, OFF_CHANNELS or the allowed list`);
   for (const e of [...AI_CHANNELS, ...OFF_CHANNELS, ...MEMORY, ...ALLOWED]) assert.ok(e.endsWith(':') ? [...found].some(c => c.startsWith(e)) : found.has(e), `${e} is not registered anywhere`);
 
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-incognito-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-incognito-'));
   const tree = d => fs.readdirSync(d, { recursive: true }).sort().join('\n');
   const errWrite = process.stderr.write.bind(process.stderr);
   (async () => {

@@ -43,7 +43,7 @@ async function withVerifiedInstaller(bundle, filename, bytes, publish, tools = {
     throw new Error('Invalid installer PE header or filename');
   checkX64(path.join(bundle, 'Epoch Browser.exe'));
   const zip = tools.sevenZip || await require('app-builder-lib/out/toolsets/7zip').getPath7za();
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-win-check-'));
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-win-check-'));
   const setup = path.join(temp, filename), archive = path.join(temp, 'app.7z');
   function run(args, cwd = temp, out = 'pipe') {
     try {

@@ -77,7 +77,7 @@ async function run() {
   const read = () => ({ text: 'private trap', url: wc.url });
   wc.inPage('https://store.test/login');
   const refused = vm.runInNewContext(`(${guardedRead})('https://store.test/mac',[],(${refusal}),false,read)`, { URL, location: { href: wc.url }, document: { title: 'Store' }, read }); assert(!refused.ok); assert.match(refused.message, /Sign-in/);
-  for (const url of ['slack://open?team=T1', 'magnet:?xt=urn:btih:123', 'zoommtg://zoom.us/join', 'mailto:owner@example.test', 'tel:+123', 'spotify:track:123', 'vscode://file/x', 'dot-test-app://x']) assert(apps.classify(url), url);
+  for (const url of ['slack://open?team=T1', 'magnet:?xt=urn:btih:123', 'zoommtg://zoom.us/join', 'mailto:owner@example.test', 'tel:+123', 'spotify:track:123', 'vscode://file/x', 'epoch-test-app://x']) assert(apps.classify(url), url);
   for (const url of ['javascript:alert(1)', 'vbscript:x', 'data:text/plain,x', 'blob:https://a.test/x', 'file:///tmp/x', 'about:blank', 'chrome://x', 'chrome-extension://x', 'devtools://x', 'view-source:https://x', 'filesystem:x', 'epoch://settings', 'ws://x', 'wss://x', 'x-apple.systempreferences:x', 'http://x', 'https://x', 'slack://', 'slack://user:password@host', 'slack:%zz', 'slack:x\n', 'no scheme', 'slack:' + 'x'.repeat(2043)]) assert.equal(apps.classify(url), null, url.slice(0, 80));
   const symbols = require('../pages/panel-presets'); symbols.addMasks(require('../data/external-app-symbols.json')); assert(symbols.symbol('external-app').includes('<circle'));
   const base = { foreground: true, gestureAt: 1000, now: 1000 };
@@ -85,7 +85,7 @@ async function run() {
   assert.equal(apps.decision({ ...base, remembered: true }), 'open'); assert.equal(apps.decision({ ...base, remembered: true, private: true }), 'sheet');
   for (const flag of ['agent', 'internal']) assert.equal(apps.decision({ ...base, [flag]: true, remembered: true }), 'owner');
   for (const flags of [{ foreground: false }, { launched: true }]) assert.equal(apps.decision({ ...base, ...flags }), 'ignore');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w6-')), handlers = {}, calls = [], P = { dir, incognito: false };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-w6-')), handlers = {}, calls = [], P = { dir, incognito: false };
   const t = { id: 1, view: { webContents: wc }, gestureAt: Date.now(), gate: null }; let active = 1;
   const W = { profile: P, win: { isDestroyed: () => false, isFocused: () => false }, tabs: { activeId: () => active, wcOf: () => wc }, shellView: { webContents: { isDestroyed: () => false, send() {} } } };
   const meta = { W, profile: P };
@@ -95,45 +95,45 @@ async function run() {
   const reply = (open, remember = false, token = apps.state(W).token) => call('reply', { token, open, remember });
   try {
     assert.equal(handlers['external-apps:list'].from, 'settings'); assert.equal(handlers['external-apps:reply'].from, 'shell');
-    wc.commit('https://store.test/mac'); assert.equal((await apps.request(W, t, 'dot-test-app://x')).mode, 'sheet'); assert.equal(calls.length, 0);
+    wc.commit('https://store.test/mac'); assert.equal((await apps.request(W, t, 'epoch-test-app://x')).mode, 'sheet'); assert.equal(calls.length, 0);
     assert.equal((await call('reply', { token: apps.state(W).token, open: true, remember: false, url: 'slack://injected' })).error, 'bad-input');
-    await reply(true, true); assert.equal(calls.length, 1); assert.deepEqual(calls[0], ['dot-test-app://x', { activate: true }]);
-    assert.equal((await apps.request(W, t, 'dot-test-app://x')).error, 'already-offered');
+    await reply(true, true); assert.equal(calls.length, 1); assert.deepEqual(calls[0], ['epoch-test-app://x', { activate: true }]);
+    assert.equal((await apps.request(W, t, 'epoch-test-app://x')).error, 'already-offered');
     assert.equal(call('list').items.length, 1); assert(fs.existsSync(path.join(dir, 'external-apps.json')));
     apps._drop(P); assert.equal(call('list').items.length, 1, 'remembered allow reloads from its injected profile');
-    wc.commit(); t.gestureAt = 0; assert((await apps.request(W, t, 'dot-test-app://x')).ok); assert.equal(calls.length, 2, 'remembered opens once after a new document');
+    wc.commit(); t.gestureAt = 0; assert((await apps.request(W, t, 'epoch-test-app://x')).ok); assert.equal(calls.length, 2, 'remembered opens once after a new document');
     const disk = require('../store'), write = disk.writePrivate;
     try {
       disk.writePrivate = () => false;
-      assert.equal(call('remove', { origin: 'https://store.test', scheme: 'dot-test-app' }).error, 'save');
+      assert.equal(call('remove', { origin: 'https://store.test', scheme: 'epoch-test-app' }).error, 'save');
       assert(call('list').items[0].pendingRemoval);
       wc.commit();
-      assert.equal((await apps.request(W, t, 'dot-test-app://x')).mode, 'chip', 'failed removal blocks automatic opens');
+      assert.equal((await apps.request(W, t, 'epoch-test-app://x')).mode, 'chip', 'failed removal blocks automatic opens');
       await reply(false); assert.equal(calls.length, 2);
     } finally { disk.writePrivate = write; }
-    await call('remove', { origin: 'https://store.test', scheme: 'dot-test-app' }); wc.commit();
+    await call('remove', { origin: 'https://store.test', scheme: 'epoch-test-app' }); wc.commit();
     apps._drop(P); assert.deepEqual(call('list').items, [], 'retry removed the grant from disk');
-    assert.equal((await apps.request(W, t, 'dot-test-app://x')).mode, 'chip'); assert.equal(calls.length, 2); await reply(false);
-    t.gestureAt = Date.now(); await apps.request(W, t, 'dot-test-app://x'); const token = apps.state(W).token; wc.commit(); assert.equal((await reply(true, false, token)).error, 'expired'); assert.equal(calls.length, 2);
-    await apps.request(W, t, 'dot-test-app://x'); const now = Date.now; Date.now = () => now() + apps.TTL + 1; try { assert(apps.state(W).closed); } finally { Date.now = now; }
-    wc.commit(); t.gate = () => true; assert.equal((await apps.request(W, t, 'dot-test-app://x')).message, apps.OWNER); t.gate = null;
-    active = 2; assert.equal((await apps.request(W, t, 'dot-test-app://x')).error, 'no-page'); active = 1;
+    assert.equal((await apps.request(W, t, 'epoch-test-app://x')).mode, 'chip'); assert.equal(calls.length, 2); await reply(false);
+    t.gestureAt = Date.now(); await apps.request(W, t, 'epoch-test-app://x'); const token = apps.state(W).token; wc.commit(); assert.equal((await reply(true, false, token)).error, 'expired'); assert.equal(calls.length, 2);
+    await apps.request(W, t, 'epoch-test-app://x'); const now = Date.now; Date.now = () => now() + apps.TTL + 1; try { assert(apps.state(W).closed); } finally { Date.now = now; }
+    wc.commit(); t.gate = () => true; assert.equal((await apps.request(W, t, 'epoch-test-app://x')).message, apps.OWNER); t.gate = null;
+    active = 2; assert.equal((await apps.request(W, t, 'epoch-test-app://x')).error, 'no-page'); active = 1;
     const privateDir = path.join(dir, 'private'); W.profile = { dir: privateDir, incognito: true }; const privateMeta = { W, profile: W.profile };
-    wc.commit(); await apps.request(W, t, 'dot-test-app://x'); assert(apps.state(W).private); assert.equal((await call('reply', { token: apps.state(W).token, open: true, remember: true }, privateMeta)).error, 'bad-input'); await reply(true); assert(!fs.existsSync(privateDir)); assert.deepEqual(call('list', {}, privateMeta).items, []);
+    wc.commit(); await apps.request(W, t, 'epoch-test-app://x'); assert(apps.state(W).private); assert.equal((await call('reply', { token: apps.state(W).token, open: true, remember: true }, privateMeta)).error, 'bad-input'); await reply(true); assert(!fs.existsSync(privateDir)); assert.deepEqual(call('list', {}, privateMeta).items, []);
     W.profile = P; wc.commit(); apps._setDeps({ name: () => '', open: async () => assert.fail('No handler may launch') });
     assert.equal((await apps.request(W, t, 'slack://x')).mode, 'notice'); assert.equal(apps.state(W).message, 'No app opens slack: links'); assert.equal((await apps.request(W, t, 'slack://x')).error, 'already-offered'); await reply(false);
     const notices = [];
     W.shellView.webContents.send = (channel, value) => { if (channel === 'ui:echo') notices.push(value.text); };
     wc.commit(); t.gestureAt = Date.now();
     apps._setDeps({ name: () => 'Test app', open: async () => { throw Error('fixture'); } });
-    await apps.request(W, t, 'dot-test-app://x');
+    await apps.request(W, t, 'epoch-test-app://x');
     assert.equal((await reply(true, true)).error, 'unavailable');
     assert.match(notices.pop(), /Could not open/);
     assert.deepEqual(call('list').items, [], 'a failed open cannot install a grant');
     wc.commit();
     let attempts = 0;
     apps._setDeps({ name: () => 'Test app', open: async () => { attempts++; } });
-    await apps.request(W, t, 'dot-test-app://x');
+    await apps.request(W, t, 'epoch-test-app://x');
     try {
       disk.writePrivate = () => { throw Error('fixture'); };
       assert.equal((await reply(true, true)).remembered, false);
@@ -141,7 +141,7 @@ async function run() {
     assert.match(notices.pop(), /Opened once/);
     assert.deepEqual(call('list').items, []);
     wc.commit(); t.gestureAt = 0;
-    assert.equal((await apps.request(W, t, 'dot-test-app://x')).mode, 'chip');
+    assert.equal((await apps.request(W, t, 'epoch-test-app://x')).mode, 'chip');
     assert.equal(attempts, 1); await reply(false);
     const shell = {}, fakeCalls = require('../external-apps-test').install(shell); await shell.openExternal('slack://x'); shell.showItemInFolder('/synthetic'); assert.equal(fakeCalls.length, 2);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }

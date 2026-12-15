@@ -1,7 +1,7 @@
 /* Named designs (§165): card tokens and a few type rules over the shared template chrome. Explicit looks still win: they are inline card tokens. */
 :root { --design-shadow:#0000005c; --design-warm:#c49a5c; --design-paper:#1f1b16; --design-desk:#0f0d0a; }
-:root[data-dot-theme=dot-light] { --design-shadow:#3028181f; --design-paper:#fdfaf3; --design-desk:#ece6d9; }
-@media(prefers-color-scheme:light) { :root:not([data-dot-theme]) { --design-shadow:#3028181f; --design-paper:#fdfaf3; --design-desk:#ece6d9; } }
+:root[data-epoch-theme=dot-light] { --design-shadow:#3028181f; --design-paper:#fdfaf3; --design-desk:#ece6d9; }
+@media(prefers-color-scheme:light) { :root:not([data-epoch-theme]) { --design-shadow:#3028181f; --design-paper:#fdfaf3; --design-desk:#ece6d9; } }
 
 /* Glass: real frosted glass. A glass dashboard paints a soft field behind its grid so the frost has something to blur. */
 .widget-card[data-preset=glass] { background:color-mix(in srgb,var(--panel) 56%,transparent); border-color:color-mix(in srgb,var(--fg) 13%,transparent); border-radius:20px; -webkit-backdrop-filter:blur(28px) saturate(160%); backdrop-filter:blur(28px) saturate(160%); box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 9%,transparent),0 16px 40px -20px var(--design-shadow); }

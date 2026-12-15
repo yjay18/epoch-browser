@@ -82,7 +82,7 @@ module.exports = async h => {
   try {
     // =========================== picture in picture (25.3), fake mode: never a real floating window ===========================
     if (part('pip')) {
-      const marked = wc => wc.mainFrame.executeJavaScript(`!!document.querySelector('[data-dot-pip="1"]')`);
+      const marked = wc => wc.mainFrame.executeJavaScript(`!!document.querySelector('[data-epoch-pip="1"]')`);
       check('picture in picture uses its fake in tests (no floating window ever opens)', pip._fake() === true);
       const A = open(at('127.0.0.1', '/d1/video'));
       check('a playing video marks its tab and shows the bar\'s picture-in-picture button', !!await until(() => st(A).video === true, 12000)
@@ -138,7 +138,7 @@ module.exports = async h => {
       navExtras.contextMenuItems(E, { mediaType: 'video', mediaFlags: { canShowPictureInPicture: true }, editFlags: {}, x: 10, y: 10, frame: frame() }, P0)
         .find(i => i.label === 'Picture in picture').click();
       check('the right-clicked video in the frame pops out from its context menu', !!await until(() => st(E).pip === true)
-        && await frame().executeJavaScript(`!!document.querySelector('[data-dot-pip="1"]')`), st(E));
+        && await frame().executeJavaScript(`!!document.querySelector('[data-epoch-pip="1"]')`), st(E));
       await pip.toggle(P0, E); await until(() => st(E).pip === false);
       // a hostile embed that moves the whole tab once it has an activation: auto picture in picture never gives it one
       const N = open(at('news.test', '/d1/news')); await until(() => st(N).video === true, 12000); await ownerClick(W(N));

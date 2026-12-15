@@ -1,7 +1,7 @@
 // Plain Node only: §154's Yes cards on skill calls, with temp profiles and fake prompts.
 'use strict';
 const a = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), os = require('node:os');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w19-')), P = { id: 'w19agent', name: 'A', dir: path.join(root, 'A') };
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-w19-')), P = { id: 'w19agent', name: 'A', dir: path.join(root, 'A') };
 fs.mkdirSync(P.dir);
 const skills = require('../skills'), settings = require('../settings-store'), docs = require('../docs');
 (async () => {

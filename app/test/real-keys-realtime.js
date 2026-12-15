@@ -8,7 +8,7 @@ module.exports = async function run(options, { loadKeys, ENV_FILE }) {
   const { app, BrowserWindow, session } = require('electron'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
   if (!app) throw Error('Run the realtime task with Electron');
   if (app.isReady()) throw Error('Run realtime in a fresh test process');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-realtime-probe-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-realtime-probe-'));
   app.setPath('userData', dir); app.commandLine.appendSwitch('use-mock-keychain'); app.commandLine.appendSwitch('disable-background-networking');
   if (process.platform === 'darwin') { app.setActivationPolicy?.('prohibited'); app.dock?.hide(); }
   const keys = loadKeys(options.env || ENV_FILE), key = keys._get('OPENAI_API_KEY');

@@ -1,7 +1,7 @@
 // Only the two local image pages receive these fixed owner actions. Main validates main frame/profile again.
 'use strict';
 const { contextBridge, ipcRenderer } = require('electron');
-const trustedPage = ipcRenderer.sendSync('dot:internal-page');
+const trustedPage = ipcRenderer.sendSync('epoch:internal-page');
 if (['pages/art.html', 'pages/image-edit.html'].includes(trustedPage)) {
   const call = (channel, payload = {}) => ipcRenderer.invoke(channel, payload);
   contextBridge.exposeInMainWorld('dotImage', {

@@ -10,8 +10,8 @@
   const make = (tag, cls, text) => { const n = document.createElement(tag); n.className = cls || ''; if (text) n.textContent = text; return n; };
   button.className = 'icon downloads-button'; button.type = 'button'; button.setAttribute('aria-haspopup', 'dialog'); button.setAttribute('aria-controls', 'downloadsPanel'); button.setAttribute('aria-expanded', 'false');
   const ring = make('span', 'downloads-ring'), mark = make('span', 'downloads-glyph'), count = make('span', 'downloads-count'); count.hidden = true; button.replaceChildren(ring, mark, count);
-  const panel = make('section', 'downloads-panel dot-floating'); panel.id = 'downloadsPanel'; panel.hidden = true; panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', 'Downloads');
-  const head = make('header', 'dot-card-header'), title = make('strong', '', 'Downloads');
+  const panel = make('section', 'downloads-panel epoch-floating'); panel.id = 'downloadsPanel'; panel.hidden = true; panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', 'Downloads');
+  const head = make('header', 'epoch-card-header'), title = make('strong', '', 'Downloads');
   head.append(title); const rows = make('ol', 'downloads-rows'), empty = make('p', 'download-empty', 'No downloads yet'), status = make('p', 'download-message'); status.setAttribute('role', 'status');
   const foot = make('footer'); panel.append(head, rows, empty, status, foot); document.body.append(panel);
   const tracker = DotDownloadsRows.listTracker();

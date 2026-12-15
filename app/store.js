@@ -130,7 +130,7 @@ async function readSealed(file, safe, maxBytes = 64 * 1024 * 1024) {
   catch (e) { if (e.code === 'ENOENT') return { state: 'none' }; if (e.code) return { state: 'locked' }; } // 155: a failed read is not damage
   if (buf) { try { return { state: 'ok', data: JSON.parse((await safe.decryptStringAsync(buf)).result) }; } catch {} }
   let works = false; // a Keychain that round-trips now means the file itself is bad; one that does not is only locked
-  try { works = !!(await safe.isAsyncEncryptionAvailable()) && (await safe.decryptStringAsync(await safe.encryptStringAsync('dot'))).result === 'dot'; } catch {}
+  try { works = !!(await safe.isAsyncEncryptionAvailable()) && (await safe.decryptStringAsync(await safe.encryptStringAsync('epoch'))).result === 'epoch'; } catch {}
   if (!works) return { state: 'locked' };
   setAside(file);
   return { state: 'reset' };
@@ -142,18 +142,18 @@ module.exports = { writePrivate, writeSoon, flushSoon, readJson, readSealed, set
 if (require.main === module) {
   const assert = require('node:assert/strict');
   const os = require('node:os');
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-store-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-store-'));
   try {
     const f = path.join(EPHEMERAL_ROOT, 'incognito-abcdefgh', 'history.json');
     assert.ok(isEphemeral(f) && isEphemeral(EPHEMERAL_ROOT) && !isEphemeral(EPHEMERAL_ROOT + 'x/a') && !isEphemeral(path.join(tmp, 'a')));
     // Windows rules (§283): the root under Epoch Browser.exe matches joined paths with either separator and nothing beside it.
-    const w = path.win32, winRoot = w.join('C:\\Users\\o\\AppData\\Local\\Programs\\Epoch Browser\\Epoch Browser.exe', 'dot-incognito');
+    const w = path.win32, winRoot = w.join('C:\\Users\\o\\AppData\\Local\\Programs\\Epoch Browser\\Epoch Browser.exe', 'epoch-incognito');
     const winEphemeral = ephemeralIn(w, winRoot);
     assert.ok(winEphemeral(w.join(winRoot, 'incognito-abcdefgh', 'history.json')) && winEphemeral(winRoot + '/incognito-abcdefgh/a.json') &&
-      !winEphemeral(winRoot + 'x\\a') && !winEphemeral('C:\\dev\\null\\dot-incognito\\a') && !winEphemeral(w.join('C:\\Users\\o', 'a')));
-    assert.ok(!ephemeralIn(w, winRoot)('\\dev\\null\\dot-incognito\\incognito-x\\history.json'), 'the old POSIX root is no longer special on Windows');
+      !winEphemeral(winRoot + 'x\\a') && !winEphemeral('C:\\dev\\null\\epoch-incognito\\a') && !winEphemeral(w.join('C:\\Users\\o', 'a')));
+    assert.ok(!ephemeralIn(w, winRoot)('\\dev\\null\\epoch-incognito\\incognito-x\\history.json'), 'the old POSIX root is no longer special on Windows');
     assert.ok(winEphemeral(winRoot.toUpperCase() + '\\incognito-x\\a.json') && winEphemeral(winRoot.toLowerCase()), 'Windows paths compare without case');
-    assert.ok(!ephemeralIn(path.posix, '/r/dot-incognito')('/R/dot-incognito/a'), 'POSIX paths keep their case');
+    assert.ok(!ephemeralIn(path.posix, '/r/epoch-incognito')('/R/epoch-incognito/a'), 'POSIX paths keep their case');
     writePrivate(f, '{"v":1}'); // no throw, nothing written
     assert.equal(readJson(f), undefined);
     assert.equal(readJson.damaged.size, 0, 'an incognito path is never reported as damaged');
@@ -173,7 +173,7 @@ if (require.main === module) {
     }
     const bad = path.join(tmp, 'bad.json'); fs.writeFileSync(bad, '{nope'); assert.equal(readJson(bad), undefined);
     assert.ok(readJson.damaged.has('bad.json') && fs.existsSync(bad + '.bad'), 'a parse failure is still set aside');
-    const later = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-soon-')), hf = path.join(later, 'h.json');
+    const later = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-soon-')), hf = path.join(later, 'h.json');
     (async () => { // §220: the latest of several background saves lands; flushSoon wins over one still on its way
       writeSoon(hf, '1'); writeSoon(hf, '2'); writeSoon(hf, '3');
       await new Promise(r => setTimeout(r, 200)); assert.equal(fs.readFileSync(hf, 'utf8'), '3');

@@ -157,7 +157,7 @@ if (require.main === module) {
   const os = require('node:os');
   const { pathToFileURL } = require('node:url');
   const paths = require('./paths');
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-print-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-print-'));
   // fake Electron for this check only: space sessions that record the spellchecker switch
   const mkSes = persistent => ({ spell: null, persistent, isPersistent() { return this.persistent; }, setSpellCheckerEnabled(v) { this.spell = v; } });
   require.cache[require.resolve('electron')] = { id: 'electron', filename: require.resolve('electron'), loaded: true,

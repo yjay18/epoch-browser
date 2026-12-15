@@ -311,7 +311,7 @@ module.exports = async ({ profile, win, shellView, tabs, layout, loaded, until, 
   const setLook = async (theme, mode, material) => {
     plugins.configure({ theme, mode, colors: {} });
     await until(`look ${theme} (${mode})`, () => S(
-      `document.documentElement.dataset.dotTheme === ${JSON.stringify(theme)} && document.documentElement.dataset.dotMaterial === ${JSON.stringify(material)} && document.documentElement.dataset.dotScheme === ${JSON.stringify(mode)}`
+      `document.documentElement.dataset.epochTheme === ${JSON.stringify(theme)} && document.documentElement.dataset.epochMaterial === ${JSON.stringify(material)} && document.documentElement.dataset.epochScheme === ${JSON.stringify(mode)}`
     ));
     layout();
     await fitWC(swc, shellView.getBounds());
@@ -380,7 +380,7 @@ module.exports = async ({ profile, win, shellView, tabs, layout, loaded, until, 
     const dwc = dockView().webContents, D = js => dwc.executeJavaScript(js, true);
     await until('chat dock ready', () => !dwc.isLoading() && D('typeof dotChat === "object" && typeof renderLog === "function" && typeof selectModel === "function"'));
     await looks.apply(dwc, profile, 'chat');
-    await until('chat dock Smoked dark', () => D('document.documentElement.dataset.dotMaterial === "smoked" && document.documentElement.dataset.dotScheme === "dark"'));
+    await until('chat dock Smoked dark', () => D('document.documentElement.dataset.epochMaterial === "smoked" && document.documentElement.dataset.epochScheme === "dark"'));
     await fitWC(dwc, dockView().getBounds());
     await fitWC(tabs.wcOf(railArticle), tabs.viewOf(railArticle).getBounds());
 
@@ -468,7 +468,7 @@ module.exports = async ({ profile, win, shellView, tabs, layout, loaded, until, 
     const gv = ghostView(), gwc = gv.webContents;
     await until('ghost panel loaded', () => !gwc.isLoading() && gwc.executeJavaScript('typeof refreshReplays === "function"'));
     await looks.apply(gwc, profile, 'ghosts');
-    await until('ghost panel Phosphor dark', () => gwc.executeJavaScript('document.documentElement.dataset.dotMaterial === "phosphor" && document.documentElement.dataset.dotScheme === "dark"'));
+    await until('ghost panel Phosphor dark', () => gwc.executeJavaScript('document.documentElement.dataset.epochMaterial === "phosphor" && document.documentElement.dataset.epochScheme === "dark"'));
     await fitWC(gwc, gv.getBounds());
 
     await until('three ghost thumbnails rendered', () => gwc.executeJavaScript(
@@ -549,7 +549,7 @@ module.exports = async ({ profile, win, shellView, tabs, layout, loaded, until, 
     const figWC = tabs.wcOf(figTab);
     figWC.setBackgroundThrottling(false);
     await looks.apply(figWC, profile, 'draw');
-    await until('note drawing ready', () => figWC.executeJavaScript('window.__drawReady === true && document.documentElement.dataset.dotMaterial === "instrument"'));
+    await until('note drawing ready', () => figWC.executeJavaScript('window.__drawReady === true && document.documentElement.dataset.epochMaterial === "instrument"'));
     await fitWC(figWC, tabs.viewOf(figTab).getBounds());
     for (const [k, m] of [['a', ['meta']], ['Right', []], ['Left', []]]) {
       for (const type of ['keyDown', 'keyUp']) figWC.sendInputEvent({ type, keyCode: k, modifiers: m });
@@ -581,7 +581,7 @@ module.exports = async ({ profile, win, shellView, tabs, layout, loaded, until, 
     await looks.apply(notesWC, profile, 'notes');
     await fitWC(notesWC, tabs.viewOf(notesTab).getBounds());
     await until('Notes workspace ready in Instrument light', () => notesWC.executeJavaScript(
-      `document.documentElement.dataset.dotMaterial === 'instrument' && document.documentElement.dataset.dotScheme === 'light' && document.querySelector('.doc-title')?.value === 'West Highland weekend' && !!document.querySelector('.doc-drawing img')?.src.startsWith('data:image/png;base64,') && document.querySelector('.doc-drawing img').naturalWidth > 0 && !!document.querySelector('.notes-backlinks button')`
+      `document.documentElement.dataset.epochMaterial === 'instrument' && document.documentElement.dataset.epochScheme === 'light' && document.querySelector('.doc-title')?.value === 'West Highland weekend' && !!document.querySelector('.doc-drawing img')?.src.startsWith('data:image/png;base64,') && document.querySelector('.doc-drawing img').naturalWidth > 0 && !!document.querySelector('.notes-backlinks button')`
     ));
     await notesWC.executeJavaScript('document.activeElement?.blur(); window.scrollTo(0, 0); true');
     await blurAll();
@@ -628,7 +628,7 @@ module.exports = async ({ profile, win, shellView, tabs, layout, loaded, until, 
     await looks.apply(drawWC, profile, 'draw');
     await fitWC(drawWC, tabs.viewOf(drawTab).getBounds());
     await until('Classic light /draw ready', () => drawWC.executeJavaScript(
-      `window.__drawReady === true && document.documentElement.dataset.dotTheme === 'dot-light' && window.DotDraw.state().count === ${builtBoard.elements.length}`
+      `window.__drawReady === true && document.documentElement.dataset.epochTheme === 'dot-light' && window.DotDraw.state().count === ${builtBoard.elements.length}`
     ));
     await until('/draw canvas painted', () => drawWC.executeJavaScript(`(() => {
       const c = document.querySelector('.draw-canvas'), ctx = c.getContext('2d');
@@ -650,7 +650,7 @@ module.exports = async ({ profile, win, shellView, tabs, layout, loaded, until, 
     // =========================================================================
     await setLook('dot-smoked', 'light', 'smoked');
     settings.set('aiFeatures', { enabled: false });
-    await until('AI off on shell', () => S('document.documentElement.dataset.dotAi === "off"'));
+    await until('AI off on shell', () => S('document.documentElement.dataset.epochAi === "off"'));
     await fitWC(swc, shellView.getBounds());
     const settingsTab = tabs.openSettings();
     openedTabs.push(settingsTab);
@@ -660,7 +660,7 @@ module.exports = async ({ profile, win, shellView, tabs, layout, loaded, until, 
     await settingsWC.executeJavaScript('openSettingsSection("ai"); window.scrollTo(0, 0); document.activeElement?.blur(); true');
     await fitWC(settingsWC, tabs.viewOf(settingsTab).getBounds());
     await until('Settings › AI in Smoked light with AI off', () => settingsWC.executeJavaScript(
-      'document.documentElement.dataset.dotAi === "off" && document.documentElement.dataset.dotMaterial === "smoked" && document.documentElement.dataset.dotScheme === "light" && !document.getElementById("s-ai").hidden && document.fonts.status === "loaded"'
+      'document.documentElement.dataset.epochAi === "off" && document.documentElement.dataset.epochMaterial === "smoked" && document.documentElement.dataset.epochScheme === "light" && !document.getElementById("s-ai").hidden && document.fonts.status === "loaded"'
     ));
     await blurAll();
     await sleep(settle);
@@ -668,7 +668,7 @@ module.exports = async ({ profile, win, shellView, tabs, layout, loaded, until, 
 
     await closeTabQuiet(settingsTab);
     settings.set('aiFeatures', { enabled: true });
-    await until('AI restored on shell', () => S('document.documentElement.dataset.dotAi === "on"'));
+    await until('AI restored on shell', () => S('document.documentElement.dataset.epochAi === "on"'));
 
     // =========================================================================
     // 7. Built in — Instrument, dark (Split view: Reader mode + playing PiP video)
@@ -682,7 +682,7 @@ module.exports = async ({ profile, win, shellView, tabs, layout, loaded, until, 
     const essayWC = tabs.wcOf(essayTab);
     await until('reader button available on essay', () => S('!document.getElementById("readerBook").hidden'));
     await S('dot.reading.reader()');
-    await until('reader mode active on essay', () => essayWC.executeJavaScript('!!document.querySelector("[data-dot-reader]")'));
+    await until('reader mode active on essay', () => essayWC.executeJavaScript('!!document.querySelector("[data-epoch-reader]")'));
 
     const filmTab = await openWeb('https://studioreel.tv/northern-joinery', true);
     const filmWC = tabs.wcOf(filmTab);

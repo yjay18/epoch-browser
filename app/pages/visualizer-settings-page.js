@@ -174,7 +174,7 @@
       if (controls[key].checked !== next) controls[key].checked = next;
     }
     showVersions(result.private ? 0 : Object.keys(saved.lyricRecordings || {}).length);
-    ensureAi(!result.private && document.documentElement.dataset.dotAi !== 'off');
+    ensureAi(!result.private && document.documentElement.dataset.epochAi !== 'off');
     ai?.updateLookup();
   }
   api.on('settings:changed', ({ key, value }) => {
@@ -182,7 +182,7 @@
     if (key === 'ai') void ai?.refreshModels();
   });
   api.on('keys:update', () => { void ai?.refreshKey(); void ai?.refreshModels(); });
-  new MutationObserver(() => render()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-dot-ai'] });
+  new MutationObserver(() => render()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-epoch-ai'] });
   motion.addEventListener('change', render);
   api.settings.get().then(result => {
     if (result.ok && !saved) { saved = result.settings.visualizer; void render(); }

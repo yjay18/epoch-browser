@@ -3,7 +3,7 @@
 set -eu
 root=$(git rev-parse --show-toplevel)
 cd "$root"
-snapshot=$(node -e 'process.stdout.write(require("node:fs").mkdtempSync(require("node:path").join(require("node:os").tmpdir(), "dot-docs-index-")))')
+snapshot=$(node -e 'process.stdout.write(require("node:fs").mkdtempSync(require("node:path").join(require("node:os").tmpdir(), "epoch-docs-index-")))')
 trap 'rm -rf "$snapshot"' 0
 trap 'exit 1' HUP INT TERM
 git checkout-index --all --prefix="$snapshot/"

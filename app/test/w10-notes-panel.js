@@ -17,7 +17,7 @@ require.cache[require.resolve('electron')] = { exports: { session: { fromPartiti
 const sidebar = require('../sidebar'), settings = require('../settings-store'), docs = require('../docs'), look = require('../looks'); look.attach = () => {};
 require('../media-player').refresh = () => {};
 const windowOf = profile => ({ profile, win: { getContentSize: () => [1200, 800], contentView: { addChildView() {}, removeChildView() {} } }, shellView: new View(), tabs: { internalContents: () => [], wcOf: () => ({ focus() {} }), activeId: () => 1 }, phasePrefs: {} });
-const temp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'dot-notes-panel-'));
+const temp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'epoch-notes-panel-'));
 (async () => {
  const profiles = require('../profiles'); profiles.register({ isTest: true, root: temp, handle() {} }); await profiles.init(temp);
  const P = profiles.fallback(), W = windowOf(P), other = windowOf(P), Pi = profiles.ephemeral(P), privateW = windowOf(Pi), handlers = new Map();

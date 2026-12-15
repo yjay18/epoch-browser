@@ -1561,7 +1561,7 @@ function createManager(o) {
     if (!t || !isWeb(t) || !(typeof v === 'number' && v >= 0 && v <= 1)) return false;
     t.volume = v === 1 ? null : v;
     const wc = t.view.webContents;
-    try { for (const f of wc.mainFrame.framesInSubtree) f.send('dot:volume', v); } catch {}
+    try { for (const f of wc.mainFrame.framesInSubtree) f.send('epoch:volume', v); } catch {}
     emit(); return true;
   }
   function pin(id, on) {
@@ -1971,7 +1971,7 @@ if (require.main === module) {
   }
   { // §153: production restore/navigation with disposable session data and fake views.
     const fs = require('node:fs'), vm = require('node:vm');
-    const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'dot-w18-home-'));
+    const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'epoch-w18-home-'));
     const H = createManager({ ...base, spaces: mkSpaces(['home', 'work'], 'persistent-'), onChange() {} });
     try {
       fs.writeFileSync(path.join(dir, 'session.json'), JSON.stringify({ v: 2, current: 'home', spaces: {
@@ -2886,7 +2886,7 @@ if (require.main === module) {
     assert.deepStrictEqual(R.savedHistoryOf(restored.id), history);
     R.activate(restored.id); assert.deepStrictEqual(R.wcOf(restored.id).restored, history);
     R.dispose();
-    const fs = require('node:fs'), root = fs.realpathSync.native(fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'dot-file-tabs-')));
+    const fs = require('node:fs'), root = fs.realpathSync.native(fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'epoch-file-tabs-')));
     const F = createManager({ ...base, profile: PA, spaces: mkSpaces(['home'], 'normal-'), onChange() {} });
     try {
       const one = path.join(root, 'one'), two = path.join(root, 'two'); fs.mkdirSync(one); fs.mkdirSync(two);
@@ -3007,7 +3007,7 @@ if (require.main === module) {
     }
     {
       const Home = require('./home-themes'), D = require('./dashboards'), profiles = require('./profiles'), fs = require('node:fs');
-      const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'dot-dashboard-lifetime-'));
+      const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'epoch-dashboard-lifetime-'));
       const profile = { id: 'dashboard-lifetime-fixture', name: 'Fixture', dir };
       const testWin = { ...win, isVisible: () => true, isMinimized: () => false, isDestroyed: () => false };
       const W = { win: testWin }, windowOf = profiles.windowOf;
@@ -3068,7 +3068,7 @@ if (require.main === module) {
     }
     {
       const Home = require('./home-themes'), D = require('./dashboards'), profiles = require('./profiles'), fs = require('node:fs');
-      const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'dot-presentation-'));
+      const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'epoch-presentation-'));
       const profile = { id: 'presentation-fixture', name: 'Fixture', dir };
       const testWin = { ...win, isVisible: () => true, isMinimized: () => false, isDestroyed: () => false };
       const T = createManager({ ...base, win: testWin, profile, spaces: mkSpaces(['home'], 'dotted-presentation-'), onChange() {} });

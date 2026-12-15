@@ -171,7 +171,7 @@ function register(c) {
 module.exports = { sweep, create, of, start, register, associate, recordings, RETENTIONS, RUN_CAP, TOTAL_CAP };
 if (require.main === module) {
   (async () => {
-    const assert = require('node:assert/strict'), os = require('node:os'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-replay-'));
+    const assert = require('node:assert/strict'), os = require('node:os'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-replay-'));
     let time = 1800000000000, retention = '1d';
     const safe = { isAsyncEncryptionAvailable: async () => true, encryptStringAsync: async s => Buffer.from('SEALED:' + Buffer.from(s).toString('base64')), decryptStringAsync: async b => ({ result: Buffer.from(b.toString().slice(7), 'base64').toString() }) };
     const opts = { safe: () => safe, now: () => time, prefs: () => ({ replay: retention }), runCap: 3000, totalCap: 7000 };

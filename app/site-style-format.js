@@ -135,7 +135,7 @@ function userCSS(value) {
   // Inserted as an author sheet (Electron 45's removeInsertedCSS leaves user-origin sheets applied, so Undo/Off failed).
   // Every declaration is important and the sheet is one cascade layer: layered important rules beat the site's unlayered
   // important rules, without changing the site's inline styles.
-  return '@layer dot-site-style{' + css(value).replace(/([^{}]+)\{([^{}]*)\}/g, (_all, head, body) => head + '{' + split(body, ';').filter(d => d.trim()).map(d => /!\s*important\s*$/i.test(d) ? d : d + '!important').join(';') + '}') + '}';
+  return '@layer epoch-site-style{' + css(value).replace(/([^{}]+)\{([^{}]*)\}/g, (_all, head, body) => head + '{' + split(body, ';').filter(d => d.trim()).map(d => /!\s*important\s*$/i.test(d) ? d : d + '!important').join(';') + '}') + '}';
 }
 const restyleCommand = text => typeof text === 'string' && /^\/restyle(?:\s|$)/i.test(text.trim());
 function requested(text, existing = false, target = '') {

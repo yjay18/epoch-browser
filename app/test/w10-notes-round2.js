@@ -3,7 +3,7 @@
 const a = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { EventEmitter } = require('node:events');
 const docs = require('../docs'), disk = require('../store');
 module.exports = async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w10-round2-')), P = { id: 'w10-round2', dir }, originalWrite = disk.writePrivate;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-w10-round2-')), P = { id: 'w10-round2', dir }, originalWrite = disk.writePrivate;
   try {
     const handlers = new Map(); docs.register({ handle: (name, fn, from) => handlers.set(name, { fn, from }), windows: () => [] });
     const meta = { profile: P, sender: new EventEmitter() }, other = { profile: P, sender: new EventEmitter() };

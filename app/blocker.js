@@ -621,7 +621,7 @@ function register(ctx) {
   ctx.handle('blocker:status', () => status(), ['shell', 'settings']);
   // the page preload's one sync IPC (33): every return path answers, or the frame would wait
   const { ipcMain } = require('electron');
-  if (ipcMain && typeof ipcMain.on === 'function') ipcMain.on('dot:scriptlets', e => { e.returnValue = scriptletsForFrame(e.sender, e.senderFrame); });
+  if (ipcMain && typeof ipcMain.on === 'function') ipcMain.on('epoch:scriptlets', e => { e.returnValue = scriptletsForFrame(e.sender, e.senderFrame); });
   ctx.handle('blocker:update', () => update(), 'settings');
   if (S.root) setImmediate(() => load().then(() => S.isTest ? schedule() : require('./first-web-page').ready.then(schedule)));
 }
@@ -822,7 +822,7 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
   await assert.rejects(buildInWorker([{ id: 'x', file: path.join(FIX, 'missing.txt') }]), /ENOENT/);
 
   // ---- cache: shipped → cached → loaded; a damaged, mismatched or older cache falls back to the shipped lists ----
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-blocker-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-blocker-'));
   Object.assign(S, { root: tmp, shippedDir: FIX, engine: null, meta: null, isTest: true, list });
   const bin = path.join(tmp, 'Shared', 'adblock', 'engine.bin'), lj = path.join(tmp, 'Shared', 'adblock', 'lists.json');
   const shippedAt = Date.parse('2026-10-01T00:00:00.000Z');

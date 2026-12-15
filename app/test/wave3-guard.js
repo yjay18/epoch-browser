@@ -6,7 +6,7 @@ const http = require('node:http'), crypto = require('node:crypto'), { EventEmitt
 const settings = require('../settings-store'), profiles = require('../profiles');
 const dns = require('../secure-dns'), guard = require('../privacy-guard'), https = require('../https-only'), health = require('../password-health');
 const { inPage, bannerChoice, BANNERS, cookieBanners } = require('../preload-page');
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-wave3-guard-'));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-wave3-guard-'));
 const A = { id: 'a', dir: path.join(dir, 'A') }, B = { id: 'b', dir: path.join(dir, 'B') };
 fs.mkdirSync(A.dir); fs.mkdirSync(B.dir);
 

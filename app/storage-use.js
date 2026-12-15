@@ -28,7 +28,7 @@ module.exports = { sizes, dirBytes, register };
 
 if (require.main === module) {
   const assert = require('node:assert/strict'), os = require('node:os');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-storage-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-storage-'));
   try {
     fs.mkdirSync(path.join(dir, 'replays', 'run'), { recursive: true }); fs.writeFileSync(path.join(dir, 'replays', 'run', 'run.bin'), Buffer.alloc(1500));
     fs.mkdirSync(path.join(dir, 'recall')); fs.writeFileSync(path.join(dir, 'recall', 'a.bin'), Buffer.alloc(700));

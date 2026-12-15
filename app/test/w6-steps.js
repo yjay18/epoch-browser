@@ -66,7 +66,7 @@ async function main() {
   for (const name of ['create_schedule', 'list_schedules', 'pause_schedule', 'resume_schedule', 'delete_schedule', 'run_schedule_now']) assert.equal(steps.fromCall(name, {}).kind, 'schedule');
   for (let i = 0; i < 60; i++) { step = record.begin('read_page', {}); record.read({ title: 'Bounded ' + i, url: 'https://bounded.test/path' }); record.finish(step); }
   assert.equal(message.toolSteps.length, 50); assert.equal(message.toolSteps.at(-1).title, 'Bounded 59');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w6-steps-')), chat = require('../chat-store'); let store, privateStore;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-w6-steps-')), chat = require('../chat-store'); let store, privateStore;
   try {
     const safe = { isAsyncEncryptionAvailable: async () => true, encryptStringAsync: async s => Buffer.from(s), decryptStringAsync: async b => ({ result: b.toString() }) };
     chat._setDeps({ safe: () => safe, settings: { get: key => key === 'chat.retention' ? 'forever' : undefined } });

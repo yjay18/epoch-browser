@@ -11,7 +11,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     ] });
     tab = tabs.create({ url: require('../tabs').CHAT_URL }); await loaded(tab); wc = tabs.wcOf(tab);
     await until('W9 Docs chat renderer', () => wc.executeJavaScript("typeof viewer!=='undefined'&&!!window.dotDocs"));
-    plugins.configure({ theme: 'dot-dark' }); await until('W9 Docs dark', () => wc.executeJavaScript("document.documentElement.dataset.dotTheme==='dot-dark'"));
+    plugins.configure({ theme: 'dot-dark' }); await until('W9 Docs dark', () => wc.executeJavaScript("document.documentElement.dataset.epochTheme==='dot-dark'"));
     await fit(wc, tabs.viewOf(tab).getBounds());
     if (!await wc.executeJavaScript(`openChat('${chatId}')`)) throw Error('W9 Docs chat bind failed');
     const opened = await wc.executeJavaScript(`dotChat.openLink('epoch://docs/${doc.id}', '${chatId}')`);
@@ -23,7 +23,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     await shoot(p + 'w9-docs-report-dark');
     const W = require('../profiles').windowOf(profile);
     docTab = require('../docs').open(W, doc.id).tabId; await loaded(docTab); dwc = tabs.wcOf(docTab); await fit(dwc, tabs.viewOf(docTab).getBounds());
-    plugins.configure({ theme: 'dot-light' }); await until('W9 Docs light editor ready', () => dwc.executeJavaScript("document.documentElement.dataset.dotTheme==='dot-light'&&!!window.docsEditor&&document.querySelector('.doc-title').value==='A quieter web'"));
+    plugins.configure({ theme: 'dot-light' }); await until('W9 Docs light editor ready', () => dwc.executeJavaScript("document.documentElement.dataset.epochTheme==='dot-light'&&!!window.docsEditor&&document.querySelector('.doc-title').value==='A quieter web'"));
     await dwc.executeJavaScript('docsEditor.focus();true'); await sleep(settle); await shoot(p + 'w9-docs-edit-light');
   } finally {
     for (const content of [wc, dwc]) if (content && !content.isDestroyed()) await unfit(content).catch(() => {});

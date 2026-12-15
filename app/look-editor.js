@@ -26,7 +26,7 @@ async function change(P, request, { id, signal } = {}) {
 function register(c) { c.handle('looks:change', (p, { profile }) => change(profile, p.request, { id: p.id }), ['shell', 'settings', 'chat']); }
 module.exports = { TOOL, context, tool, change, register };
 if(require.main===module){
-  const a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os'),tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dot-look-'));
+  const a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os'),tmp=fs.mkdtempSync(path.join(os.tmpdir(),'epoch-look-'));
   (async()=>{const agent=require('./agent');try{
     const profiles=require('./profiles');await profiles.init(tmp);plugins.init(tmp);require('./usage').init(tmp);const P=profiles.fallback(),s=plugins.of(P);s.list();
     let calls=0, seen;

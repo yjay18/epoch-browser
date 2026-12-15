@@ -895,7 +895,7 @@ if (require.main === module) {
       }
       { // real vault (fake safeStorage): exact-origin matching when http + https exist on one site, and trimmed username
         const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
-        const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-af-vault-'));
+        const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-af-vault-'));
         const safe = {
           isAsyncEncryptionAvailable: async () => true,
           encryptStringAsync: async s => Buffer.from('FAKE:' + Buffer.from(s).toString('base64')),

@@ -222,7 +222,7 @@ module.exports = async ({ check, until, P0, mainExports, invoke, base, loaded })
     const themes = [];
     for (const theme of ['dot-dark','dot-light']) {
       prefs.configure({theme, auto:{...prefs.data.auto,mode:'off'}});
-      if (await until(()=>R('document.documentElement.dataset.dotTheme===' + JSON.stringify(theme)))) themes.push(theme);
+      if (await until(()=>R('document.documentElement.dataset.epochTheme===' + JSON.stringify(theme)))) themes.push(theme);
     }
     check('364 Resume follows dark and light changes with the reviewed window intact',
       themes.length===2 && await R("$('sessionTabs').textContent.includes('Afternoon tide')"));

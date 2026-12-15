@@ -8,7 +8,7 @@
 #voicePill button:focus-visible { outline:2px solid var(--accent); outline-offset:-1px; }
 #voicePill .voice-actions { display:flex; gap:8px; justify-content:flex-end; }
 #voicePill[data-phase=listening] { display:flex; align-items:center; gap:10px; width:fit-content; max-width:min(360px,calc(100vw - 24px)); padding:8px 14px; border-radius:999px; }
-#voicePill[data-phase=listening] .voice-top { display:contents; }#voicePill[data-phase=listening] :is(strong,.dot-card-glyph) { display:none; }
+#voicePill[data-phase=listening] .voice-top { display:contents; }#voicePill[data-phase=listening] :is(strong,.epoch-card-glyph) { display:none; }
 #voicePill[data-phase=listening] #voiceClose { order:3; }#voicePill[data-phase=listening] p { white-space:nowrap; font-size:13px; }
 body.bar-bottom #voicePill { top:auto; bottom:calc(var(--bar-h) + 10px); transform-origin:50% 100%; }
 @media(prefers-reduced-motion:reduce) { #voicePill { transform:none; transition:none; } }

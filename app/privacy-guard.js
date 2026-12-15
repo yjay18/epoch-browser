@@ -77,8 +77,8 @@ function setSite(P, kind, url, on) {
 function register() {
   const { ipcMain } = require('electron');
   if (!ipcMain || typeof ipcMain.on !== 'function') return;
-  ipcMain.on('dot:privacy', e => { e.returnValue = forFrame(e.sender, e.senderFrame); }); // every path answers, or the frame waits
-  ipcMain.on('dot:banner', e => noteBanner(e.sender, e.senderFrame));
+  ipcMain.on('epoch:privacy', e => { e.returnValue = forFrame(e.sender, e.senderFrame); }); // every path answers, or the frame waits
+  ipcMain.on('epoch:banner', e => noteBanner(e.sender, e.senderFrame));
 }
 
 module.exports = { register, forFrame, fingerprintFor, bannersFor, noteBanner, bannerCount, siteView, setSite };

@@ -37,19 +37,19 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     check('B reader extracts title, author, image and code without page scripts or forms', extracted.title === 'Une lecture calme' && extracted.byline === 'Camille Martin' && /IMG/.test(JSON.stringify(extracted.content)) && /CODE/.test(JSON.stringify(extracted.content)) && !/INPUT|SCRIPT|onclick/.test(JSON.stringify(extracted.content)));
     await page('scrollTo(0, 120); true'); const originalScroll = await page('scrollY');
     await S(`run('/reader'); true`);
-    check('B /reader opens a closed-shadow reading overlay', !!await until(() => page(`!!document.querySelector('[data-dot-reader]') && document.body.inert`)) && await page(`document.querySelector('[data-dot-reader]').shadowRoot === null`));
+    check('B /reader opens a closed-shadow reading overlay', !!await until(() => page(`!!document.querySelector('[data-epoch-reader]') && document.body.inert`)) && await page(`document.querySelector('[data-epoch-reader]').shadowRoot === null`));
     await S('dot.sidebar.quick()');
     check('B quick settings shows reading preferences', !!await until(() => S(`!document.querySelector('#readerPreferences').hidden && document.querySelector('#quickReader').checked`)));
     // a new size redraws the reader (off, then on): mark this overlay so the test waits for the redrawn one before leaving
-    await page(`document.querySelector('[data-dot-reader]').dataset.e2eBefore = '1'; true`);
+    await page(`document.querySelector('[data-epoch-reader]').dataset.e2eBefore = '1'; true`);
     await S(`document.querySelector('#readerSize').value='23';document.querySelector('#readerSize').dispatchEvent(new Event('change'));true`);
     check('B reader sizes persist in this profile', !!await until(() => store.get('reading').size === 23) && (!PB || require('../settings-store').of(PB).get('reading').size !== 23));
-    await until(() => page(`(o => !!o && !o.dataset.e2eBefore)(document.querySelector('[data-dot-reader]'))`));
+    await until(() => page(`(o => !!o && !o.dataset.e2eBefore)(document.querySelector('[data-epoch-reader]'))`));
     await S(`dotPhaseA.closeQuick();dot.reading.reader(${JSON.stringify(target)})`);
-    check('B leaving reader retains the live page and scroll', !await page(`!!document.querySelector('[data-dot-reader]') || document.body.inert`) && await page('scrollY') === originalScroll);
+    check('B leaving reader retains the live page and scroll', !await page(`!!document.querySelector('[data-epoch-reader]') || document.body.inert`) && await page('scrollY') === originalScroll);
     const strict = await make('/strict'); tabs.activate(strict);
     await S(`dot.reading.reader({tabId:${strict},url:${JSON.stringify(base + '/strict')}})`);
-    check('B reader works without weakening a page CSP', await W(strict).executeJavaScript(`!!document.querySelector('[data-dot-reader]') && document.body.inert`));
+    check('B reader works without weakening a page CSP', await W(strict).executeJavaScript(`!!document.querySelector('[data-epoch-reader]') && document.body.inert`));
     await S('dot.reading.reader()'); tabs.activate(id); await page('scrollTo(0,0);window.originalNode=document.querySelector("#first").firstChild;true');
     const originals = await page(`({text:document.querySelector('#first').textContent,title:document.querySelector('#first').title,alt:document.querySelector('img').alt,label:document.querySelector('#counter').getAttribute('aria-label')})`);
     const costBefore = require('../usage').totals({ by: 'feature', id: 'translate' }).calls;

@@ -46,7 +46,7 @@ const { EventEmitter } = require('node:events'), Q = require('../chat-consent');
   assert.equal(Q.creationAsked('yes', 'widget'), false); assert.equal(Q.creationAsked('Please create a widget', 'widget'), true);
   await security(make, input);
   await renderer();
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w7-yescards-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-w7-yescards-'));
   try {
     const profiles = require('../profiles'); profiles.register({ isTest: true, userData: dir, root: dir, handle() {} }); await profiles.init(dir);
     const P = profiles.fallback(), styles = require('../site-styles'), wc = new EventEmitter(); let url = 'https://example.test/', fields = [], inserted = null;
@@ -182,7 +182,7 @@ async function security(make, input) {
   assert.equal(await x.turn.ask('Restyle', 'eleventh'), false); assert.equal(x.message.consentCards.length, 10); x.turn.dispose();
   // 7: implicit dismissals use each prompt's safe answer; an explicit No still stops.
   const checkin = { kind: 'checkin', text: 'Continue after 30 steps?', choices: [{ id: 'continue' }, { id: 'stop' }], safe: 'continue' };
-  for (const cancel of [x => x.turn.close(), x => x.source.emit('dot-chat-closed'), null]) {
+  for (const cancel of [x => x.turn.close(), x => x.source.emit('epoch-chat-closed'), null]) {
     x = make({ timeoutMs: 5 }); pending = x.turn.prompt(checkin);
     if (cancel) cancel(x); else await new Promise(r => setTimeout(r, 15));
     assert.equal(await pending, 'continue'); x.turn.dispose();

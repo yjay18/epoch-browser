@@ -46,7 +46,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     check('W6 Browse sheet starts on Cancel', await S("document.activeElement.textContent==='Cancel'"));
     check('W6 Browse shows one Open control and names the exact site and link type',
       await S("document.getElementById('externalAppChip').hidden && document.getElementById('externalAppSite').textContent === " +
-        JSON.stringify('From ' + fixture.base) + " && document.getElementById('externalAppRemember').parentElement.textContent.includes('dot-test-app:')"));
+        JSON.stringify('From ' + fixture.base) + " && document.getElementById('externalAppRemember').parentElement.textContent.includes('epoch-test-app:')"));
     shell.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' }); shell.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' });
     check('W6 Browse Tab reaches Open', !!await until(() => S("document.activeElement.id==='externalAppOpen'")));
     shell.sendInputEvent({ type: 'keyDown', keyCode: 'Left' }); shell.sendInputEvent({ type: 'keyUp', keyCode: 'Left' });
@@ -58,7 +58,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     check('W6 Browse a web page cannot reply to app consent', (await invoke('external-apps:reply', wc, { token, open: true, remember: true })).error === 'forbidden');
     check('W6 Browse a child frame cannot read app consent', (await require('electron').ipcMain._invokeHandlers.get('external-apps:state')({ sender: shell, senderFrame: { url: shell.getURL() } }, {})).error === 'forbidden');
     await S("document.getElementById('externalAppRemember').checked=true;true"); await S("document.getElementById('externalAppOpen').click();true");
-    check('W6 Browse Open calls only the injected opener once', !!await until(() => opens.length === 1) && opens[0].url === 'dot-test-app://x' && opens[0].options.activate === true);
+    check('W6 Browse Open calls only the injected opener once', !!await until(() => opens.length === 1) && opens[0].url === 'epoch-test-app://x' && opens[0].options.activate === true);
     await wc.executeJavaScript("document.getElementById('app').click();true"); check('W6 Browse one app launch per document', opens.length === 1);
     await page('/links'); await tabs.wcOf(tabs.activeId()).executeJavaScript("document.getElementById('app').click();true");
     check('W6 Browse remembered allow opens without a sheet', !!await until(() => opens.length === 2) && !apps.state(W).token);
@@ -95,7 +95,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     check('W6 Browse agent-controlled tabs never offer or launch apps', apps.state(W).closed && opens.length === 2); tabs.pageFor(blank.id).setGate(null);
     tabs.activate(auto.id);
     // Two schemes for this origin and the same handler for another one.
-    const handler = { origin:fixture.base, scheme:'dot-test-app', name:'Test app' };
+    const handler = { origin:fixture.base, scheme:'epoch-test-app', name:'Test app' };
     const allows = [handler, { ...handler, scheme:'different', name:'Second app' }, { ...handler, origin:'https://elsewhere.test' }];
     require('../store').writePrivate(file, JSON.stringify({v:1,allows}));
     apps._drop(P0);

@@ -161,7 +161,7 @@ function probeChildren(wc, count, until) {
         if (Date.now() >= until || seen.has(frameId)) return true;
         seen.add(frameId);
         const { executionContextId } = await command('Page.createIsolatedWorld', {
-          frameId, worldName: 'dot-visualizer-lyrics'
+          frameId, worldName: 'epoch-visualizer-lyrics'
         }, session);
         const { result, exceptionDetails } = await command('Runtime.evaluate', {
           expression: realtimeMedia, contextId: executionContextId, returnByValue: true

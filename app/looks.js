@@ -2,7 +2,7 @@
 'use strict';
 const plugins = require('./plugins');
 const states = new WeakMap(); let ctx;
-const ROOTS = { bar: '.bar', tabs: '#tabs', search: '.term, #suggest', chat: '[data-dot-surface="chat"]', ghosts: '[data-dot-surface="ghosts"]', settings: '[data-dot-surface="settings"]', cards: '.agent, .pcard, #profileMenu, #startPanel, #menu, #suggest, .ghost, .card, dialog' };
+const ROOTS = { bar: '.bar', tabs: '#tabs', search: '.term, #suggest', chat: '[data-epoch-surface="chat"]', ghosts: '[data-epoch-surface="ghosts"]', settings: '[data-epoch-surface="settings"]', cards: '.agent, .pcard, #profileMenu, #startPanel, #menu, #suggest, .ghost, .card, dialog' };
 function cssFor(look, surface) {
   const declarations = Object.entries(look.tokens).filter(([k]) => !['bar-height', 'color-scheme', 'material'].includes(k)).map(([k, v]) => `--${k}:${v}!important`).join(';');
   const accentImage = look.accentImage;
@@ -26,7 +26,7 @@ function cssFor(look, surface) {
       out += selectors.join(',') + '{' + r.declarations.split(';').map(d => d + '!important').join(';') + '}\n';
     }
   }
-  if (typeof accentImage === 'string' && /^data:image\/png;base64,[a-zA-Z0-9+/]+={0,2}$/.test(accentImage)) out += `[data-dot-surface] :is(.eyebrow,.dash-header h1,#h-looks){background-image:linear-gradient(90deg,transparent,transparent),url("${accentImage}");background-size:cover;background-clip:text;-webkit-text-fill-color:transparent}`;
+  if (typeof accentImage === 'string' && /^data:image\/png;base64,[a-zA-Z0-9+/]+={0,2}$/.test(accentImage)) out += `[data-epoch-surface] :is(.eyebrow,.dash-header h1,#h-looks){background-image:linear-gradient(90deg,transparent,transparent),url("${accentImage}");background-size:cover;background-clip:text;-webkit-text-fill-color:transparent}`;
   return out;
 }
 async function apply(wc, P, surface) {
@@ -36,7 +36,7 @@ async function apply(wc, P, surface) {
   try { // building the look (tokens, accent art, CSS) can throw too; the window must still get the next one
     const e = require('electron'), look = plugins.look(P, new Date(), e.nativeTheme.shouldUseDarkColors);
     look.accentImage = require('./art').accent(P, look.theme);
-    const css = cssFor(look, surface) + '\n:root[data-dot-ai="off"] :is([data-dot-ai-only],#chat,#agent,#agentBar,#voicePill,#aiCard,#aiPopover,#modeToggle,.mode-toggle,#mic,#dictate,#ghosts,#takeOver,#aiMode,#mode,#voice,#voiceCommand,#translationOffer,#translationBar,#readingLanguage,#schedulesOpen,#quickLanguage,#quickTranslate,#quickTeach,#quickChat,#quickModel,#changeChat,#emptyChat,#makeArt,#aiTools,.lab-toggle,.ai-pick-menu,#schedulesPanel){display:none!important}\n:root[data-dot-ai="off"] .widget-grid {grid-auto-flow:row dense!important}\n:root[data-dot-ai="off"] .widget-card {grid-row:auto!important}\n:root[data-dot-ai="off"] #s-ai-body > :not(#aiFeaturesRow){display:none!important}\n:root[data-dot-ai="off"] :is(#s-media,#s-chat,#s-memory,#s-skills,#s-routines,#s-ghost,#s-agents,#s-spending,#s-usage,#s-lab){display:none!important}\n';
+    const css = cssFor(look, surface) + '\n:root[data-epoch-ai="off"] :is([data-epoch-ai-only],#chat,#agent,#agentBar,#voicePill,#aiCard,#aiPopover,#modeToggle,.mode-toggle,#mic,#dictate,#ghosts,#takeOver,#aiMode,#mode,#voice,#voiceCommand,#translationOffer,#translationBar,#readingLanguage,#schedulesOpen,#quickLanguage,#quickTranslate,#quickTeach,#quickChat,#quickModel,#changeChat,#emptyChat,#makeArt,#aiTools,.lab-toggle,.ai-pick-menu,#schedulesPanel){display:none!important}\n:root[data-epoch-ai="off"] .widget-grid {grid-auto-flow:row dense!important}\n:root[data-epoch-ai="off"] .widget-card {grid-row:auto!important}\n:root[data-epoch-ai="off"] #s-ai-body > :not(#aiFeaturesRow){display:none!important}\n:root[data-epoch-ai="off"] :is(#s-media,#s-chat,#s-memory,#s-skills,#s-routines,#s-ghost,#s-agents,#s-spending,#s-usage,#s-lab){display:none!important}\n';
     debug(surface, seq, 'start ' + look.theme);
     const key = await wc.insertCSS(css, { cssOrigin: 'user' });
     if (seq !== state.seq || wc.isDestroyed()) { debug(surface, seq, 'superseded'); if (!wc.isDestroyed()) await wc.removeInsertedCSS(key); return; }
@@ -44,7 +44,7 @@ async function apply(wc, P, surface) {
     if (previous) await wc.removeInsertedCSS(previous).catch(() => {});
     if (seq !== state.seq || wc.isDestroyed()) return debug(surface, seq, 'superseded after removal');
     const ai = JSON.stringify(require('./settings-store').aiOn() ? 'on' : 'off'); // §234: write only a change; flag observers call main
-    await wc.executeJavaScript(`if (document.documentElement.dataset.dotAi !== ${ai}) document.documentElement.dataset.dotAi=${ai}; document.documentElement.dataset.dotTheme=${JSON.stringify(look.theme)}; document.documentElement.dataset.dotMaterial=${JSON.stringify(look.tokens.material || 'classic')}; document.documentElement.dataset.dotScheme=${JSON.stringify(look.tokens['color-scheme'] || 'dark')}; document.body.dataset.dotSurface=${JSON.stringify(surface)}; true`);
+    await wc.executeJavaScript(`if (document.documentElement.dataset.epochAi !== ${ai}) document.documentElement.dataset.epochAi=${ai}; document.documentElement.dataset.epochTheme=${JSON.stringify(look.theme)}; document.documentElement.dataset.epochMaterial=${JSON.stringify(look.tokens.material || 'classic')}; document.documentElement.dataset.epochScheme=${JSON.stringify(look.tokens['color-scheme'] || 'dark')}; document.body.dataset.epochSurface=${JSON.stringify(surface)}; true`);
     if (['shell', 'settings'].includes(surface)) wc.send('looks:update', look);
     debug(surface, seq, 'done ' + look.theme);
   } catch (x) { debug(surface, seq, 'failed ' + x.stack); } // a reload or closed view gets the current look on its next did-finish-load
@@ -115,7 +115,7 @@ if (require.main === module) {
       await apply(wc, 'classic', 'shell'); stamps.length = updates.length = 0;
       const stale = apply(wc, 'smoked', 'shell'); await waiting;
       await apply(wc, 'ink', 'shell'); release(); await stale;
-      a.equal(stamps.length, 1); a.ok(stamps[0].includes('dataset.dotTheme="ink"; document.documentElement.dataset.dotMaterial="ink"'));
+      a.equal(stamps.length, 1); a.ok(stamps[0].includes('dataset.epochTheme="ink"; document.documentElement.dataset.epochMaterial="ink"'));
       a.deepEqual(updates, [{ channel: 'looks:update', theme: 'ink' }]);
       wc.removeInsertedCSS = async () => { destroyed = true; };
       await apply(wc, 'phosphor', 'shell'); a.equal(stamps.length, 1); a.equal(updates.length, 1);
@@ -167,7 +167,7 @@ if (require.main === module) {
     await new Promise(setImmediate);
     a.equal(seen.at(-1), 'navigation', 'attached preview gets the material on load too');
     // Exercise the real variant builder, Home registry/payload and renderer host together, without Electron.
-    const path = require('node:path'), tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'dot-look-mode-'));
+    const path = require('node:path'), tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'epoch-look-mode-'));
     const profile = { id: 'mode-home', name: 'Fixture', dir: path.join(tmp, 'profile'), locked: false }; fs.mkdirSync(profile.dir);
     try {
       plugins.init(tmp); const store = plugins.of(profile);
@@ -191,16 +191,16 @@ if (require.main === module) {
       settings.shared.set('aiFeatures', { enabled: false });
       try {
         wc.emit('did-finish-load'); await new Promise(setImmediate);
-        a.equal(document.documentElement.dataset.dotAi, 'off', 'the installed Home receives AI off on load');
+        a.equal(document.documentElement.dataset.epochAi, 'off', 'the installed Home receives AI off on load');
         for (const enabled of [true, false, true]) {
           settings.shared.set('aiFeatures', { enabled }); lm.exports.refresh(profile); await new Promise(setImmediate);
-          a.equal(document.documentElement.dataset.dotAi, enabled ? 'on' : 'off', 'loaded Home receives live AI changes');
+          a.equal(document.documentElement.dataset.epochAi, enabled ? 'on' : 'off', 'loaded Home receives live AI changes');
         }
       } finally { settings.shared.set('aiFeatures', { enabled: true }); }
       for (const mode of ['light', 'dark', 'light']) {
         store.configure({ theme: 'dot-smoked', mode }); lm.exports.refresh(profile); await new Promise(setImmediate);
         a.equal(document.documentElement.dataset.dottedLook, mode, 'a mode change flips the existing Home host');
-        a.equal(document.documentElement.dataset.dotScheme, mode, 'the scheme stamp follows the final variant');
+        a.equal(document.documentElement.dataset.epochScheme, mode, 'the scheme stamp follows the final variant');
       }
       store.configure({ colors: { 'dot-smoked': { main: '#2f6fed', second: '#3b5bdb' } } }); lm.exports.refresh(profile); await new Promise(setImmediate);
       a.equal(document.documentElement.dataset.dottedLook, 'light', 'colour refresh retains the selected Home mode');

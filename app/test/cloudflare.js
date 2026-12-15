@@ -39,10 +39,10 @@ send({ webContents: wc, url: site, resourceType: 'mainFrame', requestHeaders: ra
 for (const native of [true, false]) {
   const calls = [], context = vm.createContext({ location: { protocol: 'https:', origin: 'https://shop.test' }, window: {},
     process: { argv: [] }, require: () => ({ contextBridge: { executeInMainWorld: () => calls.push('inject') }, webFrame: {},
-      ipcRenderer: { sendSync: ch => { calls.push(ch); return ch === 'dot:page-policy' ? { native } : null; } } }) });
+      ipcRenderer: { sendSync: ch => { calls.push(ch); return ch === 'epoch:page-policy' ? { native } : null; } } }) });
   vm.runInContext(fs.readFileSync(require.resolve('../preload-page'), 'utf8'), context);
   assert.equal(calls.includes('inject'), !native);
-  if (native) assert.deepEqual(calls, ['dot:page-policy']);
+  if (native) assert.deepEqual(calls, ['epoch:page-policy']);
 }
 // Actual Google IPC decision: no second identity layer in the challenge frame or its initial blank children.
 require('electron'); const electronModule = require.cache[require.resolve('electron')], saved = electronModule.exports;
@@ -54,7 +54,7 @@ try {
   sessionHook(ses, 'home', null);
   for (const frame of [child, blank]) {
     const e = { sender: { session: ses }, senderFrame: frame };
-    handlers['dot:google-identity'](e); assert.equal(e.returnValue, null);
+    handlers['epoch:google-identity'](e); assert.equal(e.returnValue, null);
   }
 } finally { spaces.onSession = oldHook; electronModule.exports = saved; }
 assert.deepEqual([...probe.parseOff('identity,noise, identity')], ['identity', 'noise']);

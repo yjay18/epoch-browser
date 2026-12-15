@@ -123,8 +123,8 @@ function selftest() {
   return n;
 }
 function diskTests() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-docs-test-')), app = path.join(root, 'app');
-  const external = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-docs-external-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-docs-test-')), app = path.join(root, 'app');
+  const external = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-docs-external-'));
   const { f, c } = fixture();
   const write = (file, text) => { const target = path.join(app, file); fs.mkdirSync(path.dirname(target), { recursive: true }); fs.writeFileSync(target, text); };
   const env = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };

@@ -16,5 +16,5 @@ function pageOf(url) {
   } catch { return null; }
 }
 function senderPage(e) { return e?.senderFrame && e.senderFrame === e.sender?.mainFrame ? pageOf(e.senderFrame.url) : null; }
-function register(ipcMain) { ipcMain.on('dot:internal-page', e => { e.returnValue = senderPage(e); }); }
+function register(ipcMain) { ipcMain.on('epoch:internal-page', e => { e.returnValue = senderPage(e); }); }
 module.exports = { pageOf, senderPage, register };

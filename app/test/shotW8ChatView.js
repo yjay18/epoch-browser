@@ -18,7 +18,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     ] });
     tab = tabs.create({ url: require('../tabs').CHAT_URL }); await loaded(tab); wc = tabs.wcOf(tab);
     await until('W8 chatview renderer', () => wc.executeJavaScript("typeof viewer!=='undefined'&&!!viewer"));
-    plugins.configure({ theme: 'dot-dark' }); await until('W8 chatview dark', () => wc.executeJavaScript("document.documentElement.dataset.dotTheme==='dot-dark'"));
+    plugins.configure({ theme: 'dot-dark' }); await until('W8 chatview dark', () => wc.executeJavaScript("document.documentElement.dataset.epochTheme==='dot-dark'"));
     await fit(wc, tabs.viewOf(tab).getBounds()); await wc.executeJavaScript(`openChat('${chatId}').then(()=>true)`);
     const W = require('../profiles').windowOf(profile), viewer = require('../chat-viewer').session(profile, chatId, W, wc);
     const first = viewer.open(base + '/guide'); await first.navigate(base + '/guide');
@@ -29,7 +29,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     await fit(pageWC, page.view.getBounds()); await sleep(settle); await shoot(p + 'w8-chatview-open-dark', [page.view]);
     await wc.executeJavaScript("$('viewerToggle').click();true");
     await until('W8 chatview collapsed', () => !page.view.getVisible());
-    plugins.configure({ theme: 'dot-light' }); await until('W8 chatview light', () => wc.executeJavaScript("document.documentElement.dataset.dotTheme==='dot-light'"));
+    plugins.configure({ theme: 'dot-light' }); await until('W8 chatview light', () => wc.executeJavaScript("document.documentElement.dataset.epochTheme==='dot-light'"));
     await sleep(settle); await shoot(p + 'w8-chatview-collapsed-light');
   } finally {
     for (const content of [pageWC, wc]) if (content && !content.isDestroyed()) await unfit(content).catch(() => {});

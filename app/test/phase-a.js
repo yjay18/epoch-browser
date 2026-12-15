@@ -8,7 +8,7 @@ const { EventEmitter } = require('node:events');
 const profiles = require('../profiles'), settings = require('../settings-store'), tabs = require('../tabs');
 const permissions = require('../permissions'), privacy = require('../privacy'), shield = require('../site-shield');
 const sidebar = require('../sidebar'), limiter = require('../limiter');
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-phase-a-'));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-phase-a-'));
 let sequence = 1000, all = [], hooks = 0, nativeSheets = 0;
 class Contents extends EventEmitter {
   constructor(prefs = {}) {

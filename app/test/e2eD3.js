@@ -369,7 +369,7 @@ module.exports = async h => {
     const settingsStore = require('../settings-store'), onepassword = require('../onepassword');
     const vStore = vault.of(P0);
     await vStore.ready;
-    const tmpOp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-op-'));
+    const tmpOp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-e2e-op-'));
     const opShim = path.join(tmpOp, 'op'), opRunner = path.join(tmpOp, 'op-runner.js'), opStateFile = path.join(tmpOp, 'state.json'), opCallsFile = path.join(tmpOp, 'calls.log');
     const openItem = onepassword.openItem;
     const openedItems = [];
@@ -429,14 +429,14 @@ else process.exit(1);
 
     try {
       allow = true;
-      await vStore.save({ origin: siteUrl, username: 'dot@x.test', password: 'dot-password-1' });
+      await vStore.save({ origin: siteUrl, username: 'epoch@x.test', password: 'epoch-password-1' });
       const lo1 = await open(at('127.0.0.1', '/d3/login')), L1 = tabs.wcOf(lo1);
       const postsBeforeLoginFill = posts.length;
       await ownerClick(L1, '[name=email]');
-      check('dot login field shows saved Epoch vault entry', !!await shown() && (await popText()).includes('dot@x.test'));
+      check('epoch login field shows saved Epoch vault entry', !!await shown() && (await popText()).includes('epoch@x.test'));
       key(L1, 'Down'); key(L1, 'Return');
-      check('picking Epoch login fills username and password without submitting', !!await until(async () => await val(L1, '[name=email]') === 'dot@x.test'
-        && await val(L1, '[name=password]') === 'dot-password-1') && posts.length === postsBeforeLoginFill);
+      check('picking Epoch login fills username and password without submitting', !!await until(async () => await val(L1, '[name=email]') === 'epoch@x.test'
+        && await val(L1, '[name=password]') === 'epoch-password-1') && posts.length === postsBeforeLoginFill);
       const evLogin = await evs(L1);
       check('login fill emits input and change events', ['input:email', 'change:email', 'input:password', 'change:password'].every(e => evLogin.includes(e)), evLogin);
 
@@ -503,8 +503,8 @@ else process.exit(1);
       await answer(openCard, 'op-open');
       check('open choice sends the item to the recorder', !!await until(() => openedItems.includes('onepassword://view-item?a=account1&v=v1&i=opitem1')));
       // Settings transfer (copy by default) + duplicate skip + two-step verified cleanup
-      const dotEntry = vStore.listFor(`127.0.0.1:${PORT}`).find(x => x.username === 'dot@x.test');
-      await vStore.setTotp(dotEntry.id, 'JBSWY3DPEHPK3PXP');
+      const epochEntry = vStore.listFor(`127.0.0.1:${PORT}`).find(x => x.username === 'epoch@x.test');
+      await vStore.setTotp(epochEntry.id, 'JBSWY3DPEHPK3PXP');
       await vStore.save({ origin: siteUrl, username: 'op@x.test', password: 'dup-password' });
       tabs.activate(sid); await sleep(150);
       await I(`openSettingsSection('vault'); true`);
@@ -548,9 +548,9 @@ else process.exit(1);
           Number.isInteger(p.done) && (!i || counts[i - 1].done < p.done)));
       check('transfer copies Epoch login+TOTP to 1Password and skips duplicate', copied
         && vStore.listFor(`127.0.0.1:${PORT}`).length === 2
-        && JSON.parse(fs.readFileSync(opStateFile, 'utf8')).items.some(it => it.additional_information === 'dot@x.test' && it.fields.some(f => f.type === 'OTP' && f.value.includes('JBSWY3DPEHPK3PXP')))
+        && JSON.parse(fs.readFileSync(opStateFile, 'utf8')).items.some(it => it.additional_information === 'epoch@x.test' && it.fields.some(f => f.type === 'OTP' && f.value.includes('JBSWY3DPEHPK3PXP')))
         && JSON.parse(fs.readFileSync(opStateFile, 'utf8')).items.filter(it => it.additional_information === 'op@x.test').length === 1,
-        { status: await I(`document.getElementById('st-op').textContent`), dot: vStore.listFor().map(l => l.site) });
+        { status: await I(`document.getElementById('st-op').textContent`), epoch: vStore.listFor().map(l => l.site) });
       check('remove transferred button becomes visible after transfer', !!await until(() => I(`!document.getElementById('opClearTransferred').hidden`)));
       await I(`document.getElementById('opClearTransferred').click(); true`);
       check('first clear click arms confirmation without deleting', !!await until(() => I(`document.getElementById('opClearTransferred').textContent.includes('Confirm removal')`))
@@ -562,7 +562,7 @@ else process.exit(1);
       const allOpCalls = fs.readFileSync(opCallsFile, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse);
       check('Epoch never edits an existing item', allOpCalls.every(c => c.args[0] !== 'item' || c.args[1] !== 'edit'));
       check('1Password passwords never appear in op argv', allOpCalls.every(c => !JSON.stringify(c.args).includes('NewTopSecret!99')
-        && !JSON.stringify(c.args).includes('dot-password-1') && !JSON.stringify(c.args).includes('dup-password')));
+        && !JSON.stringify(c.args).includes('epoch-password-1') && !JSON.stringify(c.args).includes('dup-password')));
     } finally {
       onepassword.openItem = openItem;
       onepassword._setVerifier(null);

@@ -490,7 +490,7 @@ if (require.main === module) {
   }
 
   (async () => {
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-vault-'));
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-vault-'));
     const PA = { id: 'a', dir: tmp }, PB = { id: 'b', dir: path.join(tmp, 'B') };
     fs.mkdirSync(PB.dir);
     try {

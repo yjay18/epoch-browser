@@ -56,7 +56,7 @@
     const mods = [e.metaKey ? 'CmdOrCtrl' : null, e.ctrlKey ? (platform === 'darwin' ? 'Ctrl' : 'CmdOrCtrl') : null, e.altKey ? 'Alt' : null, e.shiftKey ? 'Shift' : null].filter(Boolean);
     return normalize(mods.concat(key).join('+'));
   }
-  const aiOn = () => typeof module !== 'undefined' ? require('./settings-store').aiOn() : document.documentElement.dataset.dotAi !== 'off';
+  const aiOn = () => typeof module !== 'undefined' ? require('./settings-store').aiOn() : document.documentElement.dataset.epochAi !== 'off';
   const visibleRows = () => rows.filter(r => aiOn() || !commands.find(c => c.c === r.id)?.ai);
   function match(e, saved, platform) {
     let key; try { key = physical(fromEvent(e, platform), platform); } catch { return null; }

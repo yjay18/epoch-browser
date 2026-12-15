@@ -72,7 +72,7 @@ async function run(
     return { ok: false, error: 'runtime-integrity', message: e.message };
   }
   const { WebContentsView, session, app } = require('electron');
-  const ses = session.fromPartition('dot-lab-' + crypto.randomUUID(), { cache: false });
+  const ses = session.fromPartition('epoch-lab-' + crypto.randomUUID(), { cache: false });
   await ses.protocol.handle('dot-lab', r => response(r.url));
   ses.setPermissionRequestHandler((_wc, _p, cb) => cb(false));
   ses.setPermissionCheckHandler(() => false);

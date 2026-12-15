@@ -238,7 +238,7 @@ async function visualizerSession(root) {
   }
 }
 (async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w5-security-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-w5-security-'));
   try { await images(); await secrets(root); await realtime(); await provenance(root); await visualizerSession(root); console.log('wave5-security checks ok · public images, attested crops, secret boundaries, main-owned Realtime floor/hangup and meeting provenance'); }
   finally { fs.rmSync(root, { recursive: true, force: true }); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

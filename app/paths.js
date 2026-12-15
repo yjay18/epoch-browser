@@ -33,5 +33,5 @@ module.exports = {
   // store.js treats every path below it as memory only, so an incognito store reads nothing and writes nothing.
   // Windows (§283) has no /dev/null: \\dev\\null would be an ordinary C:\\dev\\null folder, so the root sits under the
   // running executable, a file, where nothing can be created either.
-  EPHEMERAL_ROOT: process.platform === 'win32' ? path.join(process.execPath, 'dot-incognito') : '/dev/null/dot-incognito'
+  EPHEMERAL_ROOT: process.platform === 'win32' ? path.join(process.execPath, 'epoch-incognito') : '/dev/null/epoch-incognito'
 };

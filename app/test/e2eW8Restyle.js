@@ -94,7 +94,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     await until(() => page("document.getElementById('title').textContent==='Hello world'"));
     const calls = translationCalls;
     flow(); await S("run('/restyle make it cleaner')");
-    check('W8 Restyle keeps translated nodes and applies CSS', await page("window.marker===17 && window.heading===document.getElementById('title') && window.heading.textContent==='Hello world' && getComputedStyle(window.heading).fontSize==='42px' && !document.querySelector('[data-dot-dissolve]')"));
+    check('W8 Restyle keeps translated nodes and applies CSS', await page("window.marker===17 && window.heading===document.getElementById('title') && window.heading.textContent==='Hello world' && getComputedStyle(window.heading).fontSize==='42px' && !document.querySelector('[data-epoch-dissolve]')"));
     check('W8 Translated context describes the current structure', requests.some(r => r.messages.some(m => m.role === 'tool' && /Hello world/.test(m.content) && /structure/.test(m.content) && /story/.test(m.content))));
     // Translation mutates the same DOM after insertion; the author-origin sheet must survive it.
     await page("const p=document.createElement('p');p.id='later';p.textContent='Encore une histoire';document.querySelector('main').append(p);true");

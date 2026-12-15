@@ -46,7 +46,7 @@ async function run() {
   const off = parseOff(process.env.EPOCH_PROBE_OFF), target = new URL(process.argv[2] || 'https://frame.work/');
   if (!/^https?:$/.test(target.protocol) || target.username || target.password) throw new Error('Use an http(s) URL without credentials');
   // Always replace caller-supplied test paths; never adopt any existing profile or key file.
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-cf-probe-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-cf-probe-'));
   process.env.EPOCH_TEST_USER_DATA = root;
   delete process.env.ANTHROPIC_API_KEY;
   process.argv = [process.argv[0], process.argv[1], '--smoke']; // main must not also route the target from argv
@@ -83,9 +83,9 @@ async function run() {
   });
   const on = ipcMain.on.bind(ipcMain);
   ipcMain.on = (channel, listener) => on(channel, (e, ...args) => {
-    if (off.has('scriptlets') && channel === 'dot:scriptlets') { e.returnValue = null; return; }
-    if (off.has('identity') && channel === 'dot:google-identity') { e.returnValue = null; return; }
-    if (off.has('identity') && channel === 'dot:page-policy') { e.returnValue = { native: require('../cloudflare').forFrame(e.sender, e.senderFrame), identity: false }; return; }
+    if (off.has('scriptlets') && channel === 'epoch:scriptlets') { e.returnValue = null; return; }
+    if (off.has('identity') && channel === 'epoch:google-identity') { e.returnValue = null; return; }
+    if (off.has('identity') && channel === 'epoch:page-policy') { e.returnValue = { native: require('../cloudflare').forFrame(e.sender, e.senderFrame), identity: false }; return; }
     return listener(e, ...args);
   });
   const settings = require('../settings-store'), site = require('../agent').siteOf(target.href);
@@ -105,7 +105,7 @@ async function run() {
   require('../spaces').onSession((ses, _id, P) => {
     applySettings(P);
     const registerPreload = ses.registerPreloadScript.bind(ses);
-    ses.registerPreloadScript = s => off.has('identity') && s.id.startsWith('dot-google-') ? undefined : registerPreload(s);
+    ses.registerPreloadScript = s => off.has('identity') && s.id.startsWith('epoch-google-') ? undefined : registerPreload(s);
     for (const event of ['onBeforeRequest', 'onBeforeSendHeaders', 'onHeadersReceived']) {
       const register = ses.webRequest[event].bind(ses.webRequest);
       ses.webRequest[event] = (filter, listener) => register(filter, (d, cb) => listener(d, result => {

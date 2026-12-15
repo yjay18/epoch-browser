@@ -19,7 +19,7 @@ const micros = ms => (BigInt(ms) + 11644473600000n) * 1000n; // ms since 1970 ->
 /** @returns {{root, appSupport, profile, secret, passwords:string[], csvPath, htmlPath, at:number, cleanup():void}} */
 function fixture({ cookieVersion = 24, large = false, extensionStates = false, repeatedHistory = false } = {}) {
   const at = Date.now();
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-fixture-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-fixture-'));
   const appSupport = path.join(root, 'AS');
   const profile = path.join(appSupport, 'BraveSoftware/Brave-Browser/Default');
   fs.mkdirSync(profile, { recursive: true });

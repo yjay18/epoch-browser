@@ -513,7 +513,7 @@ module.exports = async function pass45(h) {
   r = await ID(`dotInternal.profiles.create({ name: 'Temp' })`);
   const PC = r.ok && profiles.get(r.id);
   check('a profile made in settings opens no window unless asked', !!PC && nWin() === 2 && fs.existsSync(PC.dir), r);
-  const binned = [], trashDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-trash-'));
+  const binned = [], trashDir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-e2e-trash-'));
   profiles._setTrash(async abs => { binned.push(path.relative(userData, abs)); fs.renameSync(abs, path.join(trashDir, path.basename(abs) + '-' + binned.length)); });
   r = await invoke('profiles:delete', W(SETd), { id: PC.id });
   check('delete needs confirming', r.error === 'bad-input' && fs.existsSync(PC.dir), r);
@@ -593,7 +593,7 @@ async function migration({ check, child, sleep }) {
   const tmp = fs.realpathSync(os.tmpdir());
   const made = [];
   for (const [commit, pass] of [['ecd500f', 'pass-4'], ['368ad51', 'pass-3']]) {
-    const out = fs.mkdtempSync(path.join(tmp, `dot-e2e-legacy-${pass}-`));
+    const out = fs.mkdtempSync(path.join(tmp, `epoch-e2e-legacy-${pass}-`));
     fs.rmdirSync(out); // make-legacy wants it missing or empty
     made.push(out);
     const mk = await child([path.join(APP, 'test', 'make-legacy.js'), commit, out], { ELECTRON_RUN_AS_NODE: '1' }, 150000);
@@ -601,7 +601,7 @@ async function migration({ check, child, sleep }) {
     check(`${pass} fixture written by the old code (${commit}, temp worktree)`, mk.code === 0 && !!res && res.ok && res.wrote.cookie === true && res.wrote.key === 'anthropic', res || mk.err.slice(-500));
     if (!res || !res.ok) continue;
     const w = res.wrote, p4 = pass === 'pass-4';
-    const copy = fs.mkdtempSync(path.join(tmp, `dot-e2e-mig-${pass}-`));
+    const copy = fs.mkdtempSync(path.join(tmp, `epoch-e2e-mig-${pass}-`));
     fs.cpSync(out, copy, { recursive: true });
     const before = treeOf(copy);
     const probe = () => child(['e2e.js', '--migrate-probe'], { EPOCH_TEST_USER_DATA: copy, EPOCH_E2E_WROTE: JSON.stringify(w) }, 90000);
@@ -638,13 +638,13 @@ async function migration({ check, child, sleep }) {
     // a crash at each step (C1-C6), then a rerun, ends exactly where a crash-free run does (same tree, same bytes)
     const { safeStorage } = require('electron');
     const NOW = Date.UTC(2026, 9, 24, 12, 0, 0);
-    const ref = fs.mkdtempSync(path.join(tmp, 'dot-e2e-mig-ref-'));
+    const ref = fs.mkdtempSync(path.join(tmp, 'epoch-e2e-mig-ref-'));
     fs.cpSync(out, ref, { recursive: true });
     const clean = await migrate.run(ref, { safe: safeStorage, now: NOW });
     const refTree = treeOf(ref);
     const bad = [];
     for (const at of migrate.CRASH_POINTS || ['C1', 'C2', 'C3', 'C4', 'C5', 'C6']) {
-      const d = fs.mkdtempSync(path.join(tmp, `dot-e2e-mig-${at}-`));
+      const d = fs.mkdtempSync(path.join(tmp, `epoch-e2e-mig-${at}-`));
       fs.cpSync(out, d, { recursive: true });
       const crashed = await migrate.run(d, { safe: safeStorage, now: NOW, crashAt: at });
       const again = await migrate.run(d, { safe: safeStorage, now: NOW });

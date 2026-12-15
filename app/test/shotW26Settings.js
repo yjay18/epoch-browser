@@ -9,7 +9,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
   const js = s => wc.executeJavaScript(s);
   const use = async id => {
     plugins.configure({ theme: id });
-    await until('W26 settings in ' + id, () => js(`document.documentElement.dataset.dotTheme === '${id}'`));
+    await until('W26 settings in ' + id, () => js(`document.documentElement.dataset.epochTheme === '${id}'`));
     await fit(wc, tabs.viewOf(tab).getBounds());
   };
   const page = async id => {

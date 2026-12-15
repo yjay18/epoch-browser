@@ -21,7 +21,7 @@ const chromeFull = (chromium = process.versions.chrome, stable = require('./pack
   (parseInt(stable, 10) === parseInt(chromium, 10) ? stable : chromium);
 const CHROME_FULL = chromeFull();
 /** additionalArguments for a web view: the page preload cannot read files, so it gets the full version (and a ghost's flag) here. */
-const pageArgs = (ghost = false, privateWindow = false) => [`--dot-chrome-full=${CHROME_FULL}`, ...(ghost ? ['--dot-ghost'] : []), ...(privateWindow ? ['--dot-private'] : [])];
+const pageArgs = (ghost = false, privateWindow = false) => [`--epoch-chrome-full=${CHROME_FULL}`, ...(ghost ? ['--epoch-ghost'] : []), ...(privateWindow ? ['--epoch-private'] : [])];
 
 /** Google Chrome's brand list for Chrome `version` ('156.0.8078.48'); full: full versions (Sec-CH-UA-Full-Version-List). */
 function brands(version, full = false) {
@@ -98,7 +98,7 @@ function hook(ses, privateWindow = false, profile = null) {
     const h = require('./google-signin').headers(d.url, d.requestHeaders, require('./google-signin').enabled(profile), !!o && o === top && optedIn(ses).has(o), top);
     cb({ requestHeaders: { ...require('./site-switches').requestHeaders(profile, d, h), 'Sec-GPC': '1' } }); // §186: mobile site; Global Privacy Control
   });
-  if (!ses.getPreloadScripts().some(s => s.id === 'dot-page')) ses.registerPreloadScript({ type: 'frame', id: 'dot-page', filePath: PRELOAD }); // a space's session can be hooked again after spaces.forget
+  if (!ses.getPreloadScripts().some(s => s.id === 'epoch-page')) ses.registerPreloadScript({ type: 'frame', id: 'epoch-page', filePath: PRELOAD }); // a space's session can be hooked again after spaces.forget
   return ses;
 }
 
@@ -130,9 +130,9 @@ if (require.main === module) {
   assert.strictEqual(chromeFull('156.0.8077.0', '156.0.8078.48'), '156.0.8078.48');
   assert.strictEqual(chromeFull('157.0.8100.0', '156.0.8078.48'), '157.0.8100.0', 'a new major without its stable version: Chromium\'s own');
   assert.match(chromeFull('156.0.8077.0'), /^156\.0\.\d+\.\d+$/, 'package.json chromeStable is a 156 version'); // the e2e checks it against this Electron
-  assert.deepStrictEqual(pageArgs(true), [`--dot-chrome-full=${CHROME_FULL}`, '--dot-ghost']);
-  assert.ok(pageArgs(false, true).includes('--dot-private'));
-  assert.deepStrictEqual(pageArgs(), [`--dot-chrome-full=${CHROME_FULL}`]);
+  assert.deepStrictEqual(pageArgs(true), [`--epoch-chrome-full=${CHROME_FULL}`, '--epoch-ghost']);
+  assert.ok(pageArgs(false, true).includes('--epoch-private'));
+  assert.deepStrictEqual(pageArgs(), [`--epoch-chrome-full=${CHROME_FULL}`]);
   // ghosts: the page's own policy is kept and encrypted-media=() comes last
   assert.deepStrictEqual(withoutDrm({ 'Content-Type': ['text/html'], 'permissions-policy': ['camera=(), encrypted-media=*'] }),
     { 'Content-Type': ['text/html'], 'Permissions-Policy': ['camera=(), encrypted-media=*, encrypted-media=()'] });

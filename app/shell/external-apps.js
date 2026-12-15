@@ -3,14 +3,14 @@
 (() => {
   if (new URLSearchParams(location.search).has('rail')) return;
   const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'external-apps.css'; document.head.append(css);
-  const sheet = document.createElement('section'); sheet.id = 'externalAppSheet'; sheet.className = 'dot-floating'; sheet.hidden = true; sheet.setAttribute('role', 'dialog'); sheet.setAttribute('aria-labelledby', 'externalAppTitle');
-  const head = document.createElement('div'); head.className = 'dot-card-header';
-  const glyph = document.createElement('i'); glyph.className = 'dot-card-glyph';
+  const sheet = document.createElement('section'); sheet.id = 'externalAppSheet'; sheet.className = 'epoch-floating'; sheet.hidden = true; sheet.setAttribute('role', 'dialog'); sheet.setAttribute('aria-labelledby', 'externalAppTitle');
+  const head = document.createElement('div'); head.className = 'epoch-card-header';
+  const glyph = document.createElement('i'); glyph.className = 'epoch-card-glyph';
   const title = document.createElement('strong'); title.id = 'externalAppTitle'; head.append(glyph, title);
   const site = document.createElement('p'), label = document.createElement('label'), remember = document.createElement('input'), text = document.createElement('span'); remember.type = 'checkbox'; remember.id = 'externalAppRemember'; label.append(remember, text);
   site.id = 'externalAppSite'; site.dir = 'ltr'; sheet.setAttribute('aria-describedby', site.id);
   const actions = document.createElement('div'); actions.className = 'external-app-actions';
-  const cancel = document.createElement('button'), open = document.createElement('button'); cancel.type = open.type = 'button'; cancel.textContent = 'Cancel'; open.textContent = 'Open'; open.className = 'dot-primary'; open.id = 'externalAppOpen'; actions.append(cancel, open);
+  const cancel = document.createElement('button'), open = document.createElement('button'); cancel.type = open.type = 'button'; cancel.textContent = 'Cancel'; open.textContent = 'Open'; open.className = 'epoch-primary'; open.id = 'externalAppOpen'; actions.append(cancel, open);
   sheet.append(head, site, label, actions); document.body.append(sheet);
   const chip = document.createElement('button'); chip.id = 'externalAppChip'; chip.type = 'button'; chip.hidden = true; chip.setAttribute('aria-live', 'polite');
   const chipLabel = document.createElement('span'), chipAction = document.createElement('span'); chip.append(chipLabel, chipAction);

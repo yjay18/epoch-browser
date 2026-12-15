@@ -1,6 +1,6 @@
 // Preload for pages/sketch.html only (§184): show the page picture, send back the finished sketch or a cancel.
 const { contextBridge, ipcRenderer } = require('electron');
-const trustedPage = ipcRenderer.sendSync('dot:internal-page');
+const trustedPage = ipcRenderer.sendSync('epoch:internal-page');
 if (trustedPage === 'pages/sketch.html') {
   contextBridge.exposeInMainWorld('dotSketch', {
     done: p => ipcRenderer.invoke('sketch:done', p),

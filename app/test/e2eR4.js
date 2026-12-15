@@ -112,16 +112,16 @@ module.exports = async ({ check, until, sleep, P0, mainExports, invoke, base }) 
     const iso = code => pw.executeJavaScriptInIsolatedWorld(1009, [{ code }]);
     try {
       await media('no-preference');
-      const animated = await iso(`(() => { (${source})('start'); const batch=(${source})('batch'); const row=batch.find(r=>r.text==='Bonjour du navigateur'); (${source})('apply',[{id:row.id,text:'Hello from the browser'}]); return !!document.querySelector('[data-dot-dissolve]'); })()`);
+      const animated = await iso(`(() => { (${source})('start'); const batch=(${source})('batch'); const row=batch.find(r=>r.text==='Bonjour du navigateur'); (${source})('apply',[{id:row.id,text:'Hello from the browser'}]); return !!document.querySelector('[data-epoch-dissolve]'); })()`);
       check('R4: changed text has a dot overlay in isolated world', animated);
       check('R4: translation keeps the original node and handler', await pw.executeJavaScript(`document.getElementById('r4-dissolve').click(); document.getElementById('r4-dissolve').firstChild===r4OriginalNode && document.getElementById('r4-dissolve').dataset.clicked==='yes'`));
       await sleep(650);
       // The 600 ms cleanup is a setTimeout: a page in the hidden test window has its timers aligned to 1 s, so allow that.
-      check('R4: overlays are removed after the 600 ms dissolve', !!await until(() => iso(`!document.querySelector('[data-dot-dissolve]') && CSS.highlights.get('dot-translate').size===0`), 1200));
+      check('R4: overlays are removed after the 600 ms dissolve', !!await until(() => iso(`!document.querySelector('[data-epoch-dissolve]') && CSS.highlights.get('epoch-translate').size===0`), 1200));
       await iso(`(${source})('stop')`); await sleep(650);
       check('R4: Show original restores exact text', await pw.executeJavaScript(`r4OriginalNode.nodeValue==='Bonjour du navigateur'`));
       await media('reduce');
-      const instant = await iso(`(() => { (${source})('start'); const row=(${source})('batch').find(r=>r.text==='Bonjour du navigateur'); (${source})('apply',[{id:row.id,text:'Hello again'}]); return !document.querySelector('[data-dot-dissolve]') && document.getElementById('r4-dissolve').textContent==='Hello again'; })()`);
+      const instant = await iso(`(() => { (${source})('start'); const row=(${source})('batch').find(r=>r.text==='Bonjour du navigateur'); (${source})('apply',[{id:row.id,text:'Hello again'}]); return !document.querySelector('[data-epoch-dissolve]') && document.getElementById('r4-dissolve').textContent==='Hello again'; })()`);
       check('R4: reduced motion swaps instantly', instant); await iso(`(${source})('stop')`);
     } finally { await media(''); if (!attached) pw.debugger.detach(); }
     tabs.close(page, { quiet: true });

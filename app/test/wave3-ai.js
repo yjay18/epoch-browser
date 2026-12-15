@@ -1,7 +1,7 @@
 // 70: plain Node, disposable directories and fake encryption only. Never Electron, Keychain, network or a real profile.
 'use strict';
 const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), vm = require('node:vm');
-const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w3-'));
+const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-w3-'));
 const safe = tag => ({ deny: false, async isAsyncEncryptionAvailable() { return !this.deny; }, async encryptStringAsync(s) { if (this.deny) throw new Error('locked'); return Buffer.from(tag + ':' + Buffer.from(s).toString('base64')); }, async decryptStringAsync(b) { if (this.deny || !b.toString().startsWith(tag + ':')) throw new Error('locked'); return { result: Buffer.from(b.toString().slice(tag.length + 1), 'base64').toString() }; } });
 const DAY = 864e5;
 

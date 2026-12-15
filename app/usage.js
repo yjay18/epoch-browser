@@ -385,7 +385,7 @@ if (require.main === module) {
   const assert = require('node:assert/strict');
   const fs = require('node:fs');
   const os = require('node:os');
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-usage-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-usage-'));
   (async () => {
     try {
       const handlers = {}, sent = [], notes = [], asked = [];

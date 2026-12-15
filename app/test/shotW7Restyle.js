@@ -5,7 +5,7 @@ module.exports = async ({ p, profile, S, until, shoot, sleep, settle }) => {
   try {
     for (const mode of ['dark', 'light']) {
       looks.configure({ theme: 'dot-' + mode });
-      await until('W7 restyle command theme', () => S(`document.documentElement.dataset.dotTheme==='dot-${mode}'`));
+      await until('W7 restyle command theme', () => S(`document.documentElement.dataset.epochTheme==='dot-${mode}'`));
       await S("focusCmd('/restyle');true");
       await until('W7 restyle command row', () => S("!menu.hidden && menu.textContent.includes('Restyle this page')"));
       await sleep(settle); await shoot(p + 'w7-restyle-command-' + mode);

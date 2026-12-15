@@ -512,7 +512,7 @@ module.exports = async function pass4(h) {
   check('settings has every pass-4 section', await I(`['s-ai', 's-spending', 's-usage', 's-chat', 's-ghost', 's-vault', 's-import', 's-agents'].every(id => !!document.getElementById(id))`));
   r = await I(`dotInternal.mcp.list()`); check('outside agents list (settings)', r.ok && Array.isArray(r.agents), r);
   const registry = M('agents-registry'), grants = registry.of(P0);
-  const grantDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'dot-grant-')));
+  const grantDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'epoch-grant-')));
   const grantId = grants.approve({ name:'Folder fixture', tokenHash:registry.hashToken('folder fixture') });
   try {
     grants.folder(grantId,grantDir,true);

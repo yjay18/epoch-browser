@@ -15,7 +15,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
       [null, 'dark', 'extension', { question: 'Add "Epoch test extension" to Epoch?', origin: 'chromewebstore.google.com', reason: 'It can read and change every site, including sign-in cookies', detail: 'a'.repeat(32), icon }]
     ];
     for (const [answer, mode, name, content, text = ''] of scenes) { // §322: text around a card shows it staying where it was asked
-      plugins.configure({ theme: 'dot-' + mode }); await until('W7 yes card theme', () => wc.executeJavaScript(`document.documentElement.dataset.dotTheme==='dot-${mode}'`));
+      plugins.configure({ theme: 'dot-' + mode }); await until('W7 yes card theme', () => wc.executeJavaScript(`document.documentElement.dataset.epochTheme==='dot-${mode}'`));
       const card = { id: 'dccccccc-cccc-cccc-cccc-cccccccccccc', ...content, answer };
       await wc.executeJavaScript(`newChat();S.chatId='shot-w7-yescards';S.messages=[{id:'owner',role:'user',text:'yes',at:Date.now()},{id:'reply',role:'assistant',text:${JSON.stringify(text)},streaming:${answer === null},at:Date.now(),consentCards:[${JSON.stringify(card)}]}];$('title').textContent='Site style';renderLog();true`);
       await until('W7 yes card painted', () => wc.executeJavaScript("!!document.querySelector('.chat-consent') && [...document.querySelectorAll('.chat-consent img')].every(i => i.complete)")); await sleep(settle); await shoot(p + 'w7-yescards-' + name + '-' + mode);

@@ -376,7 +376,7 @@ if (require.main === module) {
   require('electron');
   require.cache[require.resolve('electron')].exports = { safeStorage: fake };
   (async () => {
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-keys-'));
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-keys-'));
     try {
       const file = path.join(tmp, FILE);
       const A = 'sk-ant-test-' + 'a'.repeat(28), R = 'sk-or-v1-test-' + 'r'.repeat(26), O = 'sk-proj-test-' + 'o'.repeat(27);

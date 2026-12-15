@@ -21,7 +21,7 @@
   function timing() { return metadata()?.durations || durations; }
   function hosted() { return registry.bundles.some(b => b.id === config.theme && b.designs?.length); }
   function available() { return hosted() && (frozen || config.visible && !document.hidden); }
-  function paused() { return !frozen && !!document.getElementById('dot-viz-home')?.classList?.contains('playing'); }
+  function paused() { return !frozen && !!document.getElementById('epoch-viz-home')?.classList?.contains('playing'); }
   function release() { cancelAnimationFrame(raf); raf = 0; previous = 0; design?.dispose(); design = null; mountedKey = ''; canvas?.remove(); canvas = null; }
   function resize() {
     if (!canvas) return;
@@ -133,7 +133,7 @@
   };
   let takeover = false, watchedViz = null, vizObserver = null, bodyObserver = null;
   function syncTakeover() {
-    const frame = document.getElementById('dot-viz-home');
+    const frame = document.getElementById('epoch-viz-home');
     if (frame !== watchedViz) {
       vizObserver?.disconnect();
       watchedViz = frame;

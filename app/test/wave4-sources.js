@@ -39,7 +39,7 @@ D.checkOwnerContent({type:'packages',source:{kind:'packages'},data:{items:[{numb
 assert.throws(()=>D.checkOwnerContent({type:'packages',source:{kind:'packages'},data:{items:[{number:'invented',label:'Made up'}]}},'Track my parcel'));
 class Element{constructor(tag){this.tagName=tag;this.children=[];this.attrs={};this.classList={add(){}};}append(...nodes){this.children.push(...nodes);}replaceChildren(...nodes){this.children=nodes;}focus(){}select(){}reset(){}setAttribute(k,v){this.attrs[k]=v;}getAttribute(k){return this.attrs[k];}set textContent(v){this.text=String(v);}get textContent(){return (this.text||'')+this.children.map(n=>n.textContent||'').join('');}set innerHTML(_v){throw Error('Unsafe HTML');}}
 const doc={createElement:t=>new Element(t),createElementNS:(_ns,t)=>new Element(t)};
-const root=fs.mkdtempSync(path.join(os.tmpdir(),'dot-w4-sources-')),realElectron=require('electron'),cache=require.cache[require.resolve('electron')];
+const root=fs.mkdtempSync(path.join(os.tmpdir(),'epoch-w4-sources-')),realElectron=require('electron'),cache=require.cache[require.resolve('electron')];
 cache.exports={safeStorage:{isAsyncEncryptionAvailable:async()=>true,encryptStringAsync:async s=>Buffer.from('FAKE:'+Buffer.from(s).toString('base64')),decryptStringAsync:async b=>({result:Buffer.from(b.toString().slice(5),'base64').toString()})}};
 (async()=>{let fx;const oldOf=A.of;try{
  fx=await require('./source-account-fixture')();await profiles.init(root);const P=profiles.fallback();await keys.load(root);await keys.readyFor(P);const s=A.create({profile:P,userData:P.dir},fx.options),q=await profiles.create({name:'Other'}),Q=profiles.get(q.id);A.of=p=>p===P?s:oldOf(p);sources.register(D);

@@ -11,7 +11,7 @@ module.exports=async({p,profile,tabs,loaded,until,fit,unfit,shoot,sleep,settle,s
  async function audit(wc,name,{shellPage=false,prepare}={}){
   const target=shellPage?shell:wc;
   for(const key of ['dot-dark','dot-light']){
-   plugins.of(profile).configure({theme:key});await require('../looks').apply(wc,profile,name);await until(name+' '+key,()=>wc.executeJavaScript(`document.documentElement.dataset.dotTheme===${JSON.stringify(key)}`).catch(()=>false));
+   plugins.of(profile).configure({theme:key});await require('../looks').apply(wc,profile,name);await until(name+' '+key,()=>wc.executeJavaScript(`document.documentElement.dataset.epochTheme===${JSON.stringify(key)}`).catch(()=>false));
    for(const w of [760,1024,1280,1440])for(const h of [480,800]){
     await resize(wc,w,h);if(prepare)await prepare();
     const bad=await target.executeJavaScript(shellPage?`(()=>{const root=document.getElementById('${name==='import'?'wave3Import':'wave2Page'}');return root&&root.scrollWidth>root.clientWidth+2?'Horizontal overflow':''})()`:`document.documentElement.scrollWidth>innerWidth+2?'Horizontal overflow':''`);

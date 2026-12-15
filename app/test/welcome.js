@@ -22,7 +22,7 @@ const { steps } = require('../shell/tour-steps'), providerKey = require('../page
   assert(!steps(false).some(s=>s.route==='restyle'));
   assert(steps(true).some(s=>s.route==='restyle'));
   const ui = fs.readFileSync('shell/welcome.js','utf8');
-  const codeNames = new Set(['aria-hidden','aria-modal','aria-keyshortcuts','.close-button','aria-labelledby','aria-describedby','aria-label','aria-live','aria-expanded','aria-controls','close-button','welcome-choices','welcome-provider','tour-count','data-dot-ai','welcome-group','welcome-mark','btn welcome-choice','welcome-later','[data-choice]','welcome-key','welcome-pick','welcome-plus','.welcome-pick[aria-expanded=true]']);
+  const codeNames = new Set(['aria-hidden','aria-modal','aria-keyshortcuts','.close-button','aria-labelledby','aria-describedby','aria-label','aria-live','aria-expanded','aria-controls','close-button','welcome-choices','welcome-provider','tour-count','data-epoch-ai','welcome-group','welcome-mark','btn welcome-choice','welcome-later','[data-choice]','welcome-key','welcome-pick','welcome-plus','.welcome-pick[aria-expanded=true]']);
   for (const m of ui.matchAll(/'([^'\n]*)'/g)) if (!codeNames.has(m[1])) assert(!/[-–—]/.test(m[1]), 'welcome copy');
   for (const p of require('../providers').PRESETS) { assert(!/[-–—]/.test(p.label)); assert(p.keysUrl || p.docsUrl || p.pricingUrl); }
   const groups = [...ui.match(/for \(const free of \[([^\]]+)\]/)[1].matchAll(/true|false/g)].map(m => m[0] === 'true');

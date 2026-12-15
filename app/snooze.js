@@ -65,7 +65,7 @@ if (require.main === module) {
   assert.equal(new Date(t[1].at).getHours(), 19); assert.equal(new Date(t[2].at).getDate(), 18); assert.equal(new Date(t[3].at).getDay(), 1); assert.equal(new Date(t[3].at).getDate(), 23);
   assert.deepEqual(times(new Date(2026, 10, 17, 18, 0)).map(x => x.id), ['later', 'tomorrow', 'week'], 'no evening after 5 pm');
   assert.equal(new Date(times(new Date(2026, 10, 23, 8, 0)).at(-1).at).getDate(), 30, 'on a Monday: the next one');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-snooze-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-snooze-'));
   try {
     const s = create({ id: 'p', dir }), x = { url: 'https://a.test/x', title: 'X', space: 'home', at: 1000 };
     s.add(x); s.add({ ...x, url: 'https://b.test/', at: 5000 });

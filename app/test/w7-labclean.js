@@ -2,7 +2,7 @@
 'use strict';
 const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const C = require('../lab-cleanup'), W = require('../lab-workspace'), S = require('../settings-store');
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w7-labclean-')), DAY = 86400e3;
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-w7-labclean-')), DAY = 86400e3;
 let at = 1800000000000, serial = 0;
 const make = () => { const dir = path.join(tmp, 'profile-' + ++serial); fs.mkdirSync(dir); return { id: 'labclean-' + serial, dir }; };
 const save = (P, file, data) => fs.writeFileSync(path.join(P.dir, file), JSON.stringify(data));

@@ -291,7 +291,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     // Offscreen views (--shot only) always render at the window's size, whatever their bounds: emulate the real sizes
     await fit(dwc, dockView().getBounds()); await fit(wc, tabs.viewOf(web).getBounds());
     if (await D('innerWidth') !== dockView().getBounds().width) throw new Error('the chat panel did not take its 400 px width');
-    await D(`(async () => { await dotChat.ai.setModel('openrouter', 'dot-demo'); S.provider = ''; await loadModels(); return true; })()`);
+    await D(`(async () => { await dotChat.ai.setModel('openrouter', 'epoch-demo'); S.provider = ''; await loadModels(); return true; })()`);
     for (const q of ['@page what is this page for?', 'how would I script the search box?']) {
       await D(`(t => { t.value = ${JSON.stringify(q)}; t.dispatchEvent(new Event('input')); document.querySelector('#composer').requestSubmit(); return true; })(document.querySelector('#input'))`);
       await until('the reply', () => D(`!S.busy && !S.live && document.querySelectorAll('.msg.ai .md').length > 0`));
@@ -522,7 +522,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await fit(swc,shellView.getBounds());await fit(tabs.wcOf(tabs.activeId()),tabs.viewOf(tabs.activeId()).getBounds());
       await sleep(SETTLE_MS);await shoot(p+'35-bottom-bar');await swc.debugger.sendCommand('Emulation.clearDeviceMetricsOverride');await unfit(tabs.wcOf(tabs.activeId()));
       store.configure({layout:saved.layout,theme:'dot-light'});layout();tabs.activate(set);
-      await until('light theme',()=>wc.executeJavaScript(`document.documentElement.dataset.dotTheme==='dot-light'`));
+      await until('light theme',()=>wc.executeJavaScript(`document.documentElement.dataset.epochTheme==='dot-light'`));
       await wc.executeJavaScript(`openSettingsSection('looks'); true`);await until('the Looks section',()=>wc.executeJavaScript(`!document.getElementById('s-looks').hidden`));await sleep(800);await shoot(p+'36-light-theme');
       store.configure({theme:'dot-dark',transitions:{default:'dot-dissolve',random:[],pairs:{}}});store.set('dot-dissolve',{settings:{duration:3}});
       tabs.activate(tabs.homeTab({create:true}));await until('the City home',()=>homeReady(tabs.wcOf(tabs.activeId()),profile));
@@ -555,7 +555,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     try{
       const r=D.open(profile,d.id);tab=r.tabId;const wc=tabs.wcOf(tab),B=js=>wc.executeJavaScript(js);await until('dashboard kit',()=>!wc.isLoading()&&B(`document.querySelectorAll('.widget-card').length===${K.TYPES.length}`));host.endTransition(profile);
       await fit(wc,tabs.viewOf(tab).getBounds());
-      for(const [theme,name]of [['dot-dark','38-dashboard-dark'],['dot-light','39-dashboard-light']]){looks.configure({theme});await until('dashboard theme',()=>B(`document.documentElement.dataset.dotTheme===${JSON.stringify(theme)}`));await sleep(SETTLE_MS);await shoot(p+name,[],{fullPage:true});}
+      for(const [theme,name]of [['dot-dark','38-dashboard-dark'],['dot-light','39-dashboard-light']]){looks.configure({theme});await until('dashboard theme',()=>B(`document.documentElement.dataset.epochTheme===${JSON.stringify(theme)}`));await sleep(SETTLE_MS);await shoot(p+name,[],{fullPage:true});}
       looks.configure({theme:'dot-dark'});await B(`document.getElementById('changeChat').click();true`);
       await until('dashboard chat attachment',()=>dockView()?.getVisible()&&dockView().webContents.executeJavaScript(`document.getElementById('dashboardContext').textContent==='Dashboard · Daily rhythm'`));
       await fit(dockView().webContents,dockView().getBounds());await fit(wc,tabs.viewOf(tab).getBounds());await sleep(SETTLE_MS);await shoot(p+'40-dashboard-chat',[dockView()]);await unfit(dockView().webContents);setDock(false);await fit(wc,tabs.viewOf(tab).getBounds());
@@ -588,7 +588,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
   /** Pass-5d scenes: the one bar idle, focused and in Ask; the chat model menu; the key-import card. Fakes and fixtures only. */
   async function pass5d(p, web) {
     const providers = require('./providers'), keys = require('./keys'), os = require('node:os');
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-shot-keys-'));
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-shot-keys-'));
     try {
       tabs.activate(web);
       await until('the idle address', () => S(`document.getElementById('term').classList.contains('url-idle') && document.getElementById('cmd').value === ${JSON.stringify(url)}`));
@@ -616,7 +616,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       const webWC = tabs.wcOf(web);
       await fit(webWC, tabs.viewOf(web).getBounds());
       await until('the chat panel', () => !dock.webContents.isLoading() && D(`typeof openMenu === 'function'`));
-      await D(`(async () => { await dotChat.ai.setModel('openrouter', 'dot-demo'); S.provider = ''; newChat(); await loadModels(); document.getElementById('input').value = ''; status(''); openMenu(); showProvider('openrouter'); return true; })()`);
+      await D(`(async () => { await dotChat.ai.setModel('openrouter', 'epoch-demo'); S.provider = ''; newChat(); await loadModels(); document.getElementById('input').value = ''; status(''); openMenu(); showProvider('openrouter'); return true; })()`);
       await until('the model menu', () => D(`!document.getElementById('modelMenu').hidden && document.querySelectorAll('#modelPane li[data-k=m]').length > 0`));
       await sleep(SETTLE_MS);
       await shoot(p + '55-model-picker', [dock]);
@@ -647,18 +647,18 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
   async function pass5e(p, web) {
     const H = require('./history').of(profile), B = require('./bookmarks').of(profile), space = tabs.list().space, now = Date.now(), DAY = 86400000;
     H.importMany([
-      { url: 'https://design.dot.test/', title: 'Design notes', count: 14, last: now - 3600e3 },
-      { url: 'https://design.dot.test/tokens', title: 'Colour and type tokens', count: 6, last: now - DAY },
-      { url: 'https://design.dot.test/motion', title: 'Motion guidelines', count: 3, last: now - 4 * DAY },
+      { url: 'https://design.epoch.test/', title: 'Design notes', count: 14, last: now - 3600e3 },
+      { url: 'https://design.epoch.test/tokens', title: 'Colour and type tokens', count: 6, last: now - DAY },
+      { url: 'https://design.epoch.test/motion', title: 'Motion guidelines', count: 3, last: now - 4 * DAY },
       { url: 'https://developer.dot.test/guide/plugins', title: 'Writing an Epoch plugin', count: 4, last: now - 2 * DAY },
       { url: 'https://news.dot.test/2026/10/dense-desktops', title: 'In defence of dense desktops', count: 1, last: now - 6 * DAY }
     ], space);
-    const mark = B.add({ url: 'https://design.dot.test/grid', title: 'Grid system', space });
+    const mark = B.add({ url: 'https://design.epoch.test/grid', title: 'Grid system', space });
     try {
       tabs.activate(web);
       await address();
       type('de');
-      await until('the inline completion', () => S(`(c => c.value === 'design.dot.test' && c.selectionStart === 2 && c.selectionEnd === c.value.length)(document.getElementById('cmd'))`));
+      await until('the inline completion', () => S(`(c => c.value === 'design.epoch.test' && c.selectionStart === 2 && c.selectionEnd === c.value.length)(document.getElementById('cmd'))`));
       await until('#suggest', () => visible('#suggest'));
       await overlay(true);
       await sleep(SETTLE_MS);
@@ -1037,7 +1037,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     providers.setMode(profile, 'paid');
     try {
       await require('./keys').set('sk-or-v1-shot-' + 'x'.repeat(30), providers.slotOf('openrouter'));
-      await cw.executeJavaScript(`dotChat.send('Help me plan a small project',{provider:'openrouter',model:'dot-demo',nonce:S.nonce='title-shot'})`);
+      await cw.executeJavaScript(`dotChat.send('Help me plan a small project',{provider:'openrouter',model:'epoch-demo',nonce:S.nonce='title-shot'})`);
       await until('model-written chat title', () => cw.executeJavaScript(`$('title').textContent==='A small project plan' && S.chats.some(c=>c.id===S.chatId&&c.title==='A small project plan') && !S.live`));
       await sleep(SETTLE_MS); await shoot(p + 'r4-chat-title');
     } finally { providers._setBase('openrouter', null); store.set('ai.mode', savedMode); }
@@ -1061,7 +1061,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     await page.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
     // Freeze only this isolated world's animation clock at the dissolve's middle for a deterministic still.
     const source = require('./reading-page').readingPage;
-    await page.executeJavaScriptInIsolatedWorld(1009, [{ code: `window.__r4Shot={raf:requestAnimationFrame,later:setTimeout,frames:[],timers:[]}; window.requestAnimationFrame=fn=>__r4Shot.frames.push(fn); window.setTimeout=fn=>__r4Shot.timers.push(fn); (${source})('start'); const rows=(${source})('batch'), row=rows.find(r=>r.text==='Une lecture calme')||rows.find(r=>r.text.length<200); (${source})('apply',[{id:row.id,text:'A quieter place to read'}]); for(const fn of __r4Shot.frames.splice(0))fn(performance.now()+240); if(!document.querySelector('[data-dot-dissolve]'))throw Error('dissolve overlay missing'); true` }]);
+    await page.executeJavaScriptInIsolatedWorld(1009, [{ code: `window.__r4Shot={raf:requestAnimationFrame,later:setTimeout,frames:[],timers:[]}; window.requestAnimationFrame=fn=>__r4Shot.frames.push(fn); window.setTimeout=fn=>__r4Shot.timers.push(fn); (${source})('start'); const rows=(${source})('batch'), row=rows.find(r=>r.text==='Une lecture calme')||rows.find(r=>r.text.length<200); (${source})('apply',[{id:row.id,text:'A quieter place to read'}]); for(const fn of __r4Shot.frames.splice(0))fn(performance.now()+240); if(!document.querySelector('[data-epoch-dissolve]'))throw Error('dissolve overlay missing'); true` }]);
     await sleep(SETTLE_MS); await shoot(p + 'r4-translation-dissolve');
     await page.executeJavaScriptInIsolatedWorld(1009, [{ code: `for(const fn of __r4Shot.timers)fn(); window.requestAnimationFrame=__r4Shot.raf; window.setTimeout=__r4Shot.later; true` }]);
     await unfit(page); tabs.close(stage, { quiet: true });
@@ -1149,7 +1149,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     let tk = takeover.task({ profile, owner: 'Epoch chat', label: 'Find three niche documentaries about lighthouses', tabs: () => [page] });
     const stage = (text, step) => { if (step) tk.step(step); return D(`(() => { newChat();
       S.messages = [{ id: 'u6', role: 'user', text: 'Find three niche documentaries about lighthouses', at: Date.now() },
-        { id: 'r6', role: 'assistant', text: ${JSON.stringify(text)}, at: Date.now(), model: 'dot-demo', streaming: true, taskId: ${JSON.stringify(tk.id)},
+        { id: 'r6', role: 'assistant', text: ${JSON.stringify(text)}, at: Date.now(), model: 'epoch-demo', streaming: true, taskId: ${JSON.stringify(tk.id)},
           ...${JSON.stringify(step ? { toolSteps: [{ kind: 'read', title: 'Lighthouse documentaries', host: '127.0.0.1', state: 'running' }], stepSymbols: require('./data/chat-steps-symbols.json') } : {})} }];
       S.live = { chatId: 'shot', messageId: 'r6' }; S.tasks = ${JSON.stringify(takeover.list(profile))}; setBusy(true); renderLog(); return true; })()`); };
     const tasksIn = () => D(`(S.tasks = ${JSON.stringify(takeover.list(profile))}, paintLive(), true)`);
@@ -1465,11 +1465,11 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       providers._setBase('openrouter', { baseUrl: url + 'v1' });
       providers.setMode(profile, 'paid');
       await dock.webContents.executeJavaScript(
-        `(async()=>{await dotChat.ai.setModel('openrouter','dot-demo');S.provider='';newChat();await loadModels();document.getElementById('input').value='';autosize();status('');return true;})()`
+        `(async()=>{await dotChat.ai.setModel('openrouter','epoch-demo');S.provider='';newChat();await loadModels();document.getElementById('input').value='';autosize();status('');return true;})()`
       );
       await until('Ask scene model', () =>
         dock.webContents.executeJavaScript(
-          `S.provider==='openrouter'&&S.model==='dot-demo'&&!S.busy&&document.getElementById('input').value===''&&!document.getElementById('status').textContent`
+          `S.provider==='openrouter'&&S.model==='epoch-demo'&&!S.busy&&document.getElementById('input').value===''&&!document.getElementById('status').textContent`
         )
       );
       await swc.executeJavaScript(`setAskMode(true);document.getElementById('cmd').focus();true`); // focused in Ask: the empty prompt
@@ -1632,14 +1632,14 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       store.add(d.id,{type:'note',title:'Next up',source:{kind:'owner'},data:{text:'**A little room to think**\n- Finish the layout\n- Take a walk'},grid:{x:8,y:2,w:4,h:2}});
       tab=D.open(profile,d.id).tabId;wc=tabs.wcOf(tab);await loaded(tab);host.endTransition(profile);const B=js=>wc.executeJavaScript(js);
       await until('Wave 4 cards',()=>B(`document.querySelectorAll('.widget-card').length===6`));await fit(wc,tabs.viewOf(tab).getBounds());
-      looks.configure({theme:'dot-dark'});await until('Wave 4 dark theme',()=>B(`document.documentElement.dataset.dotTheme==='dot-dark'`));
+      looks.configure({theme:'dot-dark'});await until('Wave 4 dark theme',()=>B(`document.documentElement.dataset.epochTheme==='dot-dark'`));
       await B(`document.getElementById('layoutEdit').click();true`);await sleep(SETTLE_MS);await shoot(p+'w4-layout-01-edit');
       await B(`(()=>{const corner=document.querySelector('[data-id="${leader.id}"] .layout-resize'),r=corner.getBoundingClientRect(),col=(document.querySelector('.widget-grid').getBoundingClientRect().width+12)/12;corner.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0,pointerId:4,clientX:r.x,clientY:r.y}));document.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerId:4,clientX:r.x+col*2,clientY:r.y+108}));})();true`);
       await sleep(SETTLE_MS);await shoot(p+'w4-layout-02-resize');await B(`document.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerId:4}));document.getElementById('layoutCancel').click();document.getElementById('layoutEdit').click();document.getElementById('layoutAdd').click();true`);
       await until('Wave 4 gallery',()=>B(`document.getElementById('layoutGallery').open`));await sleep(SETTLE_MS);await shoot(p+'w4-layout-03-gallery');
       await B(`document.getElementById('layoutGallery').close();document.getElementById('layoutCancel').click();true`);
-      for(const [name,key]of [['dark','dot-dark'],['light','dot-light']]){looks.configure({theme:key});await until('Wave 4 '+name,()=>B(`document.documentElement.dataset.dotTheme===${JSON.stringify(key)}`));await sleep(SETTLE_MS);await shoot(p+'w4-layout-'+(name==='dark'?'04':'05')+'-freshness-'+name);}
-      looks.configure({theme:'dot-dark'});await until('Wave 4 dark again',()=>B(`document.documentElement.dataset.dotTheme==='dot-dark'`));
+      for(const [name,key]of [['dark','dot-dark'],['light','dot-light']]){looks.configure({theme:key});await until('Wave 4 '+name,()=>B(`document.documentElement.dataset.epochTheme===${JSON.stringify(key)}`));await sleep(SETTLE_MS);await shoot(p+'w4-layout-'+(name==='dark'?'04':'05')+'-freshness-'+name);}
+      looks.configure({theme:'dot-dark'});await until('Wave 4 dark again',()=>B(`document.documentElement.dataset.epochTheme==='dot-dark'`));
       await B(`document.getElementById('spaceMenu').click();document.getElementById('useSpace').click();true`);await until('Wave 4 space picker',()=>B(`document.getElementById('spaceDefault').open`));await sleep(SETTLE_MS);await shoot(p+'w4-layout-06-space-default');await B(`document.getElementById('spaceDefault').close();document.getElementById('layoutEdit').click();document.querySelector('[data-id="${follower.id}"] .layout-more').click();document.querySelector('#widgetMenu button').click();true`);
       await until('Wave 4 follow picker',()=>B(`document.getElementById('layoutFollow').open`));await sleep(SETTLE_MS);await shoot(p+'w4-layout-07-follow-menu');await B(`document.getElementById('layoutFollow').close();document.getElementById('layoutCancel').click();true`);
       store.edit(d.id,{widgetId:follower.id,follows:leader.id},store.state.revision);await B(`load()`);await B(`document.querySelector('[data-id="${leader.id}"] .widget-select').click();true`);await until('Wave 4 filtered follower',()=>B(`document.querySelector('[data-id="${follower.id}"] .widget-filter')?.textContent.includes('github.com')`));await sleep(SETTLE_MS);await shoot(p+'w4-layout-08-filtered');
@@ -1720,7 +1720,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       store.set('agentSites', { neverOpen:[], alwaysAsk:[hostname] });
       decisions.set(origin, { camera:'deny', microphone:'allow', notifications:'deny' });
       require('./store').writePrivate(file, JSON.stringify({v:1,allows:[
-        {origin, scheme:'dot-calendar', name:'Calendar'}, {origin, scheme:'dot-meeting', name:'Meeting Room'}
+        {origin, scheme:'epoch-calendar', name:'Calendar'}, {origin, scheme:'epoch-meeting', name:'Meeting Room'}
       ]}));
       apps._drop(profile);
       await show(); await snap('options');
@@ -2350,7 +2350,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       const run=code=>wc.executeJavaScript(code);
       for(const theme of ['dot-light','dot-dark']) {
         plugins.configure({theme});
-        await until('Library theme',()=>run(`window.__drawReady && document.documentElement.dataset.dotTheme==='${theme}'`));
+        await until('Library theme',()=>run(`window.__drawReady && document.documentElement.dataset.epochTheme==='${theme}'`));
         await run("if(!document.querySelector('.draw-library').hidden) document.querySelector('.draw-tool[aria-label=Library]').click(); true");
         await sleep(SETTLE_MS); await shoot(p+'library-board-'+theme);
         await run("document.querySelector('.draw-tool[aria-label=Library]').click(); true");
@@ -2394,7 +2394,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await loaded(tab);wc=tabs.wcOf(tab);wc.setBackgroundThrottling(false);await fit(wc,tabs.viewOf(tab).getBounds());
       for(const theme of ['dot-dark','dot-light']){
         plugins.configure({theme});
-        await until('Rich board '+theme,()=>wc.executeJavaScript(`window.__drawReady && document.documentElement.dataset.dotTheme==='${theme}'`));
+        await until('Rich board '+theme,()=>wc.executeJavaScript(`window.__drawReady && document.documentElement.dataset.epochTheme==='${theme}'`));
         await wc.executeJavaScript('document.fonts.ready.then(()=>true)');await sleep(SETTLE_MS);
         await shoot(p+'w76-draw-text-'+theme);
       }
@@ -2402,7 +2402,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('Rich board editor',()=>wc.executeJavaScript("!!document.querySelector('.draw-text[contenteditable]') && !document.querySelector('.draw-inspector').hidden"));
       await shoot(p+'w76-draw-text-editor');
       plugins.configure({theme:'dot-dark'});
-      await until('Rich editor dark',()=>wc.executeJavaScript("document.documentElement.dataset.dotTheme==='dot-dark' && !!document.querySelector('.draw-text[contenteditable]')"));
+      await until('Rich editor dark',()=>wc.executeJavaScript("document.documentElement.dataset.epochTheme==='dot-dark' && !!document.querySelector('.draw-text[contenteditable]')"));
       await sleep(SETTLE_MS);await shoot(p+'w76-draw-text-editor-dark');
     } finally {
       if(wc&&!wc.isDestroyed())await unfit(wc);
@@ -2419,7 +2419,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('W75 shield count', () => S(`document.getElementById('blockedCount').textContent === '7'`));
       for (const id of ['dot-dark', 'dot-light', 'dot-smoked']) {
         plugins.configure({ theme: id });
-        await until('W75 theme ' + id, () => S(`document.documentElement.dataset.dotTheme === ${JSON.stringify(id)}`));
+        await until('W75 theme ' + id, () => S(`document.documentElement.dataset.epochTheme === ${JSON.stringify(id)}`));
         const name = id.slice(4);
         focusShell('command', '/');
         await until('W75 menu', () => visible('#menu')); await overlay(true); await sleep(SETTLE_MS);
@@ -2622,7 +2622,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     const fitTab = async id => { const v = tabs.viewOf(id); if (!v) return; await fit(v.webContents, v.getBounds()); fitted.add(v.webContents); };
     const open = async slug => { const id = tabs.create({ url: url + slug }); made.push(id); await loaded(id, url + slug); return id; };
     try {
-      store.set('ai', { provider: 'openai-compatible', baseUrl: url + 'v1', model: 'dot-demo', mode: 'paid' }); chat.setModel('custom', 'dot-demo');
+      store.set('ai', { provider: 'openai-compatible', baseUrl: url + 'v1', model: 'epoch-demo', mode: 'paid' }); chat.setModel('custom', 'epoch-demo');
       store.set('recall', { enabled: true, paused: false, days: 90, excluded: ['mybank.example'], offered: true });
       const day = 864e5, pages = [
         ['https://coast.example/lighthouses', 'Lighthouses of the west coast', 'Every lighthouse keeper logged the tide in a ledger. The Fresnel lens guided ships past the reef at night, and the light at Hook Head has burned for eight hundred years.'],
@@ -2722,13 +2722,13 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     let fitted = false;
     try {
       store.set('reading', { size: 20, width: 720, language: 'en' });
-      store.set('ai', { provider: 'openai-compatible', baseUrl: url + 'v1', model: 'dot-demo', mode: 'paid' }); chat.setModel('custom', 'dot-demo');
+      store.set('ai', { provider: 'openai-compatible', baseUrl: url + 'v1', model: 'epoch-demo', mode: 'paid' }); chat.setModel('custom', 'epoch-demo');
       await loaded(id, url + 'reading-b'); tabs.activate(id);
       await until('language offer', () => S(`!document.querySelector('#readerBook').hidden && !document.querySelector('#translationOffer').hidden`));
       await fit(wc, tabs.viewOf(id).getBounds()); fitted = true;
       await sleep(SETTLE_MS); await shoot(p + '98-language-offer');
       await S('dot.reading.reader()');
-      await until('reader overlay', () => wc.executeJavaScript(`!!document.querySelector('[data-dot-reader]')`));
+      await until('reader overlay', () => wc.executeJavaScript(`!!document.querySelector('[data-epoch-reader]')`));
       await sleep(SETTLE_MS); await shoot(p + '99-reader');
       const bm = require('./bookmarks').of(profile); bm.add({ url: url + 'reading-b', title: 'Une lecture calme', folder: 'Reading', space: tabs.currentSpace() });
       await S('dot.sidebar.quick()');
@@ -2762,7 +2762,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     if (req.url === '/wave2-article') { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(require('./test/e2eWave2').ARTICLE); }
     if (req.url === '/reading-b') { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(require('./test/e2eB').ARTICLE); }
     if (req.url === '/pixel.svg') { res.setHeader('content-type', 'image/svg+xml'); return res.end('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"><rect width="80" height="40" fill="#ff6a2b"/></svg>'); }
-    if (req.url === '/v1/models') { res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify({ data: [{ id: 'dot-demo', pricing: { prompt: '0.000001', completion: '0.000004' } }, { id: 'reflection/beam:free' }, { id: 'mystery-pro' }] })); }
+    if (req.url === '/v1/models') { res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify({ data: [{ id: 'epoch-demo', pricing: { prompt: '0.000001', completion: '0.000004' } }, { id: 'reflection/beam:free' }, { id: 'mystery-pro' }] })); }
     if (req.url === '/v1/chat/completions') {
       let body = ''; req.on('data', d => (body += d));
       return req.on('end', () => {
@@ -2773,7 +2773,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
         let text = w3 ? W3_ANSWERS[w3] : Array.isArray(data) ? JSON.stringify(data.map(r => ({ id: r.id, text: 'EN ' + r.text.trim() }))) : /small project/.test(ask) ? 'Start with a short list of tasks:\n\n- Choose one useful outcome\n- Build the smallest working version\n- Review it together'
           : /script/.test(ask) ? 'Give the field a value and fire an **input** event, so the page notices:\n\n```js\nconst q = document.querySelector(\'#q\');\nq.value = \'billing\';\nq.dispatchEvent(new Event(\'input\', { bubbles: true }));\n```\n\nThe page has no submit button for search, so that is all it needs.'
           : 'It is an **account settings** page with two things on it:\n\n- a *Search settings* box\n- a red **Delete account** button\n\nNothing on it is real: it is a fixture for the screenshot run.';
-        if (ask.includes(require('./chat-title').INSTRUCTION)) text += '\n<dot-title>' + (/small project/.test(ask) ? 'A small project plan' : 'Account settings overview') + '</dot-title>';
+        if (ask.includes(require('./chat-title').INSTRUCTION)) text += '\n<epoch-title>' + (/small project/.test(ask) ? 'A small project plan' : 'Account settings overview') + '</epoch-title>';
         res.writeHead(200, { 'content-type': 'text/event-stream' });
         for (const piece of text.match(/[\s\S]{1,24}/g)) res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: piece } }] })}\n\n`);
         res.write(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] })}\n\n`);

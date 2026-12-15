@@ -9,7 +9,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     await until('App-link chrome ready', () => S('!!window.dotExternalAppsUI'));
     for (const mode of ['dark', 'light']) {
       plugins.configure({ theme: 'dot-' + mode });
-      await until('App-link theme ' + mode, () => S(`document.documentElement.dataset.dotTheme==='dot-${mode}'`));
+      await until('App-link theme ' + mode, () => S(`document.documentElement.dataset.epochTheme==='dot-${mode}'`));
       await sleep(settle); shell.send('external-apps:update', fixture);
       await until('App-link sheet', () => S("!document.getElementById('externalAppSheet').hidden")); await sleep(settle);
       await shoot(p + 'w6-browse-confirm-' + mode); shell.send('external-apps:update', { closed: true });

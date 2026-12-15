@@ -16,14 +16,14 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     const ref = require('../docs-assets').put(profile, image.toPNG());
     doc = store.add({ title: 'Field notebook', markdown: '## Collected along the way\n\n> Keep the detail that makes an idea worth remembering.\n\n[Design journal](https://example.test/journal)\n\n![](' + ref + ')\n\n- [x] Keep the source\n- [ ] Shape the next draft' });
     plugins.configure({ theme: 'dot-dark' }); tab = docs.open(W, doc.id).tabId; await loaded(tab); const wc = tabs.wcOf(tab);
-    await until('W16C dark image ready', () => renderer(wc)("document.documentElement.dataset.dotTheme==='dot-dark'&&!!document.querySelector('.doc-image img')?.naturalWidth"));
+    await until('W16C dark image ready', () => renderer(wc)("document.documentElement.dataset.epochTheme==='dot-dark'&&!!document.querySelector('.doc-image img')?.naturalWidth"));
     await fit(wc, tabs.viewOf(tab).getBounds()); fitted.push(wc);
     await renderer(wc)("[...document.querySelectorAll('.docs-actions button')].find(b=>b.textContent==='More').click();true"); await sleep(settle); await shoot(p + 'w16-notes-c-dark-export');
     await renderer(wc)("document.querySelector('.doc-export-menu').hidePopover();true");
     plugins.configure({ theme: 'dot-light' }); settings.set('sidebar', { ...saved.sidebar, enabled: true, notes: true }); sidebar.open(W, '$notes');
     await until('W16C light panel loaded', () => W.notesView && !W.notesView.webContents.isLoading()); const panel = W.notesView.webContents;
     await selectPanelNote(panel, doc.id, until); await require('../looks').apply(panel, profile, 'docs');
-    await until('W16C light image ready', () => renderer(panel)("document.documentElement.dataset.dotTheme==='dot-light'&&!!document.querySelector('.doc-image img')?.naturalWidth"));
+    await until('W16C light image ready', () => renderer(panel)("document.documentElement.dataset.epochTheme==='dot-light'&&!!document.querySelector('.doc-image img')?.naturalWidth"));
     for (const v of [W.notesView, W.panelBar, W.panelFrame, W.panelDivider, W.sidebarView]) if (v?.getVisible()) { await fit(v.webContents, v.getBounds()); fitted.push(v.webContents); }
     await renderer(panel)("document.querySelector('.doc-image').focus();true"); await sleep(settle); await shoot(p + 'w16-notes-c-light-panel');
   } finally {

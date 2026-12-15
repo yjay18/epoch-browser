@@ -34,7 +34,7 @@ async function begin(meta) {
   };
   starting.set(W, task);
   sender?.once('destroyed', task.cancel);
-  sender?.on('dot-chat-closed', task.cancel);
+  sender?.on('epoch-chat-closed', task.cancel);
   sender?.on('did-start-navigation', navigation);
   try {
     return await beginPicker(meta, controller.signal);
@@ -44,7 +44,7 @@ async function begin(meta) {
   } finally {
     if (starting.get(W) === task) starting.delete(W);
     sender?.removeListener('destroyed', task.cancel);
-    sender?.removeListener('dot-chat-closed', task.cancel);
+    sender?.removeListener('epoch-chat-closed', task.cancel);
     sender?.removeListener('did-start-navigation', navigation);
   }
 }

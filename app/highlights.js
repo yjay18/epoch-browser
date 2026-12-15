@@ -3,7 +3,7 @@
 // Per profile: highlights.json (memory only in a private window). Clear history clears them; backups carry them.
 'use strict';
 const path = require('node:path'), crypto = require('node:crypto'), store = require('./store'), profiles = require('./profiles');
-const WORLD = 1022, MAX = 5000, QUOTE = 1000, CONTEXT = 40, NAME = 'dot-highlight';
+const WORLD = 1022, MAX = 5000, QUOTE = 1000, CONTEXT = 40, NAME = 'epoch-highlight';
 const CSS = `::highlight(${NAME}) { background-color: rgba(255, 106, 43, .28); }`;
 const web = url => { try { return /^https?:$/.test(new URL(url).protocol); } catch { return false; } };
 /** The page a highlight belongs to: its address without the #fragment. */
@@ -143,7 +143,7 @@ module.exports = { of, key, valid, page, paint, highlight, at, remove, linkTo, o
 
 if (require.main === module) {
   const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-highlights-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-highlights-'));
   try {
     const s = create({ id: 'p', dir }), h = { id: 'a'.repeat(16), url: 'https://news.test/story', title: 'Story', quote: 'the tide came in', prefix: 'and then ', suffix: ' slowly', at: 1 };
     s.add(h); assert.deepEqual(create({ id: 'p', dir }).forUrl('https://news.test/story#part-2').map(x => x.id), [h.id], 'kept on disk; a #fragment is the same page');

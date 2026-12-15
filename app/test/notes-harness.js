@@ -1,7 +1,7 @@
 // Hidden disposable Notes fixtures only; preserve script errors and retained-panel lifecycle state.
 'use strict';
 const errors = new WeakMap();
-const snapshot = `({url:location.href,ready:document.readyState,theme:document.documentElement.dataset.dotTheme,
+const snapshot = `({url:location.href,ready:document.readyState,theme:document.documentElement.dataset.epochTheme,
   title:document.querySelector('.doc-title')?.value,editor:!!window.docsEditor,markdown:window.docsEditor?.markdown,
   pending:!!window.docsEditor?.pending(),inert:document.querySelector('#docsPage')?.inert,
   classes:document.querySelector('#docsPage')?.className,active:document.activeElement?.outerHTML,

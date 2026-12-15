@@ -219,7 +219,7 @@ async function command(
       });
     };
     try {
-      child = spawn('/usr/bin/sandbox-exec', ['-p', profile, '/bin/sh', '-c', script, 'dot-lab', code], {
+      child = spawn('/usr/bin/sandbox-exec', ['-p', profile, '/bin/sh', '-c', script, 'epoch-lab', code], {
         cwd: workspace,
         env,
         detached: true,

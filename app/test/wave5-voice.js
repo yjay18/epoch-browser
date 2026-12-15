@@ -175,7 +175,7 @@ function settings() {
 }
 async function ipcBoundaries() {
   const { EventEmitter } = require('node:events'), os = require('node:os'), path = require('node:path');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-voice-ipc-')), profile = { id: 'voiceipc', dir };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-voice-ipc-')), profile = { id: 'voiceipc', dir };
   const commands = require('../command-sources'), original = commands.inShell, actions = require('../tab-actions'), originalEdits = actions.chatTurn, handlers = {}, sent = [], agentGoals = [];
   const sender = Object.assign(new EventEmitter(), { isDestroyed: () => false, send: (name, value) => sent.push({ name, value }) }), forged = new EventEmitter();
   const list = [{ id: 1, title: 'YouTube one', url: 'https://youtube.com/one' }, { id: 2, title: 'YouTube two', url: 'https://youtube.com/two' }];

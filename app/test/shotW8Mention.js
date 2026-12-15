@@ -15,7 +15,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
   try {
     space = spaces.create('Mention picker'); tabs.setSpace(space);
     id = tabs.openChat(); await loaded(id); wc = tabs.wcOf(id); await until('W8 mention renderer', () => wc.executeJavaScript("typeof mention!=='undefined'&&!!mention"));
-    plugins.configure({ theme: 'dot-dark' }); await until('W8 mention dark theme', () => wc.executeJavaScript("document.documentElement.dataset.dotTheme==='dot-dark'"));
+    plugins.configure({ theme: 'dot-dark' }); await until('W8 mention dark theme', () => wc.executeJavaScript("document.documentElement.dataset.epochTheme==='dot-dark'"));
     await fit(wc, tabs.viewOf(id).getBounds());
     await wc.executeJavaScript(`(async()=>{newChat();chatList.setOpen(false);mention.reset();$('mentionPicker').remove();
       const demo=DotChatMention.mount({input:$('input'),api:{mentions:async()=>({ok:true,rows:${JSON.stringify(rows)}})},changed:()=>{}});

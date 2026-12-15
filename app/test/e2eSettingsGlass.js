@@ -19,7 +19,7 @@ module.exports = async ({ mainExports, loaded, check, until }) => {
       await run('aiFeatures.click();true');
       check('366 rejected AI setting resets its switch, explains the failure and leaves AI on',
         !!await until(() => run("aiFeatures.checked && !aiFeatures.disabled && !!document.querySelector('#aiFeaturesError:not([hidden])')?.textContent")) &&
-        require('../settings-store').aiOn() && await run("document.documentElement.dataset.dotAi === 'on'"));
+        require('../settings-store').aiOn() && await run("document.documentElement.dataset.epochAi === 'on'"));
     } finally { files.readJson(shared); if (firstWarning) files.readJson.unreadable.delete('settings.json'); }
     check(
       'General shows browsing and links',

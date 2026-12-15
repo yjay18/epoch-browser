@@ -277,7 +277,7 @@ if (require.main === module) {
   const assert = require('node:assert/strict');
   const os = require('node:os');
   const NOW = new Date(2026, 9, 24, 9, 5, 7).getTime(), STAMP = '20261024-090507';
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-migrate-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-migrate-'));
   const fakeSafe = (works = true) => ({
     isAsyncEncryptionAvailable: async () => works,
     encryptStringAsync: async s => { if (!works) throw new Error('locked'); return Buffer.from('enc:' + s); },

@@ -5,7 +5,7 @@ const { DatabaseSync } = require('node:sqlite');
 const chromium = require('../importers/chromium'), safari = require('../importers/safari'), importer = require('../importers');
 const { fixture, encrypt } = require('../importers/fixture');
 const profiles = require('../profiles'), spaces = require('../spaces'), tabs = require('../tabs');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-wave3-'));
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-wave3-'));
 const safe = { isAsyncEncryptionAvailable: async () => true, encryptStringAsync: async s => Buffer.from('FAKE:' + Buffer.from(s).toString('base64')),
   decryptStringAsync: async b => { if (!b.toString().startsWith('FAKE:')) throw new Error('fake locked'); return { result: Buffer.from(b.toString().slice(5), 'base64').toString() }; } };
 require('electron'); const electron = require.cache[require.resolve('electron')], originalElectron = electron.exports; electron.exports = { safeStorage: safe };
@@ -372,15 +372,17 @@ const digest = folder => {
     });
     await check('5: shutdown cancels imports and startup removes only owned stale copies', async () => {
       const tempRoot = path.join(root, 'import-temps'); fs.mkdirSync(tempRoot);
-      const uid = process.getuid?.() ?? 0, prefix = `dot-import-owned-v1-${uid}-`;
+      const uid = process.getuid?.() ?? 0, prefix = `epoch-import-owned-v1-${uid}-`, legacyPrefix = `dot-import-owned-v1-${uid}-`;
       const stale = path.join(tempRoot, prefix + '2147483647-' + 'a'.repeat(32)); fs.mkdirSync(stale, { mode: 0o700 });
       fs.writeFileSync(path.join(stale, '.owner'), 'Epoch import copies v1\n', { mode: 0o600 }); fs.writeFileSync(path.join(stale, 'History'), 'private fixture');
-      const other = path.join(tempRoot, 'dot-import-unrelated'); fs.mkdirSync(other);
+      const legacyStale = path.join(tempRoot, legacyPrefix + '2147483647-' + 'd'.repeat(32)); fs.mkdirSync(legacyStale, { mode: 0o700 });
+      fs.writeFileSync(path.join(legacyStale, '.owner'), 'Epoch import copies v1\n', { mode: 0o600 });
+      const other = path.join(tempRoot, 'epoch-import-unrelated'); fs.mkdirSync(other);
       const unmarked = path.join(tempRoot, prefix + '2147483647-' + 'b'.repeat(32)); fs.mkdirSync(unmarked, { mode: 0o700 });
       const link = path.join(tempRoot, prefix + '2147483647-' + 'c'.repeat(32)); fs.symlinkSync(other, link);
       fs.symlinkSync(other, path.join(stale, 'nested-link'));
       importer.startup?.({ tempRoot });
-      assert.ok(!fs.existsSync(stale), 'startup removes the stale owned copy');
+      assert.ok(!fs.existsSync(stale) && !fs.existsSync(legacyStale), 'startup removes current and legacy stale owned copies');
       assert.ok(fs.existsSync(other) && fs.existsSync(unmarked) && fs.lstatSync(link).isSymbolicLink());
       const entered = deferred(), release = deferred();
       importer._setOverrides({ ...config, secretProvider: async () => { entered.resolve(); await release.promise; return fx.secret; } });

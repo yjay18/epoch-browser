@@ -10,7 +10,7 @@ function session(wc, op) {
     const n = ++seq, timer = setTimeout(() => done(false), 1000);
     const done = ok => { clearTimeout(timer); waiting.delete(n); resolve(op === 'state' ? cleanState(ok) : ok === true); };
     waiting.set(n, { wc, done });
-    try { wc.mainFrame.send('dot:media', n, op); } catch { done(false); }
+    try { wc.mainFrame.send('epoch:media', n, op); } catch { done(false); }
   });
 }
 function cleanState(v) { return v && typeof v === 'object' && ['metadata', 'playing', 'paused'].every(k => typeof v[k] === 'boolean') ? { metadata: v.metadata, playing: v.playing, paused: v.paused } : null; }
@@ -113,5 +113,5 @@ async function action(W, p) {
   } else if (!(await session(r.wc, 'run:' + (p.op === 'next' ? 'nexttrack' : 'previoustrack')))) return { ok: false, error: 'refused', message: 'This page has no track controls' };
   await mediaState.reconcile(r.wc); refresh(W); return { ok: true };
 }
-function register(c) { ctx = c; require('electron').ipcMain.on('dot:media-done', answered); c.handle('media:state', async (_p, { W }) => ({ ok: true, player: await state(W), sidebar: require('./sidebar').state(W).enabled })); c.handle('media:action', (p, { W }) => action(W, p)); }
+function register(c) { ctx = c; require('electron').ipcMain.on('epoch:media-done', answered); c.handle('media:state', async (_p, { W }) => ({ ok: true, player: await state(W), sidebar: require('./sidebar').state(W).enabled })); c.handle('media:action', (p, { W }) => action(W, p)); }
 module.exports = { dispose: W => { W.mediaDisposed = true; for (const r of records.get(W)?.values() || []) r.dispose(); records.delete(W); }, register, watch, state, candidate, refresh, action, session, tabPlayback, setPlayback, WORLD };

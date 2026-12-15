@@ -2,7 +2,7 @@
 'use strict';
 const a=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{EventEmitter}=require('node:events');
 const A=require('../accounts'),H=require('../http'),S=require('../source-local'),D=require('../dashboards'),F=require('../focus'),sidebar=require('../sidebar'),profiles=require('../profiles');
-const root=fs.mkdtempSync(path.join(os.tmpdir(),'dot-w4-fixes-')),realFetch=globalThis.fetch,realElectron=require('electron'),electron=require.cache[require.resolve('electron')];
+const root=fs.mkdtempSync(path.join(os.tmpdir(),'epoch-w4-fixes-')),realFetch=globalThis.fetch,realElectron=require('electron'),electron=require.cache[require.resolve('electron')];
 const PNG='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aZ1sAAAAASUVORK5CYII=';
 function chromium(){
  const sessions=[],requests=[];let next=1;
@@ -24,7 +24,7 @@ function chromium(){
  // A redirect itself needs an allowed IP; its target is fetched separately and checked again.
  const redirect=globalThis.fetch('https://calendar.example.test/start',{redirect:'manual',validateIP:check}),rq=net.requests.at(-1);net.bind(rq);rq.emit('redirect',302,'GET','https://calendar.example.test/next');net.ip(rq,'93.184.216.34','onBeforeRedirect');a.equal((await redirect).status,302);
  const rebound=globalThis.fetch('https://calendar.example.test/next',{redirect:'manual',validateIP:check}),bq=net.requests.at(-1);net.bind(bq);const denied=a.rejects(rebound,/Source unavailable/);net.ip(bq,'169.254.169.254','onBeforeRedirect');bq.emit('redirect',302,'GET','https://calendar.example.test/last');await denied;a.equal(bq.aborted,true);a.equal(typeof bq.followRedirect,'undefined');
- await H.fresh();const fresh=globalThis.fetch('https://calendar.example.test/fresh',{redirect:'manual',validateIP:check}),fq=net.requests.at(-1);net.bind(fq);net.ip(fq,'2606:4700:4700::1111');net.body(fq);a.equal((await fresh).status,200);a.equal(fq.opts.session.partition,'dot-http-1');a.equal(fq.opts.cache,'no-store');
+ await H.fresh();const fresh=globalThis.fetch('https://calendar.example.test/fresh',{redirect:'manual',validateIP:check}),fq=net.requests.at(-1);net.bind(fq);net.ip(fq,'2606:4700:4700::1111');net.body(fq);a.equal((await fresh).status,200);a.equal(fq.opts.session.partition,'epoch-http-1');a.equal(fq.opts.cache,'no-store');
  a.equal(await (await globalThis.fetch('https://provider.example.test/')).text(),'unguarded','other HTTP clients retain session.fetch');globalThis.fetch=realFetch;
  await profiles.init(root);require('../plugins').init(root);P=profiles.fallback();
  // Account IPC and source snapshots must resolve the same factory, including factory-only local test injection.

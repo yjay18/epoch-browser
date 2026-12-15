@@ -147,7 +147,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
       const [a, z] = [lum(cs.backgroundColor), lum(cs.color)].sort((x, y) => y - x), r = b.getBoundingClientRect();
       return { contrast: (a + 0.05) / (z + 0.05), filled: !/rgba\\(0, 0, 0, 0\\)|transparent/.test(cs.backgroundColor), mono: /mono/i.test(cs.fontFamily), height: r.height, width: r.width }; })()`);
     const dark = await looks(), plugins = require('../plugins').of(P0), theme = plugins.data.theme;
-    plugins.configure({ theme: 'dot-light' }); await until(() => S("document.documentElement.dataset.dotTheme==='dot-light'")); const light = await looks(); plugins.configure({ theme }); await until(() => S(`document.documentElement.dataset.dotTheme===${JSON.stringify(theme)}`));
+    plugins.configure({ theme: 'dot-light' }); await until(() => S("document.documentElement.dataset.epochTheme==='dot-light'")); const light = await looks(); plugins.configure({ theme }); await until(() => S(`document.documentElement.dataset.epochTheme===${JSON.stringify(theme)}`));
     check('W8 Google import reads as a filled button in dark and light', [dark, light].every(v => v.filled && !v.mono && v.contrast >= 4.5 && v.height >= 24 && v.width > 150), { dark, light });
     const tip = await S(`(() => { const t = document.querySelector('#tabs .tab[title]'); if (!t) return null; const before = t.title;
       t.dispatchEvent(new PointerEvent('pointerover', { bubbles: true })); const quiet = !t.hasAttribute('title');

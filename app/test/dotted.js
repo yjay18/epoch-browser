@@ -37,7 +37,7 @@ for (const id of dottedIds) {
 a.equal(S.arrive(initial, 'home', 100, () => 0).shape, 1);
 let randomCalls = 0; a.equal(S.arrive(initial, 'home', 100, () => randomCalls++ ? .499 : 0).shape, 3);
 for (const patch of [{ theme: 'unknown' }, { pinned: 'other' }, { shuffle: 'true' }, { current: 'nebula' }]) a.throws(() => S.configure(initial, patch, 1));
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-dotted-'));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-dotted-'));
 try {
   for (const id of ['a', 'b']) fs.mkdirSync(path.join(tmp, id));
   const first = H.create({ userData: path.join(tmp, 'a') }); first.arrive('window', 100, () => .9); first.configure({ pinned: 'kinetic', shuffle: false }, 101, () => .7);
@@ -156,7 +156,7 @@ console.log('Dotted selection, persistence and design contract checks ok');
   }
   const main = { style: { setProperty(key, value) { this[key] = value; } } }, clock = {}, date = {}, caption = {}, temperature = {}, condition = {};
   const element = () => ({ style: {}, dataset: {}, children: [], setAttribute() {}, append(n) { this.children.push(n); }, remove() {} });
-  const doc = { hidden: false, body: { prepend() {} }, documentElement: { dataset: {} }, createElement: element, getElementById: id => id === 'dot-viz-home' ? vizFrame : null,
+  const doc = { hidden: false, body: { prepend() {} }, documentElement: { dataset: {} }, createElement: element, getElementById: id => id === 'epoch-viz-home' ? vizFrame : null,
     querySelector: selector => ({ '[data-dotted-weather]': caption, '[data-dotted-temperature]': temperature, '[data-dotted-condition]': condition }[selector] || main), querySelectorAll: selector => selector === '[data-dotted-clock]' ? [clock] : selector === '[data-dotted-date]' ? [date] : [],
     addEventListener: (name, fn) => events.set(name, fn) };
   const media = { matches: false, addEventListener: (name, fn) => mediaEvents.set(name, fn) };
@@ -188,7 +188,7 @@ console.log('Dotted selection, persistence and design contract checks ok');
   doc.hidden = false;
   host.configure({ look: 'light' }); step(); a.equal(themes.at(-1), 'light');
   host.configure({ look: 'dark' }); step(); a.equal(themes.at(-1), 'dark');
-  // §268: visualizer Home takeover (#dot-viz-home.playing) pauses the Dotted rAF loop and resumes it afterwards.
+  // §268: visualizer Home takeover (#epoch-viz-home.playing) pauses the Dotted rAF loop and resumes it afterwards.
   const classes = new Set();
   vizFrame = { classList: { contains: name => classes.has(name) } };
   for (const ob of observers) ob.trigger();
@@ -337,7 +337,7 @@ console.log('Dotted host visibility, freeze and reduced-motion checks ok');
     renderer.DotThemeHost = {
       freeze(args) {
         if (!args) return true;
-        a.equal(renderer.document.documentElement.dataset.dotTheme, 'dot-' + args.look);
+        a.equal(renderer.document.documentElement.dataset.epochTheme, 'dot-' + args.look);
         a.ok(lookWaited, 'the Look dataset must be observed before freezing'); lookWaited = false;
         renderer.__frameReady = true; return true;
       },
@@ -348,7 +348,7 @@ console.log('Dotted host visibility, freeze and reduced-motion checks ok');
     const plugins = { data: { theme: 'dot-dark', auto: {} }, configure(patch) { look = patch.theme; } };
     vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'shotDotted.js'), 'utf8'), { module: shotModule, structuredClone,
       require: name => ({ '../theme-registry': R, '../home-themes': { of: () => ({ state: initial }), configure() {} }, '../plugins': { of: () => plugins },
-        '../looks': { async apply(target) { a.equal(target, wc); await flush(); applied++; renderer.document.documentElement.dataset.dotTheme = look; renderer.__frameReady = false; } } })[name] });
+        '../looks': { async apply(target) { a.equal(target, wc); await flush(); applied++; renderer.document.documentElement.dataset.epochTheme = look; renderer.__frameReady = false; } } })[name] });
     const run = shotModule.exports({ p: '', profile: {}, tabs: { activeId: () => 1, create: () => 2, activate() {}, wcOf: () => wc, viewOf: () => ({ getBounds: () => ({}) }), has: () => true, close() {} },
       loaded: async () => {}, fit: async () => {}, unfit: async () => {}, shoot: async name => { a.equal(renderer.__frameReady, true); captured.push(name); }, sleep: async () => {}, settle: 0,
       until: async (label, condition) => {

@@ -2,7 +2,7 @@
 'use strict';
 const a=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const W=require('../w6-widget'),D=require('../dashboards'),service=require('../widget-service'),profiles=require('../profiles'),usage=require('../usage');
-const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dot-w6-widget-')),fetch=globalThis.fetch;
+const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'epoch-w6-widget-')),fetch=globalThis.fetch;
 globalThis.fetch=()=>{throw Error('Network forbidden');};
 (async()=>{let original;try{
  await profiles.init(tmp);usage.init(tmp);const P=profiles.fallback(),s=D.of(P),d=s.create('Widget tests'),state={dashboardId:d.id,ownerMessage:'Create a game widget'},steps=[];

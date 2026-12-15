@@ -6,7 +6,7 @@ const Module=require('node:module'),{EventEmitter}=require('node:events'),load=M
 let isolated,temporaryClosed=0,partitions=[],requestGate;
 const electron={powerMonitor:monitor,nativeImage:{createFromBuffer:bytes=>pngs.get(bytes.toString())},session:{fromPartition:id=>{partitions.push(id);return isolated||= {webRequest:{onBeforeRequest:fn=>requestGate=fn}};}},WebContentsView:class{constructor({webPreferences}){a.equal(webPreferences.session,isolated);this.webContents={loadURL:async()=>{},getURL:()=>dashboardURL,executeJavaScript:async script=>script.startsWith('window.inspectDashboard')?{widgets:[]}:null,capturePage:async()=>pngs.get('png'),close:()=>temporaryClosed++};}setBounds(){}}};
 let dashboardURL;Module._load=function(id,...args){return id==='electron'?electron:load.call(this,id,...args);};
-const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dot-dashboard-chat-'));
+const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'epoch-dashboard-chat-'));
 let finished=false;process.on('exit',()=>{if(!finished&&!process.exitCode){console.error('dashboard-chat stopped before its last check');process.exitCode=1;}});
 (async()=>{try{
  await profiles.init(tmp);const P=profiles.fallback(),s=D.of(P),d=s.create('Clock desk');

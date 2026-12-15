@@ -9,8 +9,8 @@ module.exports = async h => {
         await chatList.ready;await voice.ready;await loadModels();
         S.chats=${JSON.stringify(chats)};S.chatId='shot-w6';renderList();
         chatList.width(${kind === 'summary' ? 320 : 420});chatList.setOpen(${kind === 'summary' || mode === 'light'});
-        $('input').value='';autosize();S.provider='fixture';S.model='dot-demo';mediaStt=true;renderAction();
-        $('modelBtn').querySelector('.mn').textContent='dot-demo';$('modelBtn').querySelector('.mp').textContent='';
+        $('input').value='';autosize();S.provider='fixture';S.model='epoch-demo';mediaStt=true;renderAction();
+        $('modelBtn').querySelector('.mn').textContent='epoch-demo';$('modelBtn').querySelector('.mp').textContent='';
         ${kind === 'summary' ? mode === 'dark' ? "$('chats').querySelector('.chat-more').click();" : "renameRow($('chats').querySelector('li'),S.chats[0]);" : ''}
         return true;
       })()`);

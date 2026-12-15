@@ -2,7 +2,7 @@
 'use strict';
 const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), vm = require('node:vm');
 const keywords = require('../site-keywords'), shortcuts = require('../shortcuts'), reading = require('../reading-list'), settings = require('../settings-store'), tasks = require('../task-manager');
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-wave2-'));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-wave2-'));
 (async () => {
   try {
     const table = keywords.validate(keywords.BUILTINS);

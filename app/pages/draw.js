@@ -1312,7 +1312,7 @@ async function mount(root, api, id, { page = false } = {}) {
     });
   }
   function aiRows() {
-    if (!page || first.private || !elements.length || document.documentElement.dataset.dotAi === 'off') return [];
+    if (!page || first.private || !elements.length || document.documentElement.dataset.epochAi === 'off') return [];
     return [['Clean up sketch','clean'],['Expand','expand'],['Critique','critique'],['Write as HTML','html']].map(([label,action]) => [label,async () => {
       const ids=[...selected];
       if (await flush()) { const r=await api.aiAction(action,ids); if(!r?.ok) status.textContent=r?.message || 'Action unavailable'; }
@@ -1330,7 +1330,7 @@ async function mount(root, api, id, { page = false } = {}) {
       one && C.closed(one) && ['Dive in', () => dive(one)],
       one && one.type === 'frame' && ['Present from frame', () => startPresent(one.id)],
       !main && ['Use as cover', () => { cover = C.union(now); changed(); }],
-      document.documentElement.dataset.dotAi !== 'off' && !first.private && api.sketchDashboard && C.sketchLayout(now).length && ['Make dashboard', () => makeDashboard(now)],
+      document.documentElement.dataset.epochAi !== 'off' && !first.private && api.sketchDashboard && C.sketchLayout(now).length && ['Make dashboard', () => makeDashboard(now)],
       '-',
       ...aiRows(),
       ['Copy as Mermaid', copyMermaid],
@@ -2266,7 +2266,7 @@ async function mount(root, api, id, { page = false } = {}) {
   findInput.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); search(e.shiftKey ? -1 : 1); } else if (e.key === 'Escape') { e.preventDefault(); closeFind(); } };
 
   const sized2 = new ResizeObserver(() => { W = canvas.clientWidth || 1; H = canvas.clientHeight || 1; if (home && W > 200 && H > 240) { home = false; if (elements.length) { const b = C.union(elements); cam = C.fit(b, W, H, .8, 1 / Math.min(...elements.map(C.K))); } showZoom(); } draw(); }); sized2.observe(canvas);
-  const themed = new MutationObserver(() => { repaper(); paintContext(); paintInspector(); draw(); }); themed.observe(document.documentElement, { attributes: true, attributeFilter: ['data-dot-theme'] });
+  const themed = new MutationObserver(() => { repaper(); paintContext(); paintInspector(); draw(); }); themed.observe(document.documentElement, { attributes: true, attributeFilter: ['data-epoch-theme'] });
   document.fonts?.ready.then(() => { repaper(); for (const e of elements) cache.delete(e); draw(); });
   const state = () => (sizeNow(), { tool, toolLock, editing: !!editing, presenting: !!present, zoom: cam.z, camera: { ...cam }, paper, grid, cover, count: elements.length, selected: [...selected], crumbs: crumbs().map(C.nameOf), draft: !draftBar.hidden });
   async function dispose() { const ok = await leave(); if (!ok) return false; for (const fn of off.splice(0)) fn(); observer.disconnect(); sized2.disconnect(); themed.disconnect(); cancelAnimationFrame(frame); boards.delete(id); root.replaceChildren(); return true; }

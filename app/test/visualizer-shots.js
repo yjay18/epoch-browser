@@ -7,7 +7,7 @@ const { resolve, join, isAbsolute } = require('node:path');
 const output = process.argv[2];
 if (process.type !== 'browser' || !output || !isAbsolute(output)) throw Error('Provide an absolute screenshot directory');
 require('../internal-pages').register(ipcMain);
-const data = mkdtempSync(join(tmpdir(), 'dot-visualizer-shots-'));
+const data = mkdtempSync(join(tmpdir(), 'epoch-visualizer-shots-'));
 app.setPath('userData', data);
 app.commandLine.appendSwitch('use-mock-keychain');
 app.on('quit', () => rmSync(data, { recursive: true, force: true }));
@@ -92,7 +92,7 @@ app.whenReady().then(async () => {
           throw Error('Dotted Home freeze failed');
         }
         const frame = document.createElement('iframe');
-        frame.id = 'dot-viz-home';
+        frame.id = 'epoch-viz-home';
         frame.src = 'visualizer.html?shots=1&mode=home#t=6&section=build';
         frame.setAttribute('aria-hidden', 'true');
         frame.tabIndex = -1;
@@ -120,7 +120,7 @@ app.whenReady().then(async () => {
         if (view.mode !== 'home' || !view.w || view.needsFallback) throw Error('Home visualizer did not initialize');
       })()`);
       const homeCheck = await homeWC.executeJavaScript(`(async () => {
-        const frame = document.getElementById('dot-viz-home');
+        const frame = document.getElementById('epoch-viz-home');
         frame.classList.add('ready', 'playing');
         await new Promise(requestAnimationFrame);
         await new Promise(requestAnimationFrame);

@@ -279,7 +279,7 @@ if (require.main === module) {
   const assert = require('node:assert/strict');
   const fs = require('node:fs');
   const os = require('node:os');
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-spaces-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-spaces-'));
   try {
     assert.ok(NAMES[0] === 'home' && NAMES.every(isSpace) && Object.isFrozen(NAMES));
     for (const bad of ['', 'Work', 'nope', '__proto__', 'constructor', null, 1, ['work']]) assert.ok(!isSpace(bad), String(bad));

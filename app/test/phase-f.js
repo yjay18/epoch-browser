@@ -1,7 +1,7 @@
 // Plain Node, disposable directories and fake encryption only. Never Electron, Keychain or a real profile.
 'use strict';
 const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), crypto = require('node:crypto');
-const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'dot-f-'));
+const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-f-'));
 const safe = tag => ({ deny: false, async isAsyncEncryptionAvailable() { return !this.deny; }, async encryptStringAsync(s) { if (this.deny) throw new Error('locked'); return Buffer.from(tag + ':' + Buffer.from(s).toString('base64')); }, async decryptStringAsync(b) { if (this.deny || !b.toString().startsWith(tag + ':')) throw new Error('locked'); return { result: Buffer.from(b.toString().slice(tag.length + 1), 'base64').toString() }; } });
 async function memory() {
   const root = temp(), M = require('../memories'), S = require('../settings-store'), P = { id: 'aaaaaaaa', dir: root }, cipher = safe('memory');
@@ -23,7 +23,7 @@ async function memory() {
     cipher.deny = true; const before = fs.readFileSync(path.join(root, 'memories.bin')), locked = C(); await locked.ready; await assert.rejects(locked.save('Locked fact')); assert.deepEqual(fs.readFileSync(path.join(root, 'memories.bin')), before);
     cipher.deny = false; await locked.save('Unlocked fact'); assert.ok(locked.list().some(m => m.text === 'Unlocked fact'));
     const other = path.join(root, 'other'); fs.mkdirSync(other); const b = M.create({ profile: { id: 'bbbbbbbb', dir: other }, userData: other }, () => cipher); await b.ready; assert.equal(b.list().length, 0);
-    const incog = M.create({ profile: { id: 'incog', incognito: true }, userData: '/dev/null/dot-incognito' }, () => { throw new Error('must never encrypt'); }); await incog.ready; assert.equal(incog.prompt(), ''); await assert.rejects(incog.save('No file'));
+    const incog = M.create({ profile: { id: 'incog', incognito: true }, userData: '/dev/null/epoch-incognito' }, () => { throw new Error('must never encrypt'); }); await incog.ready; assert.equal(incog.prompt(), ''); await assert.rejects(incog.save('No file'));
     console.log('memories self-check ok');
   } finally { S.of.drop(P.id); fs.rmSync(root, { recursive: true, force: true }); }
 }
@@ -40,7 +40,7 @@ async function resume() {
     assert.deepEqual(nav.clean({ entries: [{ url: 'https://a.test/', title: 'A', pageState: 'secret' }], index: 0 }), { entries: [{ url: 'https://a.test/', title: 'A' }], index: 0 });
     const crashUrl = require('../tabs').errorPageUrl({ kind: 'crash', url: 'https://a.test/' });
     assert.deepEqual(nav.clean({ entries: [{ url: 'https://before.test/' }, { url: 'https://a.test/' }, { url: crashUrl }], index: 2 }).entries.map(e => e.url), ['https://before.test/', 'https://a.test/']);
-    const I = R.create({ profile: { incognito: true }, userData: '/dev/null/dot-incognito' }); I.capture(snap('https://secret.test/')); assert.equal(I.list().length, 0); I.dispose(); r.dispose();
+    const I = R.create({ profile: { incognito: true }, userData: '/dev/null/epoch-incognito' }); I.capture(snap('https://secret.test/')); assert.equal(I.list().length, 0); I.dispose(); r.dispose();
     const oversized = Array.from({ length: 30 }, (_, i) => ({ at: now - i, text: 'a'.repeat(1024 * 1024) })); assert.ok(Buffer.byteLength(JSON.stringify(R.prune(oversized, 30, now))) <= R.LIMIT);
     const closed = [], made = [], groups = [], splits = [], pins = []; let active, next = 100;
     const manager = { profile: P, currentSpace: () => 'home', list: () => ({ tabs: [{ id: 1 }] }), isOwnerTyping: () => false,

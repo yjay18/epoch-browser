@@ -68,15 +68,15 @@ if (typeof window === 'undefined') module.exports = { inPage, bannerChoice, BANN
 // 31: never in an extension's own pages (they share the space's session; electron-chrome-extensions' preload serves them)
 else if (!['chrome-extension:', 'file:'].includes(location.protocol)) {
   const { contextBridge, ipcRenderer, webFrame } = require('electron');
-  const policy = ipcRenderer.sendSync('dot:page-policy') || {};
+  const policy = ipcRenderer.sendSync('epoch:page-policy') || {};
   if (!policy.native) {
     const arg = name => { const a = process.argv.find(x => x.startsWith(`--${name}=`)); return a ? a.slice(name.length + 3) : null; };
     // the one IPC (33): this frame's scriptlets, answered synchronously from main's per-host cache before any page script;
     // main decides from what it knows about this frame (URL, tab, profile), never from anything sent here
     let sl = null;
-    // 156: main answers scriptlets and privacy inside dot:page-policy; the separate calls remain for an older answer
-    try { sl = 'scriptlets' in policy ? policy.scriptlets : ipcRenderer.sendSync('dot:scriptlets'); } catch {}
-    const ghost = process.argv.includes('--dot-ghost');
+    // 156: main answers scriptlets and privacy inside epoch:page-policy; the separate calls remain for an older answer
+    try { sl = 'scriptlets' in policy ? policy.scriptlets : ipcRenderer.sendSync('epoch:scriptlets'); } catch {}
+    const ghost = process.argv.includes('--epoch-ghost');
     // 34: the Chrome Web Store's top frame only; main says whether its shim runs here (the tab, its profile's session, the
     // exact origin). The shim reaches main only through `store`: install and removal need the page's user activation here,
     // and a real click or key in the tab again in main, which checks everything else itself
@@ -84,35 +84,35 @@ else if (!['chrome-extension:', 'file:'].includes(location.protocol)) {
     const storeOrigin = location.origin === 'https://chromewebstore.google.com';
     if (storeOrigin && window === window.top && !ghost) {
       let ok = false;
-      try { ok = ipcRenderer.sendSync('dot:store') === true; } catch {}
+      try { ok = ipcRenderer.sendSync('epoch:store') === true; } catch {}
       if (ok) store = (op, arg) => (op !== 'install' && op !== 'uninstall') || navigator.userActivation.isActive
-        ? ipcRenderer.invoke('dot:store-call', String(op), { id: String(arg && arg.id) })
+        ? ipcRenderer.invoke('epoch:store-call', String(op), { id: String(arg && arg.id) })
         : Promise.resolve({ ok: false, error: 'user_gesture_required', message: 'Needs a click on the page' });
       // installs and removals anywhere in Epoch, told by main (it checks this page again first): onInstalled / onUninstalled
-      if (ok) listen = cb => { ipcRenderer.on('dot:store-event', (_e, d) => { try { cb(d); } catch {} }); };
+      if (ok) listen = cb => { ipcRenderer.on('epoch:store-event', (_e, d) => { try { cb(d); } catch {} }); };
     }
     // 68/84: top-frame media actions answer booleans; state answers three bounded flags.
-    const media = window === window.top && !ghost ? cb => { ipcRenderer.on('dot:media', (_e, n, op) => { if (!Number.isSafeInteger(n) || typeof op !== 'string' || !/^(state|(has|run):(nexttrack|previoustrack|play|pause))$/.test(op)) return; let ok = false; try { ok = cb(op); } catch {} ipcRenderer.send('dot:media-done', n, ok); }); } : null;
+    const media = window === window.top && !ghost ? cb => { ipcRenderer.on('epoch:media', (_e, n, op) => { if (!Number.isSafeInteger(n) || typeof op !== 'string' || !/^(state|(has|run):(nexttrack|previoustrack|play|pause))$/.test(op)) return; let ok = false; try { ok = cb(op); } catch {} ipcRenderer.send('epoch:media-done', n, ok); }); } : null;
     // 69: this frame's fingerprint seed and whether cookie banners are rejected, from main's own facts (privacy-guard.js)
     let guard = null;
-    try { guard = 'privacy' in policy ? policy.privacy : ipcRenderer.sendSync('dot:privacy'); } catch {}
-    contextBridge.executeInMainWorld({ func: inPage, args: [{ ghost, identity: policy.identity !== false, privateWindow: process.argv.includes('--dot-private'), chromeFull: arg('dot-chrome-full'), scriptlets: sl || null, store, listen, noStore: storeOrigin && !store, media, fp: (guard && guard.fp) || null, mobile: (policy.site && policy.site.mobile) || null, quiet: !!(policy.site && policy.site.autoplay === false) }] });
+    try { guard = 'privacy' in policy ? policy.privacy : ipcRenderer.sendSync('epoch:privacy'); } catch {}
+    contextBridge.executeInMainWorld({ func: inPage, args: [{ ghost, identity: policy.identity !== false, privateWindow: process.argv.includes('--epoch-private'), chromeFull: arg('epoch-chrome-full'), scriptlets: sl || null, store, listen, noStore: storeOrigin && !store, media, fp: (guard && guard.fp) || null, mobile: (policy.site && policy.site.mobile) || null, quiet: !!(policy.site && policy.site.autoplay === false) }] });
     // §194: where the owner leaves a long page (top frame of a tab, not a ghost or a private window), for the outline's mark
     const dom = typeof document === 'object'; // the Node harnesses run this file without a DOM
-    if (dom && window === window.top && !ghost && !process.argv.includes('--dot-private')) {
-      const leave = () => { const h = document.documentElement.scrollHeight; if (h > innerHeight * 2) ipcRenderer.send('dot:read-mark', Math.min(1, Math.max(0, scrollY / h))); };
+    if (dom && window === window.top && !ghost && !process.argv.includes('--epoch-private')) {
+      const leave = () => { const h = document.documentElement.scrollHeight; if (h > innerHeight * 2) ipcRenderer.send('epoch:read-mark', Math.min(1, Math.max(0, scrollY / h))); };
       addEventListener('pagehide', leave); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') leave(); });
     }
     // §195: the tab's volume (Quick settings) on every audio and video element of every frame, as it plays and as it changes
     let volume = typeof policy.volume === 'number' && policy.volume >= 0 && policy.volume <= 1 ? policy.volume : null;
     const setVolume = m => { if (volume != null && m instanceof HTMLMediaElement && m.volume !== volume) m.volume = volume; };
     if (dom) document.addEventListener('play', e => setVolume(e.target), true);
-    if (dom) ipcRenderer.on('dot:volume', (_e, v) => { if (typeof v === 'number' && v >= 0 && v <= 1) { volume = v; for (const m of document.querySelectorAll('audio,video')) setVolume(m); } });
+    if (dom) ipcRenderer.on('epoch:volume', (_e, v) => { if (typeof v === 'number' && v >= 0 && v <= 1) { volume = v; for (const m of document.querySelectorAll('audio,video')) setVolume(m); } });
     if (policy.site && policy.site.autoplay === false) { // §186: media in this frame starts only right after a click or key
       // media never added to the document (new Audio()) has no play event here: inPage's noAutoplay refuses its play() (§218)
       document.addEventListener('play', e => { const m = e.target; if (m instanceof HTMLMediaElement && !navigator.userActivation.isActive) m.pause(); }, true);
     }
-    if (guard && guard.banners) cookieBanners(() => ipcRenderer.send('dot:banner'), css => webFrame.insertCSS(css, { cssOrigin: 'user' }));
+    if (guard && guard.banners) cookieBanners(() => ipcRenderer.send('epoch:banner'), css => webFrame.insertCSS(css, { cssOrigin: 'user' }));
   }
 }
 
@@ -608,7 +608,7 @@ function inPage(opts) {
       const textGet = W.Node && desc(W.Node.prototype, 'textContent');
       const cookieD = W.Document && desc(W.Document.prototype, 'cookie');
       const Resp = W.Response, MO = W.MutationObserver, Err = W.Error, RefErr = W.ReferenceError;
-      const magic = 'dot' + U.slice(rand().toString(36), 2, 10);
+      const magic = 'epoch' + U.slice(rand().toString(36), 2, 10);
       const K = {
         W, D, U, apply, def, desc, keys, hasOwn, parse, stringify, Resp, magic, native: base.native,
         setTimeout: (fn, ms) => apply(setT, W, [fn, ms]),

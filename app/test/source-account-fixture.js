@@ -1,7 +1,7 @@
 // Synthetic HTTPS + TLS servers. Factory injection never changes production endpoint or certificate policy.
 'use strict';
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),https=require('node:https'),tls=require('node:tls'),{execFileSync}=require('node:child_process');
-async function fixture(){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'dot-w4-sources-fixture-')),key=path.join(dir,'key.pem'),cert=path.join(dir,'cert.pem');
+async function fixture(){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'epoch-w4-sources-fixture-')),key=path.join(dir,'key.pem'),cert=path.join(dir,'cert.pem');
  execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',key,'-out',cert,'-days','2','-subj','/CN=localhost','-addext','subjectAltName=DNS:localhost'],{stdio:'ignore'});
  const options={key:fs.readFileSync(key),cert:fs.readFileSync(cert)},ca=options.cert,requests=[],commands=[];let rejected=false,rateLimit=false,calendarMode='',mailMode='',time=Date.now(),checks=0,etag=0;
  const stamp=ms=>new Date(ms).toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,'');

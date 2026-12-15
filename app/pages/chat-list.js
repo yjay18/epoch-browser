@@ -73,7 +73,7 @@ window.DotChatList = { install({ api, dock, rename, remove, status }) {
     const button = document.createElement('button'), menu = document.createElement('div');
     button.type = 'button'; button.className = 'icon chat-more'; button.setAttribute('aria-label', 'More for ' + chat.title);
     button.setAttribute('aria-haspopup', 'menu'); button.setAttribute('aria-expanded', 'false'); glyph(button, 'chat-more');
-    menu.className = 'chat-row-menu dot-floating'; menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', chat.title); menu.hidden = true;
+    menu.className = 'chat-row-menu epoch-floating'; menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', chat.title); menu.hidden = true;
     menu.id = 'chat-menu-' + chat.id; button.setAttribute('aria-controls', menu.id);
     const ren = document.createElement('button'), del = document.createElement('button');
     for (const [b, text] of [[ren, 'Rename'], [del, 'Delete']]) { b.type = 'button'; b.textContent = text; b.setAttribute('role', 'menuitem'); menu.append(b); }

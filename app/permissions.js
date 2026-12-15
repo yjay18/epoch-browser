@@ -397,7 +397,7 @@ if (require.main === module) {
   assert.strictEqual(textFor(['geolocation']), 'wants to know your location');
 
   (async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-perm-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-perm-'));
     try {
       const f = path.join(dir, 'permissions.json');
       fs.writeFileSync(f, JSON.stringify({ v: 1, origins: {

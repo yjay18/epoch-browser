@@ -132,7 +132,7 @@ if (SMOKE || SHOT) {
   const external = require('electron').shell;
   external.openExternal = async () => {}; external.showItemInFolder = () => {}; external.openPath = async () => '';
   const given = process.env.EPOCH_TEST_USER_DATA; // e2e's relaunch check reuses its own throwaway folder; the caller removes it
-  const tmp = given || fs.mkdtempSync(path.join(os.tmpdir(), 'dot-test-'));
+  const tmp = given || fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-test-'));
   app.setPath('userData', tmp);
   // and never the real Downloads folder: the default download folder is inside the throwaway profile
   fs.mkdirSync(path.join(tmp, 'downloads'), { recursive: true });
@@ -756,7 +756,7 @@ function setDock(W, open) {
   }
   W.dockEntering = !!open && !W.dockOpen && motion.enabled();
   W.dockOpen = !!open && !!W.dock;
-  if (!open) { W.dock?.webContents.send?.('voice:closed', {}); W.dock?.webContents.emit?.('dot-chat-closed'); }
+  if (!open) { W.dock?.webContents.send?.('voice:closed', {}); W.dock?.webContents.emit?.('epoch-chat-closed'); }
   layout(W);
   if (W.dockNeedsLoad) { W.dockNeedsLoad = false; W.dock.webContents.loadURL(tabs.CHAT_URL + '?dock=1').catch(e => process.stderr.write(`chat panel load failed: ${e.message}\n`)); }
   if (W.dockOpen) W.dock.webContents.focus();

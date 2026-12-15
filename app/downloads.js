@@ -305,7 +305,7 @@ if (require.main === module) {
   assert.strictEqual(formatSize(1.5e9), '1.5 GB');
   for (const n of ['x.dmg', 'Setup.PKG', 'run.command', 'a.webloc', 'tool', 'x.py', 'p.mobileconfig', 'a.shortcut', 'page.html', 'x.svg', 'y.xip']) assert.ok(isRisky(n), n);
   for (const n of ['photo.jpg', 'notes.pdf', 'a.tar.gz', 'song.mp3']) assert.ok(!isRisky(n), n);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-dl-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-dl-'));
   try {
     const stage = path.join(dir, 'staging'), out = path.join(dir, 'out');
     fs.mkdirSync(stage); fs.mkdirSync(out);

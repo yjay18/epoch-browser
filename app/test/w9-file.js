@@ -41,7 +41,7 @@ a.equal(trust.senderPage({ sender, senderFrame: { url: real } }), null, 'a subfr
 const preloads = [...fs.readdirSync(P.PAGES_DIR).filter(n => /^preload-.*\.js$/.test(n)).map(n => path.join(P.PAGES_DIR, n)), ...['preload-shell.js', 'preload-site-app.js', 'shell/preload-fill.js', 'shell/preload-read-player.js'].map(n => path.join(P.APP_DIR, n))];
 function runPreload(file, url) {
   const exposed = [], frame = { url }, sender = { mainFrame: frame };
-  const electron = { contextBridge: { exposeInMainWorld: name => exposed.push(name) }, ipcRenderer: { sendSync: ch => { a.equal(ch, 'dot:internal-page'); return trust.senderPage({ sender, senderFrame: frame }); } } };
+  const electron = { contextBridge: { exposeInMainWorld: name => exposed.push(name) }, ipcRenderer: { sendSync: ch => { a.equal(ch, 'epoch:internal-page'); return trust.senderPage({ sender, senderFrame: frame }); } } };
   vm.runInNewContext(fs.readFileSync(file, 'utf8'), { require: () => electron, process: { platform: 'darwin' }, location: new URL(url), document: { addEventListener() {} } }, { filename: file });
   return exposed;
 }
@@ -61,7 +61,7 @@ for (const protocol of ['http:', 'https:']) {
   vm.runInContext(`class MediaSession { setActionHandler() {} }
     var navigator = { mediaSession: new MediaSession() }, next = 0, previous = 0;`, main);
   const electron = { ipcRenderer: {
-    sendSync: ch => { a.ok(['dot:page-policy', 'dot:scriptlets', 'dot:privacy'].includes(ch)); return null; },
+    sendSync: ch => { a.ok(['epoch:page-policy', 'epoch:scriptlets', 'epoch:privacy'].includes(ch)); return null; },
     on: (ch, fn) => { listeners[ch] = fn; }, send: (...args) => replies.push(args)
   }, contextBridge: {
     exposeInMainWorld: () => a.fail('a web page gained an Epoch bridge'),
@@ -74,7 +74,7 @@ for (const protocol of ['http:', 'https:']) {
   vm.runInContext(`navigator.mediaSession.metadata = { title: 'Evening radio' };
     navigator.mediaSession.setActionHandler('nexttrack', () => next++);
     navigator.mediaSession.setActionHandler('previoustrack', () => previous++);`, main);
-  const ask = op => { const n = replies.length + 1; listeners['dot:media']({}, n, op); const reply = replies.at(-1); a.equal(reply[0], 'dot:media-done'); a.equal(reply[1], n); return reply[2]; };
+  const ask = op => { const n = replies.length + 1; listeners['epoch:media']({}, n, op); const reply = replies.at(-1); a.equal(reply[0], 'epoch:media-done'); a.equal(reply[1], n); return reply[2]; };
   a.equal(ask('state').metadata, true);
   for (const action of ['nexttrack', 'previoustrack']) { a.equal(ask('has:' + action), true); a.equal(ask('run:' + action), true); }
   a.equal(vm.runInContext('next === 1 && previous === 1', main), true);
@@ -90,13 +90,13 @@ for (const protocol of ['http:', 'https:']) {
     addEventListener: (n, fn, capture) => { web[n] = fn; web[n + 'Capture'] = capture; }, setTimeout: fn => timers.push(fn),
     require: () => ({ webUtils: { getPathForFile: f => f.nativePath || '' }, contextBridge: { executeInMainWorld() {} }, webFrame: {},
       ipcRenderer: { on() {}, send: (...args) => sent.push(args), sendSync: ch => { sync.push(ch); return { native: false, scriptlets: null, privacy: null }; } } }) });
-  a.equal(sync.join(), 'dot:page-policy'); a.equal(web.dropCapture, false);
+  a.equal(sync.join(), 'epoch:page-policy'); a.equal(web.dropCapture, false);
   const drop = defaultPrevented => { const e = { isTrusted: true, defaultPrevented: false, dataTransfer: { types: ['Files'], files: [{ nativePath: '/tmp/photo.png' }] }, preventDefault() { a.fail('Epoch took a web page drop'); }, stopImmediatePropagation() { a.fail('Epoch hid a drop from the page'); } }; web.drop(e); e.defaultPrevented = defaultPrevented; timers.splice(0).forEach(fn => fn()); };
   drop(true); a.equal(sent.length, 0, 'an upload zone keeps its drop');
   drop(false); a.equal(JSON.stringify(sent), JSON.stringify([['files:drop', ['/tmp/photo.png']]]));
 }
 a.equal(require('../blocker').verdict('https://ads.test/script.js', local, 'script', { enabled: true, exceptions: [] }, new Set(['ads.test'])), null);
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-file-node-'));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-file-node-'));
 try {
   require('../session').save(dir, { tabs: [{ id: 1, url: local }], activeId: 1 });
   a.ok(require('../session').load(dir).some(t => t.url === local && t.active));
@@ -150,7 +150,7 @@ async function regressions() {
     a.equal((await call(panel)).error, 'forbidden', url);
   }
 
-  const confinement = require('../local-file-session'), root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dot-file-roots-')));
+  const confinement = require('../local-file-session'), root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-file-roots-')));
   try {
     const allowed = path.join(root, 'Allowed'), sibling = path.join(root, 'Allowed-sibling');
     fs.mkdirSync(allowed); fs.mkdirSync(sibling);
@@ -191,7 +191,7 @@ async function regressions() {
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
   { // §211: a page straight in a broad folder reads only itself; a page in its own folder reads that folder
     const lfs = require('../local-file-session'), base = fs.realpathSync.native(os.tmpdir());
-    const loose = path.join(base, 'dot-broad-' + process.pid + '.html'), project = fs.mkdtempSync(path.join(base, 'dot-project-')), page = path.join(project, 'index.html');
+    const loose = path.join(base, 'epoch-broad-' + process.pid + '.html'), project = fs.mkdtempSync(path.join(base, 'epoch-project-')), page = path.join(project, 'index.html');
     fs.writeFileSync(loose, 'x'); fs.writeFileSync(page, 'y');
     try {
       const r1 = new Set(); lfs.grant(r1, pathToFileURL(loose).href); a.deepEqual([...r1], [loose], 'a temporary folder: the file alone');

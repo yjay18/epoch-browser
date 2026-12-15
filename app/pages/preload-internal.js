@@ -2,7 +2,7 @@
 // OWNER: PAGES builder (pass 4.5). Contract: ARCHITECTURE.md 14.7, 16.8 and 17.10. Main checks every call's sender and
 // its profile too (tabs.isInternalSender, profiles.ofSender): a page only ever reaches its own window's profile.
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
-const trustedPage = ipcRenderer.sendSync('dot:internal-page');
+const trustedPage = ipcRenderer.sendSync('epoch:internal-page');
 
 // Defense in depth: expose nothing unless this document is one of the two pages, and each page only its own calls.
 const page = (['pages/settings.html', 'pages/import.html'].includes(trustedPage) ? trustedPage.slice(6, -5) : null);

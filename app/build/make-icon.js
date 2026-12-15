@@ -27,7 +27,7 @@ function writeIco() {
   header.writeUInt16LE(1, 2);
   header.writeUInt16LE(sizes.length, 4);
   const pngs = [];
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-ico-'));
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-ico-'));
   try {
     let offset = header.length;
     for (const [i, size] of sizes.entries()) {
@@ -58,7 +58,7 @@ if (process.argv.includes('--ico-only')) {
 }
 const { app, BrowserWindow } = require('electron');
 app.commandLine.appendSwitch('disable-component-update');
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-icon-')); // throwaway profile: never the owner's
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-icon-')); // throwaway profile: never the owner's
 app.setPath('userData', tmp);
 app.setPath('downloads', tmp);
 

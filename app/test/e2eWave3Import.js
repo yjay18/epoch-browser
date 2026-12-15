@@ -43,13 +43,14 @@ module.exports = async ({ S, check, until, tabs, W, loaded, P0, PB, mainExports,
 
     // ---- temp copies: owned stale copies go at startup, live ones only exist while their import runs ----
     const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
-    tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-import-root-'));
-    const owned = c => path.join(tempRoot, `dot-import-owned-v1-${process.getuid()}-999999-${c.repeat(32)}`), stale = owned('a'), foreign = owned('b');
-    for (const d of [stale, foreign]) { fs.mkdirSync(d); fs.chmodSync(d, 0o700); }
+    tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-import-root-'));
+    const owned = (p, c) => path.join(tempRoot, `${p}-import-owned-v1-${process.getuid()}-999999-${c.repeat(32)}`), stale = owned('epoch', 'a'), legacyStale = owned('dot', 'c'), foreign = owned('epoch', 'b');
+    for (const d of [stale, legacyStale, foreign]) { fs.mkdirSync(d); fs.chmodSync(d, 0o700); }
     fs.writeFileSync(path.join(stale, '.owner'), 'Epoch import copies v1\n', { mode: 0o600 }); fs.writeFileSync(path.join(stale, 'Cookies'), 'left by a crash');
+    fs.writeFileSync(path.join(legacyStale, '.owner'), 'Epoch import copies v1\n', { mode: 0o600 }); fs.writeFileSync(path.join(legacyStale, 'Cookies'), 'legacy crash');
     importer.startup({ tempRoot });
-    check('W3 startup removes a dead import\'s marked copy and keeps unmarked folders', !fs.existsSync(stale) && fs.existsSync(foreign));
-    const during = [], installs = [], copiesNow = () => fs.readdirSync(tempRoot).filter(n => n.startsWith('dot-import-owned') && path.join(tempRoot, n) !== foreign);
+    check('W3 startup removes dead import copies (including legacy) and keeps unmarked folders', !fs.existsSync(stale) && !fs.existsSync(legacyStale) && fs.existsSync(foreign));
+    const during = [], installs = [], copiesNow = () => fs.readdirSync(tempRoot).filter(n => n.startsWith('epoch-import-owned') && path.join(tempRoot, n) !== foreign);
     importer._setOverrides({ appSupport: fx.appSupport, safariDir: fx.safariDir, secretProvider: () => { during.push(copiesNow().length); return fx.secret; },
       installExtension: async (P, id) => { installs.push([P.id, id]); return { ok: true, already: installs.length > 1 }; } });
 
@@ -93,7 +94,7 @@ module.exports = async ({ S, check, until, tabs, W, loaded, P0, PB, mainExports,
     check('W3 the backup lives in the target profile, owner-only', third.backup.startsWith(path.join(target.dir, 'import-backups') + path.sep) && mode(third.backup) === 0o700 && mode(path.join(third.backup, 'vault.bin')) === 0o600);
 
     // ---- links out of the browser folder are never followed ----
-    const fx2 = require('../importers/fixture').fixture(), outside = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-outside-'));
+    const fx2 = require('../importers/fixture').fixture(), outside = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-outside-'));
     try {
       const brave = path.join(fx2.appSupport, 'BraveSoftware/Brave-Browser');
       fs.writeFileSync(path.join(outside, 'Bookmarks'), JSON.stringify({ roots: { bookmark_bar: { type: 'folder', name: 'Bar', children: [{ type: 'url', name: 'Outside', url: 'https://outside.test/' }] } } }));

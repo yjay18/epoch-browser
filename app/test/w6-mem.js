@@ -2,7 +2,7 @@
 'use strict';
 const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), vm = require('node:vm');
 const { EventEmitter } = require('node:events'), memory = require('../w6-memory');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w6-mem-')), contents = new Set(); let serial = 0;
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-w6-mem-')), contents = new Set(); let serial = 0;
 class Contents extends EventEmitter {
   constructor(prefs = {}) { super(); this.id = ++serial; this.session = prefs.session; this.url = ''; this.title = 'Local page'; this.mainFrame = { framesInSubtree: [] }; contents.add(this); this.navigationHistory = { getAllEntries: () => [{ url: this.url }], getActiveIndex: () => 0, canGoBack: () => false, canGoForward: () => false }; }
   isDestroyed() { return !contents.has(this); } getURL() { return this.url; } getTitle() { return this.title; } getOSProcessId() { return this.id + 100; }

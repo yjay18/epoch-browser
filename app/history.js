@@ -536,7 +536,7 @@ module.exports = { of, create, flushAll, KEYISH, register,
 if (require.main === module) {
   const assert = require('node:assert');
   const fs = require('node:fs'), os = require('node:os');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-history-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-history-'));
   const PA = { id: 'a', dir }, PB = { id: 'b', dir: path.join(dir, 'B') };
   fs.mkdirSync(PB.dir);
   let H = null; // profile A's instance; init re-reads its file
@@ -730,7 +730,7 @@ if (require.main === module) {
       assert.deepStrictEqual(urls(quick.topSites(work)), [b]);
       quick.dispose();
       // a file from before frecency: f comes from the count
-      const legacyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-history-old-'));
+      const legacyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-history-old-'));
       fs.writeFileSync(path.join(legacyDir, 'history.json'), JSON.stringify({ v: 1, entries: [{ url: 'https://old.test/', title: 'Old', last: T, count: 500, space: 'home' }, { url: 'https://new.test/', title: 'New', last: T, count: 2, space: 'home', f: 1.5 }] }));
       const L = create({ userData: legacyDir, clock: () => T });
       assert.deepStrictEqual([...L._entries.values()].map(e => e.f), [F_CAP, 1.5]);

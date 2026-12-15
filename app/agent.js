@@ -354,19 +354,19 @@ function pageTool(op, a) {
     return { url: location.href, title: document.title, text, clickables };
   }
   if (op === 'mark') { // find + mark, do not click yet (the agent may need to ask the user first)
-    document.querySelectorAll('[data-dot-agent]').forEach(el => el.removeAttribute('data-dot-agent'));
+    document.querySelectorAll('[data-epoch-agent]').forEach(el => el.removeAttribute('data-epoch-agent'));
     const els = Array.from(document.querySelectorAll(CLICKABLE)).filter(shown);
     const el = pick(els, a.text, clickNames);
     if (!el) return { found: false, options: options(els, clickNames) };
-    el.setAttribute('data-dot-agent', a.token);
+    el.setAttribute('data-epoch-agent', a.token);
     const fields = isSubmit(el) ? Array.from(formOf(el).querySelectorAll(FIELD)).filter(f => !SKIP.test(f.type || '') && shown(f)) : [];
     const searchSubmit = isSubmit(el) && fields.length > 0 && fields.every(f => searchOf(f, formOf(el)));
     return { found: true, label: labelOf(el) || clean(a.text).slice(0, 80), submit: isSubmit(el) && !searchSubmit, searchSubmit, href: hrefOf(el) };
   }
   if (op === 'click') {
-    const el = document.querySelector('[data-dot-agent="' + a.token + '"]');
+    const el = document.querySelector('[data-epoch-agent="' + a.token + '"]');
     if (!el) return { ok: false, error: 'the element is gone; read the page again' };
-    el.removeAttribute('data-dot-agent');
+    el.removeAttribute('data-epoch-agent');
     // The attribute is visible to the page; refuse if it now sits on something other than what was checked.
     if ((labelOf(el) || a.label) !== a.label || isSubmit(el) !== a.submit || hrefOf(el) !== a.href) return { ok: false, error: 'the element changed; read the page again' };
     el.scrollIntoView({ block: 'center' });
@@ -374,13 +374,13 @@ function pageTool(op, a) {
     return { ok: true };
   }
   if (op === 'field') { // find + classify + mark, do not type yet (personal data asks first)
-    document.querySelectorAll('[data-dot-agent]').forEach(el => el.removeAttribute('data-dot-agent'));
+    document.querySelectorAll('[data-epoch-agent]').forEach(el => el.removeAttribute('data-epoch-agent'));
     const els = Array.from(document.querySelectorAll(FIELD))
       .filter(el => !el.disabled && !el.readOnly && !SKIP.test(el.type || '') && shown(el));
     const el = clean(a.into) ? pick(els, a.into, fieldNames) : (els.includes(document.activeElement) ? document.activeElement : null);
     if (!el) return { found: false, options: options(els, fieldNames) };
     const kind = kindOfEl(el);
-    if (kind !== 'secret') el.setAttribute('data-dot-agent', a.token);
+    if (kind !== 'secret') el.setAttribute('data-epoch-agent', a.token);
     const form = formOf(el), search = searchOf(el, form);
     const state = globalThis.__dotAgentForms ||= { ids: new WeakMap(), seq: 0 };
     if (!state.doc) { state.origin = location.origin; state.doc = String(Date.now()) + Math.random(); }
@@ -394,9 +394,9 @@ function pageTool(op, a) {
     return { found: true, kind, field: fieldOf(el), search, personalKinds, form: state.doc + ':' + state.ids.get(form), formLabel };
   }
   if (op === 'type') {
-    const el = document.querySelector('[data-dot-agent="' + a.token + '"]');
+    const el = document.querySelector('[data-epoch-agent="' + a.token + '"]');
     if (!el) return { ok: false, error: 'the field is gone; read the page again' };
-    el.removeAttribute('data-dot-agent');
+    el.removeAttribute('data-epoch-agent');
     if (kindOfEl(el) === 'secret') return { ok: false, error: 'refused: password or payment field' };
     const form = formOf(el);
     const state = globalThis.__dotAgentForms;
@@ -1540,7 +1540,7 @@ function browserTools({ profile, goal, signal, tk, onStop, onGhost, confirm, log
     adapter(m) {
       const live = () => env.ghosts.filter(g => !g.gone), rows = () => live().map(g => ({ id: GHOST_IDS - g.id, title: g.title(), url: g.url() }));
       return { list: () => m.list(), activeId: () => m.activeId(), lastWebTab: () => m.lastWebTab?.(),
-        listAll: () => ({ spaces: { ...(m.listAll ? m.listAll().spaces : { current: { tabs: m.list().tabs } }), 'dot:background': { tabs: rows() } } }),
+        listAll: () => ({ spaces: { ...(m.listAll ? m.listAll().spaces : { current: { tabs: m.list().tabs } }), 'epoch:background': { tabs: rows() } } }),
         pageFor: id => (id <= GHOST_IDS ? live().find(g => GHOST_IDS - g.id === id) || null : m.pageFor?.(id)) };
     },
     tabEdits: () => tabEdits,
@@ -2855,7 +2855,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
 
     // ---- pass 4 ----
     const fsT = require('node:fs'), osT = require('node:os'), pathT = require('node:path');
-    const tmpU = fsT.mkdtempSync(pathT.join(osT.tmpdir(), 'dot-agent-usage-'));
+    const tmpU = fsT.mkdtempSync(pathT.join(osT.tmpdir(), 'epoch-agent-usage-'));
     const capCards = [];
     let capAnswer = 'stop';
     usage.register({ userData: tmpU, handle: () => {}, send: () => {}, notify: () => {}, prompt: async req => { capCards.push(req); return capAnswer; } });

@@ -8,7 +8,7 @@ const { resolve, join, isAbsolute } = require('node:path');
 const output = process.argv[2], only = process.argv[3];
 if (process.type !== 'browser' || !output || !isAbsolute(output)) throw Error('Provide an absolute screenshot directory');
 require('../internal-pages').register(ipcMain);
-const data = mkdtempSync(join(tmpdir(), 'dot-paradox-shots-'));
+const data = mkdtempSync(join(tmpdir(), 'epoch-paradox-shots-'));
 app.setPath('userData', data);
 app.commandLine.appendSwitch('use-mock-keychain');
 app.on('quit', () => rmSync(data, { recursive: true, force: true }));
@@ -161,7 +161,7 @@ app.whenReady().then(async () => {
       await win.loadFile(file, { query: { shots: '1', design: 'paradox', mode, ...(extra.lyrics ? { lyrics: 'fixture' } : {}) }, hash: 't=0&section=' + section });
       const png = await contents.executeJavaScript(`(async () => {
         while (document.title !== 'ready') await new Promise(requestAnimationFrame);
-        DotViz.setPalette(${JSON.stringify(extra.palette || 'dot')});
+        DotViz.setPalette(${JSON.stringify(extra.palette || 'epoch')});
         view.inst.pose(${JSON.stringify(pose)});
         const fx = ${extra.lyrics ? 'globalThis.DotVizLyricFixture' : 'null'};
         const end = Math.round(${secs} * 60);

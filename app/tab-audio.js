@@ -35,7 +35,7 @@ function create({ wc, isTest = false, fakeSource, chunkMs = CAPTIONS_MS, overlap
     if (!wc.debugger.isAttached()) wc.debugger.attach('1.3');
     const { frameTree } = await wc.debugger.sendCommand('Page.getFrameTree');
     // Chromium's API spells this flag grantUniveralAccess. Only Epoch's isolated world receives it.
-    const world = await wc.debugger.sendCommand('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: 'dot-tab-audio', grantUniveralAccess: true });
+    const world = await wc.debugger.sendCommand('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: 'epoch-tab-audio', grantUniveralAccess: true });
     contextId = world.executionContextId;
     if (closed) return false;
     started = await call('start', { chunkMs, overlapMs, streaming, analysis, sampleRate: PCM_RATE }) === true;

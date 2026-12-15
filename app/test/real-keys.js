@@ -138,7 +138,7 @@ const hasBrowserTools = body => { const names = (body.tools || []).map(t => t.na
 async function fakeServers() {
   const state = { requests: [], status: 0, base: '', title: '' };
   const titleReply = (out, userText) => {
-    if (state.title && !out.calls.length && userText.includes(require('../chat-title').INSTRUCTION)) out.text += '\n<dot-title>' + state.title + '</dot-title>';
+    if (state.title && !out.calls.length && userText.includes(require('../chat-title').INSTRUCTION)) out.text += '\n<epoch-title>' + state.title + '</epoch-title>';
     return out;
   };
   const server = http.createServer(async (req, res) => {

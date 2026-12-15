@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const ai = require('../ai-settings'), providers = require('../providers'), settings = require('../settings-store'), agent = require('../agent');
 (async () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-aiset-')), realFetch = globalThis.fetch;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-aiset-')), realFetch = globalThis.fetch;
   const A = { id: 'aiset-a', dir: path.join(tmp, 'A') }, B = { id: 'aiset-b', dir: path.join(tmp, 'B') };
   fs.mkdirSync(A.dir); fs.mkdirSync(B.dir);
   const handlers = {}, events = [], secret = 'sk-test-aiset-' + 'k'.repeat(30);

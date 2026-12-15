@@ -3,7 +3,7 @@
 const a = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), vm = require('node:vm'), { EventEmitter } = require('node:events');
 const docs = require('../docs'), folders = require('../docs-folders'), tools = require('../docs-tools'), store = require('../store');
 (async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w10-')), P = { id: 'w10', dir }, s = docs.create(P), chatId = 'a'.repeat(16);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-w10-')), P = { id: 'w10', dir }, s = docs.create(P), chatId = 'a'.repeat(16);
   try {
     const root = s.folderAdd({ name: 'Research' }), child = s.folderAdd({ name: '<Browsers>', parentId: root.id }), nested = s.folderAdd({ name: 'Engines', parentId: child.id });
     const d = s.add({ title: 'Report', markdown: 'Evidence', folderId: child.id });
