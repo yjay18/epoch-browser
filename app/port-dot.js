@@ -266,6 +266,17 @@ if (require.main === module) {
     assert.equal(JSON.parse(get(copy('Profiles/other/session.json'))).fileProof, undefined);
     put(copy(profile + 'vault.bin'), 'new'); assert.equal(good.run(), undefined);
     assert.equal(get(src(profile + 'vault.bin')), 'sealed'); assert.equal(get(copy(profile + 'vault.bin')), 'new');
+    // A second launch can finish moving the staged tree even when a profile already moved.
+    const interrupted = fixture('interrupted'), stage = path.join(interrupted.dest, STAGE);
+    put(path.join(interrupted.dest, 'Profiles/default/settings.json'), 'installed');
+    put(path.join(stage, 'files/Shared/settings.json'), 'remaining');
+    put(path.join(stage, 'ready'), record(2));
+    assert.equal(interrupted.run(), undefined);
+    assert.equal(interrupted.calls(), 0);
+    assert.equal(get(path.join(interrupted.dest, 'Profiles/default/settings.json')), 'installed');
+    assert.equal(get(path.join(interrupted.dest, 'Shared/settings.json')), 'remaining');
+    assert.equal(JSON.parse(get(interrupted.marker)).count, 2);
+    assert.ok(!stat(stage));
     const separate = fixture('tokens');
     put(path.join(separate.old, 'keys.bin'));
     for (const name of ['dot', 'epoch']) put(path.join(separate.home, '.config', name, 'mcp', 'test'), name);

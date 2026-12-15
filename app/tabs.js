@@ -75,7 +75,7 @@ const fileOf = u => { try { return u && u.protocol === 'file:' ? fileURLToPath(u
 function isHomeUrl(url) { const u = parse(url); return fileOf(u) === HOME_FILE || fileOf(u) === path.join(P.PAGES_DIR, 'start.html') || !!u && u.protocol === 'dot-plugin:' && u.pathname === '/__dot_home__.html'; }
 /** Internal-page key for a file: URL, else null. @returns {'settings'|'chat'|'import'|'ghosts'|null} */
 function internalOf(url) { const f = fileOf(parse(url)); if (!f) return null; for (const k in INTERNAL) if (INTERNAL[k].file === f) return k; return null; }
-/** Internal-page key for a `epoch://…` label (case-insensitive), else null. */
+/** Internal-page key for an `epoch://…` label (case-insensitive), else null. */
 const canonicalLabel = s => s.replace(/^dot:\/\//i, 'epoch://');
 function internalByLabel(s) { const t = canonicalLabel(String(s).trim()).toLowerCase(); for (const k in INTERNAL) if (INTERNAL[k].label === t) return k; return null; }
 function isSettingsUrl(url) { return internalOf(url) === 'settings'; }

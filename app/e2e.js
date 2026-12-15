@@ -442,7 +442,7 @@ async function main() {
   const K = async js => { const x = await S(js); keyResults.push(x); return x; };
   // the settings page is open during the key checks: it must never hold the key (14.7)
   r = await S(`dot.settings.open()`); const setId = r.id;
-  check('settings:open gives a epoch://settings tab', r.ok && !!await until(() => {
+  check('settings:open gives an epoch://settings tab', r.ok && !!await until(() => {
     const t = tabs.list().tabs.find(x => x.id === setId); return t && t.url === 'epoch://settings' && t.internal === 'settings' && t.title === 'Settings';
   }), r);
   const SW = tabs.wcOf(setId);
