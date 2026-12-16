@@ -21,7 +21,7 @@
     "electron-chrome-extensions": "4.10.0"
   },
   "devDependencies": {
-    "electron": "github:castlabs/electron-releases#v45.5.0+wvcus",
+    "electron": "45.7.0",
     "electron-builder": "26.15.3"
   },
   "chromeStable": "156.0.8078.109",
