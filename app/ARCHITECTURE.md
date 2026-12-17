@@ -4795,7 +4795,7 @@ button, no HD warning, nothing to switch on. Owner: STREAMING (`streaming.js`, `
   EVS's accepted set), then on macOS runs `python3 -m castlabs_evs.vmp --no-ask sign-pkg <appOutDir>` (VMP before Apple
   code signing, as castLabs requires); electron-builder then signs with Developer ID as before (`hardenedRuntime` stays
   off, so the CDM loads without the disable-library-validation entitlement). It prints one line, `VMP: Signature …`.
-- The owner's own EVS sign-in is used and never asked for (`--no-ask`, no TTY). Any failure throws one line and stops the
+- A maintainer's EVS account is used and never asked for (`--no-ask`, no TTY). Any failure throws one line and stops the
   build before code signing; an expired sign-in reads `EVS needs you to sign in again: run python3 -m
   castlabs_evs.account reauth, then npm run dist again.`; anything else gives EVS's last words. Never run account
   commands or read EVS's stored files from code or tests.
@@ -4822,7 +4822,7 @@ cross-origin frame; the overrides read as native and patched `Array.prototype.fi
 called; the UA says `Chrome/156.0.0.0`. By hand, outside the suite (network): a hidden offscreen window of this ECS played
 Shaka's Widevine test stream (angel-one, cwip-shaka-proxy licence) with frames decoded; `npm run dist` builds are
 VMP-signed by EVS (`streaming`) and pass `verify-pkg` and `codesign --verify --deep --strict`. Not verifiable here: real
-Netflix/Spotify/Disney+ playback (needs the owner's accounts) and the packaged app's VMP status in castLabs' VMP lab
+Netflix/Spotify/Disney+ playback (needs real streaming accounts) and the packaged app's VMP status in castLabs' VMP lab
 (tests never launch the packaged app).
 
 ## 31. Chrome extensions
@@ -6297,9 +6297,11 @@ Restore brings back the other saved windows too. Log collection is off by defaul
 100 timestamp/reason/exit-code records, in that profile only, without URLs or content. Nothing uploads a log. As with
 any crash-safe session debounce, a process killed in the final 1.5 seconds may lose those last edits.
 
-### Private GitHub updates and release
+### GitHub updates and release (historical)
 
-`updates.js` is a dependency-free Mac updater because electron-updater is absent. electron-builder publishes to private
+Retired: releases became feed-only in §247 and §248. This passage describes the flow as it was then.
+
+`updates.js` is a dependency-free Mac updater because electron-updater is absent. electron-builder published to the then-private
 `yjay18/dot-browser`. Settings › About owns a fine-grained repository **Contents: read-only** token stored through keys.js
 in safeStorage (`github-updates` slot, profile override). It is never returned to a page, logged, sent to AI or backed up.
 Only GitHub API requests receive it; asset redirects go only to checked GitHub HTTPS storage hosts without Authorization.
@@ -6310,7 +6312,7 @@ and VMP flag. Zip paths/local headers/symlink parents and expanded size are chec
 installation, Dot verifies codesign --deep --strict, matching non-ad-hoc Team ID and bundle identifier, expected version,
 Gatekeeper/spctl acceptance and the signed `Contents/Resources/dot-vmp.json` marker. That marker is written only after
 successful castLabs VMP in the existing after-pack hook, before Apple signing. Downloaded bytes must match SHA-512.
-These gates trust the owner's private release repository and Developer ID; a compromised owner signing key is outside
+These gates trust the project's then-private release repository and Developer ID; a compromised signing key is outside
 this trust model. The signed marker attests the release pipeline ran VMP, rather than independently calling EVS at runtime.
 
 Install refuses live agent, chat and takeover work across all profiles. It stages beside the installed application,
@@ -6321,7 +6323,7 @@ semver only, and staged downloads are redownloaded after app restart; beta chann
 
 `mac.notarize: true` uses electron-builder **26.15.3**'s existing environment/keychain-profile support and skips when
 credentials are absent. Hardened runtime and notarization are on again since section 55 moved main-process HTTP onto Chromium's stack (with Node's own sockets, every AI request timed out under hardened runtime behind a VPN's network filter). Hardened runtime and Electron entitlements are configured, including camera, microphone and location (hardened runtime denies them silently otherwise); castLabs after-pack/fuses are retained and EVS `verify-pkg` still reports a valid VMP signature after Developer ID signing.
-`build/RELEASING.md` documents the exact one-time owner `notarytool store-credentials` command and environment options.
+`build/RELEASING.md` documents the exact one-time maintainer `notarytool store-credentials` command and environment options.
 Dot never runs login, reads credential files, creates credentials, spends credits or uploads a release automatically.
 `bin/release.js` is owner-run only: build → fuses/VMP → Apple sign → notarize/staple → verify → SHA-512 manifest → gh
 release/upload. It refuses skipped VMP or missing notarization credentials. No release script was executed in this phase.
@@ -7660,7 +7662,6 @@ concurrency, fresh partitions, stripped nonce headers, account IPC factory injec
 fifty image rows, thumbnail size and byte budgets, original Open/Delete, Unicode/JSON-escaped store limits and reload,
 refusal without orphan image files, and private-memory image retention. Native regressions are appended to
 `e2eWave4Sources`, `e2eWave4Local` and `e2eWave4Layout`; no new scenes or PNG count changes (**225**).
-See `checkpoint/wave4/wave4-fixer-report.md` (repo root) for each original failure, security finding and native verification step.
 
 
 ## 75. Wave 4 screenshot polish
@@ -11298,8 +11299,8 @@ assertion increase exactly **322 → 323**. Electron e2e, captures and visual re
 ## 128. W10 streaming transcription and Dot captions
 
 This section overrides the chunk-only transcription descriptions in §77, §79 and §78's Standard voice input.
-Owner decisions: “switch to realtime speech to text for transcriptions in general” and “yes allow for dot caption
-override separately (dot never overlays own transcriptions or does transcriptions unless told to)”.
+Requirements: use realtime speech to text for transcriptions in general, and allow Dot's caption override
+separately (Dot never overlays its own transcriptions or transcribes unless told to).
 
 **Protocol and transport.** `transcription.js` defines the sole streaming model constant, `MODEL = 'gpt-live-transcribe'`,
 `RATE = 24000`, the transcription-only session config and event reducer. It sends `session.update` with
@@ -12126,7 +12127,7 @@ Node proof: `test/prompt-cache.js` (date line), `agent.js --selftest` (the date 
 
 ## 163. Settings redesign: one row grammar, neutral controls
 
-Amends §92 for Settings. Owner verdict (11 Nov 2026): "Settings UI looks ugly and needs a lot of work", with bright accent outlines on every select, button and switch, boxed rows beside plain ones, full-width selects, helper lines and a narrow grey label column; and earlier complaints about "bright boxes" around controls.
+Amends §92 for Settings. The Settings page had bright accent outlines on every select, button and switch, boxed rows beside plain ones, full-width selects, helper lines, a narrow grey label column and bright boxes around controls.
 
 **One row grammar.** Every setting is a row: a one-to-three-word label on the left, its control right-aligned, at least 48 px tall, with a hairline (`--line`) above it. `.switch-row` (label and switch, or a `div` with a label and a select or number), `.choice` and `.checks label` (radio and check lists), the label/control pairs of `.grid`, `.ai-default`, `.widget-setting`, `.media-controls label` and every `.rows > li` list draw the same row. A `.grid` is a two-column grid (`1fr auto`) whose label cell draws the full-width hairline with a `100cqw` pseudo-element (the grid is an inline-size container), so a select placed directly in the grid still sits in a row. Rows draw only their top line, so hidden or empty elements between rows can never double a line. Group headings (`h3`) are sentence case, 12 px, muted, with 34 px above them. Content is at most 760 px wide, centred in the space beside the sidebar; the section title is 22 px.
 
@@ -12176,7 +12177,7 @@ Node proof: `widget-kit.js` (preset values, numeric cells), `test/w8-widgets.js`
 
 ## 168. Plan usage and News in the widget gallery
 
-Owner request (12 Nov 2026): usage counters for their AI subscriptions, live news trackers, and a tracked game-release carousel, all addable without setup.
+Requirement: usage counters for AI plans, live news trackers and a tracked game-release carousel, all addable without setup.
 
 - **Plan usage** (`plans`): a `table` widget with source `{kind:"dot",data:"plans"}`. `source-local.planRows()` reads `usage.report().plans` — each plan's allowance from Settings › Plans & usage against what Dot itself spent with that provider this period (provider-reported cost where the provider sends it, §18.2) — into Plan, Used, Left and Resets. No model call and no network. It counts Dot's own use only; a figure that exists only in a provider's console is a watch widget on that console page, made by the owner with `/watch`, and the skill never asks for a console password or key.
 - **News** (`news`): a `feed` widget with a recipe over one keyless news feed (`dashboard-gallery.NEWS`), hourly. For a topic the skill builds the same feed's search URL. Each refresh is one recipe fill, told today's date (§166), under the usual spend caps.
@@ -13240,7 +13241,7 @@ stapler staple and stapler validate for each DMG. Any failure fails dist with
 the artifact and operation in the message. Without a profile the prior signed
 build behavior remains; --dir needs no DMG. The exported notariseDmgs takes a
 command runner; importing the module never probes Keychain or starts a build.
-dot-notary exists on the release Mac, created with an App Store Connect API
+A `dot-notary` notary profile must exist on the signing Mac, created with an App Store Connect API
 key which notarytool reads from Keychain.
 
 The first real 0.1.1 run showed electron-builder leaves the DMG unsigned by
@@ -14034,7 +14035,7 @@ line's first word was tried and dropped: it spread one word's jitter to the line
 
 ## 275. Real-song measurement: word timing from Lyricsfiles, no onset snapping, no automatic sync
 
-The owner's own recording of a dense pop song, played through the real
+A recording of a dense pop song, played through the real
 tab-capture path in a hidden test and scored against the LRCLIB Lyricsfile word
 times, showed that the vocal onset signal is unreliable on full mixes: it caught
 33% of word starts and 74% of its onsets were instruments. Snapping line-only
@@ -14090,10 +14091,9 @@ after a pinned Glyph rain closes, and checks the list is on top.
 
 ## 278. Lyric sync that works on real music videos, a sync status and steadier controls
 
-Owner report: two music videos never switched to karaoke ("only random words"), and
-the design-switching controls misbehaved. A real Scribe transcript of the owner's
-test song (150 s, through the owner's ElevenLabs connector, kept local) showed the
-transcription is nearly perfect and found four problems:
+Problem: two music videos never switched to karaoke (only random words matched), and
+the design-switching controls misbehaved. A real Scribe transcript of a test song
+(150 s, kept local) showed the transcription is nearly perfect and found four problems:
 
 - `/visualize` typed on Home opened an unpinned overlay that follows playback, and
   Scribe clips (§276 alignment included) only run for a pinned presentation. From a
@@ -14123,11 +14123,11 @@ those menus no longer jump when lyric controls come and go.
 
 ## 279. Music-video lyric sync at any length gap, pooled clips, Resync and remembered placements
 
-Owner report: many music videos showed "Lyrics are for another version" (record and
-video lengths more than 30 s apart, so §276 never tried), and the owner asked to be
-able to resync and for sync to work better. An outside review proposed
-the changes below; each was checked against the real Scribe transcript of the owner's
-test song (§278, kept local) with simulated intros, outros and cuts.
+Problem: many music videos showed "Lyrics are for another version" (record and
+video lengths more than 30 s apart, so §276 never tried); there was no way to resync,
+and sync needed to work better. An outside review proposed the changes below; each was
+checked against the real Scribe transcript of the test song (§278, kept local) with
+simulated intros, outros and cuts.
 
 - Rarity weighting: a lyric word the song holds k times votes 1/k for each of its
   places, line openings likewise, and the winning window must outweigh any other place
@@ -14280,8 +14280,8 @@ design they're on").
 
 ## 286. Paradox, a journey through impossible architecture
 
-The owner asked for a new design: "a trippy journey of 2D to 3D shapes … that all
-reacts", with transitions that never get boring.
+A new design: a trippy journey from 2D to 3D shapes that all react, with transitions
+that never get boring.
 
 - `pages/visualizer/paradox.js` (WebGL2) is an original design in the impossible-geometry
   genre (Penrose stairs, impossible triangles, isometric towers, paper cut-outs, op-art,
@@ -14987,7 +14987,7 @@ The catalogue includes editable people, explanatory marks, data structures and a
 
 ## 336. Whole-codebase audit, Electron 45.5 stable and what they changed
 
-Owner, 2026-12-10: "do audits of the entire codebase as well and fix any issues". Five passes read the code by area group; each defect was proved with a failing self-check, fixed at its root cause and committed singly. Reports with every finding, the files read and the proving checks: `specs/336-audit-{agent,identity,shell,pages,media}.md`; `specs/336-notes.md` lists what was rejected and what stays unverified.
+A whole-codebase audit: five passes read the code by area group; each defect was proved with a failing self-check, fixed at its root cause and committed singly.
 
 - **Engine:** castLabs Electron `v45.5.0+wvcus` (Chromium 156.0.8078.109) replaces `45.0.0-alpha.14`, which `npm audit` flagged for the compromised eMudhra intermediate certificates; `package.json` `chromeStable` follows it. §30.1 planned this move off the alpha.
 - **Agents (`devtools.js`, `chat-store.js`, `usage.js`, `mcp-server.js`, `write-ai.js`):** `devtools_cdp` refuses `DOM.setFileInputFiles`, `Page.addScriptToEvaluateOnLoad`, raw request and response bodies (the network tool redacts them) and raw pixels or page archives (`Page.captureScreenshot`, `captureSnapshot`, `printToPDF`, `startScreencast`; screenshots mask sensitive fields). A blanket refusal of developer tools on sign-in and checkout pages was tried and reverted: the per-host Yes card and the filled-field check already guard them. Private-window spend stays in memory; Recall never returns excluded or sensitive highlights; an MCP tool re-checks the AI switch after an approval or takeover wait.
@@ -15000,7 +15000,7 @@ Owner, 2026-12-10: "do audits of the entire codebase as well and fix any issues"
 
 ## 337. Follow-ups to 336: test groups, the real 1Password signer on Windows and real export quirks
 
-Owner, 2026-12-11: "do the follow ups" (from 336: false failures in the one-chunk hidden run, the untested Windows signature check, CSV formats taken from documentation, and Intel and Windows builds on the new engine).
+Follow-ups from 336: false failures in the one-chunk hidden run, the untested Windows signature check, CSV formats taken from documentation, and Intel and Windows builds on the new engine.
 
 - **Hidden test chunks (`test/run-parallel.js`):** the number of chunks no longer depends on `--max`, which now only sets how many run at once. `--max 1` runs the same short chunks one after another instead of one long app in which earlier suites leaked state into later ones (the 14 false failures in 336). The gate runs the runner's self-check with `--max 1`. The new chunks exposed two order effects, fixed where they start: the dashboard suite left a dashboard in the fixed Home item, so a later suite's "/" landed on a dashboard page instead of Home; and the scriptlet suite ran the scheduled list check before the shipped blocker engine had loaded whenever it came first in its app.
 - **1Password CLI on Windows (`onepassword.js`):** the real `op.exe` (2.20 to 2.43) is signed through Microsoft's identity-verified code signing as `CN=Agilebits, O=Agilebits, [L=Toronto, ]S=Ontario, C=CA`. The check parses the signer's subject and requires exactly `O=Agilebits`, `C=CA` and `S=Ontario`; before, any signer whose CN or O merely contained the word passed, for example `O=Not Agilebits Ltd`. Another organisation fails closed as `unverified`.
@@ -15569,7 +15569,7 @@ Checks: `node page-capture.js`; `node mcp-server.js`; the hidden `mcp` suite scr
 
 ## 422. Real clicks for controls that ignore synthetic ones
 
-- Google Flow's generate button ignores Dot's synthetic clicks and Enter, while every other Flow control accepts them; the owner's own click on the same prepared prompt generated at once. On 2026-12-15 the owner asked for Dot to make that click itself ("make dot do a real click for this one"), so §420's never-trusted-input rule gets one exception.
+- Google Flow's generate button ignores Dot's synthetic clicks and Enter, while every other Flow control accepts them; a real click on the same prepared prompt generated at once. Dot now makes that click itself, so §420's never-trusted-input rule gets one exception.
 - `ghost_click` takes `real: true`. The page resolves the target as for any click, with the same payment refusals and frame checks, then also refuses file fields and any control another element covers at its centre. It returns that point instead of dispatching events. If the document changes before the click, it is refused.
 - Dot then sends `Input.dispatchMouseEvent` (move, press, release) through the ghost's debugger at that point, in CSS pixels, so page zoom needs no conversion. File pickers are intercepted for 6 seconds, past the click's user activation (about 5 seconds), so a page cannot open a Finder window from a hidden tab.
 - Real input reaches Electron's `input-event`, which Dot reads as the owner's own input: owner moves, takeover pauses, https-only warnings, autofill evidence and extension gestures. `wire()` filters `input-event` on the ghost's web contents while its agent click is in flight, so none of them see it.
