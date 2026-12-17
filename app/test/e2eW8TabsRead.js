@@ -57,7 +57,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
       for (const type of ['keyDown', 'char', 'keyUp']) wc.sendInputEvent({ type, keyCode: 'Return' });
     };
     const toolText = () => requests.at(-1)?.messages.filter(m => m.role === 'tool').map(m => m.content).join('\n') || '';
-    await begin('look at the AI tab group, all these 4 open providers, i want to see remainig credit from anthropic and codex and remaining monthy limits for commandcode and opencode go', [{ tabs: opened.slice(0, 4).map(number) }]);
+    await begin('Look at the AI tab group and show the remaining credit and monthly limits for each provider.', [{ tabs: opened.slice(0, 4).map(number) }]);
     await done();
     check('W8 tabsread AI group reads four providers without a card', fixtures.slice(0, 4).every(([, text]) => toolText().includes(text)) && await C('!S.messages.at(-1).consentCards?.length && S.messages.at(-1).pageReads.length===4'));
     const id = await begin('Read these tabs', [{ tabs: opened.slice(4, 6).map(number) }, { tab: number(opened[4]) }]); await card();

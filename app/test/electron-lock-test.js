@@ -9,7 +9,7 @@ module.exports = async function () {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-lock-test-')), running = new Set(), groups = new Set();
   const runner = path.join(__dirname, 'run-parallel.js');
   const helper = require('./electron-lock');
-  // ps is forbidden in some sandboxes; exercise the real probe wherever it is available.
+  // ps may be blocked in sandboxed environments; exercise the real probe wherever it is available.
   let realPs;
   try { realPs = require('node:child_process').execFileSync('/bin/ps', ['-o', 'lstart=', '-p', String(process.pid)], { encoding: 'utf8' }).trim(); a.ok(realPs); }
   catch (e) { if (e.code !== 'EPERM') throw e; }
