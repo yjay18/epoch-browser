@@ -1,9 +1,8 @@
 # Releasing Epoch Browser for Apple silicon and Windows x64
 
-Only the owner runs release commands from `app/` on the release Mac.
-Agents must never run the release commands. Building, uploading a draft and
-publishing it are separate decisions. A successful local check gives no
-permission to upload or publish.
+Maintainers run these steps from `app/` on a signing Mac. Building, uploading a
+draft and publishing it are separate decisions. A successful local check gives
+no permission to upload or publish.
 
 ## Release inputs
 
@@ -24,8 +23,9 @@ permission to upload or publish.
   export APPLE_KEYCHAIN_PROFILE=dot-notary
   ```
 
-- castLabs EVS VMP signing is off by default (§425). Only set `EPOCH_VMP=1`
-  (or legacy `DOT_VMP=1`) when explicitly opting in to VMP signing.
+- castLabs EVS VMP signing is off by default (§425) and applies only to
+  castLabs Electron builds. The current engine is upstream Electron with
+  Widevine off, so leave `EPOCH_VMP` (legacy `DOT_VMP`) unset.
 - Set `EPOCH_UPDATE_SIGNING_KEY` (legacy fallback `DOT_UPDATE_SIGNING_KEY`)
   to the existing Ed25519 private key path outside the checkout. Only for a
   new trust chain, `node bin/release.js keygen /path/to/new-key.pem` creates
@@ -68,13 +68,13 @@ against `win-unpacked` by relative paths, file count, byte count and SHA-256
 upload finishes. These gates also apply with `--no-build`.
 
 The Windows installer is per-user and has no Windows publisher certificate.
-SmartScreen may show **Unknown publisher**. On the approved test PC verify
+SmartScreen may show **Unknown publisher**. On a test PC verify
 the checksum and use **More info** then **Run anyway** for the reviewed build.
 
 ## Create a GitHub draft
 
-Only after approval for this upload, use a GitHub CLI account with release
-access to `yjay18/epoch-browser`. The owner must already have placed the
+Use a GitHub CLI account with release access to `yjay18/epoch-browser`, and
+only once this upload is approved. A maintainer must already have placed the
 version tag (for example `v0.2.0`) at the exact release commit. Keep the
 checkout on `main`. Do not check out the tag.
 
@@ -106,13 +106,13 @@ File versions and feedback reports stay plain numbers (no `alpha`).
 The draft command stops before publication. There is no publish, overwrite,
 tag-move or clean-up operation. Missing digests, partial uploads or altered
 asset names fail closed and may leave a partial draft. Stop and inspect the
-draft and tag manually before proceeding. The owner publishes the approved
+draft and tag manually before proceeding. A maintainer publishes the reviewed
 draft by hand, marking regular releases as **Latest**. Never publish an
 unverified draft.
 
 ### Early access
 
-Add `--early` for a pre-release draft. The owner must first place the
+Add `--early` for a pre-release draft. A maintainer must first place the
 existing `early` tag at this commit and handle any previous release for that
 tag separately. The tool refuses to overwrite an existing release or draft
 for `early`. Early manifests are `epoch-update-early-arm64.json` and
