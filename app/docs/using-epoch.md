@@ -446,7 +446,7 @@ what you asked for, and each download asks you to save it to your Downloads fold
 
 Select text on a web page and choose **Add to note** to keep it with its source. In Notes, paste or drop an image to add it to the document. **More** offers PDF and Markdown export; **Markdown with images** saves a folder containing the document and its images.
 
-Settings › AI › AI features hides and disables model features across profiles. Turn it on to show them again. Saved chats, keys and settings remain.
+Settings › AI › AI features hides and disables model features across profiles. Turn it on to show them again. Saved chats, keys and settings remain. While it is off, searches on Google, Bing, DuckDuckGo and Brave Search open their pages without AI answers. Google shows its Web results.
 
 ## Music visualizer
 

@@ -16,6 +16,8 @@ A page cannot grant itself a permission or edit another origin. Keep threat chec
 
 ## Current rules
 
+§429. While AI features are off, search result page loads open the engine's AI-free page: Google's Web view, Bing's `-ai` switch, and the noai hosts of DuckDuckGo and Brave Search. Blocking settings and site exceptions do not change it.
+
 §425. Chromium component downloads are disabled from process startup, including smoke and shot. Keep the first-page gate for browser background jobs.
 
 §416. A private permission choice belongs to the current session. Refuse disk retries through both Settings and the site panel.

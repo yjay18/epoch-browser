@@ -4873,6 +4873,13 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "429": {
+      "summary": "Open search engines' AI-free pages while AI is off",
+      "areas": ["privacy-blocking", "shell-ipc"],
+      "edges": [
+        {"kind": "amends", "target": "234", "scope": "AI off also sends Google, Bing, DuckDuckGo and Brave Search results to their AI-free pages"}
+      ]
+    },
     "428": {
       "summary": "Rename internal identifiers, IPC channels, storage keys and plugin manifests to Epoch",
       "areas": ["build-install", "shell-ipc", "tabs-navigation", "internal-pages-docs", "dashboards-widgets", "voice-media", "extensions-plugins", "privacy-blocking", "storage-import-recovery", "tests"],

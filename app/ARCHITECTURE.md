@@ -15627,3 +15627,11 @@ Persisted, plugin-facing and external inputs read Epoch first and keep Dot compa
 Keep unchanged: `dot-plugin:` and `dot-lab:` internal schemes, stored starter plugin IDs (`dot-dark`, `dot-light`, `dot-smoked`, `dot-instrument`, `dot-ink`, `dot-phosphor`, `dot-dissolve`) and legacy starter hashes, `port-dot.js` markers, `'x-dot-feedback'`, `'dot-notary'`, `/tmp/dot-electron.lock`, legacy `dot://` navigation aliases, Dotted Home theme identifiers and literal dot CSS/geometry names.
 
 Check with `npm run docs:generate`, `npm run check`, and hidden targeted Electron suites (`pass5a`, `pass5f`, `draw`, `visualizer`, `mcp`, `feedback`, `updatefeed`).
+
+## 429. Open search engines' AI-free pages while AI is off
+
+While Settings › AI › AI features is off, the blocker's request hook sends search result page loads to each engine's AI-free page, straight after HTTPS-only. Google's All tab and AI Mode (`udm=50`) open its Web view (`udm=14`), which shows no AI Overview. Bing searches gain Bing's own `-ai` switch, and Copilot search returns to ordinary results. DuckDuckGo and Brave Search move to `noai.duckduckgo.com` and `noai.search.brave.com`, where their AI answers stay off. Other tabs, such as images and news, stay as they are, and a rewritten address is never rewritten again.
+
+Only the AI switch decides this: blocking settings and site exceptions do not change it, and subresource requests keep their addresses. Google has no supported switch, so the Web view is the dependable route, at the cost of the All tab's extra panels such as top stories.
+
+Check with `node blocker.js` and the Node gate.

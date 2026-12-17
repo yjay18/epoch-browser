@@ -170,6 +170,36 @@ function cleanUrl(url, cfg, engine = S.engine) {
 }
 const removeparams = new WeakMap(); // engine -> its $removeparam filters
 
+/**
+ * §429: while AI is off, a search page load goes to the engine's AI-free page, or null. Google: its Web view (udm=14) for
+ * the All tab and for AI Mode (udm=50); Bing: its own "-ai" switch, and Copilot search back to results; DuckDuckGo and
+ * Brave Search: their noai hosts. Other tabs (images, news) are left alone, and no result is ever rewritten again.
+ */
+function noAiSearch(url) {
+  let u;
+  try { u = new URL(url); } catch { return null; }
+  if (!/^https?:$/.test(u.protocol)) return null;
+  const host = u.hostname.toLowerCase(), q = u.searchParams.get('q');
+  if (/^(?:www\.)?google\.(?:com|co\.[a-z]{2}|com\.[a-z]{2}|[a-z]{2})$/.test(host)) {
+    if (u.pathname !== '/search') return null;
+    const udm = u.searchParams.get('udm');
+    if (udm !== '50' && (udm !== null || u.searchParams.has('tbm') || !q)) return null;
+    u.searchParams.set('udm', '14');
+    return u.href;
+  }
+  if (!q) return null;
+  if (/^(?:www\.)?bing\.com$/.test(host)) {
+    if (u.pathname === '/copilotsearch') return 'https://www.bing.com/search?' + new URLSearchParams({ q: q + ' -ai' });
+    if (u.pathname !== '/search' || q.split(/\s+/).some(w => w.toLowerCase() === '-ai')) return null;
+    u.searchParams.set('q', q + ' -ai');
+    return u.href;
+  }
+  if (/^(?:www\.)?duckduckgo\.com$/.test(host)) u.hostname = 'noai.duckduckgo.com';
+  else if (host === 'search.brave.com') u.hostname = 'noai.search.brave.com';
+  else return null;
+  return u.href;
+}
+
 const siteSwitches = new Map(); // profile id -> cached per-site switches
 const cfgs = new Map(); // profile id -> its 'blocker' setting (read once, refreshed on change: requests are many)
 const cfgOf = Pr => {
@@ -574,6 +604,8 @@ function attachSession(ses, Pr) {
     };
     const upgrade = require('./https-only').beforeRequest(Pr, d); // 69: HTTPS-only first; the https:// load comes back through here
     if (upgrade) return cb(upgrade);
+    const noAi = d.resourceType === 'mainFrame' && !require('./settings-store').aiOn() ? noAiSearch(d.url) : null; // §429, whatever blocking says
+    if (noAi) return cb({ redirectURL: noAi });
     const clean = d.resourceType === 'mainFrame' && !require('./cloudflare').forRequest(d) ? cleanUrl(d.url, cfgOf(Pr)) : null; // §188
     if (clean) return cb({ redirectURL: clean });
     require('./safe-browsing').beforeRequest(Pr, ses, d).then(v => v ? cb(v) : ads(), () => ads());
@@ -626,7 +658,7 @@ function register(ctx) {
   if (S.root) setImmediate(() => load().then(() => S.isTest ? schedule() : require('./first-web-page').ready.then(schedule)));
 }
 
-module.exports = { cleanUrl, attachSession, shouldBlock, parseList, register, blockingFor, pausedFor, reloadOnce, watch, verdict, pageAllowed, hidingSelectors, isAuth, status, scriptletsFor, scriptletsForFrame,
+module.exports = { cleanUrl, noAiSearch, attachSession, shouldBlock, parseList, register, blockingFor, pausedFor, reloadOnce, watch, verdict, pageAllowed, hidingSelectors, isAuth, status, scriptletsFor, scriptletsForFrame,
   LISTS, AUTH_HOSTS, AUTH_SITES, COSMETIC_WORLD,
   // tests: list URLs on a local server (also turns the schedule on in a test run), a fake clock, the hourly check now
   _setListUrls(map) { S.listUrls = map && typeof map === 'object' ? { ...map } : null; if (!S.listUrls && S.isTest && S.timer) { clearInterval(S.timer); S.timer = null; } schedule(); },
@@ -720,6 +752,33 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
   assert.strictEqual(blockingFor(null, 'https://other.test/'), false);
   assert.deepStrictEqual(h['blocker:status']({}), { ok: true, source: 'domains', updatedAt: null, nextCheck: null, rules: list.size,
     lists: [{ id: 'epoch-domains', name: 'Epoch tracker list', rules: list.size }] }, 'no engine yet: the domain list');
+
+  // §429: while AI is off, search page loads go to the engines' AI-free pages (blocking is off here, which changes nothing)
+  const NOAI = [['https://www.google.com/search?q=cats', 'https://www.google.com/search?q=cats&udm=14'],
+    ['https://www.google.co.uk/search?q=cats&hl=en', 'https://www.google.co.uk/search?q=cats&hl=en&udm=14'],
+    ['https://google.ie/search?q=cats', 'https://google.ie/search?q=cats&udm=14'],
+    ['https://www.google.com/search?q=cats&udm=50', 'https://www.google.com/search?q=cats&udm=14'],
+    ['https://www.google.com/search?udm=50', 'https://www.google.com/search?udm=14'],
+    ['https://duckduckgo.com/?q=cats&ia=web', 'https://noai.duckduckgo.com/?q=cats&ia=web'],
+    ['https://search.brave.com/search?q=cats&source=web', 'https://noai.search.brave.com/search?q=cats&source=web'],
+    ['https://www.bing.com/search?q=cats&form=QBLH', 'https://www.bing.com/search?q=cats+-ai&form=QBLH'],
+    ['https://www.bing.com/copilotsearch?q=cats', 'https://www.bing.com/search?q=cats+-ai']];
+  for (const [from, to] of NOAI) { assert.strictEqual(noAiSearch(from), to, from); assert.strictEqual(noAiSearch(to), null, `${to} stays`); }
+  for (const u of ['https://www.google.com/search?q=cats&udm=2', 'https://www.google.com/search?q=cats&tbm=nws', 'https://www.google.com/search',
+    'https://www.google.com/maps?q=cats', 'https://notgoogle.com/search?q=cats', 'https://google.evil.com/search?q=cats', 'https://duckduckgo.com/',
+    'https://www.bing.com/search?q=cats+-AI', 'https://www.bing.com/images/search?q=cats', 'ftp://www.google.com/search?q=cats', 'not a url'])
+    assert.strictEqual(noAiSearch(u), null, u);
+  {
+    let hook; attachSession({ webRequest: { onBeforeRequest: (_f, fn) => { hook = fn; } } }, null);
+    const sb = require('./safe-browsing'), was = { aiOn: settings.aiOn, sb: sb.beforeRequest };
+    const run = (url, resourceType = 'mainFrame') => new Promise(r => hook({ url, resourceType }, r));
+    settings.aiOn = () => false; sb.beforeRequest = () => Promise.resolve(null);
+    assert.deepStrictEqual(await run('https://duckduckgo.com/?q=cats'), { redirectURL: 'https://noai.duckduckgo.com/?q=cats' });
+    assert.deepStrictEqual(await run('https://duckduckgo.com/?q=cats', 'xhr'), {}, 'page loads only');
+    settings.aiOn = () => true;
+    assert.deepStrictEqual(await run('https://duckduckgo.com/?q=cats'), {}, 'AI on: untouched');
+    settings.aiOn = was.aiOn; sb.beforeRequest = was.sb;
+  }
 
   // ---- pass D1 (25.8): the engine, on the fixture lists ----
   const FIX = path.join(__dirname, 'adblock-lists', 'fixture'), CFG = { enabled: true, exceptions: [] };
