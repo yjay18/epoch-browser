@@ -10306,7 +10306,7 @@ and downloads. Its normal active tab uses a real, mapped window at (-32000,-3200
 from the taskbar; background throttling is disabled for this test only. It samples main/challenge frame APIs without
 CDP and prints one JSON line after up to 60 seconds of navigation. `DOT_PROBE_OFF=identity,noise,blocker,scriptlets,shield,securedns`
 selects test-only bisections (settings where available, otherwise hooks confined to the probe). The probe never reads
-this env in production modules. See `test/cloudflare-audit.md` for the audit, exact switch meanings and limitations.
+this env in production modules.
 `node test/cloudflare.js` covers request, response, frame/preload exemptions, ordinary tracker protection and probe policy.
 
 **Workers and limits.** Service workers use Electron's registered `service-worker` preload and per-worker synchronous
@@ -10993,7 +10993,7 @@ Electron e2e execution is the integrator's check.
 
 ## 124. W9 strict-CSP workers and the 1Password investigation
 
-The All vaults spinner prompted a static audit (`test/onepassword-audit.md`). The prior identity patch replaced every
+The All vaults spinner prompted a static audit. The prior identity patch replaced every
 same-origin dedicated/shared worker URL with a blob bootstrap, even on ordinary pages. Under `worker-src 'self'`
 those workers fail; blob modules also changed import.meta.url, classic credential loading and cross-document sharing.
 Dot never wraps or replaces Worker/SharedWorker construction outside the enabled Google sign-in host list from
