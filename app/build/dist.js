@@ -15,7 +15,7 @@ function buildArgs(extra = process.argv.slice(2)) {
 }
 
 const ARCHS = ['arm64', 'x64'];
-/** One electron-builder run per CPU asked for (default: this Mac's), so each gets its own castLabs Electron (§282). */
+/** One electron-builder run per CPU asked for (default: this Mac's), so each gets its own Electron build (§282). */
 function archRuns(argv, host = process.arch) {
   if (argv.includes('--win')) {
     if (argv.includes('--arm64') || argv.includes('--mac') || argv.includes('--linux') || argv.includes('--ia32') || argv.includes('--universal')) throw new Error('Windows builds require Windows x64 only');

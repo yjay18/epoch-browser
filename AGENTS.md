@@ -1,6 +1,6 @@
 # Epoch agent contract
 
-Epoch is a macOS Electron browser: Chromium/castLabs, CommonJS JavaScript, HTML and CSS.
+Epoch is an Electron browser for macOS and Windows: Chromium, CommonJS JavaScript, HTML and CSS.
 The application and its checks live in `app/`; use Node tooling without new dependencies.
 Root `road.html`, `cars/`, `gallery.html` and `index.html` are protected.
 Never edit those unrelated static assets, including during formatting or cleanup.

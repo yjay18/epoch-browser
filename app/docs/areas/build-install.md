@@ -53,10 +53,10 @@ Windows taskbar icon sizes use the full plate cropped from the macOS icon artwor
 §177: `generate-docs` refuses a design-log section numbered 170 or higher placed before a lower number; append new sections at the end.
 
 §208: an update keeps the previous app and swaps back if the new one has not started within 120 seconds (`updates.SWAP`).
-§210: `npm run dist` notarises when the `dot-notary` Keychain profile exists (`build/dist.js`); the owner stores it once with `xcrun notarytool store-credentials`.
-§282: Intel Macs get their own build. `npm run dist -- --x64` packages castLabs' Intel Electron (`build/electron-dist.js`, fetched once into `~/Library/Caches/epoch-electron` with legacy `dot-electron` fallback, checksum-checked); each CPU flag is its own `electron-builder` run. Hidden checks run on it under Rosetta through `ELECTRON_OVERRIDE_DIST_PATH`.
+§210: `npm run dist` notarises when the `dot-notary` Keychain profile exists (`build/dist.js`); a maintainer stores it once with `xcrun notarytool store-credentials`.
+§282: Intel Macs get their own build. `npm run dist -- --x64` packages an Intel Electron of the same version (`build/electron-dist.js`, fetched once into `~/Library/Caches/epoch-electron` with legacy `dot-electron` fallback, checksum-checked); each CPU flag is its own `electron-builder` run. Hidden checks run on it under Rosetta through `ELECTRON_OVERRIDE_DIST_PATH`.
 
-§336: The engine is castLabs Electron `v45.5.0+wvcus` (Chromium 156.0.8078.109); `package.json` `chromeStable` must follow each engine bump. A checkout that moves across this change needs `npm ci`.
+§336: The engine was castLabs Electron `v45.5.0+wvcus` (Chromium 156.0.8078.109). It is now upstream Electron 45.7.0 (Chromium 156.0.8078.129) with Widevine off (§425). `build/electron-dist.js` still downloads other CPUs' and Windows copies from castLabs' releases, which stop at 45.5.0, so point it at upstream Electron before the next Intel or Windows build. `package.json` `chromeStable` must follow each engine bump. A checkout that moves across an engine change needs `npm ci`.
 
 ## Verification
 
