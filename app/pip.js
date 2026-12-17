@@ -1,5 +1,5 @@
 // Picture in picture: the bar's PiP button, /pip, the video context-menu entry and auto picture in picture on a tab switch.
-// OWNER: PIP builder (pass D1). Contract: ARCHITECTURE.md 25.3. Main process; Electron is required inside functions only.
+// Area: voice-media. Contract: ARCHITECTURE.md 25.3. Main process; Electron is required inside functions only.
 // Chromium's own video PiP (requestPictureInPicture): its always-on-top window has play/pause and back-to-tab controls.
 // Never a preload: main runs one constant snippet with a user gesture, in isolated world 1007 of the top document (it
 // reaches same-origin frames through contentDocument) and, for a cross-origin frame (a YouTube embed), in that frame's

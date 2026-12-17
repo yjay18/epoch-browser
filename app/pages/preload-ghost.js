@@ -1,5 +1,5 @@
-// Preload for the ghost-panel internal page (pages/ghost.html) only. Web tabs never get a preload. OWNER: GHOST builder
-// (pass 4). Contract: ARCHITECTURE.md 16 and 17.6.4 (pass 4.5). Main checks every call's sender too (tabs.isInternalSender(e, 'ghosts')).
+// Preload for the ghost-panel internal page (pages/ghost.html) only. Web tabs never get a preload. Area: ghost-viewer.
+// Contract: ARCHITECTURE.md 16 and 17.6.4. Main checks every call's sender too (tabs.isInternalSender(e, 'ghosts')).
 const { contextBridge, ipcRenderer } = require('electron');
 const trustedPage = ipcRenderer.sendSync('epoch:internal-page');
 

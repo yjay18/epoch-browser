@@ -1,6 +1,6 @@
 // Chrome extensions, per profile: installed from the Chrome Web Store (crx.js) or loaded unpacked, loaded into each of the
 // profile's shared session, with electron-chrome-extensions (MIT) for chrome.action, tabs and windows over Epoch's tabs.
-// OWNER: EXTENSIONS. Contract: ARCHITECTURE.md 31. Electron and the library are required inside functions, so
+// Area: extensions-plugins. Contract: ARCHITECTURE.md 31. Electron and the library are required inside functions, so
 // `node extensions.js` runs the self-check under plain Node.
 // Never in incognito (Electron cannot load an extension into an in-memory session), never in a ghost tab (a ghost on a
 // space with extensions gets a cookie-seeded twin session instead), never in Epoch's pages (default session, file:// URLs

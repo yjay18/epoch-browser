@@ -8,7 +8,7 @@ Owns Node regressions, hidden Electron harnesses, fixture routing and screenshot
 
 ## Dependencies and consumers
 
-Consumes source modules through fakes and disposable paths. Integrators use suite routing; docs drift consumes the generator’s in-memory projection and uses a disposable Git repository for staged-hook and symlink regressions.
+Consumes source modules through fakes and disposable paths. Native runs use suite routing; docs drift consumes the generator’s in-memory projection and uses a disposable Git repository for staged-hook and symlink regressions.
 
 ## Invariants and impact
 
@@ -164,9 +164,9 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/e2e4.js](../../test/e2e4.js) — Pass-4 end-to-end checks &#40;ARCHITECTURE.md 16.10&#41;, run by e2e.js inside its booted test-mode app with its helpers. Only local fakes: fake…
 - [test/e2e45.js](../../test/e2e45.js) — Pass-4.5 end-to-end checks &#40;ARCHITECTURE.md 17.14&#41;, run by e2e.js inside its booted test-mode app with its helpers: the search-first bar, hidden…
 - [test/e2e46.js](../../test/e2e46.js) — Pass-4.6 end-to-end checks &#40;ARCHITECTURE.md 18&#41;, run by e2e.js inside its booted test-mode app with its helpers. Only local fakes…
-- [test/e2e5a.js](../../test/e2e5a.js) — Real-view tests for pass 5a, deliberately not run by the restricted builder. All files/profiles/providers are fakes.
-- [test/e2e5b.js](../../test/e2e5b.js) — Native proof for the main session to run. Local pages, fake models, throwaway profiles; no real AI or notifications.
-- [test/e2e5c.js](../../test/e2e5c.js) — Native-only pass 5c proof. The restricted builder never executes this file.
+- [test/e2e5a.js](../../test/e2e5a.js) — Real-view tests for pass 5a. All files/profiles/providers are fakes.
+- [test/e2e5b.js](../../test/e2e5b.js) — Native proof, run hidden under the shared lock. Local pages, fake models, throwaway profiles; no real AI or notifications.
+- [test/e2e5c.js](../../test/e2e5c.js) — Native-only pass 5c proof, run hidden under the shared lock.
 - [test/e2e5d.js](../../test/e2e5d.js) — Pass 5d &#40;ARCHITECTURE.md 22&#41;: the one bar, the chat model button, the one-time key import. Fixtures, fakes and the throwaway profile only: the key…
 - [test/e2e5e.js](../../test/e2e5e.js) — Pass 5e &#40;ARCHITECTURE.md 23&#41;: the bar&#39;s suggestions in the real shell. The throwaway profile, the local fixture server and fixture hosts only; the…
 - [test/e2e5f.js](../../test/e2e5f.js) — Pass 5f &#40;ARCHITECTURE.md 24&#41;: the Hong Kong street as start page and transition, its live signs, the weather from a local stand-in for Open-Meteo…
@@ -177,7 +177,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/e2eAsks.js](../../test/e2eAsks.js) — Permission review regressions: real focus/IPC and DOM, injected notifications and local fixtures only.
 - [test/e2eAutofillSpa.js](../../test/e2eAutofillSpa.js) — Called by the fill suite. Real tab/preload/network hooks, local fixture and existing Yes/No save UI.
 - [test/e2eB.js](../../test/e2eB.js) — Phase B: real DOM work in hidden, disposable Electron windows; local pages and model only.
-- [test/e2eC.js](../../test/e2eC.js) — Hidden Electron fixtures only. Native sheets and notifications are faked; the integrator runs this file via e2e.js.
+- [test/e2eC.js](../../test/e2eC.js) — Hidden Electron fixtures only. Native sheets and notifications are faked; e2e.js runs this file.
 - [test/e2eContext.js](../../test/e2eContext.js) — Chat page context beside a real fixture, with a local streaming fake model; run by e2e.js, never a live provider.
 - [test/e2eD.js](../../test/e2eD.js) — Phase D: real picker view, masked captures, draft actions and replay player. Hidden harness only.
 - [test/e2eD1.js](../../test/e2eD1.js) — Pass D1 &#40;ARCHITECTURE.md 25&#41;: picture in picture, incognito windows, split view, PDF and print, spellcheck, ad and tracker blocking. Only fakes…
@@ -227,13 +227,13 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/e2eW18Home.js](../../test/e2eW18Home.js) — Hidden native acceptance for persistent Home; disposable profiles, session files and loopback pages only.
 - [test/e2eW22Draw.js](../../test/e2eW22Draw.js) — Hidden throwaway-profile checks for the whiteboard &#40;§159, §161&#41;: one canvas, real key and pointer input, sticky tools, bound arrows, labels, deep…
 - [test/e2eW6Aiset.js](../../test/e2eW6Aiset.js) — Hidden-window settings and picker proof against the existing local provider/pricing fake.
-- [test/e2eW6Browse.js](../../test/e2eW6Browse.js) — Integrator-only hidden Electron: local fake model/pages and injected app handlers.
+- [test/e2eW6Browse.js](../../test/e2eW6Browse.js) — Hidden Electron: local fake model/pages and injected app handlers.
 - [test/e2eW6Chat.js](../../test/e2eW6Chat.js) — Long browsing and summary recovery in the hidden chat dock. Local fixtures and fake SSE only.
 - [test/e2eW6ChatUi.js](../../test/e2eW6ChatUi.js) — Hidden chat tab, synthetic chats and renderer-only voice availability; no media or provider calls.
 - [test/e2eW6Copy.js](../../test/e2eW6Copy.js) — Existing hidden fixture windows only. No model calls or owner data.
 - [test/e2eW6Downloads.js](../../test/e2eW6Downloads.js) — Hidden Electron checks. The fixture is local; every file action is an injected fake.
 - [test/e2eW6Markdown.js](../../test/e2eW6Markdown.js) — Real provider-to-transcript rendering in the hidden dock, using loopback SSE only.
-- [test/e2eW6Mem.js](../../test/e2eW6Mem.js) — Integrator-only: hidden windows, a fresh temporary profile and loopback pages.
+- [test/e2eW6Mem.js](../../test/e2eW6Mem.js) — Hidden windows, a fresh temporary profile and loopback pages.
 - [test/e2eW6Performance.js](../../test/e2eW6Performance.js) — Steppers in the existing hidden Performance view and throwaway profile.
 - [test/e2eW6QuickSettings.js](../../test/e2eW6QuickSettings.js) — Quick settings on real tabs in the existing hidden runner; local pages only.
 - [test/e2eW6Reasoning.js](../../test/e2eW6Reasoning.js) — Extends the hidden aiset suite; only the local synthetic provider receives requests.
@@ -277,7 +277,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/e2eWave5Base.js](../../test/e2eWave5Base.js) — Hidden Electron integration only. No live models, capture or sound; settings use the e2e profile.
 - [test/e2eWave5Image.js](../../test/e2eWave5Image.js) — Hidden Electron integration with loopback media/images, synthetic key and an in-memory clipboard.
 - [test/e2eWave5Listen.js](../../test/e2eWave5Listen.js) — Hidden Electron integration. The source injects synthetic bytes; all HTTP goes to the loopback media fixture.
-- [test/e2eWave5Voice.js](../../test/e2eWave5Voice.js) — Integrator-only hidden Electron. Local fake providers, fake capture/transport and no device or sound APIs.
+- [test/e2eWave5Voice.js](../../test/e2eWave5Voice.js) — Hidden Electron. Local fake providers, fake capture/transport and no device or sound APIs.
 - [test/e2eWelcome.js](../../test/e2eWelcome.js) — Hidden onboarding acceptance. Disposable profiles, mocked secrets and loopback model lists only.
 - [test/e2eWidgets.js](../../test/e2eWidgets.js) — Phase 60. Native renderer/IPC, Settings form and Lab template execution in the hidden test profile.
 - [test/electron-lock-test.js](../../test/electron-lock-test.js) — Disposable Node/shell lock fixtures; called by run-parallel.js --selftest. No Electron or real profiles.
@@ -289,7 +289,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/github-feed.js](../../test/github-feed.js) — Offline GitHub feed, draft release and alpha-label fixtures. Run with plain Node. All commands, signing, config, packaging, launches and HTTP…
 - [test/history-scale.js](../../test/history-scale.js) — CPU work, calibrated in this process: a 20x larger history gets 80x the budget; quadratic growth needs about 400x. Warm both indices first; CPU…
 - [test/home-harness.js](../../test/home-harness.js) — Home readiness and scoped legacy City scenes for disposable screenshot/e2e profiles only.
-- [test/lab-native-probes.js](../../test/lab-native-probes.js) — Run ONLY by the main session, outside the builder sandbox. Every denied file is a throwaway fixture.
+- [test/lab-native-probes.js](../../test/lab-native-probes.js) — Run only in a normal, unsandboxed macOS session. Every denied file is a throwaway fixture.
 - [test/make-legacy.js](../../test/make-legacy.js) — Legacy fixture maker &#40;ARCHITECTURE.md 17.5.6&#41;: runs an OLD commit&#39;s own app, in test mode, to write a realistic pass-3 or pass-4 userData folder…
 - [test/manual-site.js](../../test/manual-site.js) — A tiny local site for hand-testing Epoch&#39;s sign-in grants and routines: node app/test/manual-site.js &#91;port&#93; Serves on 127.0.0.1 only. /login takes…
 - [test/materials.js](../../test/materials.js) — Material contracts, contrast arithmetic and screenshot orchestration; no Electron or real profile.
@@ -328,7 +328,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/quiet-launch.js](../../test/quiet-launch.js) — Node-only fresh/legacy startup and local update retry checks; all filesystem inputs are disposable.
 - [test/real-keys-app.js](../../test/real-keys-app.js) — Real-key tasks that need the whole app &#40;real tabs, chat dock, dashboards, translation, Teach, the agent through the shell&#41;. Loaded by real-keys.js…
 - [test/real-keys-realtime.js](../../test/real-keys-realtime.js) — Opt-in paid probe only. A hidden receive-only peer exchanges SDP through main; no microphone or remote audio player.
-- [test/real-keys.js](../../test/real-keys.js) — Real-key test harness — BUILT IN PASS 4, NOT RUN IN THIS WORKFLOW. The main session runs it later, by hand. It reads &#126;/.config/epoch/test-keys.env…
+- [test/real-keys.js](../../test/real-keys.js) — Real-key test harness, run by hand only; never part of the test gate. It reads &#126;/.config/epoch/test-keys.env &#40;or fallback…
 - [test/release.js](../../test/release.js) — Node-only build, config and one-command release regressions &#40;§243, §248, §251&#41;; runners are fakes and files disposable.
 - [test/restyle-motion.js](../../test/restyle-motion.js) — Synthetic page in an isolated VM, memory-only styles and identical masked captures. No Electron.
 - [test/restyle-review-script.js](../../test/restyle-review-script.js) — Scripted review responses for hidden loopback providers; never used by the product.
@@ -352,7 +352,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/shotUploadCard.js](../../test/shotUploadCard.js) — §324: the outside-agent upload card in both themes, with synthetic paths; runs only via EPOCH&#95;SHOT&#95;PASSES=passUploadCard.
 - [test/shotW10Notes.js](../../test/shotW10Notes.js) — One dark workspace scene with a nested tree and the production rendered editor.
 - [test/shotW10NotesPanel.js](../../test/shotW10NotesPanel.js) — Exactly one light scene of the native Notes editor beside a local web page.
-- [test/shotW16NotesA.js](../../test/shotW16NotesA.js) — Four integrator captures: formatting and find/code in both Looks, plus the native panel.
+- [test/shotW16NotesA.js](../../test/shotW16NotesA.js) — Four captures: formatting and find/code in both Looks, plus the native panel.
 - [test/shotW16NotesB.js](../../test/shotW16NotesB.js) — Two theme captures show the real pinned tree, tags, internal links and backlink list.
 - [test/shotW16NotesC.js](../../test/shotW16NotesC.js) — Local image blocks and the export menu in a dark tab and light Notes panel.
 - [test/shotW22Draw.js](../../test/shotW22Draw.js) — Four captures of the whiteboard &#40;§161&#41;: a diagram nested deep inside a shape, the canvas with a selection, a note showing a drawing, and the board…

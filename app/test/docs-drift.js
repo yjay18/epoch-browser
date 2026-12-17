@@ -96,6 +96,7 @@ function selftest() {
   assert.equal(D.header('const x = 1;', 'a.js', 'Catalog summary.'), 'Catalog summary.');
   assert.equal(D.header('/* First responsibility. */\nconst x = 1;', 'a.js'), 'First responsibility.');
   assert.equal(D.header('<!-- Markup responsibility. -->\n<html>', 'a.html'), 'Markup responsibility.');
+  assert.equal(D.header('// First responsibility. Area: tests. Contract: x\nconst x = 1;', 'a.js'), 'First responsibility.');
   for (const summary of ['// See [architecture](ARCHITECTURE.md)', '// See <a href="ARCHITECTURE.md">architecture</a> & `code` | *text*']) {
     const { f, c } = fixture(); f.set('a.js', summary + '\n');
     const output = new Map([...f, ...D.generate(f, c)]);

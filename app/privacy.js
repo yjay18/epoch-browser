@@ -1,5 +1,5 @@
 // Clear browsing data: history, cookies and site storage, cache; of the sender's whole profile (17.9).
-// Settings page only, confirmed there. OWNER: SAFETY builder; per profile since pass 4.5. Contract: ARCHITECTURE.md 14.5.
+// Settings page only, confirmed there. Area: privacy-blocking. Contract: ARCHITECTURE.md 14.5 and 17.9.
 const spaces = require('./spaces');
 
 /**

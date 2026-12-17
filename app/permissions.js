@@ -1,5 +1,5 @@
 // Per-site permission prompts. Only explicit Always choices are remembered per origin.
-// OWNER: SAFETY builder. Contract: ARCHITECTURE.md 14.5. File: <userData>/permissions.json.
+// Area: privacy-blocking. Contract: ARCHITECTURE.md 14.5. File: <userData>/permissions.json.
 const path = require('node:path');
 const store = require('./store');
 

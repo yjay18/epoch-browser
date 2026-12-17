@@ -1,5 +1,5 @@
 // Preload for the shell view (the top bar) only. Web tabs get no preload; the settings page has its own (pages/).
-// This file is the shell<->main contract (ARCHITECTURE.md sections 5, 13.8, 14.10, 16.1, 17.12, 25.10 and 27.11). OWNER: architect; change it only with the contract.
+// This file is the shell<->main contract (ARCHITECTURE.md sections 5, 13.8, 14.10, 16.1, 17.12, 25.10 and 27.11). Area: shell-ipc. Change it only with the contract.
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 const trustedPage = ipcRenderer.sendSync('epoch:internal-page');
 

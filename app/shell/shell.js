@@ -1,4 +1,4 @@
-// Top bar UI. OWNER: UI builder. Contract: ../ARCHITECTURE.md (13 for pass 2, 14.10 for pass 3, 16.8 for pass 4, 17.7, 17.8, 17.13 for pass 4.5, 25.9 for pass D1, 27.5-27.8 for the tab pass).
+// Top bar UI. Area: shell-ipc. Contract: ../ARCHITECTURE.md 13, 14.10, 16.8, 17.7, 17.8, 17.13, 25.9 and 27.5-27.8.
 // Talks to main only through window.epoch (preload-shell.js). No other globals, no network.
 'use strict';
 const sentence=window.EpochCopy.sentence;

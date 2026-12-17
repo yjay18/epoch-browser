@@ -1,7 +1,7 @@
 // Where the bar's commands come from, and whether each source's commands show in the bar, per profile. Epoch's own
 // commands (source 'epoch') always show; any other source (the start page now, plugins in pass 5) shows only while its
 // "Show in bar" is on for that profile. The model can discover/run hidden commands through the same sources.
-// Main process, no Electron. OWNER: BAR builder (pass 4.5; written complete by the architect). Contract: ARCHITECTURE.md 17.8.1.
+// Main process, no Electron. Area: shell-ipc. Contract: ARCHITECTURE.md 17.8.1.
 'use strict';
 
 const ID = /^[a-z0-9][a-z0-9:._-]{0,63}$/;

@@ -1,6 +1,6 @@
 // Spaces: named sets of tabs inside a profile, sharing its Home browsing session and sign-ins. Each has a home tab.
 // Each profile keeps its own list in Profiles/<id>/spaces.json; ids are fixed, names (labels) change.
-// OWNER: PROFILES-CORE builder (pass 4.5). Contract: ARCHITECTURE.md 14.6 and 17.3.4, 17.3.7. Tab bookkeeping per
+// Area: profiles-spaces. Contract: ARCHITECTURE.md 14.6 and 17.3.4, 17.3.7. Tab bookkeeping per
 // space lives in tabs.js (a TabManager per window). Electron is required inside functions.
 'use strict';
 const path = require('node:path');

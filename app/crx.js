@@ -1,5 +1,5 @@
 // Chrome Web Store packages (CRX3): download, signature check, a safe unzip, the store's update check. No Electron, no
-// dependency. OWNER: EXTENSIONS. Contract: ARCHITECTURE.md 31. electron-chrome-web-store was not taken: its unzipper
+// dependency. Area: extensions-plugins. Contract: ARCHITECTURE.md 31. electron-chrome-web-store was not taken: its unzipper
 // (adm-zip) has unfixed advisories, one an arbitrary file write through symlinks, and it gives the store's page IPC.
 'use strict';
 const fs = require('node:fs');

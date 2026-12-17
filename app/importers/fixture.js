@@ -1,6 +1,6 @@
 // TEST ONLY: a fake Chromium profile tree in a temp dir (Login Data encrypted with a FAKE Safe Storage secret, Bookmarks
 // JSON, History SQLite) plus a passwords CSV and a bookmarks HTML export. Self-checks and e2e point the importer here
-// instead of the owner's real profiles. Never shipped (exclude from dist). OWNER: IMPORT builder (pass 4).
+// instead of the owner's real profiles. Never shipped (exclude from dist). Area: storage-import-recovery.
 'use strict';
 
 const fs = require('node:fs');

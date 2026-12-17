@@ -1,4 +1,4 @@
-// Integrator-only hidden Electron. Local fake providers, fake capture/transport and no device or sound APIs.
+// Hidden Electron. Local fake providers, fake capture/transport and no device or sound APIs.
 'use strict';
 module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke }) => {
   const media = require('../media-ai'), providers = require('../providers'), settings = require('../settings-store').of(P0), agent = require('../agent');

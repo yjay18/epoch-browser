@@ -144,7 +144,7 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 - [pages/dangerous.js](../../pages/dangerous.js) — No preload or IPC. Main binds these links to this document and an owner input event.
 - [pages/error.css](../../pages/error.css) — Error page.
 - [pages/error.html](../../pages/error.html) — Markup for Can&#39;t load this page.
-- [pages/error.js](../../pages/error.js) — OWNER: NAV builder.
+- [pages/error.js](../../pages/error.js) — Error page script.
 - [pages/reading-list.html](../../pages/reading-list.html) — Markup for Reading list.
 - [pages/start.css](../../pages/start.css) — Styles for start.
 - [pages/start.html](../../pages/start.html) — Markup for Home.

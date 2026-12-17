@@ -1,4 +1,4 @@
-// Four integrator captures: formatting and find/code in both Looks, plus the native panel.
+// Four captures: formatting and find/code in both Looks, plus the native panel.
 'use strict';
 const { renderer, state, selectPanelNote } = require('./notes-harness');
 module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sleep, settle }) => {

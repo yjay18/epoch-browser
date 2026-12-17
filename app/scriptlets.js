@@ -1,5 +1,5 @@
 // Epoch's scriptlets: the table of names, aliases and trust for `##+js(name, args…)` filters, and their self-check.
-// OWNER: ADBLOCK. Contract: ARCHITECTURE.md 33. The functions themselves run in pages and live in preload-page.js
+// Area: privacy-blocking. Contract: ARCHITECTURE.md 33. The functions themselves run in pages and live in preload-page.js
 // (`scriptlets` part of inPage); they were written clean-room from uBlock's wiki "Resources Library" page (provenance in
 // 33.4), never from uBlock's, AdGuard's or Brave's code. Main sends a frame only names from this table and strings.
 'use strict';

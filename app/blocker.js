@@ -1,4 +1,4 @@
-// Ad and tracker blocking. OWNER: ADBLOCK. Contract: ARCHITECTURE.md 14.5 and 25.8. The sole session request hook; Safe Browsing runs before ad filtering.
+// Ad and tracker blocking. Area: privacy-blocking. Contract: ARCHITECTURE.md 14.5 and 25.8. The sole session request hook; Safe Browsing runs before ad filtering.
 // Ghostery's engine with EasyList, EasyPrivacy and uBlock's lists: shipped in adblock-lists/, cached once per install in
 // Shared/adblock, updated daily while Epoch is open. Until an engine is ready the bundled data/blocklist.txt domains apply.
 // Requests go through webRequest and hiding rules through insertCSS; scriptlets (33) reach pages only through the shared

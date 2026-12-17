@@ -1,6 +1,6 @@
 // Login vault: Epoch's own encrypted store of site logins (safeStorage, like keys.bin), one per profile. Passwords are
 // NEVER shown to any AI and NEVER returned to a renderer; reveal in settings needs Touch ID. Main process; Electron is
-// required inside functions. OWNER: VAULT builder (pass 4); PROFILES-STORES in pass 4.5. Contract: ARCHITECTURE.md 16.6
+// required inside functions. Area: identity-autofill. Contract: ARCHITECTURE.md 16.6
 // and 17.9. File: <profile>/vault.bin. Self-check (fake safeStorage, temp dirs, no Keychain, no Touch ID): node vault.js
 'use strict';
 

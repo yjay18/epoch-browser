@@ -1,5 +1,5 @@
 // Builds the ad-blocking engine from filter-list text in a worker thread, so startup never waits for it.
-// OWNER: ADBLOCK. Contract: ARCHITECTURE.md 25.8. blocker.js starts it; its self-check also calls build() directly.
+// Area: privacy-blocking. Contract: ARCHITECTURE.md 25.8. blocker.js starts it; its self-check also calls build() directly.
 const fs = require('node:fs');
 const path = require('node:path');
 const { isMainThread, parentPort, workerData } = require('node:worker_threads');

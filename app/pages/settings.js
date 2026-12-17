@@ -1,5 +1,5 @@
 // epoch://settings. Talks to main only through window.epochInternal (preload-internal.js); main checks the sender too.
-// OWNER: PAGES builder (pass 4.5). Contract: ../ARCHITECTURE.md 14.7, 16.8, 17.10 and 25.9. textContent only: nothing here is
+// Area: shell-ipc. Contract: ../ARCHITECTURE.md 14.7, 16.8, 17.10 and 25.9. textContent only: nothing here is
 // ever parsed as HTML. Everything on this page is the sender window's profile; main never lets it reach another one.
 'use strict';
 const sentence=window.EpochCopy?.sentence||(text=>text);

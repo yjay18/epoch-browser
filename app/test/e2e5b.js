@@ -1,4 +1,4 @@
-// Native proof for the main session to run. Local pages, fake models, throwaway profiles; no real AI or notifications.
+// Native proof, run hidden under the shared lock. Local pages, fake models, throwaway profiles; no real AI or notifications.
 'use strict';
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path');
 module.exports=async h=>{

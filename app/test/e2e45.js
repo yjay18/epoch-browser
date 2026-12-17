@@ -3,7 +3,7 @@
 // request_takeover, the ghost panel, keep / stop), and profiles (a second window, isolation, shared keys with a
 // per-profile override, the whole-browser cap, the Touch ID lock and delete, both mocked). Then migration: realistic
 // pass-3 and pass-4 folders written by the OLD commits' own code (test/make-legacy.js, temp worktrees), launched on
-// copies (child runs of this harness), plus a crash injected at every migration step. OWNER: INTEGRATOR.
+// copies (child runs of this harness), plus a crash injected at every migration step. Area: tests.
 // Only throwaway folders under the temp dir, local fixture servers, fake models, the mock keychain, a fake Touch ID
 // and a fake Trash. Never the owner's data, real profiles, real network or a real AI call.
 'use strict';

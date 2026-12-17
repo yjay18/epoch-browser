@@ -1,4 +1,4 @@
-// Preload for the chat internal page (pages/chat.html) only. Web tabs never get a preload. OWNER: CHAT builder (pass 4).
+// Preload for the chat internal page (pages/chat.html) only. Web tabs never get a preload. Area: chat-agent.
 // Contract: ARCHITECTURE.md 16.3. Main checks every call's sender too (tabs.isInternalSender(e, 'chat')).
 // Every channel here is chat-store's own ('chat' sender), so the page never needs a shell or settings channel.
 const { contextBridge, ipcRenderer } = require('electron');

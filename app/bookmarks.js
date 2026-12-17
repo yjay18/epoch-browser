@@ -1,6 +1,6 @@
 // Bookmarks: storage, the bookmarks panel/bar, /bookmarks, ⌘D, and omnibox suggestions. Per profile, per space. Not
-// secret, so plain JSON (store.js). Main process; no Electron at the top level. OWNER: IMPORT builder (pass 4);
-// PROFILES-STORES in pass 4.5. Contract: ARCHITECTURE.md 16 and 17.9. File: <profile>/bookmarks.json.
+// secret, so plain JSON (store.js). Main process; no Electron at the top level. Area: tabs-navigation.
+// Contract: ARCHITECTURE.md 16 and 17.9. File: <profile>/bookmarks.json.
 // Self-check: node bookmarks.js
 'use strict';
 

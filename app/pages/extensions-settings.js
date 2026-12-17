@@ -1,4 +1,4 @@
-// Settings › Extensions (ARCHITECTURE.md 31): this profile's Chrome extensions. OWNER: EXTENSIONS. Talks to main only
+// Settings › Extensions (ARCHITECTURE.md 31): this profile's Chrome extensions. Area: extensions-plugins. Talks to main only
 // through window.epochInternal.extensions; names and descriptions reach the DOM through textContent only.
 (() => {
   'use strict';

@@ -1,6 +1,6 @@
 // epoch://chat and the docked chat panel (?dock=1): history sidebar, one model button (Free/Paid follows Settings), streaming replies,
 // safe Markdown, code copy, per-message cost, a pinned per-chat spend counter, opt-in @page / @tab n context.
-// Talks to main only through window.epochChat (preload-chat.js). OWNER: CHAT builder (pass 4). Contract: ../ARCHITECTURE.md 16.3.
+// Talks to main only through window.epochChat (preload-chat.js). Area: chat-agent. Contract: ../ARCHITECTURE.md 16.3.
 // Safety: model, page and chat text only ever go into the DOM as textContent / createElement nodes, never as HTML.
 'use strict';
 let selection = null;

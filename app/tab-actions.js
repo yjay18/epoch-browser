@@ -1,5 +1,5 @@
 // Tab actions: the tab and group menus (native, built here, shown by main), duplicate, close others / to the right, move
-// to a new window, mute, and the bar's tab commands. OWNER: ACTIONS builder (the tab pass). Contract: ARCHITECTURE.md 27.3,
+// to a new window, mute, and the bar's tab commands. Area: tabs-navigation. Contract: ARCHITECTURE.md 27.3,
 // 27.7, 27.10 and 27.11. The model (order, groups, pins, mute state) is tabs.js; a new window comes from ctx.newWindow.
 // Electron is required inside functions only.
 'use strict';

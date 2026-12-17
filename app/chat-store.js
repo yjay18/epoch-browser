@@ -2,7 +2,7 @@
 // after a retention window (default 7 days), and can be searched, renamed and deleted. Replies stream from the provider
 // (Anthropic Messages SSE or OpenAI-compatible chat-completions SSE) as 'chat:delta' events. Main process; Electron
 // (safeStorage) is required inside functions, so `node chat-store.js` runs the self-check under plain Node.
-// OWNER: CHAT builder (pass 4); PROFILES-STORES in pass 4.5. Contract: ARCHITECTURE.md 16.3 and 17.9: one store per
+// Area: chat-agent. Contract: ARCHITECTURE.md 16.3 and 17.9: one store per
 // profile (<profile>/chats.bin), with that profile's settings (Free/Paid, retention), keys, tabs and chat pages.
 // Never stored, logged or sent to the page: keys, raw HTML. Automatic page text lasts only for the current turn.
 // Self-check (fake safeStorage, temp dir, local fake HTTP servers, no real API): node chat-store.js

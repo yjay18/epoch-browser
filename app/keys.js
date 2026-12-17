@@ -1,5 +1,5 @@
 // Stored API keys, one per slot, encrypted with the OS keychain (Electron safeStorage). Main process only.
-// OWNER: AI builder (pass 3); PROFILES-STORES in pass 4.5. Contract: ARCHITECTURE.md 13.5, 14.8 and 17.9.
+// Area: providers-spend. Contract: ARCHITECTURE.md 13.5, 14.8 and 17.9.
 // Slots: 'anthropic' and 'openai-compatible@<origin>' (agent.keySlot), so a key is only ever sent to the origin it was
 // saved for. keys.bin = encrypted JSON {slot: key}; a pass-2 file ({"anthropic": …}) reads as-is.
 // The key never goes to a log, a result, stdout/stderr or any file other than an encrypted keys.bin.

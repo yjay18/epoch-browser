@@ -1,4 +1,4 @@
-// Integrator-only: hidden windows, a fresh temporary profile and loopback pages.
+// Hidden windows, a fresh temporary profile and loopback pages.
 'use strict';
 module.exports = async ({ check, until, P0, tabs, mainExports, invoke }) => {
   const { webContents } = require('electron'), profiles = require('../profiles'), memory = require('../w6-memory'), sidebar = require('../sidebar'), settings = require('../settings-store'), navigation = require('../navigation');

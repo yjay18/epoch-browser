@@ -1,5 +1,5 @@
 // Tab groups: names, colours, the order rules and the tab model's IPC (drag commits, group edits, the tab search list).
-// OWNER: MODEL builder (the tab pass). Contract: ARCHITECTURE.md 27.2, 27.4, 27.8 and 27.11. The groups themselves live in
+// Area: tabs-navigation. Contract: ARCHITECTURE.md 27.2, 27.4, 27.8 and 27.11. The groups themselves live in
 // each window's TabManager (tabs.js); this module holds the pure helpers and the handlers. No Electron at the top level.
 'use strict';
 

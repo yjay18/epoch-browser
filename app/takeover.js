@@ -1,7 +1,7 @@
 // Agent takeover: the owner pauses an AI task (Epoch's /do or an outside MCP agent), drives, and hands back. Snapshots
 // (before/after outlines, never field values), the local text diff, the See-mode recorder (isolated world 1004, masked)
 // and the hand-back message. Main process; Electron is required inside functions.
-// OWNER: TAKEOVER builder (pass 4.5). Contract: ARCHITECTURE.md 17.6. Self-check: node takeover.js
+// Area: ghost-viewer. Contract: ARCHITECTURE.md 17.6. Self-check: node takeover.js
 'use strict';
 
 const NOT_RUN = 'not run: the owner took over before this step — see hand-back';

@@ -1,5 +1,5 @@
 // Typed settings with defaults and validation, shared by every main-process module. No Electron at the top level.
-// OWNER: SETTINGS builder; PROFILES-STORES in pass 4.5. Contract: ARCHITECTURE.md 14.7 and 17.9.
+// Area: shell-ipc. Contract: ARCHITECTURE.md 14.7 and 17.9.
 // Files: <profile>/settings.json (one per profile: of(P)), and <root>/Shared/settings.json for the browser-wide keys
 // (SHARED_KEYS: the downloads folder), which every profile reads and any profile's set() changes for all of them.
 const fs = require('node:fs');

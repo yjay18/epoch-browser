@@ -1,7 +1,7 @@
 // The MCP surface Epoch offers outside agents: tool list, instructions, protocol versions. Shared by mcp-server.js (Epoch)
 // and bin/epoch-mcp.js (the bridge answers initialize / tools/list itself, so an agent started before Epoch still connects).
 // Plain Node, no dependencies; lives in bin/ because the packaged bridge runs outside the app archive.
-// OWNER: MCP builder (pass 4); INTEGRATOR in pass 4.5. Contract: ARCHITECTURE.md 16.7 and 17.6.3.
+// Area: build-install. Contract: ARCHITECTURE.md 16.7 and 17.6.3.
 'use strict';
 
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']; // newest first; a client's own version is echoed when known

@@ -1,6 +1,6 @@
 // Spend tracking: per-call tokens + USD, rolled up by task, chat, session, today, month, provider, model and feature;
 // per-task / monthly / whole-browser caps with a pause flow; per-provider plan allowances. Main process; no Electron
-// at the top level. OWNER: AI builder (pass 4); PROFILES-STORES in pass 4.5. Contract: ARCHITECTURE.md 16.2 and 17.9.
+// at the top level. Area: providers-spend. Contract: ARCHITECTURE.md 16.2 and 17.9.
 // ONE shared store for the whole browser (at the userData root): every row names the profile that spent it, so the
 // views break spend down per profile while the caps (browser, month) cover every profile together.
 // None of this is secret, so it is plain JSON (store.js), not encrypted. Counters are Epoch's own: no provider usage API.

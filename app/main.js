@@ -1,4 +1,4 @@
-// Main process entry. OWNER: INTEGRATOR. Contract: ARCHITECTURE.md (sections 14, 16 and 17).
+// Main process entry. Area: shell-ipc. Contract: ARCHITECTURE.md (sections 14, 16 and 17).
 // Pass 4.5: one window per open profile (17.3.1). Each window record W holds that profile's bar, tab manager, chat
 // panel, prompt queue and agent runs; every IPC call resolves its profile from the sender and acts in that window only.
 // The tab pass (27.3): a profile may have several windows (Move to new window); windows.get(P.id) is its current one.

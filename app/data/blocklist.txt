@@ -1,5 +1,5 @@
 # Epoch Browser tracker and ad blocklist. One domain per line; a domain also covers its subdomains.
-# Bundled, never fetched at runtime. OWNER: SAFETY builder. Contract: ARCHITECTURE.md 14.5.
+# Bundled, never fetched at runtime. Area: privacy-blocking. Contract: ARCHITECTURE.md 14.5.
 #
 # Source and curation: hand-picked from hosts that the long-standing public lists agree on (EasyList,
 # EasyPrivacy, Peter Lowe's ad server list, the Disconnect tracking-protection list). Only hosts whose whole

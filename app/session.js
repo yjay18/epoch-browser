@@ -1,6 +1,6 @@
 // Session restore: which tabs were open (URL only), which one was active, per space. Main process, no Electron.
-// OWNER: SPACES builder (pass 3); PROFILES-CORE in pass 4.5; SPLIT in pass D1 (the splits key); MODEL in the tab pass (pins,
-// groups, order kept, windows). Contract: ARCHITECTURE.md 13.4, 14.6, 17.3.7, 25.5 and 27.4.
+// Area: tabs-navigation. It also keeps splits (25.5) and the tabs' pins, groups, order and windows (27.4).
+// Contract: ARCHITECTURE.md 13.4, 14.6, 17.3.7, 25.5 and 27.4.
 // Phase F adds bounded URL/title navigation lists and local icons; never form data, serialized page state or cookies. Pass 4.5: one file per profile folder, keyed by that
 // profile's space ids (the ids argument; pass 3's four names when omitted).
 const fs = require('node:fs');

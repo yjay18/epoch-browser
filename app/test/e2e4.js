@@ -1,7 +1,7 @@
 // Pass-4 end-to-end checks (ARCHITECTURE.md 16.10), run by e2e.js inside its booted test-mode app with its helpers.
 // Only local fakes: fake OpenAI-compatible + Anthropic servers (test/real-keys.js), a FIXTURE Chromium profile, a fake
 // Keychain secret provider, mocked Touch ID, recorded (never shown) notifications. No real API call, browser profile,
-// `security` call, vault or 1Password is ever touched. OWNER: INTEGRATOR.
+// `security` call, vault or 1Password is ever touched. Area: tests.
 'use strict';
 const fs = require('node:fs');
 const os = require('node:os');

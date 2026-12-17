@@ -3,7 +3,7 @@
 // running Epoch via the discovery file under Epoch's userData, connects to the local socket, presents its per-agent token
 // (EPOCH_MCP_TOKEN env, or the token file Epoch handed it at approval), and relays MCP JSON-RPC lines between the agent's
 // stdio and Epoch. Epoch itself speaks MCP (initialize, tools/list, tools/call); the bridge performs no browser actions.
-// OWNER: MCP builder (pass 4). Contract: ARCHITECTURE.md 16. Plain Node >= 18, no dependencies.
+// Area: build-install. Contract: ARCHITECTURE.md 16. Plain Node >= 18, no dependencies.
 // Self-check: node bin/epoch-mcp.js --selftest   (the bridge <-> Epoch round trip is tested by `node mcp-server.js`)
 //
 // The bridge answers initialize, ping and tools/list itself and connects to Epoch only for a tool call, so an agent that

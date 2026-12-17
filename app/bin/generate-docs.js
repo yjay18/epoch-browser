@@ -131,7 +131,7 @@ function header(text, file, fallback) {
   const m = s.match(/^(?:(?:\/\/[^\n]*(?:\n|$))+|\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->|(?:#[^\n]*(?:\n|$))+)/);
   if (!m) return fallback || 'No leading header comment (' + path.posix.extname(file).slice(1) + ').';
   let value = m[0].replace(/^\s*(?:\/\/|\/\*+|\*\/?|<!--|#)\s?/gm, '').replace(/\*\/|-->/g, '').replace(/\s+/g, ' ').trim();
-  value = value.split(/\s+(?:OWNER:|Contract:)/)[0];
+  value = value.split(/\s+(?:Area:|Contract:)/)[0];
   if (value.length > 150) value = value.slice(0, 147).replace(/\s+\S*$/, '') + '…';
   return value;
 }

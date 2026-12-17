@@ -4,7 +4,7 @@
 // file); after the commit a launch never fails. Data an older Epoch writes at the root later is noticed: an original it
 // changed before the cleanup is carried into the profile, anything else goes to a dated "late" folder and the owner is
 // told. Main process, no Electron.
-// OWNER: PROFILES-CORE builder (pass 4.5). Contract: ARCHITECTURE.md 17.5. Self-check: node migrate.js
+// Area: storage-import-recovery. Contract: ARCHITECTURE.md 17.5. Self-check: node migrate.js
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');

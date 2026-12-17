@@ -1,4 +1,4 @@
-// Real-view tests for pass 5a, deliberately not run by the restricted builder. All files/profiles/providers are fakes.
+// Real-view tests for pass 5a. All files/profiles/providers are fakes.
 'use strict';
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), http = require('node:http');
 module.exports = async h => {

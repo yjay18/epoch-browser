@@ -1,5 +1,5 @@
 // Where things live, in development and inside the packaged app. No Electron import (node tabs.js uses it).
-// OWNER: PACKAGING builder (pass 3); PROFILES-CORE in pass 4.5. Contract: ARCHITECTURE.md 14.9 and 17.4.
+// Area: shell-ipc. Contract: ARCHITECTURE.md 14.9 and 17.4.
 const path = require('node:path');
 
 // `electron .` and `electron e2e.js` set process.defaultApp; plain node has no resourcesPath.

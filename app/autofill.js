@@ -1,6 +1,6 @@
 // Save-login detection + credential fill. MAIN fills username/password into the page's own fields; the model/renderer
 // only ever learns "signed in as <username>" or a failure reason — never the password, never card/payment fields.
-// Main process; Electron is required inside functions. OWNER: VAULT builder (pass 4); PROFILES-STORES in pass 4.5.
+// Main process; Electron is required inside functions. Area: identity-autofill.
 // Contract: ARCHITECTURE.md 16.6 and 17.9. Per profile: every fill and save offer uses that profile's vault, settings,
 // window and 1Password switch (P from the tab hook, or the agent task's profile). Self-check: node autofill.js
 'use strict';

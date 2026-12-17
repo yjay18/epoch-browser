@@ -1,5 +1,5 @@
 // File import: a passwords CSV and a bookmarks HTML export dropped onto Epoch. Pure parsers (no Electron, no disk here —
-// the caller reads the file and passes the text). OWNER: IMPORT builder (pass 4). Contract: ARCHITECTURE.md 16.
+// the caller reads the file and passes the text). Area: storage-import-recovery. Contract: ARCHITECTURE.md 16.
 // Self-check: node importers/files.js
 'use strict';
 

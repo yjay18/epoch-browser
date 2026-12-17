@@ -1,5 +1,5 @@
 // Browsing history (per profile) and the address bar's suggestions. No Electron at the top level.
-// OWNER: NAV builder; PROFILES-STORES in pass 4.5. Contract: ARCHITECTURE.md 14.3, 17.9 and 23. File: <profile>/history.json.
+// Area: tabs-navigation. Contract: ARCHITECTURE.md 14.3, 17.9 and 23. File: <profile>/history.json.
 const path = require('node:path');
 const store = require('./store');
 const profiles = require('./profiles');

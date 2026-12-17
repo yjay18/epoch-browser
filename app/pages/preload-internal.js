@@ -1,5 +1,5 @@
 // Preload for two internal pages: pages/settings.html and pages/import.html. Web tabs never get a preload.
-// OWNER: PAGES builder (pass 4.5). Contract: ARCHITECTURE.md 14.7, 16.8 and 17.10. Main checks every call's sender and
+// Area: internal-pages-docs. Contract: ARCHITECTURE.md 14.7, 16.8 and 17.10. Main checks every call's sender and
 // its profile too (tabs.isInternalSender, profiles.ofSender): a page only ever reaches its own window's profile.
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 const trustedPage = ipcRenderer.sendSync('epoch:internal-page');
@@ -21,7 +21,7 @@ if (page) {
   const tour = () => call('tour:open', {});
 
   const api = page === 'import' ? {
-    // epoch://import (IMPORT builder's page): detect browsers, preview, apply ticked items, dropped files.
+    // epoch://import: detect browsers, preview, apply ticked items, dropped files.
     profiles: { list: profilesList }
   } : {
     tour,

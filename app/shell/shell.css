@@ -1,5 +1,5 @@
 @import url("motion.css");
-/* OWNER: UI builder. Contract: ../ARCHITECTURE.md (13.1 for the stacked bar, 14.10 for pass 3, 16.8 for pass 4, 17.13 for pass 4.5, 25.9 for pass D1, 27.5-27.8 for the tab pass). */
+/* Area: shell-ipc. Contract: ../ARCHITECTURE.md 13.1 (the stacked bar), 14.10, 16.8, 17.13, 25.9 and 27.5-27.8. */
 :root {
   --bar-h: 81px; /* = BAR_H in main.js: row 1 (38) + row 2 (42) + hairline (1). Smoke checks they match */
   --bg: #09090a; --fg: #ecebe6; --muted: #8b8982; --soft: #c4c2bb;

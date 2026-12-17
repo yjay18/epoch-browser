@@ -1,5 +1,5 @@
 // Legacy fixture maker (ARCHITECTURE.md 17.5.6): runs an OLD commit's own app, in test mode, to write a realistic
-// pass-3 or pass-4 userData folder for migration tests. OWNER: PROFILES-CORE (pass 4.5).
+// pass-3 or pass-4 userData folder for migration tests. Area: tests.
 // The old app only knows its own names (dot.*, dotChat, DOT_TEST_USER_DATA), so they stay here after the Epoch rename.
 //
 //   node test/make-legacy.js <commit> <outDir>        e.g. 368ad51 (pass 3) or ecd500f (pass 4)

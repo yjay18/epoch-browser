@@ -1,5 +1,5 @@
 // Split view: two tabs side by side in one window; the bar acts on the focused side. IPC and the tab context menu.
-// OWNER: SPLIT builder (pass D1). Contract: ARCHITECTURE.md 25.5. The pane geometry, focus and the splitter view live in
+// Area: tabs-navigation. Contract: ARCHITECTURE.md 25.5. The pane geometry, focus and the splitter view live in
 // tabs.js (its split parts); session.js keeps splits across relaunches. Electron is required inside functions only.
 'use strict';
 const unsplittable = t => require('./tabs').unsplittable(t); // §223: Home and the pages the shell paints

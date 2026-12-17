@@ -1,8 +1,8 @@
-// Real-key test harness — BUILT IN PASS 4, NOT RUN IN THIS WORKFLOW. The main session runs it later, by hand.
+// Real-key test harness, run by hand only; never part of the test gate.
 // It reads ~/.config/epoch/test-keys.env (or fallback ~/.config/dot/test-keys.env) (ANTHROPIC_API_KEY, OPENCODE_API_KEY, COMMANDCODE_API_KEY, OPENAI_API_KEY) WITHOUT ever printing
 // a value, takes a hard --budget <USD> and --models <list>, runs /ask, /chat and a long /do task in a throwaway test-mode
 // profile against a local fixture shop, and prints a results table (success, steps, time, tokens, cost).
-// OWNER: AI builder (pass 4). Contract: ARCHITECTURE.md 16.2.
+// Area: tests. Contract: ARCHITECTURE.md 16.2.
 //
 // HARD RULES (do not relax):
 //   - Never print, log or echo a key value; only "set" / "not set" per name. Every printed line is redacted too.
@@ -12,7 +12,7 @@
 //     (and the harness answers "stop"); no task starts once the session's spend reached it.
 //   - Do NOT run this during the build workflow with real keys. It makes real paid API calls.
 //
-// Usage (later, by the main session):
+// Usage (by hand):
 //   npx electron app/test/real-keys.js --budget 2.00 --models anthropic:claude-haiku-5-5,opencode:<model>,commandcode:<model> [--tasks ask,chat,do] [--env <file>]
 //   npx electron app/test/real-keys.js --budget 2 --models anthropic:claude-haiku-5-5 --tasks chatlong,context,translate,…
 //                                                  the whole app in test mode (test/real-keys-app.js; --list names the tasks)

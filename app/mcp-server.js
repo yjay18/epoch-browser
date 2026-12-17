@@ -6,7 +6,7 @@
 // Pass 4.5 (TAKEOVER, ARCHITECTURE.md 17.6.3): an agent is approved into one profile and only reaches that profile; each
 // approved connection is one takeover task, so while the owner has the wheel its next tool call is held (no timeout,
 // progress notifications) and returns, after hand back, its result plus the hand-back. request_takeover asks for it.
-// OWNER: MCP builder (pass 4), TAKEOVER (pass 4.5). Contract: ARCHITECTURE.md 16 and 17. Never listens in test mode unless a test calls start().
+// Area: build-install. Contract: ARCHITECTURE.md 16 and 17. Never listens in test mode unless a test calls start().
 // Self-checks: node mcp-server.js (bridge <-> socket <-> fakes)   electron mcp-server.js (against a test-mode Epoch)
 'use strict';
 
@@ -1191,7 +1191,7 @@ async function e2e() {
       await S(`window.epoch.prompt.reply(${JSON.stringify(la && la.id)}, 'allow')`);
       check('login without a saved login fails cleanly', (await lg).isError);
       check('ghost_close', !(await tool('ghost_close', { id })).isError && !require('./ghost').get(id));
-      // pass 4.5 (17.6.3, integrator): Pause holds the next call over the real bridge; hand back returns it with the hand-back
+      // 17.6.3: Pause holds the next call over the real bridge; hand back returns it with the hand-back
       const tk = require('./takeover'), Pm = require('./profiles').lastUsed();
       const tabs = require('./tabs').of(Pm), before = tabs.activeId();
       const agent = registry.list().find(a => a.name === 'e2e-agent');

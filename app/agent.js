@@ -1,4 +1,4 @@
-// AI module, runs in the main process (API keys never reach a renderer). OWNER: AI builder.
+// AI module, runs in the main process (API keys never reach a renderer). Area: chat-agent.
 // Contract: ARCHITECTURE.md sections 11, 13, 14.8 and 16.2. No dependencies: Node's global fetch only. No Electron.
 // Pass 4: the provider comes from providers.js (presets, Free/Paid mode, per-family routing); every model call is
 // checked against the spending caps first and its cost recorded after (usage.js); /do works in a ghost tab (ghost.js)

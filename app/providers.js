@@ -1,6 +1,6 @@
 // Provider registry, free/paid presets, live model lists (cache + manual refresh), prices and free flags with their
 // provenance, base-URL probing, per-model-family routing, Free/Paid mode, key-expiry and rejected-key warnings.
-// Main process; no Electron at the top level. OWNER: AI builder (pass 4). Contract: ARCHITECTURE.md 16.2.
+// Main process; no Electron at the top level. Area: providers-spend. Contract: ARCHITECTURE.md 16.2.
 // Model lists are fetched only when a key is added or the owner presses refresh: never polled.
 // Self-check (fake fetch, temp dir, no network): node providers.js
 'use strict';
@@ -719,7 +719,7 @@ function register(c) {
 }
 
 /**
- * pass 4.5 (architect first version, ARCHITECTURE.md 17.6.7): does this model take pictures? Hand-back screenshots are
+ * ARCHITECTURE.md 17.6.7: does this model take pictures? Hand-back screenshots are
  * attached only when it does. Conservative: known vision families only; anything unknown is false. Pure.
  * @param {{preset?:string, model?:string}} sel
  */

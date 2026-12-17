@@ -1184,7 +1184,7 @@ async function main() {
 
   // Which suites run (ARCHITECTURE.md 113): all of them in order, or EPOCH_E2E_SUITES=<suite>[,<suite>] (exactly those; names in
   // test/e2e-suites.js), EPOCH_E2E_ONLY=<suite>[,<suite>] (the same with the old aliases: wave5, aiset, sched), EPOCH_E2E_CHUNK=<k>/<n> (chunk k of n, whole dependency groups balanced by test/e2e-timings.json),
-  // or the integrator shortcut EPOCH_E2E_UNTIL=<E|5c|6|panels|w6> (the full order up to that suite). The full run stays the gate.
+  // or the shortcut EPOCH_E2E_UNTIL=<E|5c|6|panels|w6> (the full order up to that suite). The full run stays the gate.
   const env = process.env, all = suites.SUITES.map(s => s.name);
   let names = all;
   if (env.EPOCH_E2E_SUITES) names = suites.expand(env.EPOCH_E2E_SUITES, true); // the exact list (the runner's chunks)

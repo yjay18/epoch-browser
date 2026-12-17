@@ -1,5 +1,5 @@
 // Find in page, per-site zoom, page context menu, devtools, reopen closed tab. Main process.
-// OWNER: NAV builder; per profile since pass 4.5 (17.9). Contract: ARCHITECTURE.md 14.3. File: <profile>/zoom.json.
+// Area: tabs-navigation. Contract: ARCHITECTURE.md 14.3; per profile since 17.9. File: <profile>/zoom.json.
 // Electron is required inside functions.
 const path = require('node:path');
 const store = require('./store');

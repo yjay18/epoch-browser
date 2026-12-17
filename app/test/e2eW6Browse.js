@@ -1,4 +1,4 @@
-// Integrator-only hidden Electron: local fake model/pages and injected app handlers.
+// Hidden Electron: local fake model/pages and injected app handlers.
 'use strict';
 module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke }) => {
   const apps = require('../external-apps'), D = require('../page-document'), settings = require('../settings-store').of(P0), chat = require('../chat-store');

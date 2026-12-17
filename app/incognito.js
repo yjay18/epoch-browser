@@ -1,6 +1,6 @@
 // Incognito windows: one per saved profile, an in-memory session, nothing written to disk, AI and agents off until the
 // owner turns them on for that window, the session wiped when it closes.
-// OWNER: INCOGNITO builder (pass D1). Contract: ARCHITECTURE.md 25.4. Main process; Electron is required inside uiSession
+// Area: profiles-spaces. Contract: ARCHITECTURE.md 25.4. Main process; Electron is required inside uiSession
 // only (the window is main's opener; the web sessions come from spaces.forget). Self-check: node incognito.js
 'use strict';
 const fs = require('node:fs');

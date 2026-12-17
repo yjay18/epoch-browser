@@ -2,7 +2,7 @@
 // pricing/models page (never the model's memory) in a ghost tab and extracts per-1M input/output prices and free flags.
 // Sanity-checked (units converted, out-of-range rows dropped, only ids Epoch asked about), stored by providers.js with
 // the source URL + date as priceSource 'pricing-page'; the lookup's own cost is counted (feature 'price-lookup').
-// Main process; no Electron at the top level. OWNER: AI builder (pass 4). Contract: ARCHITECTURE.md 16.2.
+// Main process; no Electron at the top level. Area: providers-spend. Contract: ARCHITECTURE.md 16.2.
 // Self-check (fake ghost + fake model): node pricing-lookup.js
 'use strict';
 

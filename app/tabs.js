@@ -1,6 +1,6 @@
 // Tab managers (one per window, pass 4.5) + spaces + URL rules + home bridge + error pages + agent page adapter. Main process.
-// OWNER: PROFILES-CORE builder (pass 4.5; pre-wired by earlier architects). Contract: ARCHITECTURE.md 14, 16 and 17.3.1.
-// The tab pass (27.2, 27.9): tab order, groups, pins, audio and mute, by the MODEL builder.
+// Area: tabs-navigation. Contract: ARCHITECTURE.md 14, 16 and 17.3.1.
+// The tab pass (27.2, 27.9): tab order, groups, pins, audio and mute.
 // Electron is required lazily (in create) so `node tabs.js` runs the URL self-check without Electron.
 const path = require('node:path');
 const { pathToFileURL, fileURLToPath } = require('node:url');

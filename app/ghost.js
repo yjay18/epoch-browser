@@ -1,7 +1,7 @@
 // Ghost-tab manager: hidden WebContentsViews that AIs (Epoch's own agent, plugins, MCP) drive instead of the owner's
 // visible tabs. Ghosts are VISIBLE to the owner through a count badge + ghost panel (live thumbnail, owner, current step,
-// cost, Stop / Take over / Peek). Main process; Electron is required inside functions. OWNER: GHOST builder (pass 4).
-// Contract: ARCHITECTURE.md 16.4; pass 4.5 (TAKEOVER, 17.6.4): per-profile (of(P)), and a paused task's ghost is shown as a
+// cost, Stop / Take over / Peek). Main process; Electron is required inside functions. Area: ghost-viewer.
+// Contract: ARCHITECTURE.md 16.4; 17.6.4: per-profile (of(P)), and a paused task's ghost is shown as a
 // visible tab (surface), goes back to being a ghost at hand back (submerge) or stays a tab the agent goes on driving (keep).
 // Self-check: node ghost.js
 'use strict';
@@ -845,7 +845,7 @@ function toSpace(g, tabId) {
 /**
  * Take over: the ghost becomes a normal, visible tab in its space and its owner loses it (onEnd 'takeover').
  * Electron refuses to re-wrap a WebContents that was ever in a window, so tabs.create must adopt the ghost's own VIEW
- * (`view` option, integrator); until it does, tabs.create ignores `view` and the page reloads in a new tab instead.
+ * (`view` option); until it does, tabs.create ignores `view` and the page reloads in a new tab instead.
  */
 function takeOver(id, P) {
   const g = ghosts.get(id);

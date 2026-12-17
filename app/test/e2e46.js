@@ -1,7 +1,7 @@
 // Pass-4.6 end-to-end checks (ARCHITECTURE.md 18), run by e2e.js inside its booted test-mode app with its helpers.
 // Only local fakes (test/real-keys.js): a fake OpenCode that refuses a request without x-opencode-session exactly as the
 // real one does and reports its cost (cost 0, list_cost, allowance, billing "go"); fake pricing pages (a plans-only page,
-// then a page with prices); a fake model for the long-task checks. Notifications are only recorded. OWNER: INTEGRATOR.
+// then a page with prices); a fake model for the long-task checks. Notifications are only recorded. Area: tests.
 'use strict';
 const path = require('node:path');
 const APP = path.join(__dirname, '..');

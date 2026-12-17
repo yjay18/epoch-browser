@@ -1,4 +1,4 @@
-// Tiny shared file helpers for everything under userData. OWNER: architect (frozen). Contract: ARCHITECTURE.md 14.2.
+// Tiny shared file helpers for everything under userData. Area: storage-import-recovery. Contract: ARCHITECTURE.md 14.2.
 const fs = require('node:fs');
 const path = require('node:path');
 const { EPHEMERAL_ROOT } = require('./paths');

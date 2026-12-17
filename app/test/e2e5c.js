@@ -1,4 +1,4 @@
-// Native-only pass 5c proof. The restricted builder never executes this file.
+// Native-only pass 5c proof, run hidden under the shared lock.
 'use strict';
 const fs = require('node:fs'),
   path = require('node:path');

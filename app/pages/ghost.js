@@ -1,6 +1,6 @@
 // The ghost panel (epoch://ghosts): one card per ghost tab with a live thumbnail, who owns it, its current step and cost,
 // and Watch (pass 6: the old Peek, shows it live without pausing) / Take over (pause, optionally Show what I do) / Keep this tab, end task / Stop. While its task is paused the card says so
-// and Take over turns into Hand back with an optional note. OWNER: PAGES builder (pass 4.5). Contract: ../ARCHITECTURE.md
+// and Take over turns into Hand back with an optional note. Area: ghost-viewer. Contract: ../ARCHITECTURE.md
 // 16.4 and 17.6.4. Every string here (owner names, steps, URLs, titles, reasons) can come from a model or a page:
 // textContent only, never innerHTML.
 'use strict';
@@ -262,7 +262,7 @@ const refresh = (previews = false) => {
   if (!panelOpen) return;
   const gv = ++ghostsVersion, tv = ++tasksVersion;
   api.list(previews === true).then(r => { if (gv === ghostsVersion && r?.ok) render(r); });
-  // takeover:list for the ghost panel is an integrator addition (epochGhost.tasks); without it the events and ghosts:list's paused flag carry the state
+  // takeover:list for the ghost panel is a later addition (epochGhost.tasks); without it the events and ghosts:list's paused flag carry the state
   if (typeof api.tasks === 'function') api.tasks().then(r => { if (tv === tasksVersion && r?.ok) setTasks(r.tasks); });
 };
 

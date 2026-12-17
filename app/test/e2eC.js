@@ -1,4 +1,4 @@
-// Hidden Electron fixtures only. Native sheets and notifications are faked; the integrator runs this file via e2e.js.
+// Hidden Electron fixtures only. Native sheets and notifications are faked; e2e.js runs this file.
 'use strict';
 module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB }) => {
   const http = require('node:http'), vault = require('../vault'), autofill = require('../autofill'), signin = require('../trusted-signin'), takeover = require('../takeover');

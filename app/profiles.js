@@ -1,6 +1,6 @@
 // Browser profiles (Chromium-style, one window per profile): the registry, folders, window binding, sender -> profile,
 // create/rename/recolour/lock/delete and the Touch ID lock. Main process; Electron is required inside functions.
-// OWNER: PROFILES-CORE builder (pass 4.5). Contract: ARCHITECTURE.md 17.2-17.5. Self-check: node profiles.js
+// Area: profiles-spaces. Contract: ARCHITECTURE.md 17.2-17.5. Self-check: node profiles.js
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');

@@ -1,5 +1,5 @@
 // Print, Save as PDF, the built-in PDF viewer flag and the macOS spellchecker in web forms (with its context-menu entries).
-// OWNER: PRINT+SPELL builder (pass D1). Contract: ARCHITECTURE.md 25.6 and 25.7. Electron is required inside functions only.
+// Area: voice-media. Contract: ARCHITECTURE.md 25.6 and 25.7. Electron is required inside functions only.
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');

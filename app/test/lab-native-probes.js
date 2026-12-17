@@ -1,4 +1,4 @@
-// Run ONLY by the main session, outside the builder sandbox. Every denied file is a throwaway fixture.
+// Run only in a normal, unsandboxed macOS session. Every denied file is a throwaway fixture.
 'use strict';
 const fs = require('node:fs'),
   os = require('node:os'),
@@ -146,7 +146,7 @@ async function probes() {
 module.exports = { probes };
 if (require.main === module) {
   if (!process.argv.includes('--native')) {
-    console.error('Use --native only outside the builder sandbox');
+    console.error('Use --native only in a normal, unsandboxed macOS session');
     process.exitCode = 2;
   } else
     probes()

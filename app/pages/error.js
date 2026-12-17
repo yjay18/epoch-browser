@@ -1,4 +1,4 @@
-// OWNER: NAV builder. Contract: ../ARCHITECTURE.md 14.4. No preload, no IPC.
+// Error page script. Area: tabs-navigation. Contract: ../ARCHITECTURE.md 14.4. No preload, no IPC.
 // Query params are untrusted (the failed URL comes from the web): textContent only; follow only http(s) URLs.
 'use strict';
 (() => {

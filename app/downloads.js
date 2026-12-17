@@ -1,5 +1,5 @@
 // Downloads: always confirmed in the bar, saved to the folder from the settings, progress, cancel, open/reveal.
-// OWNER: SAFETY builder; PROFILES-STORES in pass 4.5. Contract: ARCHITECTURE.md 14.5 and 17.9. Per profile: its own
+// Area: downloads. Contract: ARCHITECTURE.md 14.5 and 17.9. Per profile: its own
 // list, staging under <profile>/downloads-staging (emptied when the profile's downloads first start), the card in its
 // window; the folder itself is browser-wide (Shared/settings.json). Recent metadata follows section 82.
 const fs = require('node:fs');

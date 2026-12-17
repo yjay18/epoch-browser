@@ -1,5 +1,5 @@
 // Streaming (ARCHITECTURE.md 30, 425): component updates are disabled. Every web session
-// presents Google Chrome's User-Agent Client Hints. OWNER: STREAMING. The only module that uses
+// presents Google Chrome's User-Agent Client Hints. Area: voice-media. The only module that uses
 // ses.webRequest.onBeforeSendHeaders / onHeadersReceived (blocker.js keeps onBeforeRequest) and the web pages' preload.
 // Why headers plus a preload: Electron has no switch or API for the brand list (its brands are Chromium's, and it sends
 // no Sec-CH-UA headers at all), and a debugger-attached Emulation.setUserAgentOverride per tab would clash with shot.js

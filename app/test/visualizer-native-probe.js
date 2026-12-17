@@ -126,7 +126,7 @@ module.exports = async ({ W, wc, native, check, required }) => {
   }
 };
 
-// Opt-in in a macOS main session. Preflight native bounds before showing anything.
+// Opt-in in a normal, unsandboxed macOS session. Preflight native bounds before showing anything.
 module.exports.panel = async ({ mini, viz, W, check, required }) => {
   const { BaseWindow, screen, webContents } = require('electron');
   const panel = mini.panel;
