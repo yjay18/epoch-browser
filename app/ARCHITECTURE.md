@@ -1,7 +1,15 @@
-> Historical, append-only decision log. Current rules live in [docs/areas](docs/index.md).
-> Append new decisions using the next free section number; never renumber existing sections.
+# Epoch Browser: decision log
 
-# dot browser: app shell contract
+> A dated engineering log, written section by section while the browser was built. It is historical and append-only:
+> later sections amend or override earlier ones, and the newest section on a topic wins.
+> Current rules live in the [area pages](docs/index.md). Find a specific decision through the
+> [decision index](docs/decisions/index.md) and open only that section.
+> Append new decisions with the next free section number; never renumber or rewrite existing sections.
+> "Dot" was the browser's earlier name; it became Epoch Browser in §426 and §428.
+> Wave, lane, pass, round, builder, integrator and architect are internal labels from that time for batches of
+> work and the roles that did them. "The owner" is the person using the browser; in notes about how the work was
+> done, it means the project's author. Notes that a sandbox or worktree could not launch Electron describe that
+> day's environment, not a current limit.
 
 > **Chrome extensions are section 31** (store installs, Load unpacked, the bar's action buttons and menu, Settings ›
 > Extensions). It adds to earlier sections; where it differs (ghost tab sessions, incognito channels), section 31 wins.
