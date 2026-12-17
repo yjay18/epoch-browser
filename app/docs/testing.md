@@ -97,7 +97,7 @@ the required gate includes all five plus the existing downloads checks.
 
 `node test/wave2-keys.js` checks legacy shortcut preservation and clipboard refusal for warnings/app-owned files. `node importers/chromium.js` and `node test/wave3-import.js` enforce the Helium service/account with synthetic login decryption; the importer self-check also mocks both security CLI lookups.
 
-`w2keys` also covers bundled bang suggestions, native MRU cycling from page/bar and copy-link input with an in-memory clipboard. `w3import` covers the synthetic Helium picker/preview. Existing `shot.js` passes `passWave2Keys` and `passWave3Import` capture the IMDB suggestion, shared shortcut rows and Helium source list. Select those two capture passes with `EPOCH_SHOT_PASSES=passWave2Keys,passWave3Import test/electron-lock.sh npm run shot -- /tmp/epoch-w33-shots`. No additional suite or capture count is introduced.
+`w2keys` also covers bundled bang suggestions, native MRU cycling from page/bar and copy-link input with an in-memory clipboard. `w3import` covers the synthetic Helium picker/preview. Existing `shot.js` passes `passWave2Keys` and `passWave3Import` capture the IMDB suggestion, shared shortcut rows and Helium source list. Select those two capture passes with `EPOCH_SHOT_PASSES=passWave2Keys,passWave3Import test/electron-lock.sh npm run shot -- /tmp/epoch-keys-import-shots`. No additional suite or capture count is introduced.
 
 Light depth selects affected checks; full depth includes boundary consumers and broad regressions.
 The mandatory Node gate stays the same. Native omissions must remain visible in the report.
@@ -145,7 +145,7 @@ the callout cannot advance early; `test/welcome-example.js` asserts restoration
 before close. `passAiOff` adds welcome-dark and welcome-narrow-light/dark scenes
 over Dotted Home, and uses paid rows for its connected/error provider capture.
 Run `node test/run-parallel.js --only welcome,tourtargets,aioff --no-shots` and
-`EPOCH_SHOT_PASSES=passAiOff test/electron-lock.sh npm run shot -- /tmp/epoch-w34-welcome`
+`EPOCH_SHOT_PASSES=passAiOff test/electron-lock.sh npm run shot -- /tmp/epoch-welcome-shots`
 for separate hidden interaction and visual evidence. Do not run them during edits.
 
 
@@ -157,13 +157,13 @@ update staging. Run separately after edits:
 
 ```sh
 node test/run-parallel.js --only feedback,updatefeed --no-shots
-EPOCH_SHOT_PASSES=passFeedback test/electron-lock.sh npm run shot -- /tmp/epoch-w36-feedback-shots
+EPOCH_SHOT_PASSES=passFeedback test/electron-lock.sh npm run shot -- /tmp/epoch-feedback-shots
 ```
 
 The shot sends nothing. It adds one image to shot.js's expected count. Native
 regression coverage for shared modal guards: `welcome,tourtargets,w2keys`.
 
-§§247–252 expand `node test/release.js`, `node test/updatefeed.js`, `node test/quiet-launch.js`, `node keys.js`, `node build/after-pack.js` (all in `npm run check`) and hidden `updatefeed` (including two-profile single-download/single-prompt and install-lock checks using injected fakes, never real moves or quits). §443 adds `node test/github-feed.js` (in `npm run check`) for offline GitHub redirect, early-channel, draft release, no-bridge and `0.2.0 alpha` label checks over in-memory streams and mocked CLI runners. Capture Settings › About and update cards with `EPOCH_SHOT_PASSES=passF test/electron-lock.sh npm run shot -- /tmp/epoch-w37-about-shots`.
+§§247–252 expand `node test/release.js`, `node test/updatefeed.js`, `node test/quiet-launch.js`, `node keys.js`, `node build/after-pack.js` (all in `npm run check`) and hidden `updatefeed` (including two-profile single-download/single-prompt and install-lock checks using injected fakes, never real moves or quits). §443 adds `node test/github-feed.js` (in `npm run check`) for offline GitHub redirect, early-channel, draft release, no-bridge and `0.2.0 alpha` label checks over in-memory streams and mocked CLI runners. Capture Settings › About and update cards with `EPOCH_SHOT_PASSES=passF test/electron-lock.sh npm run shot -- /tmp/epoch-about-shots`.
 
 §257 hidden suite `visualizer` exercises owner entry points and capture lifetime.
 §339 adds band isolation, gain, decay and frame-rate checks to `node test/visualizer-sync.js`. The design capture writes 52 PNGs. For each design inspect calm, build, drop, verse and chorus, then check mini and the Home clock against the music.
@@ -173,12 +173,12 @@ regression coverage for shared modal guards: `welcome,tourtargets,w2keys`.
 Its native probe plays a −80 dBFS fixture through Epoch's tab capture handler,
 checks restored playback and mute, and records the permission details.
 Microphone exercises use device-free fixtures. The §259 native panel
-probe is a separate opt-in for a macOS main session. It checks the hidden
+probe is a separate opt-in for a normal, unsandboxed macOS session. It checks the hidden
 panel's native bounds against every display before calling `showInactive()`
 and skips the show if macOS clamps those bounds onto any display. It compares
 focused window and WebContents and checks that hiding the panel releases
 capture. The regular gate keeps all panels hidden. To run the offscreen probe
-in a main session, add `EPOCH_VIZ_PANEL_NATIVE=1` to a visualizer-only run.
+in a normal, unsandboxed macOS session, add `EPOCH_VIZ_PANEL_NATIVE=1` to a visualizer-only run.
 §260 exercises the registered
 permission handler, the listener’s MediaRecorder on a synthetic stream, and a
 loopback ElevenLabs endpoint for lyric policy, cancellation and accounting. From `app/`:
@@ -201,11 +201,11 @@ test/electron-lock.sh env -u ELECTRON_RUN_AS_NODE ./node_modules/.bin/electron t
 
 §327 checks the Pop-up book score with `node test/paradox-act7-score.js` and its fold geometry with `node test/paradox-act7-geometry.js`. The hidden menu check jumps to Act VII and inspects its entry chapter.
 
-§302 adds `node test/paradox-act6-score.js` for the eight Shadow play cues at 72, 128, 360 and 480 beats, camera motion, and the two-sided paper screen. The hidden visualizer suite checks that the Act menu jumps to Shadow play. The render-queue poses use `act: 6` or standalone `act6` and handovers `5to6` and `6to1`. For 4K timings, the queue forces a GPU readback per sampled frame. Use `acts=360` for the full standalone score and the default clock for the six-act review journey.
+§302 adds `node test/paradox-act6-score.js` for the eight Shadow play cues at 72, 128, 360 and 480 beats, camera motion, and the two-sided paper screen. The hidden visualizer suite checks that the Act menu jumps to Shadow play. Use the `acts=360` hash override for the full standalone score and the default clock for the six-act review journey.
 
 §306 extends the Shadow play score check to both tessellated city casts, the stair gap and exact fixture drop events at beats 96 and 288, including quiet-clock fallback. The Act menu assertion also checks the opening cue and clears the release history on entry.
 
-§303 adds lamp-axis camera coverage to the Act VI score check. When a render-queue batch mixes standalone acts and journey handovers, set `use: "paradox"` on each handover shot so a reused review page selects the journey before applying its pose.
+§303 adds lamp-axis camera coverage to the Act VI score check.
 
 §305 extends the Act VI score check to all seven chapter boundaries and samples the full 180-second camera path at 30 Hz. It checks eye and lens continuity, viewing distance, per-frame travel and rotation, and clearance around the paper on both crossings.
 
