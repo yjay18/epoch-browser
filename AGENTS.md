@@ -2,7 +2,7 @@
 
 Epoch is a macOS Electron browser: Chromium/castLabs, CommonJS JavaScript, HTML and CSS.
 The application and its checks live in `app/`; use Node tooling without new dependencies.
-Root `road.html`, `cars/`, `gallery.html`, `index.html` and `checkpoint/` are protected.
+Root `road.html`, `cars/`, `gallery.html` and `index.html` are protected.
 Never edit those unrelated static assets, including during formatting or cleanup.
 
 ## Read narrowly
@@ -19,11 +19,9 @@ Area pages own current rules; the architecture log owns historical rationale.
 ## Work and evidence
 
 Inspect the branch, diff, affected callers and nearest working pattern first.
-Preserve owner changes and keep unrelated discoveries outside the requested change.
-Choose test depth automatically by risk; do not ask the owner to pick a mode.
-Use light / Token Saver depth for narrow, reversible changes.
-Use full / Full Assurance depth for security, profiles, data, IPC, install or cross-cutting work.
-Escalate depth when those risks emerge; safety and required checks apply in both modes.
+Keep unrelated changes out of the requested change.
+Pick test depth by risk: targeted checks for narrow, reversible changes; the full gate for security, profiles, data, IPC, install or cross-cutting work.
+Escalate depth when those risks emerge; safety and required checks always apply.
 Keep changes small; reuse current modules and Node’s standard library.
 Report source checks, hidden native checks, visual review and installation separately.
 Never claim a check or interaction passed without observing its result.
@@ -35,8 +33,8 @@ Select additional checks by area and risk using [testing.md](app/docs/testing.md
 Never use real Epoch or legacy Dot data (`~/Library/Application Support/Epoch Browser` or `~/Library/Application Support/Dot`) in tests.
 Never use real browser profiles, the Keychain or `~/.config/epoch/test-keys.env` (or legacy `~/.config/dot/test-keys.env`) in tests.
 Use disposable fixture paths, fake providers and mocked secrets/devices only.
-Never launch the packaged app in tests; tests stay hidden with no owner-screen windows.
-Never run e2e while another agent edits the same worktree.
+Never launch the packaged app in tests; tests stay hidden and never open visible windows.
+Never run e2e while another process edits the same checkout.
 Take the shared Electron lock for native checks; see the testing runbook.
 Node-only tasks must never launch Electron.
 
@@ -53,10 +51,7 @@ Keep credentials, field values and personal data out of prompts, logs and fixtur
 
 ## Worktrees and shipping
 
-Use lanes at `../dot-wt/<branch>` from the main checkout.
-Symlink each lane’s `app/node_modules` to the main checkout’s `app/node_modules`.
-Do not reinstall dependencies or change the lockfile to prepare a lane.
-Install to `/Applications` only when Epoch is closed and installation is authorized.
+Worktrees may share one `app/node_modules`; do not change the lockfile to set one up.
 Commit as the configured identity with plain messages.
 Ask before pushing; never imply a local check proves a merge, deploy or release.
 Do not bypass hooks, signing, sandboxing, privacy or release gates.
