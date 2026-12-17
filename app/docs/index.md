@@ -13,7 +13,7 @@ The [architecture log](../ARCHITECTURE.md) is historical and append-only.
 - [README](../README.md): orientation, development setup and build routes.
 - [Catalog](catalog.json): source coverage, file ownership, decision summaries and edges.
 - [Decision index](decisions/index.md): generated history router, including both legacy §75 keys.
-- [Release runbook](../build/RELEASING.md): signing, notarization and private distribution.
+- [Release runbook](../build/RELEASING.md): signing, notarization and releases (maintainers).
 
 ## Area owners
 
