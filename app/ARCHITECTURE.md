@@ -24,7 +24,7 @@
 
 Electron 45 desktop browser. The home / new-tab page is the existing start page, loaded from disk as
 `file://<project>/road.html?embed=1` (`embed` hides the page's own top bar; this shell provides it).
-Never edit `road.html`, `gallery.html`, `index.html` or `cars/`. Never open or drive the built-in browser pane.
+Never edit `road.html`, `gallery.html`, `index.html` or `cars/`.
 
 ## 1. Process layout
 
@@ -272,7 +272,7 @@ window, tab drag and reorder, streaming agent output, agent cancel, settings UI,
 ## 13. Pass 2 contract (overrides sections 1–12 where they differ)
 
 Three builders work in parallel. Nobody edits another owner's file; if this contract lacks something, say so in
-your report. Never touch `road.html`, `cars/`, `gallery.html`, `index.html`. Never use the built-in browser pane.
+your report. Never touch `road.html`, `cars/`, `gallery.html`, `index.html`.
 
 ### 13.0 File ownership and scripts
 
@@ -557,8 +557,7 @@ if this contract lacks something, say so in your report instead of working aroun
 
 ### 14.0 Rules for every builder
 
-- **Never touch** `road.html`, `cars/`, `gallery.html`, `index.html` or the scene's design. Never use the built-in
-  browser pane (`mcp__Claude_Browser__*`).
+- **Never touch** `road.html`, `cars/`, `gallery.html`, `index.html` or the scene's design.
 - **Look**: the shell's language everywhere (bar, settings page, error page): bg `#09090a`, text `#ecebe6`, muted
   `#8b8982`, hairlines `rgba(255,255,255,.08)` / `.14`, accent `#ff6a2b`, Geist for UI, Geist Mono for addresses,
   commands and numbers. Calm, minimal, no motion beyond what 13.9 allows.
@@ -1597,7 +1596,6 @@ the architect's stub or shim (17.1) already has it under its final name and shap
   with model or page text; the AI never sees a password, never payment details.
 - Never edit `road.html`, `cars/`, `gallery.html`, `index.html`. The start page is driven only through `window.dotRun` /
   `window.dotState` and, for the tweak values alone, its own tweak inputs (17.8.3).
-- Never use the built-in browser pane (`mcp__Claude_Browser__*`).
 - No new dependencies. No new keyboard shortcuts (the list in 14.0 and 16 stays exact). Keep the calm look of 14.0.
 - macOS has no `timeout`: run long Electron jobs in the background, or under `perl -e 'alarm 120; exec @ARGV' …`, and
   kill them after about 120 s.
@@ -14240,7 +14238,7 @@ running `Dot.exe` (a file, so nothing can be created below it, as with `/dev/nul
 and `store.js` normalises a path before comparing it with the root. The store self-check
 runs the comparison under Windows path rules.
 
-Review fixes (two independent reviews, before the first merge):
+Review fixes (two independent reviews before the first merge):
 - Local files: `walk()` split the drive into the path (`C:\C:\…`), so every local page answered
   403 on Windows; it now walks below the volume root. A page opened from a volume root (`D:\`,
   `\\server\share\`) gets only itself, as from home or Downloads, and Electron's own Desktop,
@@ -15006,7 +15004,7 @@ Follow-ups from 336: false failures in the one-chunk hidden run, the untested Wi
 - **1Password CLI on Windows (`onepassword.js`):** the real `op.exe` (2.20 to 2.43) is signed through Microsoft's identity-verified code signing as `CN=Agilebits, O=Agilebits, [L=Toronto, ]S=Ontario, C=CA`. The check parses the signer's subject and requires exactly `O=Agilebits`, `C=CA` and `S=Ontario`; before, any signer whose CN or O merely contained the word passed, for example `O=Not Agilebits Ltd`. Another organisation fails closed as `unverified`.
 - **CSV import (`importers/files.js`):** the header sets were checked against the code that writes each export (Chromium's `password_csv_writer.cc`, Firefox's `LoginExport.sys.mjs`, Bitwarden's exporter) and against samples taken from real exports (Bitwarden's and Proton Pass's importer fixtures for Safari and LastPass, and many independent 1Password 8 importers); all matched. Two real-export quirks were not handled: LastPass writes secure notes as rows whose address is `http://sn`, which now count as skipped instead of failed; and 1Password, LastPass and Bitwarden keep an address typed without a scheme (`example.com/login`), which now imports as https instead of being rejected.
 - **Independent review of the above:** the signer check now reads the whole subject as single-valued attributes and fails on `+`, a stray quote or a repeated attribute, because a crafted multi-valued name could otherwise smuggle `O=Agilebits` past it; a typed host needs a last label starting with a letter or a full four-part IPv4 address (`1.2.3` would have become `1.2.0.3`), international names are accepted, and a mixed Bitwarden list splits before typed hosts too; the `http://sn` rule applies only to files with LastPass's `grouping` and `extra` columns; and the CSV Trash offer keeps the digest of the text that import read, so a preview of the changed file during the vault write can no longer vouch for it (this last one predates 335).
-- **Intel engine under Rosetta:** the hidden smoke check failed every time on castLabs' Intel Electron 45.5.0 with `shell load failed: ERR_FAILED (-2)`. That error came from the check's own 15 s deadline tearing the app down while the shell was still loading; with more time the same shell loaded 23.4 s after the timer started and all five smoke checks passed, and the Intel e2e suites (which wait longer) had loaded it all along. The same deadline also starts every e2e app, and at 60 s it still expired there under load (load average 25–30): the suites then began before the shell had finished loading, which failed the first tab checks and logged `dotPanelPresets is not defined` from a half-loaded shell. The deadline is now 5 min when Electron reports translation (`app.runningUnderARM64Translation`) and stays 15 s otherwise; it is a cap, so a healthy start returns as soon as the checks pass. Under translation the e2e harness's `until` waits are five times longer too: with 6 s the core suite stopped after 68 of its 253 checks on an agent card that had not drawn yet; with the longer waits it passed 253/253 on the Intel engine in 15 min at load average 23–28 (Apple chip: 253/253 in 52 s). A native Intel Mac runs without translation and is not tested here. 
+- **Intel engine under Rosetta:** the hidden smoke check failed every time on castLabs' Intel Electron 45.5.0 with `shell load failed: ERR_FAILED (-2)`. That error came from the check's own 15 s deadline tearing the app down while the shell was still loading; with more time the same shell loaded 23.4 s after the timer started and all five smoke checks passed, and the Intel e2e suites (which wait longer) had loaded it all along. The same deadline also starts every e2e app, and at 60 s it still expired there under load (load average 25–30): the suites then began before the shell had finished loading, which failed the first tab checks and logged `dotPanelPresets is not defined` from a half-loaded shell. The deadline is now 5 min when Electron reports translation (`app.runningUnderARM64Translation`) and stays 15 s otherwise; it is a cap, so a healthy start returns as soon as the checks pass. Under translation the e2e harness's `until` waits are five times longer too: with 6 s the core suite stopped after 68 of its 253 checks on an agent card that had not drawn yet; with the longer waits it passed 253/253 on the Intel engine in 15 min at load average 23–28 (Apple chip: 253/253 in 52 s). A native Intel Mac runs without translation and is not tested here.
 
 ## 338. Choosing the recording, following lyrics and browsing visualizer designs
 
