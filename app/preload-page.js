@@ -264,7 +264,8 @@ function aiMarkedPage(cfg, checkImage, insertCSS, onSitesUpdate) {
   };
 
   const feedItemFor = img => {
-    const c = img.closest(SEARCH_CARDS + ', ' + FEED_CARDS);
+    // search engines' result classes (.g, [data-ri]…) are generic elsewhere: only on a search page
+    const c = img.closest(cfg.search ? SEARCH_CARDS + ', ' + FEED_CARDS : FEED_CARDS);
     if (c) return c;
     if (cfg.search && (cfg.search === 'bing' || cfg.search === 'ddg') && !img.closest('header, nav, [role="navigation"], #top_nav, #hdtb, #b_header')) {
       const li = img.closest('li');
