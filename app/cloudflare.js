@@ -41,6 +41,7 @@ function register() {
       scriptlets: part(() => require('./blocker').scriptletsForFrame(e.sender, e.senderFrame)),
       privacy: part(() => require('./privacy-guard').forFrame(e.sender, e.senderFrame)),
       site: part(() => require('./site-switches').forFrame(e.sender, e.senderFrame)), // §186
+      aiMarked: part(() => require('./ai-marked').forFrame(e.sender, e.senderFrame)), // §431
       volume: part(() => require('./tabs').volumeOf(e.sender)) }; // §195
   });
 }

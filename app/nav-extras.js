@@ -148,6 +148,8 @@ function contextMenuItems(tabId, p, P, hit = null) {
   }
   if (http(p.linkURL) && require('./pages/link-rules').webUrl(p.linkURL)) link.push({ label: 'Peek link', click: () => { const x = m(); if (x?.has(tabId)) require('./navigation').peekLink(x, p.linkURL, x.spaceOf(tabId)); } });
   if (p.linkURL) link.push({ label: 'Copy link', click: async () => { try { await require('electron').clipboard.writeText(p.linkURL); } catch {} } }); // a menu click has no result to report
+  const extra = (mod, fallback) => { try { return require(mod).menuItems(tabId, p, P, m()) || fallback; } catch { return fallback; } };
+  link.push(...extra('./ai-marked', []));
   if (p.mediaType === 'image' && (http(p.srcURL) || /^data:image\//i.test(p.srcURL || ''))) {
     edit.push({ label: 'Save image', click: live(wc => wc.downloadURL(p.srcURL)) }); // goes through the download prompt
   }
@@ -156,7 +158,6 @@ function contextMenuItems(tabId, p, P, hit = null) {
   if (p.isEditable && flags.canPaste) edit.push({ label: 'Paste', click: live(wc => wc.paste()) });
   const inspectItem = [{ label: 'Inspect element', click: live(wc => inspect(wc, p.x, p.y)) }];
   // pass D1 (25.2): spelling and print entries (print.js) and picture in picture on a video (pip.js); a failure adds nothing
-  const extra = (mod, fallback) => { try { return require(mod).menuItems(tabId, p, P, m()) || fallback; } catch { return fallback; } };
   const pr = extra('./print', {}), pip = extra('./pip', []), codes = extra('./twofactor', []), write = extra('./write-ai', []); // 70: Rewrite with AI
   const image = extra('./image-actions', []), at = edit.findIndex(i => i.label === 'Save image') + 1; // wave 5: image tools sit with Save image
   let marks = []; try { marks = require('./highlights').menuItems(tabId, p, P, m(), hit); } catch {} // §179: with Copy, on selected text

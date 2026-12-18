@@ -27,6 +27,7 @@
   "node test/paradox-act8-geometry.js",
   "node history.js",
   "node blocker.js",
+  "node ai-marked.js",
   "node scriptlets.js",
   "node test/similarity.js --selftest",
   "node safe-browsing.js",

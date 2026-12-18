@@ -15635,3 +15635,23 @@ While Settings › AI › AI features is off, the blocker's request hook sends s
 Only the AI switch decides this: blocking settings and site exceptions do not change it, and subresource requests keep their addresses. Google has no supported switch, so the Web view is the dependable route, at the cost of the All tab's extra panels such as top stories.
 
 Check with `node blocker.js` and the Node gate.
+
+## 430. Add Peter Lowe's list and uBlock badware top-level warnings
+
+- Epoch adds two missing uBlock default lists (`blocker.js` `LISTS`, shipped snapshots in `adblock-lists/`, tracked in `adblock-lists/SOURCES.json`, and updated daily with the other lists): `peter-lowe` ("Peter Lowe's list", ABP format, published without a stated licence) and `ublock-badware` ("uBlock badware risks", GPL 3). URLhaus is already covered by `safe-browsing.js` and is not duplicated in the blocker.
+- `adblock-lists/worker.js` (`RULES_V = 4`) builds `badware.bin` alongside `engine.bin` (which still includes both new lists for subresource/cosmetic rules) and `annoyances.bin`.
+- `blocker.badwareHit(url, P, wc)` checks top-level navigations against `badware.bin` ignoring `$redirect`/`$csp`, while consulting `S.engine` so cross-list `@@` / `$badfilter` exceptions win and honouring blocking enablement, per-site exceptions, one-page retries, auth URLs and verification documents (§112).
+- `safe-browsing.js` (`check`, `beforeRequest`, `backstop`, `agentCheck`) checks `blocker.badwareHit` for top-level non-download navigations after its own threat checks and after per-session `Continue anyway` allowances, showing `pages/dangerous.html` with list attribution `"uBlock badware risks"` and preserving Safe Browsing's exact gesture/token guard, Back re-arming and agent refusal. Subresource blocking behaviour is unchanged.
+
+Check with `node blocker.js`, `node safe-browsing.js`, `npm run check` and the hidden `safe`, `core`, `scriptlets` and `aimarked` suites.
+
+## 431. Hide AI-marked content
+
+- Profile setting `blocker.aiMarked` (boolean, default `false`) and `blocker.aiSites` (`string[]`, default `[]`) sit in Settings → Privacy & security → Blocking under Hide annoyances; `aiMarked` disables when blocking is off, honours per-site `blocker.exceptions`, and reveals the user AI sites list only while on. The page link context menu (`nav-extras.js` + `ai-marked.js`) offers "Mark site as AI" only while enabled, unwrapping Google/Bing/DuckDuckGo redirect links before adding `siteOf(target)` and notifying the active tab (`epoch:ai-sites`).
+- `cloudflare.js` includes `aiMarked` inside `epoch:page-policy` (§156), returning `null` when off or exempted and sending site lists only on search engine hosts. `preload-page.js` runs in its own isolated world (§69 pattern) with one throttled `MutationObserver` and user stylesheet rules so no page script can read or patch it.
+- Deterministic signals only (no text or ML heuristics):
+  1. **Sites (`app/data/ai-sites.txt`)**: bundled snapshot of the CC0 Huge AI Blocklist (1,648 deduplicated entries, shipped without an updater) hides matching Google (`udm=2`/`tbm=isch`), Bing (`/images/`) and DuckDuckGo (`ia=images`/`iax=images`) image results; user-marked `aiSites` hide results across both web and image searches on those engines, unwrapping `/url`, `/imgres`, `/ck/a`, `/images/?mediaurl=` and `/l/?uddg=` wrappers.
+  2. **Image metadata (`ai-marked.js`)**: images rendered at 200×200 CSS px or larger ask main via `epoch:ai-image-check` (URL only, cached per page, 2,000-entry LRU per session, per-tab rate limit). Main reads at most 512 KB strictly from the tab session's HTTP cache via `net.request({ url, session, cache: 'only-if-cached', credentials: 'include', origin })` (aborting at 512 KB; cache misses, non-200 and non-image responses return `false` and never hit the network). Matches `rainedAlgorithmicMedia`, SD `parameters` (`Steps:` + `Sampler:`), ComfyUI `prompt`/`workflow` JSON (`"class_type"`), `Software` = `NovelAI`, and `invokeai_metadata`, blurring standalone images (`filter: blur(32px)`) or hiding recognised result/feed cards.
+  3. **Verified platform labels (`PLATFORM_RULES`)**: data table `{ host, item, mark }` limited strictly to public-page disclosures verified against live DOM (`youtube.com` watch `#movie_player` and shorts `#shorts-player` via `how-this-was-made-section-view-model a[href*="support.google.com/youtube/answer/15447836"]`; `pixiv.net` tag cards and artwork detail `main section figure` via `pixiv.help/hc/articles/11866167926809`).
+
+Check with `node ai-marked.js`, `npm run check` and the hidden `aimarked`, `safe`, `core`, `scriptlets`, `sitesw`, `w3guard` and `aioff` suites.

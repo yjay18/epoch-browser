@@ -348,6 +348,7 @@
     },
     "privacy-blocking": {
       "files": [
+        "ai-marked.js",
         "blocker.js",
         "cloudflare.js",
         "https-only.js",
@@ -4871,6 +4872,22 @@
       "edges": [
         {"kind": "amends", "target": "285", "scope": "A sung word lights a star path or an orbital stream instead of drawing a second full line"},
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
+      ]
+    },
+    "431": {
+      "summary": "Hide AI-marked content using sites, HTTP-cache-only image tags and verified platform labels",
+      "areas": ["privacy-blocking", "shell-ipc", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "69", "scope": "isolated-world preload hiding for AI-marked content"},
+        {"kind": "amends", "target": "156", "scope": "epoch:page-policy also delivers aiMarked policy"}
+      ]
+    },
+    "430": {
+      "summary": "Add Peter Lowe's list and uBlock badware top-level danger warnings",
+      "areas": ["privacy-blocking", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "25", "scope": "adds Peter Lowe's list and uBlock badware risks to filter lists"},
+        {"kind": "amends", "target": "32", "scope": "top-level uBlock badware hits use the Safe Browsing warning flow"}
       ]
     },
     "429": {

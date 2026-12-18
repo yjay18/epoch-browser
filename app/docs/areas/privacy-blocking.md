@@ -4,7 +4,7 @@ Owns site permissions, threat checks, filtering, fingerprint protection and cook
 
 ## Entry points
 
-`permissions.js`, `safe-browsing.js`, `blocker.js`, `scriptlets.js`, `privacy-guard.js`, `preload-page.js`, `site-shield.js`.
+`permissions.js`, `safe-browsing.js`, `blocker.js`, `ai-marked.js`, `scriptlets.js`, `privacy-guard.js`, `preload-page.js`, `site-shield.js`.
 
 ## Dependencies and consumers
 
@@ -15,6 +15,10 @@ Consumes profile settings and web sessions; streaming owns the single web header
 A page cannot grant itself a permission or edit another origin. Keep threat checks active when compatibility exceptions skip cosmetic or identity patches. Never send full visited URLs to reputation lookup. Changes affect the consumers above; include their boundary checks when selecting tests.
 
 ## Current rules
+
+§431. Opt-in `blocker.aiMarked` (default `false`) hides AI-marked content in the isolated preload world via `epoch:page-policy`: bundled `data/ai-sites.txt` on Google/Bing/DuckDuckGo image results, user `blocker.aiSites` (managed in Settings and the "Mark site as AI" link menu) across web/image results, HTTP-cache-only (`cache: 'only-if-cached'`, 512 KB cap, never network) image metadata inspection (`ai-marked.js`), and verified public platform labels (YouTube Watch/Shorts, Pixiv). Respects `blocker.enabled` and per-site `blocker.exceptions`.
+
+§430. `blocker.js` includes `peter-lowe` and `ublock-badware`; top-level `ublock-badware` network blocks (`blocker.badwareHit`, respecting `@@` exceptions and blocking exceptions) open `pages/dangerous.html` via `safe-browsing.js` with `"uBlock badware risks"` attribution.
 
 §429. While AI features are off, search result page loads open the engine's AI-free page: Google's Web view, Bing's `-ai` switch, and the noai hosts of DuckDuckGo and Brave Search. Blocking settings and site exceptions do not change it.
 
@@ -88,11 +92,12 @@ A page cannot grant itself a permission or edit another origin. Keep threat chec
 
 ## Verification
 
-`node blocker.js`, `node safe-browsing.js`, `node permissions.js`, `node test/wave3-guard.js`, `node test/cloudflare.js`; suites `safe,scriptlets,w3guard,permissions,google`. See [test selection](../testing.md).
+`node blocker.js`, `node ai-marked.js`, `node safe-browsing.js`, `node permissions.js`, `node test/wave3-guard.js`, `node test/cloudflare.js`; suites `safe,scriptlets,w3guard,permissions,google,aimarked`. See [test selection](../testing.md).
 
 ## Files
 
 <!-- generated:files:start -->
+- [ai-marked.js](../../ai-marked.js) — Hide AI-marked content &#40;§431&#41;: built-in and user AI sites on search results, HTTP-cache-only image tags and verified platform labels.
 - [blocker.js](../../blocker.js) — Ad and tracker blocking.
 - [cloudflare.js](../../cloudflare.js) — Verification documents need the engine&#39;s own APIs, not site privacy/identity shims.
 - [https-only.js](../../https-only.js) — HTTPS-only mode &#40;ARCHITECTURE.md 69&#41;. blocker.js&#39;s sole onBeforeRequest asks here first: an http:// main-frame load becomes https:// &#40;local names…

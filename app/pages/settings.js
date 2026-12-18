@@ -508,10 +508,18 @@ async function setBlocker(next, okText) {
   say('blocking', okText);
 }
 function renderBlocker() {
-  const b = S.settings.blocker;
+  const b = S.settings.blocker, aiOn = !!(b.enabled && b.aiMarked), aiSites = Array.isArray(b.aiSites) ? b.aiSites : [];
   $('blockOn').checked = b.enabled;
   $('annoyancesOn').checked = b.enabled && b.annoyances;
   $('annoyancesOn').disabled = !b.enabled;
+  $('aiMarkedOn').checked = aiOn;
+  $('aiMarkedOn').disabled = !b.enabled;
+  $('aiSitesHeading').hidden = !aiOn;
+  $('aiSites').hidden = !aiOn;
+  $('aiSites').replaceChildren(...aiSites.map(site => el('li', null, null, el('span', 'site mono', site),
+    button('Remove', 'btn quiet small', 'Remove ' + site + ' from AI sites',
+      () => setBlocker({ aiSites: (S.settings.blocker.aiSites || []).filter(x => x !== site) }, `✓ removed ${site}`)))));
+  $('noAiSites').hidden = !aiOn || aiSites.length > 0;
   $('exceptions').replaceChildren(...b.exceptions.map(site => el('li', null, null, el('span', 'site mono', site),
     button('Remove', 'btn quiet small', 'Block on ' + site + ' again',
       () => setBlocker({ exceptions: S.settings.blocker.exceptions.filter(x => x !== site) }, `✓ blocking on ${site} again`)))));
@@ -1642,6 +1650,7 @@ async function start() {
   });
   wireClear(); fillClearSpaces();
   $('annoyancesOn').addEventListener('change', e => setBlocker({ annoyances: e.target.checked }, ''));
+  $('aiMarkedOn').addEventListener('change', e => setBlocker({ aiMarked: e.target.checked }, ''));
   $('blockOn').addEventListener('change', e => setBlocker({ enabled: e.target.checked }, e.target.checked ? '✓ blocking ads and trackers' : '✓ blocking is off'));
   $('listsUpdate').addEventListener('click', updateLists);
   renderAbout(r.about || {});
