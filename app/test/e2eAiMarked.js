@@ -68,7 +68,7 @@ module.exports = async ({ check, until, sleep, tabs, W, loaded, P0 }) => {
     if (listFiles.has(p)) {
       let body = fs.readFileSync(listFiles.get(p), 'utf8');
       if (fixtureListsActive && p === '/lists/ublock-badware') {
-        body += '\n||badware-risk.test^\n||badware-exc.test^\n@@||badware-exc.test/safe$document\n||badware-sub.test/bad.js$script\n';
+        body += '\n||badware-risk.test^\n||badware-exc.test^\n@@||badware-exc.test^*/safe$document\n||badware-sub.test^$script\n';
       } else if (fixtureListsActive && p === '/lists/peter-lowe') {
         body += '\n||plowe-ad.test^\n';
       }
@@ -160,11 +160,11 @@ module.exports = async ({ check, until, sleep, tabs, W, loaded, P0 }) => {
         <img id="img-shared-thumb" src="/img-c2pa.png" style="width:100px;height:100px;display:block">
         <shreddit-post id="feed-sd"><img id="img-sd" src="${at('cdn.other.test', '/img-sd.png')}" style="width:240px;height:240px;display:block"></shreddit-post>
         <img id="img-comfy" src="/img-comfy.png" style="width:240px;height:240px;display:block">
-        <img id="img-nai" src="/img-nai.png" style="width:240px;height:240px;display:block">
         <img id="img-small" src="/img-small.png" style="width:100px;height:100px;display:block">
         <img id="img-clean" src="/img-clean.png" style="width:240px;height:240px;display:block">
         <img id="img-nostore" src="/img-nostore.png" style="width:240px;height:240px;display:block">
         <img id="img-over512k" src="/img-over512k.png" style="width:240px;height:240px;display:block">
+        <img id="img-nai" src="/img-nai.png" style="width:240px;height:240px;display:block">
       </body>`);
     }
     if (host === 'youtube.test' && p === '/watch') {

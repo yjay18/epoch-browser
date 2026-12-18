@@ -185,7 +185,7 @@ function isSearchImages(engine, loc) {
 }
 
 function aiMarkedPage(cfg, checkImage, insertCSS, onSitesUpdate) {
-  if (!cfg || !document.documentElement) return;
+  if (!cfg || typeof document !== 'object') return;
   const attr = 'data-a' + Math.random().toString(36).slice(2, 10);
   const SEARCH_CARDS = 'li.b_algo, li.b_ans, li[data-layout], article[data-testid="result"], [data-attrid="images universal"], [data-ri], [data-docid], .isv-r, .g, [data-snc], .MjjYud';
   const FEED_CARDS = 'ytd-rich-item-renderer, ytd-video-renderer, ytd-compact-video-renderer, shreddit-post, [data-test-id="pin"], article[data-testid="tweet"], [data-testid^="feedItem"]';
@@ -365,6 +365,7 @@ function aiMarkedPage(cfg, checkImage, insertCSS, onSitesUpdate) {
   };
   const soon = () => { if (!timer) timer = setTimeout(scan, 180); };
   const start = () => {
+    if (!document.documentElement) return;
     scan();
     observer = new MutationObserver(soon);
     observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['href'] });
