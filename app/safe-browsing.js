@@ -292,40 +292,50 @@ async function refresh(P) {
   })().finally(() => { s.busy = null; });
   return s.busy;
 }
-async function check(url, P, ses, { agent = false, download = false } = {}) {
-  if (!prefs(P) || !canonical(url)) return null;
+async function check(url, P, ses, { agent = false, download = false, mainFrame = false, wc = null } = {}) {
+  if (!canonical(url)) return null;
   if (!agent && !download && ses && sessions.get(ses)?.has(url)) return null;
-  const s = stateOf(P); await s.ready;
-  const local = localMatch(url, s.lists); if (local) return local;
-  if (!keyOf(P) || (context?.isTest && !fixtures)) return null;
-  const hits = prefixHits(url, s.tables); if (!hits.length) return null;
-  const prefixes = [...new Set(hits.map(h => h.prefix))].sort(), cacheKey = prefixes.join(',');
-  let cached = s.full.get(cacheKey);
-  if (cached?.matches.some(m => hits.some(h => h.hash === m.hash && tableId(h.table) === m.id) && m.until > Date.now())) return { host: canonical(url).host, list: 'Google Safe Browsing' };
-  if (!cached || cached.until <= Date.now() || cached.matches.some(m => m.until <= Date.now())) {
-    if (!s.pending.has(cacheKey) && Date.now() < s.fullNext) return null;
-    if (!s.pending.has(cacheKey)) s.pending.set(cacheKey, (async () => {
-      try {
-        const r = JSON.parse(await request(endpoint('fullHashes:find') + '?key=' + encodeURIComponent(keyOf(P)), {
-        client, clientStates: s.tables.map(t => t.state).filter(Boolean), threatInfo: { threatTypes: TYPES,
-          platformTypes: [...new Set(s.tables.map(t => t.platformType))], threatEntryTypes: ['URL'],
-          threatEntries: prefixes.map(h => ({ hash: Buffer.from(h, 'hex').toString('base64') })) }
-      }, 5000));
-      s.fullNext = Date.now() + seconds(r.minimumWaitDuration);
-      cached = { matches: (r.matches || []).map(m => ({ hash: Buffer.from(m.threat?.hash || '', 'base64').toString('hex'), id: tableId(m), until: Date.now() + seconds(m.cacheDuration) })), until: Date.now() + seconds(r.negativeCacheDuration) };
-      if (s.full.size >= 500) s.full.delete(s.full.keys().next().value);
-      s.full.set(cacheKey, cached); return cached;
-      } catch { s.fullNext = Date.now() + 60000; return null; }
-    })().finally(() => s.pending.delete(cacheKey)));
-    cached = await s.pending.get(cacheKey);
-    if (!cached) return null; // offline: local lists and the last good prefix database stay available
+  if (prefs(P)) {
+    const s = stateOf(P); await s.ready;
+    const local = localMatch(url, s.lists); if (local) return local;
+    if (keyOf(P) && (!context?.isTest || fixtures)) {
+      const hits = prefixHits(url, s.tables);
+      if (hits.length) {
+        const prefixes = [...new Set(hits.map(h => h.prefix))].sort(), cacheKey = prefixes.join(',');
+        let cached = s.full.get(cacheKey);
+        if (cached?.matches.some(m => hits.some(h => h.hash === m.hash && tableId(h.table) === m.id) && m.until > Date.now())) return { host: canonical(url).host, list: 'Google Safe Browsing' };
+        if (!cached || cached.until <= Date.now() || cached.matches.some(m => m.until <= Date.now())) {
+          if (s.pending.has(cacheKey) || Date.now() >= s.fullNext) {
+            if (!s.pending.has(cacheKey)) s.pending.set(cacheKey, (async () => {
+              try {
+                const r = JSON.parse(await request(endpoint('fullHashes:find') + '?key=' + encodeURIComponent(keyOf(P)), {
+                  client, clientStates: s.tables.map(t => t.state).filter(Boolean), threatInfo: { threatTypes: TYPES,
+                    platformTypes: [...new Set(s.tables.map(t => t.platformType))], threatEntryTypes: ['URL'],
+                    threatEntries: prefixes.map(h => ({ hash: Buffer.from(h, 'hex').toString('base64') })) }
+                }, 5000));
+                s.fullNext = Date.now() + seconds(r.minimumWaitDuration);
+                cached = { matches: (r.matches || []).map(m => ({ hash: Buffer.from(m.threat?.hash || '', 'base64').toString('hex'), id: tableId(m), until: Date.now() + seconds(m.cacheDuration) })), until: Date.now() + seconds(r.negativeCacheDuration) };
+                if (s.full.size >= 500) s.full.delete(s.full.keys().next().value);
+                s.full.set(cacheKey, cached); return cached;
+              } catch { s.fullNext = Date.now() + 60000; return null; }
+            })().finally(() => s.pending.delete(cacheKey)));
+            cached = await s.pending.get(cacheKey);
+          } else cached = null;
+        }
+        if (cached && hits.some(h => cached.matches.some(m => m.hash === h.hash && m.id === tableId(h.table) && m.until >= Date.now()))) return { host: canonical(url).host, list: 'Google Safe Browsing' };
+      }
+    }
   }
-  return hits.some(h => cached.matches.some(m => m.hash === h.hash && m.id === tableId(h.table) && m.until >= Date.now())) ? { host: canonical(url).host, list: 'Google Safe Browsing' } : null;
+  if (mainFrame && !download) {
+    const bw = require('./blocker').badwareHit(url, P, wc);
+    if (bw) return bw;
+  }
+  return null;
 }
 function safetyError(hit) { return Object.assign(new Error(`Dangerous site · ${hit.host} · ${hit.list}`), { code: 'dangerous-site' }); }
 function assertPage(wc, since = -1) { const w = warnings.get(wc); if (w && w.version > since) throw safetyError(w.hit); }
 async function agentCheck(url, P, wc) {
-  const hit = await check(url, P, wc?.session, { agent: true });
+  const hit = await check(url, P, wc?.session, { agent: true, mainFrame: true, wc });
   if (hit) { if (wc) show(wc, url, hit); throw safetyError(hit); }
 }
 const navigations = new WeakMap();
@@ -368,7 +378,7 @@ function watch(P, wc) {
   const backstop = (url, main) => {
     if (!/^https?:/i.test(url) || (warnings.has(wc) && (warnings.get(wc).pending || wc.getURL().startsWith(WARNING)))) return;
     const version = nav.version;
-    check(url, P, wc.session, { agent: agents.has(wc) || !!require('./ghost').ownerOf(wc) }).then(hit => {
+    check(url, P, wc.session, { agent: agents.has(wc) || !!require('./ghost').ownerOf(wc), mainFrame: !!main, wc }).then(hit => {
       if (hit && !wc.isDestroyed() && nav.version === version) show(wc, url, hit, !main);
     }).catch(() => {});
   };
@@ -409,7 +419,7 @@ async function beforeRequest(P, ses, d) {
   let wc = d.webContents;
   if (!wc && d.webContentsId >= 0) { try { wc = require('electron').webContents.fromId(d.webContentsId); } catch {} }
   const agent = !!wc && (agents.has(wc) || !!require('./ghost').ownerOf(wc));
-  const hit = await check(d.url, P, ses, { agent });
+  const hit = await check(d.url, P, ses, { agent, mainFrame: d.resourceType === 'mainFrame', wc });
   if (!hit) return null;
   if (wc) { watch(P, wc); show(wc, d.url, hit, d.resourceType !== 'mainFrame'); }
   return { cancel: true };

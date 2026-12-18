@@ -11,7 +11,7 @@ const lib = () => libCache || (libCache = require(require.resolve('@ghostery/adb
   { paths: [path.dirname(require.resolve('@ghostery/adblocker-electron/package.json'))] })));
 
 const SL = require('../scriptlets');
-const RULES_V = 3; // bump when the rules below change: caches built under the old ones are then rebuilt
+const RULES_V = 4; // bump when the rules below change: caches built under the old ones are then rebuilt
 // the scriptlet table (names, aliases, trust) is part of the key too, so adding or retrusting one rebuilds the cache
 const TABLE = require('node:crypto').createHash('sha256')
   .update(JSON.stringify(Object.entries(SL.LIB).map(([n, x]) => [n, x.aliases, !!x.trusted]))).digest('hex').slice(0, 12);
@@ -54,7 +54,9 @@ if (!isMainThread && workerData && Array.isArray(workerData.lists)) {
   try {
     const base = build(workerData.lists);
     const extra = workerData.annoyances?.length ? build(workerData.annoyances) : null;
-    parentPort.postMessage({ ok: true, ...base, extra });
+    const badwareLists = workerData.lists.filter(l => l.id === 'ublock-badware');
+    const badware = badwareLists.length ? build(badwareLists) : null;
+    parentPort.postMessage({ ok: true, ...base, extra, badware });
   }
   catch (e) { parentPort.postMessage({ ok: false, error: String((e && e.message) || e) }); }
 }

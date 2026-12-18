@@ -56,6 +56,8 @@ const LISTS = Object.freeze([
   { id: 'easylist-chat', name: 'EasyList – Chat Widgets', url: 'https://ublockorigin.github.io/uAssets/thirdparties/easylist-chat.txt' },
   { id: 'easylist-newsletters', name: 'EasyList – Newsletter Notices', url: 'https://ublockorigin.github.io/uAssets/thirdparties/easylist-newsletters.txt' },
   { id: 'easylist-notifications', name: 'EasyList – Notifications', url: 'https://ublockorigin.github.io/uAssets/thirdparties/easylist-notifications.txt' },
+  { id: 'ublock-badware', name: 'uBlock badware risks', url: UBO + 'badware.txt' },
+  { id: 'peter-lowe', name: "Peter Lowe's list", url: 'https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=1&mimetype=plaintext' },
 ]);
 const DOMAINS = Object.freeze({ id: 'epoch-domains', name: 'Epoch tracker list' }); // data/blocklist.txt, folded in
 const nameOf = id => ([...LISTS, DOMAINS].find(l => l.id === id) || { name: id === 'dot-domains' ? DOMAINS.name : id }).name;
@@ -87,7 +89,7 @@ function isAuth(url, pats) {
 // ---- state: one engine per install, shared by every profile and incognito window ----
 const HOUR = 3600e3, DAY = 24 * HOUR, RETRY = 6 * HOUR; // 167: lists refresh daily; sites such as YouTube change weekly
 const MAX_BYTES = 15 * 1024 * 1024, TIMEOUT_MS = 30e3, MAX_INCLUDES = 20;
-const S = { engine: null, trusted: new Set(), source: 'domains', meta: null, list: new Set(), root: null, isTest: false, busy: false, retryAt: 0,
+const S = { engine: null, annoyanceEngine: null, badwareEngine: null, trusted: new Set(), source: 'domains', meta: null, list: new Set(), root: null, isTest: false, busy: false, retryAt: 0,
   timer: null, listUrls: null, now: () => Date.now(), shippedDir: path.join(P.APP_DIR, 'adblock-lists') };
 const CANCEL = Object.freeze({ cancel: true });
 const cacheDir = () => path.join(S.root, P.SHARED_DIRNAME, 'adblock');
@@ -139,6 +141,44 @@ function verdict(reqUrl, topUrl, type, cfg, list = S.list, engine = S.engine) {
     if (!plain) return null;
   }
   return CANCEL;
+}
+
+/**
+ * Top-level navigation match against `ublock-badware` blocking network rules. Exceptions (`@@`) in `ublock-badware`
+ * or any other list in the full engine win; sign-in, challenge, disabled blocking, excepted sites and one-page retries
+ * are left alone. @returns {{host: string, list: string}|null}
+ */
+function badwareHit(url, Pr, wc, opts = {}) {
+  const badwareEngine = opts.badwareEngine !== undefined ? opts.badwareEngine : S.badwareEngine;
+  const engine = opts.engine !== undefined ? opts.engine : S.engine;
+  if (!badwareEngine || !/^https?:\/\//i.test(String(url || ''))) return null;
+  if (require('./cloudflare').challengeURL(url) || isAuth(url, AUTH_TO)) return null;
+  let cfg = opts.cfg;
+  if (cfg === undefined) { try { cfg = cfgOf(Pr); } catch { return null; } }
+  if (!cfg || !cfg.enabled) return null;
+  const site = siteOf(url);
+  if ((site && Array.isArray(cfg.exceptions) && cfg.exceptions.includes(site)) || pausedFor(Pr, wc, url)) return null;
+  if (engine && pageAllowed(url, engine)) return null;
+  let req, r;
+  try {
+    req = W.lib().Request.fromRawDetails({ url, sourceUrl: url, type: 'mainFrame' });
+    r = badwareEngine.match(req);
+  } catch { return null; }
+  if (!r.match || r.exception) return null;
+  if (r.filter && (r.filter.isRedirect() || r.filter.isCSP())) {
+    let plain = false;
+    try { plain = [...badwareEngine.matchAll(req)].some(f => !f.isException() && !f.isRedirect() && !f.isCSP()); } catch {}
+    if (!plain) return null;
+  }
+  if (engine) {
+    try {
+      const full = engine.match(req);
+      if (!full.match || full.exception) return null;
+    } catch {}
+  }
+  let host = require('./safe-browsing').canonical(url)?.host;
+  if (!host) { try { host = new URL(url).hostname.toLowerCase().replace(/\.$/, ''); } catch { return null; } }
+  return { host, list: nameOf('ublock-badware') };
 }
 
 /**
@@ -441,20 +481,23 @@ function buildInWorker(lists, annoyances) {
 
 /** Build an engine from lists in the worker, swap it in in one step, then cache it (engine.bin, then lists.json). */
 async function rebuild(lists, meta, source) {
-  const { bytes, rules, trusted, extra } = await buildInWorker(
+  const { bytes, rules, trusted, extra, badware } = await buildInWorker(
     lists.filter(l => !ANNOYANCE_LISTS.has(l.id)), lists.filter(l => ANNOYANCE_LISTS.has(l.id)));
   const annoyanceEngine = extra ? W.lib().FiltersEngine.deserialize(extra.bytes) : null;
+  const badwareEngine = badware ? W.lib().FiltersEngine.deserialize(badware.bytes) : null;
   Object.assign(rules, extra?.rules);
   meta.annoyanceHash = extra ? sha256(extra.bytes) : null;
+  meta.badwareHash = badware ? sha256(badware.bytes) : null;
   const engine = W.lib().FiltersEngine.deserialize(bytes);
   for (const id of Object.keys(rules)) meta.lists[id] = { ...meta.lists[id], rules: rules[id] };
   meta.trusted = trusted;
   meta.engineHash = sha256(bytes);
-  Object.assign(S, { engine, annoyanceEngine, trusted: new Set(trusted), meta, source });
+  Object.assign(S, { engine, annoyanceEngine, badwareEngine, trusted: new Set(trusted), meta, source });
   try {
     fs.mkdirSync(cacheDir(), { recursive: true });
     writePrivate(path.join(cacheDir(), 'engine.bin'), Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
     if (extra) writePrivate(path.join(cacheDir(), 'annoyances.bin'), Buffer.from(extra.bytes));
+    if (badware) writePrivate(path.join(cacheDir(), 'badware.bin'), Buffer.from(badware.bytes.buffer, badware.bytes.byteOffset, badware.bytes.byteLength));
     writePrivate(path.join(cacheDir(), 'lists.json'), JSON.stringify(meta));
   } catch (e) { process.stderr.write(`filter lists not cached: ${e.code || 'error'}\n`); }
 }
@@ -474,7 +517,13 @@ async function load() {
         if (sha256(extra) !== meta.annoyanceHash) throw new Error('annoyance cache mismatch');
         annoyanceEngine = W.lib().FiltersEngine.deserialize(extra);
       }
-      return Object.assign(S, { annoyanceEngine, engine: W.lib().FiltersEngine.deserialize(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)), trusted: new Set(meta.trusted || []), meta, source: 'cache' });
+      let badwareEngine = null;
+      if (Object.hasOwn(meta.lists, 'ublock-badware')) {
+        const bw = await fs.promises.readFile(path.join(cacheDir(), 'badware.bin'));
+        if (sha256(bw) !== meta.badwareHash) throw new Error('badware cache mismatch');
+        badwareEngine = W.lib().FiltersEngine.deserialize(new Uint8Array(bw.buffer, bw.byteOffset, bw.byteLength));
+      }
+      return Object.assign(S, { annoyanceEngine, badwareEngine, engine: W.lib().FiltersEngine.deserialize(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)), trusted: new Set(meta.trusted || []), meta, source: 'cache' });
     }
   } catch {} // no cache or a damaged one: the shipped lists
   try {
@@ -658,7 +707,7 @@ function register(ctx) {
   if (S.root) setImmediate(() => load().then(() => S.isTest ? schedule() : require('./first-web-page').ready.then(schedule)));
 }
 
-module.exports = { cleanUrl, noAiSearch, attachSession, shouldBlock, parseList, register, blockingFor, pausedFor, reloadOnce, watch, verdict, pageAllowed, hidingSelectors, isAuth, status, scriptletsFor, scriptletsForFrame,
+module.exports = { cleanUrl, noAiSearch, attachSession, shouldBlock, parseList, register, blockingFor, pausedFor, reloadOnce, watch, verdict, badwareHit, pageAllowed, hidingSelectors, isAuth, status, scriptletsFor, scriptletsForFrame,
   LISTS, AUTH_HOSTS, AUTH_SITES, COSMETIC_WORLD,
   // tests: list URLs on a local server (also turns the schedule on in a test run), a fake clock, the hourly check now
   _setListUrls(map) { S.listUrls = map && typeof map === 'object' ? { ...map } : null; if (!S.listUrls && S.isTest && S.timer) { clearInterval(S.timer); S.timer = null; } schedule(); },
@@ -1079,7 +1128,7 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
     const t = fs.readFileSync(path.join(s.fix ? FIX : S.shippedDir, `${s.id}.txt`), 'utf8');
     assert.deepStrictEqual([sha256(t), Buffer.byteLength(t)], [s.sha256, s.bytes], `${s.id}: SOURCES.json matches the file`);
     checkList(t);
-    if (!s.fix) assert.ok(LISTS.find(l => l.id === s.id).url === s.url && /licen[cs]e/i.test(t.slice(0, 2000)), `${s.id}: official URL, license in the header`);
+    if (!s.fix) assert.ok(LISTS.find(l => l.id === s.id).url === s.url && (s.id === 'peter-lowe' || /licen[cs]e/i.test(t.slice(0, 2000))), `${s.id}: official URL, license in the header`);
   }
   const t0 = Date.now(), real = W.build([...sh.src.map(s => ({ id: s.id, file: path.join(S.shippedDir, `${s.id}.txt`) })), domainsList()]);
   const ms = Date.now() - t0, re = W.lib().FiltersEngine.deserialize(real.bytes);
@@ -1092,8 +1141,9 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
   for (const [u, t, type] of [['https://fonts.googleapis.com/css2?family=Geist', undefined, 'stylesheet'], ['https://cdnjs.cloudflare.com/ajax/libs/x/1/x.min.js'],
     ['https://connect.facebook.net/en_US/sdk.js'], ['https://accounts.google.com/gsi/client'], ['https://www.google.com/recaptcha/api.js'],
     ['https://js.stripe.com/v3/'], ['https://challenges.cloudflare.com/turnstile/v0/api.js'], ['http://127.0.0.1:8080/local.js', 'http://127.0.0.1:8080/track'],
-    ['http://www.quantserve.com:8080/collect.js?self', 'http://www.quantserve.com:8080/self'], ['https://www.youtube.com/watch?v=x', undefined, 'mainFrame']])
+    ['http://www.sitescout.com:8080/collect.js?self', 'http://www.sitescout.com:8080/self'], ['https://www.youtube.com/watch?v=x', undefined, 'mainFrame']])
     assert.strictEqual(rv(u, t, type), null, `allowed: ${u}`);
+  assert.ok(rv('http://www.quantserve.com:8080/collect.js?self', 'http://www.quantserve.com:8080/self'), "Peter Lowe's list also blocks quantserve.com");
   assert.ok(rv('https://flow.1passwordservices.com/api/v1/event', 'https://my.1password.com/', 'xhr'), 'shipped telemetry rule still blocks 1Password events');
   // Password-manager crypto/storage and sync endpoints must survive the shipped engine, including generic rules.
   for (const host of ['my.1password.com', 'cache.agilebits.com', 'files.1passwordusercontent.com', 'sync.b5local.com']) {
@@ -1107,6 +1157,63 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
   const base0 = hidingSelectors(cos(re, 'news.example.org', ['adsbygoogle', 'ad-box', 'banner-ad'], { getInjectionRules: false, getExtendedRules: false }).styles);
   assert.ok(base0.length > 50 && base0.every(s => !/[{}@]|url\(/.test(s)));
   assert.ok(Object.values(real.rules).every(x => x > 0), JSON.stringify(real.rules));
+
+  // ---- Part 1: uBlock badware top-level hits, exceptions, worker cache & Peter Lowe ----
+  {
+    const bwFile = path.join(S.shippedDir, 'ublock-badware.txt');
+    const bwOnly = W.lib().FiltersEngine.deserialize(W.build([{ id: 'ublock-badware', file: bwFile }]).bytes);
+    assert.deepStrictEqual(badwareHit('https://vlc.de/', null, null, { badwareEngine: bwOnly, engine: re, cfg: CFG }),
+      { host: 'vlc.de', list: 'uBlock badware risks' });
+    assert.deepStrictEqual(badwareHit('https://flexytalk.net/', null, null, { badwareEngine: bwOnly, engine: re, cfg: CFG }),
+      { host: 'flexytalk.net', list: 'uBlock badware risks' });
+    assert.strictEqual(badwareHit('https://www.google.com/', null, null, { badwareEngine: bwOnly, engine: re, cfg: CFG }), null);
+    assert.strictEqual(badwareHit('https://example.com/', null, null, { badwareEngine: bwOnly, engine: re, cfg: CFG }), null);
+    assert.strictEqual(badwareHit('https://vlc.de/', null, null, { badwareEngine: bwOnly, engine: re, cfg: { enabled: false, exceptions: [] } }), null);
+    assert.strictEqual(badwareHit('https://vlc.de/', null, null, { badwareEngine: bwOnly, engine: re, cfg: { enabled: true, exceptions: ['vlc.de'] } }), null);
+
+    const bwRules = '[Adblock Plus 2.0]\n||risk.test^$doc\n||plainrisk.test^\n@@||risk.test/safe$doc\n||subonly.test/evil.js$script\n||redir.test^$doc,redirect=noop.js\n';
+    const crossRules = '[Adblock Plus 2.0]\n@@||plainrisk.test/unbroken$doc\n';
+    const synthBw = W.lib().FiltersEngine.deserialize(W.build([{ id: 'ublock-badware', text: bwRules }]).bytes);
+    const synthFull = W.lib().FiltersEngine.deserialize(W.build([{ id: 'ublock-badware', text: bwRules }, { id: 'ublock-unbreak', text: crossRules }]).bytes);
+    assert.deepStrictEqual(badwareHit('https://risk.test/x', null, null, { badwareEngine: synthBw, engine: synthFull, cfg: CFG }), { host: 'risk.test', list: 'uBlock badware risks' });
+    assert.strictEqual(badwareHit('https://risk.test/safe', null, null, { badwareEngine: synthBw, engine: synthFull, cfg: CFG }), null, 'exception inside ublock-badware wins');
+    assert.strictEqual(badwareHit('https://plainrisk.test/unbroken', null, null, { badwareEngine: synthBw, engine: synthFull, cfg: CFG }), null, 'cross-list @@ exception wins');
+    assert.strictEqual(badwareHit('https://subonly.test/evil.js', null, null, { badwareEngine: synthBw, engine: synthFull, cfg: CFG }), null, '$script rule does not warn on mainFrame');
+    assert.deepStrictEqual(verdict('https://subonly.test/evil.js', top, 'script', CFG, list, synthFull), CANCEL, '$script rule still blocks subresources');
+    assert.strictEqual(badwareHit('https://redir.test/', null, null, { badwareEngine: synthBw, engine: synthFull, cfg: CFG }), null, '$redirect-only rule does not warn');
+
+    // Cache persistence for badware.bin
+    const bwTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-bw-cache-'));
+    const bwFix = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-bw-ship-'));
+    try {
+      const filler = Array.from({ length: 105 }, (_, i) => `||bw-${i}.test^$doc`).join('\n');
+      const bwTxt = `[Adblock Plus 2.0]\n||bad-shipped.test^$doc\n${filler}\n`;
+      const plTxt = `[Adblock Plus 2.0]\n||pl-shipped.test^\n${filler.replace(/\$doc/g, '')}\n`;
+      fs.writeFileSync(path.join(bwFix, 'ublock-badware.txt'), bwTxt);
+      fs.writeFileSync(path.join(bwFix, 'peter-lowe.txt'), plTxt);
+      fs.writeFileSync(path.join(bwFix, 'SOURCES.json'), JSON.stringify([
+        { id: 'ublock-badware', name: 'uBlock badware risks', url: 'https://ublockorigin.github.io/uAssets/filters/badware.txt', fetchedAt: '2026-10-01T00:00:00.000Z', sha256: sha256(bwTxt), bytes: Buffer.byteLength(bwTxt) },
+        { id: 'peter-lowe', name: "Peter Lowe's list", url: 'https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=1&mimetype=plaintext', fetchedAt: '2026-10-01T00:00:00.000Z', sha256: sha256(plTxt), bytes: Buffer.byteLength(plTxt) }
+      ]));
+      const prevRoot = S.root, prevShip = S.shippedDir, prevEng = S.engine, prevBw = S.badwareEngine, prevMeta = S.meta;
+      Object.assign(S, { root: bwTmp, shippedDir: bwFix, engine: null, badwareEngine: null, meta: null });
+      await load();
+      assert.strictEqual(S.source, 'shipped');
+      assert.ok(S.badwareEngine && fs.existsSync(path.join(bwTmp, 'Shared', 'adblock', 'badware.bin')));
+      assert.deepStrictEqual(badwareHit('https://bad-shipped.test/', null, null, { cfg: CFG }), { host: 'bad-shipped.test', list: 'uBlock badware risks' });
+      assert.deepStrictEqual(verdict('https://pl-shipped.test/ad.js', top, 'script', CFG), CANCEL);
+      S.engine = null; S.badwareEngine = null; await load();
+      assert.strictEqual(S.source, 'cache');
+      assert.ok(S.badwareEngine && badwareHit('https://bad-shipped.test/', null, null, { cfg: CFG }));
+      fs.writeFileSync(path.join(bwTmp, 'Shared', 'adblock', 'badware.bin'), 'corrupt');
+      S.engine = null; S.badwareEngine = null; await load();
+      assert.strictEqual(S.source, 'shipped', 'damaged badware.bin rebuilds from shipped');
+      Object.assign(S, { root: prevRoot, shippedDir: prevShip, engine: prevEng, badwareEngine: prevBw, meta: prevMeta });
+    } finally {
+      fs.rmSync(bwTmp, { recursive: true, force: true });
+      fs.rmSync(bwFix, { recursive: true, force: true });
+    }
+  }
 
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log(`blocker self-check ok (${list.size} domains; shipped lists: ${Object.values(real.rules).reduce((a, x) => a + x, 0)} rules, built in ${ms} ms)`);

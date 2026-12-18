@@ -27,7 +27,7 @@ app.whenReady().then(() => session.defaultSession.webRequest.onBeforeRequest({ u
 // No real network for the pass-3 checks: a listed tracker host resolves to the local fixture server, and a test name never resolves.
 // (quantserve.com is not on Chromium's built-in HTTPS-only list, so plain http to it stays plain http.)
 // *.test names (victim, attacker, icon hosts) are the fixture server too.
-app.commandLine.appendSwitch('host-resolver-rules', 'MAP www.quantserve.com 127.0.0.1, MAP nope.invalid ~NOTFOUND, MAP *.test 127.0.0.1, MAP youtube.com ~NOTFOUND, MAP github.com ~NOTFOUND, MAP duckduckgo.com ~NOTFOUND, MAP chromewebstore.google.com ~NOTFOUND, MAP clients2.google.com ~NOTFOUND, MAP insecure.example 127.0.0.1, MAP insecure-b.example 127.0.0.1'); // 69: two non-local names for HTTPS-only's failed upgrade // pass 6: "open youtube" or a search never reaches the network
+app.commandLine.appendSwitch('host-resolver-rules', 'MAP www.quantserve.com 127.0.0.1, MAP www.sitescout.com 127.0.0.1, MAP nope.invalid ~NOTFOUND, MAP *.test 127.0.0.1, MAP youtube.com ~NOTFOUND, MAP github.com ~NOTFOUND, MAP duckduckgo.com ~NOTFOUND, MAP chromewebstore.google.com ~NOTFOUND, MAP clients2.google.com ~NOTFOUND, MAP insecure.example 127.0.0.1, MAP insecure-b.example 127.0.0.1'); // 69: two non-local names for HTTPS-only's failed upgrade // pass 6: "open youtube" or a search never reaches the network
 // The "leave this page?" sheet (will-prevent-unload) is a real modal in the app; here it answers from `sheet` and is recorded.
 const sheet = { answer: 1, asked: [] };
 require('electron').dialog.showMessageBoxSync = (_win, o) => { sheet.asked.push(o && o.message); return sheet.answer; };
@@ -705,7 +705,7 @@ async function main() {
   check('/block with blocking off in settings says so and flips nothing', r.error === 'blocking-off' && r.message === 'blocking is off in settings'
     && JSON.stringify(settings.get('blocker').exceptions) === JSON.stringify(blockerBefore.exceptions), r);
   settings.set('blocker', blockerBefore);
-  await S(`epoch.nav.go(${JSON.stringify(`http://www.quantserve.com:${PORT}/self`)})`);
+  await S(`epoch.nav.go(${JSON.stringify(`http://www.sitescout.com:${PORT}/self`)})`);
   check('a first-party request the lists allow is not blocked, even on a listed host', !!await until(() => saw('/collect.js?self')) && stateOf(B).blocked === 0);
   tabs.close(B);
 

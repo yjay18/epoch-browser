@@ -78,5 +78,21 @@
     "fetchedAt": "2026-11-26T11:51:01.016Z",
     "sha256": "4240d95fa2f3ae008eea5424cbf4e3b6338f94ab3c372b835cda53a2755b2bd5",
     "bytes": 77199
+  },
+  {
+    "id": "ublock-badware",
+    "name": "uBlock badware risks",
+    "url": "https://ublockorigin.github.io/uAssets/filters/badware.txt",
+    "fetchedAt": "2026-12-18T13:03:00.000Z",
+    "sha256": "eb55688798ee65b47d3b7656d770acf261bf4221f05b174e4b6c0d049dabcc81",
+    "bytes": 267622
+  },
+  {
+    "id": "peter-lowe",
+    "name": "Peter Lowe's list",
+    "url": "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=1&mimetype=plaintext",
+    "fetchedAt": "2026-12-18T13:03:00.000Z",
+    "sha256": "49785b5f707cf07183890e984100da0cc6c34817181af7d29b7dd10020e9caa0",
+    "bytes": 70905
   }
 ]
