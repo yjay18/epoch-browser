@@ -208,6 +208,7 @@ module.exports = async ({ check, until, sleep, tabs, W, loaded, P0 }) => {
   port = server.address().port;
 
   const open = (url, activate = true) => { const id = tabs.create({ url, activate }); opened.push(id); return id; };
+  const reload = wc => new Promise(r => { const t = setTimeout(r, 10000); wc.once('did-stop-loading', () => { clearTimeout(t); r(); }); wc.reload(); });
   const warning = id => until(() => {
     const wc = tabs.wcOf(id);
     return wc && !wc.isLoading() && wc.getURL().startsWith(safe.WARNING)
@@ -344,7 +345,7 @@ module.exports = async ({ check, until, sleep, tabs, W, loaded, P0 }) => {
 
     // Per-site exception disables hiding on google.test
     settings.set('blocker', { ...settings.get('blocker'), exceptions: ['google.test'] });
-    W(gImgTab).reload(); await loaded(gImgTab);
+    await reload(W(gImgTab)); await loaded(gImgTab);
     await sleep(350);
     check('431 per-site blocking exception turns off AI hiding on google.test',
       await disp(W(gImgTab), 'r-built') !== 'none' && await disp(W(gImgTab), 'r-user') !== 'none');

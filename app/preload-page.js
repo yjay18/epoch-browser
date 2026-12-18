@@ -194,7 +194,7 @@ function aiMarkedPage(cfg, checkImage, insertCSS, onSitesUpdate) {
   const platforms = Array.isArray(cfg.platforms) ? cfg.platforms : [];
   const imgCache = new Map();
   const imgPending = new Set();
-  let cssInjected = false, timer = 0, observer = null;
+  let cssInjected = false, timer = 0, observer = null, imgQueued = false;
 
   const ensureCSS = () => {
     if (cssInjected) return;
@@ -325,6 +325,7 @@ function aiMarkedPage(cfg, checkImage, insertCSS, onSitesUpdate) {
 
   const scanImages = () => {
     if (!cfg.images || typeof checkImage !== 'function') return;
+    imgQueued = false;
     for (const img of document.querySelectorAll('img')) {
       if (img.hasAttribute(attr)) continue;
       if (img.closest(`[${attr}="hide"]`)) continue;
@@ -338,6 +339,7 @@ function aiMarkedPage(cfg, checkImage, insertCSS, onSitesUpdate) {
         continue;
       }
       if (imgPending.has(src)) continue;
+      if (imgPending.size >= 4) { imgQueued = true; continue; }
       imgPending.add(src);
       Promise.resolve(checkImage(src)).then(marked => {
         imgPending.delete(src);
@@ -349,7 +351,8 @@ function aiMarkedPage(cfg, checkImage, insertCSS, onSitesUpdate) {
           const er = el.getBoundingClientRect();
           if (er.width >= 200 && er.height >= 200) applyImageResult(el, true);
         }
-      }, () => { imgPending.delete(src); });
+        if (imgQueued) soon();
+      }, () => { imgPending.delete(src); if (imgQueued) soon(); });
     }
   };
 
@@ -364,7 +367,7 @@ function aiMarkedPage(cfg, checkImage, insertCSS, onSitesUpdate) {
   const start = () => {
     scan();
     observer = new MutationObserver(soon);
-    observer.observe(document.documentElement, { childList: true, subtree: true });
+    observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['href'] });
     document.addEventListener('load', e => { if (e && e.target && e.target.tagName === 'IMG') soon(); }, true);
   };
   if (typeof onSitesUpdate === 'function') {
