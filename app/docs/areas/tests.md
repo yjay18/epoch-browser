@@ -153,6 +153,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/e2e5f.js](../../test/e2e5f.js) — Pass 5f &#40;ARCHITECTURE.md 24&#41;: the Hong Kong street as start page and transition, its live signs, the weather from a local stand-in for Open-Meteo…
 - [test/e2e6.js](../../test/e2e6.js) — Pass 6 &#40;ARCHITECTURE.md 26&#41;: front screen first. Chat, Ask and /do act on the visible browser; simple commands are one direct action; the owner&#39;s…
 - [test/e2eA.js](../../test/e2eA.js) — Phase A integration: hidden windows, local HTTP fixtures, throwaway profiles and no real permission grants.
+- [test/e2eAiMarked.js](../../test/e2eAiMarked.js) — Hidden AI-marked content and uBlock badware checks &#40;§§430-431&#41;: local loopback fixtures only.
 - [test/e2eAiOff.js](../../test/e2eAiOff.js) — Hidden native AI-off acceptance; all requests use the harness fake provider and disposable profile.
 - [test/e2eAsks.js](../../test/e2eAsks.js) — Permission review regressions: real focus/IPC and DOM, injected notifications and local fixtures only.
 - [test/e2eAutofillSpa.js](../../test/e2eAutofillSpa.js) — Called by the fill suite. Real tab/preload/network hooks, local fixture and existing Yes/No save UI.

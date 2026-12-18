@@ -808,6 +808,7 @@
         "test/e2e-suites.js",
         "test/e2e1Password.js",
         "test/e2e4.js",
+        "test/e2eAiMarked.js",
         "test/e2e45.js",
         "test/e2e46.js",
         "test/e2e5a.js",

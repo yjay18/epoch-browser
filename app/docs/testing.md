@@ -68,7 +68,7 @@ The runner expands a requested suite to its whole dependency group in serial ord
 | chat-agent | `pass4,pass46,pass5b,pass6,context,wait,asks,permissions,chat,steps,markdown,chattabs,chatui,yescards,devtoolschat,stuck,ctx,tabsread,mention,bgread,titles` |
 | ghost-viewer | `phaseD,pass45,chatview,viewer2,bgread` |
 | internal-pages-docs | `notes16a,notes16b,notes16c,docs,notes,notespanel,draw,file,siterestyle,restyle,restyle2,phaseB` |
-| privacy-blocking | `core,safe,scriptlets,w3guard,permissions,google` |
+| privacy-blocking | `core,safe,scriptlets,w3guard,permissions,google,aimarked` |
 | profiles-spaces | `pass45,spaces,d1,migration,relaunch` |
 | downloads | `core,downloads,dl` |
 | lab | `pass5c,labclean` |
