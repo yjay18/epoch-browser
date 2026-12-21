@@ -41,7 +41,7 @@ for (const file of ['pages/chat.js','pages/settings.js','shell/shell.js','autofi
   assert.doesNotMatch(source(file),/Keychain locked|key saved to Keychain|Not saved: the macOS Keychain/);
 }
 assert.ok(source('pages/chat-schedules.js').includes("'From page content'"));
-assert.ok(source('pages/art.js').includes('Make 2 · $'));
+assert.ok(source('pages/art.js').includes('Make 2 · est. $'));
 assert.ok(source('pages/ai-settings.js').includes('ai-catalog-status'));
 assert.ok(source('pages/chat-context.js').includes('Earlier steps summarized to keep going'));
 assert.ok(source('shell/captions.js').includes("cost.textContent='Copied'"));
