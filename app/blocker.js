@@ -90,7 +90,7 @@ function isAuth(url, pats) {
 const HOUR = 3600e3, DAY = 24 * HOUR, RETRY = 6 * HOUR; // 167: lists refresh daily; sites such as YouTube change weekly
 const MAX_BYTES = 15 * 1024 * 1024, TIMEOUT_MS = 30e3, MAX_INCLUDES = 20;
 const S = { engine: null, annoyanceEngine: null, badwareEngine: null, trusted: new Set(), source: 'domains', meta: null, list: new Set(), root: null, isTest: false, busy: false, retryAt: 0,
-  timer: null, listUrls: null, now: () => Date.now(), shippedDir: path.join(P.APP_DIR, 'adblock-lists') };
+  timer: null, firstTimer: null, listUrls: null, now: () => Date.now(), shippedDir: path.join(P.APP_DIR, 'adblock-lists') };
 const CANCEL = Object.freeze({ cancel: true });
 const cacheDir = () => path.join(S.root, P.SHARED_DIRNAME, 'adblock');
 
@@ -606,18 +606,30 @@ async function update() {
   } finally { S.busy = false; }
 }
 
-const scheduled = () => !!S.root && (!S.isTest || !!S.listUrls);
+function blockingEnabled() {
+  try {
+    const settings = require('./settings-store'), list = require('./profiles').list();
+    if (list.length) return list.some(P => !P.incognito && settings.of(P).get('blocker')?.enabled !== false);
+    return settings.get('blocker')?.enabled !== false;
+  } catch { return true; }
+}
+const scheduled = () => !!S.root && (!S.isTest || !!S.listUrls) && blockingEnabled();
 const nextCheck = () => scheduled() && S.meta ? Math.max((S.meta.fetchedAt || 0) + DAY, S.retryAt) : null;
 /** The hourly check: update when the lists are a day old (and not within 6 h of a failure). */
 async function check() {
   if (!scheduled() || S.busy || !S.engine || S.now() < nextCheck()) return null;
   return update();
 }
+function unschedule() {
+  if (S.timer) { clearInterval(S.timer); S.timer = null; }
+  if (S.firstTimer) { clearTimeout(S.firstTimer); S.firstTimer = null; }
+}
 function schedule() {
-  if (S.timer || !scheduled() || !S.isTest && !require('./first-web-page').seen) return;
+  if (!scheduled()) { unschedule(); return; }
+  if (S.timer || !S.isTest && !require('./first-web-page').seen) return;
   S.timer = setInterval(() => { check(); }, HOUR);
-  const first = setTimeout(() => { check(); }, 2 * 60e3); // soon after the first web page: many sessions last less than an hour
-  for (const t of [S.timer, first]) if (t.unref) t.unref();
+  S.firstTimer = setTimeout(() => { S.firstTimer = null; check(); }, 2 * 60e3); // soon after the first web page: many sessions last less than an hour
+  for (const t of [S.timer, S.firstTimer]) if (t.unref) t.unref();
 }
 
 function status() {
@@ -671,6 +683,7 @@ function register(ctx) {
     if (key === 'siteSwitches') siteSwitches.delete(Pr.id);
     if (key === 'blocker') {
       cfgs.delete(Pr.id);
+      if (S.engine) schedule();
       if (ctx.windowsOf) { for (const w of ctx.windowsOf(Pr)) w.tabs?.refresh(); }
       else tabs.of(Pr)?.refresh();
     }
@@ -710,7 +723,7 @@ function register(ctx) {
 module.exports = { cleanUrl, noAiSearch, attachSession, shouldBlock, parseList, register, blockingFor, pausedFor, reloadOnce, watch, verdict, badwareHit, pageAllowed, hidingSelectors, isAuth, status, scriptletsFor, scriptletsForFrame,
   LISTS, AUTH_HOSTS, AUTH_SITES, COSMETIC_WORLD,
   // tests: list URLs on a local server (also turns the schedule on in a test run), a fake clock, the hourly check now
-  _setListUrls(map) { S.listUrls = map && typeof map === 'object' ? { ...map } : null; if (!S.listUrls && S.isTest && S.timer) { clearInterval(S.timer); S.timer = null; } schedule(); },
+  _setListUrls(map) { S.listUrls = map && typeof map === 'object' ? { ...map } : null; if (!S.listUrls && S.isTest) unschedule(); schedule(); },
   _setNow(fn) { S.now = typeof fn === 'function' ? fn : () => Date.now(); },
   _check: check };
 
@@ -976,6 +989,7 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
   const base = `http://127.0.0.1:${srv.address().port}`, realFetch = globalThis.fetch, err = process.stderr.write;
   globalThis.fetch = (u, o) => { assert.strictEqual(new URL(u).hostname, '127.0.0.1', `a test fetched ${u}`); return realFetch(u, o); };
   try {
+    stored = { enabled: true, exceptions: [] }; cfgs.clear();
     let now = shippedAt + 12 * HOUR;
     module.exports._setNow(() => now);
     assert.deepStrictEqual(await h['blocker:update']({}), { ok: false, error: 'api', message: 'filter list updates are off in test runs' });
@@ -1034,8 +1048,15 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
       assert.strictEqual(S.engine, keep, p);
     }
     process.stderr.write = err;
+    stored = { enabled: false, exceptions: [] }; cfgs.clear();
+    schedule();
+    assert.ok(!S.timer && !S.firstTimer && nextCheck() === null, 'blocking off stops scheduled timers');
+    hits.length = 0; now += 8 * 24 * HOUR;
+    assert.strictEqual(await check(), null, 'blocking off skips scheduled check');
+    assert.strictEqual(hits.length, 0);
+    stored = { enabled: true, exceptions: [] }; cfgs.clear();
     module.exports._setListUrls(null);
-    assert.ok(!S.timer, 'no list URLs: the test schedule stops');
+    assert.ok(!S.timer && !S.firstTimer, 'no list URLs: the test schedule stops');
     await assert.rejects(fetchList({ id: 'x', url: 'http://example.com/list.txt' }), /not https/, 'plain http is refused without a request');
   } finally { globalThis.fetch = realFetch; process.stderr.write = err; srv.close(); }
 
