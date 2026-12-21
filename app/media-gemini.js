@@ -40,12 +40,13 @@ function output(response, type) {
 function speech(model, text, voice, maxBytes) {
   const seconds = Math.max(50, text.length) * 60 / 1000;
   return {
-    estimate: (Math.ceil(text.length / 4) + Math.ceil(seconds * 25) * rates[model].output) / 1e6,
+    estimate: (Math.ceil(text.length / 4) * rates[model].input + Math.ceil(seconds * 25) * rates[model].output) / 1e6,
     body: { input: [{ type: 'user_input', content: [{ type: 'text', text }] }],
       response_format: { type: 'audio', mime_type: 'audio/wav' }, generation_config: { speech_config: [{ voice }] } },
     read(response) {
       const [part] = output(response, 'audio');
-      if (part.mime_type !== 'audio/wav' || typeof part.data !== 'string' || part.data.length > Math.ceil(maxBytes / 3) * 4
+      // The WAV header below is the real check; the docs do not pin the content block's mime_type.
+      if (part.mime_type !== undefined && !/^audio\/(?:x-)?wav\b/i.test(part.mime_type) || typeof part.data !== 'string' || part.data.length > Math.ceil(maxBytes / 3) * 4
         || !/^[a-zA-Z0-9+/]+={0,2}$/.test(part.data)) throw Error();
       const audio = Buffer.from(part.data, 'base64');
       if (audio.length <= 44 || audio.length > maxBytes || audio.toString('ascii', 0, 4) !== 'RIFF'
