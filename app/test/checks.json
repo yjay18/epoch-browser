@@ -140,6 +140,7 @@
   "node test/wave5-base.js",
   "node test/wave5-gemini.js",
   "node test/gemini-live.js",
+  "node test/voice-live.js",
   "node test/wave5-listen.js",
   "node test/wave5-image.js",
   "node test/wave5-voice.js",

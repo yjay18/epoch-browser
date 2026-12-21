@@ -287,5 +287,6 @@ Epoch style for site captions defaults off and is separate from transcription. A
 - [visualizer-songid.js](../../visualizer-songid.js) — Identify a song using only its transient media-session metadata.
 - [visualizer.js](../../visualizer.js) — The window owns its presentation. Capture belongs to the current source and subscription.
 - [voice-command.js](../../voice-command.js) — Speech routing is deterministic. Only owner surfaces can prepare/execute a plan; models cannot confirm one.
+- [voice-live.js](../../voice-live.js) — Main-only Live WebRTC negotiation and duration billing. Never forward provider JSON to chat.
 - [voice-realtime.js](../../voice-realtime.js) — Chat-only Realtime authority. Call ids, tools, transcript ids and budgets are bound to one main-frame renderer.
 <!-- generated:files:end -->

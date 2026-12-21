@@ -5,7 +5,7 @@ const owners = new WeakMap();
 const bad = message => ({ ok: false, error: 'bad-input', message });
 async function stopSender(sender) {
   const s = owners.get(sender); if (!s) return;
-  owners.delete(sender); s.ctrl.abort(); clearTimeout(s.pending?.timer); clearTimeout(s.hidden); clearInterval(s.caps);
+  owners.delete(sender); s.ctrl.abort(); clearTimeout(s.pending?.timer); clearTimeout(s.closing); clearTimeout(s.hidden); clearInterval(s.caps);
   for (const [event, fn] of s.senderListeners) sender.removeListener(event, fn);
   for (const [event, fn] of s.listeners) s.W.win.removeListener(event, fn);
   if (s.callId) await media.realtimeHangup(s.P, { callId: s.callId });
@@ -13,17 +13,19 @@ async function stopSender(sender) {
 function register(ctx) {
   function live(sender, id) { const s = owners.get(sender); return s && s.callId && s.callId === id && !s.ctrl.signal.aborted ? s : null; }
   const notifyStop = async (sender, message) => { if (!sender.isDestroyed()) sender.send('voice:realtime-ended', { callId: owners.get(sender)?.callId, message }); await stopSender(sender); };
-  ctx.handle('media:realtime-connect', async ({ sdp, chatId, transcribeToken, speakToken }, meta) => {
+  ctx.handle('media:realtime-connect', async ({ sdp, chatId, transcribeToken, speakToken, expectedModel }, meta) => {
     const { sender, profile: P, W } = meta;
     if (P.incognito && (!require('./media-ipc').privateUseAllowed(sender, P, 'transcribe', transcribeToken) || !require('./media-ipc').privateUseAllowed(sender, P, 'speak', speakToken))) return bad('Confirm this private voice session');
-    const { realtimeModel: model } = media.mediaOptions(P);
+    const caps = media.mediaOptions(P), mode = caps.voiceMode;
+    const model = mode === 'live' ? caps.liveModel : caps.realtimeModel;
+    if (expectedModel !== undefined && expectedModel !== model) return bad('Voice settings changed');
     if (!model) return { ok: false, error: 'no-key', message: 'Add an OpenAI or Gemini key in Settings › AI' };
     const provider = require('./media-config').provider(model);
-    const validOffer = provider === 'gemini' ? sdp === undefined : typeof sdp === 'string' && sdp.length <= 128 * 1024 && /^v=0\r?\n/.test(sdp) && !sdp.includes('\0');
+    const validOffer = model === 'gemini-live-1' ? sdp === undefined : typeof sdp === 'string' && sdp.length <= 128 * 1024 && /^v=0\r?\n/.test(sdp) && !sdp.includes('\0');
     if (!validOffer || chatId !== undefined && (typeof chatId !== 'string' || !/^[a-f0-9]{16}$/.test(chatId))) return bad('Choose a valid voice session');
     // Revoke the previous owner synchronously, even while its provider hangup is in flight.
     void stopSender(sender);
-    const s = { P, W, provider, model, mode: 'realtime', ctrl: new AbortController(), callId: null, chatId, transcribeToken, speakToken,
+    const s = { P, W, provider, model, mode, ctrl: new AbortController(), callId: null, chatId, transcribeToken, speakToken,
       store: Promise.resolve(), messages: new Map(), tools: new Set(), pending: null, listeners: [], senderListeners: [],
       state: { tabTainted: false, dashboardTainted: false, viewTainted: false } };
     owners.set(sender, s);
@@ -36,7 +38,7 @@ function register(ctx) {
     try {
       const onEnd = message => { if (owners.get(sender) === s) return notifyStop(sender, message); };
       result = ctx.isTest ? await media._realtimeFixture(P, { onEnd })
-        : await media.realtimeConnect(P, { sdp, feature: 'voice', signal: s.ctrl.signal, onEnd, callbacks: geminiCallbacks(s, meta, onEnd) });
+        : await media.realtimeConnect(P, { sdp, expectedModel: model, feature: 'voice', signal: s.ctrl.signal, onEnd, callbacks: geminiCallbacks(s, meta, onEnd) });
       if (s.ctrl.signal.aborted || owners.get(sender) !== s) { if (result.ok) await media.realtimeHangup(P, result); return bad('Stopped'); }
       if (!result.ok) { await stopSender(sender); return result; }
       s.callId = result.callId; s.model = result.model;
@@ -44,34 +46,47 @@ function register(ctx) {
       return result;
     } catch { if (owners.get(sender) === s) await stopSender(sender); return { ok: false, error: 'api', message: 'Realtime could not connect' }; }
   }, 'chat');
-  ctx.handle('media:realtime-hangup', async ({ callId }, { sender }) => { if (!live(sender, callId)) return bad('That call ended'); await stopSender(sender); return { ok: true }; }, 'chat');
+  ctx.handle('media:realtime-hangup', async ({ callId, closing }, { sender }) => {
+    const s = live(sender, callId);
+    if (!s) return bad('That call ended');
+    if (closing === true && s.mode === 'live') {
+      // Revoke tool authority immediately. Only final usage can arrive during the short drain.
+      s.pending = null;
+      s.closing ||= setTimeout(() => { if (owners.get(sender) === s) void stopSender(sender); }, 3000);
+    } else await stopSender(sender);
+    return { ok: true };
+  }, 'chat');
+  const webRTC = s => s && s.model !== 'gemini-live-1';
   function authorised(s, sender) {
     if (!s || s.ctrl.signal.aborted || owners.get(sender) !== s || !require('./settings-store').aiOn()) return false;
     const ipc = require('./media-ipc');
     return !s.P.incognito || ipc.privateUseAllowed(sender, s.P, 'transcribe', s.transcribeToken)
       && ipc.privateUseAllowed(sender, s.P, 'speak', s.speakToken);
   }
-  ctx.handle('media:realtime-audio', ({ callId, audio }, { sender }) => {
+  ctx.handle('media:realtime-audio', ({ callId, audio, activity }, { sender }) => {
     const s = live(sender, callId);
-    if (s?.provider !== 'gemini' || s.hidden || !authorised(s, sender)) return bad('That call ended');
-    return media.realtimeAudio(s.P, callId, require('./media-ipc').binary(audio, 32000));
+    if (s?.model !== 'gemini-live-1' || s.hidden && activity !== false || !authorised(s, sender)) return bad('That call ended');
+    if (activity !== undefined && audio !== undefined) return bad('Choose a voice packet');
+    return media.realtimeAudio(s.P, callId, require('./media-ipc').binary(audio, 32000), activity);
   }, 'chat');
   async function saveCost(s, sender, result) {
     if (result.ok && s.lastAssistant && result.usd > (s.lastUsd || 0)) {
       const a = s.lastAssistant;
-      const stored = await require('./chat-store').of(s.P).voiceMessage({ chatId: s.chatId, role: 'assistant', text: a.text, messageId: a.messageId, realtime: true, model: s.model, usd: result.usd - (s.lastUsd || 0), tainted: s.state.tabTainted || s.state.dashboardTainted, broadcast: false });
+      a.usd = (a.usd || 0) + result.usd - (s.lastUsd || 0);
+      const stored = await require('./chat-store').of(s.P).voiceMessage({ chatId: s.chatId, role: 'assistant', text: a.text, messageId: a.messageId, realtime: true, model: s.model, usd: a.usd, tainted: s.state.tabTainted || s.state.dashboardTainted, broadcast: false });
       s.lastUsd = result.usd;
       if (stored.ok && owners.get(sender) === s && !sender.isDestroyed()) sender.send('chat:update', { kind: 'voice-transcript', ...stored });
     }
   }
   ctx.handle('media:realtime-usage', async (p, { sender }) => {
-    const s = live(sender, p.callId); if (s?.provider !== 'openai') return bad('That call ended');
+    const s = live(sender, p.callId); if (!webRTC(s) || !authorised(s, sender)) return bad('That call ended');
     const result = await media.realtimeUsage(s.P, p);
-    await saveCost(s, sender, result);
+    s.store = s.store.then(() => saveCost(s, sender, result));
+    await s.store;
     if (!result.ok && owners.get(sender) === s) await notifyStop(sender, result.message);
     return result;
   }, 'chat');
-  ctx.handle('media:realtime-heartbeat', (p, { sender }) => { const s = live(sender, p.callId); return s ? media.realtimeHeartbeat(s.P, p) : bad('That call ended'); }, 'chat');
+  ctx.handle('media:realtime-heartbeat', (p, { sender }) => { const s = live(sender, p.callId); return authorised(s, sender) ? media.realtimeHeartbeat(s.P, p) : bad('That call ended'); }, 'chat');
   ctx.handle('media:realtime-visible', ({ visible }, { sender }) => {
     const s = owners.get(sender); if (!s || typeof visible !== 'boolean') return bad('That call ended');
     clearTimeout(s.hidden); s.hidden = null; if (!visible) { s.hidden = setTimeout(() => notifyStop(sender, 'Voice mode stopped while hidden'), 60000); s.hidden.unref?.(); }
@@ -79,7 +94,9 @@ function register(ctx) {
   }, 'chat');
   ctx.handle('media:realtime-transcript', (p, { sender }) => {
     const s = live(sender, p.callId);
-    return s?.provider === 'openai' ? transcript(s, sender, p) : bad('That call ended');
+    if (!webRTC(s) || s.closing || !authorised(s, sender)) return bad('That call ended');
+    s.store = s.store.then(() => transcript(s, sender, p));
+    return s.store;
   }, 'chat');
   async function transcript(s, sender, p) {
     if (!s || !['user', 'assistant'].includes(p.role) || typeof p.itemId !== 'string' || !p.itemId || p.itemId.length > 180 || typeof p.text !== 'string' || !p.text.trim() || p.text.length > 64000 || typeof p.done !== 'boolean' || s.messages.size >= 2000) return bad('Choose a short voice transcript');
@@ -89,7 +106,7 @@ function register(ctx) {
     if (r.ok) { s.chatId = r.chatId; s.messages.set(key, r.messageId); if (p.role === 'assistant') s.lastAssistant = { text: p.text, messageId: r.messageId }; if (owners.get(sender) === s && !sender.isDestroyed()) sender.send('chat:update', { kind: 'voice-transcript', ...r }); } return r;
   }
   async function execute(s, plan, tapped) {
-    if (s.ctrl.signal.aborted || !ctx.useWindow(s.P, s.W)) return bad('That call ended');
+    if (s.closing || s.ctrl.signal.aborted || !ctx.useWindow(s.P, s.W)) return bad('That call ended');
     if (plan.name === 'browser_command') return require('./voice-command').execute({ token: plan.token, tapped }, plan.meta);
     const result = await ctx.runVoiceAgent(s.W, plan.args.goal, true);
     Object.assign(s.state, { tabTainted: true, dashboardTainted: true, viewTainted: true });
@@ -97,11 +114,14 @@ function register(ctx) {
   }
   ctx.handle('media:realtime-tool', (p, meta) => {
     const s = live(meta.sender, p.callId);
-    return s?.provider === 'openai' ? tool(s, p, meta) : bad('That call ended');
+    if (!webRTC(s) || s.closing || !authorised(s, meta.sender)) return bad('That call ended');
+    if (s.model === 'gemini-live-duplex-1' && p.name === 'ask_agent') return bad('Unknown voice tool');
+    return tool(s, p, meta);
   }, 'chat');
   async function tool(s, { toolId, name, args }, meta) {
     if (!s || typeof toolId !== 'string' || !toolId || toolId.length > 180 || s.tools.has(toolId) || s.tools.size >= 2000 || !args || typeof args !== 'object' || Array.isArray(args)) return bad('Choose a voice tool');
     s.tools.add(toolId);
+    if (s.pending && s.pending.until < Date.now()) { clearTimeout(s.pending.timer); s.pending = null; }
     if (s.pending) return bad('Wait for the owner’s tap');
     if (name === 'read_page' && !Object.keys(args).length) {
       try {
@@ -122,7 +142,7 @@ function register(ctx) {
       plan.token = prepared.token;
       if (!prepared.route.destructive && !s.state.tabTainted) return execute(s, plan, false);
     }
-    const token = require('node:crypto').randomUUID(); s.pending = { ...plan, tokenId: token, until: Date.now() + 60000 };
+    const token = require('node:crypto').randomUUID(); s.pending = { ...plan, tokenId: token, until: Date.now() + (s.model === 'gemini-live-duplex-1' ? 12000 : 60000) };
     return { ok: true, needsTap: true, token, text: args[field] };
   }
   function geminiCallbacks(s, meta, end) {
@@ -172,7 +192,7 @@ function register(ctx) {
     if (typeof allow !== 'boolean' || !plan || plan.tokenId !== token || plan.until < Date.now()) return bad('That command expired');
     if (!authorised(s, sender)) return bad('That call ended');
     s.pending = null; clearTimeout(plan.timer);
-    if (s.provider === 'openai') return allow ? execute(s, plan, true) : bad('Owner declined');
+    if (webRTC(s)) return allow ? execute(s, plan, true) : bad('Owner declined');
     if (!plan.reply) return bad('That command expired');
     s.running = true;
     try {
