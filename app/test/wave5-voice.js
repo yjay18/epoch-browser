@@ -137,7 +137,9 @@ async function realtimeWire() {
     assert.equal((await media.realtimeUsage({ id: 'other' }, { callId: r.callId, responseId: 'r2', usage: u })).ok, false);
     d.cap(true); assert.equal((await media.realtimeUsage(P, { callId: r.callId, responseId: 'r2', usage: u })).error, 'cap'); d.cap(false);
     await media.realtimeHangup(P, r); assert(server.requests.at(-1).path.endsWith('/hangup'));
+    d.settings.realtimeVoice = 'cedar';
     server.fail(404); r = await media.realtimeConnect(P, { sdp: offer, feature: 'voice' }); assert(r.ok);
+    assert.equal(server.requests.at(-2).json.session.audio.output.voice, 'cedar');
     assert(server.requests.some(r => r.path.endsWith('/client_secrets'))); assert(server.requests.at(-1).sdpSize > 0); assert(!JSON.stringify(r).includes('ephemeral')); await media.realtimeHangup(P, r);
     server.fail(400, 'unknown endpoint'); r = await media.realtimeConnect(P, { sdp: offer, feature: 'voice' }); assert(r.ok); await media.realtimeHangup(P, r);
     server.fail(400, 'synthetic-private-key'); r = await media.realtimeConnect(P, { sdp: offer, feature: 'voice' }); assert.equal(r.error, 'api'); assert.match(r.message, /400/); assert(!r.message.includes('synthetic'));
@@ -153,7 +155,7 @@ async function realtimeEvents() {
   const C = require('../pages/realtime-client'); let tapped = 0;
   const client = C.create({ transport: { send: e => events.push(e), close: () => events.push({ type: 'closed' }) }, transcript: p => transcripts.push(p), meter: p => { meters.push(p); return { ok: true, usd: .21 }; },
     tool: async (name, args) => name === 'browser_command' ? { ok: true, needsTap: true, token: 'one-tap', text: args.utterance } : { ok: true, untrusted_page_data: 'page text', untrusted: true }, confirmTool: async token => { assert.equal(token, 'one-tap'); tapped++; return { ok: true }; }, state: s => states.push(s), end: e => ended.push(e) });
-  client.update({ audio: { output: { voice: 'marin' } } }); assert.equal(events[0].type, 'session.update');
+  assert.equal(client.update, undefined, 'voice selection stays in main at session creation');
   await client.event({ type: 'conversation.item.input_audio_transcription.completed', item_id: 'u', transcript: 'Hello' });
   await client.event({ type: 'response.created' }); await client.event({ type: 'response.output_audio_transcript.delta', item_id: 'a', delta: 'Hel' });
   await client.event({ type: 'response.audio_transcript.delta', item_id: 'a', delta: 'lo' }); await client.event({ type: 'response.audio_transcript.done', item_id: 'a', transcript: 'Hello' });

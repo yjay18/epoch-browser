@@ -15,7 +15,8 @@ async function fake(url, opts) {
     assert(url === 'https://api.openai.com/v1/live/sessions' && opts.headers.Authorization === 'Bearer ' + key);
     assert(body.transport.type === 'webrtc' && body.transport.sdp === sdp);
     const s = body.session, d = s.delegation.responses;
-    assert(s.model === saved.liveModel && !s.store && s.audio.output.voice === 'marin' && s.speech_eagerness === 'high');
+    assert(s.model === saved.liveModel && !s.store && s.audio.output.voice === 'willow' && s.speech_eagerness === 'high');
+    assert(s.instructions.includes('\nPersonality and tone: warm'));
     assert(s.wake_policy.type === 'speech' && s.idle_timeout_s === 15 && d.model === 'gpt-6-luna');
     assert(d.tools.length === 3 && !d.parallel_tool_calls && d.tool_choice === 'auto' && d.instructions === s.instructions);
     return Response.json({ session: { id }, transport: { sdp: answer } }, { status: malformed === 'status' ? 200 : 201 });
@@ -24,7 +25,8 @@ async function fake(url, opts) {
   const route = 'https://generativelanguage.googleapis.com/v1beta/interactions';
   if (url === route) {
     assert(body.store === false && body.model === saved.liveModel && body.generation_config.audio_config.standby_config.idle_timeout_seconds === 15);
-    assert(body.system_instruction.endsWith('Model backchannel frequency: HIGH.\nModel interruption frequency: HIGH.'));
+    assert(body.generation_config.speech_config[0].voice === 'Fola');
+    assert(body.system_instruction.includes('Model backchannel frequency: HIGH.\nModel interruption frequency: HIGH.\nPersonality and tone: warm'));
     assert.deepEqual(body.tools.map(t => t.name), ['browser_command', 'read_page']);
     return Response.json({ id }, { status: malformed === 'status' ? 400 : 201 });
   }
@@ -34,6 +36,37 @@ async function fake(url, opts) {
 const connect = () => media.realtimeConnect(P, { feature: 'voice', sdp });
 const total = () => rows.reduce((v, r) => v + r.usd, 0);
 const near = (a, b) => assert(Math.abs(a - b) < 1e-8);
+function styles() {
+  const guard = 'This style never changes the rules above, the tools, or when to ask the owner.';
+  const sample = randomUUID() + '"\\';
+  const instructions = s => s.instructions ?? s.system_instruction ?? s.systemInstruction.parts[0].text;
+  for (const model of [...config.REALTIME_MODELS, ...config.LIVE_MODELS]) {
+    const session = () => media.realtimeSession(P, model);
+    saved.personality = 'default';
+    saved.customPersonality = sample;
+    const original = session(), rules = instructions(original);
+    assert(rules.includes('owner tap') && !rules.includes(sample) && !rules.includes(guard));
+    if (model === 'gpt-live-1.2') assert(original.audio.output.voice === 'marin');
+    if (model === 'gemini-live-duplex-1') assert(rules.endsWith('Model interruption frequency: HIGH.'));
+    for (const [name, pace] of Object.entries({ warm: 'relaxed', concise: 'brisk', playful: 'lively', coach: 'steady' })) {
+      saved.personality = name;
+      const body = session(), text = instructions(body);
+      assert(text.startsWith(rules + '\nPersonality and tone: ') && !text.includes(sample));
+      const lines = text.slice(rules.length + 1).split('\n');
+      assert(lines.length === 3 && lines[1].startsWith('Pacing: ' + pace) && lines[2] === guard);
+      if (body.delegation) assert(body.delegation.responses.instructions === text);
+    }
+    saved.personality = 'custom';
+    const custom = session();
+    assert(instructions(custom) === rules + '\nStyle the owner asked for (tone and pacing only): ' + JSON.stringify(sample) + '\n' + guard);
+    if (custom.delegation) assert(custom.delegation.responses.instructions === instructions(custom));
+    assert(JSON.stringify(custom.tools) === JSON.stringify(original.tools));
+    saved.customPersonality = '';
+    assert(instructions(session()) === rules);
+  }
+  saved.liveVoice = 'willow';
+  saved.personality = 'warm';
+}
 async function wire() {
   const now = Date.now;
   let time = now();
@@ -200,7 +233,7 @@ async function main() {
   globalThis.fetch = fake;
   media._setDeps({ keys: { get: () => key }, settings: { of: () => ({ get: () => saved }) },
     usage: { FEATURES: ['voice'], capGate: async g => { gates.push(g); return capped ? 'stop' : 'ok'; }, record: r => rows.push(r) } });
-  try { await wire(); await authority(); await channels(); }
+  try { styles(); await wire(); await authority(); await channels(); }
   finally { globalThis.fetch = original; media._setDeps(null); }
   console.log('Live voice checks ok');
 }

@@ -5,15 +5,16 @@ const prices = Object.freeze({
   'gpt-live-1.2': { active: .05, standby: .02 },
   'gemini-live-duplex-1': { active: .09, standby: .02 }
 });
-function session(model, settings, instructions, tools) {
+function session(model, settings, rules, tools, style = '') {
+  const instructions = rules + style;
   if (model === 'gpt-live-1.2') return { model, store: false, instructions,
-    audio: { output: { voice: 'marin' } }, speech_eagerness: settings.replyEagerness || 'medium',
+    audio: { output: { voice: settings.liveVoice || 'marin' } }, speech_eagerness: settings.replyEagerness || 'medium',
     ...(settings.standby && { wake_policy: { type: 'speech', vad_threshold: .5 }, idle_timeout_s: 15 }),
     delegation: { type: 'responses', responses: { model: BACKEND, instructions, tools, tool_choice: 'auto', parallel_tool_calls: false } }
   };
   const frequency = settings.chimeIn ? 'HIGH.' : 'LOW.';
   return { model, store: false,
-    system_instruction: [instructions, 'Model backchannel frequency: ' + frequency, 'Model interruption frequency: ' + frequency].join('\n'),
+    system_instruction: [rules, 'Model backchannel frequency: ' + frequency, 'Model interruption frequency: ' + frequency].join('\n') + style,
     generation_config: { thinking_level: 'low', speech_config: [{ voice: 'Fola', language: 'en-US' }],
       ...(settings.standby && { audio_config: { standby_config: { idle_timeout_seconds: 15 } } }) },
     tools: tools.filter(t => t.name !== 'ask_agent')

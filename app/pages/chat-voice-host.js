@@ -245,7 +245,6 @@
       const previous = preferences; preferences = next;
       if (previous && next.voiceEngine !== engine) { stop(); engine = next.voiceEngine; paintEngine(); }
       if ((client || connecting) && ['realtimeModel', 'liveModel', 'pushToTalk', 'replyEagerness', 'standby', 'chimeIn'].some(k => previous?.[k] !== next[k])) { status('Start voice mode again to use the new settings'); stop(); }
-      else if (client && previous?.realtimeVoice !== next.realtimeVoice) client.update?.({ type: 'realtime', audio: { output: { voice: next.realtimeVoice } } });
     });
     api.on('voice:closed', stop);
     api.on('voice:realtime-output', e => { if (callId && e.callId === callId && client?.listen) client.event(e); });

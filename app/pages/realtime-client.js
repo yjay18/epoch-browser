@@ -84,12 +84,6 @@
           send({ type: 'response.create' }); update('thinking');
         }
       },
-      update(session) {
-        // Main owns instructions and tools. The renderer can change only the offered voice.
-        const voice = session?.audio?.output?.voice;
-        if (Object.keys(session || {}).some(k => !['type', 'audio'].includes(k)) || typeof voice !== 'string' || !/^[a-z]{1,24}$/.test(voice)) return;
-        send({ type: 'session.update', session: { type: 'realtime', audio: { output: { voice } } } });
-      },
       async confirm(allow) {
         if (!active || !pending) return;
         const p = pending; pending = null; update('thinking');
