@@ -176,7 +176,7 @@ async function realtimeEvents() {
 function settings() {
   const path = require('node:path'), dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'epoch-media-migration-'));
   try {
-    const kept = { speed: 1.75, voice: 'system:Fixture', captionsLanguage: 'fr', translateTo: 'en', siteCaptions: true,
+    const kept = { speed: 1.75, voice: 'system:Fixture', geminiVoice: 'Kore', captionsLanguage: 'fr', translateTo: 'en', siteCaptions: true,
       realtimeVoice: 'ash', voiceEngine: 'realtime', realtimeMaxMinutes: 7, naturalVoice: false, notesSaveTranscript: false, describeMissingAlt: true };
     const models = { sttModel: 'gpt-transcribe', ttsModel: 'gpt-realtime-2.1-mini', imageModel: 'gpt-image-2.6-flare', realtimeModel: 'gpt-realtime-2.1' };
     const load = values => {
@@ -186,6 +186,15 @@ function settings() {
     };
     assert.deepEqual(load({ sttModel: 'whisper-1', ttsModel: 'tts-1-hd', imageModel: 'gpt-image-1.5', realtimeModel: 'gpt-realtime-mini' }), { ...kept, ...models });
     for (const key of Object.keys(models)) assert.deepEqual(load({ [key]: 'unknown-model' }), { ...kept, ...models });
+    const gemini = { sttModel: 'gemini-transcribe-1', ttsModel: 'gemini-3.8-flash-lite-tts', imageModel: 'gemini-3.1-flash-lite-image', geminiVoice: 'Sulafat' };
+    assert.deepEqual(load({ ...gemini, realtimeModel: 'unknown' }), { ...kept, ...models, ...gemini });
+    assert.deepEqual(load({ geminiVoice: undefined }), { ...kept, ...models });
+    assert.equal(new Set(config.GEMINI_VOICES).size, 30);
+    assert.throws(() => config.validate({ geminiVoice: 'marin' }));
+    assert.equal(config.modelFor('ttsModel', gemini.ttsModel, ['openai']), models.ttsModel);
+    assert.equal(config.modelFor('imageModel', models.imageModel, ['gemini']), 'gemini-nano-banana-3');
+    assert.equal(config.modelFor('ttsModel', gemini.ttsModel, ['openai', 'gemini']), gemini.ttsModel);
+    assert.equal(config.modelFor('sttModel', models.sttModel, []), undefined);
     assert.deepEqual(load({ voice: 'nova', realtimeVoice: 'onyx', imageModel: 'gpt-image-2.6-sunburst' }),
       { ...kept, ...models, voice: 'alloy', realtimeVoice: 'marin', imageModel: 'gpt-image-2.6-sunburst' });
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
