@@ -1,7 +1,7 @@
 // Pure Node: synthetic keys/buffers, in-memory settings, local HTTP only. No Electron, Keychain or owner folders.
 'use strict';
 const assert = require('node:assert/strict'), media = require('../media-ai'), config = require('../media-config');
-const { create, PNG, MP3 } = require('./media-fake');
+const { create, PNG, PCM } = require('./media-fake');
 function fixture() {
   const real = require('../providers'), saved = { ...config.DEFAULTS }, ai = { provider: 'openai', model: 'gpt-4o-mini', mode: 'paid' }, rows = [], gates = [], rejected = [], keys = new Set(['openai', 'anthropic']);
   let capped = false;
@@ -13,9 +13,9 @@ function fixture() {
 async function selfcheck() {
   const f = fixture(), oldFetch = globalThis.fetch;
   media._setDeps(f.dependencies);
-  globalThis.fetch = async (url, opts) => { assert.equal(new URL(url).host, 'api.openai.com'); assert.equal(opts.redirect, 'error'); assert.equal(opts.headers.Authorization, 'Bearer synthetic-secret'); return new Response(MP3); };
+  globalThis.fetch = async (url, opts) => { assert.equal(new URL(url).host, 'api.openai.com'); assert.equal(opts.redirect, 'error'); assert.equal(opts.headers.Authorization, 'Bearer synthetic-secret'); assert.equal(new URL(url).pathname, '/v1/audio/transcriptions'); return Response.json({ text: 'Fixture' }); };
   try {
-    assert.equal((await media.speak({ id: 'fake' }, { text: 'Hello', feature: 'voice' })).ok, true);
+    assert.equal((await media.transcribe({ id: 'fake' }, { audio: PCM, mime: 'audio/wav', feature: 'voice' })).ok, true);
     assert.equal(f.rows[0].est, true);
     const freeDeps = {
       ...f.dependencies,
@@ -50,6 +50,14 @@ async function audioChecks() {
   await window.EpochAudio.play(new Uint8Array([1])).finished;
   await window.EpochAudio.fromStream({ getTracks: () => [{ stop: () => stopped++ }] }); assert.equal(stopped, 1);
   let closed = 0; await window.EpochAudio.openMic({ pushToTalk: true, onClose: () => closed++ }); listeners.blur(); assert.equal(closed, 1);
+  // Only a second isolated VM with a stub Audio constructor takes the playback branch.
+  const sink = { play: async () => {}, pause() {} }, host = { ...window, epochMedia: { capabilities: async () => ({ ok: true, isTest: false }) } };
+  let format, revoked = false;
+  vm.runInNewContext(fs.readFileSync(require.resolve('../pages/audio-capture'), 'utf8'), { ...sandbox, window: host,
+    Audio: function () { return sink; }, URL: { createObjectURL(blob) { format = blob.type; return 'blob:fixture'; }, revokeObjectURL() { revoked = true; } } });
+  const player = host.EpochAudio.play(PCM, { speed: 1.5 }); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(format, 'audio/wav'); assert.equal(sink.playbackRate, 1.5); player.setSpeed(.75); assert.equal(sink.playbackRate, .75);
+  player.setSpeed(5); assert.equal(sink.playbackRate, .75); player.stop(); await player.finished; assert(revoked);
   window.EpochAudio.fake([.2, .2, 0]); const fake = await window.EpochAudio.openMic({}); assert(fake.fake); window.EpochAudio.close(); assert.equal(mic, 0); assert.equal(sound, 0);
 }
 async function ipcChecks() {
@@ -101,11 +109,30 @@ async function main() {
     assert.equal(fx.requests.at(-1).fields.find(x => x.name === 'file').size, 4);
     assert.equal(fx.requests.at(-1).headers.authorization, undefined); assert(fx.requests.at(-1).authPresent);
     assert.equal(f.rows.at(-1).feature, 'captions'); assert.equal(f.rows.at(-1).provider, 'openai'); assert.equal(f.rows.at(-1).usd, 2 / 60 * media.PRICES.transcribePerMin);
-    r = await media.speak(P, { text: 'Hello there.', feature: 'voice' }); assert(r.audio.equals(MP3)); assert.equal(f.rows.at(-1).usd, 12 / 1000 * media.PRICES.ttsPer1kChars);
-    assert.equal(fx.requests.at(-1).json.response_format, 'mp3');
+    const speak = extra => media.speak(P, { text: 'Read this.', feature: 'voice', voice: 'cedar', speed: 1.75, ...extra });
+    r = await speak(); assert(r.ok); assert.equal(r.mime, 'audio/wav'); assert(r.audio.subarray(44).equals(PCM));
+    assert.equal(r.audio.readUInt16LE(22), 1); assert.equal(r.audio.readUInt32LE(24), 24000); assert.equal(r.audio.readUInt16LE(34), 16);
+    const auth = fx.requests.at(-1); assert.equal(auth.path, '/v1/realtime/client_secrets'); assert(auth.authPresent);
+    const session = auth.json.session;
+    assert.equal(session.model, 'gpt-realtime-2.1-mini'); assert.equal(session.type, 'realtime'); assert.deepEqual(session.tools, []);
+    assert.deepEqual(session.audio.output, { voice: 'cedar', format: { type: 'audio/pcm', rate: 24000 } });
+    assert.deepEqual(session.output_modalities, ['audio']); assert.equal(session.audio.input.turn_detection, null);
+    assert.match(session.instructions, /verbatim/); assert(!session.instructions.includes('Read this.')); assert.equal(fx.speech[0].length, 10);
+    const cost = f.rows.at(-1); assert.equal(cost.model, session.model); assert.equal(cost.est, false); assert.equal(cost.inTokens, 100);
+    assert.equal(cost.outTokens, 50); assert(Math.abs(cost.usd - .000884) < 1e-12);
+    const count = fx.requests.length; f.cap(true); assert.equal((await speak()).error, 'cap'); f.cap(false);
+    assert.equal((await speak({ voice: 'nova' })).error, 'bad-input'); assert.equal(fx.requests.length, count);
+    fx.speechMode('estimate'); assert((await speak()).ok); assert(f.rows.at(-1).est); assert.equal(f.rows.at(-1).usd, f.gates.at(-1).usd);
+    for (const mode of ['error', 'partial', 'malformed']) {
+      fx.speechMode(mode); const bad = await speak(); assert.equal(bad.error, 'api'); assert(!bad.audio && !JSON.stringify(bad).includes('synthetic'));
+    }
+    fx.speechMode('stall'); const stop = new AbortController(), expected = fx.speech.length + 1;
+    const stalled = speak({ signal: stop.signal });
+    for (let n = 0; n < 200 && fx.speech.length < expected; n++) await new Promise(resolve => setTimeout(resolve, 10));
+    stop.abort(); assert.equal((await stalled).error, 'aborted'); assert.equal(fx.speech.length, expected); fx.speechMode('ok');
     r = await media.generateImage(P, { prompt: 'A dot', size: '1536x1024', feature: 'image' }); assert(r.png.equals(PNG)); assert.equal(f.rows.at(-1).usd, media.PRICES.imagePerSize['1536x1024']);
     r = await media.editImage(P, { image: PNG, mime: 'image/png', mask: PNG, prompt: 'An orange dot', feature: 'image' }); assert(r.png.equals(PNG)); assert(fx.requests.at(-1).fields.some(x => x.name === 'mask' && x.size === PNG.length));
-    assert(f.rows.every(x => x.est && x.profile === P.id));
+    assert(f.rows.every(x => (x.feature === 'voice' || x.est) && x.profile === P.id));
     let before = fx.requests.length; f.cap(true); assert.equal((await trans()).error, 'cap'); assert.equal(fx.requests.length, before); f.cap(false);
     assert.equal((await trans({ mime: 'video/mp4' })).error, 'bad-input'); assert.equal((await trans({ audio: Buffer.alloc(media.MAX_AUDIO + 1) })).error, 'bad-input');
     for (const [status, error] of [[401, 'no-key'], [429, 'quota'], [500, 'api']]) { fx.fail(status, 'synthetic-secret'); r = await trans(); assert.equal(r.error, error); assert(!JSON.stringify(r).includes('synthetic-secret')); }

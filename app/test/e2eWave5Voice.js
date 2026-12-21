@@ -35,6 +35,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     const player = owner.readAloudView.webContents, R = js => player.executeJavaScript(js, true);
     await until(() => R("!!document.querySelector('#readPlay svg')"));
     check('Wave 5 Voice reading state shows pause and named speed', !!await until(() => R("document.getElementById('readPlay').getAttribute('aria-label')==='Pause' && document.getElementById('readSpeed').selectedOptions[0].textContent.endsWith('×')")));
+    check('Wave 5 Voice reads through a main-process Realtime socket', !!await until(() => fake.speech.length > 0));
     const data = await invoke('read-aloud:data', player, {});
     check('Wave 5 Voice read aloud excludes password card OTP and hidden text', data.ok && ['PASSWORD-VOICE-TRAP', '4111111111111111', 'OTP-VOICE-TRAP', 'HIDDEN-VOICE-TRAP'].every(s => !data.text.includes(s)));
     const high = () => tabs.wcOf(web).executeJavaScriptInIsolatedWorld(1009, [{ code: "CSS.highlights.get('epoch-read-aloud')?.size || 0" }]);

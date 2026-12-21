@@ -534,6 +534,7 @@
         "print.js",
         "read-aloud-page.js",
         "read-aloud.js",
+        "realtime-speech.js",
         "shell/captions.css",
         "shell/captions.js",
         "shell/listen.js",

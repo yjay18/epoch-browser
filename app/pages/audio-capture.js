@@ -209,10 +209,13 @@
       return capture;
     } catch (e) { closeSession(); if (began === epoch) media.stop?.().catch(() => {}); throw e; }
   }
-  function play(arrayBuffer, { onEnd } = {}) {
+  function play(arrayBuffer, { onEnd, speed = 1 } = {}) {
     let stopped = false, paused = false, audio, url, resolve;
     const finished = new Promise(r => { resolve = r; });
-    const player = { finished, pause() { paused = true; audio?.pause(); }, resume() { paused = false; if (audio && !stopped) audio.play().catch(() => player.stop()); }, stop() {
+    const player = { finished, setSpeed(value) {
+      if (!Number.isFinite(value) || value < .75 || value > 2) return;
+      speed = value; if (audio) audio.playbackRate = value;
+    }, pause() { paused = true; audio?.pause(); }, resume() { paused = false; if (audio && !stopped) audio.play().catch(() => player.stop()); }, stop() {
       if (stopped) return; stopped = true; audio?.pause(); if (audio) audio.src = ''; if (url) URL.revokeObjectURL(url); players.delete(player); resolve(); onEnd?.();
     } };
     players.add(player);
@@ -220,7 +223,7 @@
       try {
         if (await testMode() || stopped) { player.stop(); return; }
         if (!(arrayBuffer instanceof ArrayBuffer || arrayBuffer instanceof Uint8Array) || arrayBuffer.byteLength > 25 * 1024 * 1024) { player.stop(); return; }
-        url = URL.createObjectURL(new Blob([arrayBuffer], { type: 'audio/mpeg' })); audio = new Audio(url);
+        url = URL.createObjectURL(new Blob([arrayBuffer], { type: 'audio/wav' })); audio = new Audio(url); player.setSpeed(speed);
         audio.onended = audio.onerror = () => player.stop(); if (!paused) await audio.play();
       } catch { player.stop(); }
     })();

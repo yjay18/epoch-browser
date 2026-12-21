@@ -252,6 +252,7 @@ Epoch style for site captions defaults off and is separate from transcription. A
 - [print.js](../../print.js) — Print, Save as PDF, the built-in PDF viewer flag and the macOS spellchecker in web forms &#40;with its context-menu entries&#41;.
 - [read-aloud-page.js](../../read-aloud-page.js) — Isolated world 1009, beside Reader&#39;s closed root. No website bridge, attributes, control values or HTML sinks.
 - [read-aloud.js](../../read-aloud.js) — Owner-only read-aloud extraction and player lifetime. Text stays in memory; the website never receives media IPC.
+- [realtime-speech.js](../../realtime-speech.js) — Main-only, one tool-free Realtime response per reading chunk. No microphone or conversation history.
 - [shell/captions.css](../../shell/captions.css) — Native plates fill their views; the options popover is a separate tight view, never transparent padding.
 - [shell/captions.js](../../shell/captions.js) — Trusted native captions overlay. No page JS, HTML or audio reaches a model from this renderer.
 - [shell/listen.js](../../shell/listen.js) — Chosen-tab recording indicators and owner entry points. This script lives only in Epoch&#39;s shell.

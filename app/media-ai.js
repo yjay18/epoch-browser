@@ -14,7 +14,9 @@ const imageCost = (textIn, imageIn, imageOut) => (5 * textIn + 8 * imageIn + 30 
 // square medium PNG (1.5 times that for wide/tall) and 4K source tokens per edit.
 const square = imageCost(1000, 0, 1536), rectangle = imageCost(1000, 0, 2304);
 const PRICES = Object.freeze({
-  transcribePerMin: .0045, realtimeTranscribePerMin: .017, ttsPer1kChars: .015,
+  transcribePerMin: .0045, realtimeTranscribePerMin: .017,
+  // About 1,000 characters/min, 20 output audio tokens/sec, plus text and a margin for short prompts.
+  ttsPer1kChars: .030,
   imagePerSize: Object.freeze({ '1024x1024': square, '1536x1024': rectangle, '1024x1536': rectangle }), editPerImage: imageCost(1000, 4096, 2304),
   realtime: Object.freeze({
     'gpt-realtime-2.1': Object.freeze({ floorPerMin: .10, est: true, audioIn: 32, audioOut: 64, textIn: 4, textOut: 24, cachedAudioIn: .40, cachedTextIn: .40 }),
@@ -101,6 +103,7 @@ async function gate(P, opts, signal, job, provider, usd) {
 function record(P, opts, model, usd, extra = {}) { deps().usage.record({ provider: 'openai', model, feature: opts.feature, profile: P.id, transient: !!P.incognito, inTokens: 0, outTokens: 0, usd, est: true, ...extra }); }
 async function post(P, opts, signal, job, route, body, model, estimate, read) {
   const e = openai(P); if (!e.key) return failure('no-key');
+  if (opts.isTest && !e.base.startsWith('http:')) return failure('api');
   await gate(P, opts, signal, job, 'openai', estimate);
   let charged = 0, usage;
   try {
@@ -112,7 +115,7 @@ async function post(P, opts, signal, job, route, body, model, estimate, read) {
       return failure(r.status === 429 ? 'quota' : 'api');
     }
     charged = estimate;
-    const result = await read(r, (usd, tokens) => { charged = usd; usage = tokens; });
+    const result = await read(r, (usd, tokens) => { charged = usd; usage = tokens; }, e);
     if ([result.text, result.revisedPrompt].some(text => typeof text === 'string' && text.includes(e.key))) return failure('api');
     for (const k of ['text', 'revisedPrompt', 'language']) if (typeof result[k] === 'string') result[k] = secret.redact(result[k]);
     try { deps().providers.keyAccepted(e.slot, P); } catch {}
@@ -160,8 +163,24 @@ function speak(P, opts = {}) {
   return run(P, opts, async (signal, job) => {
     const s = settings(P), voice = opts.voice ?? s.voice, speed = opts.speed ?? s.speed;
     if (!textOk(opts.text, 4000) || !config.VOICES.includes(voice) || typeof speed !== 'number' || !Number.isFinite(speed) || speed < .75 || speed > 2 || !optionalText(opts.instructions, 4000)) return failure('bad-input');
-    return post(P, opts, signal, job, '/audio/speech', { model: s.ttsModel, input: opts.text, voice, speed, response_format: 'mp3', ...(opts.instructions && s.ttsModel === 'gpt-4o-mini-tts' ? { instructions: opts.instructions } : {}) }, s.ttsModel, opts.text.length / 1000 * PRICES.ttsPer1kChars, async r => {
-      const audio = Buffer.from(await r.arrayBuffer()); if (!audio.length || audio.length > MAX_AUDIO) throw Error(); return { audio, mime: 'audio/mpeg' };
+    const speech = require('./realtime-speech'), model = s.ttsModel;
+    const estimate = Math.max(50, opts.text.length) / 1000 * PRICES.ttsPer1kChars;
+    return post(P, opts, signal, job, '/realtime/client_secrets', { session: speech.session(model, voice) }, model, estimate, async (r, price, endpoint) => {
+      price(0); // Minting a short-lived secret alone produces no speech.
+      const body = await r.text();
+      if (body.length > 64000) throw Error();
+      const j = JSON.parse(body), token = j.value || j.client_secret?.value;
+      if (!textOk(token, 4096) || token.includes(endpoint.key)) throw Error();
+      require('./settings-store').requireAI();
+      return speech.read({ base: endpoint.base, model, token, text: opts.text, signal, maxBytes: MAX_AUDIO,
+        onSend: () => price(estimate),
+        onUsage: usage => {
+          const tokens = require('./pages/realtime-client').usageTokens(usage);
+          if (!tokens || !tokens.audioOut) return;
+          const usd = realtimeUsageCost(model, tokens);
+          if (usd !== null) price(usd, { inTokens: usage.input_tokens, outTokens: usage.output_tokens, est: false });
+        }
+      });
     });
   });
 }

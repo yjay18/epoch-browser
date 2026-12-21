@@ -46,7 +46,7 @@ function register(ctx) {
       const token = typeof p.confirmationToken === 'string' && s.tokens.get(p.confirmationToken);
       if (!require('./incognito').aiOn(P) || !token || token.P !== P || token.operation !== operation || token.until < Date.now()) return denied('Confirm this use in your private window');
     }
-    const args = { ...p }; delete args.confirmationToken; delete args.signal;
+    const args = { ...p, isTest: !!ctx.isTest }; delete args.confirmationToken; delete args.signal;
     if (!require('./usage').FEATURES.includes(args.feature)) return denied('Choose a media feature');
     if (operation === 'transcribe') { args.audio = binary(p.audio, media.MAX_AUDIO); if (!args.audio) return denied('Audio must be 25 MB or less'); }
     if (operation === 'edit-image') { args.image = binary(p.image, media.MAX_IMAGE); if (!args.image) return denied('Images must be 20 MB or less'); if (p.mask !== undefined) { args.mask = binary(p.mask, media.MAX_IMAGE); if (!args.mask) return denied('Masks must be 20 MB or less'); } }

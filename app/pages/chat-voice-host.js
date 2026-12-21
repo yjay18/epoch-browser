@@ -36,7 +36,7 @@
         if (preferences.naturalVoice && caps.naturalVoice && !preferences.voice.startsWith('system:')) {
           const result = await media.speak({ text: chunk.text, voice: preferences.voice, speed: preferences.speed, feature: 'voice', confirmationToken: naturalToken });
           if (!result.ok) return { ok: false, message: result.message }; if (g !== epoch) return false;
-          playback = window.EpochAudio.play(result.audio); await playback.finished;
+          playback = window.EpochAudio.play(result.audio, { speed: preferences.speed }); await playback.finished;
         } else if (!await new Promise(resolve => {
           if (caps.isTest) return resolve(true);
           const locals = window.speechSynthesis?.getVoices().filter(v => v.localService) || [], voice = locals.find(v => 'system:' + v.name === preferences.voice) || locals[0];

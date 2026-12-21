@@ -3,11 +3,12 @@
 (function (root) {
   function sentences(text) {
     if (typeof text !== 'string' || text.length > 200000) return [];
-    const out = [];
+    // Keep uninterrupted passages short enough to prefetch and play one Realtime response at a time.
+    const out = [], max = 800;
     for (const m of text.matchAll(/[^.!?。！？\n]+(?:[.!?。！？]+["'”’)]*)?|\S+/gu)) {
       let start = m.index, value = m[0]; const trim = value.length - value.trimStart().length; start += trim; value = value.trim();
       while (value) {
-        let cut = Math.min(4000, value.length); if (cut < value.length) { const space = value.lastIndexOf(' ', cut); if (space > 2000) cut = space; if (/[\uD800-\uDBFF]/.test(value[cut - 1])) cut--; }
+        let cut = Math.min(max, value.length); if (cut < value.length) { const space = value.lastIndexOf(' ', cut); if (space > max / 2) cut = space; if (/[\uD800-\uDBFF]/.test(value[cut - 1])) cut--; }
         const part = value.slice(0, cut).trimEnd(); if (part) out.push({ text: part, start, end: start + part.length });
         value = value.slice(cut); const skip = value.length - value.trimStart().length; start += cut + skip; value = value.trimStart();
       }

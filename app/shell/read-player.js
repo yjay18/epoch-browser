@@ -45,7 +45,7 @@
         if (turn !== generation) return;
         if (!r.ok) { pause(); status(r.message); await media.stop(); return; }
         if (at + 1 < chunks.length) next = { at: at + 1, promise: request(at + 1) };
-        player = window.EpochAudio.play(r.audio); if (paused) player.pause(); await player.finished;
+        player = window.EpochAudio.play(r.audio, { speed: Number($('readSpeed').value) }); if (paused) player.pause(); await player.finished;
       } else {
         const ok = await new Promise(resolve => {
           speechResolve = resolve;
@@ -71,7 +71,11 @@
   };
   const jump = offset => { pause(); at = Math.max(0, Math.min(chunks.length - 1, offset)); play(); };
   $('readBack').onclick = () => jump(at - 1); $('readNext').onclick = () => jump(at + 1);
-  $('readSpeed').onchange = $('readVoice').onchange = () => { pause(); play(); };
+  $('readVoice').onchange = () => { pause(); play(); };
+  $('readSpeed').onchange = () => {
+    if ($('readVoice').value === 'natural') player?.setSpeed(Number($('readSpeed').value));
+    else { pause(); play(); }
+  };
   $('readClose').onclick = stop;
   api.onJump(({ offset }) => jump(core.position(chunks, offset)));
   api.onLook(look => { const bg = look.tokens?.bg; if (bg) document.documentElement.style.setProperty('--bg', bg); for (const key of ['fg', 'muted', 'line', 'accent']) if (look.tokens?.[key]) document.documentElement.style.setProperty('--' + key, look.tokens[key]); document.body.classList.toggle('light', look.tokens?.['color-scheme'] === 'light'); });

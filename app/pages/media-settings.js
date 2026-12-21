@@ -54,7 +54,7 @@
       const r = await media.speak({ text: sample, voice: value.voice, speed: value.speed, feature: 'voice' });
       if (turn !== generation) return;
       if (!r.ok) { status(r.message); return; }
-      player = window.EpochAudio.play(r.audio); await player.finished;
+      player = window.EpochAudio.play(r.audio, { speed: value.speed }); await player.finished;
     } catch { status('The sample could not play'); }
     finally { if (turn === generation) $('mediaSample').disabled = false; }
   };

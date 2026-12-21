@@ -119,7 +119,7 @@ async function realtime() {
     for (let i = 0; i < 6; i++) { media.realtimeHeartbeat(P, { callId: mini }); await advance(10000); }
     near(total() - start, .03); a(ended.at(-1).includes('time limit')); a(server.requests.some(r => r.path.endsWith('/' + mini + '/hangup')));
     f.settings.realtimeMaxMinutes = 30; const live = await connect();
-    await media.speak(P, { text: 'Hello', feature: 'voice' }); a(f.gates.at(-1).usd > 5 / 1000 * media.PRICES.ttsPer1kChars, 'other calls reserve live call budget');
+    a((await media.speak(P, { text: 'Hello', feature: 'voice' })).ok); a(f.gates.at(-1).usd > 50 / 1000 * media.PRICES.ttsPer1kChars, 'other calls reserve live call budget');
     let hangupAuthorization; const fetch = globalThis.fetch; f.value.keys.get = () => 'replacement-synthetic-credential';
     try { globalThis.fetch = (url, init) => { if (url.endsWith('/hangup')) hangupAuthorization = init.headers.Authorization; return fetch(url, init); }; await media.realtimeHangup(P, { callId: live }); } finally { globalThis.fetch = fetch; } a.equal(hangupAuthorization, 'Bearer synthetic-provider-credential', 'hangup keeps the call credential after key rotation'); a.equal(timers.size, 0);
     const incognito = require('../incognito'), Pi = { id: 'incognito-rt-test', incognito: true, parent: P };
