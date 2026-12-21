@@ -344,6 +344,10 @@
   <section id="s-media" aria-labelledby="h-media">
     <h2 id="h-media"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-media-body"><span class="n">15</span><span class="media-section-icon" aria-hidden="true"></span>Voice and images<span class="section-status sub"></span></button></h2>
     <div id="s-media-body" class="section-body"><div class="body">
+      <div id="mediaPersonality" class="media-controls" hidden>
+        <label for="personality">Personality<select id="personality" class="field"></select></label>
+        <label for="customPersonality" hidden>Custom style<textarea id="customPersonality" class="field" rows="3" autocomplete="off" spellcheck="false"></textarea></label>
+      </div>
       <h3>Read aloud</h3><div class="actions"><button id="mediaAddKey" class="btn quiet" type="button">Add key</button></div>
       <label class="switch-row"><span class="label">Natural voice</span><input id="mediaNaturalVoice" class="switch" role="switch" type="checkbox"></label>
       <div class="media-controls"><label for="mediaVoice">Voice<select id="mediaVoice" class="field"></select></label><label for="mediaSpeed"><span class="media-speed-label">Speed <output id="mediaSpeedValue" for="mediaSpeed">1×</output></span><input id="mediaSpeed" type="range" min="0.75" max="2" step="0.05" value="1"></label></div>

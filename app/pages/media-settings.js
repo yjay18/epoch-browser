@@ -11,13 +11,36 @@
   } };
   if (!api || !media || !config) return;
   const status = text => { $('mediaStatus').textContent = text || ''; };
+  function apply(next) {
+    // Saving on blur must not replace the button or picker the owner just clicked.
+    const textOnly = value && Object.keys(next).every(k => k === 'customPersonality' || next[k] === value[k]);
+    value = next;
+    if (textOnly) personality(); else render();
+  }
   async function save(patch) {
     if (!value) return { ok: false };
-    const result = await api.settings.set('media', { ...value, ...patch });
-    if (result.ok) { value = result.value; render(); status('Saved'); } else status(result.message || 'Settings could not save');
+    const fields = Object.keys(patch);
+    const result = fields.length === 1 ? await api.settings.set('media.' + fields[0], patch[fields[0]])
+      : await api.settings.set('media', { ...value, ...patch });
+    if (result.ok) { apply(result.value); status('Saved'); } else status(result.message || 'Settings could not save');
     return result;
   }
   const option = (v, label) => { const o = document.createElement('option'); o.value = v; o.textContent = label; return o; };
+  const custom = $('customPersonality');
+  custom.maxLength = config.STYLE_LIMIT;
+  $('personality').replaceChildren(...config.PERSONALITIES.map(v => option(v, v[0].toUpperCase() + v.slice(1))));
+  $('personality').onchange = () => save({ personality: $('personality').value });
+  custom.onblur = async () => {
+    if (custom.value === value.customPersonality) return;
+    const result = await save({ customPersonality: custom.value });
+    if (!result.ok && document.activeElement !== custom) custom.value = value.customPersonality;
+  };
+  function personality() {
+    $('mediaPersonality').hidden = !capabilities?.realtime;
+    $('personality').value = value.personality;
+    custom.closest('label').hidden = value.personality !== 'custom';
+    if (document.activeElement !== custom) custom.value = value.customPersonality;
+  }
   function models() {
     const available = capabilities?.providers || [];
     $('mediaModelsTitle').hidden = $('mediaModels').hidden = !available.length;
@@ -49,7 +72,7 @@
   function render() {
     if (!value) return;
     $('mediaNaturalVoice').checked = value.naturalVoice; $('mediaSpeed').value = value.speed; $('mediaSpeed').style.setProperty('--range-fill', ((value.speed - .75) / 1.25 * 100) + '%'); $('mediaSpeedValue').textContent = value.speed + '×';
-    models(); voices();
+    personality(); models(); voices();
     renderSlots();
   }
   async function refresh() {
@@ -93,7 +116,7 @@
     $(key).onchange = () => { if (key === 'ttsModel') stop(); save({ [key]: $(key).value }); };
   }
   api.on('keys:update', refresh);
-  api.on('settings:changed', ({ key, value: next }) => { if (key === 'media') { value = next; render(); } });
+  api.on('settings:changed', ({ key, value: next }) => { if (key === 'media') apply(next); });
   window.speechSynthesis?.addEventListener('voiceschanged', voices);
   window.addEventListener('focus', refresh); window.addEventListener('pagehide', stop); window.addEventListener('beforeunload', stop);
   window.addEventListener('keydown', e => { if (e.key === 'Escape') stop(); });

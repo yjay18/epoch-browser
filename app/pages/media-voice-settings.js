@@ -18,7 +18,9 @@ window.EpochMediaSettings.register('media-voice', (container, { settings, capabi
     const row = document.createElement('label'), select = document.createElement('select');
     row.textContent = label; select.className = 'field'; select.id = field;
     for (const value of values) {
-      const o = document.createElement('option'); o.value = value; o.textContent = labelFor(value); select.append(o);
+      const o = document.createElement('option'); o.value = value; o.textContent = labelFor(value);
+      if (field === 'liveVoice' && config.LIVE_VOICE_INFO[value][2]) o.title = config.LIVE_VOICE_INFO[value][2];
+      select.append(o);
     }
     select.value = current; select.onchange = () => save({ [field]: select.value });
     row.append(select); controls.append(row);
@@ -33,8 +35,10 @@ window.EpochMediaSettings.register('media-voice', (container, { settings, capabi
   choice(role, live ? 'Live model' : 'Realtime model',
     (live ? config.LIVE_MODELS : config.REALTIME_MODELS).filter(m => providers.includes(config.provider(m))),
     model || '', value => value === 'gemini-live-duplex-1' ? value + ' (beta)' : value);
-  if (!live && model && config.provider(model) === 'openai') choice('realtimeVoice', 'Realtime voice', config.VOICES, settings.realtimeVoice);
   if (model && !duplex) {
+    if (live) choice('liveVoice', 'Live voice', config.LIVE_VOICES, settings.liveVoice, v => config.LIVE_VOICE_INFO[v].slice(0, 2).join(' · '));
+    else if (config.provider(model) === 'gemini') choice('geminiVoice', 'Realtime voice', config.GEMINI_VOICES, settings.geminiVoice);
+    else choice('realtimeVoice', 'Realtime voice', config.VOICES, settings.realtimeVoice, v => v[0].toUpperCase() + v.slice(1));
     if (live || !settings.pushToTalk) choice('replyEagerness', 'Reply eagerness', ['low', 'medium', 'high'], settings.replyEagerness, v => v[0].toUpperCase() + v.slice(1));
     toggle('pushToTalk', 'Push to talk');
   }

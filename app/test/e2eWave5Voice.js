@@ -76,6 +76,14 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     check('Live mode saves per profile', !!await until(() => settings.get('media').voiceEngine === 'live'));
     check('Live offers GPT timing and the beta duplex model', !!await until(() => swc.executeJavaScript(`!!document.querySelector('#liveModel option[value="gemini-live-duplex-1"]')?.textContent.includes('(beta)') &&
       !!document.querySelector('#replyEagerness') && !!document.querySelector('#pushToTalk') && !!document.querySelector('#standby') && !document.querySelector('#chimeIn, #realtimeVoice')`)));
+    check('GPT-Live shows Marin and all language voices', await swc.executeJavaScript(`(() => {
+      const el = document.querySelector('#liveVoice');
+      return el?.value === 'marin' && el.options.length === 39 && el.options[0].value === 'marin'
+        && el.querySelector('[value=luciernaga]').textContent === 'Luciérnaga · Spanish'
+        && el.querySelector('[value=willow]').title === 'Irish' && !document.querySelector('#geminiVoice');
+    })()`));
+    await swc.executeJavaScript("document.querySelector('#liveVoice').value='willow';document.querySelector('#liveVoice').dispatchEvent(new Event('change'));true");
+    check('GPT-Live saves the API voice name', !!await until(() => settings.get('media.liveVoice') === 'willow'));
     await swc.executeJavaScript("if(document.getElementById('liveModel')) { document.getElementById('liveModel').value='gemini-live-duplex-1';document.getElementById('liveModel').dispatchEvent(new Event('change')); } true");
     check('Duplex only offers chime in and standby', !!await until(() => swc.executeJavaScript("!!document.querySelector('#chimeIn') && !!document.querySelector('#standby') && !document.querySelector('#pushToTalk,#replyEagerness')")));
     settings.set('media', { ...saved.media, voiceEngine: 'standard' });
@@ -122,6 +130,12 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     await until(() => C("document.getElementById('voiceEngineMenu').querySelector('[data-engine=realtime]').getAttribute('aria-checked') === 'true'"));
     await C('epochVoiceChat.start()');
     check('Gemini Realtime uses the device-free PCM capture in chat', !!await until(() => C("epochVoiceChat.active() && !!document.querySelector('#voiceState .dot-audio-meter') && !document.getElementById('realtimeControls').hidden")));
+    settings.set('media.geminiVoice', 'Puck');
+    settings.set('media.personality', 'warm');
+    check('Changing voice and tone keeps the current session open', await C(`(async () => {
+      const { settings } = await epochChat.voiceState();
+      return settings.geminiVoice === 'Puck' && !('customPersonality' in settings) && epochVoiceChat.active();
+    })()`));
     await C("document.getElementById('realtimeMute').click();true");
     check('Gemini mute releases capture without ending the session', !!await until(() => C("epochVoiceChat.active() && !document.querySelector('#voiceState .dot-audio-meter')")));
     await C("document.getElementById('realtimeMute').click();true");

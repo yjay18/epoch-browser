@@ -4,6 +4,7 @@
 .media-controls[hidden] { display:none; }
 .media-controls label { display:flex; align-items:center; justify-content:space-between; gap:20px; min-height:var(--row-h,48px); padding:8px 0; border-top:1px solid var(--line); color:var(--fg); }
 .media-controls .field { flex:none; }
+#customPersonality.field { width:min(65%, 400px); }
 .media-controls input.field[type=number] { width:88px; }
 .media-engine-segments { display:inline-flex; gap:2px; padding:2px; margin:4px 0 12px; border-radius:var(--control-r,7px); background:var(--fill); }
 .media-engine-segments button, .media-engine-segments button.btn:not(.small) { height:26px; padding:0 14px; border-radius:5px; background:none; color:var(--muted); font-weight:500; transition:background var(--t-quick) var(--ease-std),color var(--t-quick); }
