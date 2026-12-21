@@ -181,6 +181,8 @@ Epoch style for site captions defaults off and is separate from transcription. A
 - [art.js](../../art.js) — Per-profile PNG library and owner-only art/editor IPC. Generated art never enters the shared plugin library.
 - [captions.js](../../captions.js) — Owner-only live sessions. All model work stays behind media-ai; captions never persist.
 - [dictation.js](../../dictation.js) — macOS system dictation for the chat composer. Electron 45 accepts Menu.sendActionToFirstResponder&#40;&#39;startDictation:&#39;&#41; without throwing &#40;probed in…
+- [gemini-live.js](../../gemini-live.js) — Main-only Gemini Live transport. Mint one constrained credential per socket and expose neither to a page.
+- [gemini-transcription.js](../../gemini-transcription.js) — Verbatim Gemini segments. Keep ids and PCM offsets monotonic across ten-minute socket boundaries.
 - [image-actions.js](../../image-actions.js) — Owner image actions and shell result card. Page bytes/answers stay bound to the exact window and document.
 - [image-describe.js](../../image-describe.js) — On-demand visible image descriptions. Snapshot bytes are always cropped from page-capture&#39;s masked frame.
 - [image-source.js](../../image-source.js) — Image fetches use the chosen tab&#39;s Chromium session through http.js/globalThis.fetch. Never execute SVG.

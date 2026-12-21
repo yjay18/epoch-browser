@@ -68,7 +68,7 @@ function register(ctx) {
       const result = await media.streamTranscription(P, { isTest: !!ctx.isTest, feature: 'voice', signal: ctrl.signal, segment: value => send(value), fallback: message => send({ fallback: true, message }), end: r => send({ ended: true, message: r.message }) });
       if (generation !== s.generation) { result.stop(); return { ok: false, error: 'aborted', message: 'Stopped' }; }
       if (!result.ok) return { ok: false, error: result.error, message: result.message };
-      s.stt = result; s.sttId = id; s.sttToken = p.confirmationToken; return { ok: true, id };
+      s.stt = result; s.sttId = id; s.sttToken = p.confirmationToken; return { ok: true, id, sampleRate: result.sampleRate };
     } finally { s.sttOpening = false; }
   }, ['chat', 'shell']);
   ctx.handle('media:stt-audio', (p, { profile: P, sender }) => {

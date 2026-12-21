@@ -273,6 +273,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/electron-lock.sh](../../test/electron-lock.sh) — Shared Node lock/leases for any Electron command &#40;ARCHITECTURE.md 113&#41;. test/electron-lock.sh ./node&#95;modules/.bin/electron e2e.js
 - [test/electron-watchdog-test.js](../../test/electron-watchdog-test.js) — Advance the runner clock without waiting twenty minutes or launching Electron.
 - [test/feedback.js](../../test/feedback.js) — Node feedback boundaries: payloads, long URLs, IDs, reply-to, error ring, redaction, sender, private mode and UI.
+- [test/gemini-live.js](../../test/gemini-live.js) — Device-free Gemini protocol checks. Only structural counters survive the fake HTTP and socket callbacks.
 - [test/history-scale.js](../../test/history-scale.js) — CPU work, calibrated in this process: a 20x larger history gets 80x the budget; quadratic growth needs about 400x. Warm both indices first; CPU…
 - [test/home-harness.js](../../test/home-harness.js) — Home readiness and scoped legacy City scenes for disposable screenshot/e2e profiles only.
 - [test/lab-native-probes.js](../../test/lab-native-probes.js) — Run ONLY by the main session, outside the builder sandbox. Every denied file is a throwaway fixture.

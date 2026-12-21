@@ -36,6 +36,7 @@
     live.add(controller);
     return controller;
   }
+  const pcmRate = opts => opts.sampleRate === 16000 ? 16000 : 24000;
   function fakeCapture(opts = {}, stream) {
     const node = meter(); let streaming = !!opts.onPCM, closed = false, captureStopped = false, time = 0, chunkTime = 0, bytes = [];
     const end = () => { if (!closed) { opts.onSpeechEnd?.(streaming ? null : new Blob(bytes.length ? bytes : [new Uint8Array([0, 1, 2])], { type: 'audio/webm;codecs=opus' })); bytes = []; } };
@@ -44,7 +45,7 @@
       push(sample) {
         if (closed || captureStopped) return;
         const level = Math.max(0, Math.min(1, typeof sample === 'number' ? sample : sample.level || 0)), ms = typeof sample === 'object' ? sample.ms || 100 : 100;
-        if (streaming || opts.onRecordedPCM) { const pcm = new Int16Array(Math.min(24000, Math.floor(ms * 24))); pcm.fill(Math.round(level * 32767)); const audio = new Uint8Array(pcm.buffer); opts.onRecordedPCM?.(audio); if (streaming) opts.onPCM(audio); }
+        if (streaming || opts.onRecordedPCM) { const pcm = new Int16Array(Math.min(pcmRate(opts), Math.floor(ms * pcmRate(opts) / 1000))); pcm.fill(Math.round(level * 32767)); const audio = new Uint8Array(pcm.buffer); opts.onRecordedPCM?.(audio); if (streaming) opts.onPCM(audio); }
         time += ms; chunkTime += ms; bytes.push(new Uint8Array([Math.round(level * 255)])); paint(node, level, opts); detect(level, ms);
         if (!streaming && chunkTime >= (opts.chunkMs || 1000)) { opts.onChunk?.(new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/webm;codecs=opus' })); chunkTime = 0; }
       },
@@ -115,7 +116,7 @@
       if (streaming && opts.onSpeechEnd && !opts.onRecordedPCM) startSpeech();
       const originalStart = opts.onSpeechStart;
       const detect = detector({ ...opts, onSpeechStart: () => { speaking = true; if (!speech && opts.onSpeechEnd && !opts.onRecordedPCM) startSpeech(); speechVoiced = true; originalStart?.(); } }, () => { speaking = false; if (streaming || opts.onRecordedPCM) opts.onSpeechEnd?.(null); if (speech?.state === 'recording') speech.stop(); });
-      context = new AudioContext({ sampleRate: 24000 }); const source = context.createMediaStreamSource(stream), analyser = context.createAnalyser();
+      context = new AudioContext({ sampleRate: pcmRate(opts) }); const source = context.createMediaStreamSource(stream), analyser = context.createAnalyser();
       if (opts.onPCM) {
         processor = context.createScriptProcessor(2048, 1, 1); const silent = context.createGain(); silent.gain.value = 0;
         source.connect(processor); processor.connect(silent); silent.connect(context.destination);
@@ -150,7 +151,7 @@
   // Caller arms the mic from an explicit owner start before entering this helper.
   async function transcribingMic(opts = {}) {
     const media = window.epochMedia, began = epoch;
-    let capture, id, ended = '', closed = false, queued = 0, rt = false, work = Promise.resolve(), tail = [], tailStart = 0, tailEnd = 0;
+    let capture, id, rate, ended = '', closed = false, queued = 0, rt = false, work = Promise.resolve(), tail = [], tailStart = 0, tailEnd = 0;
     function trimTail(end) {
       if (!Number.isSafeInteger(end) || end % 2 || end <= tailStart || end > tailEnd) return;
       while (tail.length && tailStart + tail[0].byteLength <= end) tailStart += tail.shift().byteLength;
@@ -161,7 +162,7 @@
       // A standalone WAV can start at the exact PCM commit boundary; WebM fragments cannot.
       if (!size || !parts.some(bytes => { const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength); for (let i = 0; i < bytes.byteLength; i += 2) if (Math.abs(v.getInt16(i, true)) > 492) return true; return false; })) return null;
       const header = new ArrayBuffer(44), v = new DataView(header), str = (at, text) => { for (let i = 0; i < text.length; i++) v.setUint8(at + i, text.charCodeAt(i)); };
-      str(0, 'RIFF'); v.setUint32(4, size + 36, true); str(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 24000, true); v.setUint32(28, 48000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, size, true);
+      str(0, 'RIFF'); v.setUint32(4, size + 36, true); str(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, size, true);
       return new Blob([header, ...parts], { type: 'audio/wav' });
     }
     const off = media.onSTT(p => {
@@ -176,11 +177,11 @@
       const r = await media.sttStart({ confirmationToken: opts.confirmationToken });
       if (began !== epoch || document.hidden && !await testMode()) { if (r.ok) media.sttStop(r.id); closeSession(); throw Error('Stopped'); }
       if (!r.ok && ['cap','aborted'].includes(r.error)) { closeSession(); throw Object.assign(Error(), { voiceMessage: r.message }); }
-      rt = r.ok; id = r.id;
+      rt = r.ok; id = r.id; rate = pcmRate(r);
       const armed = await media.armMic(opts.confirmationToken); if (!armed.ok || began !== epoch) { closeSession(); throw Object.assign(Error(), { voiceMessage: ended || armed.message || 'Stopped' }); }
       if (!rt) opts.onStatus?.('Realtime unavailable · using chunked transcription');
       const keepPCM = rt && !!opts.onSpeechEnd;
-      capture = await openMic({ ...opts,
+      capture = await openMic({ ...opts, sampleRate: rate,
         ...(keepPCM ? { onRecordedPCM: bytes => { tail.push(bytes); tailEnd += bytes.byteLength; if (tailEnd - tailStart > 25 * 1024 * 1024) capture?.close(); } } : {}),
         ...(rt ? { onPCM: audio => {
           if (closed || !rt) return;
