@@ -14,6 +14,61 @@ const SIZES = [[1280, 800], [1440, 900]];
 const MOTION = process.argv.includes('--motion'); // slow-motion frames (§76) only on request: they outlast the normal run's deadline
 const W3_ANSWERS = { rewrite: 'Hello world. Thanks for the quick note, see you on Friday.', space: 'The Fresnel lens guided ships past the reef at night [1], and keepers read the tide from a brass gauge [1].', video: '[0:01] A welcome at the harbour\n[0:20] The tide turns at the lighthouse\n[0:41] A short goodbye' };
 const EXPECTED_PNGS = 535;
+const DEFAULT_SHOT_CHUNKS = 4;
+// All 68 full-sweep 1280x800 passes in serial order with recounted approximate scene weights.
+const FULL_PASS_SPECS = [
+  ['pass3', 8], ['pass4', 8], ['pass45', 7, true], ['pass46', 5], ['pass5a', 6, true], ['pass5b', 13],
+  ['pass5c', 7], ['pass5d', 6], ['pass5e', 1], ['pass5f', 6, true], ['passD1', 7], ['pass6', 7],
+  ['passTabs', 6], ['passFS', 3], ['passExt', 3], ['passFill', 2],
+  ['passA', 13], ['passB', 4], ['passC', 7], ['passD', 7], ['passE', 5], ['passF', 9], ['passR4', 10],
+  ['passRestyle', 4], ['passWave2Nav', 6], ['passWave2Keys', 8], ['passWave2Apps', 7],
+  ['passWave3Guard', 4], ['passWave3Ai', 6], ['passWave3Import', 4], ['passWave4Layout', 9],
+  ['passWave4Sources', 5], ['passWave4Local', 9], ['passWave5Base', 2], ['passWave5Listen', 7],
+  ['passWave5Image', 7], ['passWave5Voice', 7],
+  ['passW6Tabs', 9], ['passW6Ui', 4], ['passW6Spaces', 2], ['passW6Downloads', 6], ['passW6Browse', 4],
+  ['passW6ChatUi', 4], ['passW6Widget', 1], ['passW6Mem', 3], ['passW6Aiset', 3], ['passW6Reasoning', 1],
+  ['passW6Sched', 2], ['passW6SchedPanel', 10], ['passW7Wview', 4], ['passW7Wcar', 4], ['passW7LabClean', 1],
+  ['passW7YesCards', 5], ['passW7Restyle', 2], ['passW8Restyle', 1], ['passW8Mention', 1], ['passW8Google', 2],
+  ['passW8Widgets', 6], ['passW28Designs', 15], ['passW8ChatView', 2], ['passW8Tabs2', 1],
+  ['passW9Docs', 55], ['passW26Settings', 40], ['passW75Menus', 9], ['passW76DrawText', 4],
+  ['passMaterials', 74], ['passAiOff', 11], ['passFeedback', 1]
+];
+function parseChunk(spec) {
+  if (!spec) return null;
+  const m = /^(\d+)\/(\d+)$/.exec(String(spec).trim());
+  if (!m) throw new Error('Invalid EPOCH_SHOT_CHUNK: ' + spec);
+  const index = Number(m[1]), total = Number(m[2]);
+  if (!Number.isInteger(index) || !Number.isInteger(total) || total < 1 || index < 1 || index > total)
+    throw new Error('Invalid EPOCH_SHOT_CHUNK: ' + spec);
+  return { index: index - 1, total };
+}
+function shotChunks(total = DEFAULT_SHOT_CHUNKS, specs = FULL_PASS_SPECS) {
+  if (!Number.isInteger(total) || total < 1 || total > specs.length)
+    throw new Error('Invalid shot chunk count: ' + total);
+  const totalWeight = specs.reduce((s, x) => s + x[1], 0);
+  const out = [];
+  let start = 0, doneWeight = 0;
+  for (let c = 0; c < total; c++) {
+    const remaining = total - c;
+    const maxEnd = specs.length - (remaining - 1);
+    if (c === total - 1) {
+      const items = specs.slice(start);
+      out.push({ index: c, total, passes: items.map(x => x[0]), weight: totalWeight - doneWeight });
+      break;
+    }
+    const target = (totalWeight - doneWeight) / remaining;
+    let w = 0, end = start;
+    while (end < maxEnd) {
+      const nextW = w + specs[end][1];
+      if (end > start && Math.abs(nextW - target) > Math.abs(w - target)) break;
+      w = nextW; end++;
+      if (w >= target) break;
+    }
+    out.push({ index: c, total, passes: specs.slice(start, end).map(x => x[0]), weight: w });
+    doneWeight += w; start = end;
+  }
+  return out;
+}
 function checkInventory(files) {
   const names = new Set(files.map(file => path.basename(file)));
   if (files.length !== EXPECTED_PNGS || names.size !== files.length)
@@ -26,6 +81,7 @@ function checkInventory(files) {
   }
 }
 const ONLY = process.env.EPOCH_SHOT_PASSES ? process.env.EPOCH_SHOT_PASSES.split(',').filter(Boolean) : null;
+const CHUNK = parseChunk(process.env.EPOCH_SHOT_CHUNK);
 const SETTLE_MS = 600; // a few frames after the DOM says ready; 300 ms caught stale frames on a loaded machine
 const TITLE = 'Account settings';
 const FIXTURE = `<!doctype html><html lang="en"><meta charset="utf-8"><title>${TITLE}</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23ff6a2b'/%3E%3Cpath d='M9 9h9a7 7 0 0 1 0 14H9z' fill='white'/%3E%3C/svg%3E">
@@ -395,6 +451,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     providers._setBase('openrouter', { baseUrl: url + 'v1' });
     providers.setMode('paid');
     await keys.ready;
+    if (!keys.get(providers.slotOf('openrouter'))) await keys.set('sk-or-v1-shot-' + 'x'.repeat(30), providers.slotOf('openrouter'));
     await providers.refresh('openrouter');
     const now = Date.now();
     usage.record({ at: now, provider: 'opencode', model: 'deepseek-v4-flash', feature: 'agent', inTokens: 182000, outTokens: 9100, usd: 0.0112,
@@ -1464,6 +1521,12 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       // Use the local fake's existing model list/key; no stale consent draft or unconfigured picker in this scene.
       providers._setBase('openrouter', { baseUrl: url + 'v1' });
       providers.setMode(profile, 'paid');
+      if (!((providers.cache().openrouter || {}).models || []).length) {
+        const keys = require('./keys');
+        await keys.ready;
+        if (!keys.get(providers.slotOf('openrouter'))) await keys.set('sk-or-v1-shot-' + 'x'.repeat(30), providers.slotOf('openrouter'));
+        await providers.refresh('openrouter');
+      }
       await dock.webContents.executeJavaScript(
         `(async()=>{await epochChat.ai.setModel('openrouter','epoch-demo');S.provider='';newChat();await loadModels();document.getElementById('input').value='';autosize();status('');return true;})()`
       );
@@ -2921,102 +2984,125 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
   }
 
   require('./plugins').of(profile).configure({ transitions: { default: 'fade', random: [], pairs: {} } });
+  let listenerWarnings = 0;
+  const onWarning = w => { if (w?.name === 'MaxListenersExceededWarning') listenerWarnings++; };
+  process.on('warning', onWarning);
   try {
     for (const [w, h] of SIZES) {
+      if (CHUNK && w === SIZES[1][0] && CHUNK.index !== CHUNK.total - 1) continue;
       const p = `${w}x${h}-`;
       win.setContentSize(w, h);
       layout();
       const [cw, ch] = win.getContentSize();
       if (cw !== w || ch !== h) process.stderr.write(`shot: asked for ${w}x${h}, the window is ${cw}x${ch}\n`);
 
-      // 1 · home tab idle
-      const home = tabs.homeTab({ create: true });
-      tabs.activate(home);
-      await until('the selected home page', () => homeReady(tabs.wcOf(home), profile));
-      await tabs.homeState(home);
-      await overlay(false);
-      await S('document.fonts.ready.then(() => true)');
-      // Offscreen Electron frames default to the whole window, cropping the home below the tab.
-      // Fit its actual content bounds, as the side-panel and layout scenes already do.
-      const homeWC = tabs.wcOf(home);
-      await fit(homeWC, tabs.viewOf(home).getBounds());
-      await sleep(1500);
-      await shoot(p + '1-home');
+      let web, wc;
+      if (!CHUNK || CHUNK.index === 0 || w === SIZES[1][0]) {
+        // 1 · home tab idle
+        const home = tabs.homeTab({ create: true });
+        tabs.activate(home);
+        await until('the selected home page', () => homeReady(tabs.wcOf(home), profile));
+        await tabs.homeState(home);
+        await overlay(false);
+        await S('document.fonts.ready.then(() => true)');
+        // Offscreen Electron frames default to the whole window, cropping the home below the tab.
+        // Fit its actual content bounds, as the side-panel and layout scenes already do.
+        const homeWC = tabs.wcOf(home);
+        await fit(homeWC, tabs.viewOf(home).getBounds());
+        await sleep(1500);
+        await shoot(p + '1-home');
 
-      // 2 · "/" menu open
-      focusShell('command', '/');
-      await until('#menu', () => visible('#menu'));
-      await overlay(true);
-      await sleep(SETTLE_MS);
-      await shoot(p + '2-menu');
-      await unfit(homeWC);
-
-      // 3 · web tab
-      press('Escape');
-      await until('#menu to close', async () => !await visible('#menu'));
-      await overlay(false);
-      let web = tabs.create({ url });
-      const wc = tabs.viewOf(web).webContents;
-      await loaded(web, url);
-      await until('the shell to show the tab', () => S(`document.querySelector('#tabs .tab[aria-selected=true] .t')?.textContent === ${JSON.stringify(TITLE)}`));
-      await wc.executeJavaScript('document.fonts.ready.then(() => true)');
-      await shoot(p + '3-web');
-
-      // 4 · agent confirm card (fake model: one risky click, then nothing ever again)
-      let calls = 0;
-      agent.setProvider({
-        name: 'shot', available: () => true,
-        complete: () => (calls++ ? new Promise(() => {}) : Promise.resolve({ stop_reason: 'tool_use', content: [
-          { type: 'text', text: 'Looking for the delete button.' },
-          { type: 'tool_use', id: 'shot_1', name: 'click', input: { text: 'Delete account' } }] }))
-      });
-      try {
-        focusShell('command', '/do delete the account');
-        await typed('/do delete the account');
-        press('Return');
-        await until('#confirm', () => visible('#confirm'));
+        // 2 · "/" menu open
+        focusShell('command', '/');
+        await until('#menu', () => visible('#menu'));
         await overlay(true);
         await sleep(SETTLE_MS);
-        await shoot(p + '4-confirm');
-      } finally {
-        stopAgent();
-        agent.setProvider(agent.providers.anthropic);
-      }
-      await until('the run to stop', async () => !await S(`!!document.querySelector('.thinking')`));
+        await shoot(p + '2-menu');
+        await unfit(homeWC);
 
-      // 5 · /key field (Esc closes the panel; a second Esc covers a confirm card the shell kept open)
-      for (let i = 0; i < 3 && await visible('#agent'); i++) { press('Escape'); await sleep(150); }
-      await until('#agent to close', async () => !await visible('#agent'));
-      await overlay(false);
-      focusShell('command', '/key');
-      await typed('/key');
-      press('Return');
-      await until('#key', () => visible('#key'));
-      await overlay(false);
-      await sleep(SETTLE_MS);
-      await shoot(p + '5-key');
-      press('Escape');
-      await until('#key to close', async () => !await visible('#key'));
+        // 3 · web tab
+        press('Escape');
+        await until('#menu to close', async () => !await visible('#menu'));
+        await overlay(false);
+        web = tabs.create({ url });
+        wc = tabs.viewOf(web).webContents;
+        await loaded(web, url);
+        await until('the shell to show the tab', () => S(`document.querySelector('#tabs .tab[aria-selected=true] .t')?.textContent === ${JSON.stringify(TITLE)}`));
+        await wc.executeJavaScript('document.fonts.ready.then(() => true)');
+        await shoot(p + '3-web');
+
+        // 4 · agent confirm card (fake model: one risky click, then nothing ever again)
+        let calls = 0;
+        agent.setProvider({
+          name: 'shot', available: () => true,
+          complete: () => (calls++ ? new Promise(() => {}) : Promise.resolve({ stop_reason: 'tool_use', content: [
+            { type: 'text', text: 'Looking for the delete button.' },
+            { type: 'tool_use', id: 'shot_1', name: 'click', input: { text: 'Delete account' } }] }))
+        });
+        try {
+          focusShell('command', '/do delete the account');
+          await typed('/do delete the account');
+          press('Return');
+          await until('#confirm', () => visible('#confirm'));
+          await overlay(true);
+          await sleep(SETTLE_MS);
+          await shoot(p + '4-confirm');
+        } finally {
+          stopAgent();
+          agent.setProvider(agent.providers.anthropic);
+        }
+        await until('the run to stop', async () => !await S(`!!document.querySelector('.thinking')`));
+
+        // 5 · /key field (Esc closes the panel; a second Esc covers a confirm card the shell kept open)
+        for (let i = 0; i < 3 && await visible('#agent'); i++) { press('Escape'); await sleep(150); }
+        await until('#agent to close', async () => !await visible('#agent'));
+        await overlay(false);
+        focusShell('command', '/key');
+        await typed('/key');
+        press('Return');
+        await until('#key', () => visible('#key'));
+        await overlay(false);
+        await sleep(SETTLE_MS);
+        await shoot(p + '5-key');
+        press('Escape');
+        await until('#key to close', async () => !await visible('#key'));
+      } else {
+        web = tabs.create({ url });
+        wc = tabs.viewOf(web).webContents;
+        await loaded(web, url);
+      }
 
       // Design iteration: EPOCH_SHOT_PASSES=passW26Settings,passW6SchedPanel captures only those passes (no count check).
       if (ONLY) { const named = { passD, passExt, passW6Browse, passAbout, passW8Google, passBackup, passRecovery, passAudio, passSiteRepair, passLibrary, passImportLimits, passImportFiles, passCommands, passTabSearch, passRequests, passSetup, passAgentControl, passDrawLibrary, passUploadCard, passW76DrawText, passW7YesCards, passF, passFeedback, passWave2Keys, passWave3Import, passAiOff, passMaterials, pass5b, pass5f, passW6Widget, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW8Widgets, passW28Designs, passW26Settings, passW75Menus, passW9Docs, passWave5Listen, passLaunch };
         for (const name of ONLY) { if (!named[name]) throw new Error('Unknown pass ' + name); await withCity(profile, () => named[name](p, web)); }
         break; }
-      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await withCity(profile, () => pass45(p, web)); await pass46(p, web); await withCity(profile, () => pass5a(p, web)); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await withCity(profile, () => pass5f(p, web)); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web);
-        if (!tabs.has(web)) web = tabs.create({ url }); // passTabs closed the fixture page; the phase scenes after it share a new one
-        await passA(p, web); await passB(p); await passC(p, web); await passD(p, web); await passE(p, web); await passF(p, web); await passR4(p, web); await passRestyle(p); await passWave2Nav(p); await passWave2Keys(p); await passWave2Apps(p); await passWave3Guard(p); await passWave3Ai(p); await passWave3Import(p); await passWave4Layout(p); await passWave4Sources(p); await passWave4Local(p); await passWave5Base(p); await passWave5Listen(p); await passWave5Image(p); await passWave5Voice(p); await passW6Tabs(p); await passW6Ui(p); await passW6Spaces(p); await passW6Downloads(p); await passW6Browse(p); await passW6ChatUi(p); await passW6Widget(p); await passW6Mem(p); await passW6Aiset(p); await passW6Reasoning(p); await passW6Sched(p); await passW6SchedPanel(p); await passW7Wview(p); await passW7Wcar(p); await passW7LabClean(p); await passW7YesCards(p); await passW7Restyle(p); await passW8Restyle(p); await passW8Mention(p); await passW8Google(p); await passW8Widgets(p); await passW28Designs(p); await passW8ChatView(p); await passW8Tabs2(p); await passW9Docs(p); await passW26Settings(p); await passW75Menus(p, web); await passW76DrawText(p); await passMaterials(p); await passAiOff(p); await passFeedback(p); }
+      if (w === SIZES[0][0]) {
+        const allPasses = { pass3, pass4, pass45, pass46, pass5a, pass5b, pass5c, pass5d, pass5e, pass5f, passD1, pass6, passTabs, passFS, passExt, passFill, passA, passB, passC, passD, passE, passF, passR4, passRestyle, passWave2Nav, passWave2Keys, passWave2Apps, passWave3Guard, passWave3Ai, passWave3Import, passWave4Layout, passWave4Sources, passWave4Local, passWave5Base, passWave5Listen, passWave5Image, passWave5Voice, passW6Tabs, passW6Ui, passW6Spaces, passW6Downloads, passW6Browse, passW6ChatUi, passW6Widget, passW6Mem, passW6Aiset, passW6Reasoning, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW7LabClean, passW7YesCards, passW7Restyle, passW8Restyle, passW8Mention, passW8Google, passW8Widgets, passW28Designs, passW8ChatView, passW8Tabs2, passW9Docs, passW26Settings, passW75Menus, passW76DrawText, passMaterials, passAiOff, passFeedback };
+        const selected = CHUNK ? shotChunks(CHUNK.total)[CHUNK.index].passes : FULL_PASS_SPECS.map(x => x[0]);
+        for (const name of selected) {
+          if (!tabs.has(web)) { web = tabs.create({ url }); wc = tabs.viewOf(web).webContents; await loaded(web, url); }
+          if (name === 'pass3') await pass3(p, wc);
+          else if (name === 'pass4') await pass4(p, web, wc);
+          else if (name === 'pass45' || name === 'pass5a' || name === 'pass5f') await withCity(profile, () => allPasses[name](p, web));
+          else await allPasses[name](p, web);
+        }
+      }
       tabs.close(web);
     }
-    if (!ONLY) checkInventory(files);
+    if (!ONLY && !CHUNK) checkInventory(files);
+    else if (CHUNK && new Set(files.map(file => path.basename(file))).size !== files.length)
+      throw new Error(`Duplicate PNG names in shot chunk ${CHUNK.index + 1}/${CHUNK.total}`);
     return { scale, files };
   } finally {
+    process.off('warning', onWarning);
+    process.stderr.write(`shot listener warnings: ${listenerWarnings}\n`);
     // The test process removes its profile on exit, before later store listeners can write.
     server.close();
     require('./history').flushAll();
   }
 }
 
-module.exports = { run, EXPECTED_PNGS, checkInventory };
+module.exports = { run, EXPECTED_PNGS, checkInventory, DEFAULT_SHOT_CHUNKS, FULL_PASS_SPECS, parseChunk, shotChunks };
 
 // `node shot.js`: assert-based check of the compositing (plain Node; capture itself needs `npm run shot`).
 if (require.main === module) {
@@ -3084,6 +3170,13 @@ if (require.main === module) {
     assert.strictEqual(await tabReady(wc, target), false, 'a closed tab is not ready');
     await assert.rejects(until('missing element', () => false, 1), /timed out waiting for missing element/);
     await assert.rejects(until('stalled renderer', () => new Promise(() => {}), 5), /timed out waiting for stalled renderer/);
+    assert.strictEqual(parseChunk(undefined), null);
+    assert.deepStrictEqual(parseChunk('2/4'), { index: 1, total: 4 });
+    assert.throws(() => parseChunk('0/4'));
+    assert.throws(() => parseChunk('5/4'));
+    const chunks = shotChunks(DEFAULT_SHOT_CHUNKS);
+    assert.strictEqual(chunks.length, DEFAULT_SHOT_CHUNKS);
+    assert.deepStrictEqual(chunks.flatMap(c => c.passes), FULL_PASS_SPECS.map(x => x[0]));
     console.log('shot composite and readiness self-check ok');
   })().catch(e => { console.error(e); process.exitCode = 1; });
 }

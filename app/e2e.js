@@ -60,6 +60,19 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const results = [];
 const uncaught = []; // main-process errors nobody caught (main.js also writes them out in test mode)
 process.on('uncaughtException', e => uncaught.push(String((e && e.stack) || e).slice(0, 600)));
+let listenerWarnings = 0;
+const listenerWarningCounts = new Map();
+const noteListenerWarning = (label, count = 1) => {
+  if (!count) return;
+  listenerWarnings += count;
+  const key = String(label || 'MaxListenersExceededWarning').slice(0, 200);
+  listenerWarningCounts.set(key, (listenerWarningCounts.get(key) || 0) + count);
+};
+process.on('warning', w => {
+  if (w?.name !== 'MaxListenersExceededWarning') return;
+  const frame = String(w.stack || '').split('\n').find(l => /\/app\/(?!node_modules)/.test(l))?.trim() || String(w.message || w.name);
+  noteListenerWarning(frame);
+});
 const suites = require('./test/e2e-suites'), suiteTimes = [], runStart = Date.now();
 let current = '(setup)'; // the suite whose checks are running; shared setup and whole-run checks say (setup) and (final)
 const check = (name, cond, info) => { results.push({ name, ok: !!cond, suite: current }); process.stderr.write(`${cond ? 'PASS' : 'FAIL'} ${name}${info !== undefined ? ' :: ' + JSON.stringify(info) : ''}\n`); };
@@ -127,7 +140,7 @@ async function main() {
   check('a fresh install is one profile, "main", with one space', P0.id === 'default' && P0.name === 'main' && JSON.stringify(tabs.spaces.ids()) === '["home"]', tabs.spaces.ids());
   check('a fresh profile defaults to Dotted', require('./home-themes').of(P0).state.theme === 'dotted');
   const { homeReady, withCity } = require('./test/home-harness');
-  const { EXPECTED_PNGS } = require('./shot');
+  const { EXPECTED_PNGS, DEFAULT_SHOT_CHUNKS, checkInventory } = require('./shot');
   { const looks = require('./plugins').of(P0);
     check('legacy plugin defaults retain the street and its transition', looks.data.background === 'hk-street' && looks.data.transitions.default === 'hk-street', looks.data.background);
     looks.configure({ transitions: { default: 'fade', random: [], pairs: {} } });
@@ -1139,14 +1152,33 @@ async function main() {
   };
 
   INLINE.shot = async () => {
-  // --- screenshot mode: a separate run must write exactly shot.js EXPECTED_PNGS, including the Dotted Home scenes.
+  // --- screenshot mode: bounded chunks must together write shot.js EXPECTED_PNGS, including the Dotted Home scenes.
   const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-e2e-shot-'));
   try {
-    const shot = await child(['.', '--shot', shotDir], {}, 920000);
-    let out = null; try { out = JSON.parse(shot.out.trim().split('\n').pop()); } catch {}
+    const allFiles = [];
+    let chunkOk = true, detail = null;
+    for (let k = 1; k <= DEFAULT_SHOT_CHUNKS; k++) {
+      const shot = await child(['.', '--shot', shotDir], { EPOCH_SHOT_CHUNK: `${k}/${DEFAULT_SHOT_CHUNKS}` }, 920000);
+      let out = null; try { out = JSON.parse(shot.out.trim().split('\n').pop()); } catch {}
+      const m = /shot listener warnings: (\d+)/.exec(shot.err);
+      const chunkWarnings = m ? Number(m[1]) : (shot.err.match(/MaxListenersExceededWarning/g) || []).length;
+      noteListenerWarning(`shot chunk ${k}/${DEFAULT_SHOT_CHUNKS}`, chunkWarnings);
+      process.stderr.write(`shot chunk ${k}/${DEFAULT_SHOT_CHUNKS}: ${out?.files?.length || 0} PNGs, code ${shot.code}, listener warnings ${chunkWarnings}\n`);
+      if (shot.code !== 0 || !out || !out.ok || !Array.isArray(out.files) || !out.files.length) {
+        chunkOk = false;
+        detail = { chunk: `${k}/${DEFAULT_SHOT_CHUNKS}`, code: shot.code, out, err: shot.err.slice(-400) };
+        break;
+      }
+      allFiles.push(...out.files);
+    }
     const pngs = fs.readdirSync(shotDir).filter(f => f.endsWith('.png'));
-    check(`--shot exits 0 with ${EXPECTED_PNGS} PNGs`, shot.code === 0 && out && out.ok && out.files.length === EXPECTED_PNGS && pngs.length === EXPECTED_PNGS
-      && out.files.every(f => fs.statSync(f).size > 10000), out || shot.err.slice(-400));
+    let inventoryOk = false;
+    if (chunkOk) {
+      try { checkInventory(allFiles); inventoryOk = true; }
+      catch (e) { detail = e.message; }
+    }
+    check(`--shot exits 0 with ${EXPECTED_PNGS} PNGs`, chunkOk && inventoryOk && allFiles.length === EXPECTED_PNGS && pngs.length === EXPECTED_PNGS
+      && allFiles.every(f => fs.statSync(f).size > 10000), detail || { files: allFiles.length, pngs: pngs.length });
   } finally { fs.rmSync(shotDir, { recursive: true, force: true }); }
   };
 
@@ -1183,8 +1215,10 @@ async function main() {
   check('no uncaught main-process errors in the whole run', uncaught.length === 0, uncaught);
   server.close();
   const failed = results.filter(x => !x.ok).map(x => x.name);
-  if (env.EPOCH_E2E_TIMINGS) fs.writeFileSync(env.EPOCH_E2E_TIMINGS, JSON.stringify({ ms: Date.now() - runStart, suites: suiteTimes, checks: results }, null, 1));
-  process.stdout.write(JSON.stringify({ ok: !failed.length, passed: results.length - failed.length, failed }) + '\n', () => realExit(failed.length ? 1 : 0));
+  const listenerWarningTop = [...listenerWarningCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([source, count]) => ({ source, count }));
+  process.stderr.write(`e2e listener warnings: ${listenerWarnings}${listenerWarningTop.length ? ' :: ' + JSON.stringify(listenerWarningTop) : ''}\n`);
+  if (env.EPOCH_E2E_TIMINGS) fs.writeFileSync(env.EPOCH_E2E_TIMINGS, JSON.stringify({ ms: Date.now() - runStart, suites: suiteTimes, checks: results, listenerWarnings, listenerWarningTop }, null, 1));
+  process.stdout.write(JSON.stringify({ ok: !failed.length, passed: results.length - failed.length, failed, listenerWarnings }) + '\n', () => realExit(failed.length ? 1 : 0));
 }
 // Child run: note which restored tabs started loading at launch, then show each once (so it loads and gets its zoom),
 // and print every space's tabs, then exit.
@@ -1243,6 +1277,7 @@ else if (MIG_PROBE) smokeP.then(async code => {
   process.stdout.write(JSON.stringify(out) + '\n', () => realExit(0));
 });
 else {
-  setTimeout(() => { process.stdout.write('{"ok":false,"error":"harness-timeout"}\n', () => realExit(2)); }, 1500000);
+  const shotRun = [process.env.EPOCH_E2E_SUITES, process.env.EPOCH_E2E_ONLY].some(v => String(v || '').split(',').map(s => s.trim()).includes('shot'));
+  setTimeout(() => { process.stdout.write('{"ok":false,"error":"harness-timeout"}\n', () => realExit(2)); }, shotRun ? 2400000 : 1500000);
   main().catch(e => { process.stderr.write('harness crashed: ' + e.stack + '\n'); realExit(3); });
 }

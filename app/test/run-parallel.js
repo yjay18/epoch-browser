@@ -50,7 +50,8 @@ function plan() {
 
 const diedAfterPassing = (checks, code, signal) => !!(code || signal) && checks.every(c => c.ok);
 const idleMinutes = chunk => process.env.EPOCH_E2E_IDLE_MIN ? IDLE_MIN : chunk.names.includes('shot') ? 20 : IDLE_MIN;
-/** Runs one chunk; resolves { checks, code, ms, maxLoad, stderr }. Never rejects. */
+const countListenerWarnings = stderr => (String(stderr || '').match(/\bMaxListenersExceededWarning\b/g) || []).length;
+/** Runs one chunk; resolves { checks, code, ms, maxLoad, stderr, listenerWarnings, listenerWarningTop }. Never rejects. */
 function runChunk(chunk, sampleLoad, command = [require('electron'), 'e2e.js']) {
   const file = path.join(os.tmpdir(), `epoch-e2e-chunk-${process.pid}-${chunk.id}-${Date.now()}.json`);
   const t0 = Date.now(), idleMin = idleMinutes(chunk);
@@ -71,9 +72,15 @@ function runChunk(chunk, sampleLoad, command = [require('electron'), 'e2e.js']) 
     p.on('error', e => { err += `\nharness spawn: ${e.message}`; });
     p.on('close', (code, signal) => {
       clearInterval(watch); clearInterval(idle);
-      let checks = null;
-      try { checks = JSON.parse(fs.readFileSync(file, 'utf8')).checks; } catch {}
+      let checks = null, listenerWarnings = null, listenerWarningTop = [];
+      try {
+        const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+        checks = parsed.checks;
+        if (Number.isInteger(parsed.listenerWarnings)) listenerWarnings = parsed.listenerWarnings;
+        if (Array.isArray(parsed.listenerWarningTop)) listenerWarningTop = parsed.listenerWarningTop;
+      } catch {}
       fs.rmSync(file, { force: true });
+      if (listenerWarnings === null) listenerWarnings = countListenerWarnings(err);
       if (!checks) { // crashed or timed out: keep what it printed, and say so
         checks = err.split('\n').filter(l => /^(PASS|FAIL) /.test(l)).map(l => ({ name: l.slice(5).split(' :: ')[0], ok: l.startsWith('PASS'), suite: '?' }));
         checks.push({ name: `chunk ${chunk.id} (${chunk.names.join(',')}) ran to the end`, ok: false, suite: '(runner)' });
@@ -89,7 +96,7 @@ function runChunk(chunk, sampleLoad, command = [require('electron'), 'e2e.js']) 
         err += `\nFAIL ${name}\n`;
         code = 1;
       }
-      resolve({ checks, code, timedOut, ms: Date.now() - t0, maxLoad: Math.max(maxLoad, sampleLoad()), stderr: err });
+      resolve({ checks, code, timedOut, ms: Date.now() - t0, maxLoad: Math.max(maxLoad, sampleLoad()), stderr: err, listenerWarnings, listenerWarningTop });
     });
   });
 }
@@ -148,13 +155,29 @@ async function main() {
   for (const s of shared.values()) process.stderr.write((lines.get(s.name + '\0' + (s.ok ? 'P' : 'F')) || `${s.ok ? 'PASS' : 'FAIL'} ${s.name}`) + '\n');
 
   const total = Date.now() - t0;
-  log(`${chunks.length} chunks, peak ${peak} at once, ${mins(total)} total; load ${loads[0]?.toFixed(1)} at start, ${Math.max(...loads).toFixed(1)} peak, ${sampleLoad().toFixed(1)} at end (${CORES} cores)`);
+  const totalWarnings = chunks.reduce((s, c) => s + (done.get(c.id).listenerWarnings || 0), 0);
+  const warningSources = new Map();
+  for (const c of chunks) for (const item of done.get(c.id).listenerWarningTop || []) {
+    if (item && typeof item.source === 'string' && Number.isInteger(item.count) && item.count > 0)
+      warningSources.set(item.source, (warningSources.get(item.source) || 0) + item.count);
+  }
+  const topWarnings = [...warningSources.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([source, count]) => ({ source, count }));
+  const maxWarnRaw = process.env.EPOCH_E2E_MAX_LISTENER_WARNINGS;
+  if (maxWarnRaw !== undefined && maxWarnRaw !== '') {
+    const maxWarnings = Number(maxWarnRaw);
+    if (!Number.isInteger(maxWarnings) || maxWarnings < 0) throw new Error('EPOCH_E2E_MAX_LISTENER_WARNINGS must be a non-negative integer');
+    const name = `listener warnings <= ${maxWarnings} (saw ${totalWarnings})`;
+    const ok = totalWarnings <= maxWarnings;
+    all.push({ name, ok });
+    process.stderr.write(`${ok ? 'PASS' : 'FAIL'} ${name}\n`);
+  }
+  log(`${chunks.length} chunks, peak ${peak} at once, ${mins(total)} total; load ${loads[0]?.toFixed(1)} at start, ${Math.max(...loads).toFixed(1)} peak, ${sampleLoad().toFixed(1)} at end (${CORES} cores); listener warnings: ${totalWarnings}${topWarnings.length ? ' :: ' + JSON.stringify(topWarnings) : ''}`);
   for (const c of chunks) {
     const r = done.get(c.id);
-    log(`  chunk ${c.id}: ${mins(r.ms)} ${r.rerun ? `(rerun: ${r.rerun.failed.length} failed at load ${r.rerun.first.maxLoad.toFixed(1)}, ${r.checks.some(x => !x.ok) ? r.checks.filter(x => !x.ok).length + ' failed on the rerun' : 'passed alone'}) ` : ''}${c.names.join(',')}`);
+    log(`  chunk ${c.id}: ${mins(r.ms)} ${r.listenerWarnings ? `[${r.listenerWarnings} listener warnings] ` : ''}${r.rerun ? `(rerun: ${r.rerun.failed.length} failed at load ${r.rerun.first.maxLoad.toFixed(1)}, ${r.checks.some(x => !x.ok) ? r.checks.filter(x => !x.ok).length + ' failed on the rerun' : 'passed alone'}) ` : ''}${c.names.join(',')}`);
   }
   const failed = all.filter(x => !x.ok).map(x => x.name);
-  process.stdout.write(JSON.stringify({ ok: !failed.length, passed: all.length - failed.length, failed }) + '\n', () => process.exit(failed.length ? 1 : 0));
+  process.stdout.write(JSON.stringify({ ok: !failed.length, passed: all.length - failed.length, failed, listenerWarnings }) + '\n', () => process.exit(failed.length ? 1 : 0));
 }
 
 async function selftest() { // the plan covers every suite once; lock/timeout fixtures never launch Electron
@@ -165,8 +188,10 @@ async function selftest() { // the plan covers every suite once; lock/timeout fi
   a.ok(available() > 0);
   a.ok(diedAfterPassing([{ ok: true }], 3, null) && diedAfterPassing([{ ok: true }], null, 'SIGSEGV'), 'a crash on the way out is not a pass');
   a.ok(!diedAfterPassing([{ ok: true }], 0, null) && !diedAfterPassing([{ ok: false }], 1, null), 'a clean exit passes; failed checks already count');
+  a.strictEqual(countListenerWarnings('clean\n'), 0);
+  a.strictEqual(countListenerWarnings('(node:1) MaxListenersExceededWarning: Possible EventEmitter\n(node:2) MaxListenersExceededWarning: x\n'), 2);
   await require('./electron-lock-test')();
   console.log(`run-parallel ok: ${p.length} chunks; lock and timeout checks passed`);
 }
-module.exports = { lock, runChunk };
+module.exports = { lock, runChunk, countListenerWarnings };
 if (require.main === module) (flag('--selftest') ? selftest() : main()).catch(e => { console.error(e); process.exitCode = 1; });
