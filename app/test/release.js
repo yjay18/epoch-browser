@@ -83,11 +83,11 @@ async function runFixtures(root) {
   assert(!fs.existsSync(path.join(macOut, 'Epoch Browser.app/Contents/Resources/epoch-vmp.json')));
 
   // §243 dist.js DMG notarisation checks
-  const dmgs = [path.join(root, 'Epoch Browser-1.2.3-arm64.dmg'), path.join(root, 'Epoch Browser-1.2.3-x64.dmg')], commands = [];
+  const dmgs = [path.join(root, 'Epoch-Browser-1.2.3-arm64.dmg'), path.join(root, 'Epoch-Browser-1.2.3-x64.dmg')], commands = [];
   D.notariseDmgs(dmgs, 'fixture', (cmd, args) => { commands.push([cmd, args]); });
   assert.deepEqual(commands, dmgs.flatMap(d => [['/usr/bin/xcrun', ['notarytool', 'submit', d, '--keychain-profile', 'fixture', '--wait']], ['/usr/bin/xcrun', ['stapler', 'staple', d]], ['/usr/bin/xcrun', ['stapler', 'validate', d]]]));
   for (let fail = 0; fail < 3; fail++) { let n = 0; assert.throws(() => D.notariseDmgs(dmgs, 'fixture', () => ({ status: n++ === fail ? 1 : 0 })), /dist:.*failed/); assert.equal(n, fail + 1); }
-  fs.writeFileSync(dmgs[1], 'old'); fs.writeFileSync(path.join(root, 'Epoch Browser-0.1.0-arm64.dmg'), 'stale');
+  fs.writeFileSync(dmgs[1], 'old'); fs.writeFileSync(path.join(root, 'Epoch-Browser-0.1.0-arm64.dmg'), 'stale');
   let builderArgs, steps = [];
   // §282: each CPU's run gets its own castLabs Electron; the installed Apple-chip copy needs no override.
   const electronDist = arch => arch === 'arm64' ? path.join(root, 'node_modules/electron/dist') : path.join(root, 'cache', arch);
@@ -191,7 +191,7 @@ async function runFixtures(root) {
       raw.copyFileSync(path.join(root, (opts.old ? 'old' : opts.version || '0.2.0') + '.asar'), path.join(resDir, 'app.asar'));
       const baked = opts.bakedCfg === undefined ? fullCfg : opts.bakedCfg;
       if (baked) fs.writeFileSync(path.join(resDir, C.FILE), JSON.stringify(baked));
-      fs.writeFileSync(path.join(appDir, 'dist', `Epoch Browser-${opts.version || '0.2.0'}-${arch}.dmg`), Buffer.from('FAKE-DMG-BYTES'));
+      fs.writeFileSync(path.join(appDir, 'dist', `Epoch-Browser-${opts.version || '0.2.0'}-${arch}.dmg`), Buffer.from('FAKE-DMG-BYTES'));
     };
     if (opts.prebuildArch) seedDist(opts.prebuildArch);
     const run = (cmd, args, runOpts = {}) => {
@@ -254,7 +254,7 @@ async function runFixtures(root) {
     fs.mkdirSync(source);
     fs.writeFileSync(path.join(source, 'package.json'), JSON.stringify({version:'0.2.0', epochRevision:sourceId}));
     await require('@electron/asar').createPackage(source, path.join(resources, 'app.asar'));
-    const file = 'Epoch Browser-0.2.0-x64-setup.exe';
+    const file = 'Epoch-Browser-0.2.0-x64-setup.exe';
     const uploaded = 'MZ fixture';
     const dest = path.join(e.appDir, 'dist', file);
     fs.writeFileSync(dest, uploaded);
@@ -371,14 +371,14 @@ async function runFixtures(root) {
     U.verifyManifestSignature(meta, pubKey);
     // All three uploads pass --cache-control-max-age 60
     const vercelCalls = e.ran.filter(c => c.cmd === '/fake/vercel');
-    assert.deepEqual(vercelCalls.map(c => c.args[c.args.indexOf('--pathname') + 1]), ['feed/Epoch Browser-0.2.0-arm64.zip', 'feed/Epoch Browser-0.2.0-arm64.dmg', 'feed/epoch-update-arm64.json']);
+    assert.deepEqual(vercelCalls.map(c => c.args[c.args.indexOf('--pathname') + 1]), ['feed/Epoch-Browser-0.2.0-arm64.zip', 'feed/Epoch-Browser-0.2.0-arm64.dmg', 'feed/epoch-update-arm64.json']);
     for (const vc of vercelCalls) {
       const idx = vc.args.indexOf('--cache-control-max-age');
       assert(idx >= 0 && vc.args[idx + 1] === '60', 'zip, DMG and manifest all use --cache-control-max-age 60');
     }
     // Exact order: zip < DMG < seal < git commit < git push < manifest
-    const idxZip = e.ran.findIndex(c => c.cmd === '/fake/vercel' && c.args.includes('feed/Epoch Browser-0.2.0-arm64.zip'));
-    const idxDmg = e.ran.findIndex(c => c.cmd === '/fake/vercel' && c.args.includes('feed/Epoch Browser-0.2.0-arm64.dmg'));
+    const idxZip = e.ran.findIndex(c => c.cmd === '/fake/vercel' && c.args.includes('feed/Epoch-Browser-0.2.0-arm64.zip'));
+    const idxDmg = e.ran.findIndex(c => c.cmd === '/fake/vercel' && c.args.includes('feed/Epoch-Browser-0.2.0-arm64.dmg'));
     const idxSeal = e.ran.findIndex(c => c.args.includes('tools/seal.mjs'));
     const idxCommit = e.ran.findIndex(c => c.cmd === 'git' && c.args[0] === 'commit' && c.cwd === e.siteDir);
     const idxPush = e.ran.findIndex(c => c.cmd === 'git' && c.args[0] === 'push' && c.cwd === e.siteDir);
@@ -390,7 +390,7 @@ async function runFixtures(root) {
     const payload = JSON.parse(fs.readFileSync(path.join(e.secretDir, 'payload.json'), 'utf8'));
     assert.equal(payload.downloads['mac-arm64'].version, '0.2.0');
     assert.equal(payload.downloads['mac-arm64'].notarised, true);
-    assert.equal(payload.downloads['mac-arm64'].url, feed + 'Epoch%20Browser-0.2.0-arm64.dmg');
+    assert.equal(payload.downloads['mac-arm64'].url, feed + 'Epoch-Browser-0.2.0-arm64.dmg');
     assert.deepEqual(payload.download, payload.downloads['mac-arm64']);
     // seal.mjs ran in EPOCH_SITE_DIR with SEAL_STARS and absolute SEAL_PAYLOAD in env, never argv
     const seal = e.ran[idxSeal];
@@ -412,7 +412,7 @@ async function runFixtures(root) {
 
   // 6) Answering 'n' aborts BEFORE manifest upload and prints exact resume command; x64 keeps legacy download === mac-arm64
   {
-    const armEntry = { url: feed + 'Epoch%20Browser-0.2.0-arm64.dmg', version: '0.2.0', bytes: 10, sha256: 'a'.repeat(64), notarised: true };
+    const armEntry = { url: feed + 'Epoch-Browser-0.2.0-arm64.dmg', version: '0.2.0', bytes: 10, sha256: 'a'.repeat(64), notarised: true };
     const e = makeReleaseEnv('abort-n-x64', { version: '0.2.0', payload: { download: armEntry, downloads: { 'mac-arm64': armEntry } } });
     await assert.rejects(R.runRelease({
       argv: ['--feed', '--arch', 'x64', '--notes', 'Intel build'],

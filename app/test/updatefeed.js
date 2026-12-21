@@ -26,7 +26,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-feed-'));
   const sign = fields => {
     const m = {
       platform: 'darwin', arch: process.arch, channel: 'regular', version: '99.0.0',
-      file: `Epoch Browser-99.0.0-${process.arch}.zip`, sha512: zipHash, vmp: false, notes: 'Faster tabs', ...fields
+      file: `Epoch-Browser-99.0.0-${process.arch}.zip`, sha512: zipHash, vmp: false, notes: 'Faster tabs', ...fields
     };
     return { ...m, sig: U.signManifest(m, privateKey) };
   };
@@ -35,7 +35,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-feed-'));
   const validMeta = sign({});
   assert.equal(U.validateFeedManifest(validMeta, '1.0.0', { updateKey: pubKey }).current, false);
   assert.equal(U.validateFeedManifest(sign({ vmp: true }), '1.0.0', { updateKey: pubKey }).current, false);
-  assert.equal(U.validateFeedManifest(sign({ version: '0.0.1', file: `Epoch Browser-0.0.1-${process.arch}.zip` }), '1.0.0', { updateKey: pubKey }).current, true);
+  assert.equal(U.validateFeedManifest(sign({ version: '0.0.1', file: `Epoch-Browser-0.0.1-${process.arch}.zip` }), '1.0.0', { updateKey: pubKey }).current, true);
   // Notes control chars stripped while signature verified over raw notes
   const ctrlMeta = sign({ notes: 'Hello\x07\x00 world\n' });
   assert.equal(U.validateFeedManifest(ctrlMeta, '1.0.0', { updateKey: pubKey }).meta.notes, 'Hello world');
@@ -207,7 +207,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-feed-'));
   {
     const installer = Buffer.from('MZ fixture installer');
     const sha512 = crypto.createHash('sha512').update(installer).digest('hex');
-    const fields = { platform: 'win32', arch: 'x64', file: 'Epoch Browser-99.0.0-x64-setup.exe', sha512 };
+    const fields = { platform: 'win32', arch: 'x64', file: 'Epoch-Browser-99.0.0-x64-setup.exe', sha512 };
     const opts = { platform: 'win32', arch: 'x64', updateKey: pubKey };
     assert.throws(() => U.validateFeedManifest(sign(fields), '1', { ...opts, platform: 'darwin' }));
     assert.throws(() => U.validateFeedManifest(validMeta, '1', opts));
@@ -335,7 +335,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-feed-'));
     assert.deepEqual(h.purgedSlots, ['github-updates'], 'legacy token slot cleared once on start');
     assert.equal(JSON.parse(fs.readFileSync(path.join(h.dir, 'update-state.json'), 'utf8')).tokenCleared, true);
 
-    h.setRegular(sign({ version: '0.2.0', file: `Epoch Browser-0.2.0-${process.arch}.zip`, notes: 'Smoother scrolling' }));
+    h.setRegular(sign({ version: '0.2.0', file: `Epoch-Browser-0.2.0-${process.arch}.zip`, notes: 'Smoother scrolling' }));
     h.setDelay(20);
     h.setFocused(h.P2);
     const [r1, r2] = await Promise.all([
@@ -359,7 +359,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-feed-'));
   // §247 daily tick: checks once when any unlocked profile has automatic on, skips when all off
   {
     const h = makeHarness('tick');
-    h.setRegular(sign({ version: '0.1.1', file: `Epoch Browser-0.1.1-${process.arch}.zip` }));
+    h.setRegular(sign({ version: '0.1.1', file: `Epoch-Browser-0.1.1-${process.arch}.zip` }));
     h.setAuto({ p1: false, p2: false });
     h.advance(86400001);
     h.timers[0](); await new Promise(setImmediate);
@@ -386,7 +386,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-feed-'));
     assert.equal(h.prompts.length, 1, 'Not now remembered across launches');
 
     // Update check sees newer version -> status move-needed, nothing downloads, asks ONCE
-    h.setRegular(sign({ version: '0.2.0', file: `Epoch Browser-0.2.0-${process.arch}.zip`, notes: 'New build' }));
+    h.setRegular(sign({ version: '0.2.0', file: `Epoch-Browser-0.2.0-${process.arch}.zip`, notes: 'New build' }));
     const r = await h.handlers['updates:check']({}, { profile: h.P1 });
     assert.equal(r.status, 'move-needed');
     assert.equal(h.zipReplies, 0, 'nothing downloads outside /Applications');
@@ -479,8 +479,8 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-feed-'));
     assert.equal(h.handlers['updates:status']({}, { profile: h.P2 }).early, true, 'early switch is app-wide');
 
     // Early ON: reads both regular and early, takes newer valid one (early 0.3.0 > regular 0.2.0)
-    h.setRegular(sign({ channel: 'regular', version: '0.2.0', file: `Epoch Browser-0.2.0-${process.arch}.zip`, notes: 'Reg notes' }));
-    h.setEarly(sign({ channel: 'early', version: '0.3.0', file: `Epoch Browser-0.3.0-${process.arch}.zip`, notes: 'Early notes' }));
+    h.setRegular(sign({ channel: 'regular', version: '0.2.0', file: `Epoch-Browser-0.2.0-${process.arch}.zip`, notes: 'Reg notes' }));
+    h.setEarly(sign({ channel: 'early', version: '0.3.0', file: `Epoch-Browser-0.3.0-${process.arch}.zip`, notes: 'Early notes' }));
     const resEarly = await h.handlers['updates:check']({}, { profile: h.P1 });
     assert.equal(resEarly.status, 'ready');
     assert.equal(resEarly.version, '0.3.0');
@@ -510,7 +510,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-feed-'));
 
     // Early ON when regular (0.4.0) is newer than early (0.3.0): regular wins
     h.ctrl.resetForTest();
-    h.setRegular(sign({ channel: 'regular', version: '0.4.0', file: `Epoch Browser-0.4.0-${process.arch}.zip`, notes: 'Reg 0.4' }));
+    h.setRegular(sign({ channel: 'regular', version: '0.4.0', file: `Epoch-Browser-0.4.0-${process.arch}.zip`, notes: 'Reg 0.4' }));
     const resReg = await h.handlers['updates:check']({}, { profile: h.P1 });
     assert.equal(resReg.version, '0.4.0');
     assert.equal(resReg.channel, 'regular');

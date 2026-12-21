@@ -23,7 +23,7 @@ async function updateRetries(root) {
   })();
   const hash = crypto.createHash('sha512').update(zip).digest('hex');
   const makeManifest = (version, channel = 'regular') => {
-    const m = { platform: 'darwin', arch: 'arm64', channel, version, file: `Epoch Browser-${version}-arm64.zip`, sha512: hash, vmp: false, notes: 'Quiet launch note' };
+    const m = { platform: 'darwin', arch: 'arm64', channel, version, file: `Epoch-Browser-${version}-arm64.zip`, sha512: hash, vmp: false, notes: 'Quiet launch note' };
     return { ...m, sig: U.signManifest(m, privateKey) };
   };
   let manifestReply = makeManifest('0.2.0');

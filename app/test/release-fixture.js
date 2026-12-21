@@ -16,7 +16,7 @@ module.exports=async()=>{
   let zip=makeZip();
   const sign=fields=>{
     const sha512=crypto.createHash('sha512').update(zip).digest('hex');
-    const m={platform:'darwin',arch:process.arch,channel:'regular',version:'99.0.0',file:`Epoch Browser-99.0.0-${process.arch}.zip`,sha512,vmp:false,notes:'',...fields};
+    const m={platform:'darwin',arch:process.arch,channel:'regular',version:'99.0.0',file:`Epoch-Browser-99.0.0-${process.arch}.zip`,sha512,vmp:false,notes:'',...fields};
     return {...m,sig:updates.signManifest(m,privateKey)};
   };
   const posts=[],gets=[];let manifest={version:'99.0.0',arch:'wrong',file:'../bad.zip',vmp:false,sha512:'a'.repeat(128)},earlyManifest=null,failure=false;

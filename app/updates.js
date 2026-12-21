@@ -115,7 +115,7 @@ function validateFeedManifest(meta, current, opts = {}) {
     || (channel !== 'regular' && channel !== 'early') || meta.channel !== channel
     || typeof meta.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(meta.version)
     || (platform === 'win32' ? arch !== 'x64' : !['arm64', 'x64'].includes(arch))
-    || meta.arch !== arch || meta.file !== `Epoch Browser-${meta.version}-${arch}${platform === 'win32' ? '-setup.exe' : '.zip'}`
+    || meta.arch !== arch || meta.file !== `Epoch-Browser-${meta.version}-${arch}${platform === 'win32' ? '-setup.exe' : '.zip'}`
     || typeof meta.vmp !== 'boolean' || typeof meta.sha512 !== 'string' || !/^[a-f0-9]{128}$/i.test(meta.sha512)
     || (meta.notes !== undefined && (typeof meta.notes !== 'string' || meta.notes.length > MAX_NOTES))) {
     throw new Error('Invalid update manifest');
@@ -135,7 +135,7 @@ function githubRedirect(current, location, name, rc) {
   if (current.href === rc.GITHUB_FEED + name) {
     const tag = /^v\d+\.\d+\.\d+$/.exec(next.pathname.split('/').at(-2))?.[0];
     if (!tag || next.href !== rc.GITHUB_RELEASES + 'download/' + tag + '/' + name ||
-        (name.startsWith('Epoch%20Browser-') && !name.startsWith('Epoch%20Browser-' + tag.slice(1) + '-'))) refuse();
+        (name.startsWith('Epoch-Browser-') && !name.startsWith('Epoch-Browser-' + tag.slice(1) + '-'))) refuse();
   } else if (current.origin !== 'https://github.com' ||
              next.origin !== GITHUB_ASSET_ORIGIN || next.pathname === '/') {
     refuse();
@@ -154,10 +154,10 @@ async function requestFeed(url, feed, max, json = false, fetchImpl = fetch) {
   const name = u.pathname.split('/').at(-1);
   if (github) {
     const manifest = /^epoch-update-(early-)?(?:arm64|x64|win-x64)\.json$/.exec(name);
-    const file = /^Epoch%20Browser-\d+\.\d+\.\d+-(?:(?:arm64|x64)\.zip|x64-setup\.exe)$/.test(name);
+    const file = /^Epoch-Browser-\d+\.\d+\.\d+-(?:(?:arm64|x64)\.zip|x64-setup\.exe)$/.test(name);
     const raw = String(url);
     if (u.href !== feed + name ||
-        (raw !== name && raw !== u.href && !(file && raw === name.replace('Epoch%20Browser-', 'Epoch Browser-'))) ||
+        (raw !== name && raw !== u.href) ||
         (manifest ? !!manifest[1] !== (feed === rc.GITHUB_EARLY) : !file))
       throw new Error('Invalid GitHub update asset');
   }

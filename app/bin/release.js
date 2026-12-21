@@ -278,7 +278,7 @@ async function promote(argv, opts = {}) {
     throw new Error(`Version ${version} is not newer than live regular ${liveRegular.version}`);
   }
 
-  const dmgFile = `Epoch Browser-${version}-${arch}.dmg`;
+  const dmgFile = `Epoch-Browser-${version}-${arch}.dmg`;
   const dmgUrl = new URL(dmgFile, cfg.updateFeed).href;
   const dmgBuf = await fetchBytesStrict(dmgUrl, fetchImpl);
   if (!dmgBuf) throw new Error(`DMG ${dmgFile} not found on feed; site was not updated`);
@@ -392,8 +392,8 @@ async function runRelease(opts = {}) {
   function target(win, arch) {
     const suffix = win ? 'win-x64' : arch, platform = win ? 'win32' : 'darwin';
     const manifest = c => `epoch-update-${c === 'early' ? 'early-' : ''}${suffix}.json`;
-    const assetFile = win ? `Epoch Browser-${version}-x64-setup.exe` : `Epoch Browser-${version}-${arch}.zip`;
-    const dmgFile = win ? null : `Epoch Browser-${version}-${arch}.dmg`;
+    const assetFile = win ? `Epoch-Browser-${version}-x64-setup.exe` : `Epoch-Browser-${version}-${arch}.zip`;
+    const dmgFile = win ? null : `Epoch-Browser-${version}-${arch}.dmg`;
     return { win, arch, platform, manifest, assetFile, dmgFile };
   }
   const targets = github ? [target(false, 'arm64'), target(true, 'x64')] : [target(parsed.win, parsed.arch)];

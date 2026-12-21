@@ -91,9 +91,9 @@ matching names, byte counts and `sha256:` digests, and re-checks the tag:
 
 | Asset | Purpose |
 | --- | --- |
-| `Epoch Browser-<version>-arm64.dmg` | Mac installer with a separately signed SHA-256 digest in the Mac manifest |
-| `Epoch Browser-<version>-arm64.zip` | Mac update |
-| `Epoch Browser-<version>-x64-setup.exe` | Windows installer and update |
+| `Epoch-Browser-<version>-arm64.dmg` | Mac installer with a separately signed SHA-256 digest in the Mac manifest |
+| `Epoch-Browser-<version>-arm64.zip` | Mac update |
+| `Epoch-Browser-<version>-x64-setup.exe` | Windows installer and update |
 | `epoch-update-arm64.json` | Signed Mac manifest |
 | `epoch-update-win-x64.json` | Signed Windows manifest |
 

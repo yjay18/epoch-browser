@@ -56,9 +56,9 @@ const store = {
   readJson(file) { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } }
 };
 const U = load('updates.js', { './store': store, './release-config': C, './pages/ui-copy': uiCopy });
-const winFile = 'Epoch Browser-0.2.0-x64-setup.exe';
-const zipFile = 'Epoch Browser-0.2.0-arm64.zip';
-const dmgFile = 'Epoch Browser-0.2.0-arm64.dmg';
+const winFile = 'Epoch-Browser-0.2.0-x64-setup.exe';
+const zipFile = 'Epoch-Browser-0.2.0-arm64.zip';
+const dmgFile = 'Epoch-Browser-0.2.0-arm64.dmg';
 const enc = name => name.replaceAll(' ', '%20');
 const winManifest = 'epoch-update-win-x64.json', macManifest = 'epoch-update-arm64.json';
 const earlyWin = 'epoch-update-early-win-x64.json', earlyMac = 'epoch-update-early-arm64.json';
@@ -77,7 +77,7 @@ const zip = fixtureZip();
 const dmg = Buffer.from('fixture image');
 
 function signedWin(version, channel, data = installer, vmp = false) {
-  const meta = { platform: 'win32', arch: 'x64', channel, version, file: 'Epoch Browser-' + version + '-x64-setup.exe',
+  const meta = { platform: 'win32', arch: 'x64', channel, version, file: 'Epoch-Browser-' + version + '-x64-setup.exe',
     vmp, sha512: hash(data, 'sha512'), notes: 'Fixture' };
   return { ...meta, sig: U.signManifest(meta, {}) };
 }
@@ -444,6 +444,11 @@ async function main() {
   await windowsChecks();
   await releaseChecks();
   versionLabelChecks();
+  // GitHub renames uploaded files with characters outside [A-Za-z0-9._+@-] (a space becomes a dot), so every
+  // release file name must already be one GitHub keeps: the build's own names and the updater's expected ones
+  const safe = /^[A-Za-z0-9._+@-]+$/, build = require('../package.json').build;
+  for (const t of [build.dmg.artifactName, build.nsis.artifactName]) assert.match(t.replace('${productName}', build.productName || require('../package.json').productName).replace('${version}', '0.2.0').replace('${arch}', 'x64').replace('${ext}', 'dmg'), safe, t);
+  for (const n of [zipFile, dmgFile, winFile, 'epoch-update-arm64.json', 'epoch-update-early-arm64.json', 'epoch-update-win-x64.json']) assert.match(n, safe, n);
   console.log('github-feed checks passed');
 }
 main().catch(e => { console.error(e); process.exitCode = 1; })

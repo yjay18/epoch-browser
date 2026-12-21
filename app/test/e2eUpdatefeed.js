@@ -65,7 +65,7 @@ module.exports=async({check,until,tabs,loaded,P0,mainExports,invoke})=>{
         !!await until(()=>wc.executeJavaScript("!document.getElementById('updateEarly').checked && !document.getElementById('updateEarly').disabled && document.getElementById('updateStatus').textContent.includes('Could not save')")) &&
         !(await invoke('updates:status',wc2,{})).early);
     } finally {io.renameSync=rename;}
-    fixture.setEarlyManifest(fixture.sign({channel:'early',version:'99.1.0',file:`Epoch Browser-99.1.0-${process.arch}.zip`}));
+    fixture.setEarlyManifest(fixture.sign({channel:'early',version:'99.1.0',file:`Epoch-Browser-99.1.0-${process.arch}.zip`}));
     await invoke('updates:early',wc,{enabled:true});
     check('378 About shows both update channels after opt-in', !!await until(()=>wc.executeJavaScript(
       "document.getElementById('aboutChannel').textContent==='Regular and early' && !document.getElementById('updatesBody').hidden")));

@@ -39,7 +39,7 @@ function treeDigest(output) {
 }
 
 async function withVerifiedInstaller(bundle, filename, bytes, publish, tools = {}) {
-  if (!/^Epoch Browser-\d+\.\d+\.\d+-x64-setup\.exe$/.test(filename) || bytes[0] !== 0x4d || bytes[1] !== 0x5a)
+  if (!/^Epoch-Browser-\d+\.\d+\.\d+-x64-setup\.exe$/.test(filename) || bytes[0] !== 0x4d || bytes[1] !== 0x5a)
     throw new Error('Invalid installer PE header or filename');
   checkX64(path.join(bundle, 'Epoch Browser.exe'));
   const zip = tools.sevenZip || await require('app-builder-lib/out/toolsets/7zip').getPath7za();

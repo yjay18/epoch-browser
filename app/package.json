@@ -118,13 +118,13 @@
     "nsis": {
       "perMachine": false,
       "oneClick": true,
-      "artifactName": "${productName}-${version}-${arch}-setup.${ext}",
+      "artifactName": "Epoch-Browser-${version}-${arch}-setup.${ext}",
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "include": "build/installer.nsh"
     },
     "dmg": {
-      "artifactName": "${productName}-${version}-${arch}.${ext}",
+      "artifactName": "Epoch-Browser-${version}-${arch}.${ext}",
       "sign": true
     },
     "publish": {
