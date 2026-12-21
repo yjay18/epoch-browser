@@ -18,7 +18,11 @@ function interactionReply(body, image) {
     usage: { total_input_tokens: 100, total_output_tokens: 50, total_thought_tokens: type === 'image' ? 8 : 0,
       output_tokens_by_modality: [{ modality: type, tokens: 50 }] } };
 }
-async function create({ image = PNG, imageUsage, answer = 'Fixture image answer', inspectMask } = {}) {
+async function create({ image = PNG, imageUsage, answer = 'Fixture image answer', inspectMask, inspectInstructions } = {}) {
+  function sessionRecord({ instructions, ...session }) {
+    inspectInstructions?.(instructions);
+    return session;
+  }
   let nextInteraction;
   const requests = []; let nextStatus = 200, failureMessage = 'Synthetic provider failure', redirectURL = null, delayMs = 0, active = 0, peak = 0, transcript = null, callSeq = 0;
   const server = http.createServer(async (req, res) => {
@@ -33,7 +37,7 @@ async function create({ image = PNG, imageUsage, answer = 'Fixture image answer'
     try {
       if (/multipart\/form-data/.test(headers['content-type'] || '')) {
         const data = await new Response(raw, { headers: { 'Content-Type': headers['content-type'] } }).formData();
-        for (const [name, value] of data) { if (name === 'model' || name === 'store' || name === 'background') entry[name] = value; if (name === 'session' && typeof value === 'string') entry.session = JSON.parse(value); const size = typeof value === 'string' ? Buffer.byteLength(value) : value.size; fields.set(name, size); entry.fields.push({ name, size, ...(typeof value !== 'string' ? { mime: value.type, filename: value.name } : {}) }); }
+        for (const [name, value] of data) { if (name === 'model' || name === 'store' || name === 'background') entry[name] = value; if (name === 'session' && typeof value === 'string') entry.session = sessionRecord(JSON.parse(value)); const size = typeof value === 'string' ? Buffer.byteLength(value) : value.size; fields.set(name, size); entry.fields.push({ name, size, ...(typeof value !== 'string' ? { mime: value.type, filename: value.name } : {}) }); }
       } else if (/application\/sdp/.test(headers['content-type'] || '')) entry.sdpSize = raw.length;
       else if (req.url === '/v1beta/interactions') {
         entry.googleAuth = googleAuth;
@@ -47,6 +51,7 @@ async function create({ image = PNG, imageUsage, answer = 'Fixture image answer'
         });
       } else {
         entry.json = JSON.parse(raw.toString() || '{}');
+        if (entry.json.session) entry.json.session = sessionRecord(entry.json.session);
         if (typeof entry.json.prompt === 'string') entry.json.prompt = { length: entry.json.prompt.length };
         const size = v => (typeof v?.image_url === 'string' ? { size: Buffer.from(v.image_url.replace(/^data:[^,]*,/, ''), 'base64').length } : v); // sizes, never image bytes
         if (Array.isArray(entry.json.images)) entry.json.images = entry.json.images.map(size);

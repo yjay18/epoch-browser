@@ -98,7 +98,11 @@ async function ipcChecks() {
 }
 async function main() {
   await selfcheck();
-  const fx = await create(), f = fixture(), P = { id: 'fake' }, real = require('../providers');
+  let delivery = '', checked = false;
+  const fx = await create({ inspectInstructions(text) {
+    const base = require('../realtime-speech').session('gpt-realtime-2.1-mini', 'cedar').instructions;
+    checked = /verbatim/.test(text) && !text.includes('Read this.') && text === base + delivery;
+  } }), f = fixture(), P = { id: 'fake' }, real = require('../providers');
   real._setBase('openai', { baseUrl: fx.base }); real._setBase('anthropic', { baseUrl: fx.base + '/anthropic', messagesUrl: fx.base + '/messages' });
   media._setDeps(f.dependencies); media._setBase(fx.base); require('../chat-store')._setDeps({ providers: f.dependencies.providers });
   const trans = (more = {}) => media.transcribe(P, { audio: Buffer.from([1, 2, 3, 4]), mime: 'audio/webm;codecs=opus', feature: 'captions', ...more });
@@ -117,9 +121,18 @@ async function main() {
     assert.equal(session.model, 'gpt-realtime-2.1-mini'); assert.equal(session.type, 'realtime'); assert.deepEqual(session.tools, []);
     assert.deepEqual(session.audio.output, { voice: 'cedar', format: { type: 'audio/pcm', rate: 24000 } });
     assert.deepEqual(session.output_modalities, ['audio']); assert.equal(session.audio.input.turn_detection, null);
-    assert.match(session.instructions, /verbatim/); assert(!session.instructions.includes('Read this.')); assert.equal(fx.speech[0].length, 10);
+    assert(checked && !('instructions' in session)); assert.equal(fx.speech[0].length, 10);
     const cost = f.rows.at(-1); assert.equal(cost.model, session.model); assert.equal(cost.est, false); assert.equal(cost.inTokens, 100);
     assert.equal(cost.outTokens, 50); assert(Math.abs(cost.usd - .000884) < 1e-12);
+    for (const [personality, hint] of Object.entries({ warm: 'warm and friendly', concise: 'clear and brisk', playful: 'bright and playful', coach: 'encouraging and steady', custom: '' })) {
+      f.saved.personality = personality;
+      delivery = hint ? '\nDelivery: ' + hint + '.' : '';
+      checked = false;
+      assert((await speak()).ok && checked && fx.speech.at(-1).length === 10);
+    }
+    f.saved.personality = 'warm'; checked = false;
+    assert((await speak({ standardVoice: true })).ok && checked);
+    f.saved.personality = 'default';
     const count = fx.requests.length; f.cap(true); assert.equal((await speak()).error, 'cap'); f.cap(false);
     assert.equal((await speak({ voice: 'nova' })).error, 'bad-input'); assert.equal(fx.requests.length, count);
     fx.speechMode('estimate'); assert((await speak()).ok); assert(f.rows.at(-1).est); assert.equal(f.rows.at(-1).usd, f.gates.at(-1).usd);

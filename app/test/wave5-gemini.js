@@ -66,6 +66,16 @@ async function main() {
     saved.ttsModel = 'gemini-3.8-flash-lite-tts'; saved.geminiVoice = 'Puck';
     assert((await speak()).ok); assert.equal(last().generation_config.speech_config[0].voice, 'Puck');
     assert.equal(rows.at(-1).usd, .0007);
+    for (const [personality, hint] of Object.entries({ warm: 'warm and friendly', concise: 'clear and brisk', playful: 'bright and playful', coach: 'encouraging and steady', custom: '' })) {
+      saved.personality = personality;
+      assert((await speak()).ok);
+      const item = last().input[0].content[0];
+      assert.equal(item.text.length, 32);
+      assert.deepEqual(item.annotations, hint ? [{ type: 'speech_metadata', style: hint }] : undefined);
+    }
+    saved.personality = 'warm';
+    assert((await speak({ standardVoice: true })).ok && !last().input[0].content[0].annotations);
+    saved.personality = 'default';
     server.interaction({ usage: null }); assert((await speak()).ok);
     assert(rows.at(-1).est && rows.at(-1).usd === gates.at(-1).usd);
     const generate = (size, background) => media.generateImage(P, { feature: 'image', prompt: 'x'.repeat(12), size, background });

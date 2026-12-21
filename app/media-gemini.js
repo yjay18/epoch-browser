@@ -37,11 +37,13 @@ function output(response, type) {
   if (!parts.length) throw Error();
   return parts;
 }
-function speech(model, text, voice, maxBytes) {
+function speech(model, text, voice, maxBytes, hint) {
   const seconds = Math.max(50, text.length) * 60 / 1000;
+  const item = { type: 'text', text };
+  if (hint) item.annotations = [{ type: 'speech_metadata', style: hint }];
   return {
     estimate: (Math.ceil(text.length / 4) * rates[model].input + Math.ceil(seconds * 25) * rates[model].output) / 1e6,
-    body: { input: [{ type: 'user_input', content: [{ type: 'text', text }] }],
+    body: { input: [{ type: 'user_input', content: [item] }],
       response_format: { type: 'audio', mime_type: 'audio/wav' }, generation_config: { speech_config: [{ voice }] } },
     read(response) {
       const [part] = output(response, 'audio');

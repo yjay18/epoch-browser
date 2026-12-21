@@ -40,7 +40,7 @@
       for (const chunk of window.EpochReadAloud.sentences(text)) {
         if (g !== epoch) return false;
         if (preferences.naturalVoice && caps.naturalVoice && !preferences.voice.startsWith('system:')) {
-          const result = await media.speak({ text: chunk.text, speed: preferences.speed, feature: 'voice', confirmationToken: naturalToken });
+          const result = await media.speak({ text: chunk.text, speed: preferences.speed, feature: 'voice', standardVoice: true, confirmationToken: naturalToken });
           if (!result.ok) return { ok: false, message: result.message }; if (g !== epoch) return false;
           playback = window.EpochAudio.play(result.audio, { speed: preferences.speed }); await playback.finished;
         } else if (!await new Promise(resolve => {
