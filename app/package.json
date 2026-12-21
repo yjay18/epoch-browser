@@ -1,6 +1,6 @@
 {
   "name": "epoch-browser",
-  "version": "0.1.4",
+  "version": "0.2.0",
   "private": true,
   "description": "A design-led desktop browser with local pluggable looks and art.",
   "main": "main.js",

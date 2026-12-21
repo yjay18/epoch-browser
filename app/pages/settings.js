@@ -1482,7 +1482,7 @@ function wireClear() {
 
 // ---------- 16. about ----------
 function renderAbout(a) {
-  const title = 'Epoch Browser ' + a.app;
+  const title = 'Epoch Browser ' + window.EpochCopy.versionLabel(a.app);
   const revision = a.revision || '';
   $('aboutVersion').textContent = title;
   $('aboutBuild').textContent = revision ? 'Build ' + revision.slice(0, 12) : 'Local build';

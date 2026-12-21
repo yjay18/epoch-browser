@@ -136,7 +136,8 @@
     if (!Array.isArray(items) || !items.length) { list.hidden = true; return; }
     for (const h of items) {
       const li = document.createElement('li');
-      const res = document.createElement('span'); res.className = 'uh-result'; res.textContent = h.result;
+      const res = document.createElement('span'); res.className = 'uh-result';
+      res.textContent = /^ready \d+\.\d+\.\d+$/.test(h.result) ? 'ready ' + window.EpochCopy.versionLabel(h.result.slice(6)) : h.result;
       li.append(res);
       if (h.channel === 'early') {
         const badge = document.createElement('span'); badge.className = 'badge'; badge.textContent = 'Early';
@@ -175,7 +176,7 @@
     install.hidden = r.status !== 'ready';
     move.disabled = install.disabled = false;
     if (!keepStatus) {
-      $('updateStatus').textContent = r.status === 'ready' ? 'Version ' + r.version + ' is ready · restart when you choose'
+      $('updateStatus').textContent = r.status === 'ready' ? 'Version ' + window.EpochCopy.versionLabel(r.version) + ' is ready · restart when you choose'
         : r.status === 'move-needed' ? 'Move Epoch to Applications to update'
         : r.status === 'not-writable' ? "Epoch can't update itself here"
         : r.status === 'current' ? 'Epoch is up to date'

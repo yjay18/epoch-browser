@@ -746,7 +746,8 @@ function register(ctx) {
     if (!P) return;
     state.prompted = true;
     const candidate = state.candidate;
-    const text = state.notes ? `Version ${state.version} is ready · ${state.notes}` : `Version ${state.version} is ready`;
+    const label = require('./pages/ui-copy').versionLabel(state.version);
+    const text = state.notes ? `Version ${label} is ready · ${state.notes}` : `Version ${label} is ready`;
     const pending = restartPrompt = new AbortController();
     ctx.forProfile(P).prompt({ kind: 'update', origin: 'Epoch', text, choices: [{ id: 'later', label: 'Later' }, { id: 'install', label: 'Install and restart' }], safe: 'later' }, {signal:pending.signal}).then(choice => {
       if (restartPrompt === pending) restartPrompt = null;

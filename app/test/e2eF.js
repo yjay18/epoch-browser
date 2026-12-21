@@ -164,7 +164,7 @@ module.exports = async ({ check, until, P0, mainExports, invoke, base, loaded })
       }
     })()`);
     check('378 About copies the full verified id and engine versions and reports clipboard refusal',
-      report.label === 'Copied' && report.denied === 'Copy failed' && report.version === 'Epoch Browser ' + pkg.version &&
+      report.label === 'Copied' && report.denied === 'Copy failed' && report.version === 'Epoch Browser ' + require('../pages/ui-copy').versionLabel(pkg.version) &&
       report.build === 'Build ' + fixtureId.slice(0,12) && report.copied.includes(fixtureId) &&
       report.copied.includes(process.versions.chrome) && !report.copied.includes(P0.dir) && !report.copied.includes('://'));
   } finally {

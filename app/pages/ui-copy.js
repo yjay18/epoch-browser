@@ -31,6 +31,12 @@
     if (/^[a-z]+(?:_[a-z0-9]+)+$/.test(name)) return 'Working on your task';
     return sentence(text);
   }
-  const api={sentence,toolStatus,toolWords};
+  const RELEASE_LABEL = 'alpha';
+  function versionLabel(version) {
+    if (typeof version !== 'string' || !version.trim()) return '';
+    const v = version.trim();
+    return RELEASE_LABEL ? v + ' ' + RELEASE_LABEL : v;
+  }
+  const api={sentence,toolStatus,toolWords,RELEASE_LABEL,versionLabel};
   if(typeof module!=='undefined')module.exports=api;else root.EpochCopy=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
