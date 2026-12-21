@@ -178,18 +178,27 @@ function settings() {
   try {
     const kept = { speed: 1.75, voice: 'system:Fixture', geminiVoice: 'Kore', captionsLanguage: 'fr', translateTo: 'en', siteCaptions: true,
       realtimeVoice: 'ash', voiceEngine: 'realtime', realtimeMaxMinutes: 7, naturalVoice: false, notesSaveTranscript: false, describeMissingAlt: true };
-    const models = { liveModel: 'gpt-live-1.2', replyEagerness: 'medium', pushToTalk: false, chimeIn: false, standby: false, sttModel: 'gpt-transcribe', ttsModel: 'gpt-realtime-2.1-mini', imageModel: 'gpt-image-2.6-flare', realtimeModel: 'gpt-realtime-2.1' };
+    const models = { liveModel: 'gpt-live-1.2', liveVoice: 'marin', personality: 'default', customPersonality: '',
+      replyEagerness: 'medium', pushToTalk: false, chimeIn: false, standby: false, sttModel: 'gpt-transcribe', ttsModel: 'gpt-realtime-2.1-mini', imageModel: 'gpt-image-2.6-flare', realtimeModel: 'gpt-realtime-2.1' };
     const load = values => {
       fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ v: 1, media: { ...kept, ...values } }));
       const settings = require('../settings-store').create({ userData: dir });
       try { return settings.get('media'); } finally { settings.dispose(); }
     };
     assert.deepEqual(load({ sttModel: 'whisper-1', ttsModel: 'tts-1-hd', imageModel: 'gpt-image-1.5', realtimeModel: 'gpt-realtime-mini' }), { ...kept, ...models });
-    for (const key of Object.keys(models)) assert.deepEqual(load({ [key]: 'unknown-model' }), { ...kept, ...models });
+    for (const key of Object.keys(models)) if (key !== 'customPersonality') assert.deepEqual(load({ [key]: 'unknown-model' }), { ...kept, ...models });
     const gemini = { sttModel: 'gemini-transcribe-1', ttsModel: 'gemini-3.8-flash-lite-tts', imageModel: 'gemini-3.1-flash-lite-image', geminiVoice: 'Sulafat' };
     assert.deepEqual(load({ ...gemini, realtimeModel: 'unknown' }), { ...kept, ...models, ...gemini });
     assert.deepEqual(load({ geminiVoice: undefined }), { ...kept, ...models });
     assert.equal(new Set(config.GEMINI_VOICES).size, 30);
+    assert.equal(new Set(config.LIVE_VOICES).size, 39);
+    assert.equal(config.LIVE_VOICES[0], 'marin');
+    const voices = { voice: 'echo', realtimeVoice: 'cedar', geminiVoice: 'Puck', liveVoice: 'luciernaga' };
+    for (const field of Object.keys(voices)) {
+      const prefs = { ...voices, personality: 'warm', standby: true };
+      assert.deepEqual(load({ ...prefs, [field]: 'unknown' }), { ...kept, ...models, ...prefs, [field]: config.DEFAULTS[field] });
+      assert.throws(() => config.validate({ [field]: 'unknown' }));
+    }
     assert.throws(() => config.validate({ geminiVoice: 'marin' }));
     assert.equal(config.modelFor('ttsModel', gemini.ttsModel, ['openai']), models.ttsModel);
     assert.equal(config.modelFor('imageModel', models.imageModel, ['gemini']), 'gemini-nano-banana-3');
@@ -205,6 +214,21 @@ function settings() {
       { ...kept, ...models, voice: 'alloy', realtimeVoice: 'marin', imageModel: 'gpt-image-2.6-sunburst' });
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   assert.equal(config.validate({}).voiceEngine, 'standard'); assert.equal(config.validate({}).realtimeMaxMinutes, 30);
+  const store = require('../settings-store').create({});
+  try {
+    const sample = require('node:crypto').randomUUID(), key = 'sk-' + sample;
+    assert(store.set('media', { personality: 'custom', customPersonality: '\0' + sample + '\u007f\u0085\u2028\u202e' }).ok);
+    assert(store.get('media.customPersonality') === sample);
+    assert(!Object.hasOwn(config.playbackSettings(store.get('media')), 'customPersonality'));
+    for (const input of [key, 'sk-\n' + sample, 'sk-\0' + sample, 'x'.repeat(601), 42]) {
+      const r = store.set('media.customPersonality', input);
+      assert(!r.ok && !r.message.includes(sample) && store.get('media.customPersonality') === sample);
+      const migrated = config.validate({ customPersonality: input, speed: 2 }, { saved: true });
+      assert(!migrated.customPersonality && migrated.speed === 2);
+    }
+    assert(store.set('media.customPersonality', 'x'.repeat(600)).ok);
+    assert(!store.set('media.personality', 'other').ok);
+  } finally { store.dispose(); }
   for (const patch of [{ liveModel: 'gemini-live-1' }, { replyEagerness: 'auto' }, { pushToTalk: 1 }, { standby: 10 }, { chimeIn: 'yes' }, { voiceEngine: 'other' }, { realtimeModel: 'other' }, { realtimeVoice: 'other' }, { realtimeMaxMinutes: 0 }, { realtimeMaxMinutes: 121 }, { realtimeMaxMinutes: 1.5 }]) assert.throws(() => config.validate(patch));
   assert.equal(require('../settings-store').create({}).set('media', { ...config.DEFAULTS, voiceEngine: 'realtime', realtimeMaxMinutes: 120 }).ok, true);
 }

@@ -40,7 +40,8 @@
     }
   }
   function register(ctx) {
-    require('./settings-store').onAnyChange((P, key, value) => { if (key === 'media') ctx.forProfile?.(P)?.sendTo?.('chat', 'voice:settings', { settings: value }); });
+    const { playbackSettings } = require('./media-config');
+    require('./settings-store').onAnyChange((P, key, value) => { if (key === 'media') ctx.forProfile?.(P)?.sendTo?.('chat', 'voice:settings', { settings: playbackSettings(value) }); });
     const plans = new WeakMap();
     const bad = message => ({ ok: false, error: 'bad-input', message });
     const snapshot = W => ({ active: W.tabs.activeId(), tabs: W.tabs.list().tabs.map(t => ({ id: t.id, url: t.url, title: t.title })) });
@@ -87,11 +88,12 @@
       sender.focus(); await sender.executeJavaScript("document.getElementById('cmd').focus();true");
       try { require('electron').Menu.sendActionToFirstResponder('startDictation:'); return { ok: true }; } catch { return bad(require('./dictation').HELP); }
     });
-    ctx.handle('voice:state', (_p, { profile }) => ({ ok: true, settings: require('./settings-store').of(profile).get('media'), dictation: require('./dictation').capability().supported }), ['shell', 'chat']);
+    ctx.handle('voice:state', (_p, { profile }) => ({ ok: true, settings: playbackSettings(require('./settings-store').of(profile).get('media')), dictation: require('./dictation').capability().supported }), ['shell', 'chat']);
     ctx.handle('voice:engine', ({ engine }, { profile: P }) => {
       if (!['standard', 'realtime', 'live'].includes(engine)) return bad('Choose a voice engine');
       if (engine !== 'standard' && !require('./media-ai').capabilities(P).realtime) return { ok: false, error: 'no-key', message: 'Add an OpenAI or Gemini key in Settings › AI' };
-      const s = require('./settings-store').of(P); return s.set('media', { ...s.get('media'), voiceEngine: engine });
+      const result = require('./settings-store').of(P).set('media.voiceEngine', engine);
+      return result.ok ? { ok: true, value: playbackSettings(result.value) } : result;
     }, 'chat');
   }
 })(typeof window === 'undefined' ? globalThis : window);

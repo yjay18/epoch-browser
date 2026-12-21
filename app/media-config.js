@@ -2,6 +2,27 @@
 'use strict';
 (function () {
   const VOICES = Object.freeze(['marin', 'cedar', 'alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse']);
+  // GPT-Live publishes Marin as its default separately from the language and regional influence table.
+  const LIVE_VOICE_INFO = Object.freeze({
+    marin: ['Marin', 'Default'],
+    yomna: ['Yomna', 'Arabic', 'Egyptian'], nader: ['Nader', 'Arabic', 'Egyptian'],
+    pearl: ['Pearl', 'English', 'Australian'], quartz: ['Quartz', 'English', 'Australian'], ripple: ['Ripple', 'English', 'Australian'],
+    halo: ['Halo', 'English', 'British'], vesper: ['Vesper', 'English', 'British'], aabha: ['Aabha', 'English', 'Indian'],
+    willow: ['Willow', 'English', 'Irish'], stone: ['Stone', 'English', 'Irish'],
+    gleam: ['Gleam', 'English', 'North American'], meridian: ['Meridian', 'English', 'North American'],
+    bossa: ['Bossa', 'Portuguese', 'Brazilian'], tempo: ['Tempo', 'Portuguese', 'Brazilian'],
+    beacon: ['Beacon', 'English', 'Filipino'], delta: ['Delta', 'English', 'Southern U.S.'], cinder: ['Cinder', 'English', 'Southern U.S.'],
+    calandria: ['Calandria', 'Spanish', 'Argentine'], compas: ['Compás', 'Spanish', 'Argentine'], hornero: ['Hornero', 'Spanish', 'Argentine'],
+    luciernaga: ['Luciérnaga', 'Spanish', 'Mexican'], destello: ['Destello', 'Spanish', 'Mexican'],
+    senda: ['Senda', 'Spanish', 'Spain'], lino: ['Lino', 'Spanish', 'Spain'],
+    nuri: ['Nuri', 'German'], juni: ['Juni', 'German'], flitz: ['Flitz', 'German'],
+    brise: ['Brise', 'French'], sillage: ['Sillage', 'French'], nira: ['Nira', 'Hindi'],
+    harema: ['Harema', 'Japanese'], shida: ['Shida', 'Japanese'], noeul: ['Noeul', 'Korean'], sandeul: ['Sandeul', 'Korean'],
+    bailin: ['Bailin', 'Mandarin Chinese'], tanyang: ['Tanyang', 'Mandarin Chinese'], yaz: ['Yaz', 'Turkish'], orkun: ['Orkun', 'Turkish']
+  });
+  const LIVE_VOICES = Object.freeze(Object.keys(LIVE_VOICE_INFO));
+  const PERSONALITIES = Object.freeze(['default', 'warm', 'concise', 'playful', 'coach', 'custom']);
+  const STYLE_LIMIT = 600;
   const GEMINI_VOICES = Object.freeze(['Zephyr', 'Puck', 'Charon', 'Kore', 'Fenrir', 'Leda', 'Orus', 'Aoede', 'Callirrhoe', 'Autonoe',
     'Enceladus', 'Iapetus', 'Umbriel', 'Algieba', 'Despina', 'Erinome', 'Algenib', 'Rasalgethi', 'Laomedeia', 'Achernar',
     'Alnilam', 'Schedar', 'Gacrux', 'Pulcherrima', 'Achird', 'Zubenelgenubi', 'Vindemiatrix', 'Sadachbia', 'Sadaltager', 'Sulafat']);
@@ -25,7 +46,11 @@
     sttModel: MODELS.sttModel[0], ttsModel: MODELS.ttsModel[0], imageModel: MODELS.imageModel[0],
     captionsLanguage: 'auto', translateTo: '', notesSaveTranscript: true, describeMissingAlt: false,
     voiceEngine: 'standard', realtimeModel: REALTIME_MODELS[0], realtimeVoice: 'marin', realtimeMaxMinutes: 30,
-    liveModel: LIVE_MODELS[0], replyEagerness: 'medium', pushToTalk: false, chimeIn: false, standby: false });
+    liveModel: LIVE_MODELS[0], liveVoice: 'marin', replyEagerness: 'medium', pushToTalk: false, chimeIn: false, standby: false,
+    personality: 'default', customPersonality: '' });
+  const voiceChoices = { voice: VOICES, realtimeVoice: VOICES, liveVoice: LIVE_VOICES, geminiVoice: GEMINI_VOICES };
+  // Only Settings and main need the owner's description.
+  function playbackSettings({ customPersonality, ...rest }) { return rest; }
   function validate(value, { saved = false } = {}) {
     const bad = () => { throw Error('Choose valid voice and image settings'); };
     if (!value || typeof value !== 'object' || Array.isArray(value)) bad();
@@ -36,14 +61,29 @@
       if (!eagerness.includes(v.replyEagerness)) v.replyEagerness = DEFAULTS.replyEagerness;
       for (const k of switches) if (typeof v[k] !== 'boolean') v[k] = DEFAULTS[k];
       for (const [k, models] of Object.entries(choices)) if (!models.includes(v[k])) v[k] = DEFAULTS[k];
-      for (const k of ['voice', 'realtimeVoice']) if (['fable', 'nova', 'onyx'].includes(v[k])) v[k] = DEFAULTS[k];
-      if (!GEMINI_VOICES.includes(v.geminiVoice)) v.geminiVoice = DEFAULTS.geminiVoice;
+    }
+    for (const [k, names] of Object.entries(voiceChoices)) {
+      const local = k === 'voice' && typeof v[k] === 'string' && /^system:[^\u0000-\u001f\u007f]{1,180}$/.test(v[k]);
+      if (!local && !names.includes(v[k])) {
+        if (!saved) bad();
+        v[k] = DEFAULTS[k];
+      }
+      out[k] = v[k];
+    }
+    if (!saved && !PERSONALITIES.includes(v.personality)) bad();
+    out.personality = PERSONALITIES.includes(v.personality) ? v.personality : DEFAULTS.personality;
+    const raw = v.customPersonality;
+    if (typeof raw !== 'string' || raw.length > STYLE_LIMIT) {
+      if (!saved) bad();
+      out.customPersonality = '';
+    } else {
+      const stripped = raw.replace(/[\p{Cc}\p{Bidi_Control}\u2028\u2029]/gu, '');
+      const clean = raw.replace(/[\t\r\n\u2028\u2029]+/g, ' ').replace(/[\p{Cc}\p{Bidi_Control}]/gu, '').trim();
+      const secret = require('./media-text');
+      if (saved) out.customPersonality = [raw, stripped, clean].some(secret.has) ? '' : clean;
+      else { secret.reject(raw, stripped, clean); out.customPersonality = clean; }
     }
     for (const k of ['siteCaptions', 'naturalVoice', 'notesSaveTranscript', 'describeMissingAlt', ...switches]) { if (typeof v[k] !== 'boolean') bad(); out[k] = v[k]; }
-    if (typeof v.voice !== 'string' || !(VOICES.includes(v.voice) || /^system:[^\u0000-\u001f\u007f]{1,180}$/.test(v.voice))) bad();
-    out.voice = v.voice;
-    if (!GEMINI_VOICES.includes(v.geminiVoice)) bad();
-    out.geminiVoice = v.geminiVoice;
     if (typeof v.speed !== 'number' || !Number.isFinite(v.speed) || v.speed < .75 || v.speed > 2) bad();
     out.speed = v.speed;
     for (const [k, models] of Object.entries(choices)) { if (!models.includes(v[k])) bad(); out[k] = v[k]; }
@@ -52,10 +92,11 @@
       out[k] = v[k];
     }
     if (!engines.includes(v.voiceEngine) || !eagerness.includes(v.replyEagerness)
-      || !VOICES.includes(v.realtimeVoice) || !Number.isInteger(v.realtimeMaxMinutes) || v.realtimeMaxMinutes < 1 || v.realtimeMaxMinutes > 120) bad();
-    for (const k of ['voiceEngine', 'replyEagerness', 'realtimeVoice', 'realtimeMaxMinutes']) out[k] = v[k];
+      || !Number.isInteger(v.realtimeMaxMinutes) || v.realtimeMaxMinutes < 1 || v.realtimeMaxMinutes > 120) bad();
+    for (const k of ['voiceEngine', 'replyEagerness', 'realtimeMaxMinutes']) out[k] = v[k];
     return out;
   }
-  const api = { DEFAULTS, MODELS, REALTIME_MODELS, LIVE_MODELS, VOICES, GEMINI_VOICES, provider, modelFor, validate };
-  if (typeof module === 'object') module.exports = api; else window.EpochMediaConfig = api;
+  const api = { DEFAULTS, MODELS, REALTIME_MODELS, LIVE_MODELS, VOICES, GEMINI_VOICES, LIVE_VOICES, LIVE_VOICE_INFO,
+    PERSONALITIES, STYLE_LIMIT, provider, modelFor };
+  if (typeof module === 'object') module.exports = { ...api, validate, playbackSettings }; else window.EpochMediaConfig = api;
 })();

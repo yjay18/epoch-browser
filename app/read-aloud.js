@@ -98,7 +98,7 @@
   function register(c) {
     ctx = c;
     c.handle('read-aloud:start', (_p, { W }) => start(W));
-    c.handle('read-aloud:data', (_p, { W }) => { const s = sessions.get(W); return s ? { ok: true, text: s.text, start: s.start, title: s.title, privateConfirmed: !!s.privateConfirmed, listen: !!s.listen, settings: require('./settings-store').of(W.profile).get('media'), ...require('./media-ai').capabilities(W.profile), isTest: !!ctx.isTest, prices: require('./media-ai').PRICES, symbols: require('./data/voice-symbols.json') } : bad('Stopped'); }, 'read-player');
+    c.handle('read-aloud:data', (_p, { W }) => { const s = sessions.get(W); return s ? { ok: true, text: s.text, start: s.start, title: s.title, privateConfirmed: !!s.privateConfirmed, listen: !!s.listen, settings: require('./media-config').playbackSettings(require('./settings-store').of(W.profile).get('media')), ...require('./media-ai').capabilities(W.profile), isTest: !!ctx.isTest, prices: require('./media-ai').PRICES, symbols: require('./data/voice-symbols.json') } : bad('Stopped'); }, 'read-player');
     c.handle('read-aloud:highlight', async (p, { W }) => {
       const s = sessions.get(W);
       if (!s || Object.keys(p).some(k => !['start', 'end'].includes(k)) || !Number.isInteger(p.start) || !Number.isInteger(p.end) || p.start < 0 || p.end <= p.start || p.end > s.text.length || !require('./page-document').current(s.wc, s.document)) return bad('The page changed');
