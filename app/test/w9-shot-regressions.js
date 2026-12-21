@@ -6,7 +6,7 @@ function omnibox() {
   const nodes = new Map(), node = () => ({ value: '', classList: { toggle() {} }, setAttribute() {}, append() {}, replaceChildren() {}, querySelector: () => ({ setAttribute() {} }) });
   const $ = id => { if (!nodes.has(id)) nodes.set(id, node()); return nodes.get(id); };
   const cmd = node(), document = { activeElement: null };
-  const context = vm.createContext({ $, cmd, document, window: {}, URL, el: node, term: node(), urlView: node(),
+  const context = vm.createContext({ $, cmd, document, window: {}, URL, isRail: false, floating: () => false, dismissAddress() {}, el: node, term: node(), urlView: node(),
     shortcutText: text => require("../shortcuts").display(text, "darwin"),
     active: () => context.tab, tab: { id: 1, url: 'epoch://chat' }, reloadBtn: node(), bar: node(), spaceBtn: node(), spaceHome: node(),
     blockedBtn: node(), pipBtn: node(), zoomBtn: node(), spaceLabel: 'Home', space: 'home', labelOf: s => s,
