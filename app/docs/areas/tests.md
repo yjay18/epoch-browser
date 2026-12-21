@@ -16,6 +16,8 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 
 ## Current rules
 
+§437. Run `node test/wave5-gemini.js` for Gemini request, failure and spend checks. Hidden `base` exercises provider groups and voice persistence. Hidden `image` checks mask pixels, image dimensions, transparency, PNG provenance and in-memory clipboard bytes. Include `aiset`, `aioff` and `aimarked` alongside the §436 suites.
+
 §436. Use the Wave 5 Node checks and the hidden base, voice, listen, stt, image, stream and copy suites. The speech and transcription fixtures share loopback WebSocket framing. Check synthetic PCM and playback rate with the mock player, keeping native test playback muted.
 
 §433. Use node test/schedule-background.js for clock, consent, window lifetime and fake OS scheduler checks. The hidden sched suite verifies both editors and a windowless ghost against loopback with a fake provider. Never register host jobs in tests.

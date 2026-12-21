@@ -4881,6 +4881,15 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "437": {
+      "summary": "Choose keyed Gemini or OpenAI models per media job and preserve Gemini PNG output",
+      "areas": ["voice-media", "providers-spend", "shell-ipc", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "436", "scope": "Per-job Gemini models, voices, fallback, native Interactions transport and pricing"},
+        {"kind": "amends", "target": "128", "scope": "File and fallback chunk transcription can use Gemini"},
+        {"kind": "amends", "target": "138", "scope": "Preserve exact PNG bytes for unchanged Gemini edits copied from the originating editor"}
+      ]
+    },
     "436": {
       "summary": "Migrate saved media roles, read aloud over Realtime and meter Image 2.6 output",
       "areas": ["voice-media", "providers-spend", "shell-ipc", "tests"],

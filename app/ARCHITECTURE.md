@@ -15720,3 +15720,35 @@ and 4,096 image input tokens plus the larger output allowance for edits. These a
 For speech reserve $0.03 per thousand characters with a 50-character minimum. Record actual token counts
 and their list cost when reported, otherwise keep the estimate. Realtime distinguishes cached audio
 and text. Estimate files at $0.0045/min and streaming transcription at $0.017/min.
+
+## 437. Choose Gemini or OpenAI for reading, file transcription and images
+
+Settings groups the three model lists by keyed preset. The model id selects the provider. Keep each
+saved choice when a key is removed and use the other keyed preset's first model for that job. An
+upstream failure never retries on another provider. Preserve §436 migration and the local voice
+override. Save the Gemini voice separately, defaulting to Kore. Realtime chat and streaming stay on
+OpenAI, including the chat session's own input transcription. Only files and fallback chunks use the
+file transcription model.
+
+Main sends the Gemini preset key in the `x-goog-api-key` header to the fixed Google
+[Interactions](https://aistudio.google.com/docs/interactions) path `/v1beta/interactions`, with
+`store: false`, no redirects and no previous interaction. Accept only completed, error-free
+model output. Reuse per-profile queues, private grants, cancellation and caps. [Speech](https://aistudio.google.com/docs/speech-generation)
+sends plain chunks to Flash or Flash Lite TTS and returns 24 kHz mono PCM16 WAV. [Transcription](https://aistudio.google.com/docs/transcribe)
+uses inline audio with a 20,000,000-byte limit on the complete JSON request. Pass language codes only
+when chosen. Discard word annotations after extracting the detected language.
+
+[Image generation](https://aistudio.google.com/docs/image-generation) uses 1K PNG output in the
+chosen aspect ratio. Nano Banana 3 supports transparent backgrounds and handles all Gemini edits.
+Require at least 512 pixels on each side and at most 8:1. For a supplied mask, require the exact
+base dimensions. Convert fully transparent pixels to opaque white and all others to black. Send
+annotated base and mask parts before the edit text. Keep original output bytes in the library and
+editor history. Amend §138 only for unchanged Gemini outputs known to that editor. Match the bytes
+against a bounded in-memory set of fingerprints before copying, preserving metadata and SynthID.
+The existing metadata detector does not verify an invisible watermark.
+
+Reserve per job and charge valid reported token counts at [list rates](https://aistudio.google.com/docs/pricing).
+Use January 2027 TTS rates ($1 per million input tokens and $18 or $12 per million output tokens),
+planning for 25 audio tokens per second. Estimate transcription at $0.0032/minute. For images allow
+1,120 output tokens, 512 thinking tokens and the §436 input allowances. Charge image and text output
+separately where reported. Keep the estimate when counts are absent or inconsistent.

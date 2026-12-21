@@ -19,6 +19,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§437. Media capabilities list keyed providers without credentials. Gate Realtime chat separately on OpenAI availability. Keep private confirmations bound to the same sender and operation across media providers.
+
 §436. On load, migrate each unsupported media model and retired voice separately so valid saved choices survive. Keep new writes strict. Only trusted media senders can request natural speech. They receive a WAV and never receive the Realtime speech credentials.
 
 §433. Closing the last window can leave an explicitly enabled schedule running. The Dock or tray provides Open and Quit. A scheduled start skips profile selection and session restore. Only the trusted schedule editors can test and save this choice.

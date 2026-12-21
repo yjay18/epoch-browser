@@ -161,11 +161,18 @@ A private session asks once before its first restyle and retains no saved style 
 
 ## Voice and images
 
-In Settings › AI › Voice and images, choose Flare for fast generation or Sunburst for detail.
-Edits use Sunburst. The price beside each action is an estimate.
-Natural speech uses Realtime mini. Speed changes playback on your device.
+In Settings › AI › Voice and images, choose models separately for file transcription, reading
+and images. Each list shows providers with a saved key. If you remove a key, Epoch uses the
+other provider’s default until the saved choice is available again.
+
+OpenAI and Gemini remember separate reading voices. Speed changes playback on your device.
 Choose a local Mac voice to read without sending text for speech generation.
-Realtime voice chat offers the full and mini models.
+Realtime voice chat and streaming transcription require an OpenAI key.
+The file model also handles audio chunks when streaming is unavailable.
+
+OpenAI offers Flare and Sunburst for generation and uses Sunburst for edits. Gemini offers
+Nano Banana 3 and Flash Lite Image and uses Nano Banana 3 for edits. Flash Lite Image
+generation has no transparent background option. The price beside each action is an estimate.
 
 ## Transcription and site captions
 

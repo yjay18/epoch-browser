@@ -4,7 +4,7 @@ Owns speech, realtime audio, captions, images, playback compatibility, PiP and p
 
 ## Entry points
 
-`media-ai.js`, `media-ipc.js`, `voice-realtime.js`, `read-aloud.js`, `realtime-speech.js`, `captions.js`, `image-tools.js`, `streaming.js`, `transcription.js`, `transcription-socket.js`, `site-captions.js`.
+`media-ai.js`, `media-gemini.js`, `media-ipc.js`, `voice-realtime.js`, `read-aloud.js`, `realtime-speech.js`, `captions.js`, `image-tools.js`, `streaming.js`, `transcription.js`, `transcription-socket.js`, `site-captions.js`.
 
 ## Dependencies and consumers
 
@@ -145,9 +145,11 @@ Act IV shares one layout with Act III’s projected patent plate. Its involute t
 Main-process clipboard writes are awaited (Electron 45's clipboard is promise-based): Copy text from image shows Copied only
 after the write commits, otherwise Text could not be copied.
 
-§436 replaces the model choices and prices in §§77–80. Natural speech uses the main process’s tool-free `gpt-realtime-2.1-mini` WebSocket. Keep all credentials in main, page text in a user message and the voice fixed for each chunk. Only completed responses yield mono PCM16 in a 24 kHz WAV. Speed controls local playback. The Mac voice remains available. Realtime chat uses `gpt-realtime-2.1` or `gpt-realtime-2.1-mini` over the existing WebRTC relay. Both pickers use the ten Realtime voices.
+§§436–437. Settings lists keyed providers for each job. Derive the provider from the model id. With one key, use its default for a missing provider without changing the saved choice. Read aloud and Standard chat share the speech preference. OpenAI uses a tool-free `gpt-realtime-2.1-mini` WebSocket. Gemini uses `gemini-3.8-flash-tts` or `gemini-3.8-flash-lite-tts` and its own voice (Kore by default). Keep credentials in main. Only completed responses yield mono PCM16 in a 24 kHz WAV. Speed controls local playback. Keep the Mac voice option. Realtime chat still needs OpenAI and uses `gpt-realtime-2.1` or its mini version with `gpt-transcribe` input.
 
-File uploads and fallback chunks use `gpt-transcribe` with optional `languages[]`. Image generation uses `gpt-image-2.6-flare` by default or `gpt-image-2.6-sunburst` for detail. Edits always use Sunburst. See [Providers and spend](providers-spend.md) for estimates and token accounting.
+File uploads and fallback chunks use `gpt-transcribe` with optional `languages[]` or `gemini-transcribe-1` with optional `language_codes`. Limit the whole Gemini audio request to 20 MB including base64.
+
+OpenAI generation uses Image 2.6 Flare by default or Sunburst for detail and all edits. Gemini uses Nano Banana 3 by default or Flash Lite Image for opaque generation. All Gemini edits use Nano Banana 3. Reject out-of-range bases and mismatched masks. Convert transparent pixels to white on opaque black. Keep original PNGs through library save and unmodified editor output. See [Providers and spend](providers-spend.md) for estimates and token accounting.
 
 §77 defines model roles and media budgets; §78 owns speech/realtime authority, §79 captions/notes and §80 image actions. §81 amends presentation, §84 requires honest media state. §25 owns PiP and print. §92 removes explanatory copy.
 
@@ -159,7 +161,7 @@ Epoch style for site captions defaults off and is separate from transcription. A
 
 §134 removes §68’s address-bar media chip. Background playback controls remain in the enabled sidebar mini-player; media snapshots publish only to that sidebar. The shared state/action IPC, media keys, tab audio/mute, PiP and Live captions through the tab menu, `/captions` and sidebar player remain available. The active captions/notes indicator retains its own address-row position.
 
-§138 amends §80’s image copy implementation for Electron 45: image cards and editor output await `clipboard.write([new ClipboardItem({ 'image/png': blob })])`, with the PNG Blob made from `nativeImage.toPNG()`. Success follows the completed write; failures use the existing caller error paths. This build has no `clipboard.writeImage`.
+§138 amends §80’s image copy implementation for Electron 45: image cards and editor output await `clipboard.write([new ClipboardItem({ 'image/png': blob })])`, with the PNG Blob made from `nativeImage.toPNG()` except for unchanged Gemini outputs verified in the same editor (§437). Success follows the completed write; failures use the existing caller error paths. This build has no `clipboard.writeImage`.
 
 §178: `/screenshot page` stitches masked viewport captures into one picture; the screenshot card's Annotate puts it on the canvas as a locked picture (not in private windows).
 
