@@ -6,6 +6,17 @@ const path = require('node:path');
 
 const FILE = 'epoch-release.json';
 const BLOB_SUFFIX = '.public.blob.vercel-storage.com';
+const GITHUB_REPO = 'yjay18/epoch-browser';
+const GITHUB_RELEASES = `https://github.com/${GITHUB_REPO}/releases/`;
+const GITHUB_FEED = GITHUB_RELEASES + 'latest/download/';
+const GITHUB_EARLY = GITHUB_RELEASES + 'download/early/';
+
+// The build stores one regular feed. Early access changes both the manifest
+// and the asset base on GitHub. Blob keeps the original shared directory.
+function channelFeed(feed, channel) {
+  return feed === GITHUB_FEED && channel === 'early' ? GITHUB_EARLY : feed;
+}
+
 const LOOPBACK = new Set(['127.0.0.1', 'localhost']);
 const REQUIRED_FIELDS = Object.freeze(['updateFeed', 'feedbackURL', 'feedbackKey', 'updateKey']);
 
@@ -21,7 +32,8 @@ function validate(raw, opts = {}) {
       const validBlob = u.protocol === 'https:' && host.endsWith(BLOB_SUFFIX)
         && host.length > BLOB_SUFFIX.length && !host.slice(0, -BLOB_SUFFIX.length).startsWith('.');
       const validLoop = allowLoopback && u.protocol === 'http:' && LOOPBACK.has(host);
-      if ((validBlob || validLoop) && u.pathname.endsWith('/') && !u.username && !u.password && !u.href.includes('?') && !u.href.includes('#')) {
+      const validGitHub = raw.updateFeed.trim() === GITHUB_FEED;
+      if ((validGitHub || validBlob || validLoop) && u.pathname.endsWith('/') && !u.username && !u.password && !u.href.includes('?') && !u.href.includes('#')) {
         out.updateFeed = u.href;
       }
     } catch {}
@@ -100,4 +112,5 @@ function revision(value) {
   return typeof value === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(value) ? value : '';
 }
 
-module.exports = { testLoopback, FILE, BLOB_SUFFIX, REQUIRED_FIELDS, hasAllFields, validate, configPath, load, revision };
+module.exports = { testLoopback, FILE, BLOB_SUFFIX, GITHUB_REPO, GITHUB_RELEASES, GITHUB_FEED, GITHUB_EARLY, channelFeed,
+  REQUIRED_FIELDS, hasAllFields, validate, configPath, load, revision };

@@ -3,6 +3,7 @@
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
 const { promisify } = require('node:util'), cp = require('node:child_process'), execFile = promisify(cp.execFile), execFileSync = cp.execFileSync;
 const MAX = 768 * 1024 * 1024, MAX_HISTORY = 10, MAX_NOTES = 500;
+const GITHUB_ASSET_ORIGIN = 'https://release-assets.githubusercontent.com';
 const { writePrivate, readJson } = require('./store');
 
 function readBundleVersion(appPath, runSync = execFileSync) {
@@ -105,7 +106,7 @@ function sweepOld(parent, now = Date.now()) {
   return Promise.all(names.filter(n => /^\.Epoch-update-(?:[a-f0-9]{16}|manual-\d{10,13})\.app(?:\.old(?:\.failed)?)?$/.test(n) /* §211: a copy a failed swap left too */) /* §177: hand installs leave manual-<time> copies */.map(n => path.join(parent, n)).filter(f => { try { const s = fs.lstatSync(f); return s.isDirectory() && now - s.ctimeMs > 7 * 86400000; } catch { return false; } })
     .map(f => fs.promises.rm(f, { recursive: true, force: true }).catch(() => {})));
 }
-// Feed transport never sends credentials and never follows redirects.
+// The signed format stays identical for Blob, GitHub and both channels.
 function validateFeedManifest(meta, current, opts = {}) {
   const { platform = 'darwin', arch = process.arch, channel = 'regular', updateKey } = typeof opts === 'string' ? { arch: opts } : (opts || {});
   if (typeof updateKey !== 'string' || !updateKey.trim()) throw new Error('Update signing key is missing');
@@ -122,17 +123,67 @@ function validateFeedManifest(meta, current, opts = {}) {
   verifyManifestSignature(meta, updateKey);
   return { current: !newer(meta.version, current), meta: { ...meta, sha512: meta.sha512.toLowerCase(), notes: cleanNotes(meta.notes) } };
 }
-async function requestFeed(url, feed, max, json = false) {
+// GitHub resolves latest to this repository's version tag. The early URL
+// already names its tag. Only the final asset URL may carry a signed query.
+function githubRedirect(current, location, name, rc) {
+  const refuse = () => { throw new Error('Update redirect refused'); };
+  if (!location || /[\s\\#]/.test(location)) refuse();
+  let next;
+  try { next = new URL(location, current); } catch { refuse(); }
+  if (next.username || next.password || next.protocol !== 'https:' ||
+      (location !== next.href && location !== next.pathname + next.search)) refuse();
+  if (current.href === rc.GITHUB_FEED + name) {
+    const tag = /^v\d+\.\d+\.\d+$/.exec(next.pathname.split('/').at(-2))?.[0];
+    if (!tag || next.href !== rc.GITHUB_RELEASES + 'download/' + tag + '/' + name ||
+        (name.startsWith('Epoch%20Browser-') && !name.startsWith('Epoch%20Browser-' + tag.slice(1) + '-'))) refuse();
+  } else if (current.origin !== 'https://github.com' ||
+             next.origin !== GITHUB_ASSET_ORIGIN || next.pathname === '/') {
+    refuse();
+  }
+  return next;
+}
+
+async function requestFeed(url, feed, max, json = false, fetchImpl = fetch) {
   const rc = require('./release-config');
-  if (!rc.validate({ updateFeed: feed }, { allowLoopback: rc.testLoopback() }).updateFeed) throw new Error('Invalid update feed');
-  const base = new URL(feed), u = new URL(url, base);
+  const github = feed === rc.GITHUB_FEED || feed === rc.GITHUB_EARLY;
+  if (!github && (!feed || rc.validate({ updateFeed: feed }, { allowLoopback: rc.testLoopback() }).updateFeed !== feed))
+    throw new Error('Invalid update feed');
+  const base = new URL(feed);
+  let u = new URL(url, base);
   if (u.origin !== base.origin || u.username || u.password) throw new Error('Cross-origin update refused');
-  const response = await fetch(u, { redirect: 'error', signal: AbortSignal.timeout(120000) });
-  if (response.redirected || response.status >= 300 && response.status < 400 || response.url && new URL(response.url).origin !== base.origin) throw new Error('Update redirect refused');
-  if (!response.ok) {
+  const name = u.pathname.split('/').at(-1);
+  if (github) {
+    const manifest = /^epoch-update-(early-)?(?:arm64|x64|win-x64)\.json$/.exec(name);
+    const file = /^Epoch%20Browser-\d+\.\d+\.\d+-(?:(?:arm64|x64)\.zip|x64-setup\.exe)$/.test(name);
+    const raw = String(url);
+    if (u.href !== feed + name ||
+        (raw !== name && raw !== u.href && !(file && raw === name.replace('Epoch%20Browser-', 'Epoch Browser-'))) ||
+        (manifest ? !!manifest[1] !== (feed === rc.GITHUB_EARLY) : !file))
+      throw new Error('Invalid GitHub update asset');
+  }
+  const signal = AbortSignal.timeout(120000);
+  let response;
+  for (let hops = 0; ; hops++) {
+    response = await fetchImpl(u, { redirect: github ? 'manual' : 'error', credentials: 'omit', referrerPolicy: 'no-referrer', signal });
+    if (response.redirected || (response.url && response.url !== u.href)) {
+      await response.body?.cancel();
+      throw new Error('Update redirect refused');
+    }
+    if (response.status < 300 || response.status >= 400) break;
+    await response.body?.cancel();
+    if (!github || hops >= 3 || ![301, 302, 303, 307, 308].includes(response.status)) throw new Error('Update redirect refused');
+    u = githubRedirect(u, response.headers.get('location'), name, rc);
+  }
+  if (response.status !== 200 || !response.ok) {
+    await response.body?.cancel();
     const err = new Error('Feed update request failed (' + response.status + ')');
     err.status = response.status;
+    err.afterRedirect = u.href !== new URL(url, base).href;
     throw err;
+  }
+  if (github && u.origin !== GITHUB_ASSET_ORIGIN) {
+    await response.body?.cancel();
+    throw new Error('Expected GitHub release asset redirect');
   }
   const chunks = []; let size = 0;
   for await (const chunk of response.body) { size += chunk.length; if (size > max) throw new Error('Update asset is too large'); chunks.push(chunk); }
@@ -447,7 +498,8 @@ function register(ctx) {
     const platform = ops().platform() === 'win32' ? 'win32' : 'darwin';
     const suffix = platform === 'win32' ? 'win-' + arch : arch;
     const loadOne = async (name, channel) => {
-      const raw = await requestFeed(new URL(name, cfg.updateFeed), cfg.updateFeed, 16384, true);
+      const feed = require('./release-config').channelFeed(cfg.updateFeed, channel);
+      const raw = await requestFeed(name, feed, 16384, true);
       return validateFeedManifest(raw, currentVersion, { platform, arch, channel, updateKey: cfg.updateKey });
     };
     if (!persisted.early) {
@@ -538,7 +590,8 @@ function register(ctx) {
       }
       if (testFeed) throw new Error('Update staging needs a packaged Mac build');
 
-      const bytes = await requestFeed(new URL(chosen.meta.file, cfg.updateFeed), cfg.updateFeed, MAX);
+      const feed = require('./release-config').channelFeed(cfg.updateFeed, chosen.meta.channel);
+      const bytes = await requestFeed(chosen.meta.file, feed, MAX);
       if (crypto.createHash('sha512').update(bytes).digest('hex') !== chosen.meta.sha512) throw new Error('Update checksum does not match');
       const win = o.platform() === 'win32';
       const candidate = path.join(dir, win ? chosen.meta.file : 'Epoch Browser.app');
@@ -549,7 +602,7 @@ function register(ctx) {
       staging = dir;
       if (win) {
         if (bytes[0] !== 0x4d || bytes[1] !== 0x5a) throw new Error('Invalid PE header');
-        writePrivate(candidate, bytes);
+        if (writePrivate(candidate, bytes) === false) throw new Error('Could not save Windows update');
       } else {
         const zip = path.join(dir,'update.zip');
         writePrivate(zip, bytes);
