@@ -15781,3 +15781,38 @@ interim line and append each final segment. Rotate at 9 minutes 30 seconds or on
 Flush the old stream, drain for up to two seconds and buffer new input within fixed bounds. Preserve
 segment identities, completed text and byte offsets across rotation. Budget $0.0064 per audio minute.
 Keep the existing fallback to chunks on transport failure and stop on caps.
+
+## 439. Add full-duplex Live voice and hold to speak
+
+Keep separate keyed model choices for Realtime and Live. Use the same session limit and private
+grants as §438. Chat creates audio-only offers. Main validates the selected model, relays bounded
+SDP to the preset host without redirects, and returns only a checked answer and local session
+metadata. Never give the page a provider credential or relax its connection policy. Close on
+Stop, loss of authority, navigation, caps or heartbeat loss. Hide releases the mic immediately
+and ends the call after 60 seconds. Keep Live tools disabled while draining final usage.
+
+[GPT-Live](https://developers.openai.com/api/docs/guides/voice-webrtc?api=live) uses
+`gpt-live-1.2`, Marin, one 201 response and the oai-events channel. Pass the same trusted
+instructions and three tools to [Responses delegation](https://developers.openai.com/api/docs/guides/live-delegation)
+with `gpt-6-luna` and sequential calls. End a transcript line on a speaker change or 900 ms gap.
+[Gemini duplex](https://aistudio.google.com/docs/live-api/live-interactions) uses
+`gemini-live-duplex-1` (beta), Fola, an unstored interaction followed by the WebRTC exchange
+and the events channel. Assemble final deltas by transcript id. Send async results for page
+reads and browser commands, expire taps after 12 seconds and return an error after 14 seconds.
+Omit ask_agent because it can run past the response deadline. Keep the existing main-side
+argument, taint, tap and redaction checks for both providers.
+
+For Realtime, map Low, Medium and High to low, auto and high semantic eagerness on OpenAI or
+800, 650 and 500 ms silence on Gemini. Hold to speak replaces turn detection with manual commits
+or Gemini activity boundaries. GPT-Live uses speech eagerness and input mute events. Only Gemini
+duplex offers Chime in, setting both backchannel and interruption frequency. Standby opts into
+a 15-second idle timeout on either Live model. Keep the microphone indicator independent of
+playback and standby.
+
+Use main elapsed time and cumulative duration events. Reserve 15 seconds of active audio,
+then check caps every ten seconds and on usage. [OpenAI](https://developers.openai.com/api/docs/guides/voice-latency-cost?api=live)
+charges $0.05/min active, with a 15-second initial credit for default startup. Add
+[backend tokens](https://developers.openai.com/api/docs/pricing) once per response, including
+cached input and long context above 272,000 input tokens. [Google](https://aistudio.google.com/docs/models/gemini-live-duplex-1)
+charges $0.09/min active, with a 15-second minimum for no conversation, plus reported thinking
+tokens. Both charge $0.02/min on standby. Keep estimates when final usage is unavailable.

@@ -19,6 +19,8 @@ Profiles never share browsing sessions. Private windows use memory sessions and 
 
 ## Current rules
 
+§439. Both Live modes require the same private grants as Realtime. Recheck grants on tools, transcript, usage and heartbeat. Keep private usage transient.
+
 §438. Gate Realtime microphone packets on private AI, the bound sender and both unexpired private voice grants. Keep private usage transient and transcripts in memory.
 
 §381. The visualizer’s saved recording IDs are profile-local. Do not copy them into the private settings seed. Treat them as identifying preference data, including in backups.

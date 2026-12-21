@@ -1118,7 +1118,10 @@ const dictationVoice = window.EpochVoice.create({
   stopListening: () => { stopDictation(); $('input').blur(); },
   send,
   cancelSpeech: () => window.speechSynthesis?.cancel(),
-  state: active => { $('voiceState').hidden = !active; },
+  state: (active, phase) => {
+    $('voiceState').hidden = !active;
+    if ($('voiceMic')) $('voiceMic').hidden = !active || phase !== 'listening';
+  },
   speak: text => new Promise(async resolve => {
     if ((await window.epochMedia?.capabilities())?.isTest) return resolve(true);
     const synth = window.speechSynthesis, local = synth?.getVoices().find(v => v.localService);

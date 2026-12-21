@@ -1,4 +1,4 @@
-// Pure Realtime event reducer. Transport, tools, history, metering and clocks are injected; no WebRTC or microphone here.
+// Realtime and Live voice clients. Chat supplies the transport, devices, tool checks and history.
 'use strict';
 (function (root) {
   function usageTokens(u) {
@@ -49,7 +49,7 @@
         if (pending) return finishTool(e.call_id, { ok: false, message: 'Wait for the owner’s tap' });
         if (typeof e.call_id !== 'string' || e.call_id.length > 180 || tools.has(e.call_id) || tools.size > 1000 || !['browser_command', 'read_page', 'ask_agent'].includes(e.name) || typeof e.arguments !== 'string' || e.arguments.length > 12000) return;
         tools.add(e.call_id); let args; try { args = JSON.parse(e.arguments); } catch { return finishTool(e.call_id, { ok: false, message: 'Invalid tool input' }); }
-        let result; try { result = await tool(e.name, args); } catch { result = { ok: false, message: 'The tool could not run' }; }
+        let result; try { result = await tool(e.name, args, e.call_id); } catch { result = { ok: false, message: 'The tool could not run' }; }
         if (!active) return;
         if (result.needsTap) { pending = { callId: e.call_id, token: result.token, text: result.text }; update('confirm'); return; }
         return finishTool(e.call_id, result);
@@ -73,6 +73,17 @@
       }
     }
     return { event, stop, active: () => active, phase: () => phase, flush: () => work,
+      hold(down) {
+        if (down) {
+          if (responding) send({ type: 'response.cancel' });
+          if (responding || phase === 'speaking') send({ type: 'output_audio_buffer.clear' });
+          responding = false;
+          send({ type: 'input_audio_buffer.clear' }); update('listening');
+        } else {
+          send({ type: 'input_audio_buffer.commit' });
+          send({ type: 'response.create' }); update('thinking');
+        }
+      },
       update(session) {
         // Main owns instructions and tools. The renderer can change only the offered voice.
         const voice = session?.audio?.output?.voice;
@@ -149,6 +160,164 @@
       }
     };
   }
-  const api = { create, usageTokens, gemini };
+  // The two Live protocols use independent transcript streams, never Realtime turn events.
+  function live({ google, standby, transport, transcript, meter, tool, confirmTool, state, end, microphone }) {
+    let active = true, closing = false, finishClose, deadline, gap, sequence = 0, pending, usd = 0;
+    let paused = !google && standby, phase = 'listening', muteId, muted = false, started = false, speech = false;
+    const lines = new Map(), calls = new Set(), running = new Set();
+    const idOk = id => typeof id === 'string' && id.length > 0 && id.length <= 180;
+    function paint() {
+      if (active) state({ active, usd, pending, phase: pending ? 'confirm' : paused ? 'standby' : phase });
+    }
+    function finish(message) {
+      if (!active && !closing) return;
+      const notify = active;
+      active = closing = false;
+      clearTimeout(gap); clearTimeout(deadline);
+      for (const task of running) clearTimeout(task.timer);
+      running.clear(); pending = null; lines.clear();
+      transport.close(); finishClose?.();
+      if (notify) end(message);
+    }
+    const fail = () => finish('Live connection ended');
+    function bill(usage, responseId) {
+      meter({ usage, responseId }).then(r => {
+        if (!r.ok) return finish(r.message || 'Live usage could not be checked');
+        usd = Math.max(usd, r.usd || 0); paint();
+      }).catch(fail);
+    }
+    function flush(key) {
+      const row = lines.get(key);
+      lines.delete(key);
+      if (row?.text.trim()) transcript({ ...row, done: true }).then(r => { if (r?.ok === false) fail(); }).catch(fail);
+    }
+    function flushAll() { for (const id of lines.keys()) flush(id); }
+    function append(key, role, delta) {
+      if (typeof delta !== 'string' || !delta) return;
+      const row = lines.get(key) || { role, text: '', itemId: String(++sequence) };
+      if (row.text.length + delta.length > 64000 || sequence > 2000) return fail();
+      row.text += delta; lines.set(key, row);
+      phase = role === 'user' ? 'listening' : 'speaking'; paint();
+    }
+    function reply(task, result) {
+      if (!active || !running.delete(task)) return;
+      clearTimeout(task.timer);
+      if (pending?.task === task) pending = null;
+      const { name, call_id } = task;
+      if (google) transport.send({ event_type: 'function_result', call_id, name, is_error: !result.ok, result });
+      else {
+        transport.send({ type: 'response.item.create', item: { type: 'function_call_output', call_id, output: JSON.stringify(result) } });
+        transport.send({ type: 'response.create' });
+      }
+      phase = 'thinking'; paint();
+    }
+    async function request(item) {
+      const { call_id, name } = item;
+      if (!idOk(call_id) || !idOk(name) || calls.has(call_id)) return;
+      if (calls.size >= 1000 || running.size >= 16) return fail();
+      calls.add(call_id);
+      const task = { name, call_id }; running.add(task);
+      const invalid = { ok: false, message: 'Invalid voice tool' };
+      if (!['browser_command', 'ask_agent', 'read_page'].includes(name) || google && name === 'ask_agent') return reply(task, invalid);
+      if (pending || running.size > 1) return reply(task, { ok: false, message: 'Wait for the current tool' });
+      if (google) task.timer = setTimeout(() => reply(task, { ok: false, message: 'The result was unavailable in time' }), 14000);
+      try {
+        const input = item.arguments ?? (google ? {} : '');
+        if (!google && typeof input !== 'string' || (google ? JSON.stringify(input) : input).length > 12000) return reply(task, invalid);
+        const args = google ? input : JSON.parse(input);
+        if (!args || typeof args !== 'object' || Array.isArray(args)) return reply(task, invalid);
+        const result = await tool(name, args, call_id);
+        if (!active || !running.has(task)) return;
+        if (result.needsTap) { pending = { task, token: result.token, text: result.text }; paint(); }
+        else reply(task, result);
+      } catch { reply(task, invalid); }
+    }
+    function providerUsage(e) {
+      const u = e.usage || e.interaction?.usage;
+      if (!u) return;
+      const seconds = google ? u.total_audio_seconds : u.seconds;
+      if (seconds !== undefined) bill({ kind: 'duration', seconds });
+      if (google && (u.total_input_tokens != null || u.total_output_tokens != null || u.total_thought_tokens != null)) {
+        bill({ kind: 'tokens', input: u.total_input_tokens ?? 0, cached: u.total_cached_tokens ?? 0,
+          output: (u.total_output_tokens ?? 0) + (u.total_thought_tokens ?? 0) }, 'interaction');
+      }
+    }
+    function mute(value) {
+      muted = value;
+      if (google || !started || !active) return;
+      muteId = 'mic_' + (++command);
+      transport.send({ type: value ? 'session.input_audio.mute' : 'session.input_audio.unmute', event_id: muteId });
+      return true;
+    }
+    let command = 0;
+    async function event(e) {
+      if (!e || !active && !closing) return;
+      const type = google ? e.event_type : e.type;
+      if (type === 'error') return fail();
+      if (!google && type === 'response.event') {
+        const nested = e.event;
+        if (nested?.type === 'response.completed') {
+          const { id, usage } = nested.response || {};
+          if (!idOk(id) || !usage) return fail();
+          bill({ kind: 'tokens', input: usage.input_tokens, cached: usage.input_tokens_details?.cached_tokens ?? 0, output: usage.output_tokens }, id);
+        } else if (active && nested?.type === 'response.output_item.done' && nested.item?.type === 'function_call') return request(nested.item);
+        return;
+      }
+      const terminal = google ? ['interaction.completed', 'interaction.cancelled', 'interaction.failed'].includes(type) : type === 'session.closed';
+      if (terminal || type === (google ? 'interaction.status_update' : 'session.usage.updated')) {
+        if (terminal) flushAll();
+        providerUsage(e);
+        if (terminal) finish('Live session ended');
+        return;
+      }
+      if (!active) return;
+      if (type === (google ? 'media.standby' : 'session.paused') || type === (google ? 'media.active' : 'session.resumed')) {
+        paused = type === 'media.standby' || type === 'session.paused';
+        if (standby) bill({ kind: 'standby', paused });
+        phase = 'listening'; paint(); return;
+      }
+      if (google) {
+        if (type === 'interaction.requires_reconnection') return finish('Live session ended');
+        if (type === 'function_call') return request(e);
+        const id = e.transcript_id;
+        if (!idOk(id)) return;
+        if (type === 'output.transcript.start' && ['user', 'model'].includes(e.source) && !lines.has(id)) {
+          if (lines.size >= 16 || sequence >= 2000) return fail();
+          lines.set(id, { role: e.source === 'user' ? 'user' : 'assistant', text: '', itemId: String(++sequence) });
+        } else if (type === 'output.transcript.delta' && lines.has(id) && e.transcription_type !== 'interim') {
+          if (!speech && e.text) { speech = true; bill({ kind: 'speech' }); }
+          append(id, lines.get(id).role, e.text);
+        } else if (type === 'output.transcript.stop') { flush(id); phase = 'listening'; paint(); }
+        return;
+      }
+      if (type === 'session.started') { started = true; if (muted) mute(true); paint(); }
+      if (muteId && e.client_event_id === muteId && type === (muted ? 'session.input_audio.muted' : 'session.input_audio.unmuted')) {
+        muteId = null; microphone?.(!muted);
+      }
+      if (type === 'session.input_transcript.delta' || type === 'session.output_transcript.delta') {
+        const role = type === 'session.input_transcript.delta' ? 'user' : 'assistant';
+        flush(role === 'user' ? 'assistant' : 'user');
+        append(role, role, e.delta); clearTimeout(gap);
+        gap = setTimeout(() => { flushAll(); phase = 'listening'; paint(); }, 900);
+      }
+    }
+    return { active: () => active, event, mute, disconnected: fail,
+      async confirm(allow) {
+        if (!active || !pending) return;
+        const { task, token } = pending; pending = null; paint();
+        try { reply(task, await confirmTool(token, allow === true)); }
+        catch { reply(task, { ok: false, message: 'Command could not run' }); }
+      },
+      stop() {
+        if (!active) return;
+        flushAll(); clearTimeout(gap); active = false; closing = true;
+        const done = new Promise(resolve => { finishClose = resolve; });
+        deadline = setTimeout(() => finish(), 1800);
+        transport.send(google ? { event_type: 'interaction.complete' } : { type: 'session.close' });
+        return done;
+      }
+    };
+  }
+  const api = { create, usageTokens, gemini, live };
   if (typeof module === 'object') module.exports = api; else root.EpochRealtime = api;
 })(typeof window === 'undefined' ? globalThis : window);

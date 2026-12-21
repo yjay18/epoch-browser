@@ -4886,6 +4886,14 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "439": {
+      "summary": "Relay full-duplex Live voice in main and bind turn controls, tools, mic state and spend to the call",
+      "areas": ["voice-media", "chat-agent", "providers-spend", "shell-ipc", "profiles-spaces", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "438", "scope": "Add Live voice alongside Standard and Realtime and extend manual turn controls"},
+        {"kind": "amends", "target": "436", "scope": "Select semantic eagerness or manual commits for OpenAI Realtime"}
+      ]
+    },
     "438": {
       "summary": "Offer Gemini Realtime chat and stream captions and dictation with the selected provider",
       "areas": ["voice-media", "chat-agent", "providers-spend", "shell-ipc", "profiles-spaces", "tests"],

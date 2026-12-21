@@ -14,6 +14,11 @@
 .voice-state { flex-wrap:wrap; }.voice-state .dot-audio-meter { position:static; box-shadow:none; padding:0; background:none; }
 #voiceState { max-width:100%; }#voicePhase { white-space:nowrap; }
 #realtimeControls { display:flex; gap:8px; align-items:center; flex-wrap:wrap; font-size:13px; color:var(--muted); padding:2px 8px 14px; }
+#voiceMic { display:inline-flex; align-items:center; gap:5px; color:var(--fg); white-space:nowrap; }
+#voiceMic::before { content:''; width:7px; height:7px; border-radius:50%; background:var(--accent); }
+#voiceMic[hidden],#realtimeControls button[hidden] { display:none; }
+#realtimeHold { touch-action:none; user-select:none; }
+#realtimeControls #realtimeHold[aria-pressed=true] { border-color:var(--accent); color:var(--accent); }
 #realtimeCost { flex:1 1 100%; overflow-wrap:anywhere; }
 #realtimeControls[hidden],#voiceToolCard[hidden] { display:none; }
 #realtimeControls button,#voiceToolCard button { min-height:28px; border:1px solid var(--line-strong); border-radius:8px; padding:4px 10px; background:var(--hover); color:var(--fg); cursor:pointer; font:13px var(--mono); }

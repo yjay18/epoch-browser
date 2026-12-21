@@ -4,7 +4,7 @@ Owns speech, realtime audio, captions, images, playback compatibility, PiP and p
 
 ## Entry points
 
-`media-ai.js`, `media-gemini.js`, `gemini-live.js`, `gemini-transcription.js`, `media-ipc.js`, `voice-realtime.js`, `read-aloud.js`, `realtime-speech.js`, `captions.js`, `image-tools.js`, `streaming.js`, `transcription.js`, `transcription-socket.js`, `site-captions.js`.
+`media-ai.js`, `media-gemini.js`, `gemini-live.js`, `gemini-transcription.js`, `media-ipc.js`, `voice-realtime.js`, `voice-live.js`, `read-aloud.js`, `realtime-speech.js`, `captions.js`, `image-tools.js`, `streaming.js`, `transcription.js`, `transcription-socket.js`, `site-captions.js`.
 
 ## Dependencies and consumers
 
@@ -15,6 +15,8 @@ Consumes provider selection/spend and trusted profile surfaces; shell/page audio
 Keep captured audio and extracted sensitive text out of disk stores. Bind realtime tools to checked renderer/call ids. Do not replace streaming’s sole web-session header listener. Tests use synthetic media and no devices. Changes affect the consumers above; include their boundary checks when selecting tests.
 
 ## Current rules
+
+§439. Live uses audio WebRTC with GPT-Live 1.2 or Gemini Live Duplex 1 (beta). Show Mic on during capture, including standby. Offer reply eagerness and hold to speak on both Realtime providers and GPT-Live. Offer Chime in only on Gemini duplex and Standby on both Live models.
 
 §427. The Vinyl label draws the Aperture E and Epoch wordmark synchronously into its canvas texture.
 
@@ -147,7 +149,7 @@ after the write commits, otherwise Text could not be copied.
 
 §§436–438. Settings lists keyed providers for each job. Derive the provider from the model id. With one key, use its default for a missing provider without changing the saved choice. Read aloud and Standard chat share the speech preference. OpenAI uses a tool-free `gpt-realtime-2.1-mini` WebSocket. Gemini uses `gemini-3.8-flash-tts` or `gemini-3.8-flash-lite-tts` and its own voice (Kore by default). Keep credentials in main. Only completed responses yield mono PCM16 in a 24 kHz WAV. Speed controls local playback. Keep the Mac voice option. OpenAI Realtime chat uses `gpt-realtime-2.1` or its mini version with `gpt-transcribe` input.
 
-§438. Standard and Realtime share the same mode setting in chat and Settings. Gemini Realtime uses `gemini-live-1` with the saved Gemini voice. Main owns constrained WebSockets, 16 kHz input, blocking tool calls, transcript redaction and spend. Chat schedules 24 kHz audio and drops all queued sound on interruption. Hide releases the mic immediately and stops the session after 60 seconds. See [Chat and agent](chat-agent.md) for tool authority.
+§§438–439. Standard, Realtime and Live share the same mode setting in chat and Settings. Gemini Realtime uses `gemini-live-1` with the saved Gemini voice. Main owns constrained WebSockets, 16 kHz input, blocking tool calls, transcript redaction and spend. Chat schedules 24 kHz audio and drops all queued sound on interruption. Hide releases the mic immediately and stops the session after 60 seconds. See [Chat and agent](chat-agent.md) for tool authority.
 
 Speech to text selects the provider for live input and files. Gemini streams `gemini-transcribe-live-1` in verbatim mode with 100 ms packets at 16 kHz. Replace interim text, keep each final and rotate before ten minutes or on language changes. Preserve final segment ids and fallback audio offsets. File uploads and fallback chunks use `gpt-transcribe` with optional `languages[]` or `gemini-transcribe-1` with optional `language_codes`. Limit the whole Gemini audio request to 20 MB including base64.
 
@@ -205,7 +207,7 @@ Epoch style for site captions defaults off and is separate from transcription. A
 - [pages/audio-capture.js](../../pages/audio-capture.js) — Shared renderer audio. Load audio-capture.css too; callers place controller.meter in their listening surface. Main&#39;s test flag is checked BEFORE…
 - [pages/captions.css](../../pages/captions.css) — Styles for captions.
 - [pages/captions.html](../../pages/captions.html) — Markup for Live captions.
-- [pages/chat-voice-host.js](../../pages/chat-voice-host.js) — Trusted chat host for the two engines. All provider exchanges and transcript persistence stay in main.
+- [pages/chat-voice-host.js](../../pages/chat-voice-host.js) — Trusted voice host. Provider credentials and transcript persistence stay in main.
 - [pages/chat-voice.css](../../pages/chat-voice.css) — Engine choice shares the round voice button&#39;s action slot and disappears with it while typing.
 - [pages/chat-voice.js](../../pages/chat-voice.js) — Text-only voice loop. The host owns system dictation; synthesis uses local system voices only.
 - [pages/image-edit.css](../../pages/image-edit.css) — Styles for image edit.
@@ -221,7 +223,7 @@ Epoch style for site captions defaults off and is separate from transcription. A
 - [pages/preload-image.js](../../pages/preload-image.js) — Only the two local image pages receive these fixed owner actions. Main validates main frame/profile again.
 - [pages/preload-listen.js](../../pages/preload-listen.js) — Only the registered internal captions main frame receives this bridge.
 - [pages/preload-visualizer.js](../../pages/preload-visualizer.js) — Each visualizer document receives only its own fixed channels.
-- [pages/realtime-client.js](../../pages/realtime-client.js) — Pure Realtime event reducer. Transport, tools, history, metering and clocks are injected; no WebRTC or microphone here.
+- [pages/realtime-client.js](../../pages/realtime-client.js) — Realtime and Live voice clients. Chat supplies the transport, devices, tool checks and history.
 - [pages/transport/transcription-socket.html](../../pages/transport/transcription-socket.html) — No leading header comment &#40;html&#41;.
 - [pages/transport/transcription-socket.js](../../pages/transport/transcription-socket.js) — No app bridge, preload, microphone or storage in this transport document.
 - [pages/visualizer-settings-page.js](../../pages/visualizer-settings-page.js) — No leading header comment &#40;js&#41;.

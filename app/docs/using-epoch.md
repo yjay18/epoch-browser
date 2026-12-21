@@ -162,13 +162,17 @@ A private session asks once before its first restyle and retains no saved style 
 ## Voice and images
 
 In Settings › AI › Voice and images, choose models separately for speech to text, reading,
-Realtime chat and images. Each list shows providers with a saved key. If you remove a key, Epoch uses the
+Realtime chat, Live chat and images. Each list shows providers with a saved key. If you remove a key, Epoch uses the
 other provider’s default until the saved choice is available again.
 
 OpenAI and Gemini remember separate reading voices. Speed changes playback on your device.
 Choose a local Mac voice to read without sending text for speech generation.
-Choose Standard or Realtime under Voice chat. Realtime lets you interrupt a reply.
-Choose an OpenAI or Gemini model and a session limit. Gemini uses its saved reading voice.
+Choose Standard, Realtime or Live under Voice chat. Realtime lets you interrupt a reply.
+Gemini Realtime uses its saved reading voice. Live lets both of you speak at once, with
+GPT-Live or Gemini Live Duplex (beta). Choose a session limit for Realtime and Live.
+Mic on means your microphone is open, including while waiting for speech in Standby.
+For Push to talk, hold the button or focus it and hold Space. Gemini duplex offers Chime in
+instead of manual turns. To end a session, tap the voice indicator or choose End.
 Speech to text picks the provider for live dictation, captions, notes and file uploads.
 
 OpenAI offers Flare and Sunburst for generation and uses Sunburst for edits. Gemini offers
