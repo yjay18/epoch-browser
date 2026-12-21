@@ -41,8 +41,8 @@ function summary(models) {
 function register(ctx) {
   ctx.handle('ai:recommended', (input, { profile, ctx: local } = {}) => {
     const result = update(profile, input);
-    if (result.ok) local?.sendTo('chat', 'chat:update', { kind: 'models' });
+    if (result.ok) local?.sendTo('chat', 'chat:update', { kind: 'favourites' });
     return result;
-  }, ['settings']);
+  }, ['settings', 'chat']); // §435: the chat model menu stars favourites too
 }
 module.exports = { recommended, update, summary, register, FILE };

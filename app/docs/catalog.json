@@ -4878,6 +4878,13 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "435": {
+      "summary": "Star favourite models in the chat model menu, with a cross-provider Favourites list",
+      "areas": ["chat-agent", "providers-spend", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "89", "scope": "The chat page may star models too; chat pages reload favourites without resetting their pick"}
+      ]
+    },
     "434": {
       "summary": "OpenAI's own API through Responses, and Gemini's thought signatures sent back with tool calls",
       "areas": ["providers-spend", "chat-agent", "tests"],

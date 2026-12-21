@@ -355,7 +355,7 @@ window.EpochAISettings = (() => {
           if (!r.ok) return env.fail('prov', r);
           p.rec = new Set(r.recommended); draw(); list.querySelector(`[data-model="${CSS.escape(m.id)}"]`)?.focus(); defaults();
         }, 'btn quiet small ai-star');
-        star.dataset.model = m.id; star.setAttribute('aria-label', `Recommend ${m.id}`); star.setAttribute('aria-pressed', String(p.rec.has(m.id)));
+        star.dataset.model = m.id; star.setAttribute('aria-label', `Favourite ${m.id}`); star.setAttribute('aria-pressed', String(p.rec.has(m.id)));
         const icon = el('span'); icon.innerHTML = window.epochPanelPresets.symbol('ai-recommended'); star.append(icon);
         const cost = el('span', 'price mono', free(m) ? 'Free' : `${price(m.inPrice)} / ${price(m.outPrice)}${m.est ? ' est.' : ''}`);
         if (free(m)) cost.className = 'badge free';

@@ -15679,3 +15679,11 @@ OpenAI's newer reasoning models refuse function tools on chat completions and al
 Gemini's newer models attach a thought signature to tool calls and reject the follow-up request without it. Epoch keeps each signature in memory by call ID for the current turn, the only one Gemini validates, and sends it back only to Gemini. It is never saved with a chat.
 
 Verify with node openai-responses.js, node chat-store.js, node agent.js --selftest and npm run check.
+
+## 435. Favourite models in the chat model menu
+
+The chat model menu stars models itself. Each model row has a star, shown on hover or focus and always once lit; F toggles it from the keyboard. A Favourites entry at the top of the provider list shows the starred models of every provider with a key, each named by its provider. Starring reuses §89's per-profile list, so Settings › AI and the menu share one set: an untouched provider starts with Epoch's picks, and Reset to Epoch's picks still restores them. The menu group and the Settings star are now called favourites.
+
+`ai:recommended` accepts the chat page's main frame as well as Settings', through the same `main.handle` sender and profile gate; no web page, extension or shell can star. A change sends chat pages `kind: 'favourites'`, which reloads the catalog and keeps their pick (the `models` event resets it to the saved default). The custom endpoint's model has no star, as §89's validation refuses it. A refresh while the menu is open keeps keyboard focus on the same row.
+
+Verify with npm run check and the hidden e2e5d suite.

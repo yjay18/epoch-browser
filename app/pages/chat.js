@@ -428,6 +428,7 @@ async function loadModels(reset = false) {
   const r = await call(api.ai.providers());
   if (!r.ok) return status(errText(r), true);
   S.cat = r;
+  window.epochPanelPresets?.addMasks(r.symbols);
   const want = [!reset && S.provider && { provider: S.provider, model: S.model }, r.pick].filter(Boolean);
   const usable = id => r.providers.find(p => p.id === id && p.keySet);
   // Ollama and other local servers are an option, never the default
@@ -467,7 +468,10 @@ function renderReasoning() {
   });
 }
 
-let menuProv = ''; // the provider whose models the right-hand list shows
+let menuProv = ''; // the provider whose models the right-hand list shows, or FAV
+// §435: starred models of every provider with a key, as one list at the top of the menu (the one custom endpoint has no star)
+const FAV = 'favourites';
+const favs = () => S.cat.providers.filter(p => p.keySet && p.id !== 'custom').flatMap(p => p.models.filter(m => m.recommended).map(m => ({ p, m })));
 const priceTag = m => per1M(m).replace(/ estimated$/, ''); // "≈" already says it is an estimate; the tooltip says it in words
 function option(kind, id, text, tag, selected) {
   const li = el('li', null, null, el('span', 't', text), tag ? el('span', 'tag' + (tag === 'free' ? ' free' : ''), tag) : null);
@@ -493,32 +497,57 @@ function closeMenu(refocus) {
   if (refocus) $('modelBtn').focus();
 }
 function renderMenu() {
-  const provs = S.cat.providers.filter(p => p.keySet);
+  const provs = S.cat.providers.filter(p => p.keySet), focused = document.activeElement?.closest?.('#modelMenu li[role="option"]');
+  const was = focused && [focused.dataset.k, focused.dataset.prov, focused.dataset.id];
   const add = el('li', 'add', null, el('span', 't', 'Add a key…'));
   add.setAttribute('role', 'option'); add.tabIndex = -1; add.dataset.k = 'add';
-  $('provPane').replaceChildren(...provs.map(p => {
+  const fav = favs().length ? [option('p', FAV, 'Favourites', '', false)] : [];
+  if (menuProv === FAV && !fav.length) menuProv = S.provider || menuProvider()?.id || '';
+  $('provPane').replaceChildren(...fav, ...provs.map(p => {
     const li = option('p', p.id, p.label, p.local ? (/local/i.test(p.label) ? '' : 'local') : p.free ? 'free' : '', p.id === S.provider);
     li.title = p.label;
-    li.classList.toggle('on', p.id === menuProv);
     return li;
   }), add);
+  for (const li of $('provPane').querySelectorAll('li[data-k="p"]')) li.classList.toggle('on', li.dataset.id === menuProv);
   renderModels();
   renderReasoning();
+  // a refresh while the menu is open (a star, a list update) keeps the keyboard where it was
+  if (was) optionsIn($('modelMenu')).find(li => li.dataset.k === was[0] && li.dataset.prov === was[1] && li.dataset.id === was[2])?.focus();
 }
 function renderModels() {
-  const p = S.cat.providers.find(x => x.id === menuProv), all = p ? p.models : [], q = $('modelFilter').value.trim().toLowerCase();
+  const fav = menuProv === FAV, p = !fav && S.cat.providers.find(x => x.id === menuProv);
+  const all = fav ? favs() : p ? p.models.map(m => ({ p, m })) : [], q = $('modelFilter').value.trim().toLowerCase();
   $('modelFilter').hidden = all.length <= 12;
-  const ms = all.filter(m => !q || m.id.toLowerCase().includes(q));
-  const row = m => {
-    const li = option('m', m.id, m.id, m.free ? 'free' : priceTag(m), p.id === S.provider && m.id === S.model);
-    if (p.id === S.provider && m.id === S.model) li.tabIndex = 0;
+  const ms = all.filter(({ m }) => !q || m.id.toLowerCase().includes(q));
+  const row = ({ p, m }) => {
+    const on = p.id === S.provider && m.id === S.model;
+    const li = option('m', m.id, m.id, fav ? p.label : m.free ? 'free' : priceTag(m), on);
+    li.dataset.prov = p.id;
+    if (on) li.tabIndex = 0;
     li.title = m.free ? m.id + ' · free' : per1M(m) ? `${m.id} · ${per1M(m)} per 1M tokens in/out` : m.id;
+    if (p.id !== 'custom') { // F toggles it from the keyboard
+      const star = el('span', 'star' + (m.recommended ? ' on' : ''));
+      star.innerHTML = window.epochPanelPresets?.symbol('ai-recommended', 'currentColor') || '';
+      star.title = m.recommended ? 'Remove from favourites' : 'Add to favourites'; star.setAttribute('aria-hidden', 'true');
+      li.append(star); li.setAttribute('aria-keyshortcuts', 'F');
+      if (m.recommended) li.setAttribute('aria-description', 'Favourite');
+    }
     return li;
   };
   const grp = text => Object.assign(el('li', 'grp', text), { role: 'presentation' });
-  const rec = ms.filter(m => m.recommended), rest = ms.filter(m => !m.recommended);
-  const rows = rec.length && rest.length ? [grp('Recommended'), ...rec.map(row), grp('All models'), ...rest.map(row)] : ms.map(row);
-  $('modelPane').replaceChildren(...(rows.length ? rows : [el('li', 'none', !p ? 'No provider with a key' : q ? 'No model matches' : 'No models yet · refresh them in Settings › AI')]));
+  const rec = ms.filter(x => x.m.recommended), rest = ms.filter(x => !x.m.recommended);
+  const rows = !fav && rec.length && rest.length ? [grp('Favourites'), ...rec.map(row), grp('All models'), ...rest.map(row)] : ms.map(row);
+  $('modelPane').replaceChildren(...(rows.length ? rows : [el('li', 'none', !p && !fav ? 'No provider with a key' : q ? 'No model matches' : 'No models yet · refresh them in Settings › AI')]));
+}
+/** §435: star or unstar a model row; the list main sends back is the provider's new order. */
+async function favourite(li) {
+  const p = li && S.cat.providers.find(x => x.id === li.dataset.prov), m = p?.models.find(x => x.id === li.dataset.id);
+  if (!m || !li.querySelector('.star')) return;
+  const r = await call(api.ai.favourite(p.id, m.id, !m.recommended));
+  if (!r.ok) return status(errText(r), true);
+  const ids = new Set(r.recommended);
+  for (const x of p.models) x.recommended = ids.has(x.id);
+  if (!$('modelMenu').hidden) renderMenu();
 }
 function showProvider(id) {
   if (!id || id === menuProv) return;
@@ -531,7 +560,7 @@ function choose(li) {
   if (!li) return;
   if (li.dataset.k === 'add') { closeMenu(); call(api.settings('ai')); return; }
   if (li.dataset.k === 'p') { showProvider(li.dataset.id); return focusModels(); }
-  if (li.dataset.k === 'm' && selectModel(menuProv, li.dataset.id)) { rememberModel(); closeMenu(); $('input').focus(); }
+  if (li.dataset.k === 'm' && selectModel(li.dataset.prov || menuProv, li.dataset.id)) { rememberModel(); closeMenu(); $('input').focus(); }
 }
 const optionsIn = pane => [...pane.querySelectorAll('li[role="option"]')];
 function focusModels() {
@@ -544,7 +573,7 @@ function wireMenu() {
   btn.addEventListener('click', () => ($('modelMenu').hidden ? openMenu() : closeMenu()));
   btn.addEventListener('keydown', e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); openMenu(); } });
   menu.addEventListener('mouseover', e => { const li = e.target.closest('#provPane li[data-k="p"]'); if (li) showProvider(li.dataset.id); });
-  menu.addEventListener('click', e => choose(e.target.closest('li[role="option"]')));
+  menu.addEventListener('click', e => (e.target.closest('.star') ? favourite(e.target.closest('li')) : choose(e.target.closest('li[role="option"]'))));
   menu.addEventListener('focusin', e => { const li = e.target.closest('#provPane li[data-k="p"]'); if (li) showProvider(li.dataset.id); });
   $('modelFilter').addEventListener('input', renderModels);
   menu.addEventListener('keydown', e => {
@@ -564,6 +593,7 @@ function wireMenu() {
     } else if (e.key === 'ArrowRight' && li.dataset.k === 'p') { e.preventDefault(); showProvider(li.dataset.id); focusModels(); }
     else if (e.key === 'ArrowLeft' && li.dataset.k === 'm') { e.preventDefault(); $('provPane').querySelector(`li.on`)?.focus(); }
     else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(li); }
+    else if (e.key.toLowerCase() === 'f' && li.dataset.k === 'm' && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); favourite(li); }
   });
   // leaving it for something else closes it (a list re-render that drops the focused row does not)
   menu.addEventListener('focusout', e => { if (e.relatedTarget && !menu.contains(e.relatedTarget) && e.relatedTarget !== btn) closeMenu(); });
@@ -815,6 +845,7 @@ function listen() {
     if (d.kind === 'show' && typeof d.chatId === 'string' && /^[a-f0-9]{16}$/.test(d.chatId)) return window.epochShowChat(d); // 70: a Recall result; §121: the chat moving between dock and tab
     if (d.kind === 'show-new') return window.epochShowChat({ chatId: null, draft: d.draft });
     if (d.kind === 'mode' || d.kind === 'models') return loadModels(true); // a key added or cleared, a list refreshed
+    if (d.kind === 'favourites') return loadModels(); // §435: starred here or in Settings; the pick stays
     if (d.kind === 'list' && d.deleted) {
       if (d.deleted === S.chatId) await newChat();
       drafts.delete(d.deleted);

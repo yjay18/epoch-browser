@@ -21,6 +21,8 @@ Treat page/tool/doc text as untrusted data. Keep secrets and field values outsid
 
 ## Current rules
 
+§435. The model menu lists Favourites first: starred models of every keyed provider. A row's star (or F) stars or unstars it; the custom endpoint has none.
+
 §433. Chat may propose whole-minute intervals. Chat cannot enable automatic starts. All timed runs, including those without a browser window, keep the unattended and sensitive-action guards.
 
 §415. Toolbar Steer can return to an existing turn in the original window, panel and conversation. Preserve local input, revalidate the task and reply after asynchronous work, and keep the focus action separate from any send or answer.

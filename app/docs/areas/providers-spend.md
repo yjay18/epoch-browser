@@ -30,6 +30,8 @@ Never log credentials or raw sensitive responses. Bind approval to provider/mode
 
 §293: when a model on another OpenAI-compatible host refuses function tools with reasoning on chat completions, the request is sent once more with `reasoning_effort: "none"`, and that endpoint + model then sends tools with reasoning off from the start; requests without tools keep the chosen level. Mistral Vibe keys use the Mistral provider (same host and slot as Studio keys); its key link opens the Vibe key page.
 
+§435: Settings › AI and the chat model menu star the same per-profile favourites (`ai:recommended`, Settings and chat main frames only); a change reloads chat catalogs without resetting their pick.
+
 §434: OpenAI's own endpoint uses `/v1/responses` through `openai-responses.js` (chat-completions body in, chat-completions answer or stream chunks out; `store: false`, lenient tools, effort as `reasoning.effort`). Gemini tool calls keep their thought signature in memory for the current turn and send it back only to Gemini.
 
 §271 records visualizer song identification under Song lookup. It uses the shared text spend gate with the cheapest keyed model or the keyed model selected in Settings › Visualizer.

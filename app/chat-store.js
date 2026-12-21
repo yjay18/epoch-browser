@@ -1918,7 +1918,7 @@ function register(c) {
   H('chat:rename', (C, { id, title }) => C.rename(id, title));
   H('chat:delete', (C, { id }) => C.remove(id));
   H('chat:context', (C, { text, mentions, mentionSpans }, meta) => C.context(text, meta.W, mentions, mentionSpans));
-  H('chat:models', C => C.models());
+  H('chat:models', async C => ({ ...await C.models(), symbols: require('./data/ai-settings-symbols.json') })); // §435: the favourite star
   H('chat:set-model', (C, { provider, model }) => C.setModel(provider, model));
   H('chat:mode', (C, { mode: m }) => C.modeView(m));
   H('chat:open-link', async (C, p, { W, sender, profile }) => {

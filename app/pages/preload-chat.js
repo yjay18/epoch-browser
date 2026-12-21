@@ -53,6 +53,7 @@ if (trustedPage === 'pages/chat.html') {
       providers: () => call('chat:models', {}),
       models: () => call('chat:models', {}),
       setModel: (provider, model) => call('chat:set-model', { provider: s(provider), model: s(model) }),
+      favourite: (provider, model, on) => call('ai:recommended', { provider: s(provider), model: s(model), starred: on === true }),
       mode: () => call('chat:mode', {}), // read only: Free/Paid is switched in Settings › AI
       reasoning: level => call('chat:reasoning', { level })
     },

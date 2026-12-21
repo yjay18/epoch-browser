@@ -41,7 +41,7 @@ const ai = require('../ai-settings'), providers = require('../providers'), setti
     assert.deepEqual(ai.recommended('anthropic', Pi), providers.RECOMMENDED.anthropic);
     assert.ok(ai.update(A, { provider: 'anthropic', reset: true }).ok); assert.equal(providers.modelsFor('anthropic', 'paid', A)[0].id, 'claude-haiku-5-5');
     const meta = { profile: A, ctx: { sendTo: (...args) => events.push(args) } };
-    assert.deepEqual(handlers['ai:recommended'].from, ['settings']);
+    assert.deepEqual(handlers['ai:recommended'].from, ['settings', 'chat']); // §435: the chat model menu stars too
     const mutation = handlers['ai:recommended'].fn({ provider: 'anthropic', model: 'z-owner-model', starred: true }, meta);
     const payload = handlers['ai:providers'].fn({}, meta);
     assert.ok(payload.presets.find(p => p.id === 'anthropic').keySet);

@@ -170,8 +170,9 @@ module.exports = async h => {
     let m = await until(() => D(`(menu => menu.hidden ? null : { provs: [...document.querySelectorAll('#provPane li[data-k=p]')].map(li => li.dataset.id),
       focused: document.activeElement?.dataset?.k, models: document.querySelectorAll('#modelPane li[data-k=m]').length })(document.getElementById('modelMenu'))`));
     const cat = await D(`epochChat.ai.models()`);
-    check('5d the model menu lists only providers with a key, focused on the current one', !!m && m.focused === 'p' && m.provs.length > 0
-      && JSON.stringify(m.provs) === JSON.stringify(cat.providers.filter(p => p.keySet).map(p => p.id)), { m, keyed: cat.providers.filter(p => p.keySet).map(p => p.id) });
+    const favFirst = cat.providers.some(p => p.keySet && p.id !== 'custom' && p.models.some(x => x.recommended)) ? ['favourites'] : []; // §435
+    check('5d the model menu lists Favourites, then only providers with a key, focused on the current one', !!m && m.focused === 'p' && m.provs.length > 0
+      && JSON.stringify(m.provs) === JSON.stringify([...favFirst, ...cat.providers.filter(p => p.keySet).map(p => p.id)]), { m, keyed: cat.providers.filter(p => p.keySet).map(p => p.id) });
     const target = cat.providers.find(p => p.keySet && p.models.length > 1 && p.id !== (cat.pick || {}).provider) || cat.providers.find(p => p.keySet && p.models.length);
     if (!target) throw new Error('no provider with a key and models in the fixture catalog: ' + JSON.stringify(cat.providers.map(p => [p.id, p.keySet, p.models.length])));
     await D(`document.querySelector('#provPane li[data-id=${JSON.stringify(target.id)}]').dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); true`);
@@ -196,6 +197,26 @@ module.exports = async h => {
     await D(`document.getElementById('modelBtn').focus(); true`); await key('ArrowDown'); await until(() => D(`!document.getElementById('modelMenu').hidden`));
     await key('Escape');
     check('5d Esc closes the menu and returns to the button', !!await until(() => D(`document.getElementById('modelMenu').hidden && document.activeElement.id === 'modelBtn'`)));
+    // §435: F stars the focused model; Favourites lists every keyed provider's starred models; a lit star unstars
+    const starred = async (prov, id) => !!(await D(`epochChat.ai.models()`)).providers.find(p => p.id === prov)?.models.find(x => x.id === id)?.recommended;
+    const rowSel = (prov, id) => JSON.stringify(`#modelPane li[data-prov="${prov}"][data-id="${id}"]`);
+    await D(`document.getElementById('modelBtn').click(); true`); await until(() => D(`!document.getElementById('modelMenu').hidden`));
+    await D(`document.querySelector('#provPane li[data-id=${JSON.stringify(target.id)}]').dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); true`);
+    const plainId = await D(`[...document.querySelectorAll('#modelPane li[data-k=m]')].find(li => li.querySelector('.star') && !li.querySelector('.star.on'))?.dataset.id || null`);
+    if (!plainId) throw new Error('no unstarred model to star in ' + target.id);
+    await D(`document.querySelector(${rowSel(target.id, plainId)}).focus(); true`); await key('f');
+    check('5d F stars the focused model and keeps the focus on it', !!await until(() => D(`(li => !!li?.querySelector('.star.on') && document.activeElement === li && li.getAttribute('aria-description') === 'Favourite')(document.querySelector(${rowSel(target.id, plainId)}))`))
+      && !!await until(() => starred(target.id, plainId)), plainId);
+    await D(`document.querySelector('#provPane li[data-id="favourites"]').dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); true`);
+    const favRows = await D(`[...document.querySelectorAll('#modelPane li[data-k=m]')].map(li => [li.dataset.prov, li.dataset.id, li.querySelector('.tag')?.textContent || ''])`);
+    const favWant = (await D(`epochChat.ai.models()`)).providers.filter(p => p.keySet && p.id !== 'custom').flatMap(p => p.models.filter(x => x.recommended).map(x => p.id + ' ' + x.id));
+    check('5d Favourites lists the starred models of every keyed provider, named by provider', favRows.some(([p, id, tag]) => p === target.id && id === plainId && tag === target.label)
+      && JSON.stringify(favRows.map(([p, id]) => p + ' ' + id).sort()) === JSON.stringify(favWant.sort()), { favRows, favWant });
+    await D(`document.querySelector(${rowSel(target.id, plainId)} + ' .star').click(); true`);
+    check('5d a lit star unstars the model; the menu stays open and the pick unchanged', !!await until(async () => !await starred(target.id, plainId)
+      && await D(`!document.querySelector(${rowSel(target.id, plainId)} + ' .star.on') && !document.getElementById('modelMenu').hidden && S.model === ${JSON.stringify(first)}`)), plainId);
+    await D(`document.getElementById('modelBtn').click(); true`);
+    check('5d the button closes the menu again', !!await until(() => D(`document.getElementById('modelMenu').hidden`)));
     // follows Settings › AI Free/Paid: no switch here, the catalog reloads when the setting changes
     const other = savedMode === 'free' ? 'paid' : 'free';
     providers.setMode(P0, other);
