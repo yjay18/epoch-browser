@@ -72,6 +72,9 @@ async function secrets(root) {
       ['realtimeConnect', { sdp: 'v=0\r\n', session: { instructions: key } }], ['realtimeConnect', { sdp: 'v=0\r\n', instructions: key }]
     ];
     for (const [method, opts] of cases) a.equal((await media[method](P, { feature: 'voice', ...opts })).error, 'key-in-text', method);
+    f.settings.personality = 'custom'; f.settings.customPersonality = key;
+    a.equal((await media.realtimeConnect(P, { feature: 'voice', sdp: 'v=0\r\n' })).error, 'key-in-text');
+    f.settings.personality = 'default'; f.settings.customPersonality = '';
     a.equal(server.requests.length, 0, 'secret inputs never reach a provider'); a.equal(f.rows.length, 0);
     server.transcript('Speech ' + key); const t = await media.transcribe(P, { audio: Buffer.from([1]), mime: 'audio/webm', feature: 'captions' }); a.equal(t.text, 'Speech [hidden key]');
     const streamed = [], answer = await media.see(P, { image, question: 'Read this', feature: 'image', onText: t => streamed.push(t) }); a.equal(answer.text, 'OCR [hidden key] done'); a(streamed.every(t => !t.includes(key))); a.equal(streamed.at(-1), answer.text);
@@ -87,7 +90,9 @@ async function secrets(root) {
     const parsed = notes.parse({ ...sections, title: key, summary: [key, 'two', 'three'], actionItems: [{ text: key, owner: key, date: '' }] }); a(!JSON.stringify(parsed).includes(key)); a.equal(parsed.title, '[hidden key]');
     const summary = await notes.summarise(P, { transcript: 'Page ' + key, date: 1, duration: 1, tabTitle: key, url: 'https://call.test', saveTranscript: true }, { text: async (_P, opts) => { a(!opts.text.includes(key)); return { ok: true, text: JSON.stringify({ ...sections, title: key }) }; } }); a(summary.ok); a(!JSON.stringify(summary).includes(key));
     const events = [], transcripts = [], C = require('../pages/realtime-client').create({ transport: { send: e => events.push(e), close() {} }, redact: secret.redact, transcript: p => transcripts.push(p) });
-    C.update({ instructions: key, audio: { output: { voice: 'marin' } } }); a.equal(events.length, 0);
+    a.equal(C.update, undefined, 'the renderer cannot replace session instructions or voice');
+    await C.event({ type: 'session.update', session: { instructions: key, audio: { output: { voice: 'marin' } } } });
+    a.equal(events.length, 0);
     await C.event({ type: 'response.output_audio_transcript.delta', item_id: 'a', delta: key.slice(0, 15) }); a.equal(transcripts.length, 0);
     await C.event({ type: 'response.output_audio_transcript.done', item_id: 'a', transcript: key }); a.equal(transcripts[0].text, '[hidden key]');
     await C.event({ type: 'conversation.item.input_audio_transcription.completed', item_id: 'b', transcript: key }); a.equal(transcripts[1].text, '[hidden key]'); C.stop();
