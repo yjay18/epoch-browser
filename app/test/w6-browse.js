@@ -118,6 +118,15 @@ async function run() {
     await apps.request(W, t, 'epoch-test-app://x'); const now = Date.now; Date.now = () => now() + apps.TTL + 1; try { assert(apps.state(W).closed); } finally { Date.now = now; }
     wc.commit(); t.gate = () => true; assert.equal((await apps.request(W, t, 'epoch-test-app://x')).message, apps.OWNER); t.gate = null;
     active = 2; assert.equal((await apps.request(W, t, 'epoch-test-app://x')).error, 'no-page'); active = 1;
+    const W2 = { profile: P, win: { isDestroyed: () => false, isFocused: () => false }, tabs: { activeId: () => 2, wcOf: () => null }, shellView: { webContents: { isDestroyed: () => false, send() {} } } };
+    wc.commit(); t.gestureAt = Date.now(); await apps.request(W, t, 'epoch-test-app://x');
+    const winToken = apps.state(W).token;
+    assert.equal(apps.state(W2).closed, true, 'second window cannot see first window offer');
+    assert.equal((await call('reply', { token: winToken, open: true, remember: false }, { W: W2, profile: P })).error, 'expired');
+    assert.equal(calls.length, 2);
+    active = 2; assert.equal(apps.state(W).closed, true, 'switching foreground tab expires pending offer');
+    assert.equal((await reply(true, false, winToken)).error, 'expired');
+    assert.equal(calls.length, 2); active = 1;
     const privateDir = path.join(dir, 'private'); W.profile = { dir: privateDir, incognito: true }; const privateMeta = { W, profile: W.profile };
     wc.commit(); await apps.request(W, t, 'epoch-test-app://x'); assert(apps.state(W).private); assert.equal((await call('reply', { token: apps.state(W).token, open: true, remember: true }, privateMeta)).error, 'bad-input'); await reply(true); assert(!fs.existsSync(privateDir)); assert.deepEqual(call('list', {}, privateMeta).items, []);
     W.profile = P; wc.commit(); apps._setDeps({ name: () => '', open: async () => assert.fail('No handler may launch') });

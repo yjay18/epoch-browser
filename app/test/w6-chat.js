@@ -86,6 +86,81 @@ async function main() {
     blocked = true; const before = requests.length;
     const capped = await store.send({ chatId: third.chatId, text: 'Finish this task', provider: 'openrouter', model: 'deepseek-test' });
     assert.equal(capped.error, 'paused'); assert.equal(requests.length, before, 'summary respects the cap');
+    blocked = false;
+    {
+      const takeover = require('../takeover'), replays = require('../replays');
+      const taskProfile = { id: 'w6-two-tasks', dir: path.join(root, 'two-tasks') };
+      fs.mkdirSync(taskProfile.dir, { recursive: true });
+      const taskStore = chat.create({ profile: taskProfile, userData: taskProfile.dir });
+      await taskStore.ready;
+      const gatesByPrompt = new Map(), heldPrompts = new Set();
+      const prevFetch = globalThis.fetch;
+      globalThis.fetch = async (url, init) => {
+        if (!init?.body) return prevFetch(url, init);
+        const body = JSON.parse(init.body);
+        const raw = JSON.stringify(body);
+        const prompt = raw.includes('First simultaneous') ? 'First simultaneous' : raw.includes('Second simultaneous') ? 'Second simultaneous' : '';
+        if (prompt && !heldPrompts.has(prompt)) {
+          heldPrompts.add(prompt);
+          await new Promise((resolve, reject) => {
+            gatesByPrompt.set(prompt, resolve);
+            init.signal?.addEventListener('abort', () => reject(Object.assign(new Error('Aborted'), { name: 'AbortError' })), { once: true });
+          });
+          return new Response('data: ' + JSON.stringify({ choices: [{ delta: { content: 'Reply for ' + prompt }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 5 } }) + '\n\ndata: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
+        }
+        if (raw.includes('Keep task 2 focused')) {
+          return new Response('data: ' + JSON.stringify({ choices: [{ delta: { content: 'Steered reply' }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 5 } }) + '\n\ndata: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
+        }
+        return prevFetch(url, init);
+      };
+      let p1, p2;
+      try {
+        p1 = taskStore.send({ text: 'First simultaneous', provider: 'openrouter', model: 'deepseek-test' });
+        p2 = taskStore.send({ text: 'Second simultaneous', provider: 'openrouter', model: 'deepseek-test' });
+        const deadline = Date.now() + 5000;
+        while (takeover.list(taskProfile).length < 2 || gatesByPrompt.size < 2) {
+          if (Date.now() > deadline) throw new Error('two simultaneous tasks did not become active');
+          await new Promise(r => setTimeout(r, 10));
+        }
+        const running = takeover.list(taskProfile);
+        assert.equal(running.length, 2);
+        assert.notEqual(running[0].id, running[1].id, 'two simultaneous tasks have distinct task IDs');
+        const id1 = taskStore._chats().find(c => c.messages.some(m => m.text === 'First simultaneous')).id;
+        const id2 = taskStore._chats().find(c => c.messages.some(m => m.text === 'Second simultaneous')).id;
+        assert.notEqual(id1, id2);
+        assert.equal(taskStore.steer(id2, 'Keep task 2 focused').ok, true);
+        assert.equal(taskStore.stop(id1).stopped, true);
+        const r1 = await p1;
+        assert.equal(r1.ok, true);
+        assert.equal(r1.stopped, true, 'stopping task 1 marks only task 1 stopped');
+        assert.equal(takeover.list(taskProfile).length, 1, 'stopping task 1 leaves task 2 running');
+        assert.equal(takeover.list(taskProfile)[0].label, 'Second simultaneous');
+        gatesByPrompt.get('Second simultaneous')();
+        const r2 = await p2;
+        assert.equal(r2.ok, true, JSON.stringify(r2));
+        assert.equal(r2.stopped, undefined);
+        const chat2 = (await taskStore.getChat(id2)).chat;
+        assert.equal(chat2.messages.at(-1).steers?.[0]?.text, 'Keep task 2 focused');
+        assert.ok(chat2.messages.at(-1).text.includes('Steered reply'));
+        assert.equal(takeover.list(taskProfile).length, 0);
+      } finally {
+        for (const release of gatesByPrompt.values()) release();
+        globalThis.fetch = prevFetch;
+        await Promise.allSettled([p1, p2]);
+        await taskStore.queue; taskStore.dispose();
+      }
+      // Replay expiry by age: recorded() stops returning a run past its retention window even before purge().
+      let nowMs = 1900000000000;
+      const rs = replays.create(taskProfile, { safe: () => safe, now: () => nowMs, prefs: () => ({ replay: '1h' }) });
+      const rid = await rs.start('Expiry check');
+      assert.ok(await rs.append(rid, 'frame0', 'Step 1'));
+      assert.equal(rs.recorded(rid), true);
+      nowMs += 3600e3;
+      assert.equal(rs.recorded(rid), true, 'exact retention boundary remains valid');
+      nowMs += 1;
+      assert.equal(rs.recorded(rid), false, 'expired replay is rejected even before purge()');
+      await rs.purge();
+    }
     const privateStore = chat.create({ profile: { id: 'w6-private', incognito: true }, userData: path.join(root, 'private') }); await privateStore.ready; privateStore.dispose();
     assert.equal(fs.existsSync(path.join(root, 'private')), false);
   } finally {

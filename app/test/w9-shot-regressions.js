@@ -126,12 +126,83 @@ async function homeFixtures() {
   assert.deepEqual(states.get(P.id), saved); assert.equal(plugins.data.background, 'hk-street'); assert.equal(themes.backgroundId, original);
 }
 function inventory() {
-  const { checkInventory } = require('../shot');
+  const { checkInventory, DEFAULT_SHOT_CHUNKS, FULL_PASS_SPECS, parseChunk, shotChunks } = require('../shot');
   const files = Array.from({ length: 535 }, (_, i) => (i < 530 ? '1280x800-' : '1440x900-') + i + '.png');
   checkInventory(files);
   assert.throws(() => checkInventory(files.slice(1)), /captured 534/);
   assert.throws(() => checkInventory([...files, '1280x800-extra.png']), /captured 536/);
   assert.throws(() => checkInventory([...files.slice(1), files[1]]), /534 distinct names/);
   assert.throws(() => checkInventory([...files.slice(1), '1440x900-extra.png']), /1280x800, captured 529/);
+  assert.equal(parseChunk(''), null);
+  assert.deepEqual(parseChunk('1/4'), { index: 0, total: 4 });
+  assert.throws(() => parseChunk('0/4'));
+  assert.throws(() => parseChunk('5/4'));
+  const chunks = shotChunks(DEFAULT_SHOT_CHUNKS);
+  assert.equal(chunks.length, DEFAULT_SHOT_CHUNKS);
+  assert.ok(chunks.every(c => c.passes.length > 0));
+  assert.deepEqual(chunks.flatMap(c => c.passes), FULL_PASS_SPECS.map(x => x[0]));
 }
-(async () => { inventory(); omnibox(); await chatMenus(); await homeFixtures(); console.log('w9 shot regressions ok · inventory, omnibox, Chat menus and scoped Home fixtures'); })().catch(e => { console.error(e); process.exitCode = 1; });
+async function chatDraftAndContextRaces() {
+  const source = read('../pages/chat');
+  const nodes = new Map();
+  const node = () => ({ value: '', hidden: true, children: [], replaceChildren(...xs) { this.children = xs; }, append(...xs) { this.children.push(...xs); }, focus() {} });
+  const $ = id => { if (!nodes.has(id)) nodes.set(id, node()); return nodes.get(id); };
+  let activeConsent = null, tokens = [], statuses = [], pendingCtx = [], scheduled = null;
+  const context = vm.createContext({
+    $,
+    setTimeout: fn => { scheduled = fn; return 1; },
+    clearTimeout: () => { scheduled = null; },
+    S: { chatId: 'chatA', nonce: '', live: null, busy: false, tasks: [{ id: 't1', returnTo: 'chat', review: false }] },
+    startingChat: null, selection: null, attachmentJob: null,
+    dictationCapture: null, dictationStarting: false, voice: { active: () => false },
+    activeReply: () => activeConsent,
+    status: msg => statuses.push(msg),
+    mention: { take: () => tokens.slice(), reset: next => { tokens = (next || []).slice(); }, payload: () => tokens.slice() },
+    cancelAttachment() {}, renderSelection() {}, autosize() {},
+    el: (_tag, _cls, text) => ({ text, append() {} }),
+    call: p => p,
+    api: { context: (text, payload) => new Promise(resolve => pendingCtx.push({ text, payload, resolve })) }
+  });
+  vm.runInContext(source.slice(source.indexOf('let ctxTimer = 0;'), source.indexOf('// ---------- send / stop ----------')), context);
+  vm.runInContext(source.slice(source.indexOf('const drafts = new Map()'), source.indexOf('async function openChat(')), context);
+
+  $('input').value = 'Draft A'; tokens = [{ kind: 'tab', id: 2 }];
+  vm.runInContext('switchComposer("chatB")', context);
+  assert.equal($('input').value, ''); assert.deepEqual(tokens, []);
+  context.S.chatId = 'chatB';
+  vm.runInContext('returnText("chatA", "Returned to A")', context);
+  assert.equal($('input').value, '', 'returned text for another chat must not enter the active composer');
+  vm.runInContext('switchComposer("chatA")', context);
+  context.S.chatId = 'chatA';
+  assert.equal($('input').value, 'Returned to A\nDraft A');
+  assert.deepEqual(tokens, [{ kind: 'tab', id: 2 }]);
+
+  activeConsent = { consentCards: [{ answer: null }] };
+  assert.equal(vm.runInContext('canReturnTo({ taskId: "t1" })', context), false, 'unanswered consent blocks switching back');
+  activeConsent = null; context.selection = { text: 'crop' };
+  assert.equal(vm.runInContext('canReturnTo({ taskId: "t1" })', context), false, 'pending selection blocks switching back');
+  context.selection = null;
+  assert.equal(vm.runInContext('canReturnTo({ taskId: "t1" })', context), true);
+
+  $('input').value = '@page summarize';
+  vm.runInContext('previewContext()', context);
+  assert.ok(scheduled, 'context preview schedules a lookup');
+  const firstLookup = scheduled();
+  assert.equal(pendingCtx.length, 1);
+  vm.runInContext('switchComposer("chatB")', context);
+  context.S.chatId = 'chatB';
+  pendingCtx.shift().resolve({ ok: true, refs: [{ ref: 'page', ok: true, title: 'Stale page', host: 'example.test' }] });
+  await firstLookup;
+  assert.equal($('attach').hidden, true, 'stale @page context from previous chat never renders');
+
+  $('input').value = '@tab 1 check';
+  vm.runInContext('previewContext()', context);
+  assert.ok(scheduled, 'context preview schedules a second lookup');
+  const secondLookup = scheduled();
+  assert.equal(pendingCtx.length, 1);
+  $('input').value = 'edited without mention';
+  pendingCtx.shift().resolve({ ok: true, refs: [{ ref: 'tab 1', ok: true, title: 'Stale tab' }] });
+  await secondLookup;
+  assert.equal($('attach').hidden, true, 'stale @tab context after draft edit never renders');
+}
+(async () => { inventory(); omnibox(); await chatMenus(); await homeFixtures(); await chatDraftAndContextRaces(); console.log('w9 shot regressions ok · inventory, omnibox, Chat menus, drafts and scoped Home fixtures'); })().catch(e => { console.error(e); process.exitCode = 1; });

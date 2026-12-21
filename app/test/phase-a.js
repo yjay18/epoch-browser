@@ -75,6 +75,24 @@ function windowRecord(P) {
     assert.equal(permissions.setForSite(A, null, 'https://meet.test', 'display-capture', 'allow').ok, false);
     assert.equal(permissions.setForSite(A, null, 'http://meet.test', 'camera', 'allow').ok, false);
     permissions.setForSite(A, null, 'https://meet.test', 'camera', 'ask'); assert.equal(pa.origins.has('https://meet.test'), false);
+    {
+      const site = 'https://revoke-fail.test', disk = require('../store'), write = disk.writePrivate;
+      assert.equal(permissions.setForSite(A, null, site, 'camera', 'allow').ok, true);
+      try {
+        disk.writePrivate = () => false;
+        assert.deepEqual(permissions.setForSite(A, null, site, 'microphone', 'allow'), { ok: false, error: 'save', message: 'Couldn’t save. No new access granted.' });
+        assert.equal(pa.origins.get(site).microphone, undefined);
+        const revoked = permissions.setForSite(A, null, site, 'camera', 'ask');
+        assert.equal(revoked.ok, false); assert.equal(revoked.error, 'save'); assert.equal(revoked.pending, true);
+        assert.equal(pa.origins.has(site), false, 'revocation applies immediately in memory');
+        assert.equal(pa.pending.has(site), true);
+        assert.equal(permissions.create({ userData: A.dir }).origins.get(site).camera, 'allow', 'restart before retry still sees prior disk grant');
+        assert.equal(permissions.retry(A, site).error, 'save');
+      } finally { disk.writePrivate = write; }
+      assert.equal(permissions.retry(A, site).ok, true);
+      assert.equal(pa.pending.has(site), false);
+      assert.equal(permissions.create({ userData: A.dir }).origins.has(site), false, 'restart after retry persists revocation');
+    }
     const calls = []; await privacy.clearSite({ clearData: async p => calls.push(p) }, 'https://meet.test');
     assert.deepEqual(calls[0].origins, ['https://meet.test']); assert.ok(calls[0].dataTypes.includes('cookies') && calls[0].dataTypes.includes('indexedDB'));
     const wcUsage = { session: { cookies: { get: async () => [{ name: 'secret', value: 'never returned' }] } }, debugger: { isAttached: () => true } };
