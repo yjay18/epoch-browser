@@ -1,102 +1,172 @@
-# Releasing Epoch Browser (macOS)
+# Releasing Epoch Browser for Apple silicon and Windows x64
 
-Agents never run this file's commands (`AGENTS.md`). The owner runs them on the release Mac.
+Only the owner runs release commands from `app/` on the release Mac.
+Agents must never run the release commands. Building, uploading a draft and
+publishing it are separate decisions. A successful local check gives no
+permission to upload or publish.
 
-## One-time setup
+## Release inputs
 
-1. **Apple Developer ID Application** certificate in Keychain (`security find-identity -v -p codesigning`).
-2. **Notary Keychain profile** (`dot-notary` in Keychain):
-   ```sh
-   xcrun notarytool store-credentials dot-notary \
-     --key /path/to/AuthKey_<KEY_ID>.p8 \
-     --key-id <KEY_ID> \
-     --issuer <ISSUER_ID>
-   ```
-   Set `export APPLE_KEYCHAIN_PROFILE=dot-notary`.
+- Use clean `main` at the reviewed commit. Commit a new three-part package
+  version (plain numbers, for example `0.2.0`; the UI appends `alpha` from
+  `pages/ui-copy.js`) and run `npm run check`. Keep that commit checked out
+  for both builds. The distribution command stamps the full commit in the
+  packaged metadata only for a clean checkout. Old unstamped builds must be
+  rebuilt.
+- Use an Apple Developer ID Application certificate and a notary profile.
+  The default profile is `dot-notary`. Set `APPLE_KEYCHAIN_PROFILE` (or
+  `EPOCH_NOTARY_PROFILE` / legacy `DOT_NOTARY_PROFILE`) to its name. For a
+  new profile, use the Apple account's own values on the release Mac.
 
-   `npm run dist` (`build/dist.js`) checks for `dot-notary` (or `APPLE_KEYCHAIN_PROFILE` / `EPOCH_NOTARY_PROFILE`), runs `electron-builder` once per CPU flag (`-- --arm64`, `-- --x64`, or both; this Mac's CPU when none), notarises `Epoch Browser.app`, and notarises/staples/validates every current-version DMG in `app/dist`. An Intel (`--x64`) run packages castLabs' Intel Electron of the same version: `build/electron-dist.js` fetches it once from castLabs' releases, checks it against the electron package's checksums and unpacks it into `~/Library/Caches/epoch-electron` (or legacy `~/Library/Caches/dot-electron`) (§282). Release each CPU separately: `npm run release -- --feed --arch arm64 …`, then `--arch x64` with the same notes.
-3. **castLabs EVS** (optional, off by default): set `EPOCH_VMP=1` if you explicitly want VMP signing (`pip3 install --user castlabs-evs && python3 -m castlabs_evs.account reauth`).
-4. **Update manifest signing key** (§248, §251): generate an Ed25519 key pair once and store the private key outside the repo (`0600`, refuses overwrite; prints only the public key):
-   ```sh
-   cd app
-   node bin/release.js keygen /path/to/epoch-update-signing.pem
-   ```
-   Set `export EPOCH_UPDATE_SIGNING_KEY=/path/to/epoch-update-signing.pem`.
-5. **Owner release config** (§248): set `EPOCH_RELEASE_LOCAL=/path/to/release.local.json` or copy `build/release.local.example.json` to `build/release.local.json` (git-ignored — never commit real URLs or keys) with all four fields: `updateFeed`, `feedbackURL`, `feedbackKey`, and `updateKey` (the base64 SPKI DER public key printed by `keygen`). `build/after-pack.js` writes `epoch-release.json` into the platform resources folder before Apple signing (and optional `EPOCH_VMP=1` VMP signing).
-6. **Vercel Blob CLI and site vault env** (§248):
-   - `VERCEL_BIN` (path to the `vercel` CLI; defaults to `vercel`)
-   - `BLOB_READ_WRITE_TOKEN` (environment only — never passed on a command line or baked into Epoch Browser)
-   - `EPOCH_SITE_DIR` (local clone of the download site repo containing `tools/seal.mjs`)
-   - `EPOCH_SECRET_DIR` (folder holding unsealed `payload.json` and `constellation.txt`)
+  ```sh
+  xcrun notarytool store-credentials dot-notary \
+    --key /path/to/AuthKey_KEYID.p8 --key-id KEYID --issuer ISSUER_ID
+  export APPLE_KEYCHAIN_PROFILE=dot-notary
+  ```
 
-## Release order (0.1.2)
+- castLabs EVS VMP signing is off by default (§425). Only set `EPOCH_VMP=1`
+  (or legacy `DOT_VMP=1`) when explicitly opting in to VMP signing.
+- Set `EPOCH_UPDATE_SIGNING_KEY` (legacy fallback `DOT_UPDATE_SIGNING_KEY`)
+  to the existing Ed25519 private key path outside the checkout. Only for a
+  new trust chain, `node bin/release.js keygen /path/to/new-key.pem` creates
+  a private file with mode `0600`, refuses overwrite and prints the base64
+  SPKI DER public key.
+- Point `EPOCH_RELEASE_LOCAL` (legacy fallback `DOT_RELEASE_LOCAL`) at a
+  private configuration outside the checkout. The fallback is the ignored
+  `build/release.local.json`. Provide `updateKey`, `feedbackURL`,
+  `feedbackKey` and `updateFeed`. Set `updateFeed` to exactly
+  `https://github.com/yjay18/epoch-browser/releases/latest/download/`,
+  including the final slash. `build/after-pack.js` writes
+  `epoch-release.json` to the platform resources before signing. Keep all
+  private inputs out of the repo.
 
-Deploy the site's `w37-site` changes **before** publishing `0.1.2`. Dot `0.1.2` sends an `id` field in feedback payloads that the pre-`w37-site` live site rejects, and `w37-site` also adds `SEAL_PAYLOAD` support to `tools/seal.mjs`.
+## Prepare and verify both builds locally
 
-## Cut a feed release
-
-Releases are feed-only (§247–§248). Every command stops at the first failure.
-
-1. Deploy `w37-site` first (see above).
-2. Bump `version` in `app/package.json`, commit on `main` (working tree must be clean), and run `cd app && npm run check`.
-3. Run the one-command release:
-   ```sh
-   cd app
-   npm run release -- --feed --arch arm64 --notes "Short plain-text release notes"
-   npm run release -- --feed --early --arch arm64 --notes "Early tester build notes"
-   ```
-   Useful flags:
-   - `--no-build`: skip `npm run dist` (and the Apple notarization env check) while still running every bundle check (`epoch-release.json` or legacy `dot-release.json`, `codesign`, `spctl`, `stapler` on bundle and DMG, and `ditto`) on the existing `app/dist` output. Use this for resuming a failed/aborted release and for dry runs.
-   - `--replace`: allow overwriting an existing ZIP or DMG only when neither live channel references the release assets (prints that a CDN may serve the old bytes for up to 60 s).
-
-   Steps executed in order:
-   1. Verifies a clean git working tree on `main`, a version newer than the live feed manifest, and that neither live channel references the target assets. Existing ZIP or DMG URLs also require `--replace`.
-   2. Refuses before building if owner config, signing key or required env vars are missing.
-   3. Builds through `npm run dist` (unless `--no-build`), verifies `codesign`, `spctl`, `stapler` (app and DMG) and all four fields in the built bundle's `epoch-release.json` (or legacy `dot-release.json`). The bundle version, update feed and update key must match the release inputs. The tool then archives `Epoch Browser-<version>-<arch>.zip`.
-   4. Writes and signs `epoch-update-<arch>.json` (or `epoch-update-early-<arch>.json`) with `platform: "darwin"`, `channel`, `notes` (≤500, control characters stripped) and Ed25519 `sig`. Early builds also include a separately signed DMG digest.
-   5. Uploads the zip and then the DMG via `VERCEL_BIN blob put --cache-control-max-age 60` using `BLOB_READ_WRITE_TOKEN` from env only, and prints download sizes plus Vercel Blob's free plan limit (~10 GB/month).
-   6. On regular builds, updates `payload.json` `downloads['mac-<arch>']` (keeping legacy `download` equal to `mac-arm64`), seals the site vault in `EPOCH_SITE_DIR` with `SEAL_STARS` (read from `EPOCH_SECRET_DIR/constellation.txt`) and `SEAL_PAYLOAD` (absolute path to `payload.json`) in env only, shows `git diff --stat`, and asks `y/N` before committing and pushing the site. Answering `N` or any failure before the manifest aborts without uploading the manifest and prints the exact `--no-build` resume command.
-   7. Uploads the manifest last (`--cache-control-max-age 60`).
-   8. Polls the live manifest for up to 3 minutes until its `sha512` matches.
-
-## Test with fixtures
-
-The distribution command records the full Git commit in the packaged `package.json` only for a clean checkout.
-Release compares that value and the packaged version with the current source, including for `--no-build`.
-Packages created before commit IDs were added require a fresh build. About shows a short ID and copies the full ID.
-The update channel there describes which feeds Epoch checks, since an early package can later be promoted unchanged.
-
-`node test/release.js` exercises release verification, vault sealing and upload
-arguments using generated keys, disposable payloads, a fake Vercel runner and
-fixture feed responses.
-
-## Promote an early build
-
-Promote verifies the live early manifest, confirms its version is newer than regular, and checks the downloaded DMG against the separately signed digest. Early manifests without a valid DMG proof cannot be promoted. After verification, promote signs the regular manifest, updates and seals the site vault, and uploads and polls the regular manifest.
+Run the builds one at a time. Keep both unpacked outputs, the DMG and the
+installer in the same `dist/` directory. Do not mix builds of the same version.
 
 ```sh
-cd app
-node bin/release.js promote <version> --arch arm64
+npm run dist -- --arm64
+npm run dist -- --win
+npm run release -- --github --verify-only --no-build --notes "Release notes"
 ```
 
-## Installing updates
+The last command checks both builds, creates the update zip, signs both
+manifests and prints SHA-256 checksums. It makes no remote checks, GitHub CLI
+calls or uploads. Without `--no-build` the tool runs both distribution
+commands first. **`--no-build` alone still allows draft creation.** Keep the
+exact notes, version, commit and checksums for review.
 
-Epoch keeps one app-wide update state (`update-state.json`) and history (`update-history.json`), requires an Ed25519 signature matching `updateKey`, offers Move only when running outside `/Applications` (refusing to overwrite an equal or newer `/Applications/Epoch Browser.app`), and shows `Epoch can't update itself here` with no Move button and no download when already in `/Applications` without write access. During install, the previous `Epoch Browser.app` is moved aside until the new app completes launch (`launch-guard.js`, §208) and restored automatically if launch fails.
+Both packages must match the source version, full commit, baked feed and
+public verification key, and carry all four configuration fields. On Mac the
+release tool checks the plist version, runs strict deep code signature
+verification, Gatekeeper assessment and stapler validation on the app and a
+staged copy of the DMG, then uses `ditto` to archive the checked app. On
+Windows it checks the x64 executable and compares the embedded NSIS payload
+against `win-unpacked` by relative paths, file count, byte count and SHA-256
+(`build/verify-windows.js`). The verified installer snapshot is kept until
+upload finishes. These gates also apply with `--no-build`.
 
-## Windows x64 test installer
+The Windows installer is per-user and has no Windows publisher certificate.
+SmartScreen may show **Unknown publisher**. On the approved test PC verify
+the checksum and use **More info** then **Run anyway** for the reviewed build.
 
-On the Mac, set EPOCH_RELEASE_LOCAL to the local release configuration and run
-`npm run dist -- --win` from `app/`. The unsigned NSIS installer
-is written to `dist/Epoch Browser-<version>-x64-setup.exe`. The installer is per-user and
-registers Epoch Browser in Windows Default apps. Windows may display SmartScreen. On an
-approved test PC, choose **More info** and **Run anyway** for this build.
+## Create a GitHub draft
 
-## Windows x64 feed releases
+Only after approval for this upload, use a GitHub CLI account with release
+access to `yjay18/epoch-browser`. The owner must already have placed the
+version tag (for example `v0.2.0`) at the exact release commit. Keep the
+checkout on `main`. Do not check out the tag.
 
-The release command reads the setup executable with electron-builder’s 7-Zip tool. It checks the architecture
-of `win-unpacked/Epoch Browser.exe` and compares the embedded app’s relative paths, file count, byte count and SHA-256
-checksum with `dist/win-unpacked`. This also runs for `--no-build`. Keep the installer and unpacked directory
-together. If the check fails, rebuild both from the same checkout. The release uses a private snapshot of the
-verified installer for the upload. This check does not supply a Windows publisher signature or test installation.
+```sh
+npm run release -- --github --no-build --notes "Release notes"
+```
 
-Ship a Windows fix from clean main on the Mac with `npm run release -- --win`. Set EPOCH_RELEASE_LOCAL, EPOCH_UPDATE_SIGNING_KEY and BLOB_READ_WRITE_TOKEN. Increment the package version for each fix. Add `--early` for the early channel, `--notes "…"` for release notes, or `--no-build` to reuse verified dist artifacts. Use `--replace` to resume an interrupted upload of an unreferenced asset. The tool uploads the setup executable first and the signed Windows manifest last. Install the initial feed-enabled build by hand. The promote command supports macOS only.
+The tool checks both public channels anonymously for each platform and refuses
+a stale target version or a collision with live assets. It verifies the remote
+tag (dereferencing annotated tags), refuses any existing release or draft for
+that tag, and invokes `gh release create` with `--verify-tag` and `--draft`.
+It then verifies that GitHub reports exactly these five uploaded assets with
+matching names, byte counts and `sha256:` digests, and re-checks the tag:
+
+| Asset | Purpose |
+| --- | --- |
+| `Epoch Browser-<version>-arm64.dmg` | Mac installer with a separately signed SHA-256 digest in the Mac manifest |
+| `Epoch Browser-<version>-arm64.zip` | Mac update |
+| `Epoch Browser-<version>-x64-setup.exe` | Windows installer and update |
+| `epoch-update-arm64.json` | Signed Mac manifest |
+| `epoch-update-win-x64.json` | Signed Windows manifest |
+
+The Ed25519 payload includes platform, architecture, channel, version, file,
+SHA-512, `vmp` and notes (plain text, control characters removed, ≤500 chars).
+File versions and feedback reports stay plain numbers (no `alpha`).
+
+### Publication boundary
+
+The draft command stops before publication. There is no publish, overwrite,
+tag-move or clean-up operation. Missing digests, partial uploads or altered
+asset names fail closed and may leave a partial draft. Stop and inspect the
+draft and tag manually before proceeding. The owner publishes the approved
+draft by hand, marking regular releases as **Latest**. Never publish an
+unverified draft.
+
+### Early access
+
+Add `--early` for a pre-release draft. The owner must first place the
+existing `early` tag at this commit and handle any previous release for that
+tag separately. The tool refuses to overwrite an existing release or draft
+for `early`. Early manifests are `epoch-update-early-arm64.json` and
+`epoch-update-early-win-x64.json`. They and their assets are served from
+`https://github.com/yjay18/epoch-browser/releases/download/early/`. Keep the
+regular URL baked into the build. When the **Early builds** switch is on,
+Epoch checks both feeds and takes the newer valid version; a missing early
+release leaves the regular channel available.
+
+The updater contacts only `github.com` and
+`release-assets.githubusercontent.com` on GitHub feeds. It follows redirects
+manually over HTTPS only, sends no credentials or cookies, enforces a
+three-hop ceiling, requires a regular `latest` request to redirect only to
+the same repository's `releases/download/v<major>.<minor>.<patch>/` with the
+identical file name (matching the version of a named download), and accepts
+final bytes only from `release-assets.githubusercontent.com` with no further
+redirect.
+
+## No bridge from Dot 0.1.4
+
+There is no `--bridge` command. Dot 0.1.4's updater only accepts Dot-named
+files, so it cannot install Epoch Browser. Existing Dot users migrate with
+the Epoch installer (Mac first-launch port, §424).
+
+## Legacy storage-host (Vercel Blob) route
+
+The Vercel Blob route remains unchanged for deliberately Blob-configured
+builds and is legacy. It rejects all redirects and uses `VERCEL_BIN`
+(defaults to `vercel`), `BLOB_READ_WRITE_TOKEN` (environment only),
+`EPOCH_SITE_DIR` / `EPOCH_SECRET_DIR` (legacy `DOT_*` fallbacks) and
+`--cache-control-max-age 60`:
+
+- Mac: `npm run release -- --feed --arch arm64` or `--arch x64` (plus
+  `--early`, `--no-build`, `--replace`, `--notes`).
+- Intel Macs use `build/electron-dist.js` (`~/Library/Caches/epoch-electron`,
+  legacy fallback `~/Library/Caches/dot-electron`, §282).
+- Windows x64: `npm run release -- --win` (plus `--early`, `--no-build`,
+  `--replace`, `--notes`).
+- Early-to-regular promotion (Mac Blob only):
+  `node bin/release.js promote <version> --arch arm64`. Promotion refuses
+  GitHub-configured builds.
+
+## Checks and installation
+
+Run `node test/github-feed.js`, `node test/release.js` and
+`node test/updatefeed.js` from `app/`. `test/github-feed.js` uses an
+in-memory HTTP loopback and mocked signing, packaging and CLI runners. The
+release and updater suites exercise Ed25519 with disposable keys.
+
+On Mac, Epoch keeps one app-wide update state (`update-state.json`) and
+history (`update-history.json`), swaps in the new bundle with rollback on
+failed launch (`launch-guard.js`, §208), offers Move only outside
+`/Applications` (refusing equal/newer `/Applications/Epoch Browser.app`),
+and shows `Epoch can't update itself here` without a Move button when
+`/Applications` is not writable. On Windows, Epoch checks the signed installer
+digest and PE header, rechecks staged bytes and starts NSIS on quit.
+Never treat fixture results as evidence of a published or installed release.

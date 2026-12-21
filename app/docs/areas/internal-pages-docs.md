@@ -24,6 +24,8 @@ Keep product Docs separate from repository docs. Check exact installed directory
 
 ## Current rules
 
+§443. `pages/ui-copy.js` exports `RELEASE_LABEL` (`'alpha'`) and `versionLabel(version)` as the single source of truth. About (`#aboutVersion` and Copy details), Settings update status (`#updateStatus`) and update history rows (`#updateHistory` `ready <version>`) display `alpha` beside the version; feedback reports keep the plain version from `package.json`.
+
 §427. Use the Aperture E for branded headings. Keep the embedded copy in settings.css in sync with pages/epoch-aperture.svg for pages that allow only data images.
 
 §426. Copy new document and drawing links with `epoch://`. Accept legacy links with the same ID, fragment and document-existence checks.

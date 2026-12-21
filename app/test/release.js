@@ -16,6 +16,24 @@ async function runFixtures(root) {
 
   // §248 release-config validation (all 4 fields including Ed25519 SPKI DER updateKey)
   assert.deepEqual(C.validate(fullCfg), fullCfg);
+  assert.equal(C.channelFeed(C.GITHUB_FEED, 'regular'), C.GITHUB_FEED);
+  assert.equal(C.channelFeed(C.GITHUB_FEED, 'early'), C.GITHUB_EARLY);
+  assert.equal(C.channelFeed(feed, 'early'), feed);
+  assert.equal(C.validate({ ...fullCfg, updateFeed: C.GITHUB_FEED }).updateFeed, C.GITHUB_FEED);
+  for (const updateFeed of [
+    C.GITHUB_EARLY,
+    `https://github.com/${C.GITHUB_REPO}/releases/download/v0.2.0/`,
+    'https://github.com/yjay18/dot-browser/releases/latest/download/',
+    'https://github.com/other/epoch-browser/releases/latest/download/',
+    C.GITHUB_FEED.replace('https:', 'http:'),
+    C.GITHUB_FEED.replace('github.com', 'user@github.com'),
+    C.GITHUB_FEED.replace('github.com', 'github.com:444'),
+    C.GITHUB_FEED + '?x=1',
+    C.GITHUB_FEED + '#x',
+    C.GITHUB_FEED.replace('epoch-browser', 'other/../epoch-browser')
+  ]) {
+    assert.equal(C.validate({ updateFeed }).updateFeed, undefined);
+  }
   assert.equal(C.hasAllFields(C.validate(fullCfg)), true);
   assert.equal(C.hasAllFields(C.validate({ ...fullCfg, updateKey: undefined })), false);
   for (const updateFeed of ['https://evil.test/', 'http://fixture.public.blob.vercel-storage.com/', feed.slice(0, -1), feed + '?x=1', feed + '#x', feed + '?', feed + '#', feed.replace('https://', 'https://u:p@'), 'https://public.blob.vercel-storage.com/', 'https://fixture.public.blob.vercel-storage.com.evil.test/']) {
@@ -613,6 +631,29 @@ async function runFixtures(root) {
       ask: async () => 'y', log: () => {}, sleep: async () => {}, pollIntervalMs: 1
     });
     assert.equal(legacyPromoted.version, '0.3.0');
+  }
+
+  // §443: --github argument validation, feed/target matching, promote restriction and 0.2.0 alpha label
+  assert.deepEqual(R.parseReleaseArgs(['--github', '--early', '--verify-only', '--no-build', '--notes', 'Draft notes']),
+    { github: true, verifyOnly: true, win: false, feed: false, early: true, noBuild: true, replace: false, arch: process.arch, notes: 'Draft notes' });
+  for (const bad of [['--github', '--win'], ['--github', '--feed'], ['--github', '--replace'], ['--github', '--arch=x64'], ['--verify-only'], ['--bridge']]) {
+    assert.throws(() => R.parseReleaseArgs(bad));
+  }
+  {
+    const ghCfg = { ...fullCfg, updateFeed: C.GITHUB_FEED };
+    const eBlob = makeReleaseEnv('github-reject-blob', { prebuildArch: 'arm64', noNotaryEnv: true });
+    await assert.rejects(R.runRelease({ argv: ['--github', '--no-build'], env: eBlob.env, appDir: eBlob.appDir, run: eBlob.run, fetch: eBlob.fetchImpl }), /regular GitHub/);
+    const eGh = makeReleaseEnv('feed-reject-github', { ownerCfg: ghCfg, bakedCfg: ghCfg, prebuildArch: 'arm64', noNotaryEnv: true });
+    await assert.rejects(R.runRelease({ argv: ['--feed', '--no-build'], env: eGh.env, appDir: eGh.appDir, run: eGh.run, fetch: eGh.fetchImpl }), /legacy/);
+    await assert.rejects(R.promote(['0.3.0', '--arch', 'arm64'], { env: eGh.env, appDir: eGh.appDir, run: eGh.run, fetch: eGh.fetchImpl }), /Blob only/);
+  }
+  {
+    const pkg = require('../package.json');
+    const copy = require('../pages/ui-copy');
+    assert.equal(pkg.version, '0.2.0');
+    assert.equal(copy.RELEASE_LABEL, 'alpha');
+    assert.equal(copy.versionLabel('0.2.0'), '0.2.0 alpha');
+    assert.equal(require('../feedback').metaInfo({ version: pkg.version, os: 'macOS fixture', arch: 'arm64' }).version, '0.2.0');
   }
 
   console.log('release checks passed');

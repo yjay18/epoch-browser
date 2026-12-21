@@ -1124,6 +1124,7 @@
         "test/welcome-example.js",
         "test/e2eTourTargets.js",
         "test/release.js",
+        "test/github-feed.js",
         "test/updatefeed.js",
         "test/feedback.js",
         "test/privacy-launch.js",
@@ -4890,6 +4891,17 @@
       "edges": [
         {"kind": "amends", "target": "285", "scope": "A sung word lights a star path or an orbital stream instead of drawing a second full line"},
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
+      ]
+    },
+    "443": {
+      "summary": "Accept the GitHub update feed and early channel with strict redirects, add draft-only --github releases, omit a Dot 0.1.4 bridge, and label 0.2.0 as alpha in owner UI",
+      "areas": ["build-install", "storage-import-recovery", "internal-pages-docs", "shell-ipc", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "247", "scope": "Add GitHub releases as an update feed alongside legacy Vercel Blob, contacting github.com and release-assets.githubusercontent.com"},
+        {"kind": "amends", "target": "248", "scope": "Add draft-only --github and --verify-only release paths while keeping the legacy Blob route unchanged and omitting a Dot 0.1.4 bridge"},
+        {"kind": "amends", "target": "250", "scope": "Route the early channel on GitHub to releases/download/early/ and display alpha beside owner-facing version strings"},
+        {"kind": "amends", "target": "251", "scope": "Enforce manual HTTPS redirect limits, no credentials, exact repo/tag/filename checks and asset-host termination for GitHub feeds"},
+        {"kind": "amends", "target": "426", "scope": "Target yjay18/epoch-browser for GitHub release feeds and draft creation while keeping Epoch Browser asset names"}
       ]
     },
     "442": {
