@@ -184,8 +184,9 @@ module.exports = async h => {
     const card = [...mainExports.windowOf(P0).prompts.values()].find(p => p.ask.kind === 'lab');
     check(
       '5c Use the lab card appears in Lab and agent bar',
-      (await L(`document.querySelector('#cards').textContent.includes('Use the lab for this?')`)) &&
-        (await S(`document.querySelector('#prompt').textContent.includes('Use the lab for this?')`))
+      // Main holds the prompt before either page paints it.
+      !!await until(async () => (await L(`document.querySelector('#cards').textContent.includes('Use the lab for this?')`)) &&
+        (await S(`document.querySelector('#prompt').textContent.includes('Use the lab for this?')`)))
     );
     await invoke('prompt:reply', page, { id: card.ask.id, choice: 'no' });
     check('5c No keeps lab off', !(await consent).enabled);
