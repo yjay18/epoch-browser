@@ -52,7 +52,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     await click(player, '#readClose'); await until(() => !owner.readAloudView);
     const settingsTab = tabs.openSettings(); made.push(settingsTab); await loaded(settingsTab); const swc = tabs.wcOf(settingsTab);
     await swc.executeJavaScript("openSettingsSection('media');true");
-    check('Wave 5 Voice settings engine toggle renders', !!await until(() => swc.executeJavaScript("document.querySelectorAll('#media-voice [data-engine]').length===2")));
+    check('Wave 5 Voice settings engine toggle renders', !!await until(() => swc.executeJavaScript("document.querySelectorAll('#media-voice [data-engine]').length===3")));
     check('Wave 5 Voice Standard hides Realtime-only fields', await swc.executeJavaScript("document.getElementById('realtimeModel').closest('.media-controls').hidden"));
     const rtLocation = await until(() => swc.executeJavaScript(`(() => {
       const el = document.querySelector('#media-voice [data-engine="realtime"]');
@@ -65,25 +65,40 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     await click(swc, '#media-voice [data-engine="realtime"]');
     check('Wave 5 Voice settings engine choice saves per profile', !!await until(() => settings.get('media').voiceEngine === 'realtime'));
     check('Wave 5 Voice Realtime shows labelled minutes and fields', !!await until(() => swc.executeJavaScript("!document.getElementById('realtimeModel').closest('.media-controls').hidden && document.getElementById('realtimeMaxMinutes').parentElement.textContent==='min' && parseFloat(getComputedStyle(document.getElementById('realtimeMaxMinutes')).width)>=56")));
+    const liveHit = await until(() => swc.executeJavaScript(`(() => {
+      const el = document.querySelector('#media-voice [data-engine="live"]');
+      el.scrollIntoView({ block: 'center', behavior: 'instant' });
+      const r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    })()`));
+    check('Live mode is reachable in Settings', !!liveHit);
+    await click(swc, '#media-voice [data-engine="live"]');
+    check('Live mode saves per profile', !!await until(() => settings.get('media').voiceEngine === 'live'));
+    check('Live offers GPT timing and the beta duplex model', !!await until(() => swc.executeJavaScript(`!!document.querySelector('#liveModel option[value="gemini-live-duplex-1"]')?.textContent.includes('(beta)') &&
+      !!document.querySelector('#replyEagerness') && !!document.querySelector('#pushToTalk') && !!document.querySelector('#standby') && !document.querySelector('#chimeIn, #realtimeVoice')`)));
+    await swc.executeJavaScript("if(document.getElementById('liveModel')) { document.getElementById('liveModel').value='gemini-live-duplex-1';document.getElementById('liveModel').dispatchEvent(new Event('change')); } true");
+    check('Duplex only offers chime in and standby', !!await until(() => swc.executeJavaScript("!!document.querySelector('#chimeIn') && !!document.querySelector('#standby') && !document.querySelector('#pushToTalk,#replyEagerness')")));
     settings.set('media', { ...saved.media, voiceEngine: 'standard' });
     chat = tabs.openChat(); made.push(chat); await loaded(chat); const cwc = tabs.wcOf(chat), C = js => cwc.executeJavaScript(js, true);
     await until(() => C('!!window.epochVoiceChat')); await C('epochVoiceChat.ready');
     await click(cwc, '#voiceEngineButton');
-    check('Wave 5 Voice composer engine menu renders both engines', !!await until(() => C("!document.getElementById('voiceEngineMenu').hidden && document.querySelectorAll('#voiceEngineMenu button').length===2")), await C("JSON.stringify({btn: !!document.getElementById('voiceEngineButton'), btnHidden: document.getElementById('voiceEngineButton')?.hidden, rect: document.getElementById('voiceEngineButton')?.getBoundingClientRect(), menu: !!document.getElementById('voiceEngineMenu'), menuHidden: document.getElementById('voiceEngineMenu')?.hidden, items: document.querySelectorAll('#voiceEngineMenu button').length})"));
+    check('Wave 5 Voice composer engine menu renders all three engines', !!await until(() => C("!document.getElementById('voiceEngineMenu').hidden && document.querySelectorAll('#voiceEngineMenu button').length===3")), await C("JSON.stringify({btn: !!document.getElementById('voiceEngineButton'), btnHidden: document.getElementById('voiceEngineButton')?.hidden, rect: document.getElementById('voiceEngineButton')?.getBoundingClientRect(), menu: !!document.getElementById('voiceEngineMenu'), menuHidden: document.getElementById('voiceEngineMenu')?.hidden, items: document.querySelectorAll('#voiceEngineMenu button').length})"));
     await click(cwc, '#voiceEngineMenu [data-engine="standard"]'); await until(() => C("document.getElementById('voiceEngineMenu').hidden")); // the choice ends any voice session, so it must land first
     const idleGeo = await C('(' + require('./voice-geometry') + ')()');
     fake.transcript('Tell me about the coast');
     const voiceStart = await C("(async()=>{try{window.w5OriginalPlay=EpochAudio.play;EpochAudio.play=()=>{let end;const finished=new Promise(r=>end=r);return {finished,stop(){end();}}};EpochAudio.fake();await epochVoiceChat.start();return 'ok'}catch(e){return 'ERR '+(e&&e.stack||e)}})()");
     check('Wave 5 Voice Standard voice mode starts', voiceStart === 'ok', voiceStart);
-    await until(() => C('!!epochVoiceChat.testAudio()'));
+    check('Standard attaches mocked capture', !!await until(() => C('!!epochVoiceChat.testAudio()')), await C("({hidden:document.hidden,active:epochVoiceChat.active()})"));
     await C("epochVoiceChat.testAudio().push({level:.3,ms:200});epochVoiceChat.testAudio().push({level:0,ms:900});true");
-    check('Wave 5 Voice Standard completes a fake chat turn', !!await until(() => C("S.messages.some(m=>m.role==='user'&&m.text.includes('coast')) && S.messages.some(m=>m.role==='assistant'&&m.text.includes('Fixture')) && document.getElementById('voicePhase').textContent.includes('Speaking')")), await C("({status:document.getElementById('status').textContent,active:epochVoiceChat.active(),hidden:document.hidden,busy:S.busy,provider:S.provider,model:S.model,messages:S.messages.map(m=>({role:m.role,text:m.text}))})"));
+    check('Wave 5 Voice Standard completes a fake chat turn', !!await until(() => C("S.messages.some(m=>m.role==='user'&&m.text.includes('coast')) && S.messages.some(m=>m.role==='assistant'&&m.text.includes('Fixture')) && document.getElementById('voicePhase').textContent.includes('Speaking')")), await C("({status:document.getElementById('status').textContent,active:epochVoiceChat.active(),hidden:document.hidden,busy:S.busy,provider:S.provider,model:S.model,messages:S.messages.map(m=>m.role)})"));
+    check('Standard shows the active microphone', await C("!!document.getElementById('voiceMic').getClientRects().length"));
     const standardGeo = await geometry(C,'full chat Standard'); check('Wave 5 Voice full chat transcript shrinks for the voice footer', standardGeo.log.height < idleGeo.log.height,standardGeo);
     await C("epochVoiceChat.testAudio().push({level:.3,ms:200});true");
     check('Wave 5 Voice Standard barge-in stops playback', !!await until(() => C("document.getElementById('voicePhase').textContent.includes('Listening')")));
     await C('epochVoiceChat.stop();EpochAudio.play=w5OriginalPlay;true');
     await C(`epochVoiceChat.fixture([{type:'conversation.item.input_audio_transcription.completed',item_id:'owner-1',transcript:'Hello Realtime'},{type:'response.created'},{type:'response.output_audio_transcript.delta',item_id:'assistant-1',delta:'Hello '},{type:'response.output_audio_transcript.done',item_id:'assistant-1',transcript:'Hello owner.'},{type:'response.done',response:{id:'response-1',usage:{input_tokens:1000,output_tokens:3000,input_token_details:{audio_tokens:1000,text_tokens:0},output_token_details:{audio_tokens:3000,text_tokens:0}}}},{type:'output_audio_buffer.started'}])`);
     check('Wave 5 Voice Realtime fake transport streams stored transcripts and cost', !!await until(() => C("S.messages.some(m=>m.voice==='realtime'&&m.text==='Hello owner.') && document.getElementById('realtimeCost').textContent.includes('$0.22') && document.getElementById('voicePhase').textContent.includes('Speaking')")));
+    check('Realtime shows the active microphone', await C("!!document.getElementById('voiceMic').getClientRects().length"));
     const realtimeGeo = await geometry(C,'full chat Realtime',true); check('Wave 5 Voice full chat transcript yields to Realtime cost and controls', realtimeGeo.log.height < standardGeo.log.height,realtimeGeo);
     await C("document.getElementById('voiceEngineButton').click();true"); const menuGeo = await geometry(C,'full chat engine menu',true); check('Wave 5 Voice full chat menu stays anchored above its trigger', menuGeo.menuAnchored,menuGeo);
     await C("document.getElementById('voiceEngineButton').click();true");
@@ -113,6 +128,26 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     check('Gemini unmute rearms capture', !!await until(() => C("!!document.querySelector('#voiceState .dot-audio-meter')")));
     await C("epochVoiceChat.stop();true");
     check('Gemini Stop releases the main session', !!await until(() => !require('../voice-realtime').active(cwc)));
+    settings.set('media', { ...saved.media, voiceEngine: 'live', liveModel: 'gpt-live-1.2', standby: true, pushToTalk: true });
+    await until(() => C("document.querySelector('#voiceEngineMenu [data-engine=live]').getAttribute('aria-checked') === 'true'"));
+    await C('epochVoiceChat.start()');
+    check('GPT-Live starts with a closed mic and hold control', await C("epochVoiceChat.active() && !document.getElementById('realtimeHold').hidden && document.getElementById('voiceMic').hidden && document.getElementById('realtimeMute').hidden"));
+    await C("document.getElementById('realtimeHold').focus();true");
+    cwc.sendInputEvent({ type: 'keyDown', keyCode: 'Space' });
+    check('Holding Space opens the mock mic', !!await until(() => C("!document.getElementById('voiceMic').hidden")));
+    cwc.sendInputEvent({ type: 'keyUp', keyCode: 'Space' });
+    check('Releasing Space closes the mock mic', !!await until(() => C("document.getElementById('voiceMic').hidden")));
+    await C("epochVoiceChat.testEvent({type:'session.closed', usage:{seconds:2}})");
+    await until(() => !require('../voice-realtime').active(cwc));
+    settings.set('media', { ...saved.media, voiceEngine: 'live', liveModel: 'gemini-live-duplex-1', standby: true, pushToTalk: true });
+    await C('epochVoiceChat.start()');
+    check('Duplex has a live mic and no hold control', await C("epochVoiceChat.active() && document.getElementById('realtimeHold').hidden && !document.getElementById('voiceMic').hidden && !document.getElementById('realtimeMute').hidden"));
+    await C("epochVoiceChat.testEvent({event_type:'media.standby'})");
+    check('Duplex standby keeps its microphone visible', await C("document.getElementById('voicePhase').textContent.includes('Standby') && !document.getElementById('voiceMic').hidden"));
+    await C("epochVoiceChat.testEvent({event_type:'media.active'})");
+    check('Duplex resumes on speech', await C("document.getElementById('voicePhase').textContent.includes('Listening')"));
+    await C("epochVoiceChat.stop();true");
+    check('Live Stop releases the mic and session', !!await until(async () => !require('../voice-realtime').active(cwc) && await C("document.getElementById('voiceMic').hidden")));
     for (const ch of ['voice:prepare', 'voice:execute', 'voice:dictation', 'read-aloud:start', 'read-aloud:data', 'media:realtime-connect', 'media:realtime-audio', 'media:realtime-usage', 'media:realtime-heartbeat', 'media:realtime-tool', 'media:realtime-tool-confirm']) check('Wave 5 Voice rejects web sender ' + ch, (await invoke(ch, tabs.wcOf(web), {})).error === 'forbidden');
     await C('epochVoiceChat.stop();true');
   } finally {

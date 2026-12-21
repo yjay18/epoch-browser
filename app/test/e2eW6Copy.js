@@ -17,7 +17,7 @@ module.exports = async ({ check, until, tabs, loaded }) => {
       const card = ${JSON.stringify(card)}, [box] = EpochChatSchedules.render({id:'copy',scheduleCards:[card]},'copy');
       return [card.name,card.goal,card.trigger,card.caps,'From page content'].every(text=>box.textContent.includes(text)) && !box.querySelector('.schedule-note') && !box.textContent.includes(card.note) && [...box.querySelectorAll('button')].map(b=>b.textContent).join('|')==='Save schedule|Cancel';
     })()`));
-    check('W6 Copy voice engine menu has labels only', await C("[...document.querySelectorAll('#voiceEngineMenu button')].map(b=>b.textContent).join('|')==='Standard|Realtime' && !document.querySelector('#voiceEngineMenu small')"));
+    check('W6 Copy voice engine menu has labels only', await C("[...document.querySelectorAll('#voiceEngineMenu button')].map(b=>b.textContent).join('|')==='Standard|Realtime|Live' && !document.querySelector('#voiceEngineMenu small')"));
   } finally {
     for (const id of [chat, settings]) if (id && tabs.has(id)) tabs.close(id);
     if (tabs.has(previous)) tabs.activate(previous);
