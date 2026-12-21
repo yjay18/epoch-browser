@@ -172,15 +172,29 @@ async function main() {
     media.see = async (_P, opts) => { const first = calls++ === 0; await new Promise(r => setTimeout(r, 2)); return first ? { ok: false, error: 'cap', message: 'Stopped at your spending cap' } : { ok: false, error: opts.signal.aborted ? 'aborted' : 'api' }; };
     result = await D.describe({ id: 'parallel' }, wc, { confirm: async () => true }); a.equal(result.error, 'cap'); a(calls <= 3, 'cap cancels the remaining images');
   } finally { capture.scan = originals.scan; capture.capture = originals.capture; media.see = originals.see; media.estimateSee = originals.estimate; plugins.look = originals.look; }
-  const f = await create(), providers = require('../providers'), rows = []; let cap = false;
-  const deps = { providers: { ...providers, keyAccepted() {}, keyRejected() {} }, keys: { get: () => 'synthetic-image-secret' }, settings: { of: () => ({ get: k => k === 'ai' ? { provider: 'openai', model: 'gpt-4o-mini' } : require('../media-config').DEFAULTS }) }, usage: { FEATURES: ['image'], capGate: async () => cap ? 'stop' : 'ok', record: r => rows.push(r) } };
+  const imageUsage = { input_tokens: 300, input_tokens_details: { text_tokens: 300, image_tokens: 0 }, output_tokens: 900, total_tokens: 1200 };
+  const saved = { ...require('../media-config').DEFAULTS }, gates = [];
+  const f = await create({ imageUsage }), providers = require('../providers'), rows = []; let cap = false;
+  const deps = { providers: { ...providers, keyAccepted() {}, keyRejected() {} }, keys: { get: () => 'synthetic-image-secret' }, settings: { of: () => ({ get: k => k === 'ai' ? { provider: 'openai', model: 'gpt-4o-mini' } : saved }) }, usage: { FEATURES: ['image'], capGate: async q => { gates.push(q); return cap ? 'stop' : 'ok'; }, record: r => rows.push(r) } };
   try {
     providers._setBase('openai', { baseUrl: f.base }); media._setBase(f.base); media._setDeps(deps); require('../chat-store')._setDeps({ providers: deps.providers });
     const profile = { id: 'imagetest' }, image = { mime: 'image/png', data: PNG.toString('base64') };
     const seen = await media.see(profile, { image, question: S.OCR_PROMPT, feature: 'image' }); a.equal(S.ocrText(seen), 'Fixture image answer'); a.equal(seen.untrusted, true); a.equal(rows.at(-1).feature, 'image');
     a((await media.generateImage(profile, { prompt: 'A synthetic dot', size: '1024x1024', feature: 'image' })).png.equals(PNG));
+    a.equal(f.requests.at(-1).json.model, 'gpt-image-2.6-flare');
+    a.equal(gates.at(-1).usd, media.PRICES.imagePerSize['1024x1024']);
+    a.equal(rows.at(-1).inTokens, 300); a.equal(rows.at(-1).outTokens, 900); a.equal(rows.at(-1).usd, .0285); a.equal(rows.at(-1).est, false);
+    imageUsage.input_tokens_details = { text_tokens: 50, image_tokens: 250 };
     a((await media.editImage(profile, { image: PNG, mime: 'image/png', prompt: 'Remove background', background: 'transparent', feature: 'image' })).ok);
-    const count = f.requests.length; cap = true; a.equal((await media.see(profile, { image, question: 'What?', feature: 'image' })).error, 'cap'); a.equal(f.requests.length, count);
+    a.equal(f.requests.at(-1).model, 'gpt-image-2.6-sunburst'); a.equal(f.requests.at(-1).background, 'transparent');
+    a.equal(f.requests.at(-1).store, 'false'); a.equal(gates.at(-1).usd, media.PRICES.editPerImage);
+    a.equal(rows.at(-1).model, 'gpt-image-2.6-sunburst'); a.equal(rows.at(-1).usd, .02925);
+    saved.imageModel = 'gpt-image-2.6-sunburst';
+    imageUsage.output_tokens = -1;
+    const generate = () => media.generateImage(profile, { prompt: 'A synthetic dot', size: '1024x1536', feature: 'image' });
+    a((await generate()).ok); a.equal(f.requests.at(-1).json.model, saved.imageModel);
+    a.equal(rows.at(-1).est, true); a.equal(rows.at(-1).usd, media.PRICES.imagePerSize['1024x1536']);
+    const count = f.requests.length; cap = true; a.equal((await generate()).error, 'cap'); a.equal((await media.see(profile, { image, question: 'What?', feature: 'image' })).error, 'cap'); a.equal(f.requests.length, count);
     a.equal((await media.generateImage({ ...profile, incognito: true }, { prompt: 'A dot', size: '1024x1024', feature: 'image' })).ok, false); a.equal(f.requests.length, count);
   } finally { media._setDeps(null); media._setBase(null); providers._setBase('openai', null); require('../chat-store')._setDeps(null); await f.close(); }
   const cmds = require('../command-list'); require('../shortcuts').validate({}, 'darwin'); a.equal(cmds.find(r => r.c === '/screenshot ask').shortcut, 'CmdOrCtrl+Alt+Shift+S');

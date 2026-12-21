@@ -9,9 +9,13 @@ const SIZES = Object.freeze(['1024x1024', '1536x1024', '1024x1536']);
 const AUDIO = Object.freeze({ 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/mp4': 'm4a', 'audio/m4a': 'm4a', 'audio/x-m4a': 'm4a' });
 const IMAGES = ['image/png', 'image/jpeg', 'image/webp'];
 // USD estimates and rates per million tokens. https://developers.openai.com/api/docs/pricing (2026-12-21).
+const imageCost = (textIn, imageIn, imageOut) => (5 * textIn + 8 * imageIn + 30 * imageOut) / 1e6;
+// Planning allowances, not fixed token counts. Budget 1K prompt tokens, 1.5K per
+// square medium PNG (1.5 times that for wide/tall) and 4K source tokens per edit.
+const square = imageCost(1000, 0, 1536), rectangle = imageCost(1000, 0, 2304);
 const PRICES = Object.freeze({
   transcribePerMin: .0045, realtimeTranscribePerMin: .017, ttsPer1kChars: .015,
-  imagePerSize: Object.freeze({ '1024x1024': .042, '1536x1024': .063, '1024x1536': .063 }), editPerImage: .08,
+  imagePerSize: Object.freeze({ '1024x1024': square, '1536x1024': rectangle, '1024x1536': rectangle }), editPerImage: imageCost(1000, 4096, 2304),
   realtime: Object.freeze({
     'gpt-realtime-2.1': Object.freeze({ floorPerMin: .10, est: true, audioIn: 32, audioOut: 64, textIn: 4, textOut: 24, cachedAudioIn: .40, cachedTextIn: .40 }),
     'gpt-realtime-2.1-mini': Object.freeze({ floorPerMin: .03, est: true, audioIn: 10, audioOut: 20, textIn: .60, textOut: 2.40, cachedAudioIn: .30, cachedTextIn: .06 })
@@ -98,7 +102,7 @@ function record(P, opts, model, usd, extra = {}) { deps().usage.record({ provide
 async function post(P, opts, signal, job, route, body, model, estimate, read) {
   const e = openai(P); if (!e.key) return failure('no-key');
   await gate(P, opts, signal, job, 'openai', estimate);
-  let charged = 0;
+  let charged = 0, usage;
   try {
     const multipart = body instanceof FormData;
     const r = await globalThis.fetch(e.base + route, { method: 'POST', redirect: 'error', credentials: 'omit', signal,
@@ -108,12 +112,12 @@ async function post(P, opts, signal, job, route, body, model, estimate, read) {
       return failure(r.status === 429 ? 'quota' : 'api');
     }
     charged = estimate;
-    const result = await read(r, usd => { charged = usd; });
+    const result = await read(r, (usd, tokens) => { charged = usd; usage = tokens; });
     if ([result.text, result.revisedPrompt].some(text => typeof text === 'string' && text.includes(e.key))) return failure('api');
     for (const k of ['text', 'revisedPrompt', 'language']) if (typeof result[k] === 'string') result[k] = secret.redact(result[k]);
     try { deps().providers.keyAccepted(e.slot, P); } catch {}
     return signal.aborted ? failure('aborted') : { ok: true, ...result };
-  } finally { record(P, opts, model, charged); }
+  } finally { record(P, opts, model, charged, usage); }
 }
 // Keep words/sentences intact when possible; long unbroken text is split without dropping characters.
 function chunkText(text, max = 4000) {
@@ -162,8 +166,14 @@ function speak(P, opts = {}) {
   });
 }
 function imageOptions(opts) { return textOk(opts.prompt, 4000) && (opts.size === undefined || SIZES.includes(opts.size)) && (opts.background === undefined || ['transparent', 'opaque'].includes(opts.background)); }
-async function readImage(r) {
-  const j = await r.json(), b64 = j.data?.[0]?.b64_json;
+async function readImage(r, price) {
+  const j = await r.json(), b64 = j.data?.[0]?.b64_json, u = j.usage;
+  const text = u?.input_tokens_details?.text_tokens, image = u?.input_tokens_details?.image_tokens;
+  const output = u?.output_tokens_details?.image_tokens ?? u?.output_tokens;
+  if ([text, image, output, u?.output_tokens].every(n => Number.isSafeInteger(n) && n >= 0 && n <= 1e7)
+      && (u.input_tokens === undefined || u.input_tokens === text + image) && output > 0 && output <= u.output_tokens) {
+    price(imageCost(text, image, output), { inTokens: text + image, outTokens: u.output_tokens, est: false });
+  }
   if (!textOk(b64, Math.ceil(MAX_IMAGE / 3) * 4) || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) throw Error();
   const png = Buffer.from(b64, 'base64'); if (!png.length || png.length > MAX_IMAGE || png.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') throw Error();
   return { png, ...(textOk(j.data[0].revised_prompt, 4000) ? { revisedPrompt: j.data[0].revised_prompt } : {}) };
@@ -180,7 +190,9 @@ function editImage(P, opts = {}) {
   return run(P, opts, (signal, job) => {
     const mime = mimeOf(opts.mime);
     if (P.incognito || !imageOptions(opts) || !bytesOk(opts.image, MAX_IMAGE) || !IMAGES.includes(mime) || opts.mask !== undefined && (!bytesOk(opts.mask, MAX_IMAGE) || opts.mask.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a')) return failure('bad-input');
-    const model = settings(P).imageModel, form = new FormData();
+    // The generator can favour speed. Edits always favour fidelity.
+    const model = 'gpt-image-2.6-sunburst', form = new FormData();
+    form.set('store', 'false');
     for (const [k, v] of Object.entries({ model, prompt: opts.prompt, size: opts.size || '1024x1024', background: opts.background || 'opaque', quality: 'medium', output_format: 'png', n: '1' })) form.set(k, v);
     form.set('image', new Blob([opts.image], { type: mime }), 'image.' + (mime === 'image/jpeg' ? 'jpg' : mime.slice(6)));
     if (opts.mask) form.set('mask', new Blob([opts.mask], { type: 'image/png' }), 'mask.png');

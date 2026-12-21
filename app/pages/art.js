@@ -6,7 +6,7 @@
   const say = text => { $('status').textContent = text || ''; };
   const element = (tag, text) => { const n = document.createElement(tag); if (text) n.textContent = text; return n; };
   function palette() { const style = getComputedStyle(document.documentElement), sample = document.createElement('canvas'); sample.width = sample.height = 1; const ctx = sample.getContext('2d'); return ['accent', 'fg', 'muted'].map((key, i) => { ctx.fillStyle = config.palette[i]; ctx.fillStyle = style.getPropertyValue('--' + key).trim() || config.palette[i]; ctx.fillRect(0, 0, 1, 1); return '#' + [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3).map(n => n.toString(16).padStart(2, '0')).join(''); }); }
-  function estimate() { if (config) $('generate').textContent = `Make 2 · $${(2 * config.prices.imagePerSize[$('size').value]).toFixed(2)}`; }
+  function estimate() { if (config) $('generate').textContent = `Make 2 · est. $${(2 * config.prices.imagePerSize[$('size').value]).toFixed(2)}`; }
   const bytes = canvas => { const raw = atob(canvas.toDataURL('image/png').split(',')[1]); return Uint8Array.from(raw, c => c.charCodeAt(0)); };
   function lock(value) { busy = value; $('generate').disabled = value || !config?.imageGen; $('stop').hidden = !value; $('artProgress').hidden = !value; }
   async function result(row, turn) {

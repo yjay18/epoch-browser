@@ -3,7 +3,7 @@
 const http = require('node:http');
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aN2kAAAAASUVORK5CYII=', 'base64');
 const MP3 = Buffer.concat([Buffer.from([0xff, 0xfb, 0x90, 0x64]), Buffer.alloc(413)]);
-async function create({ image = PNG, answer = 'Fixture image answer' } = {}) {
+async function create({ image = PNG, imageUsage, answer = 'Fixture image answer' } = {}) {
   const requests = []; let nextStatus = 200, failureMessage = 'Synthetic provider failure', redirectURL = null, delayMs = 0, active = 0, peak = 0, transcript = null, callSeq = 0;
   const server = http.createServer(async (req, res) => {
     active++; peak = Math.max(peak, active); res.once('close', () => active--);
@@ -16,7 +16,7 @@ async function create({ image = PNG, answer = 'Fixture image answer' } = {}) {
     try {
       if (/multipart\/form-data/.test(headers['content-type'] || '')) {
         const data = await new Response(raw, { headers: { 'Content-Type': headers['content-type'] } }).formData();
-        for (const [name, value] of data) { if (name === 'model') entry.model = value; if (name === 'session' && typeof value === 'string') entry.session = JSON.parse(value); const size = typeof value === 'string' ? Buffer.byteLength(value) : value.size; fields.set(name, size); entry.fields.push({ name, size, ...(typeof value !== 'string' ? { mime: value.type, filename: value.name } : {}) }); }
+        for (const [name, value] of data) { if (name === 'model' || name === 'store' || name === 'background') entry[name] = value; if (name === 'session' && typeof value === 'string') entry.session = JSON.parse(value); const size = typeof value === 'string' ? Buffer.byteLength(value) : value.size; fields.set(name, size); entry.fields.push({ name, size, ...(typeof value !== 'string' ? { mime: value.type, filename: value.name } : {}) }); }
       } else if (/application\/sdp/.test(headers['content-type'] || '')) entry.sdpSize = raw.length;
       else entry.json = JSON.parse(raw.toString() || '{}');
     } catch { res.writeHead(400); res.end('{}'); return; }
@@ -38,7 +38,7 @@ async function create({ image = PNG, answer = 'Fixture image answer' } = {}) {
     }
     res.writeHead(200, { 'Content-Type': 'application/json' });
     if (req.url.endsWith('/audio/transcriptions')) res.end(JSON.stringify({ text: transcript ?? 'Audio bytes: ' + fields.get('file'), usage: { type: 'duration', seconds: 2 }, languages: [{ code: 'en' }] }));
-    else if (/\/images\/(generations|edits)$/.test(req.url)) res.end(JSON.stringify({ data: [{ b64_json: image.toString('base64') }] }));
+    else if (/\/images\/(generations|edits)$/.test(req.url)) res.end(JSON.stringify({ data: [{ b64_json: image.toString('base64') }], usage: imageUsage }));
     else { res.statusCode = 404; res.end('{}'); }
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));

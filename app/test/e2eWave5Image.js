@@ -83,7 +83,7 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, S, mainExports, inv
     }
     board = require('../dashboards').of(P0).create('Image lane fixture');
     artTab = art.open(owner).id; await loaded(artTab); shown(artTab); await until(() => run(artTab, "!document.getElementById('generate').disabled"));
-    check('Wave 5 Image art has a priced action without helper copy', await run(artTab, "!document.getElementById('estimate') && /^Make 2 · \\$/.test(document.getElementById('generate').textContent) && !document.body.textContent.includes('Epoch style is made locally')"));
+    check('Wave 5 Image art has a priced action without helper copy', await run(artTab, "!document.getElementById('estimate') && /^Make 2 · est\\. \\$/.test(document.getElementById('generate').textContent) && !document.body.textContent.includes('Epoch style is made locally')"));
     const initial = art.library(P0).list().length;
     await run(artTab, "document.getElementById('prompt').value='A quiet coast';document.getElementById('make').requestSubmit();true");
     check('Wave 5 Image Make art saves two fake variations', !!await until(() => run(artTab, "document.querySelectorAll('.art-result[data-state=ready]').length===2 && !document.getElementById('generate').disabled"), 10000) && art.library(P0).list().length === initial + 2, await run(artTab, "document.getElementById('status').textContent+' · '+document.querySelectorAll('.art-result').length") + ' · library ' + art.library(P0).list().length);
