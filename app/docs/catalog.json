@@ -4884,6 +4884,16 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "438": {
+      "summary": "Offer Gemini Realtime chat and stream captions and dictation with the selected provider",
+      "areas": ["voice-media", "chat-agent", "providers-spend", "shell-ipc", "profiles-spaces", "tests"],
+      "edges": [
+        {"kind": "overrides", "target": "437", "scope": "Realtime and streaming transcription can use either keyed provider"},
+        {"kind": "amends", "target": "436", "scope": "The OpenAI voice and transcription paths remain available alongside Gemini"},
+        {"kind": "amends", "target": "78", "scope": "Bind main-owned Gemini audio, tool calls and confirmations to the chat session"},
+        {"kind": "amends", "target": "128", "scope": "Gemini verbatim segments, socket rotation and native 16 kHz input"}
+      ]
+    },
     "437": {
       "summary": "Choose keyed Gemini or OpenAI models per media job and preserve Gemini PNG output",
       "areas": ["voice-media", "providers-spend", "shell-ipc", "tests"],

@@ -19,7 +19,7 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
-§437. Media capabilities list keyed providers without credentials. Gate Realtime chat separately on OpenAI availability. Keep private confirmations bound to the same sender and operation across media providers.
+§§437–438. Media capabilities list keyed providers and the effective Realtime model without credentials. Only the bound chat main frame can send Gemini audio. Accept its tools, transcripts and usage only from the main socket. Keep private confirmations bound to the same sender and operation across media providers.
 
 §436. On load, migrate each unsupported media model and retired voice separately so valid saved choices survive. Keep new writes strict. Only trusted media senders can request natural speech. They receive a WAV and never receive the Realtime speech credentials.
 

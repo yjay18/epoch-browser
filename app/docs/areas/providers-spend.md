@@ -16,6 +16,8 @@ Never log credentials or raw sensitive responses. Bind approval to provider/mode
 
 ## Current rules
 
+§438. Gemini Realtime uses a main-only constrained socket. Apply the same heartbeat, minute limit and spending gates as OpenAI. Reserve $0.023 per minute of audio and meter reported audio and text separately, including implicit cache tokens. Estimate Gemini live transcription at $0.0064 per minute.
+
 §437. Gemini media uses the preset slot and Google's native `/v1beta/interactions` endpoint with `store: false`. Never follow redirects. Reserve and record under the actual provider. Use the January 2027 speech rates and separate generated image tokens from text and thinking. Gemini file estimates use duration until valid counts arrive.
 
 §436. Reserve estimated costs for each image or speech chunk before sending. Reconcile the usage row from valid provider token counts, keeping the estimate when details are missing. Separate cached text and audio inputs for Realtime. File and streaming transcription have independent per-minute rates. See [Voice and media](voice-media.md).

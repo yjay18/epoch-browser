@@ -4,7 +4,7 @@ Owns speech, realtime audio, captions, images, playback compatibility, PiP and p
 
 ## Entry points
 
-`media-ai.js`, `media-gemini.js`, `media-ipc.js`, `voice-realtime.js`, `read-aloud.js`, `realtime-speech.js`, `captions.js`, `image-tools.js`, `streaming.js`, `transcription.js`, `transcription-socket.js`, `site-captions.js`.
+`media-ai.js`, `media-gemini.js`, `gemini-live.js`, `gemini-transcription.js`, `media-ipc.js`, `voice-realtime.js`, `read-aloud.js`, `realtime-speech.js`, `captions.js`, `image-tools.js`, `streaming.js`, `transcription.js`, `transcription-socket.js`, `site-captions.js`.
 
 ## Dependencies and consumers
 
@@ -145,15 +145,17 @@ Act IV shares one layout with Act III’s projected patent plate. Its involute t
 Main-process clipboard writes are awaited (Electron 45's clipboard is promise-based): Copy text from image shows Copied only
 after the write commits, otherwise Text could not be copied.
 
-§§436–437. Settings lists keyed providers for each job. Derive the provider from the model id. With one key, use its default for a missing provider without changing the saved choice. Read aloud and Standard chat share the speech preference. OpenAI uses a tool-free `gpt-realtime-2.1-mini` WebSocket. Gemini uses `gemini-3.8-flash-tts` or `gemini-3.8-flash-lite-tts` and its own voice (Kore by default). Keep credentials in main. Only completed responses yield mono PCM16 in a 24 kHz WAV. Speed controls local playback. Keep the Mac voice option. Realtime chat still needs OpenAI and uses `gpt-realtime-2.1` or its mini version with `gpt-transcribe` input.
+§§436–438. Settings lists keyed providers for each job. Derive the provider from the model id. With one key, use its default for a missing provider without changing the saved choice. Read aloud and Standard chat share the speech preference. OpenAI uses a tool-free `gpt-realtime-2.1-mini` WebSocket. Gemini uses `gemini-3.8-flash-tts` or `gemini-3.8-flash-lite-tts` and its own voice (Kore by default). Keep credentials in main. Only completed responses yield mono PCM16 in a 24 kHz WAV. Speed controls local playback. Keep the Mac voice option. OpenAI Realtime chat uses `gpt-realtime-2.1` or its mini version with `gpt-transcribe` input.
 
-File uploads and fallback chunks use `gpt-transcribe` with optional `languages[]` or `gemini-transcribe-1` with optional `language_codes`. Limit the whole Gemini audio request to 20 MB including base64.
+§438. Standard and Realtime share the same mode setting in chat and Settings. Gemini Realtime uses `gemini-live-1` with the saved Gemini voice. Main owns constrained WebSockets, 16 kHz input, blocking tool calls, transcript redaction and spend. Chat schedules 24 kHz audio and drops all queued sound on interruption. Hide releases the mic immediately and stops the session after 60 seconds. See [Chat and agent](chat-agent.md) for tool authority.
+
+Speech to text selects the provider for live input and files. Gemini streams `gemini-transcribe-live-1` in verbatim mode with 100 ms packets at 16 kHz. Replace interim text, keep each final and rotate before ten minutes or on language changes. Preserve final segment ids and fallback audio offsets. File uploads and fallback chunks use `gpt-transcribe` with optional `languages[]` or `gemini-transcribe-1` with optional `language_codes`. Limit the whole Gemini audio request to 20 MB including base64.
 
 OpenAI generation uses Image 2.6 Flare by default or Sunburst for detail and all edits. Gemini uses Nano Banana 3 by default or Flash Lite Image for opaque generation. All Gemini edits use Nano Banana 3. Reject out-of-range bases and mismatched masks. Convert transparent pixels to white on opaque black. Keep original PNGs through library save and unmodified editor output. See [Providers and spend](providers-spend.md) for estimates and token accounting.
 
 §77 defines model roles and media budgets; §78 owns speech/realtime authority, §79 captions/notes and §80 image actions. §81 amends presentation, §84 requires honest media state. §25 owns PiP and print. §92 removes explanatory copy.
 
-§128 overrides chunk-only transcription in §77/§79 and §78 Standard voice input. Owner-started captions, notes, chat dictation, Standard voice and the command pill use transcription-only `gpt-live-transcribe` sessions with mono PCM16 at 24 kHz, interim/final reconciliation and bounded client VAD commits. Main owns keys, spend/cap reservations and profile/renderer binding; a disposable sandboxed Chromium WebSocket transport uses the Mac proxy path and no app bridge. Audio never persists. Socket failure switches once to the existing chunked path for that explicit session; caps stop capture without fallback. No reconnect or preference refresh starts capture.
+§128 overrides chunk-only transcription in §77/§79 and §78 Standard voice input. With OpenAI, owner-started captions, notes, chat dictation, Standard voice and the command pill use transcription-only `gpt-live-transcribe` sessions with mono PCM16 at 24 kHz, interim/final reconciliation and bounded client VAD commits. Main owns keys, spend/cap reservations and profile/renderer binding; a disposable sandboxed Chromium WebSocket transport uses the Mac proxy path and no app bridge. Audio never persists. Socket failure switches once to the existing chunked path for that explicit session; caps stop capture without fallback. No reconnect or preference refresh starts capture.
 
 Captions show interim text and replace it with deduplicated finals; only completed rows translate. Notes use separate Tab/Mic sessions and save only labelled completed text, draining briefly on save; failure to open either stream uses the existing mixed chunked fallback. Capture requires the owner-armed trusted surface, stops on its lifecycle boundaries, and private audio requires unexpired confirmation. The separate Realtime chat retains its existing tool and consent boundaries.
 

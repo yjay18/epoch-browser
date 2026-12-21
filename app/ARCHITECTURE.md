@@ -15752,3 +15752,32 @@ Use January 2027 TTS rates ($1 per million input tokens and $18 or $12 per milli
 planning for 25 audio tokens per second. Estimate transcription at $0.0032/minute. For images allow
 1,120 output tokens, 512 thinking tokens and the §436 input allowances. Charge image and text output
 separately where reported. Keep the estimate when counts are absent or inconsistent.
+
+## 438. Use Gemini Live for Realtime voice and streaming transcription
+
+Keep Standard and Realtime as the two available voice modes. Apply §437's keyed model resolution
+to Realtime and to Speech to text. Resolve once per session, preserve the saved model across
+key changes and keep OpenAI's §436 WebRTC relay and streaming transport.
+
+Main owns both Gemini sockets. Mint a [single-use token](https://aistudio.google.com/docs/live-api/ephemeral-tokens)
+with the whole setup fixed at issuance, connect to the [constrained service](https://aistudio.google.com/api-reference/live)
+and wait for setup acknowledgement. Keep both credentials out of pages. Allow only the bound
+chat main frame to supply bounded 16 kHz PCM16. Check private grants for speech and transcription.
+Keep chat's connection policy unchanged. Queue 24 kHz mono playback in chat and stop every
+scheduled source on interruption. Hide releases capture immediately and ends the session after
+60 seconds. Stop, navigation, close, loss of heartbeat, provider shutdown and caps end the call.
+There is no resumption.
+
+Use the saved Gemini reading voice, default thinking and [blocking tools](https://aistudio.google.com/docs/live-api/tools)
+on gemini-live-1. Keep tool ids, cancellation, taint and the single expiring confirmation in main.
+Return a tool result only after the existing checks and any required tap. Save redacted completed
+turns through the normal voice transcript store. Attribute assistant messages to the actual voice
+model. Meter each turn from reported modality counts at [list rates](https://aistudio.google.com/docs/pricing)
+with a running estimate while counts are unavailable. Reserve ten seconds of audio at $0.023/minute.
+
+Use [gemini-transcribe-live-1](https://aistudio.google.com/docs/live-api/live-transcribe) with verbatim
+output and automatic or selected language. Send 100 ms of 16 kHz mono PCM16 at a time. Replace each
+interim line and append each final segment. Rotate at 9 minutes 30 seconds or on a language change.
+Flush the old stream, drain for up to two seconds and buffer new input within fixed bounds. Preserve
+segment identities, completed text and byte offsets across rotation. Budget $0.0064 per audio minute.
+Keep the existing fallback to chunks on transport failure and stop on caps.

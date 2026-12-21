@@ -16,6 +16,8 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 
 ## Current rules
 
+§438. Run `node test/gemini-live.js` for constrained setup, PCM, rotation, transcript delivery, tool cancellation, taps, spend and playback interruption. The hidden base and voice suites cover keyed Settings choices, device-free Gemini microphone controls and web sender refusal.
+
 §437. Run `node test/wave5-gemini.js` for Gemini request, failure and spend checks. Hidden `base` exercises provider groups and voice persistence. Hidden `image` checks mask pixels, image dimensions, transparency, PNG provenance and in-memory clipboard bytes. Include `aiset`, `aioff` and `aimarked` alongside the §436 suites.
 
 §436. Use the Wave 5 Node checks and the hidden base, voice, listen, stt, image, stream and copy suites. The speech and transcription fixtures share loopback WebSocket framing. Check synthetic PCM and playback rate with the mock player, keeping native test playback muted.

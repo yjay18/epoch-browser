@@ -161,14 +161,15 @@ A private session asks once before its first restyle and retains no saved style 
 
 ## Voice and images
 
-In Settings › AI › Voice and images, choose models separately for file transcription, reading
-and images. Each list shows providers with a saved key. If you remove a key, Epoch uses the
+In Settings › AI › Voice and images, choose models separately for speech to text, reading,
+Realtime chat and images. Each list shows providers with a saved key. If you remove a key, Epoch uses the
 other provider’s default until the saved choice is available again.
 
 OpenAI and Gemini remember separate reading voices. Speed changes playback on your device.
 Choose a local Mac voice to read without sending text for speech generation.
-Realtime voice chat and streaming transcription require an OpenAI key.
-The file model also handles audio chunks when streaming is unavailable.
+Choose Standard or Realtime under Voice chat. Realtime lets you interrupt a reply.
+Choose an OpenAI or Gemini model and a session limit. Gemini uses its saved reading voice.
+Speech to text picks the provider for live dictation, captions, notes and file uploads.
 
 OpenAI offers Flare and Sunburst for generation and uses Sunburst for edits. Gemini offers
 Nano Banana 3 and Flash Lite Image and uses Nano Banana 3 for edits. Flash Lite Image

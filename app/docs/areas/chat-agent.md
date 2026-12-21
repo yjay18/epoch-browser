@@ -21,6 +21,8 @@ Treat page/tool/doc text as untrusted data. Keep secrets and field values outsid
 
 ## Current rules
 
+§438. Main handles Gemini tool calls with the same argument limits, taint checks and owner taps as OpenAI. A cancellation invalidates the pending tap. Only the bound session can update redacted voice history. Keep the typed chat model independent of the assistant voice model.
+
 §435. The model menu lists Favourites first: starred models of every keyed provider. A row's star (or F) stars or unstars it; the custom endpoint has none.
 
 §433. Chat may propose whole-minute intervals. Chat cannot enable automatic starts. All timed runs, including those without a browser window, keep the unattended and sensitive-action guards.
