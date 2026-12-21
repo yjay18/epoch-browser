@@ -131,7 +131,7 @@ async function main() {
     for (let n = 0; n < 200 && fx.speech.length < expected; n++) await new Promise(resolve => setTimeout(resolve, 10));
     stop.abort(); assert.equal((await stalled).error, 'aborted'); assert.equal(fx.speech.length, expected); fx.speechMode('ok');
     r = await media.generateImage(P, { prompt: 'A dot', size: '1536x1024', feature: 'image' }); assert(r.png.equals(PNG)); assert.equal(f.rows.at(-1).usd, media.PRICES.imagePerSize['1536x1024']);
-    r = await media.editImage(P, { image: PNG, mime: 'image/png', mask: PNG, prompt: 'An orange dot', feature: 'image' }); assert(r.png.equals(PNG)); assert(fx.requests.at(-1).fields.some(x => x.name === 'mask' && x.size === PNG.length));
+    r = await media.editImage(P, { image: PNG, mime: 'image/png', mask: PNG, prompt: 'An orange dot', feature: 'image' }); assert(r.png.equals(PNG)); assert.deepEqual(fx.requests.at(-1).json.mask, { size: PNG.length });
     assert(f.rows.every(x => (x.feature === 'voice' || x.est) && x.profile === P.id));
     let before = fx.requests.length; f.cap(true); assert.equal((await trans()).error, 'cap'); assert.equal(fx.requests.length, before); f.cap(false);
     assert.equal((await trans({ mime: 'video/mp4' })).error, 'bad-input'); assert.equal((await trans({ audio: Buffer.alloc(media.MAX_AUDIO + 1) })).error, 'bad-input');

@@ -186,8 +186,8 @@ async function main() {
     a.equal(rows.at(-1).inTokens, 300); a.equal(rows.at(-1).outTokens, 900); a.equal(rows.at(-1).usd, .0285); a.equal(rows.at(-1).est, false);
     imageUsage.input_tokens_details = { text_tokens: 50, image_tokens: 250 };
     a((await media.editImage(profile, { image: PNG, mime: 'image/png', prompt: 'Remove background', background: 'transparent', feature: 'image' })).ok);
-    a.equal(f.requests.at(-1).model, 'gpt-image-2.6-sunburst'); a.equal(f.requests.at(-1).background, 'transparent');
-    a.equal(f.requests.at(-1).store, 'false'); a.equal(gates.at(-1).usd, media.PRICES.editPerImage);
+    a.equal(f.requests.at(-1).json.model, 'gpt-image-2.6-sunburst'); a.equal(f.requests.at(-1).json.background, 'transparent');
+    a.equal(f.requests.at(-1).json.store, false); a.deepEqual(f.requests.at(-1).json.images, [{ size: PNG.length }]); a.equal(gates.at(-1).usd, media.PRICES.editPerImage);
     a.equal(rows.at(-1).model, 'gpt-image-2.6-sunburst'); a.equal(rows.at(-1).usd, .02925);
     saved.imageModel = 'gpt-image-2.6-sunburst';
     imageUsage.output_tokens = -1;

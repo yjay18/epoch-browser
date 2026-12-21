@@ -209,13 +209,11 @@ function editImage(P, opts = {}) {
   return run(P, opts, (signal, job) => {
     const mime = mimeOf(opts.mime);
     if (P.incognito || !imageOptions(opts) || !bytesOk(opts.image, MAX_IMAGE) || !IMAGES.includes(mime) || opts.mask !== undefined && (!bytesOk(opts.mask, MAX_IMAGE) || opts.mask.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a')) return failure('bad-input');
-    // The generator can favour speed. Edits always favour fidelity.
-    const model = 'gpt-image-2.6-sunburst', form = new FormData();
-    form.set('store', 'false');
-    for (const [k, v] of Object.entries({ model, prompt: opts.prompt, size: opts.size || '1024x1024', background: opts.background || 'opaque', quality: 'medium', output_format: 'png', n: '1' })) form.set(k, v);
-    form.set('image', new Blob([opts.image], { type: mime }), 'image.' + (mime === 'image/jpeg' ? 'jpg' : mime.slice(6)));
-    if (opts.mask) form.set('mask', new Blob([opts.mask], { type: 'image/png' }), 'mask.png');
-    return post(P, opts, signal, job, '/images/edits', form, model, PRICES.editPerImage, readImage);
+    // The generator can favour speed. Edits always favour fidelity. The JSON body is the documented one for `store`.
+    const model = 'gpt-image-2.6-sunburst', data = (bytes, type) => ({ image_url: `data:${type};base64,${Buffer.from(bytes).toString('base64')}` });
+    const body = { model, prompt: opts.prompt, images: [data(opts.image, mime)], ...(opts.mask ? { mask: data(opts.mask, 'image/png') } : {}),
+      size: opts.size || '1024x1024', background: opts.background || 'opaque', quality: 'medium', output_format: 'png', n: 1, store: false };
+    return post(P, opts, signal, job, '/images/edits', body, model, PRICES.editPerImage, readImage);
   });
 }
 function see(P, opts = {}) {

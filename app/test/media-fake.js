@@ -18,7 +18,12 @@ async function create({ image = PNG, imageUsage, answer = 'Fixture image answer'
         const data = await new Response(raw, { headers: { 'Content-Type': headers['content-type'] } }).formData();
         for (const [name, value] of data) { if (name === 'model' || name === 'store' || name === 'background') entry[name] = value; if (name === 'session' && typeof value === 'string') entry.session = JSON.parse(value); const size = typeof value === 'string' ? Buffer.byteLength(value) : value.size; fields.set(name, size); entry.fields.push({ name, size, ...(typeof value !== 'string' ? { mime: value.type, filename: value.name } : {}) }); }
       } else if (/application\/sdp/.test(headers['content-type'] || '')) entry.sdpSize = raw.length;
-      else entry.json = JSON.parse(raw.toString() || '{}');
+      else {
+        entry.json = JSON.parse(raw.toString() || '{}');
+        const size = v => (typeof v?.image_url === 'string' ? { size: Buffer.from(v.image_url.replace(/^data:[^,]*,/, ''), 'base64').length } : v); // sizes, never image bytes
+        if (Array.isArray(entry.json.images)) entry.json.images = entry.json.images.map(size);
+        if (entry.json.mask) entry.json.mask = size(entry.json.mask);
+      }
     } catch { res.writeHead(400); res.end('{}'); return; }
     finally { raw = null; }
     const status = nextStatus, message = failureMessage, location = redirectURL; nextStatus = 200; redirectURL = null;

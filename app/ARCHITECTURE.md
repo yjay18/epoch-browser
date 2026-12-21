@@ -15712,7 +15712,8 @@ uses `gpt-realtime-2.1` or `gpt-realtime-2.1-mini`, with semantic turn detection
 for input transcripts. Call ownership, tools, time limits and the spending floor are unchanged.
 
 **Images and accounting.** Use [Image 2.6](https://developers.openai.com/api/docs/guides/image-generation)
-Flare by default, Sunburst for detail and all edits. Request medium PNGs and disable stored edits.
+Flare by default, Sunburst for detail and all edits. Request medium PNGs. Edits use the documented JSON body
+(images and mask as data URLs) with `store: false`, since the reference documents `store` only there.
 Apply [token rates](https://developers.openai.com/api/docs/pricing) to separate text and image inputs
 and image output. For preflight allow 1,000 prompt tokens, 1,536 square or 2,304 rectangular output tokens,
 and 4,096 image input tokens plus the larger output allowance for edits. These are planning estimates.
