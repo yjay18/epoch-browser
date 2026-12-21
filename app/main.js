@@ -1420,8 +1420,10 @@ function registerIpc() {
     if (open !== undefined) W.settingsSections = [...new Set(open)];
     return { ok: true, open: W.settingsSections || [] };
   }, 'settings');
-  handle('settings:privacy-statement', (_p, { W }) => {
-    W.tabs.create({ url: 'https://github.com/yjay18/epoch-browser/blob/main/PRIVACY.md' });
+  handle('settings:public-doc', ({ name }, { W }) => {
+    const file = { privacy: 'PRIVACY.md', credits: 'THIRD-PARTY-NOTICES.md' }[name];
+    if (typeof name !== 'string' || !file) return { ok: false, error: 'bad-input' };
+    W.tabs.create({ url: 'https://github.com/yjay18/epoch-browser/blob/main/' + file });
     return { ok: true };
   }, 'settings');
   handle('settings:open', async ({ section }, meta) => {

@@ -11,12 +11,12 @@ module.exports = async ({ mainExports, loaded, check, until }) => {
     await loaded(tab);
     const run = (script) => tabs.wcOf(tab).executeJavaScript(script, true);
     const createTab = tabs.create;
-    let privacyURL;
+    const opened = [], repo = 'https://github.com/yjay18/epoch-browser/blob/main/';
     try {
-      tabs.create = ({ url }) => { privacyURL = url; };
-      await run("openSettingsSection('about'); document.getElementById('privacyStatement').click()");
-      check('About opens the privacy statement', !!await until(() =>
-        privacyURL === 'https://github.com/yjay18/epoch-browser/blob/main/PRIVACY.md'));
+      tabs.create = ({ url }) => { opened.push(url); };
+      await run("openSettingsSection('about'); document.getElementById('privacyStatement').click(); document.getElementById('credits').click()");
+      check('About opens the privacy statement and the credits', !!await until(() => opened.length === 2)
+        && opened.join() === [repo + 'PRIVACY.md', repo + 'THIRD-PARTY-NOTICES.md'].join(), opened);
     } finally { tabs.create = createTab; }
     const files = require('../store'), path = require('node:path');
     const shared = path.resolve(profiles.get(id).dir, '../../Shared/settings.json'), firstWarning = !files.readJson.unreadable.has('settings.json');

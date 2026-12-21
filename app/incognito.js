@@ -167,7 +167,7 @@ if (require.main === module) {
     'downloads:list downloads:acknowledge downloads:open downloads:reveal find:start find:stop history:search home:command home:state ' +
     'themes:get themes:set incognito:open incognito:set-ai incognito:state keys:status looks:get nav:back nav:forward nav:go nav:reload nav:stop omni:suggest ' +
     'safe-browsing:status permissions:list permissions:revoke pip:toggle plugins:list plugins:read print:pdf print:print profiles:list profiles:open ' +
-    'commands:menu prompt:list prompt:reply settings:get settings:open settings:privacy-statement settings:sections settings:set skills:list sources:list spaces:list spaces:switch ' +
+    'commands:menu prompt:list prompt:reply settings:get settings:open settings:public-doc settings:sections settings:set skills:list sources:list spaces:list spaces:switch ' +
     'split:close split:drag split:new split:ratio split:swap startpage:get tabs:activate tabs:close tabs:menu tabs:new ' +
     'navigation:close navigation:promote navigation:hide-hover groups:menu groups:update tabs:act tabs:all tabs:search tabs:move tabs:move-many tabs:close-many tabs:move-group windows:new ' + // the tab pass (27.11) & §311: memory only here; windows:new opens a window of the base profile
     'site-styles:state site-styles:resolve site-styles:list site-styles:edit reading:state reading:reader reading:translate reading:configure site:get site:set limiter:status limiter:action sidebar:state sidebar:close sidebar:quick sidebar:notes sidebar:notes-open ' + // site edits stay in the incognito session; panel writes/open are refused above

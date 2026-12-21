@@ -13,7 +13,8 @@ if (windows) {
   document.getElementById('delYes').textContent = 'Move to Recycle Bin';
 }
 document.getElementById('takeTour').onclick = () => api.tour();
-document.getElementById('privacyStatement').onclick = () => api.settings.privacyStatement();
+document.getElementById('privacyStatement').onclick = () => api.settings.publicDoc('privacy');
+document.getElementById('credits').onclick = () => api.settings.publicDoc('credits');
 const $ = id => document.getElementById(id);
 // last known state from main; the Maps/Sets belong to the providers list (open panels, key chips, expiry fields, rejected slots)
 const S = { settings: null, defaultsDir: '', pendingCustom: false, presets: [], plans: {}, provSig: null, loadedMode: null, warnDays: null,
