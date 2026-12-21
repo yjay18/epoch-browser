@@ -219,7 +219,9 @@ const F = require('../feedback');
   assert.equal(retrySent.replyTo, 'dev@example.test');
   assert.equal(retrySent.image, Buffer.from('redacted-jpeg').toString('base64'));
   assert.equal(retrySent.url, 'https://example.test/path?q=1');
-  assert.equal(posts[1][1].headers['x-dot-feedback'], 'fixture');
+  assert.equal(posts[1][1].headers['x-epoch-feedback'], 'fixture');
+  assert.equal('x-dot-feedback' in posts[1][1].headers, false);
+  assert.equal(posts[1][1].credentials, 'omit');
   assert.equal(posts[1][1].redirect, 'error');
   assert(posts[1][1].signal instanceof AbortSignal);
 

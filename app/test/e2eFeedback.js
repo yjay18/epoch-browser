@@ -64,11 +64,11 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     check('365 address preview and capture follow the owner’s choices', address === fixture.base + '/page' && captures === 1);
     await S("document.getElementById('feedbackSend').click();true");
     const posted = await until(() => fixture.posts.length === 1);
-    check('Send posts selected fields with ID and replyTo', posted && Object.keys(fixture.posts[0].body).sort().join(',') === 'arch,id,image,note,os,replyTo,url,version' && F.REPORT_ID_RE.test(fixture.posts[0].body.id) && fixture.posts[0].body.replyTo === 'tester@example.test');
+    check('Send posts selected fields with ID and replyTo', posted && Object.keys(fixture.posts[0].body).sort().join(',') === 'arch,channel,id,image,note,os,replyTo,url,version' && fixture.posts[0].body.channel === 'regular' && F.REPORT_ID_RE.test(fixture.posts[0].body.id) && fixture.posts[0].body.replyTo === 'tester@example.test');
     if (!posted) throw Error('Send did not post feedback');
     const post = fixture.posts[0];
     check('sheet confirms Sent with report ID', !!await until(() => S(`document.getElementById('feedbackStatus').textContent==='Sent · ${post.body.id}'`)));
-    check('Send uses main page and JPEG with feedback header', post.body.url === address && post.body.image.startsWith('/9j/') && post.headers['x-dot-feedback'] === 'fixture-only' && !post.headers.cookie);
+    check('Send uses main page and JPEG with feedback header', post.body.url === address && post.body.image.startsWith('/9j/') && post.headers['x-epoch-feedback'] === 'fixture-only' && !post.headers['x-dot-feedback'] && !post.headers.cookie);
     check('success closes feedback', await closed());
 
     // 2. Failed send retains note and retry reuses the same report ID (§254)
@@ -84,7 +84,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     const retried = await until(() => fixture.posts.length === failedPostCount + 1);
     const retryId = fixture.posts.at(-1)?.body?.id;
     check('retry after failed send reuses report ID', retried && F.REPORT_ID_RE.test(failedId) && retryId === failedId);
-    check('365 a note and retry have no page details or image', captures === 1 && fixture.posts.slice(1).every(r => Object.keys(r.body).sort().join(',') === 'arch,id,note,os,version'));
+    check('365 a note and retry have no page details or image', captures === 1 && fixture.posts.slice(1).every(r => Object.keys(r.body).sort().join(',') === 'arch,channel,id,note,os,version' && r.body.channel === 'regular'));
     check('retry closes feedback', await closed());
 
     // 3. Long page addresses (§253): drop query/hash when > 2048; hide switch when still > 2048 while keeping screenshot
@@ -206,7 +206,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     if (!await until(() => I("!document.getElementById('feedbackOverlay').hidden&&document.getElementById('feedbackOverlay').dataset.ready==='true'"))) throw Error('Private feedback preparation did not finish');
     check('private feedback hides screenshot, address and recent errors', await I("document.getElementById('feedbackScreenshotRow').hidden&&document.getElementById('feedbackAddressRow').hidden&&document.getElementById('feedbackErrorsRow').hidden"));
     const sent = await I("epoch.feedback.send({note:'Private fixture',screenshot:true,address:true,errors:true})");
-    check('private sends strip image, URL and errors while keeping ID', sent.ok && Object.keys(fixture.posts.at(-1).body).sort().join(',') === 'arch,id,note,os,version' && F.REPORT_ID_RE.test(fixture.posts.at(-1).body.id));
+    check('private sends strip image, URL and errors while keeping ID', sent.ok && Object.keys(fixture.posts.at(-1).body).sort().join(',') === 'arch,channel,id,note,os,version' && fixture.posts.at(-1).body.channel === 'regular' && F.REPORT_ID_RE.test(fixture.posts.at(-1).body.id));
     await I('window.epochFeedback.close();true');
     await F.open(owner); if (!await until(ready)) throw Error('Isolation feedback preparation did not finish');
     await S("document.getElementById('feedbackErrors').checked=true;document.getElementById('feedbackErrors').dispatchEvent(new Event('change'));true");

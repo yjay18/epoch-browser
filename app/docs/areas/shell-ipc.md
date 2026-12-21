@@ -19,6 +19,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§442. Feedback POSTs send `x-epoch-feedback` only when `cfg.feedbackKey` is configured (never an empty header) and pass `credentials: 'omit'` explicitly. Reports include the live update `channel` (`regular`, `early` or `manual`) from `updates.channel()` via `main.js` (also on private reports and in `metaLine`); `feedback:send` rejects caller-supplied `channel` and `buildPayload` ignores `input.channel`.
+
 §440. Settings edits the profile's custom voice style. Main limits it to 600 characters, strips controls
 and refuses key-like input. Omit the description from voice state, engine replies, chat notifications
 and player data. Replace only the unknown voice on load.
@@ -181,7 +183,7 @@ Settings → Outside agents lists the folders approved for each agent. Remove wi
 - [command-menu.js](../../command-menu.js) — Shared grouping for the owner&#39;s compact command menu. Unknown sources retain their own category.
 - [command-sources.js](../../command-sources.js) — Where the bar&#39;s commands come from, and whether each source&#39;s commands show in the bar, per profile. Epoch&#39;s own commands &#40;source &#39;epoch&#39;&#41; always…
 - [external-apps.js](../../external-apps.js) — External protocols are owner actions, bound to the initiating site&#39;s current document.
-- [feedback.js](../../feedback.js) — Owner feedback capture, payload construction and cookie-less submission &#40;ARCHITECTURE.md §245, §253–§256, §365&#41;.
+- [feedback.js](../../feedback.js) — Owner feedback capture, payload construction and cookie-less submission &#40;ARCHITECTURE.md §245, §253–§256, §365, §442&#41;.
 - [first-web-page.js](../../first-web-page.js) — Session-wide quiet-launch gate. Owner tabs and site-app pages report navigation starts; no URLs are retained.
 - [limiter.js](../../limiter.js) — Soft resource budgets. Metrics include the whole app; only this profile&#39;s safe background tabs are candidates.
 - [main.js](../../main.js) — Main process entry.

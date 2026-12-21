@@ -1126,6 +1126,7 @@
         "test/release.js",
         "test/updatefeed.js",
         "test/feedback.js",
+        "test/privacy-launch.js",
         "test/e2eFeedback.js",
         "test/e2eUpdatefeed.js",
         "test/shotFeedback.js",
@@ -4889,6 +4890,18 @@
       "edges": [
         {"kind": "amends", "target": "285", "scope": "A sung word lights a star path or an orbital stream instead of drawing a second full line"},
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
+      ]
+    },
+    "442": {
+      "summary": "Restrict store extension lists, skip block-list schedules when off, request host Safe Browsing lists, send x-epoch-feedback with omitted credentials, and include live update channel in feedback",
+      "areas": ["extensions-plugins", "privacy-blocking", "shell-ipc", "storage-import-recovery", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "41", "scope": "Store bridge list, snapshot init and epoch:store-event expose only kind === 'store' extensions"},
+        {"kind": "amends", "target": "239", "scope": "Block-list checks are neither scheduled nor run while blocking is off in every non-private profile"},
+        {"kind": "amends", "target": "32", "scope": "Google Safe Browsing requests the running platform's threat lists plus ANY_PLATFORM and Android PHA"},
+        {"kind": "amends", "target": "245", "scope": "Feedback POST omits empty keys, sets credentials: 'omit', and adds live update channel metadata"},
+        {"kind": "amends", "target": "247", "scope": "Expose updates.channel() as manual, regular or early from the live controller"},
+        {"kind": "amends", "target": "428", "scope": "Rename x-dot-feedback to x-epoch-feedback"}
       ]
     },
     "441": {

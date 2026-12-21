@@ -16,6 +16,8 @@ Validate packages and permissions before activation. Local plugin art receives n
 
 ## Current rules
 
+§442. The Chrome Web Store bridge exposes only `kind === 'store'` extensions across `storeCall(..., 'list')`, `storeAllowed` snapshot initialization and `storeNotify` (`epoch:store-event`). Unpacked, developer, built-in and any other kinds never reach the store page.
+
 §426. Show the bundled Epoch labels for exact matches to previous starter themes. Keep local edits, unpacked folders and pending versions intact.
 
 §394. Settings lists each extension’s declared access, distinct from effective support. Enter on a row opens details. Pin, enable and removal commit the profile record before changing live state. Developer tools groups the separate extension and plugin folder pickers. `extensions:browse` accepts only an empty Settings request and opens the store home in the same window.

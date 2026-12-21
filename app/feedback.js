@@ -1,4 +1,4 @@
-// Owner feedback capture, payload construction and cookie-less submission (ARCHITECTURE.md §245, §253–§256, §365).
+// Owner feedback capture, payload construction and cookie-less submission (ARCHITECTURE.md §245, §253–§256, §365, §442).
 'use strict';
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -23,6 +23,7 @@ const REPORT_ID_RE = /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/;
 const CTRL_RE = /[\x00-\x1f\x7f-\x9f]/;
 const EMAIL_RE = /^[^\s@,;<>"\x00-\x1f\x7f-\x9f]+@[^\s@,;<>"\x00-\x1f\x7f-\x9f]+\.[^\s@,;<>"\x00-\x1f\x7f-\x9f]+$/;
 const SEND_KEYS = new Set(['note', 'screenshot', 'address', 'replyTo', 'errors', 'boxes']);
+const CHANNELS = new Set(['regular', 'early', 'manual']);
 
 let cachedMacVersion = null;
 function macVersion() {
@@ -44,6 +45,7 @@ function archLabel(arch = process.arch) {
 function metaInfo(overrides = {}) {
   const version = overrides.version || require('./package.json').version;
   const build = releaseConfig.revision(overrides.revision ?? require('./package.json').epochRevision).slice(0, 12);
+  const channel = typeof overrides.channel === 'string' && CHANNELS.has(overrides.channel) ? overrides.channel : '';
   const platform = overrides.platform || process.platform;
   const osText = overrides.os || (platform === 'darwin' ? `macOS ${macVersion()}` : platform === 'win32' ? `Windows ${Number((overrides.release || os.release()).split('.')[2]) >= 22000 ? 11 : 10}` : platform);
   const arch = overrides.arch || process.arch;
@@ -52,7 +54,8 @@ function metaInfo(overrides = {}) {
     os: osText,
     arch,
     ...(build ? { build } : {}),
-    metaLine: `Epoch Browser ${version}${build ? ' · ' + build : ''} · ${osText} · ${platform === 'win32' ? arch : archLabel(arch)}`
+    ...(channel ? { channel } : {}),
+    metaLine: `Epoch Browser ${version}${build ? ' · ' + build : ''}${channel ? ' · ' + channel : ''} · ${osText} · ${platform === 'win32' ? arch : archLabel(arch)}`
   };
 }
 
@@ -284,6 +287,7 @@ function buildPayload(input, prep, meta = metaInfo(), isPrivate = false) {
     arch: String(meta.arch || '')
   };
   if (typeof meta.build === 'string' && /^[a-f0-9]{12}$/.test(meta.build)) payload.build = meta.build;
+  if (typeof meta.channel === 'string' && CHANNELS.has(meta.channel)) payload.channel = meta.channel;
   if (replyTo) payload.replyTo = replyTo;
   if (!isPrivate) {
     const safeUrl = input?.address === true ? sanitizePageUrl(prep?.url) : null;
@@ -320,6 +324,10 @@ async function open(W) {
 function register(ctx, deps = {}) {
   reveal = ctx.reveal || (() => {});
   const loadConfig = () => releaseConfig.load(deps.configOpts);
+  const currentMeta = () => {
+    const channel = typeof deps.channel === 'function' ? deps.channel() : (loadConfig().updateFeed ? 'regular' : undefined);
+    return metaInfo(channel && !deps.meta?.channel ? { ...deps.meta, channel } : deps.meta);
+  };
   // Hidden test windows have no display surface ("Current display surface not available"), so their suite swaps in a
   // stand-in image; masking stays page-capture's own and the passFeedback shot shows it.
   const capturePage = wc => (captureOverride || deps.capture || (w => require('./page-capture').capture(w)))(wc);
@@ -391,7 +399,7 @@ function register(ctx, deps = {}) {
     const prep = { id: makeReportId(), source, url, errors, pending: null, sending: false };
     prepared.set(m.W, prep);
     return {
-      ok: true, id: prep.id, ...metaInfo(deps.meta),
+      ok: true, id: prep.id, ...currentMeta(),
       canScreenshot: !!source, canAddress: !!url, address: url, canErrors: !!errors, errors
     };
   });
@@ -413,13 +421,16 @@ function register(ctx, deps = {}) {
         sendPrep = { ...prep, image: encodeBitmap(redacted, prep.bitmapSize) };
       } catch { return { ok: false, error: 'bad-input' }; }
     }
-    const built = buildPayload(input, sendPrep, metaInfo(deps.meta), !!m.profile.incognito);
+    const built = buildPayload(input, sendPrep, currentMeta(), !!m.profile.incognito);
     if (!built.ok) return built;
     prep.sending = true;
     try {
-      // main installs http.js's cookie-less epoch-http fetch before registering these handlers.
+      const headers = { 'Content-Type': 'application/json' };
+      if (cfg.feedbackKey) headers['x-epoch-feedback'] = cfg.feedbackKey;
+      // main installs http.js's cookie-less epoch-http fetch before registering these handlers;
+      // credentials: 'omit' enforces cookie-less POST even outside http.js.
       const res = await (deps.fetch || globalThis.fetch)(cfg.feedbackURL, {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-dot-feedback': cfg.feedbackKey || '' },
+        method: 'POST', headers, credentials: 'omit',
         body: built.body, redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS)
       });
       await res.body?.cancel();

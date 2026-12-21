@@ -315,6 +315,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/phaseE.js](../../test/phaseE.js) — Plain Node, temporary stores, fake notifications/provider/DOM. Never a real session or Keychain.
 - [test/phaseR4.js](../../test/phaseR4.js) — Phase R4 uses temporary profiles, a mock cipher, fake text ranges and fake timers. No Electron or network.
 - [test/plugins-settings.js](../../test/plugins-settings.js) — Plain Node: run the actual Settings controller with a stalled scene read and profile update events.
+- [test/privacy-launch.js](../../test/privacy-launch.js) — Focused offline Node tests for §442 launch privacy fixes. Synthetic fixtures only: no Electron, no network, no port binding, no real profile data.
 - [test/probe-1password.js](../../test/probe-1password.js) — cd app &#38;&#38; test/electron-lock.sh ./node&#95;modules/.bin/electron test/probe-1password.js
 - [test/probe-cloudflare.js](../../test/probe-cloudflare.js) — cd app &#38;&#38; test/electron-lock.sh ./node&#95;modules/.bin/electron test/probe-cloudflare.js https://frame.work/
 - [test/prompt-cache.js](../../test/prompt-cache.js) — No provider calls. Exercises raw wire shapes and money, not an imitation cache server.

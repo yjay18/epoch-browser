@@ -219,5 +219,6 @@
   "node test/welcome-example.js",
   "node test/release.js",
   "node test/updatefeed.js",
-  "node test/feedback.js"
+  "node test/feedback.js",
+  "node test/privacy-launch.js"
 ]

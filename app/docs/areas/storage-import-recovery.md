@@ -16,6 +16,8 @@ Never run importers on real browser profiles in tests. Stage and verify before s
 
 ## Current rules
 
+§442. `updates.js` exports `channel()` backed by the live update controller: `manual` when no `updateFeed` is configured, otherwise `early` or `regular` from saved update state. Feedback reads it directly without duplicating `update-state.json` persistence.
+
 §424. On packaged macOS first launch, `port-dot.js` clones the previous profile and connector tokens before restore. Never overwrite Epoch stores or disclose Keychain input or output. A completed stage resumes before normal startup. Run `node port-dot.js` with its injected fake runner.
 
 §375. Keep verification mandatory on install. Discard missing or unverifiable candidates, free staging independently of update history and allow another check. Preserve a valid download on insufficient room for the Mac copy. A switch write must succeed before the channel changes. About tracks updates:changed across windows.

@@ -1257,7 +1257,10 @@ async function openSettingsFor(P) {
 
 function registerIpc() {
   require('./welcome').register({ handle, settings, reveal: W => { endPageFs(W); W.overlayOpen = true; W.pageOnly = false; layout(W); } });
-  require('./feedback').register({ handle, reveal: W => { endPageFs(W); W.overlayOpen = true; W.pageOnly = false; layout(W); raiseShell(W); } });
+  require('./feedback').register(
+    { handle, reveal: W => { endPageFs(W); W.overlayOpen = true; W.pageOnly = false; layout(W); raiseShell(W); } },
+    { channel: () => require('./updates').channel() }
+  );
   const M = ({ profile }) => Wof(profile).tabs; // the sender's window's tab manager (handle() made sure it exists)
   handle('files:open', ({ paths }, { W }) => openFiles(W, paths));
   handle('files:pick', async (_r, { W }) => (await openFile(W)) || { ok: true }); // §283: the bar's /open file (Windows has no File menu)

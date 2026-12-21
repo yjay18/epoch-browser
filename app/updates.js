@@ -731,6 +731,7 @@ function register(ctx) {
   liveController = {
     onLaunch: handleLaunch,
     tick,
+    channel: () => (loadConfig().updateFeed ? (persisted.early ? 'early' : 'regular') : 'manual'),
     resetForTest() {
       dismissRestart();
       persisted = loadPersisted();
@@ -748,5 +749,10 @@ function register(ctx) {
   return liveController;
 }
 
-module.exports = { register, newer, zipEntries, verify, sweepOld, SWAP, cleanNotes, manifestPayload, signManifest, verifyManifestSignature, validateFeedManifest, requestFeed, shortError, readBundleVersion, onLaunch, _setTestOps };
+function channel() {
+  if (liveController) return liveController.channel();
+  return require('./release-config').load().updateFeed ? 'regular' : 'manual';
+}
+
+module.exports = { register, newer, zipEntries, verify, sweepOld, SWAP, cleanNotes, manifestPayload, signManifest, verifyManifestSignature, validateFeedManifest, requestFeed, shortError, readBundleVersion, onLaunch, channel, _setTestOps };
 if (require.main === module) require('./test/phase-f').updates().catch(e => { console.error(e); process.exitCode = 1; });
