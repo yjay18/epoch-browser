@@ -49,12 +49,23 @@
   async function refresh() { const r = await api.library(); if (r.ok) { items = [...r.items].reverse(); await render(); } else say(r.message); }
   $('make').onsubmit = async e => {
     e.preventDefault(); if (busy || !config?.imageGen) return; lock(true); const turn = ++request; say('Making two variations…');
-    try { const r = await api.generate($('prompt').value, $('size').value); if (turn !== request) return; await refresh(); $('results').firstElementChild?.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'}); say(r.ok ? 'Two variations saved to your art library' : r.message); }
+    try { const r = await api.generate($('prompt').value, $('size').value, config.transparent && $('transparent').checked ? 'transparent' : 'opaque'); if (turn !== request) return; await refresh(); $('results').firstElementChild?.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'}); say(r.ok ? 'Two variations saved to your art library' : r.message); }
     catch { if (turn === request) say('Art could not be made'); } finally { if (turn === request) lock(false); }
   };
   function stop() { request++; api.stop(); lock(false); }
   $('stop').onclick = () => { stop(); say('Stopped'); }; $('size').onchange = estimate; $('more').onclick = () => more();
   document.addEventListener('keydown', e => { if (e.key === 'Escape') stop(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); }); window.addEventListener('pagehide', stop);
-  api.config().then(async r => { if (!r.ok) return say(r.message); config = r; window.epochPanelPresets.addMasks(r.glyphs); $('glyph').innerHTML = window.epochPanelPresets.symbol('art'); estimate(); lock(false); $('make').hidden = r.private || !r.imageGen; if (r.private) return; await refresh(); }).catch(() => say('Art could not open'));
+  async function configure() {
+    const r = await api.config();
+    if (!r.ok) throw Error();
+    config = r;
+    $('transparentOption').hidden = !r.transparent;
+    if (!r.transparent) $('transparent').checked = false;
+    $('make').hidden = r.private || !r.imageGen;
+    estimate(); lock(busy);
+    return r;
+  }
+  window.addEventListener('focus', () => { if (config) configure().catch(() => say('Art settings unavailable')); });
+  configure().then(async r => { window.epochPanelPresets.addMasks(r.glyphs); $('glyph').innerHTML = window.epochPanelPresets.symbol('art'); if (r.private) return; await refresh(); }).catch(() => say('Art could not open'));
 })();

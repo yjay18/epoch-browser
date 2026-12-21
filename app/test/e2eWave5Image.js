@@ -108,6 +108,53 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, S, mainExports, inv
     check('Wave 5 Image local crop and rotate with undo', await run(edit, "document.getElementById('canvas').width===400 && document.getElementById('canvas').height===400 && !document.getElementById('undo').disabled"));
     const before = fixture.fake.requests.length; await run(edit, "document.getElementById('remove').click();true");
     check('Wave 5 Image Remove background uses the fake edit route', !!await until(() => run(edit, "document.getElementById('status').textContent.includes('Edited · output')"), 10000) && fixture.fake.requests.slice(before).some(r => r.path.endsWith('/images/edits')));
+    // Give the output a synthetic provenance tag that a canvas round trip would erase.
+    const tag = Buffer.from('tEXtSource\0trainedAlgorithmicMedia'), length = Buffer.alloc(4), crc = Buffer.alloc(4);
+    length.writeUInt32BE(tag.length - 4); crc.writeUInt32BE(require('node:zlib').crc32(tag));
+    const tagged = Buffer.concat([fixture.image.subarray(0, 33), length, tag, crc, fixture.image.subarray(33)]);
+    const media = require('../media-ai'), width = 768, height = 512;
+    let maskOK = false;
+    const google = await require('./media-fake').create({ image: tagged, inspectMask(bytes) {
+      const decoded = nativeImage.createFromBuffer(bytes), size = decoded.getSize(), data = decoded.toBitmap();
+      maskOK = size.width === width && size.height === height && data.length === width * height * 4
+        && data.every((v, i) => v === (i % 4 === 3 || i < width * height * 2 ? 255 : 0));
+    } });
+    try {
+      media._setGeminiBase(google.base);
+      store.set('media', { ...savedMedia, imageModel: 'gemini-3.1-flash-lite-image' });
+      await run(artTab, "window.dispatchEvent(new Event('focus'));true");
+      check('Gemini lite generation hides transparency', !!await until(() => run(artTab, "getComputedStyle(document.getElementById('transparentOption')).display==='none'")));
+      const pixels = Buffer.alloc(width * height * 4, 255);
+      const png = (w, h) => nativeImage.createFromBitmap(Buffer.alloc(w * h * 4, 255), { width: w, height: h }).toPNG();
+      const image = png(width, height);
+      pixels.fill(0, 0, pixels.length / 2);
+      const mask = nativeImage.createFromBitmap(pixels, { width, height }).toPNG();
+      const editRequest = (base, overlay) => invoke('media:edit-image', W(settings), { image: base, mask: overlay, mime: 'image/png', feature: 'image', prompt: 'x' });
+      const invalid = await editRequest(image, fixture.image), small = await editRequest(fixture.image, fixture.image), wide = await editRequest(png(4097, 512));
+      check('Gemini rejects mismatched masks, small bases and extreme aspect ratios before sending',
+        [invalid, small, wide].every(r => r.error === 'bad-input') && !google.requests.length);
+      const result = await editRequest(image, mask), body = google.requests.at(-1)?.json;
+      check('Gemini mask is opaque white over editable pixels and black elsewhere at base dimensions', result.ok && maskOK);
+      check('Gemini edits use Nano Banana 3 with ordered base, mask and text', body?.model === 'gemini-nano-banana-3' && body.store === false
+        && body.input.length === 3 && body.input[0].size === image.length && body.input[0].annotations[0].reference_type === 'base_image'
+        && body.input[1].mime_type === 'image/png' && body.input[1].annotations[0].reference_type === 'mask'
+        && body.input[2].type === 'text' && body.input[2].text.length === 1 && fixture.rows.at(-1).provider === 'gemini');
+      await run(edit, "document.getElementById('lock').checked=false;document.getElementById('width').value='768';document.getElementById('height').value='512';document.getElementById('resize').click();document.getElementById('remove').click();true");
+      check('Gemini unmasked edit sends an image then text and requests transparent PNG', !!await until(() => run(edit, "document.getElementById('status').textContent.includes('Edited · output')"), 10000)
+        && google.requests.length === 2 && google.requests[1].json.input.length === 2 && !google.requests[1].json.input[0].annotations
+        && google.requests[1].json.response_format.background === 'transparent');
+      clipboard.clear(); await run(edit, "document.getElementById('copy').click();true");
+      check('Gemini editor copy preserves original bytes and detectable provenance', !!await until(copiedImage)
+        && Buffer.from(await (await items[0].getType('image/png')).arrayBuffer()).equals(tagged) && require('../ai-marked').hasAiImageTag(tagged));
+      store.set('media', { ...savedMedia, imageModel: 'gemini-nano-banana-3' });
+      await run(artTab, "window.dispatchEvent(new Event('focus'));true");
+      check('Gemini Nano Banana 3 generation offers transparency', !!await until(() => run(artTab, "!document.getElementById('transparentOption').hidden")));
+      const count = art.library(P0).list().length;
+      await run(artTab, "document.getElementById('transparent').checked=true;document.getElementById('prompt').value='x';document.getElementById('make').requestSubmit();true");
+      check('Gemini variations preserve original PNGs in the library', !!await until(() => art.library(P0).list().length === count + 2)
+        && art.library(P0).list().slice(-2).every(item => art.library(P0).read(item.id).equals(tagged))
+        && google.requests.slice(-2).every(r => r.json.response_format.background === 'transparent'));
+    } finally { media._setGeminiBase(null); await google.close(); }
     for (const channel of ['image:config', 'image:generate', 'image:edit', 'image:card-action', 'image:save-library']) check('Wave 5 Image rejects web sender ' + channel, (await invoke(channel, W(web), {})).error === 'forbidden');
     check('Wave 5 Image calls use the image usage feature', fixture.rows.length >= 7 && fixture.rows.every(r => r.feature === 'image'));
   } finally {

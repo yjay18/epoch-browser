@@ -3,6 +3,7 @@
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
 const { writePrivate } = require('./store'), source = require('./image-source'), media = require('./media-ai');
 const CAP = 200 * 1024 * 1024, ID = /^[a-f0-9]{32}$/, sessions = new WeakMap(), editorInputs = new WeakMap();
+const fingerprint = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 let ctx;
 function privateCheck(P) { if (!P || P.incognito) throw Error('Art is unavailable in private windows'); }
 function index(value) {
@@ -89,12 +90,12 @@ function register(c) {
   const wrap = fn => async (p, meta) => { try { return await fn(p, meta); } catch (e) { if (e.mediaError === 'key-in-text') return { ...require('./media-text').KEY_IN_TEXT }; const known = ['Art is unavailable in private windows', 'Art library is full · 200 MB maximum', 'Art index is invalid', 'Choose a dashboard', 'Choose a PNG under 20 MB', 'Choose a smaller image']; return { ok: false, error: 'bad-input', message: known.includes(e.message) ? e.message : 'Image action could not finish · check the image and try again' }; } };
   const handle = (ch, fn, senders) => c.handle(ch, wrap(fn), senders);
   const state = sender => {
-    if (!sessions.has(sender)) { const s = { calls: new Set() }; sessions.set(sender, s); s.stop = () => { for (const ctrl of s.calls) ctrl.abort(); }; sender.once('destroyed', s.stop); sender.on('did-start-navigation', (_e, _u, same, main) => { if (main && !same) s.stop(); }); }
+    if (!sessions.has(sender)) { const s = { calls: new Set(), gemini: new Set() }; sessions.set(sender, s); s.stop = () => { for (const ctrl of s.calls) ctrl.abort(); }; sender.once('destroyed', s.stop); sender.on('did-start-navigation', (_e, _u, same, main) => { if (main && !same) { s.stop(); s.gemini.clear(); } }); }
     return sessions.get(sender);
   };
   async function run(meta, work) { const s = state(meta.sender); if (s.calls.size) return { ok: false, message: 'Finish the current image request' }; const ctrl = new AbortController(); s.calls.add(ctrl); try { return await work(ctrl.signal); } finally { s.calls.delete(ctrl); } }
   handle('image:open-art', (_p, { W }) => open(W), ['shell', 'settings', 'dashboard']);
-  handle('image:config', (_p, { profile: P }) => ({ ok: true, private: !!P.incognito, ...media.capabilities(P), prices: media.PRICES, sizes: media.SIZES, palette: palette(P), glyphs: require('./data/page-glyphs.json'), dashboards: P.incognito ? [] : require('./dashboards').of(P).list().dashboards.map(({ id, name }) => ({ id, name })) }), ['art', 'image-edit']);
+  handle('image:config', (_p, { profile: P }) => ({ ok: true, private: !!P.incognito, ...media.mediaOptions(P), sizes: media.SIZES, palette: palette(P), glyphs: require('./data/page-glyphs.json'), dashboards: P.incognito ? [] : require('./dashboards').of(P).list().dashboards.map(({ id, name }) => ({ id, name })) }), ['art', 'image-edit']);
   handle('image:library', (_p, { profile }) => ({ ok: true, items: library(profile).list() }), ['art']);
   handle('image:read-art', ({ id }, { profile }) => ({ ok: true, image: 'data:image/png;base64,' + library(profile).read(id).toString('base64') }), ['art']);
   handle('image:generate', (p, meta) => {
@@ -105,7 +106,7 @@ function register(c) {
       const items = [];
       // Each variation is separately gated/metered by the foundation; retain a successful first result if the next hits a cap.
       for (let i = 0; i < 2; i++) {
-        const r = await media.generateImage(meta.profile, { prompt: p.prompt, size: p.size, feature: 'image', signal });
+        const r = await media.generateImage(meta.profile, { prompt: p.prompt, size: p.size, background: p.background, feature: 'image', isTest: !!c.isTest, signal });
         if (!r.ok) return { ...r, items };
         if (signal.aborted) return { ok: false, message: 'Stopped', items };
         try { items.push(lib.add(pngInput(r.png), p.prompt)); } catch { return { ok: false, message: 'Art could not save · library limit is 200 MB', items }; }
@@ -121,11 +122,28 @@ function register(c) {
     const prompts = { remove: 'Remove the background. Keep the subject unchanged with clean edges. Return a transparent PNG.', upscale: 'Upscale this image to twice its detail. Preserve all content. The requested output dimensions are the model limit.' };
     const prompt = (Object.hasOwn(prompts, p.tool) ? prompts[p.tool] : null) || (p.tool === 'prompt' && typeof p.prompt === 'string' && p.prompt.trim().length > 0 && p.prompt.length <= 4000 ? p.prompt : null);
     if (!prompt || !media.SIZES.includes(p.size)) throw Error();
-    return run(meta, async signal => { const r = await media.editImage(meta.profile, { image, mime: 'image/png', prompt, size: p.size, background: p.tool === 'remove' ? 'transparent' : 'opaque', feature: 'image', signal }); return r.ok ? { ok: true, png: new Uint8Array(pngInput(r.png)) } : r; });
+    const mask = p.mask === undefined ? undefined : pngInput(p.mask);
+    return run(meta, async signal => {
+      const r = await media.editImage(meta.profile, { image, mask, mime: 'image/png', prompt, size: p.size,
+        background: p.tool === 'remove' ? 'transparent' : 'opaque', feature: 'image', isTest: !!c.isTest, signal });
+      if (!r.ok) return r;
+      const png = pngInput(r.png);
+      if (r.provider === 'gemini' && !signal.aborted) {
+        // Only exact provider outputs from this editor may bypass the clipboard re-encode.
+        const known = state(meta.sender).gemini;
+        known.add(fingerprint(png));
+        if (known.size > 12) known.delete(known.values().next().value);
+      }
+      return { ok: true, png: new Uint8Array(png), preserve: r.provider === 'gemini' };
+    });
   }, ['image-edit']);
-  handle('image:output', async ({ png, action }, { W }) => {
+  handle('image:output', async ({ png, action }, { W, sender }) => {
     const bytes = pngInput(png), { clipboard, ClipboardItem, nativeImage, dialog } = require('electron');
-    if (action === 'copy') { await clipboard.write([new ClipboardItem({ 'image/png': new Blob([nativeImage.createFromBuffer(bytes).toPNG()], { type: 'image/png' }) })]); return { ok: true, message: 'Copied' }; }
+    if (action === 'copy') {
+      const output = sessions.get(sender)?.gemini.has(fingerprint(bytes)) ? bytes : nativeImage.createFromBuffer(bytes).toPNG();
+      await clipboard.write([new ClipboardItem({ 'image/png': new Blob([output], { type: 'image/png' }) })]);
+      return { ok: true, message: 'Copied' };
+    }
     if (action !== 'save') throw Error();
     if (c.isTest) return { ok: true, message: 'Save dialog suppressed in tests' };
     const r = await dialog.showSaveDialog(W.win, { defaultPath: 'Epoch image.png', filters: [{ name: 'PNG image', extensions: ['png'] }] });

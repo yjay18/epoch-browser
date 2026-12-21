@@ -4,13 +4,14 @@
   const api = window.epochImage, T = window.EpochImageTools, $ = id => document.getElementById(id), canvas = $('canvas'), history = new T.History();
   let config, busy = false, ready = false, cropArea, start, sequence = 0;
   const say = text => { $('status').textContent = text || ''; };
-  const png = () => Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]), c => c.charCodeAt(0));
+  const png = () => Uint8Array.from(atob(history.current.split(',')[1]), c => c.charCodeAt(0));
   function controls() { for (const b of document.querySelectorAll('button')) b.disabled = busy || !ready; $('stop').disabled = false; $('stop').hidden = !busy; $('undo').disabled = busy || !history.canUndo; $('redo').disabled = busy || !history.canRedo; $('library').disabled = busy || !ready || config?.private; for (const id of ['remove', 'upscale', 'promptEdit']) $(id).disabled = busy || !ready || !config?.imageEdit; }
   function sync() { $('emptyEditor').hidden = ready; $('width').value = canvas.width; $('height').value = canvas.height; $('outputSize').textContent = canvas.width + ' × ' + canvas.height + ' px'; cropArea = null; $('cropRect').hidden = true; controls(); }
-  async function load(data, push = true) {
+  async function load(data, push = true, preserve = false) {
     const image = new Image(); await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = reject; image.src = data; }); T.dimensions(image.naturalWidth, image.naturalHeight);
     const saved = document.createElement('canvas'); saved.width = image.naturalWidth; saved.height = image.naturalHeight; saved.getContext('2d').drawImage(image, 0, 0);
-    const next = saved.toDataURL('image/png'); if (push) history.push(next);
+    // Sanitise a newly opened source once. Preserve provider PNG bytes through history, copy and save.
+    if (push) history.push(preserve ? data : saved.toDataURL('image/png'));
     canvas.width = saved.width; canvas.height = saved.height; canvas.getContext('2d').drawImage(saved, 0, 0); ready = true; sync();
   }
   async function source() { if (busy) return; busy = true; controls(); $('editorLoading').hidden = false; if (!ready) { $('emptyEditor').hidden = true; say('Loading image…'); } try { const r = await api.source(); if (r.ok) { history.entries = []; history.at = -1; await load(r.image); say(''); } else if (!ready) { $('emptyEditor').textContent = r.message || 'No image open'; $('emptyEditor').hidden = false; say(r.message); } } catch { $('emptyEditor').textContent = 'Image could not open'; $('emptyEditor').hidden = ready; say('Image could not open'); } finally { $('editorLoading').hidden = true; busy = false; controls(); } }
@@ -40,7 +41,7 @@
   async function edit(tool) {
     if (busy || !ready || !config?.imageEdit) return; if (tool === 'prompt' && !$('editPrompt').value.trim()) return say('Describe a change first');
     busy = true; controls(); const turn = ++sequence; say('Editing…');
-    try { const r = await api.edit({ png: png(), tool, size: $('aiSize').value, prompt: $('editPrompt').value }); if (turn !== sequence) return; if (!r.ok) return say(r.message); const blob = new Blob([r.png], { type: 'image/png' }), data = await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject; reader.readAsDataURL(blob); }); if (turn !== sequence) return; await load(data); say('Edited · output ' + canvas.width + ' × ' + canvas.height + ' px'); }
+    try { const r = await api.edit({ png: png(), tool, size: $('aiSize').value, prompt: $('editPrompt').value }); if (turn !== sequence) return; if (!r.ok) return say(r.message); const blob = new Blob([r.png], { type: 'image/png' }), data = await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject; reader.readAsDataURL(blob); }); if (turn !== sequence) return; await load(data, true, r.preserve); say('Edited · output ' + canvas.width + ' × ' + canvas.height + ' px'); }
     catch { if (turn === sequence) say('Image could not be edited'); } finally { if (turn === sequence) { busy = false; controls(); } }
   }
   $('remove').onclick = () => edit('remove'); $('upscale').onclick = () => edit('upscale'); $('promptEdit').onclick = () => edit('prompt');
@@ -50,5 +51,22 @@
   document.addEventListener('keydown', e => { if (e.key === 'Escape') stop(); if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !e.target.matches('input,textarea')) { e.preventDefault(); $(e.shiftKey ? 'redo' : 'undo').click(); } });
   document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); }); window.addEventListener('pagehide', stop); window.addEventListener('resize', drawCrop);
   api.onSource(() => { sequence++; busy = false; source(); });
-  api.config().then(async r => { if (!r.ok) return say(r.message); config = r; window.epochPanelPresets.addMasks(r.glyphs); $('glyph').innerHTML = window.epochPanelPresets.symbol('capture'); $('aiTools').hidden = r.private || !r.imageEdit; $('library').hidden = r.private; if (!r.private && r.imageEdit) { const price = ' · est. $' + r.prices.editPerImage.toFixed(2); $('remove').textContent += price; $('upscale').textContent += price; $('promptEdit').textContent += price; } controls(); await source(); }).catch(() => say('Image editor could not open'));
+  async function configure() {
+    const r = await api.config();
+    if (!r.ok) throw Error();
+    config = r;
+    $('aiTools').hidden = r.private || !r.imageEdit;
+    $('library').hidden = r.private;
+    if (!r.private && r.imageEdit) {
+      for (const id of ['remove', 'upscale', 'promptEdit']) {
+        const button = $(id);
+        button.dataset.label ||= button.textContent;
+        button.textContent = button.dataset.label + ' · est. $' + r.prices.editPerImage.toFixed(2);
+      }
+    }
+    controls();
+    return r;
+  }
+  window.addEventListener('focus', () => { if (config) configure().catch(() => say('Image settings unavailable')); });
+  configure().then(async r => { window.epochPanelPresets.addMasks(r.glyphs); $('glyph').innerHTML = window.epochPanelPresets.symbol('capture'); await source(); }).catch(() => say('Image editor could not open'));
 })();
