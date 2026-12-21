@@ -18,7 +18,7 @@ async function fake(url, opts) {
     assert(s.model === saved.liveModel && !s.store && s.audio.output.voice === 'willow' && s.speech_eagerness === 'high');
     assert(s.instructions.includes('\nPersonality and tone: warm'));
     assert(s.wake_policy.type === 'speech' && s.idle_timeout_s === 15 && d.model === 'gpt-6-luna');
-    assert(d.tools.length === 3 && !d.parallel_tool_calls && d.tool_choice === 'auto' && d.instructions === s.instructions);
+    assert(d.tools.length === 11 && !d.parallel_tool_calls && d.tool_choice === 'auto' && d.instructions === s.instructions);
     return Response.json({ session: { id }, transport: { sdp: answer } }, { status: malformed === 'status' ? 200 : 201 });
   }
   assert(opts.headers['x-goog-api-key'] === key);
@@ -27,7 +27,7 @@ async function fake(url, opts) {
     assert(body.store === false && body.model === saved.liveModel && body.generation_config.audio_config.standby_config.idle_timeout_seconds === 15);
     assert(body.generation_config.speech_config[0].voice === 'Fola');
     assert(body.system_instruction.includes('Model backchannel frequency: HIGH.\nModel interruption frequency: HIGH.\nPersonality and tone: warm'));
-    assert.deepEqual(body.tools.map(t => t.name), ['browser_command', 'read_page']);
+    assert.deepEqual(body.tools.map(t => t.name), ['browser_command', 'read_page', 'tabs', 'switch_tab', 'page_action', 'find', 'read_selection', 'click', 'type', 'look']);
     return Response.json({ id }, { status: malformed === 'status' ? 400 : 201 });
   }
   assert(url.startsWith(route + '/') && url.endsWith(':webrtc') && body.offer_sdp === sdp);

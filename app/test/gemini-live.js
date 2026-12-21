@@ -119,7 +119,7 @@ async function voice() {
     assert.deepEqual(ws.setup.generationConfig.responseModalities, ['AUDIO']);
     assert.equal(ws.setup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, 'Puck');
     assert.deepEqual(ws.setup.contextWindowCompression, { slidingWindow: {} });
-    assert.deepEqual(ws.setup.tools, ['browser_command', 'read_page', 'ask_agent'].map(n => [n, 'BLOCKING']));
+    assert.deepEqual(ws.setup.tools, ['browser_command', 'read_page', 'ask_agent', 'tabs', 'switch_tab', 'page_action', 'find', 'read_selection', 'click', 'type', 'look'].map(n => [n, 'BLOCKING']));
     const invoke = (name, p, who = sender) => handlers['media:realtime-' + name]({ ...p, callId }, { ...meta, sender: who });
     assert(!(await invoke('audio', { audio: Buffer.alloc(40) }, {})).ok);
     for (const n of [0, 3, 32002]) assert(!(await invoke('audio', { audio: Buffer.alloc(n) })).ok);

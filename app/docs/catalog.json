@@ -1106,6 +1106,7 @@
         "test/wave5-gemini.js",
         "test/gemini-live.js",
         "test/voice-live.js",
+        "test/voice-handsfree.js",
         "test/wave5-design.js",
         "test/wave5-image.js",
         "test/wave5-listen.js",

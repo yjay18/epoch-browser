@@ -127,7 +127,7 @@ async function realtimeWire() {
   try {
     const offer = 'v=0\r\ns=Epoch fake offer\r\n';
     let r = await media.realtimeConnect(P, { sdp: offer, feature: 'voice' }); assert(r.ok); assert(!JSON.stringify(r).includes('synthetic-private-key'));
-    const req = server.requests.at(-1); assert.deepEqual(req.fields.map(f => f.name), ['sdp', 'session']); assert.equal(req.session.type, 'realtime'); assert.equal(req.session.model, 'gpt-realtime-2.1'); assert.equal(req.session.audio.output.voice, 'marin'); assert.equal(req.session.audio.input.turn_detection.type, 'semantic_vad'); assert.equal(req.session.tools.length, 3); assert.equal(req.session.audio.input.transcription.model, 'gpt-transcribe');
+    const req = server.requests.at(-1); assert.deepEqual(req.fields.map(f => f.name), ['sdp', 'session']); assert.equal(req.session.type, 'realtime'); assert.equal(req.session.model, 'gpt-realtime-2.1'); assert.equal(req.session.audio.output.voice, 'marin'); assert.equal(req.session.audio.input.turn_detection.type, 'semantic_vad'); assert.equal(req.session.tools.length, 11); assert.equal(req.session.audio.input.transcription.model, 'gpt-transcribe');
     const u = { audioIn: 1000, audioOut: 2000, textIn: 100, textOut: 200, cachedAudioIn: 500 };
     assert(Math.abs(media.realtimeUsageCost('gpt-realtime-2.1', u) - .1654) < 1e-12);
     assert.equal(media.realtimeUsageCost('gpt-realtime-2.1', { ...u, audioIn: '2' }), null);

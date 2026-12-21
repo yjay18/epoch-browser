@@ -389,6 +389,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/visualizer-shots.js](../../test/visualizer-shots.js) — Hidden fixed-clock calm, build and drop captures for all ten visualizer designs.
 - [test/visualizer-sync.js](../../test/visualizer-sync.js) — Exercise the live analyser contract with synthetic drum spectra and PCM.
 - [test/voice-geometry.js](../../test/voice-geometry.js) — Serialized into the hidden chat renderer by both e2e and shots.
+- [test/voice-handsfree.js](../../test/voice-handsfree.js) — Device-free checks for Phase E voice browser tools, agent gates, taint rules and hands-free authority.
 - [test/voice-live.js](../../test/voice-live.js) — Device-free Live signalling, accounting and session checks. Keep only synthetic counters.
 - [test/w10-notes-panel.js](../../test/w10-notes-panel.js) — Production native-panel lifecycle and trust, with memory profiles and fake views; no Electron launch.
 - [test/w10-notes-preload.js](../../test/w10-notes-preload.js) — The bridge never exposes folder approval; only the isolated preload&#39;s trusted click sends it.
