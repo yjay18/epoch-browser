@@ -45,6 +45,7 @@
   "node test/real-keys.js --selftest",
   "node page-context.js",
   "node chat-store.js",
+  "node openai-responses.js",
   "node ghost.js",
   "node totp.js",
   "node passkeys.js",

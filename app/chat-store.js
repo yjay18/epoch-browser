@@ -296,7 +296,8 @@ function toolContent(result,model){
 async function stream({ sel, key, system, messages, signal, onText, onWait = () => {}, session, title = false, lookTool = false, tools = require('./skills').TOOLS, maxTokens = MAX_TOKENS, usage = {} }) {
   require('./settings-store').requireAI();
   const anth = sel.route === 'anthropic';
-  const url = anth ? sel.e.messages : sel.e.chat;
+  const R = require('./openai-responses'), responses = !anth && R.uses(sel.e.id); // §434: OpenAI's own API speaks Responses
+  const url = anth ? sel.e.messages : sel.e.chat; // also the key for what an endpoint + model refused, as in agent.js
   // session: this chat's id; OpenCode routes every request of one conversation by it (x-opencode-session, pass 4.6)
   const headers = { 'content-type': 'application/json', accept: 'text/event-stream', ...P().sessionHeaders(sel.e, session) };
   if (anth) {
@@ -310,7 +311,7 @@ async function stream({ sel, key, system, messages, signal, onText, onWait = () 
   let echo = ECHO_REASONING.has(echoKey);
   messages = textWire(messages, anth, require('./providers').acceptsImages({ model: sel.model })); // §221: PDF support follows the wire, independently of picture support.
   const wireOf = () => {
-    const wire = anth ? messages.map(({reasoning,...m})=>m) : require('./agent').toChat('',messages.map(m=>echo&&m.role==='assistant'?{...m,content:[{type:'reasoning',text:m.reasoning||''},...(typeof m.content==='string'?[{type:'text',text:m.content}]:m.content)]}:m),echo);
+    const wire = anth ? messages.map(({reasoning,...m})=>m) : require('./agent').toChat('',messages.map(m=>echo&&m.role==='assistant'?{...m,content:[{type:'reasoning',text:m.reasoning||''},...(typeof m.content==='string'?[{type:'text',text:m.content}]:m.content)]}:m),echo,sel.e.id==='gemini');
     return title ? titles.append(wire, anth) : wire;
   };
   const body = anth ? { model: sel.model, max_tokens: maxTokens, system, messages: wireOf(), stream: true }
@@ -350,7 +351,7 @@ async function stream({ sel, key, system, messages, signal, onText, onWait = () 
       // it is not left only the end of the window.
       sel.checkPrice?.();
       const attempt = new AbortController(), cut = setTimeout(() => attempt.abort(), ATTEMPT_MS);
-      try { require('./settings-store').requireAI(); out.sent = true; res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.any([signal, idle.signal, attempt.signal]) }); }
+      try { require('./settings-store').requireAI(); out.sent = true; res = await fetch(responses ? R.url(url) : url, { method: 'POST', headers, body: JSON.stringify(responses ? R.request(body) : body), redirect: 'error', signal: AbortSignal.any([signal, idle.signal, attempt.signal]) }); }
       catch (e) {
         if (signal.aborted) throw fail('stopped', 'stopped');
         if (idle.signal.aborted) throw fail('timeout', nothingRan);
@@ -382,7 +383,7 @@ async function stream({ sel, key, system, messages, signal, onText, onWait = () 
         continue;
       }
       // some OpenAI-compatible servers reject stream_options: ask once more without it
-      if (!res.ok && !anth && !plainTried && (res.status === 400 || res.status === 422) && body.stream_options) {
+      if (!res.ok && !anth && !responses && !plainTried && (res.status === 400 || res.status === 422) && body.stream_options) {
         plainTried = true;
         await res.text().catch(() => {});
         delete body.stream_options;
@@ -392,7 +393,7 @@ async function stream({ sel, key, system, messages, signal, onText, onWait = () 
     }
     if (!res.ok) throw await httpError(res, sel, key);
     try { P().keyAccepted(sel.e.slot, sel.profile); } catch { /* a stale rejected mark is only cosmetic */ }
-    const dec = new TextDecoder(), feed = sse();
+    const dec = new TextDecoder(), feed = sse(), rs = {};
     try {
       for await (const chunk of res.body) {
         poke(); // any bytes: pings, thinking and signature deltas count as activity
@@ -400,6 +401,7 @@ async function stream({ sel, key, system, messages, signal, onText, onWait = () 
           if (data === '[DONE]') return out;
           let j;
           try { j = JSON.parse(data); } catch { continue; }
+          if (responses && !(j = R.chunk(j, rs))) continue;
           let text = '';
           const delta = j.choices?.[0]?.delta;
           if (!output && (anth ? j.type === 'content_block_delta' || j.type === 'message_delta' || j.type === 'content_block_start' && j.content_block?.type === 'tool_use'
@@ -420,6 +422,7 @@ async function stream({ sel, key, system, messages, signal, onText, onWait = () 
             if (j.error) throw fail('api', P().providerProblem(0, j.error?.message));
             const c = Array.isArray(j.choices) ? j.choices[0] : null;
             for (const part of c?.delta?.tool_calls || []) { let t = toolCalls.get(part.index); if (!t && toolCalls.size < 4) { t = { id:part.id||hex(8), name: '', args: '' }; toolCalls.set(part.index, t); out.tools.push(t); } if (t) { t.name = (t.name + (part.function?.name || '')).slice(0,64); if (t.args.length < 1048576) t.args += String(part.function?.arguments || '').slice(0,1048576-t.args.length); } }
+            for (const part of c?.delta?.tool_calls || []) if (part.extra_content) require('./agent').keepExtra(toolCalls.get(part.index)?.id, part.extra_content); // §434
             if (c && c.delta && typeof c.delta.content === 'string') text = c.delta.content;
             const why = c && c.delta && (typeof c.delta.reasoning_content === 'string' ? c.delta.reasoning_content : typeof c.delta.reasoning === 'string' ? c.delta.reasoning : '');
             if (why && out.reasoning.length < MAX_REPLY) out.reasoning += why; // servers name it reasoning_content or reasoning
@@ -2196,6 +2199,45 @@ if (require.main === module) {
         const toolSel = { id: 'openai', route: 'openai', model: 'gpt-6.2-sol', e: { chat: 'https://tools.test/v1/chat/completions' } };
         for (let i = 0; i < 2; i++) await stream({ sel: toolSel, key: 'k', system: 's', messages: [], lookTool: true, signal: new AbortController().signal, onText() {} });
         assert.deepEqual(sent.map(b => [!!b.tools, b.reasoning_effort]), [[true, undefined], [true, 'none'], [true, 'none']], 'one refusal, then reasoning off up front');
+      } finally { globalThis.fetch = realFetch; }
+      // §434: OpenAI's own endpoint goes to /v1/responses (tools with reasoning on); its stream comes back as chat chunks
+      try {
+        const sent = [];
+        globalThis.fetch = async (u, init) => {
+          sent.push({ u, b: JSON.parse(init.body) });
+          const ev = [{ type: 'response.created' }, { type: 'response.output_text.delta', output_index: 0, delta: 'Hel' }, { type: 'response.output_text.delta', output_index: 0, delta: 'lo' },
+            { type: 'response.output_item.added', output_index: 1, item: { type: 'function_call', call_id: 'call_r', name: 'read_page', arguments: '' } },
+            { type: 'response.function_call_arguments.delta', output_index: 1, delta: '{}' },
+            { type: 'response.completed', response: { status: 'completed', usage: { input_tokens: 12, output_tokens: 5, output_tokens_details: { reasoning_tokens: 3 } } } }];
+          return new Response(ev.map(e => 'event: ' + e.type + '\ndata: ' + JSON.stringify(e) + '\n\n').join(''), { headers: { 'content-type': 'text/event-stream' } });
+        };
+        const texts = [];
+        const r = await stream({ sel: { id: 'openai', route: 'openai', model: 'gpt-6.3-astra', reasoning: 'high', e: { id: 'openai', chat: 'https://resp.test/v1/chat/completions' } }, key: 'k', system: 's',
+          messages: [{ role: 'user', content: 'hi' }], lookTool: true, signal: new AbortController().signal, onText(t) { texts.push(t); } });
+        assert.equal(sent.length, 1, 'no retry'); assert.equal(sent[0].u, 'https://resp.test/v1/responses');
+        const b = sent[0].b;
+        assert.equal(b.store, false); assert.equal(b.stream, true); assert.equal(b.messages, undefined); assert.equal(b.stream_options, undefined);
+        assert.deepEqual(b.input.slice(0, 2), [{ role: 'system', content: 's' }, { role: 'user', content: 'hi' }]);
+        assert.ok(b.tools.length && b.tools.every(t => t.type === 'function' && t.name && t.strict === false && !t.function), 'flat, lenient tools');
+        assert.deepEqual(texts, ['Hel', 'lo']); assert.deepEqual(r.tools.map(t => [t.id, t.name, t.args]), [['call_r', 'read_page', '{}']]);
+        assert.equal(r.inTokens, 12); assert.equal(r.outTokens, 5);
+      } finally { globalThis.fetch = realFetch; }
+      // §434: Gemini's thought signature comes back with its own tool call, and only to Gemini
+      try {
+        const sent = [];
+        globalThis.fetch = async (u, init) => {
+          sent.push(JSON.parse(init.body));
+          const call = { index: 0, id: 'fc_1', type: 'function', function: { name: 'read_page', arguments: '{}' }, extra_content: { google: { thought_signature: 'SIG_FIXTURE' } } };
+          return new Response('data: ' + JSON.stringify({ choices: [{ delta: { tool_calls: [call] }, finish_reason: 'tool_calls' }] }) + '\n\ndata: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
+        };
+        const gem = { id: 'gemini', route: 'openai', model: 'gemini-helium', e: { id: 'gemini', chat: 'https://gem.test/v1beta/openai/chat/completions' } };
+        const first = await stream({ sel: gem, key: 'k', system: 's', messages: [{ role: 'user', content: 'hi' }], lookTool: true, signal: new AbortController().signal, onText() {} });
+        const history = [{ role: 'user', content: 'hi' }, { role: 'assistant', content: [{ type: 'tool_use', id: first.tools[0].id, name: 'read_page', input: {} }] },
+          { role: 'user', content: [{ type: 'tool_result', tool_use_id: first.tools[0].id, content: 'page' }] }];
+        await stream({ sel: gem, key: 'k', system: 's', messages: history, lookTool: true, signal: new AbortController().signal, onText() {} });
+        assert.deepEqual(sent[1].messages.find(m => m.tool_calls).tool_calls[0].extra_content, { google: { thought_signature: 'SIG_FIXTURE' } });
+        await stream({ sel: { ...gem, id: 'groq', e: { id: 'groq', chat: 'https://groq.test/v1/chat/completions' } }, key: 'k', system: 's', messages: history, lookTool: true, signal: new AbortController().signal, onText() {} });
+        assert.equal(sent[2].messages.find(m => m.tool_calls).tool_calls[0].extra_content, undefined, 'never sent to another provider');
       } finally { globalThis.fetch = realFetch; }
       // paid: Anthropic streaming with @page context; tokens + cost from the provider's own usage numbers
       const r1 = await handlers['chat:send']({ provider: 'anthropic', model: 'claude-haiku-5-5', text: '@page what is this?', nonce: 'n1' });

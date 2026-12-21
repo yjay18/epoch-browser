@@ -42,6 +42,9 @@ async function renderer() {
     const raw = init.body, body = JSON.parse(raw); requests.push({ url, raw, body });
     if (status !== 200 || reject && (body.output_config || body.reasoning_effort || body.reasoning)) return new Response('{"error":{"message":"unsupported parameter"}}', { status: status !== 200 ? status : 400 });
     const anth = url.endsWith('/messages');
+    if (url.endsWith('/responses')) return body.stream // §434: OpenAI's own endpoint
+      ? new Response('data: {"type":"response.output_text.delta","output_index":0,"delta":"Done."}\n\ndata: {"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":1,"output_tokens":1}}}\n\n', { headers: { 'content-type': 'text/event-stream' } })
+      : new Response(JSON.stringify({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: 'Done.' }] }], usage: { input_tokens: 1, output_tokens: 1 } }));
     if (!body.stream) return new Response(JSON.stringify(anth ? { content: [{ type: 'text', text: 'Done.' }], stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 } }
       : { choices: [{ message: { content: 'Done.' }, finish_reason: 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1 } }));
     return new Response(anth
@@ -82,13 +85,14 @@ async function renderer() {
       const legacy = stream => anth ? { model, max_tokens: stream ? 8192 : 4000, system: [{ type: 'text', text: 's', cache_control: { type: 'ephemeral' } }], messages: [{ role: 'user', content: 'p' }],
         ...(stream ? { stream: true } : id === 'anthropic' ? { output_config: { effort: 'low' } } : {}), cache_control: { type: 'ephemeral' } }
         : { model, messages: [{ role: 'system', content: 's' }, { role: 'user', content: 'p' }], ...(stream ? { stream: true, stream_options: { include_usage: true } } : { max_completion_tokens: 4000 }) }; // the one-shot cap is sent (177)
+      const wire = id === 'openai' ? require('../openai-responses').request : b => b, sentField = id === 'openai' ? 'reasoning' : field; // §434
       for (const level of R.LEVELS) {
         S.set('reasoning', { chat: level, agent: level, translation: level, dashboard: level });
         const n = requests.length; assert.ok((await ask()).ok); await stream(); assert.equal(requests.length, n + 2);
         for (const [i, req] of requests.slice(n).entries()) {
           const expected = legacy(i === 1);
-          if (level === 'auto') assert.equal(req.raw, JSON.stringify(expected), id + ' Auto keeps legacy bytes');
-          else { if (id === 'anthropic' && !i) delete expected.output_config; if (field) expected[field] = field === 'reasoning_effort' ? level : { effort: level }; assert.deepEqual(req.body, expected, id + ' ' + level); }
+          if (level === 'auto') assert.equal(req.raw, JSON.stringify(wire(expected)), id + ' Auto keeps legacy bytes');
+          else { if (id === 'anthropic' && !i) delete expected.output_config; if (field) expected[field] = field === 'reasoning_effort' ? level : { effort: level }; assert.deepEqual(req.body, wire(expected), id + ' ' + level); }
           for (const forbidden of ['temperature', 'top_p', 'top_k', 'thinking']) assert.ok(!Object.hasOwn(req.body, forbidden), forbidden);
         }
       }
@@ -96,8 +100,8 @@ async function renderer() {
         S.set('reasoning', { agent: 'high', translation: 'high' }); reject = true;
         const first = index % 2 ? () => ask().then(r => assert.ok(r.ok)) : stream, second = index % 2 ? stream : () => ask().then(r => assert.ok(r.ok));
         const n = requests.length; await first(); assert.equal(requests.length, n + 2, id + ' retries once');
-        assert.ok(requests[n].body[field] && !requests[n + 1].body[field]);
-        const m = requests.length; await second(); assert.equal(requests.length, m + 1); assert.ok(!requests.at(-1).body[field], id + ' remembers endpoint/model'); reject = false;
+        assert.ok(requests[n].body[sentField] && !requests[n + 1].body[sentField]);
+        const m = requests.length; await second(); assert.equal(requests.length, m + 1); assert.ok(!requests.at(-1).body[sentField], id + ' remembers endpoint/model'); reject = false;
       }
     }
     providers._setBase('openrouter', { baseUrl: 'http://127.0.0.1:9/metadata/v1' });

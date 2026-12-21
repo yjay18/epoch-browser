@@ -15671,3 +15671,11 @@ Only a due timer can bypass the initial start question. Preserve the agent switc
 On Quit the OS receives only the next wake time, installed application path and a constant switch. On startup the app clears the previous request. A scheduled launch sweeps due opt-ins before quitting again unless the owner has opened a window. An existing process ignores a redundant wake. The host scheduler is never modified by tests.
 
 Verify with node test/schedule-background.js, npm run check and the hidden sched suite.
+
+## 434. OpenAI through Responses and Gemini thought signatures
+
+OpenAI's newer reasoning models refuse function tools on chat completions and also refuse reasoning set to none, so §293's fallback left chat and agent mode with a 400. OpenAI's own endpoint now goes to `/v1/responses`. Callers still build the chat-completions body; `openai-responses.js` converts it at send time and converts the answer, or each stream event, back. Requests set `store: false`, so OpenAI keeps nothing, as before. Tools are sent with `strict: false`, because Responses makes them strict by default. Reasoning text is neither shown nor echoed. Other OpenAI-compatible hosts stay on chat completions and keep §293.
+
+Gemini's newer models attach a thought signature to tool calls and reject the follow-up request without it. Epoch keeps each signature in memory by call ID for the current turn, the only one Gemini validates, and sends it back only to Gemini. It is never saved with a chat.
+
+Verify with node openai-responses.js, node chat-store.js, node agent.js --selftest and npm run check.

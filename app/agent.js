@@ -182,7 +182,7 @@ const imageParts = blocks => blocks.filter(b => b && b.type === 'image' && b.sou
  * Anthropic system + messages -> chat messages. Thinking blocks are dropped; a user message's images become image_url parts.
  * withReasoning: echo each assistant turn's own reasoning back as reasoning_content (models that demand it, see openaiAt).
  */
-function toChat(system, messages, withReasoning = false) {
+function toChat(system, messages, withReasoning = false, extras = false) {
   const out = system ? [{ role: 'system', content: system }] : [];
   for (const m of messages) {
     if (typeof m.content === 'string') { out.push({ role: m.role, content: m.content }); continue; }
@@ -190,7 +190,8 @@ function toChat(system, messages, withReasoning = false) {
     const text = flat(blocks);
     if (m.role === 'assistant') {
       const calls = blocks.filter(b => b.type === 'tool_use')
-        .map(b => ({ id: b.id, type: 'function', function: { name: b.name, arguments: JSON.stringify(b.input || {}) } }));
+        .map(b => ({ id: b.id, type: 'function', function: { name: b.name, arguments: JSON.stringify(b.input || {}) },
+          ...(extras && EXTRA.has(b.id) ? { extra_content: EXTRA.get(b.id) } : {}) }));
       const said = withReasoning ? { reasoning_content: blocks.filter(b => b.type === 'reasoning').map(b => b.text).join('\n') } : {};
       out.push({ role: 'assistant', content: text || null, ...said, ...(calls.length ? { tool_calls: calls } : {}) });
     } else {
@@ -205,6 +206,14 @@ function toChat(system, messages, withReasoning = false) {
   return out;
 }
 const toFunction = t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } });
+// §434: Gemini sends a thought signature with a tool call and refuses the next request unless it comes back. Kept in
+// memory by call id for the turn in flight (the only one Gemini checks), never saved with a chat.
+const EXTRA = new Map();
+function keepExtra(id, extra) {
+  if (!id || !extra || typeof extra !== 'object') return;
+  EXTRA.delete(id); EXTRA.set(id, extra);
+  if (EXTRA.size > 200) EXTRA.delete(EXTRA.keys().next().value);
+}
 
 /** A chat message's own reasoning, whichever field the server uses (reasoning_content, reasoning, reasoning_details). */
 const reasoningOf = m => (typeof m.reasoning_content === 'string' && m.reasoning_content) || (typeof m.reasoning === 'string' && m.reasoning)
@@ -223,7 +232,9 @@ function fromChat(data) {
     const f = (t && t.function) || {};
     let input;
     try { input = JSON.parse(f.arguments || '{}'); } catch { input = {}; }
-    content.push({ type: 'tool_use', id: String((t && t.id) || 'call_' + ++callSeq), name: String(f.name || ''),
+    const id = String((t && t.id) || 'call_' + ++callSeq);
+    keepExtra(id, t && t.extra_content);
+    content.push({ type: 'tool_use', id, name: String(f.name || ''),
       input: input && typeof input === 'object' && !Array.isArray(input) ? input : {} });
   }
   let stop = FINISH[c.finish_reason] || 'end_turn';
@@ -246,13 +257,14 @@ function openaiAt(epOf) {
       if (!model) throw fail('no-model', NO_MODEL_MESSAGE);
       const headers = { 'content-type': 'application/json', ...reg.sessionHeaders(ep, session) }; // OpenCode: its conversation id
       if (key) headers.authorization = 'Bearer ' + key;
-      const echo = ep.url + '\n' + model;
-      const body = { model, messages: toChat(system, messages, ECHO_REASONING.has(echo)) };
+      const echo = ep.url + '\n' + model, extras = ep.preset === 'gemini', R = require('./openai-responses');
+      const body = { model, messages: toChat(system, messages, ECHO_REASONING.has(echo), extras) };
       // §177: a caller's smaller cap is sent, as chat does; larger ones are left to the model's own limit (some refuse a cap above it)
       if (Number.isInteger(maxTokens) && maxTokens > 0 && maxTokens < 8192) body.max_completion_tokens = maxTokens;
       if (tools && tools.length) { body.tools = cache.toolsOf(tools).map(toFunction); body.tool_choice = 'auto'; }
       const send = () => require('./reasoning').post(body, { provider: ep.preset, model, route: 'openai-compatible', url: ep.url, level: reasoning },
-        body => post(ep.url, headers, body, { signal, who: 'the model', key, checkPrice }));
+        body => R.uses(ep.preset) ? post(R.url(ep.url), headers, R.request(body), { signal, who: 'the model', key, checkPrice }).then(R.response)
+          : post(ep.url, headers, body, { signal, who: 'the model', key, checkPrice }));
       let data;
       try { data = await send(); }
       catch (e) {
@@ -260,7 +272,7 @@ function openaiAt(epOf) {
         // with it, so it is sent back only after the model asked, and remembered for that endpoint + model
         if (ECHO_REASONING.has(echo) || e.status !== 400 || !/reasoning_content/.test(String(e.detail || e.message))) throw e;
         ECHO_REASONING.add(echo);
-        body.messages = toChat(system, messages, true);
+        body.messages = toChat(system, messages, true, extras);
         data = await send();
       }
       return { ...fromChat(data), usage: usageOf(data.usage) };
@@ -2001,7 +2013,7 @@ function register(ctx) {
 }
 
 module.exports = { plan, planSteps, networkCode, isBusy: P => busy.has(P?.id), assertAgentSite, safeLabel, NO_KEY_MESSAGE, NO_MODEL_MESSAGE, MODELS, MAX_STEPS, STEPS, READ_PAGE_JS, USE_TAB, BACKGROUND, hasKey, ask, run, quick, quickIntent, frontId, stepWords, tldr, oneShot, compact, sizeOf,
-  toChat, stepSettings, browserTools, setProvider, setKeySource, setGhost, setLogin, keyFor: getKey, siteOf, currentProvider, keySlot, parseMentions, register, agentDefault, providers: PROVIDERS };
+  toChat, keepExtra, stepSettings, browserTools, setProvider, setKeySource, setGhost, setLogin, keyFor: getKey, siteOf, currentProvider, keySlot, parseMentions, register, agentDefault, providers: PROVIDERS };
 
 // node agent.js --selftest : tool loop, risky-click confirm, request shape, retry, step limit,
 // busy, refusal and the no-key path, all against fakes (no network, no Electron).
@@ -2648,6 +2660,11 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.equal(textOf(rsn.content), '', 'reasoning is never answer text');
     for (const alt of [{ reasoning: 'look first' }, { reasoning_details: [{ type: 'reasoning.text', text: 'look ' }, { type: 'reasoning.text', text: 'first' }] }])
       assert.deepEqual(fromChat(chat({ content: 'x', ...alt }, 'stop')).content[0], { type: 'reasoning', text: 'look first' }, Object.keys(alt)[0]);
+    // §434: Gemini's thought signature rides back on its own call, and only when the caller asks (Gemini)
+    fromChat(chat({ content: null, tool_calls: [{ ...fn('g1', 'read_page', '{}'), extra_content: { google: { thought_signature: 'S' } } }] }, 'tool_calls'));
+    const gh = [{ role: 'assistant', content: [use('g1', 'read_page', {})] }];
+    assert.deepEqual(toChat('', gh, false, true)[0].tool_calls[0].extra_content, { google: { thought_signature: 'S' } });
+    assert.ok(!('extra_content' in toChat('', gh)[0].tool_calls[0]), 'other providers never see it');
 
     // 12. openai-compatible /do: one tool call through the translation, key only as a Bearer to its own origin.
     setProvider(null);
@@ -2679,6 +2696,20 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.equal(m1[3].role, 'tool'); assert.equal(m1[3].tool_call_id, 'call_1');
     assert.match(m1[3].content, /Socks\. Buy now/);
     assert.deepEqual(ops.map(o => o.op), ['read']); // the task's start page: no field scan (the scan is asserted with readAt above)
+    // §434: OpenAI's own API runs /do through /v1/responses; the answers come back as chat completions
+    vault['openai-compatible@https://api.openai.com'] = 'sk-test-' + 'o'.repeat(30);
+    cfg = { provider: 'openai-compatible', model: 'gpt-6.3-astra', baseUrl: 'https://api.openai.com/v1' };
+    sent.length = 0; ops.length = 0;
+    replies = [
+      [200, { status: 'completed', output: [{ type: 'reasoning', summary: [] }, { type: 'function_call', call_id: 'call_o', name: 'read_page', arguments: '{}' }], usage: { input_tokens: 9, output_tokens: 4 } }],
+      [200, { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: 'Done.' }] }] }]
+    ];
+    assert.deepEqual(noSpend(await run({ goal: 'read it', page, log, confirm })), { ok: true, summary: 'Done.', steps: 1 });
+    assert.deepEqual(sent.map(s => s.url), ['https://api.openai.com/v1/responses', 'https://api.openai.com/v1/responses']);
+    assert.equal(sent[0].body.store, false); assert.equal(sent[0].body.messages, undefined);
+    assert.ok(sent[0].body.tools.every(t => t.strict === false && t.name), 'flat, lenient tools');
+    assert.deepEqual(sent[1].body.input.filter(i => i.type).map(i => [i.type, i.call_id]), [['function_call', 'call_o'], ['function_call_output', 'call_o']]);
+    delete vault['openai-compatible@https://api.openai.com']; cfg = { ...OPENROUTER };
     // ask over openai: no tools, so no tool_choice
     sent.length = 0;
     replies = [[200, chat({ content: 'Socks.' }, 'stop')]];

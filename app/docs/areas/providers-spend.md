@@ -28,7 +28,9 @@ Never log credentials or raw sensitive responses. Bind approval to provider/mode
 
 §321: Mistral is a paid provider. Its key link opens Vibe keys, and Mistral Vibe is a paid plan, so Mistral is never offered or picked in Free mode and its calls are priced (Epoch's estimate when Mistral publishes no price), counted in Spending and held to the caps.
 
-§293: when a model refuses function tools with reasoning on chat completions (gpt-6.2-sol), the request is sent once more with `reasoning_effort: "none"`, and that endpoint + model then sends tools with reasoning off from the start; requests without tools keep the chosen level. Mistral Vibe keys use the Mistral provider (same host and slot as Studio keys); its key link opens the Vibe key page.
+§293: when a model on another OpenAI-compatible host refuses function tools with reasoning on chat completions, the request is sent once more with `reasoning_effort: "none"`, and that endpoint + model then sends tools with reasoning off from the start; requests without tools keep the chosen level. Mistral Vibe keys use the Mistral provider (same host and slot as Studio keys); its key link opens the Vibe key page.
+
+§434: OpenAI's own endpoint uses `/v1/responses` through `openai-responses.js` (chat-completions body in, chat-completions answer or stream chunks out; `store: false`, lenient tools, effort as `reasoning.effort`). Gemini tool calls keep their thought signature in memory for the current turn and send it back only to Gemini.
 
 §271 records visualizer song identification under Song lookup. It uses the shared text spend gate with the cheapest keyed model or the keyed model selected in Settings › Visualizer.
 
@@ -68,6 +70,7 @@ Never log credentials or raw sensitive responses. Bind approval to provider/mode
 - [ai-settings.js](../../ai-settings.js) — Profile-owned model recommendations. No credentials or network; providers owns the live catalog.
 - [http.js](../../http.js) — Main-process HTTP through Chromium&#39;s network stack &#40;Electron session.fetch&#41; instead of Node&#39;s own: AI providers, Safe Browsing and list updates,…
 - [keys.js](../../keys.js) — Stored API keys, one per slot, encrypted with the OS keychain &#40;Electron safeStorage&#41;. Main process only.
+- [openai-responses.js](../../openai-responses.js) — §434: OpenAI&#39;s newer reasoning models take function tools only on /v1/responses. Callers keep building the usual chat-completions body; this turns…
 - [pages/ai-reasoning.css](../../pages/ai-reasoning.css) — Labels and values only; inherits the parent menu&#39;s theme, origin and §76 motion.
 - [pages/ai-reasoning.js](../../pages/ai-reasoning.js) — Four choices shared by AI defaults and the composer&#39;s existing model menu.
 - [pages/ai-settings.css](../../pages/ai-settings.css) — AI page on the shared row grammar &#40;163&#41;; shared colours and §76 timing also cover standalone light Looks.

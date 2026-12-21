@@ -29,9 +29,10 @@ async function create({ image = PNG, answer = 'Fixture image answer' } = {}) {
     if (/\/realtime\/calls\/[^/]+\/hangup$/.test(req.url)) { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{}'); return; }
     if (req.url.endsWith('/realtime/client_secrets')) { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ value: 'synthetic-ephemeral-secret' })); return; }
     if (req.url.endsWith('/audio/speech')) { res.writeHead(200, { 'Content-Type': 'audio/mpeg' }); res.end(MP3); return; }
-    if (req.url.endsWith('/chat/completions') || req.url.endsWith('/messages')) {
+    if (req.url.endsWith('/chat/completions') || req.url.endsWith('/messages') || req.url.endsWith('/responses')) {
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-      if (req.url.endsWith('/messages')) res.end('data: '+JSON.stringify({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: answer } })+'\n\ndata: '+JSON.stringify({ type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 4 } })+'\n\n');
+      if (req.url.endsWith('/responses')) res.end('data: '+JSON.stringify({ type: 'response.output_text.delta', output_index: 0, delta: answer })+'\n\ndata: '+JSON.stringify({ type: 'response.completed', response: { status: 'completed', usage: { input_tokens: 10, output_tokens: 4 } } })+'\n\n');
+      else if (req.url.endsWith('/messages')) res.end('data: '+JSON.stringify({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: answer } })+'\n\ndata: '+JSON.stringify({ type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 4 } })+'\n\n');
       else res.end('data: '+JSON.stringify({ choices: [{ delta: { content: answer }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 4 } })+'\n\ndata: [DONE]\n\n');
       return;
     }

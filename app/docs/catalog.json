@@ -689,6 +689,7 @@
         "ai-settings.js",
         "http.js",
         "keys.js",
+        "openai-responses.js",
         "pages/ai-reasoning.css",
         "pages/ai-reasoning.js",
         "pages/ai-settings.css",
@@ -4875,6 +4876,13 @@
       "edges": [
         {"kind": "amends", "target": "285", "scope": "A sung word lights a star path or an orbital stream instead of drawing a second full line"},
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
+      ]
+    },
+    "434": {
+      "summary": "OpenAI's own API through Responses, and Gemini's thought signatures sent back with tool calls",
+      "areas": ["providers-spend", "chat-agent", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "293", "scope": "OpenAI's own endpoint no longer turns reasoning off for tools; other compatible hosts keep the fallback"}
       ]
     },
     "433": {
