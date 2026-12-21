@@ -16,6 +16,12 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 ## Current rules
 
+§440. Resolve voice and personality once per Realtime or Live session. OpenAI uses separate reading,
+Realtime and GPT-Live pickers. Gemini Realtime and reading share one voice. Duplex uses Fola with
+no picker. Keep Standard on normal chat. Append tone and pacing after all provider rules and keep
+the final reminder about tools and owner confirmations. Only Warm, Concise, Playful and Coach add
+fixed delivery hints to natural reading and samples. Keep custom descriptions out of reading requests.
+
 §439. Live uses audio WebRTC with GPT-Live 1.2 or Gemini Live Duplex 1 (beta). Show Mic on during capture, including standby. Offer reply eagerness and hold to speak on both Realtime providers and GPT-Live. Offer Chime in only on Gemini duplex and Standby on both Live models.
 
 §427. The Vinyl label draws the Aperture E and Epoch wordmark synchronously into its canvas texture.
@@ -176,6 +182,10 @@ Epoch style for site captions defaults off and is separate from transcription. A
 §336: The visualizer in a Private window uses the memory-only session; turning AI off there ends a running Realtime call; print, Save as PDF, picture-in-picture and Read aloud resolve the tab's own window.
 
 ## Verification
+
+§440. Check session instructions and voice selection with `node test/voice-live.js`, `node test/gemini-live.js`
+and `node test/wave5-voice.js`. Check reading bodies with `node test/wave5-base.js` and `node test/wave5-gemini.js`.
+Hidden `base,voice` cover saving a custom style, refusing a key, provider pickers and keeping calls open.
 
 `node test/wave2-apps.js`, `node test/w6-tabs.js`, `node test/wave5-base.js`, `node test/wave5-listen.js`, `node test/wave5-image.js`, `node test/wave5-voice.js`, `node test/wave5-security.js`, `node test/w10-stt.js`, `node test/w10-stt-regressions.js`; suites `w2apps,w6tabs,base,listen,stt,image,voice,stream,d1`. Streaming tests use the loopback `test/stt-fixture.js` and fake capture. See [test selection](../testing.md).
 

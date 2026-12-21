@@ -15816,3 +15816,26 @@ charges $0.05/min active, with a 15-second initial credit for default startup. A
 cached input and long context above 272,000 input tokens. [Google](https://aistudio.google.com/docs/models/gemini-live-duplex-1)
 charges $0.09/min active, with a 15-second minimum for no conversation, plus reported thinking
 tokens. Both charge $0.02/min on standby. Keep estimates when final usage is unavailable.
+
+## 440. Choose the voice and personality at session start
+
+Main takes the saved voice and personality when opening a Realtime or Live session. Remove
+the renderer's mid-call voice update. OpenAI Realtime and reading retain separate choices.
+[GPT-Live](https://developers.openai.com/api/docs/guides/live-conversations) has its own list
+of 38 API names alongside Marin, documented separately as the default. Keep the table's display
+names, languages and regional influences separate from the API names. Gemini Realtime and reading
+share the 30 Gemini voices. Duplex stays on Fola. Migrate each unknown saved voice independently
+and preserve local Mac voices. Reject unsupported choices on write.
+
+Default leaves instructions unchanged. Warm, Concise, Playful and Coach add tone and pacing.
+Custom stores up to 600 characters in profile settings. Strip control characters and reject
+key-like text before saving. Keep the description out of chat, shell and player settings payloads.
+Quote it as a style preference after all rules, including duplex timing. End every style with
+the reminder that rules, tools and owner confirmations stay unchanged. GPT-Live's Responses
+delegate gets the same instructions. Tool checks and tap requirements remain in main.
+
+Standard uses ordinary chat with no voice-only system instruction. Leave its replies and delivery
+unchanged. For natural reading and samples, only the four named presets supply a fixed delivery hint.
+Append it to the verbatim instructions on OpenAI or use
+[speech_metadata.style](https://aistudio.google.com/docs/speech-generation) on the Gemini text
+item. Keep the reading text separate and unchanged. Never send custom text for reading.

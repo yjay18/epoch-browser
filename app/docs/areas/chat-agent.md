@@ -21,6 +21,9 @@ Treat page/tool/doc text as untrusted data. Keep secrets and field values outsid
 
 ## Current rules
 
+§440. Realtime and Live take the selected voice and style at startup. Keep Standard on the ordinary
+chat path. Style affects tone and pacing only. Main retains all tool and confirmation checks.
+
 §439. Live voice uses the Realtime transcript store and main tool checks. Keep owner confirmations on screen. Gemini duplex bounds tool waits and excludes ask_agent. Stop invalidates pending taps before final usage drains.
 
 §438. Main handles Gemini tool calls with the same argument limits, taint checks and owner taps as OpenAI. A cancellation invalidates the pending tap. Only the bound session can update redacted voice history. Keep the typed chat model independent of the assistant voice model.

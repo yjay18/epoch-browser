@@ -165,11 +165,21 @@ In Settings › AI › Voice and images, choose models separately for speech to 
 Realtime chat, Live chat and images. Each list shows providers with a saved key. If you remove a key, Epoch uses the
 other provider’s default until the saved choice is available again.
 
-OpenAI and Gemini remember separate reading voices. Speed changes playback on your device.
-Choose a local Mac voice to read without sending text for speech generation.
-Choose Standard, Realtime or Live under Voice chat. Realtime lets you interrupt a reply.
-Gemini Realtime uses its saved reading voice. Live lets both of you speak at once, with
-GPT-Live or Gemini Live Duplex (beta). Choose a session limit for Realtime and Live.
+Under Personality, choose Default, Warm, Concise, Playful, Coach or Custom. For Custom, describe
+your preferred tone and pace in up to 600 characters. Click outside the box to save. Epoch sends
+that description to your voice provider when you start a Realtime or Live conversation with Custom
+selected. A personality cannot change which actions need your confirmation.
+
+Choose Standard, Realtime or Live under Voice chat. Standard uses your usual chat model and style.
+Realtime lets you interrupt a reply. Live lets both of you speak at once. OpenAI remembers separate
+voices for reading, Realtime and GPT-Live. Gemini Realtime and reading share a voice. Gemini Live
+Duplex (beta) uses Fola. Voice and personality changes apply to your next conversation.
+
+Warm, Concise, Playful and Coach also guide how natural voices read aloud. Default and Custom leave
+reading delivery unchanged. Speed changes playback on your device. Choose a local Mac voice to read
+without sending text for speech generation.
+
+Choose a session limit for Realtime and Live.
 Mic on means your microphone is open, including while waiting for speech in Standby.
 For Push to talk, hold the button or focus it and hold Space. Gemini duplex offers Chime in
 instead of manual turns. To end a session, tap the voice indicator or choose End.

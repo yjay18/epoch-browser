@@ -19,6 +19,10 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§440. Settings edits the profile's custom voice style. Main limits it to 600 characters, strips controls
+and refuses key-like input. Omit the description from voice state, engine replies, chat notifications
+and player data. Replace only the unknown voice on load.
+
 §439. Main resolves the Live model from saved settings and keyed presets. Both Live offers use the checked chat relay. Only gemini-live-1 accepts PCM or manual activity on the audio bridge. The Live data channels use the bound WebRTC tool, transcript and usage handlers.
 
 §§437–438. Media capabilities list keyed providers and the effective Realtime model without credentials. Only the bound chat main frame can send Gemini audio. Accept its tools, transcripts and usage only from the main socket. Keep private confirmations bound to the same sender and operation across media providers.

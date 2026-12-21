@@ -16,6 +16,9 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 
 ## Current rules
 
+§440. See [Voice and media](voice-media.md#verification) for request and Settings coverage. Use generated
+values for custom style checks and keep session instructions out of fixture records.
+
 §439. Run `node test/voice-live.js` for both Live relays, duration and backend costs, channel events, transcripts, manual turns and tool authority. Hidden voice covers mode controls, hold to speak and the microphone indicator.
 
 §438. Run `node test/gemini-live.js` for constrained setup, PCM, rotation, transcript delivery, tool cancellation, taps, spend and playback interruption. The hidden base and voice suites cover keyed Settings choices, device-free Gemini microphone controls and web sender refusal.

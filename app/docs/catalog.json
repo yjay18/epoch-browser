@@ -4886,6 +4886,16 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "440": {
+      "summary": "Choose a personality and voice at session start and use fixed delivery hints for natural reading",
+      "areas": ["voice-media", "shell-ipc", "chat-agent", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "439", "scope": "Select GPT-Live voices and append style after all Live rules"},
+        {"kind": "amends", "target": "438", "scope": "Set Realtime style and voice at startup and share the Gemini choice with reading"},
+        {"kind": "amends", "target": "437", "scope": "Annotate Gemini speech with preset delivery"},
+        {"kind": "amends", "target": "436", "scope": "Migrate unknown voices independently and add OpenAI reading delivery instructions"}
+      ]
+    },
     "439": {
       "summary": "Relay full-duplex Live voice in main and bind turn controls, tools, mic state and spend to the call",
       "areas": ["voice-media", "chat-agent", "providers-spend", "shell-ipc", "profiles-spaces", "tests"],
