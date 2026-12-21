@@ -731,7 +731,7 @@ async function storeCall(wc, frame, op, arg) {
   const P = storeFrame(wc, frame);
   if (!P) return storeNo('unknown_error', 'Not available here');
   const reg = of(P), id = arg && typeof arg.id === 'string' && crx.ID_RE.test(arg.id) ? arg.id : null;
-  if (op === 'list') return { ok: true, items: reg.items.map(storeInfo) };
+  if (op === 'list') return { ok: true, items: storeItems(reg).map(storeInfo) };
   if (!id) return storeNo('invalid_id', 'Invalid id');
   const it = reg.find(id);
   if (op === 'status') return { ok: true, status: !it ? 'installable' : it.enabled ? 'enabled' : 'disabled' };
@@ -771,20 +771,21 @@ async function storeCall(wc, frame, op, arg) {
 // chrome.management.onInstalled / onUninstalled; each is checked again as it is told
 const storeDocs = new Map(); // tab webContents id -> { wc, P }: its store page has the shim (one top document per tab)
 const storeSnap = new Map(); // profile id -> Set of the ids store pages were last told about
+const storeItems = reg => reg.items.filter(x => x.kind === 'store');
 function storeAllowed(wc, frame) {
   const P = storeFrame(wc, frame);
   if (!P) return false;
   storeDocs.set(wc.id, { wc, P });
-  if (!storeSnap.has(P.id)) try { storeSnap.set(P.id, new Set(of(P).items.map(x => x.id))); } catch {}
+  if (!storeSnap.has(P.id)) try { storeSnap.set(P.id, new Set(storeItems(of(P)).map(x => x.id))); } catch {}
   return true;
 }
 const storeInfo = x => ({ id: x.id, name: x.name, version: x.version, enabled: x.enabled, type: 'extension', installType: x.kind === 'store' ? 'normal' : 'development' });
 function storeNotify(P) {
   if (!P || !storeSnap.has(P.id)) return;
   let reg; try { reg = of(P); } catch { return; }
-  const was = storeSnap.get(P.id), now = new Set(reg.items.map(x => x.id));
+  const items = storeItems(reg), was = storeSnap.get(P.id), now = new Set(items.map(x => x.id));
   storeSnap.set(P.id, now);
-  const events = [...reg.items.filter(x => !was.has(x.id)).map(x => ({ type: 'installed', item: storeInfo(x) })), ...[...was].filter(id => !now.has(id)).map(id => ({ type: 'uninstalled', id }))];
+  const events = [...items.filter(x => !was.has(x.id)).map(x => ({ type: 'installed', item: storeInfo(x) })), ...[...was].filter(id => !now.has(id)).map(id => ({ type: 'uninstalled', id }))];
   if (!events.length) return;
   for (const [key, d] of storeDocs) {
     if (d.P.id !== P.id) continue;
@@ -902,7 +903,7 @@ function _setPicker(fn) { picker = typeof fn === 'function' ? fn : null; }
 /** Tests: {crx(id) -> url, update(id, version) -> url} on 127.0.0.1, or null for Google's update service. */
 function _setStore(s) { store = s && typeof s.crx === 'function' && typeof s.update === 'function' ? s : null; }
 
-module.exports = { install, register, watch, activated, inSession, holdSession, ghostTwin, cdpCookies, barState, checkUpdates, storeIdOf: crx.storeIdOf, reachOf, clean, agentInstall, storeFrame, storeCall, setItem,
+module.exports = { install, register, watch, activated, inSession, holdSession, ghostTwin, cdpCookies, barState, checkUpdates, storeIdOf: crx.storeIdOf, reachOf, clean, agentInstall, storeFrame, storeCall, storeAllowed, storeNotify, setItem,
   matchPattern, parseManifest, _setPopup, _setPicker, _setStore, _lastMenu: () => lastMenu, _lastPopup: () => lastPopup, _sessions: () => sessions,
   _nativeRefusals: () => nativeRefusals, of };
 
@@ -1035,9 +1036,9 @@ if (require.main === module) {
     const loose = Object.assign(new EventEmitter(), { id: 999, session: ses, isDestroyed: () => false });
     assert.equal(storeFrame(loose, top(DETAIL)), null, 'not a watched tab (a ghost working for the agent)');
     assert.equal(storeFrame(wc, null), null);
-    // what it reports: the saved list, truthfully
+    // what it reports: store-installed items only (unpacked developer extensions stay private)
     let r = await storeCall(wc, top(DETAIL), 'list');
-    assert.deepEqual(r.items.map(x => [x.id, x.enabled, x.installType]), [[B, true, 'normal'], ['c'.repeat(32), false, 'development']]);
+    assert.deepEqual(r.items.map(x => [x.id, x.enabled, x.installType]), [[B, true, 'normal']]);
     assert.deepEqual([(await storeCall(wc, top(DETAIL), 'status', { id: A })).status, (await storeCall(wc, top(DETAIL), 'status', { id: B })).status,
       (await storeCall(wc, top(DETAIL), 'status', { id: 'c'.repeat(32) })).status], ['installable', 'enabled', 'disabled']);
     // ids: 32 letters a-p only
@@ -1118,6 +1119,9 @@ if (require.main === module) {
     of(P).items.pop(); storeNotify(P); storeNotify(P);
     assert.deepEqual(s1.mainFrame.sent[1], ['epoch:store-event', { type: 'uninstalled', id: SID }]);
     assert.equal(s1.mainFrame.sent.length, 2, 'only changes are told');
+    of(P).items.push({ id: 'd'.repeat(32), kind: 'unpacked', path: '/y', enabled: true, pinned: false, name: 'Dev', version: '0.1' }); storeNotify(P);
+    of(P).items.pop(); storeNotify(P);
+    assert.equal(s1.mainFrame.sent.length, 2, 'unpacked changes are never sent to store pages');
     // the agent's tool: an id or a store address; the owner's Yes before anything (the card is checked in e2e)
     let asked = 0; const no = async () => { asked++; return false; };
     await assert.rejects(agentInstall(P, 'https://evil.test/detail/x/' + A, no), /Chrome Web Store address/);
