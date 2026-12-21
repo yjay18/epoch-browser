@@ -162,8 +162,85 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     check('Duplex resumes on speech', await C("document.getElementById('voicePhase').textContent.includes('Listening')"));
     await C("epochVoiceChat.stop();true");
     check('Live Stop releases the mic and session', !!await until(async () => !require('../voice-realtime').active(cwc) && await C("document.getElementById('voiceMic').hidden")));
-    for (const ch of ['voice:prepare', 'voice:execute', 'voice:dictation', 'read-aloud:start', 'read-aloud:data', 'media:realtime-connect', 'media:realtime-audio', 'media:realtime-usage', 'media:realtime-heartbeat', 'media:realtime-tool', 'media:realtime-tool-confirm']) check('Wave 5 Voice rejects web sender ' + ch, (await invoke(ch, tabs.wcOf(web), {})).error === 'forbidden');
+    for (const ch of ['voice:prepare', 'voice:execute', 'voice:dictation', 'read-aloud:start', 'read-aloud:data', 'media:realtime-connect', 'media:realtime-audio', 'media:realtime-usage', 'media:realtime-heartbeat', 'media:realtime-tool', 'media:realtime-tool-confirm', 'voice:handsfree-toggle', 'voice:handsfree-state', 'voice:handsfree-confirm', 'voice:handsfree-end']) check('Wave 5 Voice rejects web sender ' + ch, (await invoke(ch, tabs.wcOf(web), {})).error === 'forbidden');
     await C('epochVoiceChat.stop();true');
+
+    // Phase E: hands-free mode, floating control, side-chat close and tab-switch survival, Escape, Yes/No relay, browser tools
+    const voiceRT = require('../voice-realtime');
+    const actionServer = require('node:http').createServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      res.end('<!doctype html><title>Action page</title><style>body{height:2400px;margin:0}input{position:fixed;top:20px;left:20px;width:200px;height:40px}</style><button id="buy" onclick="window.__bought=(window.__bought||0)+1">Buy now</button><input type="password" value="PASSWORD-E2E-TRAP"><p>find-target-phrase find-target-phrase</p>');
+    });
+    await new Promise(resolve => actionServer.listen(0, '127.0.0.1', resolve));
+    const actionUrl = 'http://127.0.0.1:' + actionServer.address().port + '/';
+    let actionTab;
+    try {
+      actionTab = tabs.create({ url: actionUrl }); made.push(actionTab); await loaded(actionTab);
+      settings.set('media', { ...saved.media, voiceEngine: 'standard', realtimeModel: 'gpt-realtime-2.1' });
+      if (owner.dockOpen) await invoke('chat:toggle', shell, {});
+      // Start via shortcut while Standard is saved
+      const hfStart = await invoke('shortcuts:run', shell, { id: '/handsfree' });
+      check('Phase E hands-free starts from shortcut', hfStart.ok && !!await until(() => voiceRT.handsFreeActive(owner) && owner.handsFreeView && !owner.handsFreeView.webContents.isLoading()));
+      check('Phase E hands-free keeps side chat closed and saved mode Standard', !owner.dockOpen && settings.get('media').voiceEngine === 'standard');
+      const hfWc = owner.handsFreeView.webContents, H = js => hfWc.executeJavaScript(js, true);
+      check('Phase E floating control is compact over the page', (() => { const b = owner.handsFreeView.getBounds(); return b.width <= 420 && b.height <= 80; })());
+      check('Phase E floating control shows state, Mic on and End', !!await until(() => H("document.getElementById('hfState').textContent==='Listening' && !document.getElementById('hfMic').hidden && document.getElementById('hfEnd').textContent==='End'")));
+      // Surviving side-chat open/close and tab switch
+      await S('epoch.chat.open();true'); await until(() => owner.dockOpen);
+      await invoke('chat:toggle', shell, {}); await until(() => !owner.dockOpen);
+      check('Phase E hands-free survives closing the side chat', voiceRT.handsFreeActive(owner) && !!owner.handsFreeView && owner.handsFreeView.getVisible());
+      tabs.activate(other); await until(() => tabs.activeId() === other);
+      tabs.activate(actionTab); await until(() => tabs.activeId() === actionTab);
+      check('Phase E hands-free survives tab switches', voiceRT.handsFreeActive(owner) && owner.handsFreeView.getVisible());
+      // Escape inside a web page does not end hands-free
+      tabs.wcOf(actionTab).focus();
+      tabs.wcOf(actionTab).sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+      tabs.wcOf(actionTab).sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
+      await new Promise(resolve => setTimeout(resolve, 120));
+      check('Phase E Escape in a web page keeps hands-free running', voiceRT.handsFreeActive(owner));
+      // Browser tools through the live hands-free dock session
+      const dockWc = owner.dock.webContents;
+      const callInfo = await dockWc.executeJavaScript(`(async () => {
+        const res = await epochMedia.realtimeTool({ callId: undefined, toolId: 'x', name: 'tabs', args: {} });
+        return res;
+      })()`, true);
+      check('Phase E bogus call id refused', !callInfo.ok);
+      // Real Yes/No relay on floating control using dock's live session transport
+      const hfCallOk = await dockWc.executeJavaScript("epochVoiceChat.testEvent({type:'response.function_call_arguments.done',call_id:'hf-e2e-click',name:'click',arguments:JSON.stringify({text:'Buy now'})})", true).then(() => true, () => false);
+      check('Phase E risky click reaches floating Yes/No card', hfCallOk && !!await until(() => H("!document.getElementById('hfConfirm').hidden && document.getElementById('hfQuestion').textContent.includes('Buy now')")));
+      await click(hfWc, '#hfNo');
+      check('Phase E real No button declines and keeps click count zero', !!await until(() => H("document.getElementById('hfConfirm').hidden")) && (await tabs.wcOf(actionTab).executeJavaScript('window.__bought||0')) === 0);
+      // End button stops hands-free
+      await click(hfWc, '#hfEnd');
+      check('Phase E End button stops hands-free', !!await until(() => !voiceRT.handsFreeActive(owner) && !owner.handsFreeView));
+      // Shortcut toggle on/off
+      await invoke('shortcuts:run', shell, { id: '/handsfree' });
+      check('Phase E hands-free restarts from shortcut', !!await until(() => voiceRT.handsFreeActive(owner) && owner.handsFreeView));
+      await invoke('shortcuts:run', shell, { id: '/handsfree' });
+      check('Phase E shortcut again ends hands-free', !!await until(() => !voiceRT.handsFreeActive(owner) && !owner.handsFreeView));
+      // Escape while shell has focus ends hands-free
+      await invoke('shortcuts:run', shell, { id: '/handsfree' });
+      await until(() => voiceRT.handsFreeActive(owner) && owner.handsFreeView);
+      shell.focus();
+      shell.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+      shell.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
+      check('Phase E Escape in shell ends hands-free', !!await until(() => !voiceRT.handsFreeActive(owner) && !owner.handsFreeView));
+      // Real page-capture masking on password input
+      const shot = await require('../page-capture').capture(tabs.wcOf(actionTab));
+      const size = shot.getSize(), bmp = shot.toBitmap(), px = (Math.min(100, size.width - 1) + Math.min(40, size.height - 1) * size.width) * 4;
+      check('Phase E page-capture masks password input pixels', bmp[px] === 24 && bmp[px + 1] === 24 && bmp[px + 2] === 24, [bmp[px], bmp[px + 1], bmp[px + 2]]);
+      // AI off hides /handsfree and refuses toggle
+      settings.set('aiFeatures', { enabled: false });
+      await until(() => S("document.documentElement.dataset.epochAi === 'off'"));
+      check('Phase E AI off hides /handsfree command', await S("!commands().some(c => c.c === '/handsfree')"));
+      check('Phase E AI off refuses hands-free toggle', (await invoke('voice:handsfree-toggle', shell, {})).error === 'ai-off');
+      settings.set('aiFeatures', { enabled: true });
+      await until(() => S("document.documentElement.dataset.epochAi === 'on'"));
+    } finally {
+      await voiceRT.stopHandsFree(owner).catch(() => {});
+      actionServer.closeAllConnections?.();
+      await new Promise(resolve => actionServer.close(resolve));
+    }
   } finally {
     if (chat && tabs.has(chat)) await tabs.wcOf(chat).executeJavaScript('epochVoiceChat?.stop();true').catch(() => {});
     if (owner.dock && !owner.dock.webContents.isDestroyed()) await owner.dock.webContents.executeJavaScript('epochVoiceChat?.stop();true').catch(() => {});
