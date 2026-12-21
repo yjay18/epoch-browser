@@ -733,7 +733,7 @@ async function storeCall(wc, frame, op, arg) {
   const reg = of(P), id = arg && typeof arg.id === 'string' && crx.ID_RE.test(arg.id) ? arg.id : null;
   if (op === 'list') return { ok: true, items: storeItems(reg).map(storeInfo) };
   if (!id) return storeNo('invalid_id', 'Invalid id');
-  const it = reg.find(id);
+  const it = storeItems(reg).find(x => x.id === id); // §442: other kinds never reach store pages, not even by id
   if (op === 'status') return { ok: true, status: !it ? 'installable' : it.enabled ? 'enabled' : 'disabled' };
   if (op !== 'install' && op !== 'uninstall') return storeNo('unknown_error', 'Not supported');
   const st = storeTab(wc), now = Date.now();
@@ -1040,7 +1040,7 @@ if (require.main === module) {
     let r = await storeCall(wc, top(DETAIL), 'list');
     assert.deepEqual(r.items.map(x => [x.id, x.enabled, x.installType]), [[B, true, 'normal']]);
     assert.deepEqual([(await storeCall(wc, top(DETAIL), 'status', { id: A })).status, (await storeCall(wc, top(DETAIL), 'status', { id: B })).status,
-      (await storeCall(wc, top(DETAIL), 'status', { id: 'c'.repeat(32) })).status], ['installable', 'enabled', 'disabled']);
+      (await storeCall(wc, top(DETAIL), 'status', { id: 'c'.repeat(32) })).status], ['installable', 'enabled', 'installable']);
     // ids: 32 letters a-p only
     for (const bad of ['A'.repeat(32), 'q'.repeat(32), 'a'.repeat(31), 'a'.repeat(33), ' ' + 'a'.repeat(31), 42, null, { toString: () => A }])
       assert.equal((await storeCall(wc, top(DETAIL), 'install', { id: bad })).error, 'invalid_id', String(bad));
