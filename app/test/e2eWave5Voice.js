@@ -225,10 +225,16 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
       shell.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
       shell.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
       check('Phase E Escape in shell ends hands-free', !!await until(() => !voiceRT.handsFreeActive(owner) && !owner.handsFreeView));
-      // Real page-capture masking on password input
-      const shot = await require('../page-capture').capture(tabs.wcOf(actionTab));
-      const size = shot.getSize(), bmp = shot.toBitmap(), px = (Math.min(100, size.width - 1) + Math.min(40, size.height - 1) * size.width) * 4;
-      check('Phase E page-capture masks password input pixels', bmp[px] === 24 && bmp[px + 1] === 24 && bmp[px + 2] === 24, [bmp[px], bmp[px + 1], bmp[px + 2]]);
+      // Real page-capture masking on password input (wait by timer for dock-close resize to settle)
+      const pageCapture = require('../page-capture'), awc = tabs.wcOf(actionTab);
+      let shot;
+      for (let i = 0; i < 4 && !shot; i++) {
+        try { shot = await pageCapture.capture(awc); }
+        catch { await new Promise(r => setTimeout(r, 150)); }
+      }
+      const shotSize = shot?.getSize?.(), bmp = shot?.toBitmap?.();
+      const px = shotSize && bmp ? (Math.min(100, shotSize.width - 1) + Math.min(40, shotSize.height - 1) * shotSize.width) * 4 : -1;
+      check('Phase E page-capture masks password input pixels', !!shot && px >= 0 && bmp[px] === 24 && bmp[px + 1] === 24 && bmp[px + 2] === 24, { shotSize, pixel: px >= 0 ? [bmp[px], bmp[px + 1], bmp[px + 2]] : null });
       // AI off hides /handsfree and refuses toggle
       settings.set('aiFeatures', { enabled: false });
       await until(() => S("document.documentElement.dataset.epochAi === 'off'"));
