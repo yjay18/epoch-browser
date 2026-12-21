@@ -138,6 +138,8 @@ async function voice() {
     assert.equal(messages[1].model, 'gemini-live-1');
     assert.equal(rows.at(-1).provider, 'gemini');
     assert(Math.abs(rows.at(-1).usd - .00924) < 1e-10);
+    // An unexpected modality is priced at the audio rate instead of ending the call.
+    assert.deepEqual(require('../gemini-live').usage({ promptTokenCount: 10, promptTokensDetails: [{ modality: 'IMAGE', tokenCount: 10 }] }).audioIn, 10);
     assert(Math.abs(messages.at(-1).usd - .00924) < 1e-10);
     const ask = async (id, name = 'ask_agent', args = { goal: 'x' }) => {
       ws.emit({ toolCall: { functionCalls: [{ id, name, args }] } }); await tick();

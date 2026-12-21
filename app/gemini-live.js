@@ -90,9 +90,9 @@ function usage(u) {
     if (!Array.isArray(details) || details.length > 16) throw invalid();
     let audio = 0, text = 0;
     for (const d of details) {
-      if (d.modality === 'AUDIO') audio += count(d.tokenCount);
-      else if (d.modality === 'TEXT') text += count(d.tokenCount);
-      else throw invalid();
+      // Price any other modality at the audio rate; a usage report must never end the call.
+      if (d?.modality === 'TEXT') text += count(d.tokenCount);
+      else audio += count(d?.tokenCount);
     }
     // Reserve unclassified tokens at the higher rate.
     const extra = count((total ?? audio + text) - audio - text);
