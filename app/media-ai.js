@@ -98,6 +98,16 @@ function capabilities(P) {
     provider, providers, realtime: providers.includes('openai'), systemVoice: true };
 }
 
+function mediaOptions(P) {
+  const caps = capabilities(P), model = caps.imageGen && config.modelFor('imageModel', settings(P).imageModel, caps.providers);
+  const google = model && config.provider(model) === 'gemini';
+  const prices = google ? { ...PRICES,
+    imagePerSize: Object.fromEntries(SIZES.map(size => [size, interactions.imageEstimate(model)])),
+    editPerImage: interactions.imageEstimate(interactions.editModel, true)
+  } : PRICES;
+  return { ...caps, prices, transparent: caps.imageGen && (!google || model === interactions.editModel) };
+}
+
 // At most three active calls per profile, including the cap check; queued audio is bounded and abortable.
 const profiles = new Map(), reservations = new Map();
 const pendingSpend = () => [...reservations.values()].reduce((a, b) => a + b, 0);
@@ -130,7 +140,7 @@ async function gate(P, opts, signal, job, provider, usd) {
   if (!['ok', 'continue'].includes(verdict)) throw Object.assign(Error(), { mediaError: 'cap' });
 }
 function record(P, opts, model, usd, extra = {}) { deps().usage.record({ provider: 'openai', model, feature: opts.feature, profile: P.id, transient: !!P.incognito, inTokens: 0, outTokens: 0, usd, est: true, ...extra }); }
-async function post(P, opts, signal, job, route, body, model, estimate, read, e = openai(P)) {
+async function post(P, opts, signal, job, route, body, model, estimate, read, e) {
   if (!e.key) return failure('no-key');
   if (opts.isTest && !e.base.startsWith('http:')) return failure('api');
   await gate(P, opts, signal, job, e.provider, estimate);
@@ -164,7 +174,7 @@ function interact(P, opts, signal, job, endpoint, model, request) {
     if (usage) price(usage.usd, usage);
     const result = request.read(response);
     if (result.audio?.includes(endpoint.key) || result.png?.includes(endpoint.key)) throw Error();
-    return { ...result, usd: usage?.usd ?? request.estimate };
+    return { ...result, provider: endpoint.provider, usd: usage?.usd ?? request.estimate };
   }, endpoint);
 }
 // Keep words/sentences intact when possible; long unbroken text is split without dropping characters.
@@ -251,27 +261,38 @@ async function readImage(r, price) {
       && (u.input_tokens === undefined || u.input_tokens === text + image) && output > 0 && output <= u.output_tokens) {
     price(imageCost(text, image, output), { inTokens: text + image, outTokens: u.output_tokens, est: false });
   }
+  return { png: decodePng(b64), ...(textOk(j.data[0].revised_prompt, 4000) ? { revisedPrompt: j.data[0].revised_prompt } : {}) };
+}
+function decodePng(b64) {
   if (!textOk(b64, Math.ceil(MAX_IMAGE / 3) * 4) || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) throw Error();
-  const png = Buffer.from(b64, 'base64'); if (!png.length || png.length > MAX_IMAGE || png.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') throw Error();
-  return { png, ...(textOk(j.data[0].revised_prompt, 4000) ? { revisedPrompt: j.data[0].revised_prompt } : {}) };
+  const png = Buffer.from(b64, 'base64');
+  if (require('./image-source').sniff(png) !== 'image/png') throw Error();
+  return png;
 }
 function generateImage(P, opts = {}) {
   return run(P, opts, (signal, job) => {
     if (P.incognito || !imageOptions(opts) || !SIZES.includes(opts.size)) return failure('bad-input');
-    const model = settings(P).imageModel;
+    const { endpoint, model } = select(P, 'imageModel', settings(P).imageModel);
+    if (endpoint.provider === 'gemini') return interact(P, opts, signal, job, endpoint, model, interactions.image(model, opts, decodePng));
     // GPT Image returns b64_json by default; response_format is a DALL-E-only parameter.
-    return post(P, opts, signal, job, '/images/generations', { model, prompt: opts.prompt, size: opts.size, background: opts.background || 'opaque', quality: 'medium', output_format: 'png', n: 1 }, model, PRICES.imagePerSize[opts.size], readImage);
+    return post(P, opts, signal, job, '/images/generations', { model, prompt: opts.prompt, size: opts.size, background: opts.background || 'opaque', quality: 'medium', output_format: 'png', n: 1 }, model, PRICES.imagePerSize[opts.size], readImage, endpoint);
   });
 }
 function editImage(P, opts = {}) {
   return run(P, opts, (signal, job) => {
     const mime = mimeOf(opts.mime);
     if (P.incognito || !imageOptions(opts) || !bytesOk(opts.image, MAX_IMAGE) || !IMAGES.includes(mime) || opts.mask !== undefined && (!bytesOk(opts.mask, MAX_IMAGE) || opts.mask.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a')) return failure('bad-input');
+    const { endpoint } = select(P, 'imageModel', settings(P).imageModel);
+    if (!endpoint.key) return failure('no-key');
+    if (endpoint.provider === 'gemini') {
+      const model = interactions.editModel;
+      return interact(P, opts, signal, job, endpoint, model, interactions.image(model, opts, decodePng, mime));
+    }
     // The generator can favour speed. Edits always favour fidelity. The JSON body is the documented one for `store`.
     const model = 'gpt-image-2.6-sunburst', data = (bytes, type) => ({ image_url: `data:${type};base64,${Buffer.from(bytes).toString('base64')}` });
     const body = { model, prompt: opts.prompt, images: [data(opts.image, mime)], ...(opts.mask ? { mask: data(opts.mask, 'image/png') } : {}),
       size: opts.size || '1024x1024', background: opts.background || 'opaque', quality: 'medium', output_format: 'png', n: 1, store: false };
-    return post(P, opts, signal, job, '/images/edits', body, model, PRICES.editPerImage, readImage);
+    return post(P, opts, signal, job, '/images/edits', body, model, PRICES.editPerImage, readImage, endpoint);
   });
 }
 function see(P, opts = {}) {
@@ -341,7 +362,7 @@ function text(P, opts = {}) {
 }
 function estimateSee(P, count = 1) { const sel = visionChoice(P); return sel ? deps().providers.costOf({ provider: sel.id, model: sel.model, inTokens: 5096, outTokens: 2048, mode: 'paid' }) * count : 0; }
 const armMic = (webContents, ms = 5000) => require('./permissions').media.armMic(webContents, ms);
-module.exports = { estimateSee, armMic, capabilities, transcribe, speak, generateImage, editImage, see, text, textChoice, chunkText, abortProfile, PRICES, MAX_AUDIO, MAX_IMAGE, SIZES, _setBase, _setGeminiBase, _setDeps };
+module.exports = { estimateSee, armMic, capabilities, mediaOptions, transcribe, speak, generateImage, editImage, see, text, textChoice, chunkText, abortProfile, PRICES, MAX_AUDIO, MAX_IMAGE, SIZES, _setBase, _setGeminiBase, _setDeps };
 if (require.main === module) require('./test/wave5-base').selfcheck().catch(() => { process.stderr.write('media-ai self-check failed\n'); process.exitCode = 1; });
 
 // Realtime uses the same transport/key/cap boundary. The call registry is main-only, scoped to P, and never stores audio.

@@ -37,7 +37,7 @@ function register(ctx) {
     const token = typeof value === 'string' && session(sender).tokens.get(value);
     return !P.incognito || require('./incognito').aiOn(P) && !!token && token.P === P && token.operation === operation && token.until >= Date.now();
   };
-  ctx.handle('media:capabilities', (_p, { profile }) => ({ ok: true, ...media.capabilities(profile), prices: media.PRICES, symbols: { ...require('./data/media-symbols.json'), ...require('./data/voice-symbols.json') }, isTest: !!ctx.isTest }), SENDERS);
+  ctx.handle('media:capabilities', (_p, { profile }) => ({ ok: true, ...media.mediaOptions(profile), symbols: { ...require('./data/media-symbols.json'), ...require('./data/voice-symbols.json') }, isTest: !!ctx.isTest }), SENDERS);
   const action = (operation, method) => async (p, meta) => {
     const { profile: P, sender, W } = meta, s = session(sender);
     const privateReader = operation === 'speak' && sender === W?.readAloudView?.webContents && require('./read-aloud').privateAllowed(W);

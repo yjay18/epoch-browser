@@ -1,7 +1,7 @@
 // Synthetic Interactions requests, in-memory key slots and loopback HTTP. No devices or profile files.
 'use strict';
 const assert = require('node:assert/strict'), media = require('../media-ai'), config = require('../media-config');
-const { create, PCM } = require('./media-fake');
+const { create, PCM, PNG } = require('./media-fake');
 async function main() {
   const P = { id: 'media-fixture' }, saved = { ...config.DEFAULTS }, rows = [], gates = [];
   const providers = require('../providers'), keys = new Set([providers.slotOf('gemini')]);
@@ -68,6 +68,29 @@ async function main() {
     assert.equal(rows.at(-1).usd, .0007);
     server.interaction({ usage: null }); assert((await speak()).ok);
     assert(rows.at(-1).est && rows.at(-1).usd === gates.at(-1).usd);
+    const generate = (size, background) => media.generateImage(P, { feature: 'image', prompt: 'x'.repeat(12), size, background });
+    for (const [size, ratio] of [['1024x1024', '1:1'], ['1536x1024', '3:2'], ['1024x1536', '2:3']]) {
+      const made = await generate(size, 'transparent');
+      assert(made.png.equals(PNG));
+      assert.deepEqual(last(), { model: 'gemini-nano-banana-3', store: false, input: { length: 12 },
+        response_format: { type: 'image', image_size: '1K', aspect_ratio: ratio, mime_type: 'image/png', background: 'transparent' } });
+      assert.equal(server.requests.at(-1).headers['api-revision'], '2026-05-20');
+      assert.equal(rows.at(-1).usd, .00171); assert.equal(rows.at(-1).outTokens, 58);
+      assert.equal(gates.at(-1).usd, media.mediaOptions(P).prices.imagePerSize[size]);
+    }
+    saved.imageModel = 'gemini-3.1-flash-lite-image';
+    const count = server.requests.length;
+    assert(!media.mediaOptions(P).transparent);
+    assert.equal((await generate('1024x1024', 'transparent')).error, 'bad-input');
+    assert.equal(server.requests.length, count);
+    server.interaction({ usage: { total_input_tokens: 100, total_output_tokens: 60, total_thought_tokens: 10,
+      output_tokens_by_modality: [{ modality: 'TEXT', tokens: 10 }, { modality: 'IMAGE', tokens: 50 }] } });
+    assert((await generate('1024x1024')).ok);
+    assert.equal(last().model, saved.imageModel); assert(!last().response_format.background);
+    assert.equal(rows.at(-1).usd, .001555);
+    server.interaction({ usage: { total_input_tokens: 1, total_output_tokens: -1 } });
+    assert((await generate('1024x1024')).ok); assert(rows.at(-1).est);
+    assert.equal(rows.at(-1).usd, gates.at(-1).usd);
     assert((await media.speak({ ...P, incognito: true }, { text: 'x', feature: 'voice' })).ok); assert(rows.at(-1).transient);
     for (const override of [{ status: 'failed' }, { status: 'incomplete' }, { errors: [{ code: 'failed', message: key }] },
       { steps: [{ type: 'user_input', content: [{ type: 'text', text: '1' }] }] },
@@ -88,6 +111,8 @@ async function main() {
     keys.delete(providers.slotOf('gemini'));
     assert((await transcribe()).ok); assert.equal(server.requests.at(-1).model, 'gpt-transcribe');
     assert.equal(rows.at(-1).provider, 'openai'); assert.equal(saved.sttModel, 'gemini-transcribe-1');
+    assert((await generate('1024x1024')).ok); assert.equal(last().model, 'gpt-image-2.6-flare');
+    assert((await speak({ voice: 'Puck' })).ok); assert.equal(last().session.model, 'gpt-realtime-2.1-mini');
     console.log('Gemini media checks ok');
   } finally { globalThis.fetch = original; media._setDeps(null); media._setBase(null); media._setGeminiBase(null); await server.close(); }
 }
