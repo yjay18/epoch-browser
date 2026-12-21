@@ -218,13 +218,19 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
       check('Phase E hands-free restarts from shortcut', !!await until(() => voiceRT.handsFreeActive(owner) && owner.handsFreeView));
       await invoke('shortcuts:run', shell, { id: '/handsfree' });
       check('Phase E shortcut again ends hands-free', !!await until(() => !voiceRT.handsFreeActive(owner) && !owner.handsFreeView));
-      // Escape while shell has focus ends hands-free
+      // Escape in the shell stays with the bar; Escape on the floating control ends hands-free
       await invoke('shortcuts:run', shell, { id: '/handsfree' });
       await until(() => voiceRT.handsFreeActive(owner) && owner.handsFreeView);
       shell.focus();
       shell.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
       shell.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
-      check('Phase E Escape in shell ends hands-free', !!await until(() => !voiceRT.handsFreeActive(owner) && !owner.handsFreeView));
+      await new Promise(resolve => setTimeout(resolve, 120));
+      check('Phase E Escape in the shell keeps hands-free running', voiceRT.handsFreeActive(owner));
+      const control = owner.handsFreeView.webContents;
+      control.focus();
+      control.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+      control.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
+      check('Phase E Escape on the floating control ends hands-free', !!await until(() => !voiceRT.handsFreeActive(owner) && !owner.handsFreeView));
       // Real page-capture masking on password input (wait by timer for dock-close resize to settle)
       const pageCapture = require('../page-capture'), awc = tabs.wcOf(actionTab);
       let shot;

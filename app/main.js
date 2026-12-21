@@ -1992,7 +1992,7 @@ app.on('web-contents-created', (_e, wc) => {
       if (W.ghostView?.webContents !== wc) { e.preventDefault(); setGhosts(W, false); }
       return;
     }
-    if (owner && i.type === 'keyDown' && i.key === 'Escape' && require('./voice-realtime').handsFreeActive(owner) && (wc === owner.handsFreeView?.webContents || wc === owner.shellView?.webContents)) {
+    if (owner && i.type === 'keyDown' && i.key === 'Escape' && require('./voice-realtime').handsFreeActive(owner) && wc === owner.handsFreeView?.webContents) {
       e.preventDefault(); require('./voice-realtime').stopHandsFree(owner).catch(() => {}); return;
     }
     if (owner && i.type === 'keyDown' && i.key === 'Escape' && pluginHost.endTransition(P, 'skip', owner)) e.preventDefault();

@@ -194,8 +194,8 @@ wait for an on-screen Yes or No tap.
 Press **⌥⇧Space** (or run `/handsfree`, configurable in Settings › Keyboard) to start or end
 hands-free mode. It runs with the side chat closed and across tab switches behind a small floating
 control showing the state, **Mic on**, any pending **Yes**/**No** confirmation, and **End**. Press
-the shortcut again, choose **End**, or press **Escape** while the floating control or bar has focus
-to stop; **Escape** inside a web page still belongs to the page. With **Standard** saved,
+the shortcut again, choose **End**, or press **Escape** while the floating control has focus to stop;
+**Escape** in the address bar or a web page still belongs to them. With **Standard** saved,
 hands-free uses Realtime without changing your saved choice. It is hidden when AI is off, in Private
 windows, and when neither Realtime nor Live has a key.
 

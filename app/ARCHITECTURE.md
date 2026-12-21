@@ -15880,5 +15880,5 @@ floating `WebContentsView` (`shell/handsfree.html`, exact `'handsfree'` sender k
 `Listening`, `Standby`, `Speaking` or `Working`, `Mic on`, any pending Yes card with trusted Yes/No
 buttons, and End. Main relays Yes/No only from that window's shell or hands-free main frame to its
 dock session with exact token and expiry checks. The shortcut again, End, or Escape while the
-floating control or shell has focus ends the session; Escape inside a web page still belongs to the
-page.
+floating control has focus ends the session; Escape in the bar or a web page still belongs to them.
+Only `play` runs with a user gesture, so scrolling never hands the page a user activation.

@@ -483,7 +483,7 @@ function register(ctx) {
       if (!target) return bad('Open a web page first');
       try {
         const result = await require('./contents-wait').wait(target.wc,
-          () => target.wc.executeJavaScriptInIsolatedWorld(ACTION_WORLD, [{ code: `(${pageActionScript})(${JSON.stringify(args.action)})` }], true),
+          () => target.wc.executeJavaScriptInIsolatedWorld(ACTION_WORLD, [{ code: `(${pageActionScript})(${JSON.stringify(args.action)})` }], args.action === 'play'), // only play needs a user gesture
           { ms: 3000 });
         return result && typeof result === 'object' ? result : bad('Action could not run');
       } catch { return bad('Action could not run'); }

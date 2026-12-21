@@ -185,7 +185,7 @@ Epoch style for site captions defaults off and is separate from transcription. A
 
 ## Verification
 
-§441. Check schemas, tool gates, taint relaxation, allowlists, macOS shortcut reservations and hands-free relay refusals with `node test/voice-handsfree.js`. Hidden `voice` checks hands-free start/end (shortcut, End, Escape), side-chat close and tab-switch survival, Escape in web pages, Yes/No relay, `page-capture` masking and AI-off hiding.
+§441. Check schemas, tool gates, taint relaxation, allowlists, macOS shortcut reservations and hands-free relay refusals with `node test/voice-handsfree.js`. Hidden `voice` checks hands-free start/end (shortcut, End, Escape on the control), side-chat close and tab-switch survival, Escape kept by the shell and web pages, Yes/No relay, `page-capture` masking and AI-off hiding.
 
 §440. Check session instructions and voice selection with `node test/voice-live.js`, `node test/gemini-live.js`
 and `node test/wave5-voice.js`. Check reading bodies with `node test/wave5-base.js` and `node test/wave5-gemini.js`.
