@@ -2,7 +2,7 @@
 'use strict';
 (() => {
   const api = window.epochInternal, byId = id => document.getElementById(id), keys = window.EpochShortcuts;
-  let keywords = [], saved = {}, editing = null, recording = null, loaded = false;
+  let keywords = [], saved = {}, editing = null, recording = null, loaded = false, voiceRealtime = false;
   const node = (tag, cls, text) => { const n = document.createElement(tag); n.className = cls; if (text != null) n.textContent = text; return n; };
   const btn = (text, click) => { const b = node('button', 'btn quiet', text); b.type = 'button'; b.onclick = click; return b; };
   function renderKeywords() {
@@ -32,7 +32,7 @@
     if (prior) { prior.button.textContent = keys.label(prior.id, saved, api.platform); prior.button.removeAttribute('aria-pressed'); await api.settings.recordShortcut(false); }
   }
   function renderShortcuts() {
-    byId('shortcutRows').replaceChildren(...keys.rows.map(row => {
+    byId('shortcutRows').replaceChildren(...keys.rows.filter(row => row.id !== '/handsfree' || voiceRealtime).map(row => {
       const n = node('div', 'shortcut-row'), key = btn(keys.label(row.id, saved, api.platform), async () => {
         await stopRecording();
         const r = await api.settings.recordShortcut(true); if (!r.ok) return;
@@ -72,6 +72,11 @@
   api.on('settings:changed', ({ key, value }) => {
     if (key === 'siteKeywords') { keywords = value; renderKeywords(); }
     if (key === 'shortcuts') { saved = value; if (!recording) renderShortcuts(); }
+    if (key === 'aiFeatures' && loaded) window.epochMedia?.capabilities?.().then(c => { voiceRealtime = !!c?.realtime; if (!recording) renderShortcuts(); }).catch(() => {});
   });
-  api.settings.get().then(r => { if (!r.ok) return; keywords = r.settings.siteKeywords; saved = r.settings.shortcuts; loaded = true; renderKeywords(); renderShortcuts(); });
+  Promise.all([api.settings.get(), window.epochMedia?.capabilities?.().catch(() => null)]).then(([r, c]) => {
+    if (!r.ok) return;
+    keywords = r.settings.siteKeywords; saved = r.settings.shortcuts; voiceRealtime = !!c?.realtime; loaded = true;
+    renderKeywords(); renderShortcuts();
+  });
 })();

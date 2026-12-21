@@ -4,6 +4,7 @@
   const commands = typeof module !== 'undefined' ? require('./command-list') : EpochCommands;
   const rows = commands.filter(c => c.shortcut).map(c => ({ id: c.c, title: c.d, group: c.group || 'Navigation', default: c.shortcut, fallback: !!c.shortcutFallback }));
   const reserved = new Set(['CmdOrCtrl+Q', 'CmdOrCtrl+H', 'CmdOrCtrl+M', 'CmdOrCtrl+C', 'CmdOrCtrl+V', 'CmdOrCtrl+X', 'CmdOrCtrl+A', 'CmdOrCtrl+Z', 'CmdOrCtrl+Shift+Z', 'CmdOrCtrl+Alt+H']);
+  const macReserved = ['CmdOrCtrl+Space', 'Ctrl+Space'];
   function normalize(value) {
     if (typeof value !== 'string' || value.length > 80) throw new Error('Choose a key combination');
     const parts = value.split('+'), key = parts.pop(), mods = new Set();
@@ -36,7 +37,8 @@
     for (const [id, value] of Object.entries(saved)) {
       if (!rows.some(r => r.id === id)) throw new Error('Unknown shortcut'); out[id] = normalize(value);
     }
-    const used = new Map([...reserved].map(v => [physical(v, platform), 'a system shortcut']));
+    const blocked = platform === 'darwin' ? [...reserved, ...macReserved] : [...reserved];
+    const used = new Map(blocked.map(v => [physical(v, platform), 'a system shortcut']));
     // The alternate zoom-in key belongs to Zoom in too.
     if (effective('/zoom in', out, platform) === 'CmdOrCtrl+Plus') used.set(physical('CmdOrCtrl+=', platform), 'Zoom in');
     // defaults first, so a clash names the command that already has the key, not the one being changed

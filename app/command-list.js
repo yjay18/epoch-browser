@@ -305,12 +305,13 @@ const EpochCommands = [
   { c: '/art', d: 'Make art', secret: true },
   { c: '/describe images', d: 'Describe images on this page', secret: true },
   { c: '/talk', d: 'Talk to Epoch', secret: true, shortcut: 'Alt+Space', group: 'Voice' },
+  { c: '/handsfree', d: 'Hands-free', secret: true, shortcut: 'Alt+Shift+Space', group: 'Voice' },
   { c: '/read aloud', d: 'Read aloud', secret: true, shortcut: 'CmdOrCtrl+Alt+R', group: 'Voice' },
   { c: '/schedules', d: 'Schedules', category: 'AI', secret: true },
   { c: '/extensions', d: 'Extensions', secret: true },
   { c: '/restyle', d: 'Restyle this page', opt: 'change', secret: true }
 ];
-const AI_COMMANDS = new Set('/model|/key clear|/files|/watch|/dash new|/rewrite|/ask space|/summarise video|/teach|/run|/translate|/ask|/do|/tldr|/chat|/ghosts|/pause|/see|/usage|/key|/captions|/meeting notes|/screenshot ask|/sketch|/art|/describe images|/talk|/schedules|/restyle|/rehearse|/widget|/dash|/look|/lab|/skills|/memory'.split('|'));
+const AI_COMMANDS = new Set('/model|/key clear|/files|/watch|/dash new|/rewrite|/ask space|/summarise video|/teach|/run|/translate|/ask|/do|/tldr|/chat|/ghosts|/pause|/see|/usage|/key|/captions|/meeting notes|/screenshot ask|/sketch|/art|/describe images|/talk|/handsfree|/schedules|/restyle|/rehearse|/widget|/dash|/look|/lab|/skills|/memory'.split('|'));
 for (const row of EpochCommands) if (AI_COMMANDS.has(row.c)) row.ai = true;
 Object.defineProperty(EpochCommands, 'available', { value: (on, feedback = false) => EpochCommands.filter(row => (!['/lab', '/files'].includes(row.c) || (typeof process !== 'undefined' ? process.platform : (window.epoch?.platform || window.epochInternal?.platform)) !== 'win32') && (on || !row.ai) && (!row.feedback || feedback)) });
 Object.freeze(EpochCommands);

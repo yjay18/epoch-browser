@@ -342,6 +342,7 @@ function register(ctx, slotFor) {
     const own = sc === 'profile' || (sc === undefined && scopeOf(slot, profile) === 'profile');
     try { await set(k, slot, { ...(own ? { profile } : {}), inline: welcome === true }); }
     catch (e) { return fails(e, 'the key could not be saved'); }
+    ctx.keysChanged?.(profile);
     return { ok: true, set: true, scope: own ? 'profile' : 'shared' };
   }, 'both');
   ctx.handle('keys:clear', async ({ provider, scope }, { profile } = {}) => {
@@ -351,6 +352,7 @@ function register(ctx, slotFor) {
     const own = sc === 'profile' || (sc === undefined && scopeOf(slot, profile) === 'profile');
     try { await clear(slot, own ? { profile } : {}); }
     catch (e) { return fails(e, 'the stored key could not be removed'); }
+    ctx.keysChanged?.(profile);
     return { ok: true, set: !!keyFor(slot, profile), scope: scopeOf(slot, profile) };
   }, 'both');
 }

@@ -88,7 +88,7 @@
       sender.focus(); await sender.executeJavaScript("document.getElementById('cmd').focus();true");
       try { require('electron').Menu.sendActionToFirstResponder('startDictation:'); return { ok: true }; } catch { return bad(require('./dictation').HELP); }
     });
-    ctx.handle('voice:state', (_p, { profile }) => ({ ok: true, settings: playbackSettings(require('./settings-store').of(profile).get('media')), dictation: require('./dictation').capability().supported }), ['shell', 'chat']);
+    ctx.handle('voice:state', (_p, { profile }) => ({ ok: true, settings: playbackSettings(require('./settings-store').of(profile).get('media')), dictation: require('./dictation').capability().supported, realtime: !!require('./media-ai').capabilities(profile).realtime }), ['shell', 'chat']);
     ctx.handle('voice:engine', ({ engine }, { profile: P }) => {
       if (!['standard', 'realtime', 'live'].includes(engine)) return bad('Choose a voice engine');
       if (engine !== 'standard' && !require('./media-ai').capabilities(P).realtime) return { ok: false, error: 'no-key', message: 'Add an OpenAI or Gemini key in Settings › AI' };

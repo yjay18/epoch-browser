@@ -1,0 +1,18 @@
+/* Reuses the voice-pill floating palette and button shape in its own compact window view. */
+:root { --bg:#111113; --panel:#111113; --fg:#ecebe6; --muted:#8b8982; --line-strong:#ffffff30; --accent:#ff6a2b; --hover:#ffffff0c; --sans:Geist,sans-serif; --mono:'Geist Mono',monospace; --t-quick:140ms; --ease-out:cubic-bezier(.2,.8,.2,1); color-scheme:dark; }
+* { box-sizing:border-box; }
+body { margin:0; padding:0; background:transparent; color:var(--fg); font:13px var(--sans); overflow:hidden; }
+#handsFree { display:grid; gap:10px; height:100vh; align-content:center; padding:8px 14px; border-radius:999px; color:var(--fg); }
+#handsFree[data-phase=confirm] { border-radius:16px; padding:12px 14px; align-content:space-between; }
+.hf-row { display:flex; align-items:center; gap:10px; min-width:0; }
+#hfState { font-weight:500; white-space:nowrap; }
+#hfMic { color:var(--accent); font-size:12px; white-space:nowrap; }
+#hfMic[hidden], #hfConfirm[hidden] { display:none; }
+#hfEnd { margin-left:auto; }
+#hfConfirm { display:grid; gap:10px; }
+#hfQuestion { margin:0; overflow-wrap:anywhere; max-height:54px; overflow:auto; }
+.hf-actions { display:flex; gap:8px; justify-content:flex-end; }
+button { min-height:28px; border:1px solid var(--line-strong); border-radius:8px; padding:4px 10px; color:var(--fg); background:var(--hover); font:12px var(--sans); cursor:pointer; white-space:nowrap; }
+button:focus-visible { outline:2px solid var(--accent); outline-offset:-1px; }
+body.light { --bg:#f7f6f2; --panel:#f7f6f2; --fg:#171719; --muted:#64625e; --line-strong:#0000002e; --hover:#0000000a; color-scheme:light; }
+@media(prefers-reduced-motion:reduce) { #handsFree, button { transition:none; } }

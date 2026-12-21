@@ -2,6 +2,9 @@
 'use strict';
 const media = require('./media-ai');
 const owners = new WeakMap();
+const handsFree = new Map();
+const armedHandsFree = new WeakMap();
+let hfCtx = null;
 const ACTION_WORLD = 1045;
 const PAGE_ACTIONS = Object.freeze(['scroll_down', 'scroll_up', 'top', 'bottom', 'play', 'pause']);
 const SAFE_TAINTED_COMMANDS = new Set(['/new', 'back', 'forward', '/mute', '/unmute']);
@@ -83,38 +86,168 @@ function findOnPage(wc, text, signal) {
     catch { finish(bad('Find is unavailable on this page')); }
   });
 }
+function snapshotHandsFree(hf) {
+  const pending = hf.pending && hf.pending.until >= Date.now()
+    ? { text: hf.pending.text, token: hf.pending.tokenId }
+    : null;
+  return { ok: true, active: true, phase: hf.phase || 'working', micOn: !!hf.micOn, pending };
+}
+function layoutHandsFree(W) {
+  const hf = handsFree.get(W);
+  if (!hf || !W.handsFreeView || W.handsFreeView.webContents.isDestroyed() || W.win?.isDestroyed?.()) return;
+  const [width, height] = W.win.getContentSize();
+  const page = W.tabs?.viewOf?.(W.tabs.activeId?.())?.getBounds?.();
+  const left = page?.x ?? 0, areaW = Math.max(220, Math.min(width - left, page?.width || width));
+  const hasPending = !!(hf.pending && hf.pending.until >= Date.now());
+  const w = hasPending ? Math.min(420, Math.max(240, areaW - 32)) : Math.min(340, Math.max(220, areaW - 24));
+  const h = hasPending ? 148 : 52;
+  const x = Math.round(left + Math.max(0, (areaW - w) / 2));
+  const y = W.barBottom ? Math.max(0, height - (W.barH || 0) - h - 10) : (W.barH || 0) + 10;
+  W.handsFreeView.setBounds({ x, y, width: w, height: h });
+  W.handsFreeView.setVisible(W.tabs?.fullscreenId?.() == null);
+}
+function pushHandsFree(hf) {
+  if (!hf || hf.cancelled) return;
+  layoutHandsFree(hf.W);
+  const wc = hf.W?.handsFreeView?.webContents;
+  if (wc && !wc.isDestroyed()) wc.send('voice:handsfree-state', snapshotHandsFree(hf));
+}
+function syncPending(s) {
+  if (!s?.handsFree || !s.hf) return;
+  s.hf.pending = s.pending ? { text: s.pending.text, tokenId: s.pending.tokenId, until: s.pending.until } : null;
+  pushHandsFree(s.hf);
+}
+function destroyHandsFreeView(W) {
+  const view = W?.handsFreeView;
+  W.handsFreeView = W.handsFreeLayout = W.handsFreeRaise = null;
+  if (!view) return;
+  try { if (W.win && !W.win.isDestroyed()) W.win.contentView.removeChildView(view); } catch {}
+  try { if (!view.webContents.isDestroyed()) view.webContents.close(); } catch {}
+}
+function createHandsFreeView(W, hf) {
+  if (W.handsFreeView && !W.handsFreeView.webContents.isDestroyed()) return;
+  const { WebContentsView } = require('electron'), path = require('node:path');
+  const view = W.handsFreeView = new WebContentsView({
+    webPreferences: {
+      preload: path.join(__dirname, 'shell', 'preload-handsfree.js'),
+      sandbox: true, contextIsolation: true, nodeIntegration: false,
+      ...(hfCtx?.isTest ? { offscreen: true } : {})
+    }
+  });
+  view.setBackgroundColor('#00000000');
+  require('./profiles').tag(view.webContents, W.profile);
+  require('./looks').attach(view.webContents, W.profile, 'shell');
+  view.webContents.on('will-navigate', e => e.preventDefault());
+  view.webContents.on('will-redirect', e => e.preventDefault());
+  view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  view.webContents.on('did-finish-load', () => { if (handsFree.get(W) === hf && !hf.cancelled) pushHandsFree(hf); });
+  view.webContents.on('render-process-gone', () => { if (handsFree.get(W) === hf) void stopHandsFree(W); });
+  W.handsFreeLayout = () => layoutHandsFree(W);
+  W.handsFreeRaise = () => {
+    if (W.handsFreeView && !W.handsFreeView.webContents.isDestroyed() && !W.win?.isDestroyed?.()) {
+      W.win.contentView.addChildView(W.handsFreeView);
+      layoutHandsFree(W);
+    }
+  };
+  W.win.contentView.addChildView(view);
+  layoutHandsFree(W);
+  view.webContents.loadFile(path.join(__dirname, 'shell', 'handsfree.html')).catch(() => { if (handsFree.get(W) === hf) void stopHandsFree(W); });
+}
+async function stopHandsFree(W) {
+  if (!W) return { ok: true, active: false };
+  const hf = handsFree.get(W);
+  handsFree.delete(W);
+  destroyHandsFreeView(W);
+  if (!hf) return { ok: true, active: false };
+  hf.cancelled = true;
+  if (hf.wc) {
+    armedHandsFree.delete(hf.wc);
+    if (!hf.wc.isDestroyed?.()) {
+      hf.wc.send?.('voice:handsfree', { action: 'stop' });
+      hf.wc.setBackgroundThrottling?.(true);
+    }
+    await stopSender(hf.wc);
+  }
+  return { ok: true, active: false };
+}
+async function toggleHandsFree(W) {
+  if (!W || !hfCtx || W.win?.isDestroyed?.()) return bad('No window');
+  if (handsFree.has(W)) return stopHandsFree(W);
+  const settings = require('./settings-store');
+  if (!settings.aiOn()) return settings.AI_OFF;
+  if (W.profile?.incognito) return { ok: false, error: 'incognito', message: 'Unavailable in private windows' };
+  if (!media.capabilities(W.profile).realtime) return { ok: false, error: 'no-key', message: 'Add an OpenAI or Gemini key in Settings › AI' };
+  const hf = { W, P: W.profile, wc: null, phase: 'working', micOn: false, pending: null, cancelled: false };
+  handsFree.set(W, hf);
+  const wc = await hfCtx.ensureDock(W);
+  if (!wc || wc.isDestroyed?.() || handsFree.get(W) !== hf || hf.cancelled || !settings.aiOn() || W.profile?.incognito) {
+    if (handsFree.get(W) === hf) handsFree.delete(W);
+    return bad('Stopped');
+  }
+  hf.wc = wc;
+  await stopSender(wc);
+  if (handsFree.get(W) !== hf || hf.cancelled || wc.isDestroyed?.() || !settings.aiOn() || W.profile?.incognito) {
+    if (handsFree.get(W) === hf) handsFree.delete(W);
+    return bad('Stopped');
+  }
+  armedHandsFree.set(wc, hf);
+  wc.setBackgroundThrottling?.(false);
+  createHandsFreeView(W, hf);
+  wc.send?.('voice:handsfree', { action: 'start' });
+  return { ok: true, active: true };
+}
 function cancelPending(s) {
   const p = s?.pending;
   if (!p) return;
   s.pending = null;
   clearTimeout(p.timer);
   if (p.kind === 'browser-tool') p.answer(false);
+  syncPending(s);
 }
 async function stopSender(sender) {
   const s = owners.get(sender); if (!s) return;
   owners.delete(sender); s.ctrl.abort(); cancelPending(s); clearTimeout(s.closing); clearTimeout(s.hidden); clearInterval(s.caps);
   for (const [event, fn] of s.senderListeners) sender.removeListener(event, fn);
   for (const [event, fn] of s.listeners) s.W.win.removeListener(event, fn);
+  if (s.handsFree) {
+    if (!sender.isDestroyed?.()) sender.setBackgroundThrottling?.(true);
+    if (s.hf && handsFree.get(s.W) === s.hf) {
+      handsFree.delete(s.W); s.hf.cancelled = true; destroyHandsFreeView(s.W);
+    }
+  }
   if (s.callId) await media.realtimeHangup(s.P, { callId: s.callId });
 }
 function register(ctx) {
+  hfCtx = ctx;
   function live(sender, id) { const s = owners.get(sender); return s && s.callId && s.callId === id && !s.ctrl.signal.aborted ? s : null; }
   const notifyStop = async (sender, message) => { if (!sender.isDestroyed()) sender.send('voice:realtime-ended', { callId: owners.get(sender)?.callId, message }); await stopSender(sender); };
-  ctx.handle('media:realtime-connect', async ({ sdp, chatId, transcribeToken, speakToken, expectedModel }, meta) => {
+  ctx.handle('media:realtime-connect', async ({ sdp, chatId, transcribeToken, speakToken, expectedModel, handsFree: wantHandsFree }, meta) => {
     const { sender, profile: P, W } = meta;
     if (P.incognito && (!require('./media-ipc').privateUseAllowed(sender, P, 'transcribe', transcribeToken) || !require('./media-ipc').privateUseAllowed(sender, P, 'speak', speakToken))) return bad('Confirm this private voice session');
+    const hf = wantHandsFree === true ? armedHandsFree.get(sender) : null;
+    const isHandsFree = !!(hf && handsFree.get(W) === hf && !hf.cancelled && !P.incognito && sender === W.dock?.webContents);
+    if (hf && isHandsFree) armedHandsFree.delete(sender);
     const caps = media.mediaOptions(P), mode = caps.voiceMode;
     const model = mode === 'live' ? caps.liveModel : caps.realtimeModel;
     if (expectedModel !== undefined && expectedModel !== model) return bad('Voice settings changed');
     if (!model) return { ok: false, error: 'no-key', message: 'Add an OpenAI or Gemini key in Settings › AI' };
     const provider = require('./media-config').provider(model);
     const validOffer = model === 'gemini-live-1' ? sdp === undefined : typeof sdp === 'string' && sdp.length <= 128 * 1024 && /^v=0\r?\n/.test(sdp) && !sdp.includes('\0');
-    if (!validOffer || chatId !== undefined && (typeof chatId !== 'string' || !/^[a-f0-9]{16}$/.test(chatId))) return bad('Choose a valid voice session');
+    const startChatId = isHandsFree ? undefined : chatId;
+    if (!validOffer || startChatId !== undefined && (typeof startChatId !== 'string' || !/^[a-f0-9]{16}$/.test(startChatId))) return bad('Choose a valid voice session');
     // Revoke the previous owner synchronously, even while its provider hangup is in flight.
-    void stopSender(sender);
-    const s = { P, W, provider, model, mode, ctrl: new AbortController(), callId: null, chatId, transcribeToken, speakToken,
+    if (isHandsFree) {
+      // Keep the current hands-free registration alive across the pre-connect cleanup.
+      const prev = owners.get(sender);
+      if (prev) { prev.hf = null; void stopSender(sender); }
+    } else {
+      void stopSender(sender);
+    }
+    const s = { P, W, provider, model, mode, ctrl: new AbortController(), callId: null, chatId: startChatId, transcribeToken, speakToken,
+      handsFree: isHandsFree, hf: isHandsFree ? hf : null,
       store: Promise.resolve(), messages: new Map(), tools: new Set(), pending: null, listeners: [], senderListeners: [],
       lastUserTranscript: '', state: { tabTainted: false, dashboardTainted: false, viewTainted: false } };
+    if (isHandsFree) { hf.wc = sender; hf.phase = 'listening'; }
     owners.set(sender, s);
     const end = () => notifyStop(sender, 'Voice mode ended');
     sender.once('destroyed', end); sender.once('did-start-navigation', end); s.senderListeners.push(['destroyed', end], ['did-start-navigation', end]);
@@ -176,7 +309,19 @@ function register(ctx) {
   ctx.handle('media:realtime-heartbeat', (p, { sender }) => { const s = live(sender, p.callId); return authorised(s, sender) ? media.realtimeHeartbeat(s.P, p) : bad('That call ended'); }, 'chat');
   ctx.handle('media:realtime-visible', ({ visible }, { sender }) => {
     const s = owners.get(sender); if (!s || typeof visible !== 'boolean') return bad('That call ended');
+    // A hands-free session runs with the dock hidden; window hide/show owns its 60s timer.
+    if (s.handsFree) return { ok: true };
     clearTimeout(s.hidden); s.hidden = null; if (!visible) { s.hidden = setTimeout(() => notifyStop(sender, 'Voice mode stopped while hidden'), 60000); s.hidden.unref?.(); }
+    return { ok: true };
+  }, 'chat');
+  ctx.handle('media:realtime-state', ({ callId, phase, micOn }, { sender }) => {
+    const s = live(sender, callId);
+    if (!s || !s.handsFree || !s.hf || !authorised(s, sender)) return bad('That call ended');
+    if (phase !== undefined && !['listening', 'standby', 'speaking', 'working', 'thinking', 'confirm'].includes(phase)) return bad('Choose a voice state');
+    if (micOn !== undefined && typeof micOn !== 'boolean') return bad('Choose a mic state');
+    if (phase !== undefined) s.hf.phase = phase === 'thinking' || phase === 'confirm' ? 'working' : phase;
+    if (micOn !== undefined) s.hf.micOn = micOn;
+    pushHandsFree(s.hf);
     return { ok: true };
   }, 'chat');
   ctx.handle('media:realtime-transcript', (p, { sender }) => {
@@ -262,7 +407,7 @@ function register(ctx) {
         answered = true; clearTimeout(timer);
         req.signal?.removeEventListener('abort', onAbort);
         s.ctrl.signal.removeEventListener('abort', onAbort);
-        if (s.pending?.tokenId === token) s.pending = null;
+        if (s.pending?.tokenId === token) { s.pending = null; syncPending(s); }
         resolve(allow === true);
       };
       const onAbort = () => answer(false);
@@ -274,6 +419,7 @@ function register(ctx) {
       req.signal?.addEventListener('abort', onAbort, { once: true });
       s.ctrl.signal.addEventListener('abort', onAbort, { once: true });
       s.pending = { name, toolId, tokenId: token, until: Date.now() + ttl, text: question, timer, kind: 'browser-tool', answer, browserDone, bridge };
+      syncPending(s);
       settleNow({ ok: true, needsTap: true, token, text: question });
     });
     browser = require('./agent').browserTools({ profile: s.P, goal: ownerText, signal: s.ctrl.signal,
@@ -372,6 +518,7 @@ function register(ctx) {
       if (!prepared.route.destructive && (!s.state.tabTainted || safeAfterTaint(prepared.route))) return execute(s, plan, false);
     }
     const token = require('node:crypto').randomUUID(); s.pending = { ...plan, tokenId: token, until: Date.now() + (s.model === 'gemini-live-duplex-1' ? 12000 : 60000) };
+    syncPending(s);
     return { ok: true, needsTap: true, token, text: args[field] };
   }
   function wireGeminiPending(plan, cancel, reply, output) {
@@ -429,7 +576,7 @@ function register(ctx) {
     const plan = s?.pending;
     if (typeof allow !== 'boolean' || !plan || plan.tokenId !== token || plan.until < Date.now()) return bad('That command expired');
     if (!authorised(s, sender)) return bad('That call ended');
-    s.pending = null; clearTimeout(plan.timer);
+    s.pending = null; clearTimeout(plan.timer); syncPending(s);
     if (plan.kind === 'browser-tool') {
       const next = new Promise(resolve => { plan.bridge.settle = resolve; });
       const run = Promise.race([plan.browserDone.then(r => { const fn = plan.bridge.settle; plan.bridge.settle = null; fn?.(r); return r; }), next]);
@@ -465,5 +612,27 @@ function register(ctx) {
     return { ok: true };
   }
   ctx.handle('media:realtime-tool-confirm', ({ callId, token, allow }, { sender }) => settleConfirm(live(sender, callId), sender, token, allow), 'chat');
+  ctx.handle('voice:handsfree-toggle', (_p, { W }) => toggleHandsFree(W), 'shell');
+  ctx.handle('voice:handsfree-state', (_p, { W, profile: P }) => {
+    const hf = handsFree.get(W);
+    if (!hf || hf.P !== P || hf.cancelled) return { ok: true, active: false };
+    return snapshotHandsFree(hf);
+  }, ['shell', 'handsfree']);
+  ctx.handle('voice:handsfree-end', (_p, { W }) => stopHandsFree(W), ['shell', 'handsfree']);
+  ctx.handle('voice:handsfree-confirm', async ({ token, allow }, { W, profile: P, sender }) => {
+    if (P.incognito || !require('./settings-store').aiOn()) return bad('Unavailable');
+    if (sender !== W.shellView?.webContents && sender !== W.handsFreeView?.webContents) return { ok: false, error: 'forbidden' };
+    const hf = handsFree.get(W), wc = W.dock?.webContents, s = wc && owners.get(wc);
+    if (!hf || !s || !s.handsFree || s.hf !== hf || s.W !== W || s.P !== P || s.ctrl.signal.aborted || !authorised(s, wc)) return bad('That call ended');
+    const plan = s.pending;
+    if (typeof allow !== 'boolean' || !plan || plan.tokenId !== token || plan.until < Date.now()) return bad('That command expired');
+    const planToolId = plan.toolId;
+    const result = await settleConfirm(s, wc, token, allow);
+    if (webRTC(s) && owners.get(wc) === s && !wc.isDestroyed?.()) {
+      wc.send('voice:realtime-output', { callId: s.callId,
+        ...(result.needsTap ? { pending: { text: result.text, token: result.token } } : { toolDone: { toolId: planToolId, result } }) });
+    }
+    return { ok: true, ...(result.needsTap ? { pending: true } : {}) };
+  }, ['shell', 'handsfree']);
 }
-module.exports = { register, stopSender, active: sender => !!sender && owners.has(sender) };
+module.exports = { register, stopSender, toggleHandsFree, stopHandsFree, handsFreeActive: W => !!W && handsFree.has(W), active: sender => !!sender && owners.has(sender) };

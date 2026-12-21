@@ -24,6 +24,7 @@
   function paintCheat() {
     const q = filter.value.trim().toLowerCase(), groups = new Map();
     for (const row of window.EpochShortcuts.rows) {
+      if (row.id === '/handsfree' && !window.epochVoiceAvailable?.()) continue;
       if (q && !(row.title + ' ' + row.group + ' ' + window.EpochShortcuts.label(row.id, bindings, epoch.platform)).toLowerCase().includes(q)) continue;
       if (!groups.has(row.group)) groups.set(row.group, []); groups.get(row.group).push(row);
     }

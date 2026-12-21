@@ -1,0 +1,28 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Hands-free</title>
+<link rel="stylesheet" href="motion.css">
+<link rel="stylesheet" href="../pages/fonts.css">
+<link rel="stylesheet" href="handsfree.css">
+<link rel="stylesheet" href="materials/base.css">
+<link rel="stylesheet" href="materials/smoked.css">
+<link rel="stylesheet" href="materials/instrument.css">
+<link rel="stylesheet" href="materials/ink.css">
+<link rel="stylesheet" href="materials/phosphor.css">
+<body>
+<section id="handsFree" class="epoch-floating" role="region" aria-label="Hands-free" data-phase="working">
+  <div class="hf-row">
+    <span id="hfState" aria-live="polite">Working</span>
+    <span id="hfMic" hidden>Mic on</span>
+    <button type="button" id="hfEnd">End</button>
+  </div>
+  <div id="hfConfirm" hidden>
+    <p id="hfQuestion" aria-live="polite"></p>
+    <div class="hf-actions">
+      <button type="button" id="hfNo">No</button>
+      <button type="button" id="hfYes" class="epoch-primary">Yes</button>
+    </div>
+  </div>
+</section>
+<script src="handsfree.js"></script>
+</body></html>

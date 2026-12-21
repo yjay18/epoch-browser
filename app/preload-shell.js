@@ -16,7 +16,7 @@ const EVENTS = ['viz:bar', 'navigation:update', 'tabs:update', 'tabs:search-chan
   'tabs:edit-group', 'tabs:drag-preview',
   // Chrome extensions (ARCHITECTURE.md 31): the bar's action buttons, badges and the store's Add to Epoch
   'site-apps:edit', 'media:update', 'extensions:update', 'sidebar:update', 'sidebar:resize', 'sidebar:quick', 'sidebar:edit', 'reading:update', 'site-styles:update', 'shortcuts:update',
-  'write-ai:show', 'listen:error', 'image:card', 'voice:push', 'downloads:changed', 'external-apps:update', 'schedules:view']; // 70: AI where you type opens its card
+  'write-ai:show', 'listen:error', 'image:card', 'voice:push', 'voice:caps', 'downloads:changed', 'external-apps:update', 'schedules:view']; // 70: AI where you type opens its card
 // Every invoke resolves (never rejects) to { ok: true, ... } or { ok: false, error, message? }.
 const call = (channel, payload) => ipcRenderer.invoke(channel, payload);
 const prov = p => (typeof p === 'string' ? { provider: p } : {}); // provider omitted = the current one
@@ -42,7 +42,7 @@ if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.
   cite: { jump: (url, quote) => call('sources:jump', { url, quote }) }, // §205 (sources: is the data sources' key)
   readingListen: () => call('reading-list:listen', {}), // §197
   image: { screenshot: () => call('image:screenshot', {}), page: () => call('image:page', {}), describe: () => call('image:describe-page', {}), art: () => call('image:open-art', {}), action: (token, action, question) => call('image:card-action', { token, action, question }) },
-  voice: { prepare: text => call('voice:prepare', { text }), execute: (token, tapped) => call('voice:execute', { token, tapped }), state: () => call('voice:state', {}), dictation: () => call('voice:dictation', {}) },
+  voice: { prepare: text => call('voice:prepare', { text }), execute: (token, tapped) => call('voice:execute', { token, tapped }), state: () => call('voice:state', {}), dictation: () => call('voice:dictation', {}), handsFree: () => call('voice:handsfree-toggle', {}) },
   readAloud: { start: () => call('read-aloud:start', {}), stop: () => call('read-aloud:stop', {}) },
   navigation: { close: () => call('navigation:close', {}), promote: () => call('navigation:promote', {}), hover: (id, rect) => call('navigation:hover', { id, rect: box(rect) }), hideHover: () => call('navigation:hide-hover', {}) },
   archived: { list: text => call('archived:list', { text }), reopen: id => call('archived:reopen', { id }) },

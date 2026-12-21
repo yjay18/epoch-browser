@@ -278,7 +278,11 @@ Hidden `base,voice` cover saving a custom style, refusing a key, provider picker
 - [realtime-speech.js](../../realtime-speech.js) — Main-only, one tool-free Realtime response per reading chunk. No microphone or conversation history.
 - [shell/captions.css](../../shell/captions.css) — Native plates fill their views; the options popover is a separate tight view, never transparent padding.
 - [shell/captions.js](../../shell/captions.js) — Trusted native captions overlay. No page JS, HTML or audio reaches a model from this renderer.
+- [shell/handsfree.css](../../shell/handsfree.css) — Reuses the voice-pill floating palette and button shape in its own compact window view.
+- [shell/handsfree.html](../../shell/handsfree.html) — Markup for the floating hands-free control.
+- [shell/handsfree.js](../../shell/handsfree.js) — Compact hands-free floating control. Only trusted clicks send Yes, No or End back to main.
 - [shell/listen.js](../../shell/listen.js) — Chosen-tab recording indicators and owner entry points. This script lives only in Epoch&#39;s shell.
+- [shell/preload-handsfree.js](../../shell/preload-handsfree.js) — Only this small floating hands-free control receives state and confirmation actions for its own window.
 - [shell/preload-read-player.js](../../shell/preload-read-player.js) — Only this small trusted player can read the session text and highlight it. No browser, keys or model endpoints.
 - [shell/read-player.css](../../shell/read-player.css) — Styles for read player.
 - [shell/read-player.html](../../shell/read-player.html) — Markup for Read aloud.

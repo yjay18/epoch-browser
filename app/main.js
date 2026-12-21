@@ -663,6 +663,7 @@ function layout(W) {
   navigation.layout(W);
   W.listenLayout?.();
   W.readAloudLayout?.();
+  W.handsFreeLayout?.();
   raiseShell(W);
   send(W, 'layout:update', { ...options, railCollapsed, autoHide, fullscreen: W.winFs, pageLeft: left, pageRight: right, barHeight: W.barH, bookmarks: !!settings.of(W.profile).get('bookmarks')?.bar && !require('./presentation').onFor(W.profile), revealed: visibleH > 4 });
   pluginHost.layout(W.profile);
@@ -737,11 +738,9 @@ function setGhosts(W, open, recordings = null) {
   return open;
 }
 
-/** The chat side panel beside the current page: the same chat page, docked (?dock=1), with the chat preload. */
-function setDock(W, open) {
-  open = !!open && settings.aiOn() && !(W.profile.incognito && !incognito.aiOn(W.profile));
-  motion.snap(W.win);
-  if (open && !W.dock && alive(W)) {
+function ensureDock(W) {
+  if (!alive(W) || !settings.aiOn() || (W.profile.incognito && !incognito.aiOn(W.profile))) return null;
+  if (!W.dock) {
     const dock = W.dock = new WebContentsView({ webPreferences: { ...OFFSCREEN,
       ...(W.profile.incognito ? { session: incognito.uiSession(W.profile) } : {}),
       preload: path.join(__dirname, 'pages', 'preload-chat.js'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
@@ -759,9 +758,17 @@ function setDock(W, open) {
     raiseShell(W);
     W.dockNeedsLoad = true;
   }
+  return W.dock;
+}
+
+/** The chat side panel beside the current page: the same chat page, docked (?dock=1), with the chat preload. */
+function setDock(W, open) {
+  open = !!open && settings.aiOn() && !(W.profile.incognito && !incognito.aiOn(W.profile));
+  motion.snap(W.win);
+  if (open && alive(W)) ensureDock(W);
   W.dockEntering = !!open && !W.dockOpen && motion.enabled();
   W.dockOpen = !!open && !!W.dock;
-  if (!open) { W.dock?.webContents.send?.('voice:closed', {}); W.dock?.webContents.emit?.('epoch-chat-closed'); }
+  if (!open && !require('./voice-realtime').handsFreeActive(W)) { W.dock?.webContents.send?.('voice:closed', {}); W.dock?.webContents.emit?.('epoch-chat-closed'); }
   layout(W);
   if (W.dockNeedsLoad) { W.dockNeedsLoad = false; W.dock.webContents.loadURL(tabs.CHAT_URL + '?dock=1').catch(e => process.stderr.write(`chat panel load failed: ${e.message}\n`)); }
   if (W.dockOpen) W.dock.webContents.focus();
@@ -836,6 +843,7 @@ function raiseShell(W) {
   if (!alive(W) || !W.shellView) return;
   if (W.ghostsOpen && W.ghostView) { W.win.contentView.addChildView(W.ghostView); ghost.raisePeek(W.tabs); }
   W.listenRaise?.();
+  W.handsFreeRaise?.();
   sidebar.raise(W);
   W.win.contentView.addChildView(W.shellView);
   if (W.pageOnly && W.overlayOpen) {
@@ -928,7 +936,7 @@ const testNotification = () => SMOKE || SHOT ? notificationFixture : require('el
 const PASSIVE = new Set(['resume:list', 'tabs:search', 'bookmarks:list', 'history:search', 'ui:overlay', 'ui:bar-reveal', 'limiter:status', 'reading:state', 'tasks:list', 'shortcuts:get', 'reading-list:list', 'teach:state', 'routines:list', 'routines:runs', 'navigation:hover', 'navigation:hide-hover', 'google-signin:state', 'tabs:drag-move', 'tabs:drag-cancel',
   'replays:list', 'replays:frame', 'takeover:list', 'takeover:focus', 'ghosts:list', 'backup:status', 'chat:cancel-selection', 'chat:attach-image',
   'extensions:bar', 'extensions:list', 'sidebar:state', 'external-apps:state', 'feedback:status', 'commands:menu',
-  'trail:get', 'voice:state', 'downloads:list', 'settings:get', 'incognito:state', 'ai:providers', 'ai:models',
+  'trail:get', 'voice:state', 'voice:handsfree-state', 'downloads:list', 'settings:get', 'incognito:state', 'ai:providers', 'ai:models',
   'docs:lock', 'docs:update', 'docs:get', 'docs:list', 'draw:save', 'draw:get',
   'plugins:list', 'themes:get', 'looks:get', 'updates:status', 'profiles:list', 'sources:list', 'dashboards:list', 'dashboards:current', 'usage:get', 'home:state',
   'site:get', 'blocker:status', 'media:state', 'site-styles:state']);
@@ -946,6 +954,7 @@ function handle(channel, fn, from = 'shell') {
         if (f === 'shell') { if ((e.sender === X.navigationView?.webContents || e.sender === X.shellView.webContents || e.sender === X.tabRail?.webContents || e.sender === X.sidebarView?.webContents || e.sender === X.panelBar?.webContents || e.sender === X.panelDivider?.webContents || e.sender === X.performanceView?.webContents || e.sender === X.panelFrame?.webContents || X.tabs.isSplitter(e.sender)) && e.senderFrame === e.sender.mainFrame && internalPages.senderPage(e)?.startsWith('shell/')) { via = 'shell'; break; } }
         else if (f === 'notes-panel') { if (sidebar.isNotesSender(X, e)) { via = f; break; } }
         else if (f === 'schedules') { if (e.sender === X.schedulesView?.webContents && internalPages.senderPage(e) === 'pages/schedules-panel.html') { via = f; break; } }
+        else if (f === 'handsfree') { if (e.sender === X.handsFreeView?.webContents && e.senderFrame === e.sender.mainFrame && internalPages.senderPage(e) === 'shell/handsfree.html') { via = f; break; } }
         else if (f === 'read-player' ? e.sender === X.readAloudView?.webContents && internalPages.senderPage(e) === 'shell/read-player.html' : X.tabs.isInternalSender(e, f)) { via = f; break; }
       }
       if (via) { W = X; break; }
@@ -1560,6 +1569,7 @@ function buildMenu(target = focusedW()) {
         { label: 'New doc', click: on(W => { const r = require('./docs').newDoc(W); if (!r.ok) prompt(W, { kind: 'docs', origin: 'Notes', text: r.message, choices: [{ id: 'ok', label: 'OK' }], safe: 'ok' }); }) },
         { label: 'Take meeting notes', ...binding('/meeting notes'), click: on(W => { require('./captions').begin(W, 'sheet').then(r => { if (!r.ok) send(W, 'listen:error', r); }); }) },
         { label: 'Talk to Epoch', visible: settings.aiOn(), id: 'shortcut:/talk', click: on(W => send(W, 'voice:push', { toggle: true })) },
+        { label: 'Hands-free', ...binding('/handsfree'), ...((settings.aiOn() && !fsW?.profile.incognito && !!(fsW && require('./media-ai').capabilities(fsW.profile).realtime)) ? {} : { visible: false, accelerator: undefined }), click: on(W => { require('./voice-realtime').toggleHandsFree(W).catch(() => {}); }) },
         { label: 'Read aloud', ...binding('/read aloud'), click: on(W => require('./read-aloud').start(W).catch(() => {})) },
         { label: 'Downloads', ...binding('/downloads'), click: on(W => focusShell(W, 'downloads')) }
       ]
@@ -1710,6 +1720,29 @@ app.whenReady().then(async () => {
     layoutWindow: W => layout(W),
     openBrowser: P => openWindow(P),
     openVoiceChat: async W => { if (!setDock(W, true) || !W.dock) return; const wc = W.dock.webContents; if (wc.isLoading()) await new Promise(resolve => wc.once('did-finish-load', resolve)); },
+    ensureDock: async W => {
+      const dock = ensureDock(W);
+      if (!dock) return null;
+      const wc = dock.webContents;
+      if (W.dockNeedsLoad) {
+        W.dockNeedsLoad = false;
+        await wc.loadURL(tabs.CHAT_URL + '?dock=1').catch(e => process.stderr.write(`chat panel load failed: ${e.message}\n`));
+      } else if (wc.isLoading()) {
+        await new Promise(resolve => wc.once('did-finish-load', resolve));
+      }
+      if (wc.isDestroyed()) return null;
+      for (let i = 0; i < 40 && !wc.isDestroyed(); i++) {
+        if (await wc.executeJavaScript('!!window.epochVoiceChat', true).catch(() => false)) break;
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+      await wc.executeJavaScript('window.epochVoiceChat?.ready || null', true).catch(() => {});
+      return wc.isDestroyed() ? null : wc;
+    },
+    keysChanged: P => {
+      if (focusedW()?.profile === P) buildMenu();
+      const realtime = !!require('./media-ai').capabilities(P).realtime;
+      for (const W of windowsOf(P)) send(W, 'voice:caps', { realtime });
+    },
     // §184: a sketch goes to chat beside its page, as the bar's /restyle does, with the sketch picture attached
     chatWith: async (W, text, extra) => { if (!setDock(W, true) || !W.dock) return settings.AI_OFF; const wc = W.dock.webContents; if (wc.isLoading()) await new Promise(resolve => wc.once('did-finish-load', resolve)); return chatStore.of(W.profile).barSend(text, W.tabs, extra); }, // §201
     sketchToChat: async (W, text, selectionId) => { if (!setDock(W, true) || !W.dock) return settings.AI_OFF; const wc = W.dock.webContents; if (wc.isLoading()) await new Promise(resolve => wc.once('did-finish-load', resolve)); return chatStore.of(W.profile).barSend(text, W.tabs, { selectionId }); },
@@ -1781,6 +1814,7 @@ app.whenReady().then(async () => {
         require('./captions').stop(W);
         for (const wc of W.tabs.internalContents('chat')) require('./voice-realtime').stopSender(wc);
         if (W.dock) require('./voice-realtime').stopSender(W.dock.webContents); require('./voice-realtime').stopSender(W.shellView.webContents);
+        require('./voice-realtime').stopHandsFree(W).catch(() => {});
         require('./write-ai').close(P); require('./teach').pause(P);
       }
       if (key === 'shortcuts' || key === 'siteKeywords') { send(W, 'shortcuts:update', { value: settings.of(P).get('shortcuts'), siteKeywords: settings.of(P).get('siteKeywords') }); if (focusedW()?.profile === P) buildMenu(); }
@@ -1933,7 +1967,7 @@ app.on('web-contents-created', (_e, wc) => {
   });
   wc.on('before-input-event', (e, i) => {
     const P=profiles.ofWebContents(wc);
-    const owner = P && windowsOf(P).find(w => [w.shellView, w.tabRail, w.sidebarView, w.panelBar, w.panelDivider, w.performanceView, w.schedulesView, w.notesView, w.readAloudView, w.dock, ...w.panels?.values() || []].some(v => v?.webContents === wc) || w.tabs.idOf(wc) != null);
+    const owner = P && windowsOf(P).find(w => [w.shellView, w.tabRail, w.sidebarView, w.panelBar, w.panelDivider, w.performanceView, w.schedulesView, w.notesView, w.readAloudView, w.handsFreeView, w.dock, ...w.panels?.values() || []].some(v => v?.webContents === wc) || w.tabs.idOf(wc) != null);
     if (owner?.welcomeModal || owner?.feedbackModal) {
       // Keep native text editing, including paste into password fields, while other shortcuts pause.
       wc.setIgnoreMenuShortcuts(!((i.meta || i.control) && ['a', 'c', 'v', 'x', 'z'].includes(String(i.key).toLowerCase())));
@@ -1957,6 +1991,9 @@ app.on('web-contents-created', (_e, wc) => {
     if (W && i.type === 'keyDown' && i.key === 'Escape') {
       if (W.ghostView?.webContents !== wc) { e.preventDefault(); setGhosts(W, false); }
       return;
+    }
+    if (owner && i.type === 'keyDown' && i.key === 'Escape' && require('./voice-realtime').handsFreeActive(owner) && (wc === owner.handsFreeView?.webContents || wc === owner.shellView?.webContents)) {
+      e.preventDefault(); require('./voice-realtime').stopHandsFree(owner).catch(() => {}); return;
     }
     if (owner && i.type === 'keyDown' && i.key === 'Escape' && pluginHost.endTransition(P, 'skip', owner)) e.preventDefault();
   });

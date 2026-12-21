@@ -1543,6 +1543,7 @@ const commandHandlers = {
   '/close right': tabAct('close-right', r => '✓ Closed ' + plural(Number(r.closed) || 0, 'tab')),
   '/move window': tabAct('move-window', () => '✓ Moved to a new window'),
   '/talk': () => window.epochVoicePill?.toggle(),
+  '/handsfree': () => call(epoch.voice.handsFree()),
   '/read aloud': () => epoch.readAloud.start(),
   '/restyle': async text => { const r = await call(epoch.chat.ask('/restyle' + (text ? ' ' + text : ''))); if (!r.ok) echo(r.error === 'refused' && r.message || errText(r)); return r; }
 };
@@ -1573,10 +1574,15 @@ function setSources(list) {
 // The start page is the first source: its dashboards stay Epoch's (= start-page.CORE_COMMANDS), the rest are 'start-page'.
 const CORE_HOME = ['/work', '/personal', '/studio', '/home'];
 // Presentation only. Main still applies the current profile's policy to every invocation.
-const noPrivateCommand = new Set(['/import','/extensions','/resume','/recall','/key','/key clear','/lab','/files','/reading list','/reading save','/listen','/bookmark','/sidebar','/send to phone','/collect','/tile','/capture','/teach','/run','/schedules','/space delete','/space rename','/space new','/look','/art','/describe images']);
+const noPrivateCommand = new Set(['/import','/extensions','/resume','/recall','/key','/key clear','/lab','/files','/reading list','/reading save','/listen','/bookmark','/sidebar','/send to phone','/collect','/tile','/capture','/teach','/run','/schedules','/space delete','/space rename','/space new','/look','/art','/describe images','/handsfree']);
+let voiceRealtime = false;
+epoch.voice.state().then(r => { if (r?.ok) voiceRealtime = !!r.realtime; }).catch(() => {});
+epoch.on('voice:caps', d => { voiceRealtime = !!d?.realtime; });
+window.epochVoiceAvailable = () => !incog.on && voiceRealtime && document.documentElement.dataset.epochAi !== 'off';
 function commandVisible(row) {
   if (row.feedback && !feedbackAvailable) return false;
   if (incog.on && (noPrivateCommand.has(row.c) || row.source && row.source !== 'epoch')) return false;
+  if (row.c === '/handsfree' && !voiceRealtime) return false;
   const ai = document.documentElement.dataset.epochAi !== 'off' && (!incog.on || incog.ai);
   return ai || !(row.ai || row.category === 'AI' || EpochCommands.some(c => c.ai && (row.c === c.c || row.c.startsWith(c.c + ' '))));
 }
