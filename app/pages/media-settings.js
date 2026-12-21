@@ -17,19 +17,39 @@
     if (result.ok) { value = result.value; render(); status('Saved'); } else status(result.message || 'Settings could not save');
     return result;
   }
+  const option = (v, label) => { const o = document.createElement('option'); o.value = v; o.textContent = label; return o; };
+  function models() {
+    const available = capabilities?.providers || [];
+    $('mediaModelsTitle').hidden = $('mediaModels').hidden = !available.length;
+    $('mediaNaturalVoice').closest('label').hidden = !available.length;
+    for (const [key, choices] of Object.entries(config.MODELS)) {
+      const select = $(key);
+      select.replaceChildren();
+      for (const provider of available) {
+        const group = document.createElement('optgroup');
+        group.label = provider === 'gemini' ? 'Google Gemini' : 'OpenAI';
+        for (const model of choices) if (config.provider(model) === provider) group.append(option(model, model));
+        select.append(group);
+      }
+      select.value = config.modelFor(key, value[key], available) || '';
+    }
+  }
   function voices() {
-    const select = $('mediaVoice'), current = value?.voice || config.DEFAULTS.voice;
-    const option = (v, label) => { const o = document.createElement('option'); o.value = v; o.textContent = label; return o; };
-    select.replaceChildren(...config.VOICES.map(v => option(v, v[0].toUpperCase() + v.slice(1))));
+    if (!value) return;
+    const select = $('mediaVoice'), model = $('ttsModel').value;
+    const google = model && config.provider(model) === 'gemini';
+    const current = google && !value.voice.startsWith('system:') ? value.geminiVoice : value.voice;
+    const names = !model ? [] : google ? config.GEMINI_VOICES : config.VOICES;
+    select.replaceChildren(...names.map(v => option(v, v[0].toUpperCase() + v.slice(1))));
     const locals = window.speechSynthesis?.getVoices().filter(v => v.localService) || [];
     for (const voice of locals) select.append(option('system:' + voice.name, voice.name + ' · Mac'));
-    if (![...select.options].some(o => o.value === current)) select.append(option(current, current.replace(/^system:/, '') + ' · unavailable'));
-    select.value = current;
+    if (model || current.startsWith('system:')) select.value = current;
+    select.closest('label').hidden = !select.options.length;
   }
   function render() {
     if (!value) return;
     $('mediaNaturalVoice').checked = value.naturalVoice; $('mediaSpeed').value = value.speed; $('mediaSpeed').style.setProperty('--range-fill', ((value.speed - .75) / 1.25 * 100) + '%'); $('mediaSpeedValue').textContent = value.speed + '×';
-    voices(); for (const key of Object.keys(config.MODELS)) $(key).value = value[key];
+    models(); voices();
     renderSlots();
   }
   async function refresh() {
@@ -51,7 +71,7 @@
         const utterance = new SpeechSynthesisUtterance(sample); utterance.voice = voice; utterance.rate = value.speed; speaking = true;
         utterance.onend = utterance.onerror = () => { speaking = false; }; window.speechSynthesis.speak(utterance); return;
       }
-      const r = await media.speak({ text: sample, voice: value.voice, speed: value.speed, feature: 'voice' });
+      const r = await media.speak({ text: sample, speed: value.speed, feature: 'voice' });
       if (turn !== generation) return;
       if (!r.ok) { status(r.message); return; }
       player = window.EpochAudio.play(r.audio, { speed: value.speed }); await player.finished;
@@ -60,12 +80,17 @@
   };
   $('mediaAddKey').onclick = () => window.openSettingsSection('ai');
   $('mediaNaturalVoice').onchange = () => save({ naturalVoice: $('mediaNaturalVoice').checked });
-  $('mediaVoice').onchange = () => { stop(); save({ voice: $('mediaVoice').value }); };
+  $('mediaVoice').onchange = () => {
+    stop();
+    const voice = $('mediaVoice').value;
+    if (config.GEMINI_VOICES.includes(voice)) {
+      save({ geminiVoice: voice, ...(value.voice.startsWith('system:') ? { voice: config.DEFAULTS.voice } : {}) });
+    } else save({ voice });
+  };
   $('mediaSpeed').oninput = () => { $('mediaSpeed').style.setProperty('--range-fill', ((Number($('mediaSpeed').value) - .75) / 1.25 * 100) + '%'); $('mediaSpeedValue').textContent = $('mediaSpeed').value + '×'; };
   $('mediaSpeed').onchange = () => save({ speed: Number($('mediaSpeed').value) });
-  for (const [key, models] of Object.entries(config.MODELS)) {
-    for (const model of models) { const o = document.createElement('option'); o.value = model; o.textContent = model; $(key).append(o); }
-    $(key).onchange = () => save({ [key]: $(key).value });
+  for (const key of Object.keys(config.MODELS)) {
+    $(key).onchange = () => { if (key === 'ttsModel') stop(); save({ [key]: $(key).value }); };
   }
   api.on('keys:update', refresh);
   api.on('settings:changed', ({ key, value: next }) => { if (key === 'media') { value = next; render(); } });

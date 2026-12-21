@@ -4,16 +4,19 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, invoke, base }) => 
   const store = require('../settings-store').of(P0), media = require('../media-ai'), saved = store.get('media'), previous = tabs.activeId();
   let tab, web;
   try {
-    media._setDeps({ keys: { get: () => null } });
+    const presets = require('../providers'), keyed = new Set();
+    media._setDeps({ keys: { get: slot => keyed.has(slot) ? 'synthetic-media-key' : null } });
     tab = tabs.openSettings(); await loaded(tab); const wc = W(tab), run = js => wc.executeJavaScript(js, true);
     await run("openSettingsSection('media');true");
-    check('Wave 5 Base settings section renders', !!await until(() => run("!document.getElementById('s-media').hidden && document.getElementById('mediaVoice').options.length >= 10 && !!window.EpochMediaSettings")));
+    check('Wave 5 Base settings section renders', !!await until(() => run("!document.getElementById('s-media').hidden && !!document.querySelector('#media-voice [data-engine]') && !!window.EpochMediaSettings")));
     check('Wave 5 Base media follows AI and uses labelled image controls', await run("document.getElementById('s-media').dataset.page==='ai' && Number(document.getElementById('s-ai').style.order)+1===Number(document.getElementById('s-media').style.order) && document.querySelector('label[for=imageModel]').textContent.includes('Image model') && document.querySelector('#media-listen .media-controls') && document.getElementById('notesSaveTranscript').getAttribute('role')==='switch'"));
     check('Wave 5 Base settings show Add key without helper copy', !!await until(() => run("!document.getElementById('mediaProvider') && !document.getElementById('mediaSampleCost') && !document.getElementById('mediaAddKey').hidden && document.querySelector('#media-voice [data-engine=realtime]').hidden")));
+    check('Wave 5 Base hides unkeyed model groups and remote voices', await run("document.getElementById('mediaModels').hidden && !document.querySelector('#mediaModels option') && [...document.getElementById('mediaVoice').options].every(o=>o.value.startsWith('system:'))"));
+    const refresh = () => run("window.dispatchEvent(new Event('focus'));true");
+    keyed.add(presets.slotOf('openai')); await refresh();
+    await until(() => run("document.getElementById('ttsModel').value === 'gpt-realtime-2.1-mini'"));
     await run("document.getElementById('mediaVoice').value='coral';document.getElementById('mediaVoice').dispatchEvent(new Event('change'));true");
     check('Wave 5 Base settings save through IPC', !!await until(() => store.get('media').voice === 'coral'));
-    media._setDeps({ keys: { get: () => 'synthetic-media-key' } });
-    await run("window.dispatchEvent(new Event('focus'));true");
     check('Wave 5 Base keyed settings reveal Realtime without helper copy', !!await until(() => run("!document.getElementById('mediaProvider') && document.getElementById('mediaAddKey').hidden && !document.querySelector('#media-voice [data-engine=realtime]').hidden && !document.querySelector('#s-media small')")));
     check('Wave 5 Base offers current models and only Realtime voices', await run(`(() => {
       const ids = id => Array.from(document.getElementById(id).options, o => o.value).filter(v => !v.startsWith('system:')).join(',');
@@ -21,6 +24,25 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, invoke, base }) => 
         && ids('imageModel') === 'gpt-image-2.6-flare,gpt-image-2.6-sunburst' && ids('realtimeModel') === 'gpt-realtime-2.1,gpt-realtime-2.1-mini'
         && ids('mediaVoice') === 'marin,cedar,alloy,ash,ballad,coral,echo,sage,shimmer,verse' && ids('realtimeVoice') === ids('mediaVoice');
     })()`));
+    keyed.clear(); keyed.add(presets.slotOf('gemini')); await refresh();
+    check('Wave 5 Base Gemini alone offers three keyed roles, Kore and no Realtime', !!await until(() => run(`(() => {
+      const field = id => document.getElementById(id);
+      return field('sttModel').value === 'gemini-transcribe-1' && field('ttsModel').value === 'gemini-3.8-flash-tts'
+        && field('imageModel').value === 'gemini-nano-banana-3' && field('mediaVoice').value === 'Kore'
+        && [...field('mediaVoice').options].filter(o => !o.value.startsWith('system:')).length === 30
+        && [...document.querySelectorAll('#mediaModels option')].every(o=>o.value.startsWith('gemini-'))
+        && document.querySelector('#media-voice [data-engine=realtime]').hidden && !field('mediaModels').hidden;
+    })()`)));
+    const change = (id, value) => run(`(() => { const el = document.getElementById('${id}'); el.value = '${value}'; el.dispatchEvent(new Event('change')); return true; })()`);
+    await change('mediaVoice', 'Puck');
+    check('Wave 5 Base fallback voice does not overwrite the saved model or OpenAI voice', !!await until(() => {
+      const current = store.get('media');
+      return current.geminiVoice === 'Puck' && current.voice === 'coral' && current.ttsModel === 'gpt-realtime-2.1-mini';
+    }));
+    keyed.add(presets.slotOf('openai')); await refresh();
+    check('Wave 5 Base both keyed groups restore the saved reading voice', !!await until(() => run(`[...document.querySelectorAll('#mediaModels select')].every(el => [...el.children].map(g => g.label).join() === 'OpenAI,Google Gemini') && document.getElementById('mediaVoice').value === 'coral'`)));
+    await change('ttsModel', 'gemini-3.8-flash-lite-tts');
+    check('Wave 5 Base choosing a Gemini model restores its own voice', !!await until(() => run("document.getElementById('mediaVoice').value === 'Puck' && !document.getElementById('mediaVoice').querySelector('[value=coral]')")));
     const audio = await run(`(async()=>{let calls=0,sound=0;const before=navigator.mediaDevices.getUserMedia;const oldAudio=window.Audio;try{navigator.mediaDevices.getUserMedia=()=>{calls++;throw Error('real microphone');};window.Audio=function(){sound++;throw Error('real sound');};const c=await EpochAudio.openMic({});const fake=c.fake,dots=c.meter.children.length;c.close();await EpochAudio.play(new Uint8Array([1,2])).finished;return {calls,sound,fake,dots};}finally{navigator.mediaDevices.getUserMedia=before;window.Audio=oldAudio;}})()`);
     check('Wave 5 Base test audio never calls getUserMedia or plays sound', audio.calls === 0 && audio.sound === 0 && audio.fake && audio.dots === 5);
     web = tabs.create({ url: base + '/' }); await loaded(web);

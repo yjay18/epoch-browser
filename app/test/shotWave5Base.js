@@ -4,10 +4,10 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
   const plugins = require('../plugins').of(profile), media = require('../media-ai'), settings = require('../settings-store').of(profile), theme = plugins.data.theme, saved = settings.get('media'), previous = tabs.activeId();
   let tab, wc;
   try {
-    media._setDeps({ keys: { get: () => null } }); settings.set('media', require('../media-config').DEFAULTS);
+    media._setDeps({ keys: { get: () => 'synthetic-media-key' } }); settings.set('media', require('../media-config').DEFAULTS);
     tab = tabs.openSettings(); await loaded(tab); wc = tabs.wcOf(tab);
     await wc.executeJavaScript("openSettingsSection('media');true");
-    await until('Voice and images settings ready', () => wc.executeJavaScript("document.getElementById('mediaVoice').options.length >= 11 && !!document.querySelector('.media-section-icon svg')"));
+    await until('Voice and images settings ready', () => wc.executeJavaScript("document.getElementById('mediaVoice').options.length >= 10 && document.querySelectorAll('#ttsModel optgroup').length === 2 && !!document.querySelector('.media-section-icon svg')"));
     if (!await wc.executeJavaScript("!document.querySelector('#mediaProvider, #mediaSampleCost, #s-media .section-summary, #s-media small')")) throw Error('Voice and images contains helper copy');
     for (const mode of ['dark', 'light']) {
       plugins.configure({ theme: 'dot-' + mode });
