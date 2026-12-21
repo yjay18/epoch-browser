@@ -85,6 +85,113 @@ async function transcription() {
   present.add(providers.slotOf('openai')); saved.sttModel = 'gemini-transcribe-1';
   const both = await start(); assert(both.ok); both.stop(); assert(sockets.at(-1).closed);
 }
+async function voice() {
+  const { EventEmitter } = require('node:events'), authority = require('../voice-realtime');
+  const handlers = {}, events = [], messages = [], win = new EventEmitter();
+  const sender = Object.assign(new EventEmitter(), { isDestroyed: () => false, send(name, data) {
+    assert(!JSON.stringify(data).includes(key) && !JSON.stringify(data).includes(token));
+    if (name === 'voice:realtime-output') events.push(data);
+  } });
+  const W = { win, tabs: { list: () => ({ tabs: [] }), activeId: () => 1 } }, meta = { sender, profile: P, W };
+  const chat = require('../chat-store'), original = chat.of;
+  chat.of = () => ({ async voiceMessage(p) {
+    assert(!p.text.includes('sk-ant-'));
+    messages.push({ role: p.role, model: p.model, length: p.text.length, id: p.chatId, usd: p.usd });
+    return { ok: true, chatId: '0'.repeat(16), messageId: String(messages.length) };
+  } });
+  let calls = 0;
+  const ctx = { handle: (name, fn, source) => {
+    if (name.startsWith('media:realtime')) assert.equal(source, 'chat');
+    handlers[name] = fn;
+  }, useWindow: () => true, runVoiceAgent: async () => { calls++; return { ok: true }; } };
+  require('../voice-command').register(ctx); authority.register(ctx);
+  const connect = () => handlers['media:realtime-connect']({}, meta);
+  saved.realtimeModel = 'gemini-live-1'; saved.geminiVoice = 'Puck'; saved.realtimeMaxMinutes = 1;
+  const now = Date.now;
+  try {
+    assert.equal((await handlers['media:realtime-connect']({ sdp: 'v=0\r\n' }, meta)).ok, false);
+    capped = true; assert.equal((await connect()).error, 'cap'); capped = false;
+    const r = await connect(), ws = sockets.at(-1), { callId } = r;
+    assert(r.ok && r.provider === 'gemini' && r.mode === 'realtime' && !r.sdp && !JSON.stringify(r).includes(token));
+    assert.equal(ws.setup.model, 'models/gemini-live-1');
+    assert.deepEqual(ws.setup.generationConfig.responseModalities, ['AUDIO']);
+    assert.equal(ws.setup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, 'Puck');
+    assert.deepEqual(ws.setup.contextWindowCompression, { slidingWindow: {} });
+    assert.deepEqual(ws.setup.tools, ['browser_command', 'read_page', 'ask_agent'].map(n => [n, 'BLOCKING']));
+    const invoke = (name, p, who = sender) => handlers['media:realtime-' + name]({ ...p, callId }, { ...meta, sender: who });
+    assert(!(await invoke('audio', { audio: Buffer.alloc(40) }, {})).ok);
+    for (const n of [0, 3, 32002]) assert(!(await invoke('audio', { audio: Buffer.alloc(n) })).ok);
+    assert((await invoke('audio', { audio: Buffer.alloc(4096) })).ok);
+    assert.deepEqual(ws.frames, [4096]);
+    for (const name of ['tool', 'transcript', 'usage']) assert(!(await invoke(name, {})).ok);
+    const audio = { inlineData: { data: Buffer.alloc(4800).toString('base64'), mimeType: 'audio/pcm;rate=24000' } };
+    ws.emit({ serverContent: { inputTranscription: { text: 'sk-ant-' }, modelTurn: { parts: [audio, audio] } } });
+    assert.equal(events.at(-1).audio.byteLength, 4800);
+    ws.emit({ serverContent: { inputTranscription: { text: 'z'.repeat(45) }, outputTranscription: { text: 'y' } } });
+    const usageMetadata = { promptTokenCount: 1100, responseTokenCount: 600, promptTokensDetails: [
+      { modality: 'AUDIO', tokenCount: 1000 }, { modality: 'TEXT', tokenCount: 100 }], cacheTokensDetails: [{ modality: 'AUDIO', tokenCount: 100 }],
+      responseTokensDetails: [{ modality: 'AUDIO', tokenCount: 500 }, { modality: 'TEXT', tokenCount: 100 }] };
+    ws.emit({ usageMetadata, serverContent: { interrupted: true } });
+    assert(events.at(-1).interrupted);
+    await tick();
+    assert.equal(messages[0].length, '[hidden key]'.length); assert.equal(messages[1].id, '0'.repeat(16));
+    assert.equal(messages[1].model, 'gemini-live-1');
+    assert.equal(rows.at(-1).provider, 'gemini');
+    assert(Math.abs(rows.at(-1).usd - .00924) < 1e-10);
+    assert(Math.abs(messages.at(-1).usd - .00924) < 1e-10);
+    const ask = async (id, name = 'ask_agent', args = { goal: 'x' }) => {
+      ws.emit({ toolCall: { functionCalls: [{ id, name, args }] } }); await tick();
+    };
+    await ask('a'); const first = events.at(-1).pending.token;
+    assert(!calls && !ws.replies.length);
+    assert(!(await invoke('tool-confirm', { token: first, allow: true }, {})).ok);
+    await ask('b'); assert(!ws.replies.at(-1).ok && !calls);
+    ws.emit({ toolCallCancellation: { ids: ['a'] } }); assert.equal(events.at(-1).pending, null);
+    assert(!(await invoke('tool-confirm', { token: first, allow: true })).ok);
+    await ask('a'); assert(!ws.replies.at(-1).ok && !calls);
+    await ask('c'); const second = events.at(-1).pending.token;
+    assert((await invoke('tool-confirm', { token: second, allow: true })).ok);
+    assert.equal(calls, 1); assert.deepEqual(ws.replies.at(-1), { id: 'c', name: 'ask_agent', ok: true });
+    assert(!(await invoke('tool-confirm', { token: second, allow: true })).ok);
+    await ask('d', 'browser_command', { utterance: ['new', 'tab'].join(' ') });
+    assert(events.at(-1).pending.token);
+    await invoke('tool-confirm', { token: events.at(-1).pending.token, allow: false });
+    assert(!ws.replies.at(-1).ok);
+    win.emit('hide'); assert(!(await invoke('audio', { audio: Buffer.alloc(32) })).ok);
+    win.emit('show'); assert((await invoke('audio', { audio: Buffer.alloc(32) })).ok);
+    ws.emit({ goAway: { timeLeft: '1s' } }); await tick(); assert(ws.closed && !authority.active(sender));
+    assert(!(await invoke('audio', { audio: Buffer.alloc(32) })).ok);
+    assert((await connect()).ok); sender.emit('did-start-navigation'); assert(sockets.at(-1).closed);
+    const limit = await connect(); Date.now = () => now() + 61000;
+    assert.equal((await media.realtimeCheck(P, limit)).error, 'cap'); Date.now = now;
+    assert(sockets.at(-1).closed && !authority.active(sender));
+    assert((await connect()).ok); capped = true; sockets.at(-1).emit({ usageMetadata }); await tick(); capped = false;
+    assert(sockets.at(-1).closed && !authority.active(sender));
+    assert((await connect()).ok); sockets.at(-1).close(); await tick(); assert(!authority.active(sender));
+    const last = await connect(); assert((await handlers['media:realtime-hangup'](last, meta)).ok);
+    assert(!authority.active(sender) && sockets.at(-1).closed && win.listenerCount('hide') === 0);
+    assert(gates.every(g => g.provider === 'gemini' && g.stopOnCap));
+  } finally { Date.now = now; chat.of = original; await authority.stopSender(sender); }
+}
+async function playback() {
+  const nodes = [], context = { currentTime: 1, createBuffer(channels, size, rate) {
+    assert.equal(rate, 24000); assert.equal(channels, 1);
+    return { duration: size / rate, getChannelData: () => new Float32Array(size) };
+  }, createBufferSource() {
+    const node = { connect() {}, disconnect() {}, stop() { this.stopped = true; }, start(t) { this.time = t; } };
+    nodes.push(node); return node;
+  }, async close() { this.closed = true; } };
+  let released = 0;
+  const client = require('../pages/realtime-client').gemini({ createContext: () => context, state() {},
+    openMic: async opts => { assert.equal(opts.sampleRate, 16000); return { close() { released++; } }; } });
+  await client.listen();
+  const audio = new Uint8Array(4800);
+  client.event({ audio }); client.event({ audio });
+  assert.equal(nodes[1].time, 1.1); client.event({ interrupted: true }); assert(nodes.every(n => n.stopped));
+  client.event({ audio }); assert.equal(nodes[2].time, 1);
+  client.hide(); assert(nodes[2].stopped && released === 1);
+  client.stop(); client.event({ audio }); assert(context.closed && nodes.length === 3);
+}
 async function main() {
   const original = { fetch, WebSocket, setTimeout };
   globalThis.fetch = auth; globalThis.WebSocket = Socket;
@@ -96,7 +203,7 @@ async function main() {
     settings: { of: () => ({ get: () => saved }) },
     usage: { FEATURES: ['voice', 'captions'], capGate: async g => { gates.push(g); return capped ? 'stop' : 'ok'; }, record: r => rows.push(r) } });
   try {
-    await transcription();
+    await transcription(); await voice(); await playback();
   } finally { media.abortProfile(P); media._setDeps(null); Object.assign(globalThis, original); }
   console.log('Gemini Live checks ok');
 }

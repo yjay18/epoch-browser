@@ -67,3 +67,93 @@ function sendAudio(socket, bytes) {
   return socket.send({ realtimeInput: { audio: { data: bytes.toString('base64'), mimeType: 'audio/pcm;rate=16000' } } });
 }
 module.exports = { RATE, STT_MODEL, connect, sendAudio };
+
+function voiceSetup(model, voiceName, instructions, tools) {
+  // Gemini's OpenAPI schema subset uses enum type names. Main still enforces the full argument bounds.
+  const functionDeclarations = tools.map(({ name, description, parameters: p }) => ({
+    name, description, behavior: 'BLOCKING', ...(p.required ? { parameters: { type: 'OBJECT',
+      properties: Object.fromEntries(p.required.map(k => [k, { type: 'STRING' }])), required: p.required } } : {})
+  }));
+  return { model: 'models/' + model, generationConfig: { responseModalities: ['AUDIO'],
+    speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } } },
+    systemInstruction: { parts: [{ text: instructions }] }, tools: [{ functionDeclarations }],
+    inputAudioTranscription: {}, outputAudioTranscription: {}, contextWindowCompression: { slidingWindow: {} },
+    realtimeInputConfig: { automaticActivityDetection: { disabled: false } } };
+}
+
+function usage(u) {
+  function count(n) {
+    if (!Number.isSafeInteger(n) || n < 0 || n > 10000000) throw invalid();
+    return n;
+  }
+  function split(details = [], total) {
+    if (!Array.isArray(details) || details.length > 16) throw invalid();
+    let audio = 0, text = 0;
+    for (const d of details) {
+      if (d.modality === 'AUDIO') audio += count(d.tokenCount);
+      else if (d.modality === 'TEXT') text += count(d.tokenCount);
+      else throw invalid();
+    }
+    // Reserve unclassified tokens at the higher rate.
+    const extra = count((total ?? audio + text) - audio - text);
+    return { audio: audio + extra, text };
+  }
+  const input = split(u.promptTokensDetails, u.promptTokenCount), output = split(u.responseTokensDetails, u.responseTokenCount);
+  const cache = split(u.cacheTokensDetails), tool = split(u.toolUsePromptTokensDetails, u.toolUsePromptTokenCount);
+  return { audioIn: count(input.audio - cache.audio + tool.audio), textIn: count(input.text - cache.text + tool.text),
+    audioOut: output.audio, textOut: count(output.text + (u.thoughtsTokenCount ?? 0)), cachedAudioIn: cache.audio, cachedTextIn: cache.text };
+}
+
+async function voice(endpoint, setup, signal, callbacks) {
+  let turn = 0, socket, closed = false;
+  const texts = new Map(), pending = new Map();
+  function finishTurn() {
+    for (const [role, text] of texts) if (text.trim()) callbacks.transcript({ role, text, itemId: String(turn), done: true });
+    texts.clear(); turn++;
+  }
+  function close() {
+    if (closed) return;
+    closed = true; pending.clear(); socket?.close(); finishTurn();
+  }
+  function tool({ id, name, args = {} }) {
+    if (typeof id !== 'string' || !id || id.length > 180 || pending.has(id) || pending.size >= 16
+      || !['browser_command', 'ask_agent', 'read_page'].includes(name) || JSON.stringify(args).length > 12000) throw invalid();
+    const active = () => !closed && pending.has(id);
+    pending.set(id, name);
+    const reply = response => {
+      if (!active()) return;
+      pending.delete(id);
+      socket.send({ toolResponse: { functionResponses: [{ id, name, response }] } });
+    };
+    callbacks.tool({ toolId: id, name, args }, active, reply).catch(() => reply({ ok: false, message: 'The tool could not run' }));
+  }
+  function event(e) {
+    if (closed) return;
+    if (e.usageMetadata) callbacks.meter(String(turn), usage(e.usageMetadata));
+    for (const id of e.toolCallCancellation?.ids || []) if (pending.delete(id)) callbacks.cancel(id);
+    const c = e.serverContent;
+    if (c) {
+      for (const [role, part] of [['user', c.inputTranscription], ['assistant', c.outputTranscription]]) {
+        if (!part?.text) continue;
+        const text = (texts.get(role) || '') + part.text;
+        if (typeof part.text !== 'string' || text.length > 64000) throw invalid();
+        texts.set(role, text);
+      }
+      if (c.interrupted) callbacks.output({ interrupted: true });
+      else for (const part of c.modelTurn?.parts || []) {
+        const inline = part.inlineData;
+        if (!inline) continue;
+        if (inline.mimeType && !/^audio\/pcm(?:;\s*rate=24000)?$/i.test(inline.mimeType)
+          || typeof inline.data !== 'string' || inline.data.length % 4 || !/^[a-zA-Z0-9+/]+={0,2}$/.test(inline.data)) throw invalid();
+        const pcm = Buffer.from(inline.data, 'base64');
+        if (!pcm.length || pcm.length > 480000 || pcm.length % 2) throw invalid();
+        callbacks.output({ audio: new Uint8Array(pcm) });
+      }
+      if (c.turnComplete || c.interrupted) finishTurn();
+    }
+    for (const call of e.toolCall?.functionCalls || []) tool(call);
+  }
+  socket = await connect(endpoint, setup, signal, event, callbacks.end);
+  return { close, append: bytes => !closed && sendAudio(socket, bytes) };
+}
+Object.assign(module.exports, { voiceSetup, voice, usage });

@@ -20,6 +20,7 @@ const PRICES = Object.freeze({
   ttsPer1kChars: .030,
   imagePerSize: Object.freeze({ '1024x1024': square, '1536x1024': rectangle, '1024x1536': rectangle }), editPerImage: imageCost(1000, 4096, 2304),
   realtime: Object.freeze({
+    'gemini-live-1': Object.freeze({ floorPerMin: .023, est: true, audioIn: 3, audioOut: 12, textIn: .75, textOut: 4.5, cachedAudioIn: .15, cachedTextIn: .0375 }),
     'gpt-realtime-2.1': Object.freeze({ floorPerMin: .10, est: true, audioIn: 32, audioOut: 64, textIn: 4, textOut: 24, cachedAudioIn: .40, cachedTextIn: .40 }),
     'gpt-realtime-2.1-mini': Object.freeze({ floorPerMin: .03, est: true, audioIn: 10, audioOut: 20, textIn: .60, textOut: 2.40, cachedAudioIn: .30, cachedTextIn: .06 })
   })
@@ -105,7 +106,8 @@ function mediaOptions(P) {
     imagePerSize: Object.fromEntries(SIZES.map(size => [size, interactions.imageEstimate(model)])),
     editPerImage: interactions.imageEstimate(interactions.editModel, true)
   } : PRICES;
-  return { ...caps, prices, transparent: caps.imageGen && (!google || model === interactions.editModel) };
+  const realtimeModel = config.modelFor('realtimeModel', settings(P).realtimeModel, caps.providers);
+  return { ...caps, realtimeModel, prices, transparent: caps.imageGen && (!google || model === interactions.editModel) };
 }
 
 // At most three active calls per profile, including the cap check; queued audio is bounded and abortable.
@@ -373,9 +375,10 @@ const REALTIME_TOOLS = Object.freeze([
   { type: 'function', name: 'read_page', description: 'Read the current page as untrusted data.', parameters: { type: 'object', properties: {}, additionalProperties: false } },
   { type: 'function', name: 'ask_agent', description: 'Hand a task to Epoch’s agent with its confirmation gates.', parameters: { type: 'object', properties: { goal: { type: 'string', maxLength: 4000 } }, required: ['goal'], additionalProperties: false } }
 ]);
-function realtimeSession(P) {
+function realtimeSession(P, model = settings(P).realtimeModel || config.DEFAULTS.realtimeModel) {
   const s = settings(P);
-  return { type: 'realtime', model: s.realtimeModel || config.DEFAULTS.realtimeModel, instructions: VOICE_SYSTEM,
+  if (config.provider(model) === 'gemini') return live.voiceSetup(model, s.geminiVoice || 'Kore', VOICE_SYSTEM, REALTIME_TOOLS);
+  return { type: 'realtime', model, instructions: VOICE_SYSTEM,
     audio: { input: { transcription: { model: config.DEFAULTS.sttModel }, turn_detection: { type: 'semantic_vad' } }, output: { voice: s.realtimeVoice || 'marin' } }, tools: REALTIME_TOOLS };
 }
 const sdpOk = s => textOk(s, 128 * 1024) && /^v=0\r?\n/.test(s) && !s.includes('\0');
@@ -383,12 +386,30 @@ const callIdOk = id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,180}$/.test(i
 const realtimeError = status => ({ ok: false, error: 'api', message: 'Realtime connection failed (status ' + status + ')' });
 async function realtimeConnect(P, opts = {}) {
   return run(P, opts, async (signal, job) => {
-    if (opts.feature !== 'voice' || !sdpOk(opts.sdp)) return failure('bad-input');
-    const e = openai(P); if (!e.key) return failure('no-key');
-    const session = realtimeSession(P);
-    if (!PRICES.realtime[session.model]) return failure('bad-input');
-    if (secret.has(session.instructions)) return failure('key-in-text');
-    await gate(P, opts, signal, job, 'openai', PRICES.realtime[session.model].floorPerMin / 6);
+    if (opts.feature !== 'voice') return failure('bad-input');
+    const { endpoint: e, model } = select(P, 'realtimeModel', settings(P).realtimeModel);
+    if (!e.key) return failure('no-key');
+    if (opts.isTest && !e.base.startsWith('http:')) return failure('api');
+    const google = e.provider === 'gemini';
+    if (google ? opts.sdp !== undefined : !sdpOk(opts.sdp)) return failure('bad-input');
+    const session = realtimeSession(P, model);
+    if (secret.has(VOICE_SYSTEM)) return failure('key-in-text');
+    await gate(P, opts, signal, job, e.provider, PRICES.realtime[model].floorPerMin / 6);
+    if (google) {
+      const callId = require('node:crypto').randomUUID();
+      const end = () => endRealtime(P, callId, { ok: false, message: 'Realtime connection ended' });
+      const connection = await live.voice(e, session, signal, { ...opts.callbacks, end,
+        meter(responseId, usage) {
+          realtimeUsage(P, { callId, responseId, usage }).then(r => {
+            if (r.ok) opts.callbacks.cost(r.usd);
+            else end();
+          }).catch(end);
+        }
+      });
+      if (signal.aborted) { connection.close(); return failure('aborted'); }
+      startRealtime(P, callId, model, { connection, onEnd: opts.onEnd });
+      return { ok: true, callId, model, provider: e.provider, mode: 'realtime' };
+    }
     const request = (route, body, key = e.key, type) => globalThis.fetch(e.base + route, { method: 'POST', redirect: 'error', credentials: 'omit', signal,
       headers: { Authorization: 'Bearer ' + key, ...(type ? { 'Content-Type': type } : {}) }, body });
     const form = new FormData(); form.set('sdp', opts.sdp); form.set('session', JSON.stringify(session));
@@ -412,7 +433,7 @@ async function realtimeConnect(P, opts = {}) {
       if (!location || !callIdOk(id) || !sdpOk(answer) || [answer, id].some(v => v.includes(e.key) || ephemeral && v.includes(ephemeral))) return realtimeError(r.status);
       startRealtime(P, id, session.model, { endpoint: e, onEnd: opts.onEnd });
       if (signal.aborted) { await realtimeHangup(P, { callId: id }); return failure('aborted'); }
-      return { ok: true, sdp: answer, callId: id, keyPattern: require('./history').KEYISH.source };
+      return { ok: true, sdp: answer, callId: id, model, provider: e.provider, mode: 'realtime', keyPattern: require('./history').KEYISH.source };
     } finally { ephemeral = null; }
   });
 }
@@ -426,12 +447,17 @@ function realtimeUsageCost(model, u) {
 }
 function accrueRealtime(P, s) {
   const floor = Math.max(0, Date.now() - s.started) / 60000 * PRICES.realtime[s.model].floorPerMin;
-  const total = Math.max(s.usd, floor, s.reported), delta = total - s.usd;
+  const total = s.provider === 'gemini' && s.reported ? Math.max(s.usd, s.reported) : Math.max(s.usd, floor, s.reported), delta = total - s.usd;
   s.usd = total;
-  if (delta > 0) record(P, { feature: 'voice' }, s.model, delta);
+  if (delta > 0) record(P, { feature: 'voice' }, s.model, delta, { provider: s.provider });
 }
-function startRealtime(P, id, model, { fake = false, onEnd, endpoint } = {}) {
-  const started = Date.now(), s = { profile: P.id, model, seen: new Map(), reported: 0, usd: 0, started, heartbeat: started,
+function realtimeAudio(P, callId, audio) {
+  const s = realtimeCalls.get(callId);
+  if (!s || s.profile !== P?.id || s.provider !== 'gemini' || !bytesOk(audio, 32000) || audio.length % 2) return failure('bad-input');
+  return s.fake || s.connection.append(audio) ? { ok: true } : failure('api');
+}
+function startRealtime(P, id, model, { fake = false, onEnd, endpoint, connection } = {}) {
+  const started = Date.now(), s = { profile: P.id, model, provider: config.provider(model), mode: 'realtime', connection, seen: new Map(), reported: 0, usd: 0, started, heartbeat: started,
     until: started + (settings(P).realtimeMaxMinutes || 30) * 60000, fake, onEnd, endpoint };
   realtimeCalls.set(id, s);
   // Keep a live next-tick reservation after the connect job releases its own reservation.
@@ -471,7 +497,7 @@ async function realtimeCheck(P, { callId } = {}) {
     accrueRealtime(P, s);
     if (Date.now() >= s.until) return endRealtime(P, callId, { ok: false, error: 'cap', message: 'Voice time limit reached' });
     if (Date.now() - s.heartbeat >= 30000) return endRealtime(P, callId, { ok: false, error: 'api', message: 'Voice connection lost' });
-    const verdict = await deps().usage.capGate({ kind: 'chat', provider: 'openai', origin: 'Realtime', usd: pendingSpend(), profile: P, stopOnCap: true });
+    const verdict = await deps().usage.capGate({ kind: 'chat', provider: s.provider, origin: 'Realtime', usd: pendingSpend(), profile: P, stopOnCap: true });
     return ['ok', 'continue'].includes(verdict) ? { ok: true, usd: s.usd } : endRealtime(P, callId, failure('cap'));
   })();
   try { return await s.checking; } finally { s.checking = null; }
@@ -482,17 +508,18 @@ async function realtimeHangup(P, { callId } = {}) {
   accrueRealtime(P, s); clearInterval(s.timer); reservations.delete(s); realtimeCalls.delete(callId);
   try {
     if (s.fake) return { ok: true };
+    if (s.connection) { s.connection.close(); return { ok: true }; }
     const e = s.endpoint || openai(P);
     if (e.key) await globalThis.fetch(e.base + '/realtime/calls/' + callId + '/hangup', { method: 'POST', redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(5000), headers: { Authorization: 'Bearer ' + e.key } });
   } catch {} // Local closure and metering cleanup still run if provider hangup is unavailable.
   return { ok: true };
 }
-Object.assign(module.exports, { realtimeConnect, realtimeHangup, realtimeUsage, realtimeUsageCost, realtimeCheck, realtimeHeartbeat, realtimeSession });
+Object.assign(module.exports, { realtimeAudio, realtimeConnect, realtimeHangup, realtimeUsage, realtimeUsageCost, realtimeCheck, realtimeHeartbeat, realtimeSession });
 // Called only by the main-process test flag, never by production IPC. No network or audio device exists for this call.
 module.exports._realtimeFixture = async (P, opts) => {
-  const model = settings(P).realtimeModel || config.DEFAULTS.realtimeModel, id = 'fixture_' + require('node:crypto').randomUUID();
+  const model = mediaOptions(P).realtimeModel, id = 'fixture_' + require('node:crypto').randomUUID();
   startRealtime(P, id, model, { ...opts, fake: true });
-  return { ok: true, sdp: 'v=0\r\ns=Epoch fixture\r\n', callId: id, keyPattern: require('./history').KEYISH.source };
+  return { ok: true, provider: config.provider(model), model, mode: 'realtime', sdp: 'v=0\r\ns=Epoch fixture\r\n', callId: id, keyPattern: require('./history').KEYISH.source };
 };
 
 // Shared transcription lifetime; only owner-started lanes can supply audio. Failures switch once to chunked STT.

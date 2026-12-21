@@ -1699,7 +1699,7 @@ function create(c = {}) {
     let message = messageId && chat.messages.find(m => m.id === messageId && m.role === role && m.voice === 'realtime');
     if (!message) { message = { id: 'm' + hex(4), role, at: Date.now() }; chat.messages.push(message); }
     delete chat.contextWire; // a realtime transcript can revise the last message
-    Object.assign(message, { text, ...(realtime ? { voice: 'realtime' } : {}), ...(role === 'assistant' ? { provider: realtime ? 'openai' : provider, model: realtime ? model : ai.model, usd, est: true } : {}) });
+    Object.assign(message, { text, ...(realtime ? { voice: 'realtime' } : {}), ...(role === 'assistant' ? { provider: realtime ? require('./media-config').provider(model) : provider, model: realtime ? model : ai.model, usd, est: true } : {}) });
     if (tainted) message.tabTainted = message.dashboardTainted = true;
     if (done) delete message.streaming; else message.streaming = true;
     chat.at = Date.now(); if (done) persist();
