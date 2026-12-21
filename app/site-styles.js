@@ -72,7 +72,65 @@ function create({ profile: P, userData }) {
   };
 }
 const of = require('./profiles').scoped(create);
-async function guard(P, m, t, signal, frontOnly = false) {
+// Isolated world, only for a granted site-styles context read. A selector must identify
+// exactly this element and survive the CSS grammar (no escapes, > or pseudo-elements).
+function runningAnimations() {
+  const rows = [], targets = new Map(), simple = /^-?[a-z_][\w-]{0,62}$/i;
+  if (!document.getAnimations || typeof CSSAnimation === 'undefined') return rows;
+  let queries = 120;
+  const selectorFor = el => {
+    const unique = selector => {
+      if (--queries < 0) return false;
+      const matches = document.querySelectorAll(selector);
+      return matches.length === 1 && matches[0] === el;
+    };
+    if (simple.test(el.id) && unique('#' + el.id)) return '#' + el.id;
+    for (let i = 0; i < Math.min(4, el.classList.length); i++) {
+      const c = el.classList[i];
+      if (simple.test(c) && unique('.' + c)) return '.' + c;
+    }
+    let path = '', remaining = 256;
+    for (let node = el, depth = 0; node && depth < 6; node = node.parentElement, depth++) {
+      if (!simple.test(node.localName)) break;
+      let n = 1;
+      for (let prev = node.previousElementSibling; prev; prev = prev.previousElementSibling) {
+        if (!remaining--) return '';
+        n++;
+      }
+      path = node.localName + ':nth-child(' + n + ')' + (path ? ' ' + path : '');
+      if (path.length > 160) break;
+      if (unique(path)) return path;
+    }
+    return '';
+  };
+  for (const animation of document.getAnimations().slice(0, 120)) {
+    if (rows.length >= 20 || queries <= 0) break;
+    if (!(animation instanceof CSSAnimation) || animation.effect?.pseudoElement) continue;
+    const el = animation.effect?.target;
+    if (!el?.isConnected || el.getRootNode() !== document || el.closest('input,textarea,select,[contenteditable]')) continue;
+    if (!targets.has(el)) {
+      const s = getComputedStyle(el);
+      // CSS easing belongs to the individual keyframe intervals. effect.getTiming()
+      // can report linear even when the element's timing function is ease-in-out.
+      if (s.animationName.length > 2048 || s.animationDuration.length > 2048 ||
+          s.animationTimingFunction.length > 4096 || !/^[\w, -]+$/.test(s.animationName)) continue;
+      targets.set(el, { names: s.animationName.split(/,\s*/), durations: s.animationDuration.split(/,\s*/),
+        easings: s.animationTimingFunction.match(/[\w-]+(?:\([^()]*\))?/g) || [], next: 0 });
+    }
+    const target = targets.get(el), name = animation.animationName;
+    const i = target.names.indexOf(name, target.next);
+    if (i < 0) continue;
+    target.next = i + 1; // Paused entries still occupy a slot in the CSS lists.
+    if (animation.playState !== 'running' || name.length > 80) continue;
+    const duration = target.durations[i % target.durations.length], easing = target.easings[i % target.easings.length];
+    if (!duration || duration.length > 32 || !easing || easing.length > 160) continue;
+    target.selector ??= selectorFor(el);
+    if (target.selector) rows.push({ selector: target.selector, name, duration, easing });
+  }
+  return rows;
+}
+const guard = (_P, m, t, signal, frontOnly = false) => guardedPage(m, t, signal, frontOnly);
+async function guardedPage(m, t, signal, frontOnly, { animations = false } = {}) {
   if (signal?.aborted) bad('Stopped');
   if (!t || t.internal || t.isHome || t.error || !F.host(t.url)) bad('Open a web page to restyle');
   const wc = m.wcOf(t.id), pg = m.pageFor(t.id), url = t.url;
@@ -86,10 +144,17 @@ async function guard(P, m, t, signal, frontOnly = false) {
     if ((pg.frameUrls?.() || []).some(url => /^https?:/.test(url) && policy.refusal({ url }, sites))) bad('An embedded sign-in or payment page prevents site styles');
   };
   check();
-  const result = await pg.exec(`(${policy.guardedRead})(${JSON.stringify(url)},${JSON.stringify(sites)},(${policy.refusal}),false,()=>true,${JSON.stringify(require('./autofill').PAYMENT.source)})`);
+  const read = animations ? `(${runningAnimations})` : '()=>true';
+  const result = await pg.exec(`(${policy.guardedRead})(${JSON.stringify(url)},${JSON.stringify(sites)},(${policy.refusal}),false,${read},${JSON.stringify(require('./autofill').PAYMENT.source)})`);
   check();
   if (!result?.ok) bad('Site styles unavailable on sign-in, bank or payment pages');
-  return wc;
+  if (!animations) return wc;
+  const rows = Array.isArray(result.page) ? result.page : [];
+  return require('./tab-read-redaction').redactPage(rows).filter((row, i) => {
+    if (row.selector !== rows[i].selector || row.name !== rows[i].name) return false;
+    // Even a simple identifier can contain a forbidden stylesheet marker.
+    try { F.css(row.selector + '{animation-duration:1s}'); return true; } catch { return false; }
+  });
 }
 function view(s) {
   const host = F.host(s.wc.getURL()), state = of(s.P).state(host);
@@ -192,8 +257,15 @@ function ownerTurn(P, { m, t, text, signal, prompt, consent, read, canRead = () 
     }
     await preflight();
     if (op === 'context') {
-      const result = await read(); readGranted = true;
-      return require('./context-compact').boundPage({ ...result.page, host, css: store.get(host)?.css || '' }, readBudget);
+      const wc = m.wcOf(t.id), documents = require('./page-document'), token = documents.snapshot(wc);
+      const current = () => {
+        if (!canRead()) bad('Page reading is off');
+        if (m.wcOf(t.id) !== wc || !documents.current(wc, token)) bad('The page changed');
+      };
+      const result = await read(); current();
+      const animations = await guardedPage(m, t, signal, frontOnly, { animations: true }); current();
+      readGranted = true;
+      return require('./context-compact').boundPage({ ...result.page, animations, host, css: store.get(host)?.css || '' }, readBudget);
     }
     let unreviewed = false, binding;
     if (revise && !reviewing) {

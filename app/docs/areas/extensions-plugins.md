@@ -46,7 +46,7 @@ Validate packages and permissions before activation. Local plugin art receives n
 
 §227 adds the optional `material` token (`classic`, `smoked`, `instrument`, `ink`, `phosphor`): themes name core CSS, never supply material rules. Classic remains unchanged; `.starters-v6` adds the four starters once without replacing existing folders or changing the active theme. The four default to enabled when missing from saved profile entries, like the other starter themes, so automatic theme selection can use them immediately; saved enabled choices stay unchanged.
 
-§139's built-in Site styles apply runs the main-owned review loop. The skill supplies one complete stylesheet per owner turn; later same-turn apply calls cannot create additional review loops. External skills/plugins still cannot acquire owner-turn authority. See [restyle](internal-pages-docs.md).
+§139's built-in Site styles apply runs the main-owned review loop. The skill supplies one complete stylesheet per owner turn; later same-turn apply calls cannot create additional review loops. External skills/plugins still cannot acquire owner-turn authority. §444 updates `plugin-starters/skill-site-styles/instructions.md` for untrusted `context.animations` timing data and frozen-frame review. See [restyle](internal-pages-docs.md).
 
 §143 adds Home theme (Dotted or City), Shuffle and Pin in Looks, independent of colour/token Looks. Dotted overrides legacy plugin home/transition defaults; City selects Road. City controls/commands are hidden for Dotted. See [home themes](dashboards-widgets.md).
 

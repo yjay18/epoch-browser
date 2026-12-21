@@ -16,6 +16,8 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 
 ## Current rules
 
+§444. `shot.js` splits the 68-pass full sweep into four sequential chunks (`DEFAULT_SHOT_CHUNKS = 4`, `FULL_PASS_SPECS`, `parseChunk`, `shotChunks`) selected with `EPOCH_SHOT_CHUNK=k/n` without setting `EPOCH_SHOT_PASSES`; chunk `1/n` captures the five basic `1280x800` scenes, only chunk `n/n` runs `1440x900`, `pass46` and `pass5c` initialize `openrouter` when missing, and `e2e.js` runs all four chunks into one directory and checks the combined `EXPECTED_PNGS` inventory (extending outer `harness-timeout` to 2,400 s only for `shot`). `shot.js`, `e2e.js` and `test/run-parallel.js` count `MaxListenersExceededWarning` lines and report per-chunk counts, totals and top sources; `EPOCH_E2E_MAX_LISTENER_WARNINGS` enforces an optional cap (off by default). Extra Node regressions cover chunk partitioning and `pages/chat.js` draft/context races (`test/w9-shot-regressions.js`), failed permission saves with retry and simulated restart (`test/phase-a.js`), second-window isolation and tab-switch expiry for external-app offers (`test/w6-browse.js`), and two simultaneous chat tasks with steer/stop plus replay retention boundaries (`test/w6-chat.js`). `node test/restyle-motion.js` (in `test/checks.json`) tests the ten Restyle motion timing longhands, widget refusal, guarded animation sampling and frozen-frame review passes; hidden suite `restylemotion` (`test/e2eRestyleMotion.js`) checks computed motion timing and single-click Undo.
+
 §443. `node test/github-feed.js` (registered in `test/checks.json`) exercises GitHub regular and early transport over in-memory Duplex streams (no sockets or network), strict redirect/host/tag/filename refusals, Windows staging/write-refusal/tamper checks, draft-only `--github` and `--verify-only --no-build` release flows with mocked `gh`, optional VMP compatibility (§425), no-bridge enforcement and the `0.2.0 alpha` label. `test/release.js` adds focused GitHub config, `channelFeed`, `--github` CLI refusal and version/label regressions.
 
 §440. See [Voice and media](voice-media.md#verification) for request and Settings coverage. Use generated
@@ -199,6 +201,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/e2ePhase9.js](../../test/e2ePhase9.js) — Hidden phase 9 &#40;§212&#41;: pictures dropped or pasted into chat. A loopback model and fixture pictures only; the model setting is put back afterwards.
 - [test/e2eR4.js](../../test/e2eR4.js) — R4 hidden app checks. Voice uses a text-only fake host; native dictation remains unavailable.
 - [test/e2eRestyle.js](../../test/e2eRestyle.js) — Real chat dispatch and real DOM hit testing, with a loopback streaming model only. Runs hidden from e2e.js.
+- [test/e2eRestyleMotion.js](../../test/e2eRestyleMotion.js) — Hidden /restyle with a loopback page and scripted chat provider. No animation clock required.
 - [test/e2eSafe.js](../../test/e2eSafe.js) — Safe Browsing: real session interception and owner clicks; local feeds and a fake Google v4 service only.
 - [test/e2eScriptlets.js](../../test/e2eScriptlets.js) — Scriptlets &#40;ARCHITECTURE.md 33&#41;: &#96;&#35;&#35;+js&#40;...&#41;&#96; rules run Epoch&#39;s own scriptlets in a real page and its frames, before their scripts, through the…
 - [test/e2eSettingsGlass.js](../../test/e2eSettingsGlass.js) — Settings controls in the disposable native harness.
@@ -327,6 +330,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/real-keys-realtime.js](../../test/real-keys-realtime.js) — Opt-in paid probe only. A hidden receive-only peer exchanges SDP through main; no microphone or remote audio player.
 - [test/real-keys.js](../../test/real-keys.js) — Real-key test harness — BUILT IN PASS 4, NOT RUN IN THIS WORKFLOW. The main session runs it later, by hand. It reads &#126;/.config/epoch/test-keys.env…
 - [test/release.js](../../test/release.js) — Node-only build, config and one-command release regressions &#40;§243, §248, §251&#41;; runners are fakes and files disposable.
+- [test/restyle-motion.js](../../test/restyle-motion.js) — Synthetic page in an isolated VM, memory-only styles and identical masked captures. No Electron.
 - [test/restyle-review-script.js](../../test/restyle-review-script.js) — Scripted review responses for hidden loopback providers; never used by the product.
 - [test/run-checks.js](../../test/run-checks.js) — §222: &#96;npm run check&#96;. Runs test/checks.json one command at a time &#40;stops at the first failure, like &#96;&#38;&#38;&#96;&#41;. A check must end its output with a…
 - [test/run-parallel.js](../../test/run-parallel.js) — Adaptive parallel e2e runner &#40;ARCHITECTURE.md 113&#41;. Splits the suites of e2e.js into chunks &#40;whole dependency groups, balanced by…

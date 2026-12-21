@@ -48,6 +48,8 @@ translated renderers load the machine heavily:
 The quick Intel launch check is the same override with `test/electron-lock.sh npm run smoke`; it allows 5 min under Rosetta (§337).
 Use an absolute output directory for screenshots. See [shot.js](../shot.js) `EXPECTED_PNGS`
 for the current expected count; do not copy a count into documentation.
+`e2e.js`'s `shot` suite runs the full sweep as four sequential `EPOCH_SHOT_CHUNK=k/4` processes into one output directory (without setting `EPOCH_SHOT_PASSES`) and verifies the combined inventory. Manual `npm run shot -- <dir>` accepts `EPOCH_SHOT_CHUNK=k/n` to keep one process under `SHOT_TIMEOUT_MS`.
+`shot.js`, `e2e.js` and `test/run-parallel.js` count `MaxListenersExceededWarning` lines and report per-chunk counts, totals and top sources; set `EPOCH_E2E_MAX_LISTENER_WARNINGS=<n>` to fail above a threshold (off by default).
 `--no-shots` skips screenshot coverage; report that limitation explicitly.
 
 For steering, queued questions, approvals, site prompts, docked chat and Ghost tabs, set `EPOCH_SHOT_PASSES=passAgentControl` on the locked shot command. This opt-in pass stages synthetic tasks on loopback pages with no model or permission grant. It also checks the bar at 760px and Ghost tab controls down to 390px. Pair it with `asks,ui,chatui,yescards,mention,devtoolschat,pass6,phaseD,pass45` for real actions, focus, replay and delivery.
@@ -67,7 +69,7 @@ The runner expands a requested suite to its whole dependency group in serial ord
 | tabs-navigation | `tabpass,tabsfix,w6tabs,tabs2,browse,wave2nav,fs,w2apps,relaunch` |
 | chat-agent | `pass4,pass46,pass5b,pass6,context,wait,asks,permissions,chat,steps,markdown,chattabs,chatui,yescards,devtoolschat,stuck,ctx,tabsread,mention,bgread,titles` |
 | ghost-viewer | `phaseD,pass45,chatview,viewer2,bgread` |
-| internal-pages-docs | `notes16a,notes16b,notes16c,docs,notes,notespanel,draw,file,siterestyle,restyle,restyle2,phaseB` |
+| internal-pages-docs | `notes16a,notes16b,notes16c,docs,notes,notespanel,draw,file,siterestyle,restyle,restyle2,restylemotion,phaseB` |
 | privacy-blocking | `core,safe,scriptlets,w3guard,permissions,google,aimarked` |
 | profiles-spaces | `pass45,spaces,d1,migration,relaunch` |
 | downloads | `core,downloads,dl` |
@@ -214,3 +216,5 @@ Physical output and playback on real media services remain manual checks.
 The hidden `draw` suite covers Library search, placement and saved selections. Select `passDrawLibrary` with `EPOCH_SHOT_PASSES` for the light and dark Library captures.
 
 §330 checks the plotter score and projected geometry with the two paradox-act8 Node checks.
+
+§444 adds `node test/restyle-motion.js` (in `test/checks.json`) and hidden suite `restylemotion` (`test/e2eRestyleMotion.js`). Run `node test/run-parallel.js --serial --only restylemotion,restyle,restyle2,wdesign --no-shots` for native restyle motion and widget-filter coverage.

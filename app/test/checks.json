@@ -206,6 +206,7 @@
   "node test/w10-stt.js",
   "node test/w10-stt-regressions.js",
   "node test/w11-restyle.js",
+  "node test/restyle-motion.js",
   "node test/dotted.js",
   "node drawings.js",
   "node board-tools.js",

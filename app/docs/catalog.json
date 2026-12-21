@@ -855,6 +855,7 @@
         "test/e2ePhase9.js",
         "test/e2eR4.js",
         "test/e2eRestyle.js",
+        "test/e2eRestyleMotion.js",
         "test/e2eSafe.js",
         "test/e2eScriptlets.js",
         "test/e2eSiteSwitches.js",
@@ -965,6 +966,7 @@
         "test/real-keys-app.js",
         "test/real-keys-realtime.js",
         "test/real-keys.js",
+        "test/restyle-motion.js",
         "test/restyle-review-script.js",
         "test/run-checks.js",
         "test/run-parallel.js",
@@ -4891,6 +4893,16 @@
       "edges": [
         {"kind": "amends", "target": "285", "scope": "A sung word lights a star path or an orbital stream instead of drawing a second full line"},
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
+      ]
+    },
+    "444": {
+      "summary": "Split the full screenshot sweep into four EPOCH_SHOT_CHUNK runs, report MaxListenersExceededWarning counts with an optional cap, add Node regressions for chat drafts, permission saves, app offers and concurrent tasks/replays, and allow ten Restyle motion timing longhands with bounded running-animation sampling",
+      "areas": ["tests", "internal-pages-docs", "dashboards-widgets", "extensions-plugins"],
+      "edges": [
+        {"kind": "amends", "target": "113", "scope": "Run INLINE.shot as four sequential EPOCH_SHOT_CHUNK=k/4 processes inside the shot chunk while keeping full inventory verification"},
+        {"kind": "amends", "target": "337", "scope": "Report MaxListenersExceededWarning counts and top sources per chunk and in total with optional EPOCH_E2E_MAX_LISTENER_WARNINGS"},
+        {"kind": "amends", "target": "139", "scope": "Allow ten Restyle timing longhands and three easing functions, sample running CSS animations after granted context reads, and update skill review guidance"},
+        {"kind": "amends", "target": "165", "scope": "Keep widget and dashboard CSS stricter by rejecting animation- and transition- declarations explicitly"}
       ]
     },
     "443": {

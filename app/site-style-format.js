@@ -11,8 +11,12 @@ const PROPERTIES = new Set(('color background background-color background-image 
   + 'flex flex-direction flex-wrap flex-grow flex-shrink flex-basis align-items align-content align-self justify-content justify-items justify-self order '
   + 'list-style-type list-style-position color-scheme accent-color vertical-align object-fit appearance '
   + 'opacity visibility overflow overflow-x overflow-y text-overflow white-space text-shadow text-indent font-variant font-feature-settings '
+  + 'animation-duration animation-delay animation-timing-function animation-iteration-count animation-direction animation-play-state animation-fill-mode '
+  + 'transition-duration transition-delay transition-timing-function '
   + 'outline outline-color outline-width outline-style outline-offset cursor aspect-ratio object-position filter columns').split(' '));
 // Never position, z-index, transform, pointer-events or inset/top/left/right/bottom: they let a restyle lay one control over another.
+// Only retime the site's own effects. No shorthands, animation-name, transition-property or @keyframes.
+const EASINGS = ['cubic-bezier', 'steps', 'linear'];
 const FUNCTIONS = ['rgb', 'rgba', 'hsl', 'hsla', 'oklch', 'oklab', 'calc', 'min', 'max', 'clamp', 'repeat', 'minmax', 'fit-content', 'linear-gradient', 'radial-gradient', 'color-mix'];
 const FILTERS = ['blur', 'brightness', 'contrast', 'grayscale', 'saturate', 'opacity'];
 // Below 0.2 a control could be invisible yet still clickable.
@@ -61,8 +65,11 @@ function declarations(text, head, drop) {
         return 'none';
       });
       if (/url\s*\(/i.test(checked)) bad('External or unsupported image URL');
-      for (const m of checked.matchAll(/([\w-]+)\s*\(/g))
-        if (!FUNCTIONS.includes(m[1].toLowerCase()) && !(key === 'filter' && FILTERS.includes(m[1].toLowerCase()))) bad('Unsupported function');
+      for (const m of checked.matchAll(/([\w-]+)\s*\(/g)) {
+        const fn = m[1].toLowerCase();
+        if (!FUNCTIONS.includes(fn) && !(key === 'filter' && FILTERS.includes(fn)) &&
+            !(key.endsWith('-timing-function') && EASINGS.includes(fn))) bad('Unsupported function');
+      }
       const plain = value.replace(/\s*!\s*important\s*$/i, '');
       if (key === 'opacity' && faint(plain)) bad('Use opacity from 0.2 to 1');
       if (key === 'filter' && [...plain.matchAll(/opacity\s*\(([^)]*)\)/gi)].some(m => faint(m[1]))) bad('Use filter opacity from 0.2 to 1');

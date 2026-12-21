@@ -24,6 +24,8 @@ Keep product Docs separate from repository docs. Check exact installed directory
 
 ## Current rules
 
+§444. Restyle CSS (`site-style-format.js`) allows ten motion timing longhands (`animation-duration`, `animation-delay`, `animation-timing-function`, `animation-iteration-count`, `animation-direction`, `animation-play-state`, `animation-fill-mode`, `transition-duration`, `transition-delay`, `transition-timing-function`); only `*-timing-function` accepts `cubic-bezier()`, `steps()` and `linear()`. Shorthands, `animation-name`, `transition-property`, `@keyframes`, transforms, positioning and `z-index` stay refused. After a granted context read, `site-styles.js` runs a second document-checked `guardedPage` read to sample up to 20 running `CSSAnimation` entries from the first 120 (unique safe selectors only; skips pseudo-elements, editable fields, shadow trees and scripted effects), filters them through `redactPage` and `F.css`, and keeps the whole context within `readBudget`. `plugin-starters/skill-site-styles/instructions.md` treats `context.animations` as untrusted data and evaluates timing from CSS when hidden captures freeze frames.
+
 §443. `pages/ui-copy.js` exports `RELEASE_LABEL` (`'alpha'`) and `versionLabel(version)` as the single source of truth. About (`#aboutVersion` and Copy details), Settings update status (`#updateStatus`) and update history rows (`#updateHistory` `ready <version>`) display `alpha` beside the version; feedback reports keep the plain version from `package.json`.
 
 §427. Use the Aperture E for branded headings. Keep the embedded copy in settings.css in sync with pages/epoch-aperture.svg for pages that allow only data images.

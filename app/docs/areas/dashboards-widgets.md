@@ -16,6 +16,8 @@ Every value needs a real source. Keep executable code in Lab/plugin sandboxes. R
 
 ## Current rules
 
+§444. `widget-design-css.js` explicitly drops all `animation-` and `transition-` declarations so widgets and dashboards keep their stricter CSS filter after Restyle gained motion timing longhands.
+
 §433. A schedule’s page-change check can use a detached ghost in the tested space. Keep the five-minute minimum and site checks. Ordinary dashboard refresh still requires a window.
 
 §401. Dashboard refreshes use the exact sender window for both selection and the Open tabs widget. Background reads leave profile command routing unchanged and use read-only snapshots. Test this in test/pass5b.js and phaseD.

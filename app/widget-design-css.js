@@ -10,7 +10,10 @@
   const drop=s=>{if(!dropped.includes(s)&&dropped.length<12)dropped.push(s.slice(0,100));};
   const css=rules(value,(head,body)=>{if(body===null){drop(head);return '';}if(/[{}]/.test(body)){drop(head);return '';}
    const selectors=split(head,',').map(s=>s.trim()).filter(s=>{try{F.selector(s);if(/(?:^|[\s>+~,(])(?:html|body)(?=$|[\s.#:[>+~,)])/i.test(s)||/:root\b/i.test(s)||/(?:^|[^\w-]):(?:host|global|has)\b/i.test(s)||/^[>+~]/.test(s)||s.includes(':scope')&&!/^:scope(?:$|\s*>\s*[^+~]|\s+[^+~])/.test(s)){drop(s);return false;}return true;}catch{drop(s);return false;}});
-   const declarations=split(body,';').filter(d=>d.trim()).map(d=>{const key=d.slice(0,d.indexOf(':')).trim().toLowerCase();if(key==='backdrop-filter'){const v=d.slice(d.indexOf(':')+1).trim();if(backdrop(v))return 'backdrop-filter:'+v;drop(key);return '';}try{const clean=F.css('.x{'+d+'}'),match=typeof clean==='string'&&/\{([^{}]*)\}/.exec(clean);if(!match||!match[1].trim()){drop(key||'declaration');return '';}return match[1];}catch{drop(key||'declaration');return '';}}).filter(Boolean);
+   const declarations=split(body,';').filter(d=>d.trim()).map(d=>{const key=d.slice(0,d.indexOf(':')).trim().toLowerCase();
+    // Timing overrides belong only to site restyles.
+    if(/^(animation|transition)-/.test(key)){drop(key);return '';}
+    if(key==='backdrop-filter'){const v=d.slice(d.indexOf(':')+1).trim();if(backdrop(v))return 'backdrop-filter:'+v;drop(key);return '';}try{const clean=F.css('.x{'+d+'}'),match=typeof clean==='string'&&/\{([^{}]*)\}/.exec(clean);if(!match||!match[1].trim()){drop(key||'declaration');return '';}return match[1];}catch{drop(key||'declaration');return '';}}).filter(Boolean);
    return selectors.length&&declarations.length?selectors.join(',')+'{'+declarations.join(';')+'}':'';
   });return {css,dropped};
  }

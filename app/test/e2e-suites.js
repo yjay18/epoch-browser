@@ -96,6 +96,7 @@ const SUITES = [
   ['stuck', 'e2eW7Stuck.js', 'W7 Stuck checks ran to the end', 'chattail'],
   ['ctx', 'e2eW8Ctx.js', 'W8 Ctx checks ran to the end', 'chattail'],
   ['restyle2', 'e2eW8Restyle.js', 'W8 Restyle checks ran to the end', 'chattail'],
+  ['restylemotion', 'e2eRestyleMotion.js', 'Restyle motion checks ran to the end'],
   ['tabsread', 'e2eW8TabsRead.js', 'W8 Tabs read checks ran to the end'],
   ['mention', 'e2eW8Mention.js', 'W8 Mention checks ran to the end'],
   ['google', 'e2eW8Google.js', 'W8 Google checks ran to the end'], // includes W10 passkey fallback in a page and child frame
