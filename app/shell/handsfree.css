@@ -1,5 +1,5 @@
 /* Reuses the voice-pill floating palette and button shape in its own compact window view. */
-:root { --bg:#111113; --panel:#111113; --fg:#ecebe6; --muted:#8b8982; --line-strong:#ffffff30; --accent:#ff6a2b; --hover:#ffffff0c; --sans:Geist,sans-serif; --mono:'Geist Mono',monospace; --t-quick:140ms; --ease-out:cubic-bezier(.2,.8,.2,1); color-scheme:dark; }
+:root { --bg:#111113; --panel:#111113; --fg:#ecebe6; --muted:#8b8982; --line-strong:#ffffff30; --accent:#ff6a2b; --hover:#ffffff0c; --sans:Geist,sans-serif; --mono:'Geist Mono',monospace; --display: Doto, var(--sans); --t-quick:140ms; --ease-out:cubic-bezier(.2,.8,.2,1); color-scheme:dark; }
 * { box-sizing:border-box; }
 body { margin:0; padding:0; background:transparent; color:var(--fg); font:13px var(--sans); overflow:hidden; }
 #handsFree { display:grid; gap:10px; height:100vh; align-content:center; padding:8px 14px; border-radius:999px; color:var(--fg); }
