@@ -4875,6 +4875,14 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "432": {
+      "summary": "Put the address in the vertical tab rail and let New tab open a floating address and tab picker",
+      "areas": ["tabs-navigation", "shell-ipc", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "160", "scope": "Vertical New tab waits for a destination or explicit Home selection"},
+        {"kind": "amends", "target": "308", "scope": "Both rail widths provide address and New tab controls"}
+      ]
+    },
     "431": {
       "summary": "Hide AI-marked content using sites, HTTP-cache-only image tags and verified platform labels",
       "areas": ["privacy-blocking", "shell-ipc", "tests"],

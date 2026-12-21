@@ -15655,3 +15655,9 @@ Check with `node blocker.js`, `node safe-browsing.js`, `npm run check` and the h
   3. **Verified platform labels (`PLATFORM_RULES`)**: data table `{ host, item, mark }` limited strictly to public-page disclosures verified against live DOM (`youtube.com` watch `#movie_player` and shorts `#shorts-player` via `how-this-was-made-section-view-model a[href*="support.google.com/youtube/answer/15447836"]`; `pixiv.net` tag cards and artwork detail `main section figure` via `pixiv.help/hc/articles/11866167926809`).
 
 Check with `node ai-marked.js`, `npm run check` and the hidden `aimarked`, `safe`, `core`, `scriptlets`, `sitesw`, `w3guard` and `aioff` suites.
+
+## 432. Move the address into the vertical tab rail and let New tab switch tabs
+
+With vertical tabs, the rail shows the active host above the tabs, retaining the HTTP indicator. Its address button opens the full, selected URL for editing in the current tab, as does Open location. Both rail controls remain available as icons when collapsed. The shell moves its existing editor, suggestions and command list together on layout changes and owns the overlay, including when there are no matches. The narrow rail requests focus through the window's trusted shell IPC.
+
+New tab in the rail, the menu and its configurable shortcut start with an empty search field. Local tab titles and addresses from this window and space match immediately. The selected tab ID survives the arrival of history and bookmarks. Return submits the typed destination through the profile's usual URL and search rules. Choosing a tab activates it. Escape and outside dismissal leave the strip alone. An empty Return creates a regular Home tab. Horizontal tabs keep §160's immediate Home behavior. The picker uses search even if the ordinary field is in Ask mode.

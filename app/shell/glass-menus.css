@@ -16,7 +16,7 @@
 }
 
 /* ---------- the panel: smoked glass with a lit top edge, printed in dots at the rim ---------- */
-#menu#menu, #suggest#suggest, #commandPopover#commandPopover, #shieldMenu#shieldMenu {
+#addressFloat.open, #menu#menu, #suggest#suggest, #commandPopover#commandPopover, #shieldMenu#shieldMenu {
   border: 0; border-radius: 14px; color: var(--fg);
   background: linear-gradient(180deg,
     light-dark(color-mix(in srgb, #fff 70%, var(--bg)), color-mix(in srgb, var(--fg) 9%, var(--bg))),
@@ -42,6 +42,17 @@
 #suggest#suggest li[aria-selected="true"] .ico { color: var(--g-mark); filter: drop-shadow(0 0 3px color-mix(in srgb, var(--accent) 70%, transparent)); }
 #menu#menu li.sep::before { left: 10px; right: 10px; top: -5px; border-top: 1px dotted var(--g-rule); }
 #suggest#suggest .sw { border: 0; border-radius: 5px; background: var(--g-chip); box-shadow: var(--g-chip-shadow); }
+#addressFloat.open :is(#menu#menu, #suggest#suggest) {
+  position: relative; inset: auto; width: 100%; margin: 0; padding: 7px;
+  max-height: min(414px, calc(100vh - max(calc(var(--bar-h) + 10px), 17vh) - var(--bar-h) - 72px));
+  border-top: 1px solid var(--line); border-radius: 0; outline: none; background: none; box-shadow: none;
+}
+#addressFloat #suggest li { min-height: 41px; gap: 10px; font-size: 13px; }
+#addressFloat #suggest .sw { white-space: nowrap; }
+#addressFloat #suggest li[data-kind="tab"] .sw { color: var(--soft); }
+#addressFloat #suggest .t { max-width: 58%; min-width: 0; }
+#addressFloat #suggest .u { min-width: 0; }
+#addressFloat #suggest .mark.tab { height: 10px; width: 13px; border-radius: 3px; }
 
 /* ---------- the / catalog: a filter well, groups that open into islands, keycaps ---------- */
 #commandButton span { display: none; }

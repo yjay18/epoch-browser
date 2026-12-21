@@ -125,6 +125,7 @@ module.exports = async ({ P, check }) => {
   let expiry;
   const state = {
     askMode: false,
+    newAddress: false,
     PLACEHOLDER: 'Search or enter address · / for commands',
     FIND_PH: 'Find in page',
     keyPh: 'Key',
@@ -158,6 +159,11 @@ module.exports = async ({ P, check }) => {
     !classes.has('echo') && state.cmd.placeholder === state.PLACEHOLDER && state.echoEl.textContent === '',
     'Search default is inspected after normal feedback expiry'
   );
+  state.newAddress = true;
+  state.echo('Done');
+  expiry();
+  check(state.cmd.placeholder.includes('switch tabs'), 'the floating field restores its own placeholder');
+  state.newAddress = false;
   state.askMode = true;
   state.echo('Done');
   expiry();

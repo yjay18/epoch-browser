@@ -42,6 +42,9 @@ let tasks = [], paused = [];   // this profile's takeover tasks (TaskView[]) and
 let overlayPage = false;
 let agentBusy = false, overlayOn = false, keyMode = false, findMode = false;
 const active = () => tabs.find(t => t.id === activeId);
+const addressFloat = $('#addressFloat'), railAddress = $('#railAddress');
+const floating = () => addressFloat.classList.contains('open');
+let newAddress = false, addressEdit = 0;
 const norm = s => String(s).trim().toLowerCase().replace(/\s+/g, ' ');
 const isEditable = n => !!n && n.matches('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
 // Same as main's guard: a pasted key never becomes a search, an address, a suggestion or a prompt.
@@ -97,7 +100,7 @@ barMode.addEventListener('mousedown', e => e.preventDefault());   // the bar kee
 barMode.onclick = () => {
   setAskMode(!askMode);
   cmd.value = askMode ? '' : barText();   // Ask: an empty prompt; Search: the address, selected
-  if (document.activeElement === cmd) enterBar(); else cmd.focus();
+  if (document.activeElement === cmd) enterBar(); else focusEditor();
 };
 // Explicit addresses stay navigation in either mode. Words and sentences are Ask input only in Ask mode.
 const fileInput = text => /^(?:file:|~\/)/i.test(text) || text.startsWith('/') && text !== '/' && !['/time', ...commands().map(c => c.c.split(' ')[0]), ...homeCmds.map(c => c.c.split(' ')[0])].includes(text.split(/\s/)[0].toLowerCase());
@@ -131,7 +134,8 @@ function echo(text, ms = 2200) {
   echoTimer = setTimeout(unecho, ms);
 }
 function unecho() {
-  cmd.placeholder = askMode ? 'Ask Epoch…' : PLACEHOLDER; keyEl.placeholder = keyPh; findEl.placeholder = FIND_PH; term.classList.remove('echo'); echoEl.textContent = '';
+  cmd.placeholder = newAddress ? 'Search, enter an address or switch tabs' : askMode ? 'Ask Epoch…' : PLACEHOLDER;
+  keyEl.placeholder = keyPh; findEl.placeholder = FIND_PH; term.classList.remove('echo'); echoEl.textContent = '';
   if (tkEcho) { tkEcho = false; renderTakeover(); }
 }
 
@@ -153,9 +157,9 @@ function syncOverlay() {
   const blocking = window.epochFeedback?.active() || (window.epochWelcome?.tourOpen() || window.epochWelcome?.sheetOpen()) || window.epochConsent?.open() || window.epochExternalAppsUI?.open() || window.epochVoicePill?.open() || window.epochWave2?.sheetOpen() || $('#commandPopover')?.hidden === false || !menu.hidden || !panel.hidden || !suggest.hidden || !list.hidden || !profileMenu.hidden || !startPanel.hidden || !shieldMenu.hidden || !takeOverMenu.hidden
     || $('#imagePopover')?.hidden === false || $('#trailPopover')?.hidden === false || $('#phonePopover')?.hidden === false || $('#aiPopover')?.hidden === false || !tabSearch.hidden || $('#quickSettings')?.hidden === false || $('#panelEditor')?.hidden === false || !!drag?.overlay || $('#downloadsPanel')?.hidden === false;
   const pageOpen = !!window.epochWave2?.pageOpen() || !!window.epochWave3Import?.pageOpen();
-  const pageOnly = !blocking && pageOpen, want = !!blocking || pageOpen;
+  const pageOnly = !blocking && !floating() && pageOpen, want = !!blocking || floating() || pageOpen;
   document.body.classList.toggle('overlay', want);
-  document.body.classList.toggle('dimmed', window.epochConsent?.open() || !panel.hidden || !startPanel.hidden || !tabSearch.hidden || window.epochWave2?.sheetOpen() || $('#panelEditor')?.hidden === false);
+  document.body.classList.toggle('dimmed', floating() || window.epochConsent?.open() || !panel.hidden || !startPanel.hidden || !tabSearch.hidden || window.epochWave2?.sheetOpen() || $('#panelEditor')?.hidden === false);
   document.body.classList.toggle('pane-drop', !!drag?.overlay);   // the panes stay undimmed under a pane drop's outline
   if (want) {
     clearTimeout(overlayClose); overlayClose = 0;
@@ -870,6 +874,17 @@ function restoreBar(leaving) { const t = active(); shown = { id: t?.id || 0, url
 function renderNav() {
   window.epochReading?.sync();
   const t = active();
+  if (isRail) {
+    const url = barText();
+    let display = url;
+    try {
+      const u = new URL(url);
+      if (u.protocol === 'https:' || u.protocol === 'http:') display = (u.protocol === 'http:' ? 'http://' : '') + u.host;
+    } catch {}
+    railAddress.querySelector('span').textContent = display || 'Search or enter address';
+    railAddress.title = (display || 'Open location') + shortcutText('  ⌘L');
+    railAddress.setAttribute('aria-label', display ? 'Open location, ' + display : 'Open location');
+  }
   $('#back').disabled = !t?.canGoBack; $('#forward').disabled = !t?.canGoForward; reloadBtn.disabled = !t;
   const loading = !!t?.loading, say = loading ? 'Stop loading' : 'Reload';
   reloadBtn.querySelector('use').setAttribute('href', loading ? '#g-stop' : '#g-reload');
@@ -897,6 +912,7 @@ function renderNav() {
   if (z !== 100) zoomBtn.textContent = z + '%';
   // Focus protects edits on this tab only; keyboard/programmatic switches can leave the shell focused.
   if ((t?.id || 0) !== shown.id) {
+    if (floating()) dismissAddress();
     submitted = false; closeSuggest(); closeMenu();
     restoreBar();
   } else if (document.activeElement !== cmd && t?.url !== shown.url) restoreBar();
@@ -904,38 +920,81 @@ function renderNav() {
 $('#back').onclick = () => call(epoch.nav.back());
 $('#forward').onclick = () => call(epoch.nav.forward());
 reloadBtn.onclick = () => call(active()?.loading ? epoch.nav.stop() : epoch.nav.reload());
-$('#newtab').onclick = newTab;
+$('#newtab').onclick = () => isRail ? call(epoch.ui.focus('new-tab')) : newTab();
+railAddress.onclick = () => call(epoch.ui.focus('address'));
 spaceBtn.onclick = () => (listKind === 'spaces' ? closeList() : showSpaces());
 spaceHome.onclick = () => call(epoch.dashboards.home(true));   // §160: the space's Home, or its default dashboard
 blockedBtn.onclick = () => (shieldMenu.hidden ? openShield() : closeShield());
 pipBtn.onclick = pipToggle;
 zoomBtn.onclick = async () => { const r = await call(epoch.zoom.set('reset')); if (!r.ok) echo(errText(r)); };
 
-async function go(input) {
-  const r = await call(epoch.nav.go(input));
+async function go(input, create = false) {
+  const r = await call(create ? epoch.tabs.new(input) : epoch.nav.go(input));
   if (!r.ok) echo(errText(r));
   return r.ok;
 }
 
 // ---------- the bar: focus, select, type, submit ----------
+// The rail is a narrow, separate native view. Keep the actual editor and its
+// two lists together in the full-window shell for both ⌘L and ⌘T.
+function placeAddress(vertical) {
+  if (vertical === !addressFloat.hidden) return;
+  if (document.activeElement === cmd || floating()) dismissAddress();
+  addressFloat.hidden = !vertical;
+  if (vertical) {
+    addressFloat.querySelector('button').before(cmd);
+    addressFloat.append(menu, suggest);
+  } else {
+    urlView.before(cmd);
+    term.append(menu, suggest);
+  }
+}
+function setDestination(create) {
+  newAddress = create;
+  addressFloat.querySelector('use').setAttribute('href', create ? '#g-plus' : '#g-search');
+  cmd.setAttribute('aria-label', create ? 'New tab or switch tabs' : 'Address and search');
+  unecho();
+}
+function dismissAddress(returnFocus = false) {
+  cmd.blur();
+  closeMenu(); closeSuggest();
+  addressFloat.classList.remove('open');
+  if (newAddress) setDestination(false);
+  restoreBar(true); syncOverlay();
+  if (returnFocus && !document.body.classList.contains('overlay')) call(epoch.ui.focus('page'));
+}
+addressFloat.querySelector('button').onmousedown = e => e.preventDefault();
+addressFloat.querySelector('button').onclick = () => dismissAddress(true);
+
 // Focus: Search mode selects the whole address (typing replaces it); Ask mode starts an empty "Ask Epoch…" prompt.
 function enterBar() {
+  if (!addressFloat.hidden) { addressFloat.classList.add('open'); syncOverlay(); }
   term.classList.add('bar-editing');
   term.classList.remove('url-idle'); urlView.replaceChildren();
   // Reactivating a window with a command open is a continuation. Keep the
   // caret (and the highlighted result) where the owner left it.
   if (!menu.hidden && cmd.value.startsWith('/')) return;
+  if (newAddress) return;
   if (askMode && cmd.value === barText()) cmd.value = '';
   else if (!askMode && !cmd.value) cmd.value = barText();
   cmd.select();
   closeSuggest(); sel = 0; renderMenu();
   if (!cmd.value) updateSuggest();   // an empty bar (start page, new tab): the most visited sites as quick picks
 }
+function focusEditor() {
+  addressEdit++; submitted = false;
+  cmd.focus();
+  // Returning from another native view can leave the input as the active
+  // element without firing a fresh DOM focus event.
+  if (!addressFloat.hidden && !floating() && document.activeElement === cmd) enterBar();
+}
 // ⌘L (Open location): the address, selected, in either mode
-function focusAddress() {
+function focusAddress(create = false) {
   leaveKeyMode(); leaveFind();
-  if (document.activeElement !== cmd) cmd.focus();
-  cmd.value = barText(); cmd.select(); closeSuggest(); closeMenu();
+  if (create || newAddress) setDestination(create);
+  focusEditor();
+  cmd.value = create ? '' : barText(); cmd.select(); closeSuggest(); closeMenu();
+  canInline = false;
   if (!cmd.value) updateSuggest();
 }
 // A first click selects everything; a second click, with all of it selected, places the caret where it lands.
@@ -951,12 +1010,18 @@ cmd.addEventListener('blur', e => {
   // that case the field still owns DOM focus. A click away, explicit blur,
   // tab change, submission or Escape still dismisses the command as usual.
   if (!submitted && !menu.hidden && !e.relatedTarget && document.activeElement === cmd && !document.hasFocus()) return;
+  if (floating()) {
+    addressFloat.classList.remove('open');
+    if (newAddress) setDestination(false);
+    syncOverlay();
+  }
   if (!term.contains(e.relatedTarget)) closeMenu();
   closeSuggest();
   if (!submitted) restoreBar(true); else paintUrl(true);   // a just-submitted address stays until the page's own URL arrives
   submitted = false;
 });
 cmd.addEventListener('input', e => {
+  addressEdit++; submitted = false;
   sel = 0; if (term.classList.contains('echo')) unecho();
   term.classList.add('bar-editing'); // typing hides reload even when no focus event came (an unfocused window)
   // Inline completion only follows typing at the end of one word: never a paste, a drop, a deletion or text with spaces.
@@ -967,6 +1032,7 @@ cmd.addEventListener('input', e => {
   renderMenu(); updateSuggest();
 });
 cmd.addEventListener('keydown', e => {
+  if (e.isComposing) return;
   if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && matches.length) {
     e.preventDefault();
     sel = (sel + (e.key === 'ArrowDown' ? 1 : matches.length - 1)) % matches.length;
@@ -992,15 +1058,22 @@ cmd.addEventListener('keydown', e => {
 // Words and addresses keep their text on a refusal (a blocked address stays, so it can be fixed); commands and keys clear it.
 async function submit(v, pick) {
   const text = v.trim();
+  if (newAddress && !text) { dismissAddress(); return call(epoch.tabs.new()); }
   if (document.documentElement.dataset.epochAi === 'off') askMode = false;
-  if (!text || text.startsWith('/') && (!fileInput(text) || pick?.c?.startsWith(norm(text))) || KEYISH.test(text) || (askMode && !await siteAddress(text))) {
+  if (!text || text.startsWith('/') && (!fileInput(text) || pick?.c?.startsWith(norm(text))) || KEYISH.test(text) || (!newAddress && askMode && !await siteAddress(text))) {
     cmd.value = '';
     const r = run(v, pick);
     if (document.activeElement === cmd && !cmd.value) cmd.blur();   // done: the address comes back (a command that wants more text refilled it)
     return r;
   }
+  return navigateFromBar(text);
+}
+async function navigateFromBar(input) {
+  const edit = addressEdit;
   submitted = true;
-  if (await go(text)) cmd.blur(); else submitted = false;
+  const ok = await go(input, newAddress);
+  if (edit !== addressEdit) return; // the next keyboard gesture already owns the editor
+  if (ok) cmd.blur(); else submitted = false;
 }
 
 // ---------- omnibox: suggestions under the bar while typing words or an address ----------
@@ -1045,7 +1118,7 @@ function renderSuggest() {
     const typed = typedRow(s), title = s.kind === 'url' && !s.complete ? bare(s.url) : s.title || bare(s.url);
     if (s.kind === 'recall') li.append(sugIcon(s.kind), ...window.epochAi.recallRow(s));
     else li.append(sugIcon(s.kind), el('span', 't', title), el('span', 'u', s.kind === 'search' ? hostIn(s.url) : typed ? '' : bare(s.url)));
-    const tag = { tab: 'Tab', bookmark: 'Bookmark', history: 'History', archived: 'Archived', recall: 'Recall' }[s.kind];
+    const tag = { tab: floating() ? 'Switch to tab' : 'Tab', bookmark: 'Bookmark', history: 'History', archived: 'Archived', recall: 'Recall' }[s.kind];
     if (tag) li.append(el('span', 'sw', tag));
     return li;
   }));
@@ -1059,22 +1132,38 @@ function closeSuggest() {
   if (!sugItems.length && suggest.hidden) return;
   sugItems = []; sugSel = -1; renderSuggest();
 }
+// Match against the live, local strip. A history completion for the same
+// address must never remove the option to switch to an existing tab.
+function showDestinations(text, items = []) {
+  const words = norm(text).split(' ');
+  const open = tabs.filter(t => !t.homeItem && t.id !== activeId && words.every(word => norm(t.title + ' ' + t.url).includes(word)))
+    .sort((a, b) => b.lastActiveAt - a.lastActiveAt).slice(0, text ? 5 : 6)
+    .map(t => ({ kind: 'tab', tabId: t.id, title: t.title || (t.isHome ? 'Home' : t.url), url: t.url || '' }));
+  const direct = items.find(typedRow);
+  const other = items.filter(s => s.kind !== 'tab' && s !== direct && !open.some(t => t.url === s.url));
+  const selected = sugItems[sugSel];
+  sugItems = [...(direct ? [direct] : []), ...open, ...other].slice(0, 8);
+  sugSel = selected?.kind === 'tab' ? sugItems.findIndex(s => s.tabId === selected.tabId) : direct ? 0 : -1;
+  renderSuggest();
+}
 function updateSuggest() {
   clearTimeout(sugTimer);
   if (suggest.hidden) suggest.replaceChildren();   // a closed list's rows wait out its exit; new typing never reuses them
   const text = typedText().trim(), seq = ++sugSeq;
   // commands have the / menu; Ask words are a question, not a place (an address typed in Ask still gets its list).
   // An empty bar in Search shows the quick picks.
-  if ((askMode && !typedAddress(text) && !bangInput(text)) || text.startsWith('/') || (text.length > 2048 || (text.length > 200 && !window.epochWave2?.siteSearch(text))) || KEYISH.test(text) || document.activeElement !== cmd) {
+  if ((!newAddress && askMode && !typedAddress(text) && !bangInput(text)) || text.startsWith('/') || (text.length > 2048 || (text.length > 200 && !window.epochWave2?.siteSearch(text))) || KEYISH.test(text) || document.activeElement !== cmd) {
     return closeSuggest();
   }
+  if (newAddress) showDestinations(text);
   sugTimer = setTimeout(async () => {
-    const [r, recalled] = await Promise.all([call(epoch.omni.suggest(text)), call(epoch.recall.suggest(text))]);   // 70: Recall rows join the list
+    const [r, recalled] = await Promise.all([call(epoch.omni.suggest(text)), newAddress ? {} : call(epoch.recall.suggest(text))]);   // 70: Recall rows join the list
     // the text changed, the field was left, or a command or address was set without typing meanwhile
     if (seq !== sugSeq || document.activeElement !== cmd || typedText().trim() !== text) return;
-    if (askMode && !typedAddress(text) && !r.siteSearch) return closeSuggest();
+    if (!newAddress && askMode && !typedAddress(text) && !r.siteSearch) return closeSuggest();
     let items = r.ok && Array.isArray(r.items)
       ? r.items.filter(s => s && typeof s.title === 'string' && typeof s.url === 'string' && Object.hasOwn(KIND, s.kind)).slice(0, 8) : [];
+    if (newAddress) return showDestinations(text, items);
     const extra = recalled.ok && Array.isArray(recalled.items) ? recalled.items.filter(s => s?.kind === 'recall' && typeof s.title === 'string' && typeof s.url === 'string').slice(0, 2) : [];
     if (extra.length) items = [...items.slice(0, 8 - extra.length), ...extra];
     const c = items[0]?.complete === true && typeof items[0].inline === 'string' ? items[0] : null;
@@ -1090,9 +1179,13 @@ function updateSuggest() {
 async function openSuggestion(s) {
   if (s.kind === 'archived') { closeSuggest(); cmd.blur(); return call(epoch.archived.reopen(s.archiveId)); }
   if (s.kind === 'recall') { closeSuggest(); cmd.blur(); restoreBar(true); return call(s.offer ? epoch.recall.settings() : epoch.recall.pick(s.recall?.kind, s.recall?.id)); }
-  if (s.kind === 'tab' && Number.isInteger(s.tabId)) { cmd.blur(); return call(epoch.tabs.activate(s.tabId)); }
-  cmd.value = s.url; submitted = true;
-  if (await go(s.url)) cmd.blur(); else submitted = false;
+  if (s.kind === 'tab' && Number.isInteger(s.tabId)) {
+    if (newAddress && !tabs.some(t => t.id === s.tabId)) return updateSuggest();
+    cmd.blur();
+    return call(epoch.tabs.activate(s.tabId));
+  }
+  cmd.value = s.url;
+  return navigateFromBar(s.url);
 }
 // Wait for durable removal. Do not edit a new list if the query changed.
 async function forget(s) {
@@ -1540,11 +1633,12 @@ function closeMenu() {
   syncOverlay();
 }
 function focusCmd(text) {
+  if (newAddress) setDestination(false);
   // The visualizer's lyrics offer never holds the bar: reaching for the bar answers it "Not now" (§277).
   const offer = shownPrompt?.kind === 'visualizer' ? shownPrompt : null;
   if (offer) { replyPrompt(offer, offer.safe); dropPrompt(offer.id); }
   leaveKeyMode(); leaveFind();
-  cmd.focus();
+  focusEditor();
   if (typeof text === 'string') { cmd.value = text; cmd.setSelectionRange(text.length, text.length); }
   sel = 0; renderMenu();
 }
@@ -3083,7 +3177,8 @@ epoch.on('tabs:update', d => {
 });
 epoch.on('tab:active', d => { activeId = d?.id ?? activeId; onTabs(); loadMode(); });   // back from settings: the mode may have changed
 epoch.on('ui:focus', d => {
-  if (d?.target === 'address') focusAddress();
+  if (d?.target === 'new-tab') focusAddress(true);
+  else if (d?.target === 'address') focusAddress();
   else if (d?.target === 'command') focusCmd(d.text);
   else if (d?.target === 'prompt') { const card = $('#prompt'); if (!card.hidden) card.querySelector('button[data-choice="no"]')?.focus(); }
   else if (d?.target === 'find') enterFind();
@@ -3131,6 +3226,7 @@ epoch.on('agent:confirm', req => {
 // Esc never hands back and never stops a paused task: in the hand-back note it only blurs.
 function onEscape() {
   menuCommand = null;
+  if (floating()) return dismissAddress(true);
   if (unpickTabs()) return; // §190
   if (window.epochWave2?.closeCheat()) return;
   if (!$('#commandPopover').hidden) return closeCommands(true);
@@ -3171,6 +3267,7 @@ addEventListener('keydown', e => {
 });
 // A press on the empty, transparent part of the overlay closes whatever hangs below the bar.
 document.addEventListener('mousedown', e => {
+  if (floating() && !addressFloat.contains(e.target)) dismissAddress(!e.target.closest('.bar'));
   if (!e.target.closest('#commandPopover,#commandButton')) closeCommands();
   if (!e.target.closest('.bar')) { closeMenu(); closeSuggest(); closeList(); closePanel(); closeStartPanel(); }
   if (!e.target.closest('.prof')) closeProfileMenu();
@@ -3253,6 +3350,7 @@ function setLookLayout(l) {
   if (!l) return; const root = document.documentElement;
   if (!isRail && !isSplit && !new URLSearchParams(location.search).has('surface')) {
     const row = $('.row1'), field = $('.row2');
+    placeAddress(l.verticalTabs === true);
     // move only on a real change: re-inserting the row blurs a focused #cmd on every layout:update
     if (l.verticalTabs === true) { if (field.nextElementSibling !== $('#newtab')) row.insertBefore(field, $('#newtab')); }
     else if (row.nextElementSibling !== field) row.after(field);

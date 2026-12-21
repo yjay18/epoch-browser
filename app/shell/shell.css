@@ -436,14 +436,29 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 :root.bar-bottom :is(#menu,#agent,#list,#startPanel) { top: auto; bottom: calc(100% + 6px); }
 :root.bar-bottom #suggest { top: auto; bottom: calc(100% + 6px); }
 :root.bar-bottom #profileMenu { top: auto; bottom: calc(100% + 8px); }
-:root.vertical-tabs:not(.rail) :is(#tabs, #tabSearchBtn) { display: none; } /* the rail has them */
+:root.vertical-tabs:not(.rail) :is(#tabs, #tabSearchBtn, #newtab, #urlView) { display: none; }
 :root.compact .row1 { height: 34px; }
 :root.compact .row2 { height: 37px; padding-top: 2px; padding-bottom: 4px; }
 :root.compact .term { height: 30px; }
 :root.auto-hide .bar { -webkit-app-region: no-drag; }
 :root.rail .bar { inset: 0; height: 100%; border-right: 1px solid var(--line); }
 :root.rail .row1 { height: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px 8px; -webkit-app-region: no-drag; }
-:root.rail .row1 > :not(#tabs, #tabSearchBtn, #railToggle), :root.rail .row2, :root.rail #bookmarks { display: none; }
+:root.rail .row1 > :not(#tabs, #tabSearchBtn, #railToggle, #railAddress, #newtab), :root.rail .row2, :root.rail #bookmarks { display: none; }
+#railAddress, #newtab span { display: none; }
+:root.rail :is(#railAddress, #newtab) {
+  order: -1; display: flex; flex: none; align-items: center; gap: 9px; width: 100%; height: 34px;
+  padding: 0 9px; border: 0; border-radius: 9px; color: var(--soft); background: transparent;
+  font: 500 12.5px var(--sans); text-align: left;
+}
+:root.rail #railAddress {
+  margin-bottom: 4px; background: color-mix(in srgb, var(--fg) 5%, var(--bg));
+  box-shadow: inset 0 0 0 1px var(--line); color: var(--fg);
+}
+:root.rail #railAddress svg { width: 14px; height: 14px; flex: none; fill: currentColor; color: var(--soft); }
+:root.rail :is(#railAddress, #newtab):hover { background: color-mix(in srgb, var(--fg) 10%, var(--bg)); color: var(--fg); }
+:root.rail :is(#railAddress, #newtab) span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+:root.rail.rail-collapsed :is(#railAddress, #newtab) { width: 32px; height: 32px; justify-content: center; padding: 0; }
+:root.rail.rail-collapsed :is(#railAddress, #newtab) span { display: none; }
 /* one tab, label or pair per line; pinned tabs wrap into an icon grid at the top (27.6); the search button ends the list */
 :root.rail #tabs { display: flex; flex-flow: row wrap; align-content: flex-start; align-self: stretch; overflow-y: auto; overflow-x: hidden; flex: 0 1 auto; min-height: 0; gap: 5px; }
 :root.rail .tab { width: 100%; min-width: 0; flex: none; height: 34px; }
@@ -741,6 +756,29 @@ html.bar-bottom .command-popover { top:auto; bottom:calc(100% + 6px); }
 :root.vertical-tabs:not(.rail) .row1 > .grow { display:none; }
 :root.vertical-tabs:not(.rail) .term { flex:1; min-width:0; }
 :root.vertical-tabs:not(.rail) .prof { margin-left:auto; }
+/* The toolbar keeps navigation, status and page controls. Only the location
+   editor moves over the page, including with a bottom or auto-hidden bar. */
+:root.vertical-tabs:not(.rail) #term:not(.findmode, .keymode, .paused, .prompting) {
+  background: none; box-shadow: none; border-color: transparent; padding-inline: 0;
+  -webkit-app-region: drag;
+}
+:root.vertical-tabs:not(.rail) #term:not(.findmode, .keymode, .paused, .prompting)::after { content: none; }
+:root.vertical-tabs:not(.rail) #barMode { margin-right: auto; }
+:root.vertical-tabs:not(.rail) .term.echo .becho { display: block; }
+.term:is(.paused, .prompting, .findmode, .keymode) #addressFloat { display: none; }
+#addressFloat:not(.open) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(100%); pointer-events: none; }
+#addressFloat.open {
+  position: fixed; z-index: 20; inset: max(calc(var(--bar-h) + 10px), 17vh) 0 auto;
+  width: min(620px, calc(100vw - 32px)); margin-inline: auto; overflow: hidden;
+}
+#addressFloat .address-entry { display: flex; align-items: center; height: 56px; padding: 0 16px; gap: 12px; }
+#addressFloat .address-entry svg { width: 18px; height: 18px; color: var(--accent); fill: currentColor; }
+#addressFloat #cmd { min-width: 0; font: 16px var(--sans); color: var(--fg); opacity: 1; }
+#addressFloat .address-entry button {
+  padding: 3px 6px; border: 1px solid var(--line-strong); border-radius: 6px;
+  background: none; color: var(--soft); font: 11px var(--mono);
+}
+#addressFloat .address-entry button:hover { color: var(--fg); background: var(--hover); }
 #suggest .sw { width:auto; height:auto; padding:2px 6px; border:1px solid var(--line); border-radius:4px; font:10px var(--sans); } /* not the 18 px colour swatch (.sw) */
 .command-entry kbd { flex:none; margin-left:auto; }
 .restyle-strip { gap:4px; padding:3px 4px 3px 10px; border:1px solid var(--line-strong); border-radius:18px; color:var(--soft); }

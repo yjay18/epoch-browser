@@ -19,6 +19,8 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 ## Current rules
 
+§432. With vertical tabs, New tab opens the floating address field. Confirm a URL or search to create a tab through the current window’s normal input resolver. Choosing an open tab activates its ID. Escape creates nothing. An empty Enter creates a regular Home tab. Horizontal tabs keep the immediate Home behavior.
+
 §426. Show `epoch://` labels and accept the old `dot://` aliases through the same internal route checks. Keep persisted plugin and asset schemes unchanged. Site launchers go in `~/Applications/Epoch Apps` and use the `com.yuuv.epochbrowser.site.` bundle prefix.
 
 §395. Reveal the selected tab when the strip resizes. Keep pinned tabs sticky only while at least one full tab still fits alongside them.

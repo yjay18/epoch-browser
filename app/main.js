@@ -1218,12 +1218,18 @@ async function openFile(W) {
   if (!r.canceled && alive(W)) return openFiles(W, r.filePaths);
 }
 
-/** §160: + and ⌘T open an ordinary tab on Home with the bar focused; Shuffle moves to a design other than the last one shown. */
+// A New Tab gesture in the vertical layout edits a destination first. The
+// tabs:new API, /new and callers opening a particular URL still create tabs.
+function requestNewTab(W) {
+  if (plugins.of(W.profile).data.layout.verticalTabs) return focusShell(W, 'new-tab');
+  newTab(W);
+}
 function newTab(W) {
   require('./home-themes').arrival(W.profile, 'newtab');
   const id = W.tabs.create({ regular: true });
   W.dashboardName = 'home'; dashboards.syncBackground(W.profile);
-  focusShell(W, 'address');
+  // In a vertical layout Enter on an empty picker has already confirmed Home.
+  if (!plugins.of(W.profile).data.layout.verticalTabs) focusShell(W, 'address');
   return id;
 }
 
@@ -1252,7 +1258,7 @@ function registerIpc() {
       if (meta.profile.incognito) return { ok: false, error: 'refused', message: 'Private windows are temporary already' };
       const id = m.create({ url: 'about:blank', temporary: true }); focusShell(Wof(meta.profile), 'address'); return { ok: true, id };
     }
-    if (url == null) return { ok: true, id: newTab(Wof(meta.profile)) };
+    if (url == null) return { ok: true, id: newTab(meta.W) };
     const input = str(url);
     if (input == null) return BAD;
     const n = m.normalizeInput(input);
@@ -1446,7 +1452,17 @@ function registerIpc() {
     if (r.canceled || !r.filePaths || !r.filePaths[0]) return { ok: false, error: 'cancelled' };
     return importKeysFrom(W, r.filePaths[0]);
   }, 'settings');
-  handle('ui:focus-bar', ({ target, text }, { profile }) => { if (!['address','command','find','tabs'].includes(target) || text !== undefined && (typeof text !== 'string' || text.length > 200)) return BAD; focusShell(Wof(profile),target,text); return {ok:true}; }); // 'tabs': the rail's tab search button (27.6)
+  handle('ui:focus-bar', ({ target, text }, { W }) => {
+    if (text !== undefined && (typeof text !== 'string' || text.length > 200)) return BAD;
+    if (target === 'page') {
+      if (W.shellView.webContents.isFocused() && !W.welcomeModal && !W.feedbackModal)
+        W.tabs.wcOf(W.tabs.activeId())?.focus();
+    } else if (target === 'new-tab') {
+      if (!W.welcomeModal && !W.feedbackModal) requestNewTab(W);
+    } else if (['address','command','find','tabs'].includes(target)) focusShell(W, target, text);
+    else return BAD;
+    return { ok: true };
+  });
   handle('ui:rail-collapse', ({ collapsed }, { W }) =>
     typeof collapsed === 'boolean' ? settings.of(W.profile).set('tabRail', { collapsed }) : BAD);
   handle('ui:rail-reveal', ({ open }, { W }) => { // §191: the auto-hidden tab rail's edge; the sender's window
@@ -1493,7 +1509,7 @@ function buildMenu(target = focusedW()) {
     {
       label: 'Tab',
       submenu: [
-        { label: 'New tab', ...binding('/new'), click: on(W => { newTab(W); }) },
+        { label: 'New tab', ...binding('/new'), click: on(requestNewTab) },
         { label: 'New incognito window', click: on(W => incognito.open(profiles.base(W.profile))) }, // pass D1: no shortcut
         { label: "Copy this page's link", ...binding('/copy link'), click: on(W => require('./tab-keys').copy(W)) },
         { label: 'Previous recent tab', ...binding('/previous tab'), click: on(W => W.tabs.cycleRecent(1)) },
@@ -1911,6 +1927,15 @@ app.on('web-contents-created', (_e, wc) => {
     if (owner?.welcomeModal || owner?.feedbackModal) {
       // Keep native text editing, including paste into password fields, while other shortcuts pause.
       wc.setIgnoreMenuShortcuts(!((i.meta || i.control) && ['a', 'c', 'v', 'x', 'z'].includes(String(i.key).toLowerCase())));
+      return;
+    }
+    // Keep the native, rebindable CmdOrCtrl accelerator. Also accept Super
+    // where the desktop passes that chord through to the focused window.
+    if (owner && process.platform !== 'darwin' && i.type === 'keyDown' && i.meta && !i.control && !i.alt && !i.shift &&
+        String(i.key).toLowerCase() === 't' && plugins.of(P).data.layout.verticalTabs &&
+        require('./shortcuts').effective('/new', settings.of(P).get('shortcuts')) === 'CmdOrCtrl+T') {
+      e.preventDefault();
+      if (!i.isAutoRepeat) requestNewTab(owner);
       return;
     }
     if (owner && visualizer.input(owner, e, i)) return;

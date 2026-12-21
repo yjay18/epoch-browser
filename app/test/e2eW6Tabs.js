@@ -94,6 +94,73 @@ module.exports = async ({ S: rootS, check, until, mainExports, invoke }) => {
       const lines=nodes.map(n=>{const r=n.getBoundingClientRect(),c=getComputedStyle(n),a=getComputedStyle(n,'::after');return {left:r.left+parseFloat(c.borderLeftWidth)+parseFloat(a.left),top:r.top+parseFloat(c.borderTopWidth)+parseFloat(a.top),bottom:r.bottom-parseFloat(c.borderBottomWidth)-parseFloat(a.bottom),width:a.width};});
       return lines.length===3 && lines.every((l,i)=>l.width==='2px'&&Math.abs(l.left-lines[0].left)<.1&&(!i||Math.abs(l.top-lines[i-1].bottom)<.1))&&Math.abs(lines.at(-1).bottom-nodes.at(-1).getBoundingClientRect().bottom)<.1;
     })()`));
+    // Exercise the real menu action while the page owns keyboard focus.
+    const R = code => rail.webContents.executeJavaScript(code, true);
+    const count = () => tabs.list().tabs.length;
+    const type = value => S(`cmd.value=${JSON.stringify(value)};cmd.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText'}));true`);
+    const key = value => S(`cmd.dispatchEvent(new KeyboardEvent('keydown',{key:'${value}',bubbles:true,cancelable:true}));true`);
+    const opened = () => S("document.activeElement===cmd && floating() && cmd.value==='' && newAddress");
+    const start = await make('/blank?current'), targetTab = await make('/blank?target');
+    await tabs.wcOf(targetTab).executeJavaScript("document.title='Northern lights'");
+    tabs.activate(start);
+    await until(() => S(`activeId===${start} && tabs.some(t=>t.id===${targetTab} && t.title==='Northern lights')`));
+    const total = count();
+    check('Vertical address shows the active host in the rail only', await R(`railAddress.offsetWidth>130 && railAddress.textContent.includes('${new URL(site.url).host}')`) &&
+      await S("!urlView.offsetWidth && !floating() && !addressFloat.hidden"));
+    await S("epoch.shortcuts.run('/new')");
+    check('New tab focuses the floating bar without changing the page', !!await until(opened) && count()===total && tabs.activeId()===start);
+    await type('northern');
+    check('A live tab matches by title alongside the search action', !!await until(() => S(`sugItems[0]?.kind==='search' && sugItems[1]?.tabId===${targetTab}`)));
+    check('Vertical picker fits inside the window', await S(`(() => {const a=addressFloat.getBoundingClientRect();return a.width>350 && a.top>44 && a.bottom<innerHeight && Math.abs(a.x*2+a.width-innerWidth)<2})()`));
+    await key('Escape');
+    check('Escape leaves no empty tab', !!await until(async () => !owner.overlayOpen && await S("!floating() && !newAddress")) && count()===total && tabs.activeId()===start);
+    await R("document.getElementById('newtab').click();true");
+    await until(opened);
+    await type('northern');
+    await key('ArrowDown'); await key('Enter');
+    check('Arrow and Enter switch without creating a tab, even before async history returns', !!await until(() => tabs.activeId()===targetTab) && count()===total);
+    await R("railAddress.click();true");
+    check('The rail edits the current full URL', !!await until(() => S(`document.activeElement===cmd && !newAddress && cmd.value.endsWith('?target') && cmd.selectionEnd===cmd.value.length && cmd.selectionStart===0`)));
+    await type(site.url+'/blank?edited'); await key('Enter');
+    check('An edit navigates the original tab', !!await until(() => tabs.wcOf(targetTab).getURL().endsWith('?edited')) && tabs.activeId()===targetTab && count()===total);
+    await loaded(targetTab);
+    await until(() => S("!floating() && !submitted"));
+    await S("epoch.shortcuts.run('/new')");
+    check('New tab starts a fresh search after editing the current URL', !!await until(opened));
+    await type(site.url+'/blank?created'); await key('Enter');
+    check('Entering an address opens one fresh tab', !!await until(() => count()===total+1 && tabs.wcOf(tabs.activeId()).getURL().endsWith('?created')) && tabs.wcOf(targetTab).getURL().endsWith('?edited'), [count(), total, tabs.activeId(), tabs.wcOf(tabs.activeId()).getURL(), await S('[floating(),newAddress,cmd.value]')]);
+    if (count()===total+1) { ids.push(tabs.activeId()); await loaded(tabs.activeId()); }
+    await R("railToggle.click();true");
+    check('Collapsed rail keeps a location target', !!await until(() => rail.getBounds().width===48 && R("railAddress.offsetWidth===32 && railAddress.querySelector('span').offsetWidth===0")));
+    await R("railAddress.click();true");
+    check('The collapsed location target opens the full editor', !!await until(() => S("floating() && cmd.value.endsWith('?created')")));
+    await S("document.body.dispatchEvent(new MouseEvent('mousedown',{bubbles:true}));true");
+    check('Clicking outside dismisses the floating bar', !!await until(() => !owner.overlayOpen));
+    plugins.configure({ layout: { ...plugins.data.layout, position: 'bottom', autoHide: true } });
+    await S("epoch.shortcuts.run('/new')"); await until(opened);
+    await type('blank?current');
+    check('The picker can find a tab by URL with a bottom, auto-hidden toolbar', !!await until(() => S(`sugItems.some(s=>s.tabId===${start}) && addressFloat.getBoundingClientRect().top>0 && addressFloat.getBoundingClientRect().bottom<innerHeight`)));
+    await S(`suggest.children[sugItems.findIndex(s=>s.tabId===${start})]?.click();true`);
+    check('Clicking a result switches tabs without a duplicate', !!await until(() => tabs.activeId()===start) && count()===total+1);
+    // Inspect the resolved destination at creation. Never load a remote search engine.
+    const create = tabs.create, query = 'a new local search';
+    let destination;
+    try {
+      tabs.create = opts => { destination = opts.url; return start; };
+      await S("epoch.shortcuts.run('/new')"); await until(opened);
+      await type(query); await key('Enter');
+      check('Search uses the profile engine', !!await until(() => destination === tabs.normalizeInput(query).url));
+    } finally { tabs.create = create; }
+    await S("epoch.shortcuts.run('/new')"); await until(opened);
+    await key('Enter');
+    check('An empty Enter explicitly creates a regular Home tab and dismisses', !!await until(() => count()===total+2 && !owner.overlayOpen && tabs.list().tabs.find(t=>t.id===tabs.activeId())?.isHome));
+    if (count()===total+2) ids.push(tabs.activeId());
+    await S("epoch.shortcuts.run('/new')"); await until(opened);
+    plugins.configure({ layout: { ...saved.layout, verticalTabs: false } });
+    check('Changing layout returns the same editor to the toolbar', !!await until(() => S("!floating() && !newAddress && cmd.parentElement===term && cmd.offsetWidth>50")));
+    await S("epoch.shortcuts.run('/new')");
+    check('The horizontal shortcut still creates a tab immediately', !!await until(() => count()===total+3 && S('document.activeElement===cmd && !floating()')));
+    if (count()===total+3) ids.push(tabs.activeId());
   } finally {
     external.openExternal = openExternal; external.showItemInFolder = showItemInFolder;
     plugins.configure({ theme: saved.theme, layout: saved.layout }); store.set('sidebar', saved.sidebar);

@@ -40,6 +40,7 @@ const context = vm.createContext({ $, window: {}, document: { body: new Node(), 
   editing: 0, editPending: 0, reordering: false, settle: null, isRail: false, PIN_STEP: 32, picked: new Set(), // §190
   makeTab: id => { const n = new Node('tab'); n.dataset.id = id; return n; }, makeLabel: id => { const n = new Node('glabel'); n.dataset.group = id; return n; },
   renderLabel() {}, paintGroup() {}, setIcon() {}, favOk: () => false, edges() {}, editGroup() {} });
+vm.runInContext(part('const addressFloat =', 'const norm ='), context);
 vm.runInContext(part('let overlayClose =', '// ---------- tabs'), context);
 assert.equal(vm.runInContext("motionDuration('--t-quick')", context), 120);
 computed = '1.44s'; assert.equal(vm.runInContext("motionDuration('--t-quick')", context), 1440);
@@ -52,6 +53,11 @@ run('menu.hidden=true;syncOverlay();syncOverlay()'); assert.equal(timers.size, 1
 run('suggest.hidden=false;syncOverlay()'); clock(); assert.equal(calls.at(-1)[0], true, 'reopening cancels the pending shrink');
 run('suggest.hidden=true;syncOverlay()'); clock(); assert.deepEqual(calls.at(-1), [false, false]);
 computed = '0s'; run('menu.hidden=false;syncOverlay();menu.hidden=true;syncOverlay()'); assert.equal(timers.size, 0); assert.equal(calls.at(-1)[0], false, 'reduced motion closes immediately'); computed = '.12s';
+run("addressFloat.classList.add('open'); syncOverlay()");
+assert.deepEqual(calls.at(-1), [true, false], 'an empty floating address field still covers the page');
+assert.equal(context.document.body.classes.has('dimmed'), true);
+run("addressFloat.classList.remove('open'); syncOverlay()"); clock();
+assert.deepEqual(calls.at(-1), [false, false]);
 context.window.epochWave2 = { sheetOpen: () => false, pageOpen: () => true };
 run('syncOverlay()'); assert.deepEqual(calls.at(-1), [true, true]); run('menu.hidden=false;syncOverlay()'); assert.deepEqual(calls.at(-1), [true, false]);
 context.window.epochWave2 = undefined; run('menu.hidden=true;syncOverlay()'); clock();

@@ -62,8 +62,9 @@
     </div>
     <button id="space" class="space" title="Space · click to switch" aria-haspopup="listbox" aria-expanded="false"><svg aria-hidden="true"><use href="#g-spaces"/></svg></button>
     <button id="spaceHome" data-tour="space" class="space-home">Home</button>
+    <button id="railAddress" aria-label="Open location" dir="ltr"><svg aria-hidden="true"><use href="#g-search"/></svg><span></span></button>
     <div id="tabs" role="tablist" aria-label="Tabs"></div>
-    <button id="newtab" data-tour="tabs" class="icon" aria-label="New tab" title="New tab  ⌘T"><svg aria-hidden="true"><use href="#g-plus"/></svg></button>
+    <button id="newtab" data-tour="tabs" class="icon" aria-label="New tab" title="New tab  ⌘T"><svg aria-hidden="true"><use href="#g-plus"/></svg><span>New tab</span></button>
     <span class="grow" aria-hidden="true"></span>
     <!-- the tab pass (27.8): tab search; with vertical tabs it sits at the end of the rail's list -->
     <button id="railToggle" class="icon" aria-expanded="true" aria-controls="tabs" aria-label="Collapse tabs" title="Collapse tabs"><svg aria-hidden="true"><use href="#g-back"/></svg></button>
@@ -89,6 +90,12 @@
              role="combobox" aria-autocomplete="list" aria-controls="menu suggest" aria-expanded="false">
       <!-- idle: the address drawn over the field, host emphasised (never page text as HTML) -->
       <span id="urlView" class="urlview" aria-hidden="true"></span>
+      <div id="addressFloat" hidden>
+        <div class="address-entry">
+          <svg aria-hidden="true"><use href="#g-search"/></svg>
+          <button type="button" aria-label="Close address bar" tabindex="-1">Esc</button>
+        </div>
+      </div>
       <!-- short feedback while the field holds text (an address or typed words); otherwise it is the placeholder -->
       <span id="echo" class="becho" aria-live="polite"></span>
       <!-- pass D1: picture in picture for the active tab's video, and the shield (blocked count, per-site switch) -->

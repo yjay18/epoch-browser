@@ -16,6 +16,8 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 
 ## Current rules
 
+§432. Run `w6tabs` for the floating address field. It exercises the real menu action, both rail widths, URL and title matching, keyboard and pointer selection, cancellation, navigation, search resolution and switching back to horizontal tabs. The search check intercepts creation before any network request.
+
 §414. Flush pending history before deleting a disposable smoke or shot directory on exit. Keep caller-managed relaunch folders intact. A normal quit already flushes as each window closes.
 
 §270 adds the `lyric-timer.js` Node check, clock-model checks in `visualizer-lrc.js`, and hidden checks for vocal onset accuracy on synthetic singing over kicks, pause and seek latency, the hashed timing nudge and delay compensation.
