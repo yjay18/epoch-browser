@@ -96,8 +96,8 @@ async function main() {
   const trans = (more = {}) => media.transcribe(P, { audio: Buffer.from([1, 2, 3, 4]), mime: 'audio/webm;codecs=opus', feature: 'captions', ...more });
   try {
     assert.deepEqual(Object.keys(media.capabilities(P)).sort(), ['imageEdit', 'imageGen', 'naturalVoice', 'provider', 'stt', 'systemVoice', 'vision'].sort());
-    let r = await trans({ language: 'en', prompt: 'Fixture vocabulary' }); assert.equal(r.text, 'Audio bytes: 4'); assert.equal(r.durationSec, 2);
-    assert.deepEqual(fx.requests.at(-1).fields.map(x => x.name), ['model', 'response_format', 'file', 'language', 'prompt']);
+    let r = await trans({ language: 'en', prompt: 'Fixture vocabulary' }); assert.equal(r.text, 'Audio bytes: 4'); assert.equal(r.durationSec, 2); assert.equal(r.language, 'en'); assert.equal(fx.requests.at(-1).model, 'gpt-transcribe');
+    assert.deepEqual(fx.requests.at(-1).fields.map(x => x.name), ['model', 'response_format', 'file', 'languages[]', 'prompt']);
     assert.equal(fx.requests.at(-1).fields.find(x => x.name === 'file').size, 4);
     assert.equal(fx.requests.at(-1).headers.authorization, undefined); assert(fx.requests.at(-1).authPresent);
     assert.equal(f.rows.at(-1).feature, 'captions'); assert.equal(f.rows.at(-1).provider, 'openai'); assert.equal(f.rows.at(-1).usd, 2 / 60 * media.PRICES.transcribePerMin);
@@ -122,7 +122,7 @@ async function main() {
     const chunks = media.chunkText('One sentence. Another sentence! Last paragraph.', 20); assert.deepEqual(chunks, ['One sentence.', 'Another sentence!', 'Last paragraph.']);
     assert(media.chunkText('x'.repeat(9000)).every(x => x.length <= 4000)); assert.deepEqual(media.chunkText(''), []); assert.deepEqual(media.chunkText('x'.repeat(200001)), []);
     const S = require('../settings-store').create({ profile: P });
-    assert(S.set('media', { voice: 'coral', speed: 1.25, unknown: 'drop' }).ok); assert.equal(S.get('media').unknown, undefined); assert.equal(S.get('media').sttModel, 'gpt-4o-mini-transcribe');
+    assert(S.set('media', { voice: 'coral', speed: 1.25, unknown: 'drop' }).ok); assert.equal(S.get('media').unknown, undefined); assert.equal(S.get('media').sttModel, 'gpt-transcribe');
     for (const patch of [{ speed: 2.1 }, { naturalVoice: 'yes' }, { voice: 'remote' }, { ttsModel: 'evil/model' }, { captionsLanguage: 'bad code' }]) assert.equal(S.set('media', patch).ok, false);
     assert(S.set('media', { voice: 'system:Samantha' }).ok); S.dispose();
     for (const method of ['generateImage', 'editImage']) assert.equal((await media[method]({ ...P, incognito: true }, { feature: 'image' })).ok, false);

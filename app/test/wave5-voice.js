@@ -127,10 +127,11 @@ async function realtimeWire() {
   try {
     const offer = 'v=0\r\ns=Epoch fake offer\r\n';
     let r = await media.realtimeConnect(P, { sdp: offer, feature: 'voice' }); assert(r.ok); assert(!JSON.stringify(r).includes('synthetic-private-key'));
-    const req = server.requests.at(-1); assert.deepEqual(req.fields.map(f => f.name), ['sdp', 'session']); assert.equal(req.session.type, 'realtime'); assert.equal(req.session.model, 'gpt-realtime'); assert.equal(req.session.audio.output.voice, 'marin'); assert.equal(req.session.audio.input.turn_detection.type, 'semantic_vad'); assert.equal(req.session.tools.length, 3);
+    const req = server.requests.at(-1); assert.deepEqual(req.fields.map(f => f.name), ['sdp', 'session']); assert.equal(req.session.type, 'realtime'); assert.equal(req.session.model, 'gpt-realtime-2.1'); assert.equal(req.session.audio.output.voice, 'marin'); assert.equal(req.session.audio.input.turn_detection.type, 'semantic_vad'); assert.equal(req.session.tools.length, 3); assert.equal(req.session.audio.input.transcription.model, 'gpt-transcribe');
     const u = { audioIn: 1000, audioOut: 2000, textIn: 100, textOut: 200, cachedAudioIn: 500 };
-    assert(Math.abs(media.realtimeUsageCost('gpt-realtime', u) - .1638) < 1e-12);
-    assert.equal(media.realtimeUsageCost('gpt-realtime', { ...u, audioIn: '2' }), null);
+    assert(Math.abs(media.realtimeUsageCost('gpt-realtime-2.1', u) - .1654) < 1e-12);
+    assert.equal(media.realtimeUsageCost('gpt-realtime-2.1', { ...u, audioIn: '2' }), null);
+    assert(Math.abs(media.realtimeUsageCost('gpt-realtime-2.1-mini', u) - .05069) < 1e-12);
     const row0 = d.rows.length; const usage = await media.realtimeUsage(P, { callId: r.callId, responseId: 'r1', usage: u }); assert(usage.ok && usage.usd > 0);
     await media.realtimeUsage(P, { callId: r.callId, responseId: 'r1', usage: u }); assert.equal(d.rows.length, row0 + 1, 'usage deduplicated');
     assert.equal((await media.realtimeUsage({ id: 'other' }, { callId: r.callId, responseId: 'r2', usage: u })).ok, false);
@@ -166,9 +167,28 @@ async function realtimeEvents() {
   await client.event(done); await client.event(done); assert.equal(meters.length, 1);
   client.stop(); assert(!client.active());
   const capped = C.create({ transport: { send() {}, close() {} }, meter: async () => ({ ok: false, message: 'Stopped at your spending cap' }), end: e => ended.push(e) }); await capped.event(done); assert(!capped.active()); assert(ended.at(-1).includes('cap'));
+  const cached = C.usageTokens({ input_tokens: 100, output_tokens: 0, input_token_details: {
+    text_tokens: 60, audio_tokens: 40, cached_tokens: 30, cached_tokens_details: { text_tokens: 20, audio_tokens: 10 } } });
+  assert.deepEqual(cached, { textIn: 40, audioIn: 30, cachedTextIn: 20, cachedAudioIn: 10, textOut: 0, audioOut: 0 });
+  assert(Math.abs(media.realtimeUsageCost('gpt-realtime-2.1-mini', cached) - .0003282) < 1e-12);
   assert.equal(C.usageTokens({ input_tokens: -1, output_tokens: 0 }), null);
 }
 function settings() {
+  const path = require('node:path'), dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'epoch-media-migration-'));
+  try {
+    const kept = { speed: 1.75, voice: 'system:Fixture', captionsLanguage: 'fr', translateTo: 'en', siteCaptions: true,
+      realtimeVoice: 'ash', voiceEngine: 'realtime', realtimeMaxMinutes: 7, naturalVoice: false, notesSaveTranscript: false, describeMissingAlt: true };
+    const models = { sttModel: 'gpt-transcribe', ttsModel: 'gpt-realtime-2.1-mini', imageModel: 'gpt-image-2.6-flare', realtimeModel: 'gpt-realtime-2.1' };
+    const load = values => {
+      fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ v: 1, media: { ...kept, ...values } }));
+      const settings = require('../settings-store').create({ userData: dir });
+      try { return settings.get('media'); } finally { settings.dispose(); }
+    };
+    assert.deepEqual(load({ sttModel: 'whisper-1', ttsModel: 'tts-1-hd', imageModel: 'gpt-image-1.5', realtimeModel: 'gpt-realtime-mini' }), { ...kept, ...models });
+    for (const key of Object.keys(models)) assert.deepEqual(load({ [key]: 'unknown-model' }), { ...kept, ...models });
+    assert.deepEqual(load({ voice: 'nova', realtimeVoice: 'onyx', imageModel: 'gpt-image-2.6-sunburst' }),
+      { ...kept, ...models, voice: 'alloy', realtimeVoice: 'marin', imageModel: 'gpt-image-2.6-sunburst' });
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   assert.equal(config.validate({}).voiceEngine, 'standard'); assert.equal(config.validate({}).realtimeMaxMinutes, 30);
   for (const patch of [{ voiceEngine: 'other' }, { realtimeModel: 'other' }, { realtimeVoice: 'other' }, { realtimeMaxMinutes: 0 }, { realtimeMaxMinutes: 121 }, { realtimeMaxMinutes: 1.5 }]) assert.throws(() => config.validate(patch));
   assert.equal(require('../settings-store').create({}).set('media', { ...config.DEFAULTS, voiceEngine: 'realtime', realtimeMaxMinutes: 120 }).ok, true);
@@ -211,7 +231,7 @@ async function ipcBoundaries() {
     assert.equal((await handlers['media:realtime-transcript']({ callId: call.callId, role: 'system' }, meta)).ok, false);
     await handlers['media:realtime-hangup']({ callId: call.callId }, meta);
     assert.equal((await handlers['media:realtime-usage']({ callId: call.callId }, meta)).ok, false);
-    assert.equal(media.realtimeUsageCost('gpt-realtime', { audioIn: Infinity }), null);
+    assert.equal(media.realtimeUsageCost('gpt-realtime-2.1', { audioIn: Infinity }), null);
     const memorySettings = require('../settings-store').create({}); require('../chat-store')._setDeps({ settings: { of: () => memorySettings } });
     const C = require('../chat-store').create({ profile: { id: 'privatevoice', incognito: true }, userData: dir }); await C.ready;
     const user = await C.voiceMessage({ role: 'user', text: 'Hello', realtime: true });

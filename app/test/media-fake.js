@@ -16,7 +16,7 @@ async function create({ image = PNG, answer = 'Fixture image answer' } = {}) {
     try {
       if (/multipart\/form-data/.test(headers['content-type'] || '')) {
         const data = await new Response(raw, { headers: { 'Content-Type': headers['content-type'] } }).formData();
-        for (const [name, value] of data) { if (name === 'session' && typeof value === 'string') entry.session = JSON.parse(value); const size = typeof value === 'string' ? Buffer.byteLength(value) : value.size; fields.set(name, size); entry.fields.push({ name, size, ...(typeof value !== 'string' ? { mime: value.type, filename: value.name } : {}) }); }
+        for (const [name, value] of data) { if (name === 'model') entry.model = value; if (name === 'session' && typeof value === 'string') entry.session = JSON.parse(value); const size = typeof value === 'string' ? Buffer.byteLength(value) : value.size; fields.set(name, size); entry.fields.push({ name, size, ...(typeof value !== 'string' ? { mime: value.type, filename: value.name } : {}) }); }
       } else if (/application\/sdp/.test(headers['content-type'] || '')) entry.sdpSize = raw.length;
       else entry.json = JSON.parse(raw.toString() || '{}');
     } catch { res.writeHead(400); res.end('{}'); return; }
@@ -37,7 +37,7 @@ async function create({ image = PNG, answer = 'Fixture image answer' } = {}) {
       return;
     }
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    if (req.url.endsWith('/audio/transcriptions')) res.end(JSON.stringify({ text: transcript ?? 'Audio bytes: ' + fields.get('file'), duration: 2, language: 'en' }));
+    if (req.url.endsWith('/audio/transcriptions')) res.end(JSON.stringify({ text: transcript ?? 'Audio bytes: ' + fields.get('file'), usage: { type: 'duration', seconds: 2 }, languages: [{ code: 'en' }] }));
     else if (/\/images\/(generations|edits)$/.test(req.url)) res.end(JSON.stringify({ data: [{ b64_json: image.toString('base64') }] }));
     else { res.statusCode = 404; res.end('{}'); }
   });

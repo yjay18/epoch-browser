@@ -103,7 +103,7 @@ function siteList(list) {
  * stays configured and downloads report "folder unavailable" instead of silently landing somewhere else.
  */
 const VALIDATE = {
-  media(v) { try { return require('./media-config').validate(v); } catch { bad('Choose valid voice and image settings'); } },
+  media(v, { disk }) { try { return require('./media-config').validate(v, { saved: !disk }); } catch { bad('Choose valid voice and image settings'); } },
   siteTime(v){obj(v);return {enabled:bool(v.enabled,'enabled'),offered:bool(v.offered,'offered')};},
   links(v) {
     obj(v);

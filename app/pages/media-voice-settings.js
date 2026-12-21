@@ -10,7 +10,7 @@ window.EpochMediaSettings.register('media-voice', (container, { settings, capabi
     b.onclick = () => { if (engine === 'realtime' && !capabilities?.stt) { message.textContent = 'Add an OpenAI key in Settings › AI'; return; } save({ voiceEngine: engine }); }; group.append(b);
   }
   const controls = document.createElement('div'); controls.className = 'media-controls'; controls.hidden = settings.voiceEngine !== 'realtime' || !capabilities?.stt;
-  for (const [field, label, values] of [['realtimeModel', 'Realtime model', ['gpt-realtime', 'gpt-realtime-mini']], ['realtimeVoice', 'Realtime voice', ['marin', 'cedar', ...window.EpochMediaConfig.VOICES]]]) {
+  for (const [field, label, values] of [['realtimeModel', 'Realtime model', window.EpochMediaConfig.REALTIME_MODELS], ['realtimeVoice', 'Realtime voice', window.EpochMediaConfig.VOICES]]) {
     const row = document.createElement('label'), select = document.createElement('select'); row.textContent = label; select.className = 'field'; select.id = field;
     for (const value of values) { const o = document.createElement('option'); o.value = value; o.textContent = value; select.append(o); } select.value = settings[field]; select.onchange = () => save({ [field]: select.value }); row.append(select); controls.append(row);
   }

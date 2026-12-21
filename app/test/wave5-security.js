@@ -115,7 +115,7 @@ async function realtime() {
     for (let i = 0; i < 40 && !ended.length; i++) { media.realtimeHeartbeat(P, { callId: id }); await advance(10000); }
     a(ended[0].includes('cap')); a(server.requests.some(r => r.path.endsWith('/' + id + '/hangup'))); a(total() >= .48);
     cap = Infinity; const dead = await connect(), before = total(); await advance(30000); near(total() - before, .05); a(ended.at(-1).includes('lost')); a(server.requests.some(r => r.path.endsWith('/' + dead + '/hangup')));
-    f.settings.realtimeModel = 'gpt-realtime-mini'; f.settings.realtimeMaxMinutes = 1; const mini = await connect(), start = total();
+    f.settings.realtimeModel = 'gpt-realtime-2.1-mini'; f.settings.realtimeMaxMinutes = 1; const mini = await connect(), start = total();
     for (let i = 0; i < 6; i++) { media.realtimeHeartbeat(P, { callId: mini }); await advance(10000); }
     near(total() - start, .03); a(ended.at(-1).includes('time limit')); a(server.requests.some(r => r.path.endsWith('/' + mini + '/hangup')));
     f.settings.realtimeMaxMinutes = 30; const live = await connect();

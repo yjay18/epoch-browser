@@ -1688,7 +1688,7 @@ function create(c = {}) {
   // ---- what the IPC handlers ask (each on this profile's instance) ----
   const find = id => chats.find(x => x.id === idArg(id));
   // External voice transcripts use the same encrypted retention policy as typed messages; no audio enters the store.
-  async function voiceMessage({ chatId, role, text, messageId, done = true, realtime = false, model = 'gpt-realtime', usd = 0, broadcast = true, tainted = false }) {
+  async function voiceMessage({ chatId, role, text, messageId, done = true, realtime = false, model = require('./media-config').DEFAULTS.realtimeModel, usd = 0, broadcast = true, tainted = false }) {
     await ready;
     if (!['user', 'assistant'].includes(role) || typeof text !== 'string' || text.length > MAX_REPLY || !text.trim()) return bad('Choose a short voice message');
     let chat = chatId ? find(chatId) : null;

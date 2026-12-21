@@ -5,9 +5,9 @@
     const valid = n => Number.isSafeInteger(n) && n >= 0 && n <= 10000000;
     if (!u || !valid(u.input_tokens) || !valid(u.output_tokens)) return null;
     const i = u.input_token_details || {}, o = u.output_token_details || {}, cache = i.cached_tokens_details || {};
-    const nums = [i.audio_tokens ?? 0, i.text_tokens ?? u.input_tokens - (i.audio_tokens ?? 0), o.audio_tokens ?? 0, o.text_tokens ?? u.output_tokens - (o.audio_tokens ?? 0), i.cached_tokens ?? 0, cache.audio_tokens ?? 0];
-    if (!nums.every(valid) || nums[0] + nums[1] > u.input_tokens || nums[2] + nums[3] > u.output_tokens || nums[4] > u.input_tokens || nums[5] > nums[0] || nums[5] > nums[4]) return null;
-    return { audioIn: nums[0] - nums[5], audioOut: nums[2], textIn: nums[1], textOut: nums[3], cachedAudioIn: nums[5] };
+    const nums = [i.audio_tokens ?? 0, i.text_tokens ?? u.input_tokens - (i.audio_tokens ?? 0), o.audio_tokens ?? 0, o.text_tokens ?? u.output_tokens - (o.audio_tokens ?? 0), i.cached_tokens ?? 0, cache.audio_tokens ?? 0, cache.text_tokens ?? 0];
+    if (!nums.every(valid) || nums[0] + nums[1] > u.input_tokens || nums[2] + nums[3] > u.output_tokens || nums[4] > u.input_tokens || nums[5] > nums[0] || nums[6] > nums[1] || nums[5] + nums[6] > nums[4]) return null;
+    return { audioIn: nums[0] - nums[5], audioOut: nums[2], textIn: nums[1] - nums[6], textOut: nums[3], cachedAudioIn: nums[5], cachedTextIn: nums[6] };
   }
   function create({ transport, redact = text => text, transcript = async () => {}, meter = async () => ({ ok: true, usd: 0 }), tool = async () => ({ ok: false }), confirmTool, state = () => {}, error = () => {}, end = () => {} }) {
     let active = true, responding = false, phase = 'listening', pending = null, cost = 0;
