@@ -4,7 +4,7 @@ Owns speech, realtime audio, captions, images, playback compatibility, PiP and p
 
 ## Entry points
 
-`media-ai.js`, `media-ipc.js`, `voice-realtime.js`, `read-aloud.js`, `captions.js`, `image-tools.js`, `streaming.js`, `transcription.js`, `transcription-socket.js`, `site-captions.js`.
+`media-ai.js`, `media-ipc.js`, `voice-realtime.js`, `read-aloud.js`, `realtime-speech.js`, `captions.js`, `image-tools.js`, `streaming.js`, `transcription.js`, `transcription-socket.js`, `site-captions.js`.
 
 ## Dependencies and consumers
 
@@ -145,11 +145,15 @@ Act IV shares one layout with Act III’s projected patent plate. Its involute t
 Main-process clipboard writes are awaited (Electron 45's clipboard is promise-based): Copy text from image shows Copied only
 after the write commits, otherwise Text could not be copied.
 
+§436 replaces the model choices and prices in §§77–80. Natural speech uses the main process’s tool-free `gpt-realtime-2.1-mini` WebSocket. Keep all credentials in main, page text in a user message and the voice fixed for each chunk. Only completed responses yield mono PCM16 in a 24 kHz WAV. Speed controls local playback. The Mac voice remains available. Realtime chat uses `gpt-realtime-2.1` or `gpt-realtime-2.1-mini` over the existing WebRTC relay. Both pickers use the ten Realtime voices.
+
+File uploads and fallback chunks use `gpt-transcribe` with optional `languages[]`. Image generation uses `gpt-image-2.6-flare` by default or `gpt-image-2.6-sunburst` for detail. Edits always use Sunburst. See [Providers and spend](providers-spend.md) for estimates and token accounting.
+
 §77 defines model roles and media budgets; §78 owns speech/realtime authority, §79 captions/notes and §80 image actions. §81 amends presentation, §84 requires honest media state. §25 owns PiP and print. §92 removes explanatory copy.
 
 §128 overrides chunk-only transcription in §77/§79 and §78 Standard voice input. Owner-started captions, notes, chat dictation, Standard voice and the command pill use transcription-only `gpt-live-transcribe` sessions with mono PCM16 at 24 kHz, interim/final reconciliation and bounded client VAD commits. Main owns keys, spend/cap reservations and profile/renderer binding; a disposable sandboxed Chromium WebSocket transport uses the Mac proxy path and no app bridge. Audio never persists. Socket failure switches once to the existing chunked path for that explicit session; caps stop capture without fallback. No reconnect or preference refresh starts capture.
 
-Captions show interim text and replace it with deduplicated finals; only completed rows translate. Notes use separate Tab/Mic sessions and save only labelled completed text, draining briefly on save; failure to open either stream uses the existing mixed chunked fallback. Capture requires the owner-armed trusted surface, stops on its lifecycle boundaries, and private audio requires unexpired confirmation. GPT Realtime conversation output/tools and selected voice engine remain unchanged.
+Captions show interim text and replace it with deduplicated finals; only completed rows translate. Notes use separate Tab/Mic sessions and save only labelled completed text, draining briefly on save; failure to open either stream uses the existing mixed chunked fallback. Capture requires the owner-armed trusted surface, stops on its lifecycle boundaries, and private audio requires unexpired confirmation. The separate Realtime chat retains its existing tool and consent boundaries.
 
 Epoch style for site captions defaults off and is separate from transcription. A saved setting or explicit per-tab Epoch captions action reads only usable HTML text tracks in the isolated world; the menu item hides when unavailable. It captures no audio and opens no AI session. Original track modes restore on stop/disable/navigation/removal/hidden window/close. Per-tab Stop suppresses automatic styling until navigation or a new setting action. Site translation defaults Off independently; selecting Translate authorizes capped text AI, with additional expiring private consent. Render bounded, redacted cues as text nodes.
 

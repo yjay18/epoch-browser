@@ -4879,6 +4879,16 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "436": {
+      "summary": "Migrate saved media roles, read aloud over Realtime and meter Image 2.6 output",
+      "areas": ["voice-media", "providers-spend", "shell-ipc", "tests"],
+      "edges": [
+        {"kind": "overrides", "target": "77", "scope": "Media models, pricing, file language hints and the speech endpoint and format"},
+        {"kind": "amends", "target": "78", "scope": "Realtime chat models and voices, reading chunks and local playback rate"},
+        {"kind": "amends", "target": "80", "scope": "Flare and Sunburst generation, Sunburst edits and estimated prices"},
+        {"kind": "amends", "target": "128", "scope": "File transcription fallback uses gpt-transcribe"}
+      ]
+    },
     "435": {
       "summary": "Star favourite models in the chat model menu, with a cross-provider Favourites list",
       "areas": ["chat-agent", "providers-spend", "tests"],

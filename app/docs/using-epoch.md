@@ -159,6 +159,14 @@ Reader and Translate are owner tools; translation uses the selected provider and
 Restyle reviews the page through two or three passes and creates a host draft. Use Before/After in the reply to compare, Keep in the bar to save, or Undo to restore the base.
 A private session asks once before its first restyle and retains no saved style on disk.
 
+## Voice and images
+
+In Settings › AI › Voice and images, choose Flare for fast generation or Sunburst for detail.
+Edits use Sunburst. The price beside each action is an estimate.
+Natural speech uses Realtime mini. Speed changes playback on your device.
+Choose a local Mac voice to read without sending text for speech generation.
+Realtime voice chat offers the full and mini models.
+
 ## Transcription and site captions
 
 Owner-started captions, meeting notes, dictation and Standard voice use streaming transcription when available,

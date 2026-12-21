@@ -19,6 +19,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§436. On load, migrate each unsupported media model and retired voice separately so valid saved choices survive. Keep new writes strict. Only trusted media senders can request natural speech. They receive a WAV and never receive the Realtime speech credentials.
+
 §433. Closing the last window can leave an explicitly enabled schedule running. The Dock or tray provides Open and Quit. A scheduled start skips profile selection and session restore. Only the trusted schedule editors can test and save this choice.
 
 §432. The vertical rail displays the active host and passes location and New tab requests to the same window’s shell over `ui:focus-bar`. The shell moves the existing editor and lists into the floating panel and keeps its overlay active even when the list is empty. Dismissal can return focus to the current page.

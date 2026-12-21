@@ -15687,3 +15687,35 @@ The chat model menu stars models itself. Each model row has a star, shown on hov
 `ai:recommended` accepts the chat page's main frame as well as Settings', through the same `main.handle` sender and profile gate; no web page, extension or shell can star. A change sends chat pages `kind: 'favourites'`, which reloads the catalog and keeps their pick (the `models` event resets it to the saved default). The custom endpoint's model has no star, as §89's validation refuses it. A refresh while the menu is open keeps keyboard focus on the same row.
 
 Verify with npm run check and the hidden e2e5d suite.
+
+## 436. Update OpenAI speech, transcription, Realtime chat and images
+
+[OpenAI retirements](https://developers.openai.com/api/docs/deprecations) affect all four roles.
+When reading settings, replace an unknown model with that role’s default. Map saved Fable, Nova and Onyx
+to Alloy for reading or Marin for chat. Preserve compatible choices, including local voices. New writes
+still pass the strict allowlist. Settings takes both voice lists from the [Realtime choices](https://developers.openai.com/api/docs/guides/realtime-conversations).
+
+**Speech.** Main reserves a chunk, requests a short-lived secret over the existing preset HTTP route and
+opens its own [Realtime WebSocket](https://developers.openai.com/api/docs/guides/realtime-websocket?api=realtime)
+to `gpt-realtime-2.1-mini`. Neither credential reaches a renderer. Each sentence or fragment (up to 800
+characters) is one out-of-band user message. Fixed instructions request a verbatim reading, which the
+model cannot guarantee. There are no tools, microphone, shared history or file writes. Buffer bounded
+audio deltas and require completed status before returning 24 kHz mono PCM16 in a WAV container.
+Speed is the player's local rate, including for Standard chat and Settings samples. Retain the existing
+Mac voice fallback, one-chunk lookahead, private authorisation and stop boundaries.
+
+**Transcription and conversation.** [Files](https://developers.openai.com/api/docs/guides/speech-to-text)
+use `gpt-transcribe`, multipart `languages[]` and detected language codes. Keep §128's
+[streaming transcription](https://developers.openai.com/api/docs/guides/realtime-transcription) on
+`gpt-live-transcribe` with local speech detection and manual commits. The separate §78 WebRTC relay
+uses `gpt-realtime-2.1` or `gpt-realtime-2.1-mini`, with semantic turn detection and `gpt-transcribe`
+for input transcripts. Call ownership, tools, time limits and the spending floor are unchanged.
+
+**Images and accounting.** Use [Image 2.6](https://developers.openai.com/api/docs/guides/image-generation)
+Flare by default, Sunburst for detail and all edits. Request medium PNGs and disable stored edits.
+Apply [token rates](https://developers.openai.com/api/docs/pricing) to separate text and image inputs
+and image output. For preflight allow 1,000 prompt tokens, 1,536 square or 2,304 rectangular output tokens,
+and 4,096 image input tokens plus the larger output allowance for edits. These are planning estimates.
+For speech reserve $0.03 per thousand characters with a 50-character minimum. Record actual token counts
+and their list cost when reported, otherwise keep the estimate. Realtime distinguishes cached audio
+and text. Estimate files at $0.0045/min and streaming transcription at $0.017/min.
