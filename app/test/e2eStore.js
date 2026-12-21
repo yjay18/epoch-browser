@@ -205,9 +205,15 @@ module.exports = async h => {
       && [r.top, r.fresh].every(x => x.chrome === 'object' && x.browser === 'undefined' && x.webstore === 'object' && x.management === 'shim' && x.pinned && x.same), r);
     check('34 … and in frames on the store\'s origin, no chrome.management and no browser at all', [r.frame, r.freshFrame].every(x => x.browser === 'undefined' && x.webstore === 'undefined' && x.management === 'none' && x.pinned), r);
     check('34 … while the store still reaches that extension as in Chrome (chrome.runtime, bound by Chromium on the fixed object)', r.top.runtime === 'function' && r.fresh.runtime === 'function', r);
-    check('34 a load from Settings reaches the store pages as onInstalled', !!await until(async () => (await logOf(wc2)).includes('installed:' + CID) && (await logOf(wc)).includes('installed:' + CID), 3000));
+    // §442: an extension loaded from Settings (unpacked) is never told to store pages, by list, by id or by event
+    const ids = w => w.executeJavaScript('new Promise(r => chrome.management.getAll(a => r(a.map(x => x.id))))');
+    await sleep(1500);
+    r = { wc: await logOf(wc), wc2: await logOf(wc2), list: await ids(wc2), status: await wc2.executeJavaScript(`new Promise(r => chrome.webstorePrivate.getExtensionStatus(${JSON.stringify(CID)}, undefined, s => r(s)))`).catch(e => String(e)) };
+    check('34 a load from Settings never reaches the store pages (no onInstalled, not in getAll, installable by id)',
+      ![...r.wc, ...r.wc2].some(x => x.includes(CID)) && !r.list.includes(CID) && r.status === 'installable', r);
     r = await W(SET).executeJavaScript(`epochInternal.extensions.remove(${JSON.stringify(CID)})`);
-    check('34 … and a removal from Settings as onUninstalled', r.ok && !!await until(async () => (await logOf(wc2)).includes('uninstalled:' + CID), 3000), await logOf(wc2));
+    await sleep(1500);
+    check('34 … nor its removal from Settings', r.ok && ![...await logOf(wc), ...await logOf(wc2)].some(x => x.includes(CID)), { r, wc2: await logOf(wc2) });
     ext._setPicker(null); tabs.close(RC); opened.delete(RC);
 
     // ---- never in a ghost or incognito ----
