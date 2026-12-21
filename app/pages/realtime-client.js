@@ -19,6 +19,7 @@
     const stop = message => { if (!active) return; active = false; pending = null; transport.close(); end(message || ''); update(''); };
     async function finishTool(callId, result) {
       if (!active) return;
+      if (result?.needsTap) { pending = { callId, token: result.token, text: result.text }; update('confirm'); return; }
       send({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: callId, output: JSON.stringify(result) } });
       send({ type: 'response.create' }); update('thinking');
     }
@@ -84,6 +85,11 @@
           send({ type: 'input_audio_buffer.commit' });
           send({ type: 'response.create' }); update('thinking');
         }
+      },
+      resolveTool(callId, result) {
+        if (!active || !pending || pending.callId !== callId) return;
+        pending = null;
+        return finishTool(callId, result);
       },
       async confirm(allow) {
         if (!active || !pending) return;
@@ -195,7 +201,13 @@
       phase = role === 'user' ? 'listening' : 'speaking'; paint();
     }
     function reply(task, result) {
-      if (!active || !running.delete(task)) return;
+      if (!active || !running.has(task)) return;
+      if (result?.needsTap) {
+        clearTimeout(task.timer);
+        if (google) task.timer = setTimeout(() => reply(task, { ok: false, message: 'The result was unavailable in time' }), 14000);
+        pending = { task, token: result.token, text: result.text }; paint(); return;
+      }
+      if (!running.delete(task)) return;
       clearTimeout(task.timer);
       if (pending?.task === task) pending = null;
       const { name, call_id } = task;
@@ -297,6 +309,11 @@
       }
     }
     return { active: () => active, event, mute, disconnected: fail,
+      resolveTool(callId, result) {
+        if (!active || !pending || pending.task.call_id !== callId) return;
+        const { task } = pending; pending = null;
+        reply(task, result);
+      },
       async confirm(allow) {
         if (!active || !pending) return;
         const { task, token } = pending; pending = null; paint();

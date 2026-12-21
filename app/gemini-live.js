@@ -135,7 +135,7 @@ async function voice(endpoint, setup, signal, callbacks) {
       pending.delete(id);
       socket.send({ toolResponse: { functionResponses: [{ id, name, response }] } });
     };
-    callbacks.tool({ toolId: id, name, args }, active, reply).catch(() => reply({ ok: false, message: 'The tool could not run' }));
+    callbacks.tool({ toolId: id, name, args, userText: texts.get('user') || '' }, active, reply).catch(() => reply({ ok: false, message: 'The tool could not run' }));
   }
   function event(e) {
     if (closed) return;
