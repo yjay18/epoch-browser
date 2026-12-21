@@ -186,6 +186,7 @@ Epoch style for site captions defaults off and is separate from transcription. A
 - [listen-queue.js](../../listen-queue.js) — §197: the listen queue. /listen reads the reading list&#39;s unread articles aloud one after another, oldest first, in one tab: when the player…
 - [media-ai.js](../../media-ai.js) — Main-only voice/image transport. Lanes call this API, never providers or key slots themselves &#40;§77&#41;. No Electron at load time. Raw audio/images…
 - [media-config.js](../../media-config.js) — Shared settings data for voice and images; no keys, network or platform access.
+- [media-gemini.js](../../media-gemini.js) — Gemini Interactions media payloads and list prices. Only media-ai owns credentials, requests and reservations.
 - [media-ipc.js](../../media-ipc.js) — Owner-only media IPC and per-use private confirmation. No media authority is added to agents or MCP.
 - [media-player.js](../../media-player.js) — Media controls stay in their owner&#39;s WebContents. No page metadata enters agent adapters.
 - [media-state.js](../../media-state.js) — Reconciled, transient media state shared by the player and tab sleeping.

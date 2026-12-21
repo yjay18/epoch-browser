@@ -277,7 +277,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/make-legacy.js](../../test/make-legacy.js) — Legacy fixture maker &#40;ARCHITECTURE.md 17.5.6&#41;: runs an OLD commit&#39;s own app, in test mode, to write a realistic pass-3 or pass-4 userData folder…
 - [test/manual-site.js](../../test/manual-site.js) — A tiny local site for hand-testing Epoch&#39;s sign-in grants and routines: node app/test/manual-site.js &#91;port&#93; Serves on 127.0.0.1 only. /login takes…
 - [test/materials.js](../../test/materials.js) — Material contracts, contrast arithmetic and screenshot orchestration; no Electron or real profile.
-- [test/media-fake.js](../../test/media-fake.js) — Local-only OpenAI media fixture. Never records auth values or retains uploaded audio/image bytes.
+- [test/media-fake.js](../../test/media-fake.js) — Loopback media fixture. Keep credentials, reading text and uploaded media out of Interactions records.
 - [test/motion-pages.js](../../test/motion-pages.js) — Production motion helpers: state changes stay synchronous and refreshed lists never re-enter.
 - [test/motion-shell.js](../../test/motion-shell.js) — Real renderer functions with deterministic timers; no Electron or owner data.
 - [test/notes-harness.js](../../test/notes-harness.js) — Hidden disposable Notes fixtures only; preserve script errors and retained-panel lifecycle state.
@@ -459,6 +459,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/wave4-sources.js](../../test/wave4-sources.js) — Plain Node: temporary profiles, fake Safe Storage, local HTTPS/TLS only. Never owner profiles or services.
 - [test/wave5-base.js](../../test/wave5-base.js) — Pure Node: synthetic keys/buffers, in-memory settings, local HTTP only. No Electron, Keychain or owner folders.
 - [test/wave5-design.js](../../test/wave5-design.js) — Exercise the actual native layout without Electron: opening options must never move a caption line.
+- [test/wave5-gemini.js](../../test/wave5-gemini.js) — Synthetic Interactions requests, in-memory key slots and loopback HTTP. No devices or profile files.
 - [test/wave5-image.js](../../test/wave5-image.js) — Node only: temporary art folders, synthetic pixels/keys, bounded fake responses and local media fixture.
 - [test/wave5-listen.js](../../test/wave5-listen.js) — Pure Node: temporary profiles, fake streams/models and a loopback fixture. Never Electron, owner files or hardware.
 - [test/wave5-security.js](../../test/wave5-security.js) — Security regressions: synthetic pixels/keys, fake clocks and loopback provider only. Never Electron/devices/profiles.

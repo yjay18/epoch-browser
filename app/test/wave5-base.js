@@ -103,7 +103,7 @@ async function main() {
   media._setDeps(f.dependencies); media._setBase(fx.base); require('../chat-store')._setDeps({ providers: f.dependencies.providers });
   const trans = (more = {}) => media.transcribe(P, { audio: Buffer.from([1, 2, 3, 4]), mime: 'audio/webm;codecs=opus', feature: 'captions', ...more });
   try {
-    assert.deepEqual(Object.keys(media.capabilities(P)).sort(), ['imageEdit', 'imageGen', 'naturalVoice', 'provider', 'stt', 'systemVoice', 'vision'].sort());
+    assert.deepEqual(Object.keys(media.capabilities(P)).sort(), ['imageEdit', 'imageGen', 'naturalVoice', 'provider', 'providers', 'realtime', 'stt', 'systemVoice', 'vision'].sort());
     let r = await trans({ language: 'en', prompt: 'Fixture vocabulary' }); assert.equal(r.text, 'Audio bytes: 4'); assert.equal(r.durationSec, 2); assert.equal(r.language, 'en'); assert.equal(fx.requests.at(-1).model, 'gpt-transcribe');
     assert.deepEqual(fx.requests.at(-1).fields.map(x => x.name), ['model', 'response_format', 'file', 'languages[]', 'prompt']);
     assert.equal(fx.requests.at(-1).fields.find(x => x.name === 'file').size, 4);

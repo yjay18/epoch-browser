@@ -16,7 +16,7 @@ function register(ctx) {
   ctx.handle('media:realtime-connect', async ({ sdp, chatId, transcribeToken, speakToken }, { sender, profile: P, W }) => {
     if (P.incognito && (!require('./media-ipc').privateUseAllowed(sender, P, 'transcribe', transcribeToken) || !require('./media-ipc').privateUseAllowed(sender, P, 'speak', speakToken))) return bad('Confirm this private voice session');
     if (typeof sdp !== 'string' || sdp.length > 128 * 1024 || !/^v=0\r?\n/.test(sdp) || chatId !== undefined && (typeof chatId !== 'string' || !/^[a-f0-9]{16}$/.test(chatId))) return bad('Choose a valid voice session');
-    if (!media.capabilities(P).stt) return { ok: false, error: 'no-key', message: 'Add an OpenAI key in Settings › AI' };
+    if (!media.capabilities(P).realtime) return { ok: false, error: 'no-key', message: 'Add an OpenAI key in Settings › AI' };
     await stopSender(sender);
     const settings = require('./settings-store').of(P).get('media'), s = { P, W, ctrl: new AbortController(), callId: null, chatId, messages: new Map(), tools: new Set(), pending: null, listeners: [], senderListeners: [], state: { tabTainted: false, dashboardTainted: false, viewTainted: false } };
     owners.set(sender, s);

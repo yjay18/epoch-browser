@@ -4,6 +4,7 @@
 // Self-check: node media-ai.js (fake fetch, no network, Keychain or owner data).
 'use strict';
 const config = require('./media-config'), secret = require('./media-text');
+const interactions = require('./media-gemini');
 const MAX_AUDIO = 25 * 1024 * 1024, MAX_IMAGE = 20 * 1024 * 1024;
 const SIZES = Object.freeze(['1024x1024', '1536x1024', '1024x1536']);
 const AUDIO = Object.freeze({ 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/mp4': 'm4a', 'audio/m4a': 'm4a', 'audio/x-m4a': 'm4a' });
@@ -23,17 +24,19 @@ const PRICES = Object.freeze({
     'gpt-realtime-2.1-mini': Object.freeze({ floorPerMin: .03, est: true, audioIn: 10, audioOut: 20, textIn: .60, textOut: 2.40, cachedAudioIn: .30, cachedTextIn: .06 })
   })
 });
-const MESSAGES = { 'no-key': 'Add an OpenAI key in Settings › AI', quota: 'Provider limit reached · try again shortly', cap: 'Stopped at your spending cap', api: 'The media request failed · try again', 'bad-input': 'Check the media input', aborted: 'Stopped' };
+const MESSAGES = { 'no-key': 'Add an OpenAI or Gemini key in Settings › AI', quota: 'Provider limit reached · try again shortly', cap: 'Stopped at your spending cap', api: 'The media request failed · try again', 'bad-input': 'Check the media input', aborted: 'Stopped' };
 const failure = error => error === 'ai-off' ? { ...require('./settings-store').AI_OFF } : error === 'key-in-text' ? { ...secret.KEY_IN_TEXT } : ({ ok: false, error, message: MESSAGES[error] || MESSAGES.api });
-let injected = {}, baseOverride = null;
+let injected = {}, baseOverride = null, geminiOverride = null;
 const deps = () => ({ providers: require('./providers'), keys: require('./keys'), usage: require('./usage'), settings: require('./settings-store'), chat: require('./chat-store'), ...injected });
 function _setDeps(value) { injected = value || {}; }
-function _setBase(url) {
-  if (url == null) { baseOverride = null; return; }
+function testBase(url) {
+  if (url == null) return null;
   const u = new URL(url);
   if (u.protocol !== 'http:' || !['127.0.0.1', '[::1]', 'localhost'].includes(u.hostname) || u.username || u.password || u.search || u.hash) throw Error('Use a local fake server');
-  baseOverride = u.href.replace(/\/+$/, '');
+  return u.href.replace(/\/+$/, '');
 }
+function _setBase(url) { baseOverride = testBase(url); }
+function _setGeminiBase(url) { geminiOverride = testBase(url); }
 const mimeOf = s => typeof s === 'string' ? s.toLowerCase().replace(/\s/g, '').split(';')[0] : '';
 const textOk = (s, max, empty = false) => typeof s === 'string' && s.length <= max && (empty || !!s.trim());
 const bytesOk = (b, max) => Buffer.isBuffer(b) && b.length > 0 && b.length <= max;
@@ -45,7 +48,24 @@ function openai(P) {
   const { providers } = deps(), base = baseOverride || providers.effectiveBase('openai'), u = new URL(base);
   // The preset owns this host; an AI custom URL must never receive the OpenAI key. Local overrides are test-only.
   if (u.username || u.password || u.search || u.hash || !(u.protocol === 'https:' && u.hostname === 'api.openai.com' || u.protocol === 'http:' && ['127.0.0.1', '[::1]', 'localhost'].includes(u.hostname))) throw Error('Invalid media endpoint');
-  return { base: base.replace(/\/+$/, ''), key: keyFor(providers.slotOf('openai'), P), slot: providers.slotOf('openai'), host: u.host };
+  const slot = providers.slotOf('openai');
+  return { provider: 'openai', base: base.replace(/\/+$/, ''), key: keyFor(slot, P), slot, host: u.host };
+}
+function gemini(P) {
+  const { providers } = deps(), u = new URL(geminiOverride || providers.effectiveBase('gemini'));
+  // Use only the origin of the pinned preset. Chat's /openai suffix, custom URLs and redirects never apply.
+  if (u.username || u.password || u.search || u.hash || !geminiOverride && (u.protocol !== 'https:' || u.origin !== 'https://generativelanguage.googleapis.com')) throw Error('Invalid media endpoint');
+  const slot = providers.slotOf('gemini');
+  return { provider: 'gemini', base: u.origin + '/v1beta', host: u.host, slot, key: keyFor(slot, P) };
+}
+function select(P, role, saved) {
+  const preferred = config.provider(saved);
+  let endpoint = preferred === 'gemini' ? gemini(P) : openai(P);
+  if (!endpoint.key) {
+    const other = preferred === 'gemini' ? openai(P) : gemini(P);
+    if (other.key) endpoint = other;
+  }
+  return { endpoint, model: config.modelFor(role, saved, [endpoint.provider]) };
 }
 function visionChoice(P) {
   const { providers: p } = deps(), ai = deps().settings.of(P).get('ai');
@@ -64,9 +84,18 @@ function visionChoice(P) {
   return null;
 }
 function capabilities(P) {
-  if (!require('./settings-store').aiOn()) return { stt: false, naturalVoice: false, imageGen: false, imageEdit: false, vision: false, provider: null, systemVoice: true };
-  try { const has = validProfile(P) && !!openai(P).key; return { stt: has, naturalVoice: has, imageGen: has && !P.incognito, imageEdit: has && !P.incognito, vision: validProfile(P) && !!visionChoice(P), provider: has ? 'openai' : null, systemVoice: true }; }
-  catch { return { stt: false, naturalVoice: false, imageGen: false, imageEdit: false, vision: false, provider: null, systemVoice: true }; }
+  const providers = [];
+  let vision = false, provider = null;
+  if (validProfile(P) && require('./settings-store').aiOn()) {
+    for (const get of [openai, gemini]) {
+      try { const e = get(P); if (e.key) providers.push(e.provider); } catch {}
+    }
+    if (providers.length) provider = config.provider(config.modelFor('ttsModel', settings(P).ttsModel, providers));
+    try { vision = !!visionChoice(P); } catch {}
+  }
+  const has = !!providers.length;
+  return { stt: has, naturalVoice: has, imageGen: has && !P.incognito, imageEdit: has && !P.incognito, vision,
+    provider, providers, realtime: providers.includes('openai'), systemVoice: true };
 }
 
 // At most three active calls per profile, including the cap check; queued audio is bounded and abortable.
@@ -101,26 +130,42 @@ async function gate(P, opts, signal, job, provider, usd) {
   if (!['ok', 'continue'].includes(verdict)) throw Object.assign(Error(), { mediaError: 'cap' });
 }
 function record(P, opts, model, usd, extra = {}) { deps().usage.record({ provider: 'openai', model, feature: opts.feature, profile: P.id, transient: !!P.incognito, inTokens: 0, outTokens: 0, usd, est: true, ...extra }); }
-async function post(P, opts, signal, job, route, body, model, estimate, read) {
-  const e = openai(P); if (!e.key) return failure('no-key');
+async function post(P, opts, signal, job, route, body, model, estimate, read, e = openai(P)) {
+  if (!e.key) return failure('no-key');
   if (opts.isTest && !e.base.startsWith('http:')) return failure('api');
-  await gate(P, opts, signal, job, 'openai', estimate);
+  await gate(P, opts, signal, job, e.provider, estimate);
   let charged = 0, usage;
   try {
-    const multipart = body instanceof FormData;
+    const multipart = body instanceof FormData, google = e.provider === 'gemini';
+    const headers = google ? { 'x-goog-api-key': e.key, 'Api-Revision': '2026-05-20' } : { Authorization: 'Bearer ' + e.key };
+    if (!multipart) headers['Content-Type'] = 'application/json';
     const r = await globalThis.fetch(e.base + route, { method: 'POST', redirect: 'error', credentials: 'omit', signal,
-      headers: { Authorization: 'Bearer ' + e.key, ...(multipart ? {} : { 'Content-Type': 'application/json' }) }, body: multipart ? body : JSON.stringify(body) });
+      headers, body: multipart || typeof body === 'string' ? body : JSON.stringify(body) });
     if (!r.ok) {
-      if (r.status === 401) { try { deps().providers.keyRejected(e.slot, e.host, 'OpenAI rejected the key · update it in Settings › AI', P); } catch {} return failure('no-key'); }
+      if (r.status === 401) { try { deps().providers.keyRejected(e.slot, e.host, (google ? 'Gemini' : 'OpenAI') + ' rejected the key · update it in Settings › AI', P); } catch {} return failure('no-key'); }
       return failure(r.status === 429 ? 'quota' : 'api');
     }
     charged = estimate;
     const result = await read(r, (usd, tokens) => { charged = usd; usage = tokens; }, e);
-    if ([result.text, result.revisedPrompt].some(text => typeof text === 'string' && text.includes(e.key))) return failure('api');
+    if ([result.text, result.revisedPrompt, result.language].some(text => typeof text === 'string' && text.includes(e.key))) return failure('api');
     for (const k of ['text', 'revisedPrompt', 'language']) if (typeof result[k] === 'string') result[k] = secret.redact(result[k]);
     try { deps().providers.keyAccepted(e.slot, P); } catch {}
     return signal.aborted ? failure('aborted') : { ok: true, ...result };
-  } finally { record(P, opts, model, charged, usage); }
+  } finally { record(P, opts, model, charged, { ...usage, provider: e.provider }); }
+}
+function interact(P, opts, signal, job, endpoint, model, request) {
+  if (!request) return failure('bad-input');
+  const body = JSON.stringify({ model, ...request.body, store: false });
+  if (model === 'gemini-transcribe-1' && Buffer.byteLength(body) > 20000000) {
+    return { ...failure('bad-input'), message: 'Choose a smaller audio file' };
+  }
+  return post(P, opts, signal, job, '/interactions', body, model, request.estimate, async (r, price) => {
+    const response = await r.json(), usage = interactions.cost(model, response.usage);
+    if (usage) price(usage.usd, usage);
+    const result = request.read(response);
+    if (result.audio?.includes(endpoint.key) || result.png?.includes(endpoint.key)) throw Error();
+    return { ...result, usd: usage?.usd ?? request.estimate };
+  }, endpoint);
 }
 // Keep words/sentences intact when possible; long unbroken text is split without dropping characters.
 function chunkText(text, max = 4000) {
@@ -146,24 +191,37 @@ function duration(audio, mime) {
 function transcribe(P, opts = {}) {
   return run(P, opts, async (signal, job) => {
     const mime = mimeOf(opts.mime);
-    if (!bytesOk(opts.audio, MAX_AUDIO) || !AUDIO[mime] || !optionalText(opts.prompt, 4000) || opts.language !== undefined && (typeof opts.language !== 'string' || !/^[a-z]{2,3}$/.test(opts.language))) return failure('bad-input');
-    const model = settings(P).sttModel, seconds = duration(opts.audio, mime), form = new FormData();
+    if (!bytesOk(opts.audio, MAX_AUDIO) || !optionalText(opts.prompt, 4000) || opts.language !== undefined && (typeof opts.language !== 'string' || !/^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8}){0,3}$/.test(opts.language))) return failure('bad-input');
+    const { endpoint, model } = select(P, 'sttModel', settings(P).sttModel), seconds = duration(opts.audio, mime);
+    if (endpoint.provider === 'gemini') return interact(P, opts, signal, job, endpoint, model, interactions.transcription(opts.audio, mime, opts.language, seconds));
+    if (!AUDIO[mime]) return failure('bad-input');
+    const form = new FormData();
     form.set('model', model); form.set('response_format', 'json'); form.set('file', new Blob([opts.audio], { type: mime }), 'audio.' + AUDIO[mime]);
-    if (opts.language) form.set('languages[]', opts.language); if (opts.prompt) form.set('prompt', opts.prompt);
+    if (opts.language) form.set('languages[]', opts.language.split('-')[0]); if (opts.prompt) form.set('prompt', opts.prompt);
     return post(P, opts, signal, job, '/audio/transcriptions', form, model, seconds / 60 * PRICES.transcribePerMin, async (r, price) => {
       const j = await r.json(); if (!textOk(j.text, 200000, true)) throw Error();
       const durationSec = Number.isFinite(j.duration) && j.duration >= 0 ? j.duration : Number.isFinite(j.usage?.seconds) && j.usage.seconds >= 0 ? j.usage.seconds : seconds;
       price(durationSec / 60 * PRICES.transcribePerMin);
       const language = j.languages?.[0]?.code ?? j.language;
       return { text: j.text, durationSec, ...(textOk(language, 40) ? { language } : {}) };
-    });
+    }, endpoint);
   });
 }
 function speak(P, opts = {}) {
   return run(P, opts, async (signal, job) => {
-    const s = settings(P), voice = opts.voice ?? s.voice, speed = opts.speed ?? s.speed;
-    if (!textOk(opts.text, 4000) || !config.VOICES.includes(voice) || typeof speed !== 'number' || !Number.isFinite(speed) || speed < .75 || speed > 2 || !optionalText(opts.instructions, 4000)) return failure('bad-input');
-    const speech = require('./realtime-speech'), model = s.ttsModel;
+    const s = settings(P), speed = opts.speed ?? s.speed;
+    if (!textOk(opts.text, 4000) || typeof speed !== 'number' || !Number.isFinite(speed) || speed < .75 || speed > 2 || !optionalText(opts.instructions, 4000)) return failure('bad-input');
+    const { endpoint, model } = select(P, 'ttsModel', s.ttsModel);
+    if (!endpoint.key) return failure('no-key');
+    // A player can outlive a key change. Use the other provider's saved voice on fallback.
+    const fallback = config.provider(s.ttsModel) !== endpoint.provider;
+    if (endpoint.provider === 'gemini') {
+      const voice = fallback && config.VOICES.includes(opts.voice) ? s.geminiVoice : opts.voice ?? s.geminiVoice;
+      if (!config.GEMINI_VOICES.includes(voice)) return failure('bad-input');
+      return interact(P, opts, signal, job, endpoint, model, interactions.speech(model, opts.text, voice, MAX_AUDIO));
+    }
+    const speech = require('./realtime-speech'), voice = fallback && config.GEMINI_VOICES.includes(opts.voice) ? s.voice : opts.voice ?? s.voice;
+    if (!config.VOICES.includes(voice)) return failure('bad-input');
     const estimate = Math.max(50, opts.text.length) / 1000 * PRICES.ttsPer1kChars;
     return post(P, opts, signal, job, '/realtime/client_secrets', { session: speech.session(model, voice) }, model, estimate, async (r, price, endpoint) => {
       price(0); // Minting a short-lived secret alone produces no speech.
@@ -181,7 +239,7 @@ function speak(P, opts = {}) {
           if (usd !== null) price(usd, { inTokens: usage.input_tokens, outTokens: usage.output_tokens, est: false });
         }
       });
-    });
+    }, endpoint);
   });
 }
 function imageOptions(opts) { return textOk(opts.prompt, 4000) && (opts.size === undefined || SIZES.includes(opts.size)) && (opts.background === undefined || ['transparent', 'opaque'].includes(opts.background)); }
@@ -283,7 +341,7 @@ function text(P, opts = {}) {
 }
 function estimateSee(P, count = 1) { const sel = visionChoice(P); return sel ? deps().providers.costOf({ provider: sel.id, model: sel.model, inTokens: 5096, outTokens: 2048, mode: 'paid' }) * count : 0; }
 const armMic = (webContents, ms = 5000) => require('./permissions').media.armMic(webContents, ms);
-module.exports = { estimateSee, armMic, capabilities, transcribe, speak, generateImage, editImage, see, text, textChoice, chunkText, abortProfile, PRICES, MAX_AUDIO, MAX_IMAGE, SIZES, _setBase, _setDeps };
+module.exports = { estimateSee, armMic, capabilities, transcribe, speak, generateImage, editImage, see, text, textChoice, chunkText, abortProfile, PRICES, MAX_AUDIO, MAX_IMAGE, SIZES, _setBase, _setGeminiBase, _setDeps };
 if (require.main === module) require('./test/wave5-base').selfcheck().catch(() => { process.stderr.write('media-ai self-check failed\n'); process.exitCode = 1; });
 
 // Realtime uses the same transport/key/cap boundary. The call registry is main-only, scoped to P, and never stores audio.
@@ -297,7 +355,7 @@ const REALTIME_TOOLS = Object.freeze([
 function realtimeSession(P) {
   const s = settings(P);
   return { type: 'realtime', model: s.realtimeModel || config.DEFAULTS.realtimeModel, instructions: VOICE_SYSTEM,
-    audio: { input: { transcription: { model: s.sttModel }, turn_detection: { type: 'semantic_vad' } }, output: { voice: s.realtimeVoice || 'marin' } }, tools: REALTIME_TOOLS };
+    audio: { input: { transcription: { model: config.DEFAULTS.sttModel }, turn_detection: { type: 'semantic_vad' } }, output: { voice: s.realtimeVoice || 'marin' } }, tools: REALTIME_TOOLS };
 }
 const sdpOk = s => textOk(s, 128 * 1024) && /^v=0\r?\n/.test(s) && !s.includes('\0');
 const callIdOk = id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,180}$/.test(id);

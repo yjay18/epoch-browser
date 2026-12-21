@@ -10,7 +10,8 @@
   $('readSpeed').value = data.settings.speed;
   $('readVoice').value = data.naturalVoice && data.settings.naturalVoice && !data.settings.voice.startsWith('system:') ? 'natural' : 'mac';
   $('readVoice').options[0].hidden = $('readVoice').options[0].disabled = !data.naturalVoice;
-  $('readVoice').options[0].textContent = data.settings.voice.startsWith('system:') ? 'Alloy' : data.settings.voice[0].toUpperCase() + data.settings.voice.slice(1);
+  const natural = data.provider === 'gemini' ? data.settings.geminiVoice : data.settings.voice.startsWith('system:') ? 'alloy' : data.settings.voice;
+  $('readVoice').options[0].textContent = natural[0].toUpperCase() + natural.slice(1);
   function localVoiceName() { const voices = window.speechSynthesis?.getVoices().filter(v => v.localService) || []; const voice = voices.find(v => 'system:' + v.name === data.settings.voice) || voices[0]; $('readVoice').options[1].textContent = voice?.name || (data.settings.voice.startsWith('system:') ? data.settings.voice.slice(7) : 'System voice'); }
   localVoiceName(); window.speechSynthesis?.addEventListener('voiceschanged', localVoiceName);
   const chunks = core.sentences(data.text); let at = core.position(chunks, data.start), generation = 0, playing = false, paused = false, speechResolve, player, utterance, next, confirmationToken, confirmed = false, closed = false;
@@ -31,7 +32,7 @@
     }
   }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-epoch-ai'] });
   async function stop() { if (closed) return; closed = true; pause(); await media.stop(); api.close(); }
-  const request = i => media.speak({ text: chunks[i].text, voice: data.settings.voice.startsWith('system:') ? 'alloy' : data.settings.voice, speed: Number($('readSpeed').value), feature: 'voice', confirmationToken });
+  const request = i => media.speak({ text: chunks[i].text, voice: natural, speed: Number($('readSpeed').value), feature: 'voice', confirmationToken });
   async function play() {
     if (!chunks.length || closed) return;
     if (data.privateConfirmed && !confirmed) { const c = await media.confirm('speak'); if (!c.ok) return status(c.message); confirmationToken = c.confirmationToken; confirmed = true; }

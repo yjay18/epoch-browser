@@ -10,7 +10,7 @@
     for (const [value, title] of [['standard', 'Standard'], ['realtime', 'Realtime']]) {
       const b = document.createElement('button'); b.type = 'button'; b.dataset.engine = value; b.setAttribute('role', 'menuitemradio');
       b.textContent = title;
-      b.onclick = async () => { if (value === 'realtime' && !(await refreshCaps().catch(() => caps))?.stt) { status('Add an OpenAI key in Settings › AI', true); return; } const saved = await api.voiceEngine(value); if (!saved.ok) return status(saved.message, true); stop(); engine = value; menu.hidden = true; menuButton.setAttribute('aria-expanded', 'false'); paintEngine(); menuButton.focus(); }; menu.append(b);
+      b.onclick = async () => { if (value === 'realtime' && !(await refreshCaps().catch(() => caps))?.realtime) { status('Add an OpenAI key in Settings › AI', true); return; } const saved = await api.voiceEngine(value); if (!saved.ok) return status(saved.message, true); stop(); engine = value; menu.hidden = true; menuButton.setAttribute('aria-expanded', 'false'); paintEngine(); menuButton.focus(); }; menu.append(b);
     }
     const anchor = document.createElement('span'); anchor.className = 'voice-engine-anchor'; menuButton.before(anchor); anchor.append(menuButton, menu);
     const line = document.createElement('span'); line.id = 'voicePhase'; $('voiceState').append(line);
@@ -23,7 +23,7 @@
     card.append(question);
     for (const [label, yes] of [['Cancel', false], ['Confirm', true]]) { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; if (yes) b.className = 'epoch-primary'; b.onclick = e => { if (!e.isTrusted) return; card.hidden = true; client?.confirm(yes); }; card.append(b); }
     controls.after(card);
-    function paintEngine() { if (engine === 'realtime' && !caps?.stt) engine = 'standard'; for (const b of menu.querySelectorAll('button')) { b.hidden = b.dataset.engine === 'realtime' && !caps?.stt; b.setAttribute('aria-checked', String(b.dataset.engine === engine)); } menuButton.title = 'Voice engine · ' + (engine === 'realtime' ? 'Realtime' : 'Standard'); onEngineChange(); }
+    function paintEngine() { if (engine === 'realtime' && !caps?.realtime) engine = 'standard'; for (const b of menu.querySelectorAll('button')) { b.hidden = b.dataset.engine === 'realtime' && !caps?.realtime; b.setAttribute('aria-checked', String(b.dataset.engine === engine)); } menuButton.title = 'Voice engine · ' + (engine === 'realtime' ? 'Realtime' : 'Standard'); onEngineChange(); }
     menuButton.onclick = () => { menu.hidden = !menu.hidden; menuButton.setAttribute('aria-expanded', String(!menu.hidden)); if (!menu.hidden) menu.querySelector('button[aria-checked="true"]').focus(); };
     function closeMenu() { menu.hidden = true; menuButton.setAttribute('aria-expanded', 'false'); }
     menu.onkeydown = e => { const buttons = [...menu.querySelectorAll('button')].filter(b => !b.hidden); if (e.key === 'Escape') { e.stopPropagation(); closeMenu(); menuButton.focus(); } else if (['ArrowDown', 'ArrowUp'].includes(e.key)) { e.preventDefault(); const n = buttons.indexOf(document.activeElement); buttons[(n + (e.key === 'ArrowDown' ? 1 : buttons.length - 1)) % buttons.length].focus(); } };
@@ -34,7 +34,7 @@
       for (const chunk of window.EpochReadAloud.sentences(text)) {
         if (g !== epoch) return false;
         if (preferences.naturalVoice && caps.naturalVoice && !preferences.voice.startsWith('system:')) {
-          const result = await media.speak({ text: chunk.text, voice: preferences.voice, speed: preferences.speed, feature: 'voice', confirmationToken: naturalToken });
+          const result = await media.speak({ text: chunk.text, speed: preferences.speed, feature: 'voice', confirmationToken: naturalToken });
           if (!result.ok) return { ok: false, message: result.message }; if (g !== epoch) return false;
           playback = window.EpochAudio.play(result.audio, { speed: preferences.speed }); await playback.finished;
         } else if (!await new Promise(resolve => {
@@ -65,7 +65,7 @@
       if (callId) media.realtimeHangup(callId); callId = null; clearInterval(clock); controls.hidden = card.hidden = true; cancelSpeech(); media.stop(); state(false, ''); line.textContent = '';
     }
     async function realtime(expected = epoch) {
-      if (!caps.stt) { stop(); engine = 'standard'; paintEngine(); return status('Add an OpenAI key in Settings › AI', true); }
+      if (!caps.realtime) { stop(); engine = 'standard'; paintEngine(); return status('Add an OpenAI key in Settings › AI', true); }
       const confirmed = await media.confirm('transcribe'); if (expected !== epoch) return; if (!confirmed.ok) { stop(); return status(confirmed.message, true); }
       transcribeToken = confirmed.confirmationToken;
       const speaking = await media.confirm('speak'); if (expected !== epoch) return; if (!speaking.ok) { stop(); return status(speaking.message, true); } naturalToken = speaking.confirmationToken;
@@ -118,7 +118,7 @@
       }
       stream?.getAudioTracks().forEach(t => { t.enabled = !muted; }); if (!muted && remote) remote.play().catch(() => {}); mute.textContent = muted ? 'Unmute mic' : 'Mute mic'; mute.setAttribute('aria-pressed', String(muted));
     };
-    const ready = Promise.all([media.capabilities(), api.voiceState()]).then(([c, s]) => { caps = c; preferences = s.settings; window.epochPanelPresets.addMasks(c.symbols); menuButton.innerHTML = window.epochPanelPresets.symbol('voice-menu'); $('voice').innerHTML = window.epochPanelPresets.symbol('voice-wave', 'currentColor'); $('voice').dataset.glyph = 'voice-wave'; engine = preferences.voiceEngine; if (engine === 'realtime' && !caps.stt) engine = 'standard'; paintEngine(); });
+    const ready = Promise.all([media.capabilities(), api.voiceState()]).then(([c, s]) => { caps = c; preferences = s.settings; window.epochPanelPresets.addMasks(c.symbols); menuButton.innerHTML = window.epochPanelPresets.symbol('voice-menu'); $('voice').innerHTML = window.epochPanelPresets.symbol('voice-wave', 'currentColor'); $('voice').dataset.glyph = 'voice-wave'; engine = preferences.voiceEngine; if (engine === 'realtime' && !caps.realtime) engine = 'standard'; paintEngine(); });
     api.on('voice:settings', ({ settings: next }) => {
       const previous = preferences; preferences = next;
       if (previous && next.voiceEngine !== engine) { stop(); engine = next.voiceEngine; paintEngine(); }
@@ -151,7 +151,7 @@
         if (preferences.naturalVoice && caps.naturalVoice) { const c = await media.confirm('speak'); if (g !== epoch) return; if (!c.ok) { stop(); return status(c.message, true); } naturalToken = c.confirmationToken; }
       }
       if (g !== epoch) return; connecting = false; return current.start();
-    }, active: () => connecting || !!client?.active() || current.active(), stop, changed: composing => current.changed(composing), delta: text => { if (current === audio) audio.delta(text); }, isRealtime: () => !!client || connecting && engine === 'realtime', canStartWithoutModel: () => engine === 'realtime' && caps?.stt === true,
+    }, active: () => connecting || !!client?.active() || current.active(), stop, changed: composing => current.changed(composing), delta: text => { if (current === audio) audio.delta(text); }, isRealtime: () => !!client || connecting && engine === 'realtime', canStartWithoutModel: () => engine === 'realtime' && caps?.realtime === true,
       async fixtureState(phase) { await ready; if (caps.isTest) { const fake = await window.EpochAudio.openMic({}); capture = fake; $('voiceState').prepend(fake.meter); fake.push(.65); state(true, phase); line.textContent = ' · ' + (phase === 'speaking' ? 'Speaking' : 'Listening'); } },
       async fixture(events) { await ready; if (!caps.isTest) return; await refreshCaps(); stop(); engine = 'realtime'; paintEngine(); epoch++; await realtime(epoch); for (const event of events || []) await testTransport?.emit(event); },
       testEvent: event => caps?.isTest ? testTransport?.emit(event) : undefined,

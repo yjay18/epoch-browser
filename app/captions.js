@@ -69,11 +69,11 @@ async function consume(s, value) {
   if ((!s.active && !s.draining) || s.skipQueue || s.ctrl.signal.aborted) { value.audio = null; return; }
   let result;
   if (s.W.profile.incognito && !require('./incognito').aiOn(s.W.profile)) { value.audio = null; stop(s.W, 'AI is off in this private window', false); return; }
-  try { result = await media.transcribe(s.W.profile, { audio: value.audio, mime: value.mime, feature: s.mode === 'notes' ? 'notes' : 'captions', signal: s.ctrl.signal, ...(s.language !== 'auto' ? { language: s.language.split('-')[0].toLowerCase() } : {}) }); }
+  try { result = await media.transcribe(s.W.profile, { audio: value.audio, mime: value.mime, isTest: !!ctx.isTest, feature: s.mode === 'notes' ? 'notes' : 'captions', signal: s.ctrl.signal, ...(s.language !== 'auto' ? { language: s.language } : {}) }); }
   finally { value.audio = null; }
   if (!s.active && !s.draining) return;
   if (!result.ok) { s.skipQueue = true; s.capHit = result.error === 'cap'; if (!s.stopping) stop(s.W, result.message, true); return; }
-  s.usd += result.durationSec / 60 * media.PRICES.transcribePerMin;
+  s.usd += result.usd ?? result.durationSec / 60 * media.PRICES.transcribePerMin;
   return completed(s, result.text, '', true);
 }
 async function completed(s, text, source = '', chunked = false) {
@@ -163,7 +163,7 @@ async function begin(W, mode, p = {}) {
   if (W.profile.incognito && mode !== 'captions') return notes.PRIVATE;
   if (states.get(W)?.active || states.get(W)?.stopping || states.get(W)?.unsaved || starting.has(W)) return { ok: false, error: 'busy', message: 'Stop the current recording first' };
   const tab = target(W, p.tabId); if (!tab) return BAD;
-  if (!media.capabilities(W.profile).stt) return { ok: false, error: 'no-key', message: 'Add an OpenAI key in Settings › AI' };
+  if (!media.capabilities(W.profile).stt) return { ok: false, error: 'no-key', message: 'Add an OpenAI or Gemini key in Settings › AI' };
   const wc = W.tabs.wcOf(tab.id), opening = {}; starting.set(W, opening); let s;
   try {
     if (W.profile.incognito && (!require('./incognito').aiOn(W.profile) || !await require('./page-selection').confirmPrivate(ctx, W, { origin: 'Live captions', text: 'Send this private tab’s audio for captions? Nothing is saved.', label: 'Allow once' }))) return { ok: false, error: 'cancelled', message: 'Captions cancelled' };

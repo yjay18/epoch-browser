@@ -5,11 +5,11 @@ window.EpochMediaSettings.register('media-voice', (container, { settings, capabi
   const group = document.createElement('div'); group.className = 'media-engine-segments'; group.setAttribute('role', 'group'); group.setAttribute('aria-label', 'Voice chat engine');
   const message = document.createElement('p'); message.setAttribute('role', 'status');
   for (const [engine, label] of [['standard', 'Standard'], ['realtime', 'Realtime']]) {
-    const b = document.createElement('button'); b.type = 'button'; b.dataset.engine = engine; b.className = 'btn'; b.setAttribute('aria-pressed', String((settings.voiceEngine === 'realtime' && !capabilities?.stt ? 'standard' : settings.voiceEngine) === engine));
-    b.textContent = label; b.hidden = engine === 'realtime' && !capabilities?.stt;
-    b.onclick = () => { if (engine === 'realtime' && !capabilities?.stt) { message.textContent = 'Add an OpenAI key in Settings › AI'; return; } save({ voiceEngine: engine }); }; group.append(b);
+    const b = document.createElement('button'); b.type = 'button'; b.dataset.engine = engine; b.className = 'btn'; b.setAttribute('aria-pressed', String((settings.voiceEngine === 'realtime' && !capabilities?.realtime ? 'standard' : settings.voiceEngine) === engine));
+    b.textContent = label; b.hidden = engine === 'realtime' && !capabilities?.realtime;
+    b.onclick = () => { if (engine === 'realtime' && !capabilities?.realtime) { message.textContent = 'Add an OpenAI key in Settings › AI'; return; } save({ voiceEngine: engine }); }; group.append(b);
   }
-  const controls = document.createElement('div'); controls.className = 'media-controls'; controls.hidden = settings.voiceEngine !== 'realtime' || !capabilities?.stt;
+  const controls = document.createElement('div'); controls.className = 'media-controls'; controls.hidden = settings.voiceEngine !== 'realtime' || !capabilities?.realtime;
   for (const [field, label, values] of [['realtimeModel', 'Realtime model', window.EpochMediaConfig.REALTIME_MODELS], ['realtimeVoice', 'Realtime voice', window.EpochMediaConfig.VOICES]]) {
     const row = document.createElement('label'), select = document.createElement('select'); row.textContent = label; select.className = 'field'; select.id = field;
     for (const value of values) { const o = document.createElement('option'); o.value = value; o.textContent = value; select.append(o); } select.value = settings[field]; select.onchange = () => save({ [field]: select.value }); row.append(select); controls.append(row);

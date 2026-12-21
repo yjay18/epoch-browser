@@ -138,6 +138,7 @@
   "node test/wave4-integration.js",
   "node test/wave4-fixes.js",
   "node test/wave5-base.js",
+  "node test/wave5-gemini.js",
   "node test/wave5-listen.js",
   "node test/wave5-image.js",
   "node test/wave5-voice.js",

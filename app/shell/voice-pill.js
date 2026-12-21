@@ -62,7 +62,7 @@
       if (turn !== generation) return;
       window.epochPanelPresets.addMasks(caps.symbols); glyph.innerHTML = window.epochPanelPresets.symbol('media');
       if (!caps.ok || !caps.stt) {
-        pending = false; show('Add an OpenAI key in Settings › AI to talk to Epoch');
+        pending = false; show('Add an OpenAI or Gemini key in Settings › AI to talk to Epoch');
         action('Open AI settings', () => epoch.settings.open('ai'));
         if (state.dictation) action('Use dictation', async () => { stop(); await epoch.voice.dictation(); });
         return;
