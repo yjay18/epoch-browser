@@ -26,10 +26,10 @@ async function fake(url, opts) {
     assert(body.store === false && body.model === saved.liveModel && body.generation_config.audio_config.standby_config.idle_timeout_seconds === 15);
     assert(body.system_instruction.endsWith('Model backchannel frequency: HIGH.\nModel interruption frequency: HIGH.'));
     assert.deepEqual(body.tools.map(t => t.name), ['browser_command', 'read_page']);
-    return Response.json({ id }, { status: malformed === 'status' ? 201 : 200 });
+    return Response.json({ id }, { status: malformed === 'status' ? 400 : 201 });
   }
   assert(url.startsWith(route + '/') && url.endsWith(':webrtc') && body.offer_sdp === sdp);
-  return Response.json({ answer_sdp: answer }, { status: malformed === 'answer' ? 201 : 200 });
+  return Response.json({ answer_sdp: malformed === 'answer' ? 'not sdp' : answer }, { status: 200 });
 }
 const connect = () => media.realtimeConnect(P, { feature: 'voice', sdp });
 const total = () => rows.reduce((v, r) => v + r.usd, 0);

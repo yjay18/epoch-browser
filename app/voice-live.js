@@ -25,7 +25,8 @@ async function connect(e, setup, offer, signal, validId, validSdp) {
   async function post(path, body) {
     const response = await fetch(e.base + path, { method: 'POST', credentials: 'omit', redirect: 'error', signal,
       headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    if (response.status !== (google ? 200 : 201)) throw Object.assign(Error(), {
+    // OpenAI documents 201. Google's relay status is undocumented, so accept any success.
+    if (google ? !response.ok : response.status !== 201) throw Object.assign(Error(), {
       mediaError: response.status === 401 ? 'no-key' : response.status === 429 ? 'quota' : 'api' });
     const chunks = [];
     let size = 0;
