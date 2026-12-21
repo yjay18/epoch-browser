@@ -42,7 +42,7 @@ Windows taskbar icon sizes use the full plate cropped from the macOS icon artwor
 
 §234 adds browser-wide AI features. Shared changes reach trusted views live; model calls refuse before network/spend and AI controls hide while off. Saved content stays. Node check: `node test/aioff.js`; hidden suite `aioff`; captures `passAiOff`.
 
-§16 and §17 define outside-agent approval, token/profile binding and takeover. §30 sets the castLabs build path; §48 covers signing/passkeys, §52 release/update verification. Follow [the release runbook](../../build/RELEASING.md) for shipping; root AGENTS.md owns installation and push policy.
+§16 and §17 define outside-agent approval, token/profile binding and takeover. §30 records the historical castLabs build path; §48 covers signing/passkeys, §52 release/update verification. Follow [the release runbook](../../build/RELEASING.md) for shipping; root AGENTS.md owns installation and push policy.
 
 §129 owns documentation validation: every hard root rule is listed in the checker, decision keys are unique except the two named legacy 75 headings, and full subsection identifiers must exist outside code fences. Source symlinks outside explicit scan exclusions fail closed. Repository-local Node commands and npm scripts must resolve; absolute installation examples are outside that inventory.
 
@@ -56,7 +56,7 @@ Windows taskbar icon sizes use the full plate cropped from the macOS icon artwor
 §210: `npm run dist` notarises when the `dot-notary` Keychain profile exists (`build/dist.js`); a maintainer stores it once with `xcrun notarytool store-credentials`.
 §282: Intel Macs get their own build. `npm run dist -- --x64` packages an Intel Electron of the same version (`build/electron-dist.js`, fetched once into `~/Library/Caches/epoch-electron` with legacy `dot-electron` fallback, checksum-checked); each CPU flag is its own `electron-builder` run. Hidden checks run on it under Rosetta through `ELECTRON_OVERRIDE_DIST_PATH`.
 
-§336: The engine was castLabs Electron `v45.5.0+wvcus` (Chromium 156.0.8078.109). It is now upstream Electron 45.7.0 (Chromium 156.0.8078.129) with Widevine off (§425). `build/electron-dist.js` still downloads other CPUs' and Windows copies from castLabs' releases, which stop at 45.5.0, so point it at upstream Electron before the next Intel or Windows build. `package.json` `chromeStable` must follow each engine bump. A checkout that moves across an engine change needs `npm ci`.
+The runtime is upstream Electron 45.7.0 (Chromium 156.0.8078.129) with Widevine off (§425). `build/electron-dist.js` fetches upstream Intel Mac and Windows runtimes. `package.json` `chromeStable` must follow each engine bump. A checkout that moves across an engine change needs `npm ci`.
 
 ## Verification
 
@@ -70,11 +70,11 @@ Windows taskbar icon sizes use the full plate cropped from the macOS icon artwor
 - [bin/epoch-mcp.js](../../bin/epoch-mcp.js) — Epoch MCP bridge: a tiny stdio &#60;-&#62; Unix-socket relay that an outside agent &#40;Claude Code, etc.&#41; launches. It finds the running Epoch via the…
 - [bin/generate-docs.js](../../bin/generate-docs.js) — Deterministic documentation projections; validation and tests use the same in-memory snapshot.
 - [bin/mcp-tools.js](../../bin/mcp-tools.js) — The MCP surface Epoch offers outside agents: tool list, instructions, protocol versions. Shared by mcp-server.js &#40;Epoch&#41; and bin/epoch-mcp.js &#40;the…
-- [bin/release.js](../../bin/release.js) — Verify Mac and Windows releases, prepare GitHub drafts and maintain the legacy Blob feed.
+- [bin/release.js](../../bin/release.js) — Verify Mac and Windows releases, prepare GitHub drafts and maintain the legacy Blob feed with its optional download-site update.
 - [build/after-pack.js](../../build/after-pack.js) — electron-builder afterPack &#40;ARCHITECTURE.md 30&#41;: the Electron fuses &#40;every platform&#41;, then optionally on macOS castLabs EVS&#39;s production VMP…
 - [build/after-sign.js](../../build/after-sign.js) — Windows VMP signatures must cover the final executable.
 - [build/dist.js](../../build/dist.js) — Build Epoch Browser.app and the DMG. Notarises when a Keychain profile exists &#40;APPLE&#95;KEYCHAIN&#95;PROFILE or &#34;dot-notary&#34;&#41;; otherwise leaves a signed…
-- [build/electron-dist.js](../../build/electron-dist.js) — The castLabs Electron a build or a hidden test run uses for one CPU &#40;ARCHITECTURE.md 282&#41;. The Apple-chip copy is the installed…
+- [build/electron-dist.js](../../build/electron-dist.js) — Select the upstream Electron runtime for a build or hidden test &#40;ARCHITECTURE.md 282&#41;. Use the installed runtime for the matching Mac…
 - [build/entitlements.mac.plist](../../build/entitlements.mac.plist) — Hardened-runtime entitlements used for application signing.
 - [build/installer.nsh](../../build/installer.nsh) — No leading header comment &#40;nsh&#41;.
 - [build/make-icon.js](../../build/make-icon.js) — Makes the app icon: &#96;electron build/make-icon.js&#96; -&#62; build/icon.iconset/&#42;.png -&#62; build/icon.icns &#40;macOS iconutil&#41;. Draw the bundled Aperture E at…

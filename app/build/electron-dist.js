@@ -1,13 +1,12 @@
-// The castLabs Electron a build or a hidden test run uses for one CPU (ARCHITECTURE.md 282). The Apple-chip copy is
-// the installed node_modules/electron/dist. Another CPU's copy of the same version is fetched once from castLabs'
-// releases, checked against the electron package's own checksums, and unpacked into ~/Library/Caches/epoch-electron;
+// Select the upstream Electron runtime for a build or hidden test (ARCHITECTURE.md 282).
+// Use the installed runtime for the matching Mac architecture. Fetch other variants from Electron's
+// releases, verify the package checksums and unpack into ~/Library/Caches/epoch-electron;
 // dependencies and the lockfile stay as they are. `node build/electron-dist.js x64` prints that folder, for
 // electron-builder's electronDist and for ELECTRON_OVERRIDE_DIST_PATH (hidden tests under Rosetta).
 'use strict';
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const ELECTRON = path.join(__dirname, '..', 'node_modules', 'electron');
-const MIRROR = 'https://github.com/castlabs/electron-releases/releases/download/';
 const LIPO = { arm64: 'arm64', x64: 'x86_64' };
 
 const binary = dir => path.join(dir, 'Electron.app', 'Contents', 'MacOS', 'Electron');
@@ -44,13 +43,13 @@ async function electronDist(arch, { platform = 'darwin', cacheRoot } = {}) {
   }
   const { downloadArtifact } = require('@electron/get');
   const zip = await downloadArtifact({ version, artifactName: 'electron', platform, arch,
-    mirrorOptions: { mirror: MIRROR }, checksums: require(path.join(ELECTRON, 'checksums.json')) });
+    checksums: require(path.join(ELECTRON, 'checksums.json')) });
   // ditto keeps the framework symlinks and code signatures that a plain unzip can break.
   const part = dir + '.part';
   fs.rmSync(part, { recursive: true, force: true });
   fs.mkdirSync(part, { recursive: true });
   execFileSync('/usr/bin/ditto', ['-x', '-k', zip, part]);
-  if (!valid(part)) throw new Error(`castLabs Electron ${version} for ${arch} did not unpack`);
+  if (!valid(part)) throw new Error(`Electron ${version} for ${arch} did not unpack`);
   fs.rmSync(dir, { recursive: true, force: true });
   fs.renameSync(part, dir);
   return dir;

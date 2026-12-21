@@ -141,9 +141,11 @@ the Epoch installer (Mac first-launch port, §424).
 
 The Vercel Blob route remains unchanged for deliberately Blob-configured
 builds and is legacy. It rejects all redirects and uses `VERCEL_BIN`
-(defaults to `vercel`), `BLOB_READ_WRITE_TOKEN` (environment only),
-`EPOCH_SITE_DIR` / `EPOCH_SECRET_DIR` (legacy `DOT_*` fallbacks) and
-`--cache-control-max-age 60`:
+(defaults to `vercel`), `BLOB_READ_WRITE_TOKEN` (environment only) and
+`--cache-control-max-age 60`. Set both `EPOCH_SITE_DIR` and
+`EPOCH_SECRET_DIR` (legacy `DOT_*` fallbacks) to also update a separate
+download website on regular Mac releases and promotions. Leave both unset
+for feed-only releases:
 
 - Mac: `npm run release -- --feed --arch arm64` or `--arch x64` (plus
   `--early`, `--no-build`, `--replace`, `--notes`).

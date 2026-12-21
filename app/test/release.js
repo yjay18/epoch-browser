@@ -326,11 +326,11 @@ async function runFixtures(root) {
     assert.ok(!e.ran.some(r => r.cmd === '/fake/vercel'));
   }
 
-  // 1) No owner config stops BEFORE building
+  // 1) No release config stops BEFORE building
   {
     const e = makeReleaseEnv('no-config', { withConfig: false });
     await assert.rejects(R.runRelease({ argv: ['--feed', '--arch', 'arm64', '--notes', 'Test'], env: e.env, appDir: e.appDir, run: e.run, fetch: e.fetchImpl, log: s => e.logs.push(s), ask: async () => 'n', sleep: async () => {} }), /config is missing/);
-    assert(!e.ran.some(c => c.cmd === 'npm'), 'must stop before building when owner config is missing');
+    assert(!e.ran.some(c => c.cmd === 'npm'), 'must stop before building when release config is missing');
   }
 
   // 2) Dirty tree or non-main branch stops BEFORE building
@@ -559,7 +559,7 @@ async function runFixtures(root) {
     }), /not newer than live regular/i);
     assert.equal(uploaded, null);
 
-    // Refuse when site env missing with clear message saying site was not updated
+    // Refuse a partial site configuration before publishing.
     await assert.rejects(R.promote(['0.3.0', '--arch', 'arm64'], {
       env: { ...e.env, EPOCH_SITE_DIR: '' }, appDir: e.appDir, run: promoteRun, fetch: makePromoteFetch({ version: '0.2.0' }),
       ask: async () => 'y', log: () => {}, sleep: async () => {}
@@ -595,6 +595,19 @@ async function runFixtures(root) {
     assert.equal(promotedPayload.downloads['mac-arm64'].version, '0.3.0');
     assert.equal(promotedPayload.downloads['mac-arm64'].bytes, dmgBytes.length);
     assert.equal(promotedPayload.downloads['mac-arm64'].sha256, crypto.createHash('sha256').update(dmgBytes).digest('hex'));
+
+    uploaded = null;
+    ran.length = 0;
+    const feedOnlyEnv = { ...e.env };
+    delete feedOnlyEnv.EPOCH_SITE_DIR;
+    delete feedOnlyEnv.EPOCH_SECRET_DIR;
+    await R.promote(['0.3.0', '--arch', 'arm64'], {
+      env: feedOnlyEnv, appDir: e.appDir, run: promoteRun, fetch: makePromoteFetch({ version: '0.2.0' }),
+      ask: async () => assert.fail('Feed-only promotion must not prompt for a site update'),
+      log: () => {}, sleep: async () => {}, pollIntervalMs: 1
+    });
+    assert.equal(uploaded.version, '0.3.0');
+    assert(!ran.some(c => c.cwd === e.siteDir));
 
     // Legacy DOT_* release fallbacks and dot-release-dmg-v1 promote compatibility
     const eLegacy = makeReleaseEnv('legacy-env', { version: '0.3.0', prebuildArch: 'arm64' });

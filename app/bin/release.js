@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Verify Mac and Windows releases, prepare GitHub drafts and maintain the legacy Blob feed.
+// Verify Mac and Windows releases, prepare GitHub drafts and maintain the legacy Blob feed with its optional download-site update.
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
@@ -34,15 +34,15 @@ function envFirst(env, newKey, oldKey) {
   return '';
 }
 
-function loadOwnerConfig(appDir, env, fsImpl = fs) {
+function loadReleaseConfig(appDir, env, fsImpl = fs) {
   const envLocal = envFirst(env, 'EPOCH_RELEASE_LOCAL', 'DOT_RELEASE_LOCAL');
   const localFile = envLocal || path.join(appDir, 'build', 'release.local.json');
-  if (!fsImpl.existsSync(localFile)) throw new Error('Owner release config is missing (set EPOCH_RELEASE_LOCAL or create app/build/release.local.json)');
+  if (!fsImpl.existsSync(localFile)) throw new Error('Release config is missing (set EPOCH_RELEASE_LOCAL or create app/build/release.local.json)');
   let raw;
   try { raw = JSON.parse(fsImpl.readFileSync(localFile, 'utf8')); }
-  catch { throw new Error('Owner release config is not valid JSON'); }
+  catch { throw new Error('Release config is not valid JSON'); }
   const cfg = releaseConfig.validate(raw);
-  if (!releaseConfig.hasAllFields(cfg)) throw new Error('Owner release config must include valid updateFeed, feedbackURL, feedbackKey and updateKey');
+  if (!releaseConfig.hasAllFields(cfg)) throw new Error('Release config must include valid updateFeed, feedbackURL, feedbackKey and updateKey');
   return cfg;
 }
 
@@ -173,11 +173,15 @@ function verifyDmgProof(meta, dmgBuf, privKey) {
   }
 }
 
-async function updateSiteVault({ env, fsImpl, run, ask, log, cfg, arch, version, dmgFile, dmgBuf }) {
+function siteConfig(env) {
   const siteDir = envFirst(env, 'EPOCH_SITE_DIR', 'DOT_SITE_DIR');
   const secretDir = envFirst(env, 'EPOCH_SECRET_DIR', 'DOT_SECRET_DIR');
-  if (!siteDir) throw new Error('EPOCH_SITE_DIR is required; site was not updated');
-  if (!secretDir) throw new Error('EPOCH_SECRET_DIR is required; site was not updated');
+  if (!siteDir && !secretDir) return null;
+  if (!siteDir || !secretDir) throw new Error('Set both EPOCH_SITE_DIR and EPOCH_SECRET_DIR or leave both unset; site was not updated');
+  return { siteDir, secretDir };
+}
+
+async function updateSiteVault({ siteDir, secretDir, env, fsImpl, run, ask, log, cfg, arch, version, dmgFile, dmgBuf }) {
   const secretPayload = path.resolve(secretDir, 'payload.json');
   const sitePayload = path.resolve(siteDir, 'payload.json');
   const payloadPath = fsImpl.existsSync(secretPayload) ? secretPayload : fsImpl.existsSync(sitePayload) ? sitePayload : '';
@@ -258,12 +262,11 @@ async function promote(argv, opts = {}) {
   }
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Usage: node bin/release.js promote <version> [--arch arm64|x64]');
   if (!['arm64', 'x64'].includes(arch)) throw new Error('Use arm64 or x64');
-  const cfg = loadOwnerConfig(appDir, env, fsImpl);
+  const cfg = loadReleaseConfig(appDir, env, fsImpl);
   if (cfg.updateFeed === releaseConfig.GITHUB_FEED) throw new Error('Promote is for Blob only');
   const privKey = loadSigningKey(env, cfg.updateKey, fsImpl);
   if (!env.BLOB_READ_WRITE_TOKEN) throw new Error('BLOB_READ_WRITE_TOKEN is required');
-  if (!envFirst(env, 'EPOCH_SITE_DIR', 'DOT_SITE_DIR')) throw new Error('EPOCH_SITE_DIR is required; site was not updated');
-  if (!envFirst(env, 'EPOCH_SECRET_DIR', 'DOT_SECRET_DIR')) throw new Error('EPOCH_SECRET_DIR is required; site was not updated');
+  const site = siteConfig(env);
 
   const earlyUrl = new URL(`epoch-update-early-${arch}.json`, cfg.updateFeed).href;
   const earlyRaw = await fetchJsonStrict(earlyUrl, fetchImpl);
@@ -299,7 +302,7 @@ async function promote(argv, opts = {}) {
 
   let manifestUploaded = false;
   try {
-    await updateSiteVault({ env, fsImpl, run, ask, log, cfg, arch, version, dmgFile, dmgBuf });
+    if (site) await updateSiteVault({ ...site, env, fsImpl, run, ask, log, cfg, arch, version, dmgFile, dmgBuf });
     blobPut(run, env, manifestPath, feedPrefix(cfg.updateFeed) + manifestName, 60);
     manifestUploaded = true;
   } catch (err) {
@@ -313,7 +316,7 @@ async function promote(argv, opts = {}) {
   return regularMeta;
 }
 
-// A draft needs a pre-existing, owner-managed tag, including for early.
+// A draft needs a pre-existing, maintainer-managed tag, including for early.
 // Neither tag creation nor replacing an existing release is a recovery path.
 function githubDraft({ run, repoDir, version, early, notes, expectedRevision, files }) {
   const repo = releaseConfig.GITHUB_REPO, tag = early ? 'early' : 'v' + version;
@@ -371,8 +374,8 @@ async function runRelease(opts = {}) {
   const expectedRevision = source();
   if (!expectedRevision) throw new Error('Cannot identify release commit');
 
-  // Step 2: refuse before building if owner config or credentials/keys are missing.
-  const cfg = loadOwnerConfig(appDir, env, fsImpl);
+  // Step 2: refuse before building if release config or credentials/keys are missing.
+  const cfg = loadReleaseConfig(appDir, env, fsImpl);
   if (!parsed.win && !noBuild && !(env.APPLE_KEYCHAIN_PROFILE || env.EPOCH_NOTARY_PROFILE || env.DOT_NOTARY_PROFILE || (env.APPLE_ID && env.APPLE_APP_SPECIFIC_PASSWORD && env.APPLE_TEAM_ID) || (env.APPLE_API_KEY && env.APPLE_API_KEY_ID && env.APPLE_API_ISSUER))) {
     throw new Error('Release needs Apple notarization credentials');
   }
@@ -380,10 +383,7 @@ async function runRelease(opts = {}) {
   if (github !== (cfg.updateFeed === releaseConfig.GITHUB_FEED))
     throw new Error('Use the regular GitHub feed for --github, and Blob for legacy releases');
   if (!github && !env.BLOB_READ_WRITE_TOKEN) throw new Error('BLOB_READ_WRITE_TOKEN is required');
-  if (!github && !early && !parsed.win) {
-    if (!envFirst(env, 'EPOCH_SITE_DIR', 'DOT_SITE_DIR')) throw new Error('EPOCH_SITE_DIR is required');
-    if (!envFirst(env, 'EPOCH_SECRET_DIR', 'DOT_SECRET_DIR')) throw new Error('EPOCH_SECRET_DIR is required');
-  }
+  const site = !github && !early && !parsed.win ? siteConfig(env) : null;
 
   const version = JSON.parse(fsImpl.readFileSync(path.join(appDir, 'package.json'), 'utf8')).version;
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Invalid package.json version');
@@ -458,7 +458,7 @@ async function runRelease(opts = {}) {
     if (releaseConfig.revision(packaged.epochRevision) !== expectedRevision || source() !== expectedRevision)
       throw new Error('Built app does not match the current release commit. Rebuild from clean main.');
     if (builtCfg.updateFeed !== cfg.updateFeed || builtCfg.updateKey !== cfg.updateKey) {
-      throw new Error('Built bundle updateFeed or updateKey does not match owner config');
+      throw new Error('Built bundle updateFeed or updateKey does not match release config');
     }
 
     const assetPath = path.join(win ? dist : stage, assetFile);
@@ -552,9 +552,7 @@ async function runRelease(opts = {}) {
         const dmgBuf = fsImpl.readFileSync(assets[1].path);
         blobPut(run, env, assets[1].path, prefix + dmgFile, 60, replace);
         log(`Download size: ${formatMB(assets[0].size)} zip, ${formatMB(dmgBuf.length)} DMG. ${BLOB_FREE_NOTE}`);
-        if (!early) {
-          await updateSiteVault({ env, fsImpl, run, ask, log, cfg, arch, version, dmgFile, dmgBuf });
-        }
+        if (site) await updateSiteVault({ ...site, env, fsImpl, run, ask, log, cfg, arch, version, dmgFile, dmgBuf });
       }
       blobPut(run, env, manifestPath, prefix + manifestName, 60);
       manifestUploaded = true;
