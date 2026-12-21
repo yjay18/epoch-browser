@@ -62,7 +62,7 @@
       closeMenu();
       epoch++; connecting = false; current.stop(); capture?.close(); capture = null; client?.stop(); client = null; pc?.close(); pc = null; testTransport = null;
       stream?.getTracks().forEach(t => t.stop()); stream = null; if (remote) { remote.pause(); remote.srcObject = null; remote.remove(); remote = null; }
-      if (callId) media.realtimeHangup(callId); callId = null; clearInterval(clock); controls.hidden = card.hidden = true; cancelSpeech(); media.stop(); state(false, ''); line.textContent = '';
+      if (callId) media.realtimeHangup(callId); callId = null; clearInterval(clock); controls.hidden = card.hidden = true; question.textContent = ''; cancelSpeech(); media.stop(); state(false, ''); line.textContent = '';
     }
     async function realtime(expected = epoch) {
       if (!caps.realtime) { stop(); engine = 'standard'; paintEngine(); return status('Add an OpenAI or Gemini key in Settings › AI', true); }
@@ -71,13 +71,17 @@
       const speaking = await media.confirm('speak'); if (expected !== epoch) return; if (!speaking.ok) { stop(); return status(speaking.message, true); } naturalToken = speaking.confirmationToken;
       const g = epoch; connecting = true; started = Date.now(); cost = 0; muted = false;
       state(true, 'listening'); line.textContent = ' · Listening'; controls.hidden = false; costPaint();
+      mute.textContent = 'Mute mic'; mute.setAttribute('aria-pressed', 'false'); mute.disabled = true;
+      const google = caps.realtimeModel === 'gemini-live-1';
       let transport, offer;
       try {
-        const armed = await media.armMic(transcribeToken); if (g !== epoch) return; if (!armed.ok) { status(armed.message, true); stop(); return; }
-        if (caps.isTest) {
+        if (!google) {
+          const armed = await media.armMic(transcribeToken); if (g !== epoch) return; if (!armed.ok) { status(armed.message, true); stop(); return; }
+        }
+        if (!google && caps.isTest) {
           testTransport = { sent: [], send(event) { this.sent.push(event); }, close() {}, emit(event) { return client?.event(event); } };
           transport = testTransport; offer = 'v=0\r\ns=Epoch fixture\r\n';
-        } else {
+        } else if (!google) {
           pc = new RTCPeerConnection();
           remote = document.createElement('audio'); remote.autoplay = true; document.body.append(remote);
           pc.ontrack = e => { if (remote && g === epoch) remote.srcObject = e.streams[0]; };
@@ -95,21 +99,59 @@
         if (g !== epoch) { if (r.ok) media.realtimeHangup(r.callId); return; }
         if (!r.ok) { status(r.message, true); stop(); return; }
         callId = r.callId;
-        client = window.EpochRealtime.create({ transport, redact: text => text.replace(new RegExp(r.keyPattern, 'g'), '[hidden key]'),
-          transcript: p => media.realtimeTranscript({ ...p, callId }),
-          meter: p => media.realtimeUsage({ ...p, callId }),
-          tool: (name, args) => media.realtimeTool({ callId, toolId: crypto.randomUUID(), name, args }),
-          confirmTool: (token, allow) => media.realtimeConfirm(callId, token, allow),
-          error: message => status(message, true), end: message => { if (message) status(message, true); queueMicrotask(stop); },
-          state: s => { cost = s.usd; state(s.active, s.phase); line.textContent = s.phase ? ' · ' + ({ listening: 'Listening', thinking: 'Thinking', speaking: 'Speaking', confirm: 'Tap to confirm' }[s.phase] || '') : ''; card.hidden = !s.pending; if (s.pending) question.textContent = s.pending.text; costPaint(); }
-        });
-        if (!caps.isTest) await pc.setRemoteDescription({ type: 'answer', sdp: r.sdp });
+        const hooks = {
+          confirmTool: (token, allow) => media.realtimeConfirm(r.callId, token, allow),
+          end: message => { if (g === epoch) { if (message) status(message, true); queueMicrotask(() => { if (g === epoch) stop(); }); } },
+          state: s => {
+            if (g !== epoch) return;
+            cost = Math.max(cost, s.usd); state(s.active, s.phase);
+            line.textContent = s.phase ? ' · ' + ({ listening: 'Listening', thinking: 'Thinking', speaking: 'Speaking', confirm: 'Tap to confirm' }[s.phase] || '') : '';
+            card.hidden = !s.pending; question.textContent = s.pending?.text || ''; costPaint();
+          }
+        };
+        if (google) {
+          client = window.EpochRealtime.gemini({ ...hooks,
+            createContext: caps.isTest ? null : () => new AudioContext({ sampleRate: 24000 }),
+            send: bytes => media.realtimeAudio(r.callId, bytes),
+            openMic: async opts => {
+              const armed = await media.armMic(transcribeToken);
+              if (!armed.ok || g !== epoch || muted) throw Error();
+              const mic = await window.EpochAudio.openMic(opts);
+              if (g === epoch && !muted) $('voiceState').prepend(mic.meter);
+              return mic;
+            }
+          });
+          if (!muted) await client.listen();
+        } else {
+          client = window.EpochRealtime.create({ ...hooks, transport, redact: text => text.replace(new RegExp(r.keyPattern, 'g'), '[hidden key]'),
+            transcript: p => media.realtimeTranscript({ ...p, callId: r.callId }),
+            meter: p => media.realtimeUsage({ ...p, callId: r.callId }),
+            tool: (name, args) => media.realtimeTool({ callId: r.callId, toolId: crypto.randomUUID(), name, args }),
+            error: message => status(message, true)
+          });
+          if (!caps.isTest) await pc.setRemoteDescription({ type: 'answer', sdp: r.sdp });
+        }
         if (g !== epoch) return;
-        connecting = false; let beats = 0; clock = setInterval(() => { costPaint(); if (++beats % 10 === 0 && callId) media.realtimeHeartbeat(callId).then(r => { if (!r.ok) { status(r.message, true); stop(); } else { cost = Math.max(cost || 0, r.usd || 0); costPaint(); } }).catch(stop); }, 1000);
+        mute.disabled = false; connecting = false; let beats = 0;
+        clock = setInterval(() => {
+          costPaint();
+          if (++beats % 10 === 0 && callId) media.realtimeHeartbeat(callId).then(r => {
+            if (g !== epoch) return;
+            if (!r.ok) { status(r.message, true); stop(); }
+            else { cost = Math.max(cost, r.usd || 0); costPaint(); }
+          }).catch(() => { if (g === epoch) stop(); });
+        }, 1000);
       } catch { if (g === epoch) { status('Realtime could not connect', true); stop(); } }
     }
     mute.onclick = async () => {
       muted = !muted;
+      if (client?.listen) {
+        const g = epoch; mute.disabled = true;
+        try { if (muted) client.release(); else await client.listen(); }
+        catch { if (g === epoch) { status('Microphone unavailable', true); stop(); } }
+        if (g !== epoch) return;
+        mute.disabled = false;
+      }
       if (stream?.getAudioTracks().some(t => t.readyState === 'ended') && !muted && !caps.isTest) {
         const g = epoch, armed = await media.armMic(transcribeToken); if (!armed.ok) { muted = true; return status(armed.message, true); }
         const next = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true }, video: false });
@@ -123,17 +165,18 @@
       const previous = preferences; preferences = next;
       if (previous && next.voiceEngine !== engine) { stop(); engine = next.voiceEngine; paintEngine(); }
       if (client && previous?.realtimeModel !== next.realtimeModel) { status('Start voice mode again to use the new model'); stop(); }
-      else if (client && previous?.realtimeVoice !== next.realtimeVoice) client.update({ type: 'realtime', audio: { output: { voice: next.realtimeVoice } } });
+      else if (client && previous?.realtimeVoice !== next.realtimeVoice) client.update?.({ type: 'realtime', audio: { output: { voice: next.realtimeVoice } } });
     });
     api.on('voice:closed', stop);
-    api.on('voice:realtime-ended', ({ message }) => { if (client || connecting) { status(message, true); stop(); } });
+    api.on('voice:realtime-output', e => { if (callId && e.callId === callId && client?.listen) client.event(e); });
+    api.on('voice:realtime-ended', ({ message, callId: ended }) => { if ((!ended || ended === callId) && (client || connecting)) { status(message, true); stop(); } });
     function visibility(visible) {
       if (!visible) closeMenu();
-      if (client || connecting && engine === 'realtime') { media.realtimeVisible(visible); if (!visible) { stream?.getTracks().forEach(t => t.stop()); muted = true; mute.textContent = 'Unmute mic'; remote?.pause(); } }
+      if (client || connecting && engine === 'realtime') { media.realtimeVisible(visible); if (!visible) { client?.hide?.(); stream?.getTracks().forEach(t => t.stop()); muted = true; mute.textContent = 'Unmute mic'; mute.setAttribute('aria-pressed', 'true'); remote?.pause(); } }
       else if (!visible) stop();
     }
     // A key added while this chat is open (Settings › AI) must not leave voice reading as unavailable.
-    async function refreshCaps() { [caps, { settings: preferences }] = await Promise.all([media.capabilities(), api.voiceState()]); paintEngine(); onCaps(caps); return caps; }
+    async function refreshCaps() { [caps, { settings: preferences }] = await Promise.all([media.capabilities(), api.voiceState()]); engine = preferences.voiceEngine; paintEngine(); onCaps(caps); return caps; }
     document.addEventListener('visibilitychange', () => { visibility(!document.hidden); if (!document.hidden && !host.active()) refreshCaps().catch(() => {}); });
     api.on('chat:update', d => { if (d?.kind === 'models' && !host.active()) refreshCaps().catch(() => {}); });
     api.on('voice:realtime-visibility', ({ visible }) => visibility(visible));
@@ -158,6 +201,7 @@
       testAudio: () => caps?.isTest ? capture : null,
       engineMenu: menuButton
     };
+    window.EpochVoiceHost.isRealtime = host.isRealtime;
     return host;
   } };
 })();

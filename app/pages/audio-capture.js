@@ -231,7 +231,7 @@
     return player;
   }
   function close(keepPlayback = false) { epoch++; if (!(keepPlayback === true && window.epochRead)) window.epochMedia?.stop?.().catch(() => {}); for (const c of [...live]) c.close(); if (!(keepPlayback === true && window.epochRead)) for (const p of [...players]) p.stop(); }
-  document.addEventListener('visibilitychange', () => { if (document.hidden) close(true); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && !window.EpochVoiceHost?.isRealtime?.()) close(true); });
   window.addEventListener('pagehide', close); window.addEventListener('beforeunload', close);
   window.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
   window.addEventListener('blur', () => {

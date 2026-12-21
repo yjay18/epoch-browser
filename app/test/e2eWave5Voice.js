@@ -103,7 +103,17 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     const dockRealtime = await geometry(D,'dock Realtime',true); check('Wave 5 Voice dock transcript yields to Realtime cost and controls', dockRealtime.log.height < dockStandard.log.height,{ dockRealtime, dockStandard, diag: await D("(async()=>JSON.stringify({caps: await window.epochMedia.capabilities(), stateHidden: document.getElementById('voiceState').hidden, footer: getComputedStyle(document.querySelector('.voice-footer')).display, controlsHidden: document.getElementById('realtimeControls')?.hidden, host: !!window.EpochVoiceHost, voiceHidden: document.getElementById('voice').hidden}))()") });
     await D("document.getElementById('voiceEngineButton').click();true"); const dockMenu = await geometry(D,'dock engine menu',true); check('Wave 5 Voice dock menu stays anchored above its trigger', dockMenu.menuAnchored,dockMenu);
     await D('epochVoiceChat.stop();true'); if (!wasDockOpen) await invoke('chat:toggle',shell,{});
-    for (const ch of ['voice:prepare', 'voice:execute', 'voice:dictation', 'read-aloud:start', 'read-aloud:data', 'media:realtime-connect', 'media:realtime-usage', 'media:realtime-heartbeat', 'media:realtime-tool', 'media:realtime-tool-confirm']) check('Wave 5 Voice rejects web sender ' + ch, (await invoke(ch, tabs.wcOf(web), {})).error === 'forbidden');
+    settings.set('media', { ...saved.media, voiceEngine: 'realtime', realtimeModel: 'gemini-live-1' });
+    await until(() => C("document.getElementById('voiceEngineMenu').querySelector('[data-engine=realtime]').getAttribute('aria-checked') === 'true'"));
+    await C('epochVoiceChat.start()');
+    check('Gemini Realtime uses the device-free PCM capture in chat', !!await until(() => C("epochVoiceChat.active() && !!document.querySelector('#voiceState .dot-audio-meter') && !document.getElementById('realtimeControls').hidden")));
+    await C("document.getElementById('realtimeMute').click();true");
+    check('Gemini mute releases capture without ending the session', !!await until(() => C("epochVoiceChat.active() && !document.querySelector('#voiceState .dot-audio-meter')")));
+    await C("document.getElementById('realtimeMute').click();true");
+    check('Gemini unmute rearms capture', !!await until(() => C("!!document.querySelector('#voiceState .dot-audio-meter')")));
+    await C("epochVoiceChat.stop();true");
+    check('Gemini Stop releases the main session', !!await until(() => !require('../voice-realtime').active(cwc)));
+    for (const ch of ['voice:prepare', 'voice:execute', 'voice:dictation', 'read-aloud:start', 'read-aloud:data', 'media:realtime-connect', 'media:realtime-audio', 'media:realtime-usage', 'media:realtime-heartbeat', 'media:realtime-tool', 'media:realtime-tool-confirm']) check('Wave 5 Voice rejects web sender ' + ch, (await invoke(ch, tabs.wcOf(web), {})).error === 'forbidden');
     await C('epochVoiceChat.stop();true');
   } finally {
     if (chat && tabs.has(chat)) await tabs.wcOf(chat).executeJavaScript('epochVoiceChat?.stop();true').catch(() => {});

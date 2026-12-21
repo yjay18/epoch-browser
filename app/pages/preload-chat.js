@@ -6,7 +6,7 @@ const trustedPage = ipcRenderer.sendSync('epoch:internal-page');
 
 // Defense in depth: expose nothing unless this document is the chat page itself.
 if (trustedPage === 'pages/chat.html') {
-  const EVENTS = ['chat:delta', 'chat:update','prompt:ask','prompt:settled','takeover:update', 'voice:realtime-ended', 'voice:settings', 'voice:realtime-visibility', 'voice:closed', 'chat:viewer-update']; // streamed reply text; chat start/done, list, mode changes; the live step and paused state
+  const EVENTS = ['chat:delta', 'chat:update','prompt:ask','prompt:settled','takeover:update', 'voice:realtime-ended', 'voice:realtime-output', 'voice:settings', 'voice:realtime-visibility', 'voice:closed', 'chat:viewer-update']; // streamed reply text; chat start/done, list, mode changes; the live step and paused state
   const call = (channel, payload) => ipcRenderer.invoke(channel, payload);
   const s = v => (typeof v === 'string' ? v : undefined);
   const selectionRequest = n => Number.isSafeInteger(n) && n > 0 ? n : undefined;
@@ -89,6 +89,7 @@ if ((trustedPage?.startsWith('shell/') || ['pages/settings.html', 'pages/chat.ht
     confirm: operation => ipcRenderer.invoke('media:confirm', { operation }),
     stop: () => ipcRenderer.invoke('media:stop', {}),
     realtimeConnect: (sdp, chatId, transcribeToken, speakToken) => ipcRenderer.invoke('media:realtime-connect', { sdp, chatId, transcribeToken, speakToken }),
+    realtimeAudio: (callId, audio) => ipcRenderer.invoke('media:realtime-audio', { callId, audio }),
     realtimeHangup: callId => ipcRenderer.invoke('media:realtime-hangup', { callId }),
     realtimeHeartbeat: callId => ipcRenderer.invoke('media:realtime-heartbeat', { callId }),
     realtimeUsage: value => ipcRenderer.invoke('media:realtime-usage', value),

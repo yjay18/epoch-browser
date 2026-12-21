@@ -87,6 +87,68 @@
       }
     };
   }
-  const api = { create, usageTokens };
+  // The Gemini socket and tool authority stay in main. Only bounded PCM and UI events cross the bridge.
+  function gemini({ openMic, createContext, send, confirmTool, state, end }) {
+    let active = true, mic, context, cursor = 0, pending, usd = 0, queued = 0, generation = 0;
+    const playing = new Set();
+    function paint() {
+      if (active) state({ active, usd, pending, phase: pending ? 'confirm' : playing.size ? 'speaking' : 'listening' });
+    }
+    function clear() {
+      for (const source of playing) { source.onended = null; source.stop(); source.disconnect(); }
+      playing.clear(); cursor = 0;
+    }
+    function release() { generation++; mic?.close(); mic = null; }
+    function stop() {
+      if (!active) return;
+      active = false; release(); clear(); context?.close().catch(() => {});
+    }
+    function fail() { if (active) { stop(); end('Realtime connection ended'); } }
+    async function listen() {
+      const current = ++generation;
+      const next = await openMic({ sampleRate: 16000,
+        onClose() { if (current === generation && !root.document?.hidden) fail(); },
+        onPCM(audio) {
+          if (!active || current !== generation) return;
+          if (++queued > 16) return fail();
+          send(audio).then(r => { if (!r.ok && current === generation) fail(); }).catch(fail).finally(() => queued--);
+        }
+      });
+      if (!active || current !== generation) { next.close(); return; }
+      mic = next; paint();
+    }
+    function play(bytes) {
+      if (!createContext) return; // Hidden tests never construct an audio device.
+      context ||= createContext();
+      if (context.state === 'suspended') context.resume().catch(fail);
+      if (cursor - context.currentTime > 30 || playing.size >= 1024) return fail();
+      const pcm = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const buffer = context.createBuffer(1, bytes.byteLength / 2, 24000), channel = buffer.getChannelData(0);
+      for (let i = 0; i < channel.length; i++) channel[i] = pcm.getInt16(i * 2, true) / 32768;
+      const source = context.createBufferSource();
+      source.buffer = buffer; source.connect(context.destination); playing.add(source);
+      source.onended = () => { source.disconnect(); playing.delete(source); paint(); };
+      cursor = Math.max(cursor, context.currentTime);
+      source.start(cursor); cursor += buffer.duration;
+    }
+    return { active: () => active, stop, listen, release, hide() { release(); clear(); paint(); },
+      event(e) {
+        if (!active) return;
+        try {
+          if (e.interrupted) clear();
+          else if (e.audio) play(e.audio);
+          if ('pending' in e) pending = e.pending;
+          if (Number.isFinite(e.usd)) usd = e.usd;
+          paint();
+        } catch { fail(); }
+      },
+      confirm(allow) {
+        if (!active || !pending) return;
+        const { token } = pending; pending = null; paint();
+        confirmTool(token, allow === true).catch(fail);
+      }
+    };
+  }
+  const api = { create, usageTokens, gemini };
   if (typeof module === 'object') module.exports = api; else root.EpochRealtime = api;
 })(typeof window === 'undefined' ? globalThis : window);
