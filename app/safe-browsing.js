@@ -7,6 +7,8 @@ const { Worker, isMainThread, parentPort, workerData } = require('node:worker_th
 const { readJson, writePrivate } = require('./store');
 const HOUR = 3600e3, PERIOD = 4 * HOUR, MAX = 128 * 1024 * 1024;
 const TYPES = ['MALWARE', 'SOCIAL_ENGINEERING', 'UNWANTED_SOFTWARE', 'POTENTIALLY_HARMFUL_APPLICATION'];
+const OS_PLATFORMS = Object.freeze({ darwin: 'OSX', win32: 'WINDOWS', linux: 'LINUX' });
+const platformEnum = (platform = process.platform) => OS_PLATFORMS[platform] || 'ANY_PLATFORM';
 const SLOT = 'google-safe-browsing', GOOGLE = 'https://safebrowsing.googleapis.com/v4/';
 const LISTS = [
   { id: 'urlhaus', name: 'URLhaus', url: 'https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-online.txt' },
@@ -202,8 +204,9 @@ if (!isMainThread && workerData?.safeBrowsing) {
         value = { tables: sharedTables(), at: db?.at, next: db?.next || 0 };
       } else if (job.op === 'google') {
         try {
+          const osPlat = platformEnum(job.platform);
           const available = JSON.parse(await request(job.endpoint + 'threatLists?key=' + encodeURIComponent(job.key)));
-          const wanted = (available.threatLists || []).filter(t => TYPES.includes(t.threatType) && t.threatEntryType === 'URL' && (['OSX', 'ANY_PLATFORM'].includes(t.platformType) || (t.threatType === 'POTENTIALLY_HARMFUL_APPLICATION' && t.platformType === 'ANDROID')));
+          const wanted = (available.threatLists || []).filter(t => TYPES.includes(t.threatType) && t.threatEntryType === 'URL' && ([osPlat, 'ANY_PLATFORM'].includes(t.platformType) || (t.threatType === 'POTENTIALLY_HARMFUL_APPLICATION' && t.platformType === 'ANDROID')));
           const count = tables.length;
           tables = tables.filter(t => wanted.some(w => tableId(w) === tableId(t)));
           if (tables.length !== count && job.file) writePrivate(job.file, JSON.stringify({ v: 2, at: googleAt, next: 0, tables: tables.map(t => ({ ...t, entries: t.entries.toString('base64') })) }));
@@ -268,7 +271,7 @@ const client = { clientId: 'epoch-browser', clientVersion: '0.1.0' };
 const backoff = (failures, random = Math.random()) => Math.min(2 ** Math.min(failures - 1, 10) * 15 * 60000 * (1 + random), 24 * HOUR);
 async function googleRefresh(s, P) {
   const key = keyOf(P); if (!key || Date.now() < s.next) return;
-  const result = await worker({ op: 'google', key, endpoint: fixtures?.google || GOOGLE, file: s.dir && path.join(s.dir, 'google.json') });
+  const result = await worker({ op: 'google', key, endpoint: fixtures?.google || GOOGLE, platform: fixtures?.platform || process.platform, file: s.dir && path.join(s.dir, 'google.json') });
   if (database !== s) return;
   s.tables = hydrate(result.tables); s.full.clear();
   if (result.failed) throw new Error('Google unavailable');
@@ -436,7 +439,7 @@ function register(ctx) {
   const start = () => { const timer = setInterval(() => { for (const s of states.values()) if (prefs(s.P)) backgroundRefresh(s.P); }, 15 * 60000); timer.unref(); };
   if (ctx.isTest) start(); else require('./first-web-page').ready.then(start);
 }
-module.exports = { markAgent(wc, on) { if (on) agents.add(wc); else agents.delete(wc); }, register, beforeRequest, watch, check, agentCheck, assertPage, warningVersion: () => warningVersion, clearWarning: wc => warnings.delete(wc), warningOf: wc => warnings.get(wc), safetyError, canonical, expressions, parseList, localMatch, indexList, applyUpdate, prefixHits, allowList, refresh, SLOT, TYPES, WARNING,
+module.exports = { markAgent(wc, on) { if (on) agents.add(wc); else agents.delete(wc); }, register, beforeRequest, watch, check, agentCheck, assertPage, warningVersion: () => warningVersion, clearWarning: wc => warnings.delete(wc), warningOf: wc => warnings.get(wc), safetyError, canonical, expressions, parseList, localMatch, indexList, applyUpdate, prefixHits, allowList, refresh, platformEnum, SLOT, TYPES, WARNING,
   _fixtures(f) { if (!context?.isTest) throw new Error('test mode only'); fixtures = f; database = null; states.clear(); },
   _state: stateOf };
 
@@ -481,8 +484,9 @@ if (isMainThread && require.main === module) (async () => {
   assert.ok(expressions('http://a.b.c.d.e.f.g/x/y/z/file?q=1').includes('c.d.e.f.g/x/y/'));
   assert.equal(expressions('http://a.b.c.d.e.f.g/x/y/z/file?q=1').length, 30);
   const target = 'http://google.test/payload', full = digest('google.test/payload'), prefix = full.subarray(0, 4), collision = digest('google.test/clean');
-  const table = { threatType: 'MALWARE', platformType: 'OSX', threatEntryType: 'URL' };
-  const tables = TYPES.map(threatType => ({ threatType, platformType: threatType === 'POTENTIALLY_HARMFUL_APPLICATION' ? 'ANDROID' : threatType === 'SOCIAL_ENGINEERING' ? 'ANY_PLATFORM' : 'OSX', threatEntryType: 'URL' }));
+  const hostPlatform = platformEnum();
+  const table = { threatType: 'MALWARE', platformType: hostPlatform, threatEntryType: 'URL' };
+  const tables = TYPES.map(threatType => ({ threatType, platformType: threatType === 'POTENTIALLY_HARMFUL_APPLICATION' ? 'ANDROID' : threatType === 'SOCIAL_ENGINEERING' ? 'ANY_PLATFORM' : hostPlatform, threatEntryType: 'URL' }));
   const update = { ...table, responseType: 'FULL_UPDATE', newClientState: 'state1', additions: [{ compressionType: 'RAW', rawHashes: { prefixSize: 4, rawHashes: prefix.toString('base64') } }], checksum: { sha256: digest(prefix).toString('base64') } };
   const db = applyUpdate(null, update);
   assert.equal(prefixHits(target, [db])[0].hash, full.toString('hex'));
@@ -510,7 +514,7 @@ if (isMainThread && require.main === module) (async () => {
     if (req.url === '/openphish') return res.end('http://phish.test/login\n');
     if (req.url.startsWith('/threatLists?')) return res.end(JSON.stringify({ threatLists: offered }));
     posts.push({ url: req.url, body });
-    if (req.url.startsWith('/threatListUpdates:fetch?')) { updateCalls++; if (failGoogle) { res.statusCode = 503; return res.end('{}'); } assert.deepEqual(body.listUpdateRequests.map(t => t.threatType), offered.map(t => t.threatType)); assert.ok(body.listUpdateRequests.every(t => t.constraints.supportedCompressions.join() === 'RAW')); return res.end(JSON.stringify({ minimumWaitDuration: '3600s', listUpdateResponses: offered.map(t => ({ ...update, ...t })) })); }
+    if (req.url.startsWith('/threatListUpdates:fetch?')) { updateCalls++; if (failGoogle) { res.statusCode = 503; return res.end('{}'); } const want = offered.filter(t => [platformEnum(fixtures?.platform), 'ANY_PLATFORM'].includes(t.platformType) || (t.threatType === 'POTENTIALLY_HARMFUL_APPLICATION' && t.platformType === 'ANDROID')); assert.deepEqual(body.listUpdateRequests.map(tableId), want.map(tableId)); assert.ok(body.listUpdateRequests.every(t => t.constraints.supportedCompressions.join() === 'RAW')); return res.end(JSON.stringify({ minimumWaitDuration: '3600s', listUpdateResponses: want.map(t => ({ ...update, ...t })) })); }
     if (req.url.startsWith('/fullHashes:find?')) {
       fullCalls++; if (hangFull) return;
       assert.ok(body.threatInfo.threatEntries.every(e => !e.url && Buffer.from(e.hash, 'base64').length === 4));
@@ -616,6 +620,15 @@ if (isMainThread && require.main === module) (async () => {
     for (const [n, random, want] of [[1, 0, 900000], [2, 0.5, 2700000], [3, 0, 3600000], [20, 1, 24 * HOUR]]) assert.equal(backoff(n, random), want);
     offered = [table]; s.next = 0; await refresh(P);
     assert.deepEqual(s.tables.map(tableId), [tableId(table)], 'removed Google lists are dropped');
+    offered = [
+      { threatType: 'MALWARE', platformType: 'OSX', threatEntryType: 'URL' },
+      { threatType: 'MALWARE', platformType: 'WINDOWS', threatEntryType: 'URL' },
+      { threatType: 'SOCIAL_ENGINEERING', platformType: 'ANY_PLATFORM', threatEntryType: 'URL' },
+      { threatType: 'POTENTIALLY_HARMFUL_APPLICATION', platformType: 'ANDROID', threatEntryType: 'URL' }
+    ];
+    fixtures.platform = 'win32'; s.next = 0; await refresh(P);
+    assert.deepEqual(s.tables.map(tableId), ['MALWARE/WINDOWS/URL', 'SOCIAL_ENGINEERING/ANY_PLATFORM/URL', 'POTENTIALLY_HARMFUL_APPLICATION/ANDROID/URL'], 'win32 selects WINDOWS tables instead of OSX');
+    delete fixtures.platform; offered = tables; s.next = 0; await refresh(P);
     failGoogle = true;
     for (let n = 1; n <= 2; n++) {
       s.next = 0; const before = Date.now(); await refresh(P);
