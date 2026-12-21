@@ -89,8 +89,8 @@
     });
     ctx.handle('voice:state', (_p, { profile }) => ({ ok: true, settings: require('./settings-store').of(profile).get('media'), dictation: require('./dictation').capability().supported }), ['shell', 'chat']);
     ctx.handle('voice:engine', ({ engine }, { profile: P }) => {
-      if (!['standard', 'realtime'].includes(engine)) return bad('Choose a voice engine');
-      if (engine === 'realtime' && !require('./media-ai').capabilities(P).realtime) return { ok: false, error: 'no-key', message: 'Add an OpenAI or Gemini key in Settings › AI' };
+      if (!['standard', 'realtime', 'live'].includes(engine)) return bad('Choose a voice engine');
+      if (engine !== 'standard' && !require('./media-ai').capabilities(P).realtime) return { ok: false, error: 'no-key', message: 'Add an OpenAI or Gemini key in Settings › AI' };
       const s = require('./settings-store').of(P); return s.set('media', { ...s.get('media'), voiceEngine: engine });
     }, 'chat');
   }

@@ -68,7 +68,7 @@ function sendAudio(socket, bytes) {
 }
 module.exports = { RATE, STT_MODEL, connect, sendAudio };
 
-function voiceSetup(model, voiceName, instructions, tools) {
+function voiceSetup(model, voiceName, instructions, tools, settings = {}) {
   // Gemini's OpenAPI schema subset uses enum type names. Main still enforces the full argument bounds.
   const functionDeclarations = tools.map(({ name, description, parameters: p }) => ({
     name, description, behavior: 'BLOCKING', ...(p.required ? { parameters: { type: 'OBJECT',
@@ -78,7 +78,8 @@ function voiceSetup(model, voiceName, instructions, tools) {
     speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } } },
     systemInstruction: { parts: [{ text: instructions }] }, tools: [{ functionDeclarations }],
     inputAudioTranscription: {}, outputAudioTranscription: {}, contextWindowCompression: { slidingWindow: {} },
-    realtimeInputConfig: { automaticActivityDetection: { disabled: false } } };
+    realtimeInputConfig: { automaticActivityDetection: settings.pushToTalk ? { disabled: true }
+      : { disabled: false, silenceDurationMs: { low: 800, medium: 650, high: 500 }[settings.replyEagerness] ?? 650 } } };
 }
 
 function usage(u) {
@@ -154,6 +155,15 @@ async function voice(endpoint, setup, signal, callbacks) {
     for (const call of e.toolCall?.functionCalls || []) tool(call);
   }
   socket = await connect(endpoint, setup, signal, event, callbacks.end);
-  return { close, append: bytes => !closed && sendAudio(socket, bytes) };
+  const manual = setup.realtimeInputConfig.automaticActivityDetection.disabled;
+  let speaking = !manual;
+  return { close,
+    activity(start) {
+      if (closed || !manual || typeof start !== 'boolean' || speaking === start) return false;
+      speaking = start;
+      return socket.send({ realtimeInput: start ? { activityStart: {} } : { activityEnd: {} } });
+    },
+    append: bytes => !closed && speaking && sendAudio(socket, bytes)
+  };
 }
 Object.assign(module.exports, { voiceSetup, voice, usage });

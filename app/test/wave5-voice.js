@@ -178,7 +178,7 @@ function settings() {
   try {
     const kept = { speed: 1.75, voice: 'system:Fixture', geminiVoice: 'Kore', captionsLanguage: 'fr', translateTo: 'en', siteCaptions: true,
       realtimeVoice: 'ash', voiceEngine: 'realtime', realtimeMaxMinutes: 7, naturalVoice: false, notesSaveTranscript: false, describeMissingAlt: true };
-    const models = { sttModel: 'gpt-transcribe', ttsModel: 'gpt-realtime-2.1-mini', imageModel: 'gpt-image-2.6-flare', realtimeModel: 'gpt-realtime-2.1' };
+    const models = { liveModel: 'gpt-live-1.2', replyEagerness: 'medium', pushToTalk: false, chimeIn: false, standby: false, sttModel: 'gpt-transcribe', ttsModel: 'gpt-realtime-2.1-mini', imageModel: 'gpt-image-2.6-flare', realtimeModel: 'gpt-realtime-2.1' };
     const load = values => {
       fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ v: 1, media: { ...kept, ...values } }));
       const settings = require('../settings-store').create({ userData: dir });
@@ -198,12 +198,14 @@ function settings() {
     assert.equal(config.modelFor('realtimeModel', 'gemini-live-1', ['openai']), models.realtimeModel);
     assert.deepEqual(load({ voiceEngine: 'obsolete', realtimeModel: 'gemini-live-1' }),
       { ...kept, ...models, voiceEngine: 'standard', realtimeModel: 'gemini-live-1' });
+    assert.equal(config.modelFor('liveModel', 'gpt-live-1.2', ['gemini']), 'gemini-live-duplex-1');
+    assert.equal(load({ voiceEngine: 'live', liveModel: 'gemini-live-duplex-1' }).voiceEngine, 'live');
     assert.equal(config.modelFor('sttModel', models.sttModel, []), undefined);
     assert.deepEqual(load({ voice: 'nova', realtimeVoice: 'onyx', imageModel: 'gpt-image-2.6-sunburst' }),
       { ...kept, ...models, voice: 'alloy', realtimeVoice: 'marin', imageModel: 'gpt-image-2.6-sunburst' });
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   assert.equal(config.validate({}).voiceEngine, 'standard'); assert.equal(config.validate({}).realtimeMaxMinutes, 30);
-  for (const patch of [{ voiceEngine: 'other' }, { realtimeModel: 'other' }, { realtimeVoice: 'other' }, { realtimeMaxMinutes: 0 }, { realtimeMaxMinutes: 121 }, { realtimeMaxMinutes: 1.5 }]) assert.throws(() => config.validate(patch));
+  for (const patch of [{ liveModel: 'gemini-live-1' }, { replyEagerness: 'auto' }, { pushToTalk: 1 }, { standby: 10 }, { chimeIn: 'yes' }, { voiceEngine: 'other' }, { realtimeModel: 'other' }, { realtimeVoice: 'other' }, { realtimeMaxMinutes: 0 }, { realtimeMaxMinutes: 121 }, { realtimeMaxMinutes: 1.5 }]) assert.throws(() => config.validate(patch));
   assert.equal(require('../settings-store').create({}).set('media', { ...config.DEFAULTS, voiceEngine: 'realtime', realtimeMaxMinutes: 120 }).ok, true);
 }
 async function ipcBoundaries() {

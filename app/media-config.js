@@ -17,23 +17,29 @@
     return available.includes(provider(choice)) ? choice : models.find(m => available.includes(provider(m)));
   }
   const REALTIME_MODELS = Object.freeze(['gpt-realtime-2.1', 'gpt-realtime-2.1-mini', 'gemini-live-1']);
-  const choices = { ...MODELS, realtimeModel: REALTIME_MODELS };
+  const LIVE_MODELS = Object.freeze(['gpt-live-1.2', 'gemini-live-duplex-1']);
+  const choices = { ...MODELS, realtimeModel: REALTIME_MODELS, liveModel: LIVE_MODELS };
+  const engines = ['standard', 'realtime', 'live'], eagerness = ['low', 'medium', 'high'];
+  const switches = ['pushToTalk', 'chimeIn', 'standby'];
   const DEFAULTS = Object.freeze({ siteCaptions: false, naturalVoice: true, voice: 'alloy', geminiVoice: 'Kore', speed: 1,
     sttModel: MODELS.sttModel[0], ttsModel: MODELS.ttsModel[0], imageModel: MODELS.imageModel[0],
     captionsLanguage: 'auto', translateTo: '', notesSaveTranscript: true, describeMissingAlt: false,
-    voiceEngine: 'standard', realtimeModel: REALTIME_MODELS[0], realtimeVoice: 'marin', realtimeMaxMinutes: 30 });
+    voiceEngine: 'standard', realtimeModel: REALTIME_MODELS[0], realtimeVoice: 'marin', realtimeMaxMinutes: 30,
+    liveModel: LIVE_MODELS[0], replyEagerness: 'medium', pushToTalk: false, chimeIn: false, standby: false });
   function validate(value, { saved = false } = {}) {
     const bad = () => { throw Error('Choose valid voice and image settings'); };
     if (!value || typeof value !== 'object' || Array.isArray(value)) bad();
     const v = { ...DEFAULTS, ...value }, out = {};
     // Migrate individual saved choices. Keep new writes strict at the IPC boundary.
     if (saved) {
-      if (!['standard', 'realtime'].includes(v.voiceEngine)) v.voiceEngine = DEFAULTS.voiceEngine;
+      if (!engines.includes(v.voiceEngine)) v.voiceEngine = DEFAULTS.voiceEngine;
+      if (!eagerness.includes(v.replyEagerness)) v.replyEagerness = DEFAULTS.replyEagerness;
+      for (const k of switches) if (typeof v[k] !== 'boolean') v[k] = DEFAULTS[k];
       for (const [k, models] of Object.entries(choices)) if (!models.includes(v[k])) v[k] = DEFAULTS[k];
       for (const k of ['voice', 'realtimeVoice']) if (['fable', 'nova', 'onyx'].includes(v[k])) v[k] = DEFAULTS[k];
       if (!GEMINI_VOICES.includes(v.geminiVoice)) v.geminiVoice = DEFAULTS.geminiVoice;
     }
-    for (const k of ['siteCaptions', 'naturalVoice', 'notesSaveTranscript', 'describeMissingAlt']) { if (typeof v[k] !== 'boolean') bad(); out[k] = v[k]; }
+    for (const k of ['siteCaptions', 'naturalVoice', 'notesSaveTranscript', 'describeMissingAlt', ...switches]) { if (typeof v[k] !== 'boolean') bad(); out[k] = v[k]; }
     if (typeof v.voice !== 'string' || !(VOICES.includes(v.voice) || /^system:[^\u0000-\u001f\u007f]{1,180}$/.test(v.voice))) bad();
     out.voice = v.voice;
     if (!GEMINI_VOICES.includes(v.geminiVoice)) bad();
@@ -45,11 +51,11 @@
       if (typeof v[k] !== 'string' || !(k === 'translateTo' && v[k] === '' || k === 'captionsLanguage' && v[k] === 'auto' || /^[a-zA-Z]{2,8}(?:-[a-zA-Z0-9]{2,8})*$/.test(v[k])) || v[k].length > 40) bad();
       out[k] = v[k];
     }
-    if (!['standard', 'realtime'].includes(v.voiceEngine)
+    if (!engines.includes(v.voiceEngine) || !eagerness.includes(v.replyEagerness)
       || !VOICES.includes(v.realtimeVoice) || !Number.isInteger(v.realtimeMaxMinutes) || v.realtimeMaxMinutes < 1 || v.realtimeMaxMinutes > 120) bad();
-    for (const k of ['voiceEngine', 'realtimeVoice', 'realtimeMaxMinutes']) out[k] = v[k];
+    for (const k of ['voiceEngine', 'replyEagerness', 'realtimeVoice', 'realtimeMaxMinutes']) out[k] = v[k];
     return out;
   }
-  const api = { DEFAULTS, MODELS, REALTIME_MODELS, VOICES, GEMINI_VOICES, provider, modelFor, validate };
+  const api = { DEFAULTS, MODELS, REALTIME_MODELS, LIVE_MODELS, VOICES, GEMINI_VOICES, provider, modelFor, validate };
   if (typeof module === 'object') module.exports = api; else window.EpochMediaConfig = api;
 })();

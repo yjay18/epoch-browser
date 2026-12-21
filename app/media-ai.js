@@ -106,8 +106,10 @@ function mediaOptions(P) {
     imagePerSize: Object.fromEntries(SIZES.map(size => [size, interactions.imageEstimate(model)])),
     editPerImage: interactions.imageEstimate(interactions.editModel, true)
   } : PRICES;
-  const realtimeModel = config.modelFor('realtimeModel', settings(P).realtimeModel, caps.providers);
-  return { ...caps, realtimeModel, prices, transparent: caps.imageGen && (!google || model === interactions.editModel) };
+  const prefs = settings(P);
+  const realtimeModel = config.modelFor('realtimeModel', prefs.realtimeModel, caps.providers);
+  const liveModel = config.modelFor('liveModel', prefs.liveModel, caps.providers);
+  return { ...caps, realtimeModel, liveModel, voiceMode: prefs.voiceEngine === 'live' ? 'live' : 'realtime', prices, transparent: caps.imageGen && (!google || model === interactions.editModel) };
 }
 
 // At most three active calls per profile, including the cap check; queued audio is bounded and abortable.
@@ -377,9 +379,9 @@ const REALTIME_TOOLS = Object.freeze([
 ]);
 function realtimeSession(P, model = settings(P).realtimeModel || config.DEFAULTS.realtimeModel) {
   const s = settings(P);
-  if (config.provider(model) === 'gemini') return live.voiceSetup(model, s.geminiVoice || 'Kore', VOICE_SYSTEM, REALTIME_TOOLS);
+  if (config.provider(model) === 'gemini') return live.voiceSetup(model, s.geminiVoice || 'Kore', VOICE_SYSTEM, REALTIME_TOOLS, s);
   return { type: 'realtime', model, instructions: VOICE_SYSTEM,
-    audio: { input: { transcription: { model: config.DEFAULTS.sttModel }, turn_detection: { type: 'semantic_vad' } }, output: { voice: s.realtimeVoice || 'marin' } }, tools: REALTIME_TOOLS };
+    audio: { input: { transcription: { model: config.DEFAULTS.sttModel }, turn_detection: s.pushToTalk ? null : { type: 'semantic_vad', eagerness: s.replyEagerness === 'medium' ? 'auto' : s.replyEagerness || 'auto' } }, output: { voice: s.realtimeVoice || 'marin' } }, tools: REALTIME_TOOLS };
 }
 const sdpOk = s => textOk(s, 128 * 1024) && /^v=0\r?\n/.test(s) && !s.includes('\0');
 const callIdOk = id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,180}$/.test(id);
