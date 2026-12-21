@@ -39,7 +39,9 @@ class Socket {
     if (msg.realtimeInput?.audio) {
       assert.equal(msg.realtimeInput.audio.mimeType, 'audio/pcm;rate=16000');
       this.frames.push(Buffer.from(msg.realtimeInput.audio.data, 'base64').length);
-    } else if (msg.realtimeInput?.audioStreamEnd) this.flushes++;
+    } else if (msg.realtimeInput?.activityStart) this.frames.push('start');
+    else if (msg.realtimeInput?.activityEnd) this.frames.push('end');
+    else if (msg.realtimeInput?.audioStreamEnd) this.flushes++;
     else for (const { id, name, response } of msg.toolResponse.functionResponses) this.replies.push({ id, name, ok: response.ok });
   }
   emit(event) { this.onmessage({ data: new TextEncoder().encode(JSON.stringify(event)).buffer }); }
@@ -170,6 +172,17 @@ async function voice() {
     assert((await connect()).ok); capped = true; sockets.at(-1).emit({ usageMetadata }); await tick(); capped = false;
     assert(sockets.at(-1).closed && !authority.active(sender));
     assert((await connect()).ok); sockets.at(-1).close(); await tick(); assert(!authority.active(sender));
+    saved.pushToTalk = true;
+    const manual = await connect(), latest = sockets.at(-1);
+    const packet = p => handlers['media:realtime-audio']({ ...p, callId: manual.callId }, meta);
+    assert(!(await packet({ audio: Buffer.alloc(20) })).ok);
+    assert((await packet({ activity: true })).ok);
+    assert(!(await packet({ activity: true })).ok);
+    assert((await packet({ audio: Buffer.alloc(20) })).ok);
+    assert((await packet({ activity: false })).ok);
+    assert(!(await packet({ audio: Buffer.alloc(20) })).ok);
+    assert.deepEqual(latest.frames, ['start', 20, 'end']);
+    saved.pushToTalk = false;
     const last = await connect(); assert((await handlers['media:realtime-hangup'](last, meta)).ok);
     assert(!authority.active(sender) && sockets.at(-1).closed && win.listenerCount('hide') === 0);
     assert(gates.every(g => g.provider === 'gemini' && g.stopOnCap));

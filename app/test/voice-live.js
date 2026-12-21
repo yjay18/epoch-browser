@@ -87,6 +87,18 @@ async function authority() {
     saved.liveModel = model;
     const r = await handlers['media:realtime-connect']({ sdp }, meta); assert(r.ok);
     const invoke = (name, payload, who = sender) => handlers['media:realtime-' + name]({ callId: r.callId, ...payload }, { ...meta, sender: who });
+    const store = require('../chat-store'), original = store.of;
+    let history = 0;
+    store.of = () => ({ async voiceMessage(p) {
+      assert(p.model === model && p.text === '[hidden key]');
+      history++; return { ok: true, chatId: '0'.repeat(16), messageId: String(history) };
+    } });
+    try {
+      const fragment = { role: 'user', itemId: randomUUID(), text: 'sk-ant-' + 'z'.repeat(45), done: true };
+      assert(!(await invoke('transcript', fragment, {})).ok);
+      assert((await invoke('transcript', fragment)).ok);
+      assert.equal(history, 1);
+    } finally { store.of = original; }
     const ask = { toolId: randomUUID(), name: 'ask_agent', args: { goal: 'x' } };
     assert(!(await invoke('audio', { audio: Buffer.alloc(20) })).ok);
     assert(!(await invoke('tool', ask, {})).ok);
@@ -100,6 +112,12 @@ async function authority() {
       assert(!result.ok);
       const p = await invoke('tool', { toolId: randomUUID(), name: 'browser_command', args: { utterance: ['close', 'tab'].join(' ') } });
       assert(p.needsTap);
+      const now = Date.now;
+      try {
+        Date.now = () => now() + 13000;
+        const late = await invoke('tool-confirm', { token: p.token, allow: true });
+        assert(!late.ok && late.message === 'That command expired');
+      } finally { Date.now = now; }
       assert(!(await invoke('tool-confirm', { token: p.token, allow: false })).ok);
     }
     assert(!(await invoke('tool', ask)).ok);
@@ -110,12 +128,79 @@ async function authority() {
     assert(!require('../voice-realtime').active(sender));
   }
 }
+async function channels() {
+  const client = require('../pages/realtime-client');
+  const sent = [], messages = [], reports = [], states = [], devices = [];
+  let runs = 0, closed = 0;
+  const hooks = { standby: true, end() {}, state: s => states.push(s.phase),
+    microphone: on => devices.push(on),
+    transport: { send: e => sent.push(e), close: () => closed++ },
+    transcript: async p => { messages.push([p.role, p.text.length]); return { ok: true }; },
+    meter: async p => { reports.push(p.usage); return { ok: true, usd: 1 }; },
+    tool: async () => ({ needsTap: true, token: randomUUID() }),
+    confirmTool: async (_token, allow) => { if (allow) runs++; return { ok: allow }; } };
+  const ai = client.live({ ...hooks, google: false });
+  ai.mute(true); await ai.event({ type: 'session.started' });
+  assert.equal(sent.at(-1).type, 'session.input_audio.mute');
+  ai.mute(false); assert.equal(sent.at(-1).type, 'session.input_audio.unmute');
+  await ai.event({ type: 'session.input_audio.unmuted', client_event_id: 'stale' });
+  assert(!devices.length);
+  await ai.event({ type: 'session.input_audio.unmuted', client_event_id: sent.at(-1).event_id });
+  assert.deepEqual(devices, [true]);
+  await ai.event({ type: 'session.resumed' }); await ai.event({ type: 'session.paused' });
+  assert.equal(states.at(-1), 'standby');
+  for (const role of ['input', 'input', 'output']) await ai.event({ type: 'session.' + role + '_transcript.delta', delta: 'x' });
+  assert.deepEqual(messages, [['user', 2]]);
+  const call = { type: 'function_call', name: 'browser_command', call_id: randomUUID(), arguments: '{}' };
+  const delegated = event => ai.event({ type: 'response.event', event });
+  await delegated({ type: 'response.output_item.done', item: call });
+  assert(!runs && !sent.some(e => e.type === 'response.create'));
+  await ai.confirm(true);
+  assert.equal(runs, 1); assert.equal(sent.at(-2).type, 'response.item.create'); assert.equal(sent.at(-1).type, 'response.create');
+  const count = sent.length;
+  await delegated({ type: 'response.output_item.done', item: call }); await ai.confirm(true);
+  assert.equal(sent.length, count); assert.equal(runs, 1);
+  await delegated({ type: 'response.completed', response: { id: randomUUID(), usage: { input_tokens: 80, input_tokens_details: { cached_tokens: 8 }, output_tokens: 20 } } });
+  assert.deepEqual(reports.at(-1), { kind: 'tokens', input: 80, cached: 8, output: 20 });
+  const drain = ai.stop();
+  assert.equal(messages.at(-1)[0], 'assistant'); assert.equal(sent.at(-1).type, 'session.close'); assert(!closed);
+  await ai.event({ type: 'session.closed', usage: { seconds: 17 } }); await drain;
+  assert.equal(reports.at(-1).seconds, 17); assert.equal(closed, 1);
+  const g = client.live({ ...hooks, google: true });
+  const event = (event_type, more = {}) => g.event({ event_type, ...more });
+  for (const source of ['user', 'model']) {
+    const t = { source, transcript_id: source };
+    await event('output.transcript.start', t);
+    await event('output.transcript.delta', { ...t, text: 'xxx', transcription_type: 'interim' });
+    await event('output.transcript.delta', { ...t, text: 'x', transcription_type: 'final' });
+  }
+  for (const transcript_id of ['model', 'user']) await event('output.transcript.stop', { transcript_id });
+  assert.deepEqual(messages.slice(-2), [['assistant', 1], ['user', 1]]);
+  await event('function_call', { name: call.name, call_id: call.call_id, arguments: {} });
+  await g.confirm(false);
+  assert(sent.at(-1).is_error && sent.at(-1).event_type === 'function_result' && sent.at(-1).call_id === call.call_id);
+  await event('interaction.status_update', { usage: { total_audio_seconds: 18, total_input_tokens: 30, total_cached_tokens: 10, total_output_tokens: 20, total_thought_tokens: 5 } });
+  assert.deepEqual(reports.at(-1), { kind: 'tokens', input: 30, cached: 10, output: 25 });
+  const done = g.stop(); assert.equal(sent.at(-1).event_type, 'interaction.complete');
+  await event('interaction.completed'); await done;
+  assert.equal(closed, 2);
+  const rt = client.create(hooks);
+  rt.hold(true); rt.hold(false);
+  assert.deepEqual(sent.slice(-3).map(e => e.type), ['input_audio_buffer.clear', 'input_audio_buffer.commit', 'response.create']);
+  rt.stop();
+  saved.pushToTalk = true;
+  assert.equal(media.realtimeSession(P, 'gpt-realtime-2.1').audio.input.turn_detection, null);
+  assert(media.realtimeSession(P, 'gemini-live-1').realtimeInputConfig.automaticActivityDetection.disabled);
+  saved.pushToTalk = false;
+  assert.equal(media.realtimeSession(P, 'gemini-live-1').realtimeInputConfig.automaticActivityDetection.silenceDurationMs, 500);
+  assert.equal(media.realtimeSession(P, 'gpt-realtime-2.1').audio.input.turn_detection.eagerness, 'high');
+}
 async function main() {
   const original = globalThis.fetch;
   globalThis.fetch = fake;
   media._setDeps({ keys: { get: () => key }, settings: { of: () => ({ get: () => saved }) },
     usage: { FEATURES: ['voice'], capGate: async g => { gates.push(g); return capped ? 'stop' : 'ok'; }, record: r => rows.push(r) } });
-  try { await wire(); await authority(); }
+  try { await wire(); await authority(); await channels(); }
   finally { globalThis.fetch = original; media._setDeps(null); }
   console.log('Live voice checks ok');
 }

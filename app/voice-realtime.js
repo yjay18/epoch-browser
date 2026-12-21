@@ -112,11 +112,12 @@ function register(ctx) {
     Object.assign(s.state, { tabTainted: true, dashboardTainted: true, viewTainted: true });
     return { ok: result.ok === true, summary: require('./media-text').redact(String(result.summary || result.message || 'Task ended').slice(0, 20000)), untrusted: true };
   }
-  ctx.handle('media:realtime-tool', (p, meta) => {
+  ctx.handle('media:realtime-tool', async (p, meta) => {
     const s = live(meta.sender, p.callId);
     if (!webRTC(s) || s.closing || !authorised(s, meta.sender)) return bad('That call ended');
     if (s.model === 'gemini-live-duplex-1' && p.name === 'ask_agent') return bad('Unknown voice tool');
-    return tool(s, p, meta);
+    const result = await tool(s, p, meta);
+    return s.mode === 'live' && !result.needsTap ? toolResponse(result) : result;
   }, 'chat');
   async function tool(s, { toolId, name, args }, meta) {
     if (!s || typeof toolId !== 'string' || !toolId || toolId.length > 180 || s.tools.has(toolId) || s.tools.size >= 2000 || !args || typeof args !== 'object' || Array.isArray(args)) return bad('Choose a voice tool');
@@ -138,7 +139,7 @@ function register(ctx) {
       const prepared = require('./voice-command').prepare({ text: args.utterance }, meta);
       if (!prepared.ok) return prepared;
       // Browser commands cannot silently promote a model's unknown utterance into an agent goal.
-      if (!['command', 'navigate', 'search', 'close-tabs', 'ignore'].includes(prepared.route.kind)) return bad('Use ask_agent for that request');
+      if (!['command', 'navigate', 'search', 'close-tabs', 'ignore'].includes(prepared.route.kind)) return bad(s.model === 'gemini-live-duplex-1' ? 'Unsupported browser command' : 'Use ask_agent for that request');
       plan.token = prepared.token;
       if (!prepared.route.destructive && !s.state.tabTainted) return execute(s, plan, false);
     }
@@ -192,7 +193,10 @@ function register(ctx) {
     if (typeof allow !== 'boolean' || !plan || plan.tokenId !== token || plan.until < Date.now()) return bad('That command expired');
     if (!authorised(s, sender)) return bad('That call ended');
     s.pending = null; clearTimeout(plan.timer);
-    if (webRTC(s)) return allow ? execute(s, plan, true) : bad('Owner declined');
+    if (webRTC(s)) {
+      const result = allow ? await execute(s, plan, true) : bad('Owner declined');
+      return s.mode === 'live' ? toolResponse(result) : result;
+    }
     if (!plan.reply) return bad('That command expired');
     s.running = true;
     try {
