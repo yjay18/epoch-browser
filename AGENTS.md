@@ -53,6 +53,7 @@ Keep credentials, field values and personal data out of prompts, logs and fixtur
 
 Worktrees may share one `app/node_modules`; do not change the lockfile to set one up.
 Commit as the configured identity with plain messages.
+Never install builds or publish releases without the maintainer’s approval.
 Ask before pushing; never imply a local check proves a merge, deploy or release.
 Do not bypass hooks, signing, sandboxing, privacy or release gates.
 
