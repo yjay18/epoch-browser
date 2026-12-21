@@ -10,7 +10,7 @@
     for (const [value, title] of [['standard', 'Standard'], ['realtime', 'Realtime']]) {
       const b = document.createElement('button'); b.type = 'button'; b.dataset.engine = value; b.setAttribute('role', 'menuitemradio');
       b.textContent = title;
-      b.onclick = async () => { if (value === 'realtime' && !(await refreshCaps().catch(() => caps))?.realtime) { status('Add an OpenAI key in Settings › AI', true); return; } const saved = await api.voiceEngine(value); if (!saved.ok) return status(saved.message, true); stop(); engine = value; menu.hidden = true; menuButton.setAttribute('aria-expanded', 'false'); paintEngine(); menuButton.focus(); }; menu.append(b);
+      b.onclick = async () => { if (value === 'realtime' && !(await refreshCaps().catch(() => caps))?.realtime) { status('Add an OpenAI or Gemini key in Settings › AI', true); return; } const saved = await api.voiceEngine(value); if (!saved.ok) return status(saved.message, true); stop(); engine = value; menu.hidden = true; menuButton.setAttribute('aria-expanded', 'false'); paintEngine(); menuButton.focus(); }; menu.append(b);
     }
     const anchor = document.createElement('span'); anchor.className = 'voice-engine-anchor'; menuButton.before(anchor); anchor.append(menuButton, menu);
     const line = document.createElement('span'); line.id = 'voicePhase'; $('voiceState').append(line);
@@ -65,7 +65,7 @@
       if (callId) media.realtimeHangup(callId); callId = null; clearInterval(clock); controls.hidden = card.hidden = true; cancelSpeech(); media.stop(); state(false, ''); line.textContent = '';
     }
     async function realtime(expected = epoch) {
-      if (!caps.realtime) { stop(); engine = 'standard'; paintEngine(); return status('Add an OpenAI key in Settings › AI', true); }
+      if (!caps.realtime) { stop(); engine = 'standard'; paintEngine(); return status('Add an OpenAI or Gemini key in Settings › AI', true); }
       const confirmed = await media.confirm('transcribe'); if (expected !== epoch) return; if (!confirmed.ok) { stop(); return status(confirmed.message, true); }
       transcribeToken = confirmed.confirmationToken;
       const speaking = await media.confirm('speak'); if (expected !== epoch) return; if (!speaking.ok) { stop(); return status(speaking.message, true); } naturalToken = speaking.confirmationToken;

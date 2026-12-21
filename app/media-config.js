@@ -13,10 +13,10 @@
   });
   const provider = model => model.startsWith('gemini-') ? 'gemini' : 'openai';
   function modelFor(role, saved, available) {
-    const models = MODELS[role], choice = models.includes(saved) ? saved : models[0];
+    const models = choices[role], choice = models.includes(saved) ? saved : models[0];
     return available.includes(provider(choice)) ? choice : models.find(m => available.includes(provider(m)));
   }
-  const REALTIME_MODELS = Object.freeze(['gpt-realtime-2.1', 'gpt-realtime-2.1-mini']);
+  const REALTIME_MODELS = Object.freeze(['gpt-realtime-2.1', 'gpt-realtime-2.1-mini', 'gemini-live-1']);
   const choices = { ...MODELS, realtimeModel: REALTIME_MODELS };
   const DEFAULTS = Object.freeze({ siteCaptions: false, naturalVoice: true, voice: 'alloy', geminiVoice: 'Kore', speed: 1,
     sttModel: MODELS.sttModel[0], ttsModel: MODELS.ttsModel[0], imageModel: MODELS.imageModel[0],
@@ -28,6 +28,7 @@
     const v = { ...DEFAULTS, ...value }, out = {};
     // Migrate individual saved choices. Keep new writes strict at the IPC boundary.
     if (saved) {
+      if (!['standard', 'realtime'].includes(v.voiceEngine)) v.voiceEngine = DEFAULTS.voiceEngine;
       for (const [k, models] of Object.entries(choices)) if (!models.includes(v[k])) v[k] = DEFAULTS[k];
       for (const k of ['voice', 'realtimeVoice']) if (['fable', 'nova', 'onyx'].includes(v[k])) v[k] = DEFAULTS[k];
       if (!GEMINI_VOICES.includes(v.geminiVoice)) v.geminiVoice = DEFAULTS.geminiVoice;

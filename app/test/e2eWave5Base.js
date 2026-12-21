@@ -25,13 +25,16 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, invoke, base }) => 
         && ids('mediaVoice') === 'marin,cedar,alloy,ash,ballad,coral,echo,sage,shimmer,verse' && ids('realtimeVoice') === ids('mediaVoice');
     })()`));
     keyed.clear(); keyed.add(presets.slotOf('gemini')); await refresh();
-    check('Wave 5 Base Gemini alone offers three keyed roles, Kore and no Realtime', !!await until(() => run(`(() => {
+    check('Wave 5 Base Gemini alone offers Kore and only Gemini Realtime', !!await until(() => run(`(() => {
       const field = id => document.getElementById(id);
       return field('sttModel').value === 'gemini-transcribe-1' && field('ttsModel').value === 'gemini-3.8-flash-tts'
         && field('imageModel').value === 'gemini-nano-banana-3' && field('mediaVoice').value === 'Kore'
         && [...field('mediaVoice').options].filter(o => !o.value.startsWith('system:')).length === 30
         && [...document.querySelectorAll('#mediaModels option')].every(o=>o.value.startsWith('gemini-'))
-        && document.querySelector('#media-voice [data-engine=realtime]').hidden && !field('mediaModels').hidden;
+        && !document.querySelector('#media-voice [data-engine=realtime]').hidden && !field('mediaModels').hidden
+        && field('realtimeModel').value === 'gemini-live-1' && field('realtimeModel').options.length === 1
+        && !field('realtimeVoice') && !document.querySelector('[data-engine=live]')
+        && document.querySelector('label[for=sttModel]').firstChild.textContent === 'Speech to text';
     })()`)));
     const change = (id, value) => run(`(() => { const el = document.getElementById('${id}'); el.value = '${value}'; el.dispatchEvent(new Event('change')); return true; })()`);
     await change('mediaVoice', 'Puck');
@@ -41,6 +44,8 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, invoke, base }) => 
     }));
     keyed.add(presets.slotOf('openai')); await refresh();
     check('Wave 5 Base both keyed groups restore the saved reading voice', !!await until(() => run(`[...document.querySelectorAll('#mediaModels select')].every(el => [...el.children].map(g => g.label).join() === 'OpenAI,Google Gemini') && document.getElementById('mediaVoice').value === 'coral'`)));
+    await change('realtimeModel', 'gemini-live-1');
+    check('Gemini Realtime saves beside the separate reading choice', !!await until(() => store.get('media').realtimeModel === 'gemini-live-1'));
     await change('ttsModel', 'gemini-3.8-flash-lite-tts');
     check('Wave 5 Base choosing a Gemini model restores its own voice', !!await until(() => run("document.getElementById('mediaVoice').value === 'Puck' && !document.getElementById('mediaVoice').querySelector('[value=coral]')")));
     const audio = await run(`(async()=>{let calls=0,sound=0;const before=navigator.mediaDevices.getUserMedia;const oldAudio=window.Audio;try{navigator.mediaDevices.getUserMedia=()=>{calls++;throw Error('real microphone');};window.Audio=function(){sound++;throw Error('real sound');};const c=await EpochAudio.openMic({});const fake=c.fake,dots=c.meter.children.length;c.close();await EpochAudio.play(new Uint8Array([1,2])).finished;return {calls,sound,fake,dots};}finally{navigator.mediaDevices.getUserMedia=before;window.Audio=oldAudio;}})()`);

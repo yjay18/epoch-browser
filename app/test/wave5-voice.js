@@ -194,6 +194,10 @@ function settings() {
     assert.equal(config.modelFor('ttsModel', gemini.ttsModel, ['openai']), models.ttsModel);
     assert.equal(config.modelFor('imageModel', models.imageModel, ['gemini']), 'gemini-nano-banana-3');
     assert.equal(config.modelFor('ttsModel', gemini.ttsModel, ['openai', 'gemini']), gemini.ttsModel);
+    assert.equal(config.modelFor('realtimeModel', models.realtimeModel, ['gemini']), 'gemini-live-1');
+    assert.equal(config.modelFor('realtimeModel', 'gemini-live-1', ['openai']), models.realtimeModel);
+    assert.deepEqual(load({ voiceEngine: 'obsolete', realtimeModel: 'gemini-live-1' }),
+      { ...kept, ...models, voiceEngine: 'standard', realtimeModel: 'gemini-live-1' });
     assert.equal(config.modelFor('sttModel', models.sttModel, []), undefined);
     assert.deepEqual(load({ voice: 'nova', realtimeVoice: 'onyx', imageModel: 'gpt-image-2.6-sunburst' }),
       { ...kept, ...models, voice: 'alloy', realtimeVoice: 'marin', imageModel: 'gpt-image-2.6-sunburst' });

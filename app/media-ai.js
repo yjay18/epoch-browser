@@ -95,7 +95,7 @@ function capabilities(P) {
   }
   const has = !!providers.length;
   return { stt: has, naturalVoice: has, imageGen: has && !P.incognito, imageEdit: has && !P.incognito, vision,
-    provider, providers, realtime: providers.includes('openai'), systemVoice: true };
+    provider, providers, realtime: has, systemVoice: true };
 }
 
 function mediaOptions(P) {

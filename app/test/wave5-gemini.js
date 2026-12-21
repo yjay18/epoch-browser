@@ -38,7 +38,7 @@ async function main() {
       return original(url, opts);
     };
     const caps = media.capabilities(P);
-    assert(caps.stt && caps.naturalVoice && caps.imageGen && caps.imageEdit && !caps.realtime);
+    assert(caps.stt && caps.naturalVoice && caps.imageGen && caps.imageEdit && caps.realtime);
     assert.deepEqual(caps.providers, ['gemini']); assert(!JSON.stringify(caps).includes(key));
     assert(!media.capabilities({ ...P, incognito: true }).imageGen);
     assert(!media.capabilities({ id: 'other' }).stt);
