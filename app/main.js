@@ -1420,6 +1420,10 @@ function registerIpc() {
     if (open !== undefined) W.settingsSections = [...new Set(open)];
     return { ok: true, open: W.settingsSections || [] };
   }, 'settings');
+  handle('settings:privacy-statement', (_p, { W }) => {
+    W.tabs.create({ url: 'https://github.com/yjay18/epoch-browser/blob/main/PRIVACY.md' });
+    return { ok: true };
+  }, 'settings');
   handle('settings:open', async ({ section }, meta) => {
     if (section !== undefined && !SECTIONS.has(section)) return BAD;
     const r = await openSettingsFor(meta.profile);

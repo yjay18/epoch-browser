@@ -65,6 +65,7 @@ if (page) {
       loadUnpacked: () => call('extensions:load-unpacked', {})
     },
     settings: {
+      privacyStatement: () => call('settings:privacy-statement', {}),
       sections: open => call('settings:sections', { open }),
       recordShortcut: recording => call('settings:sections', { recording }),
       get: () => call('settings:get', {}),

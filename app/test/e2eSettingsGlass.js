@@ -10,6 +10,14 @@ module.exports = async ({ mainExports, loaded, check, until }) => {
     const tab = tabs.openSettings();
     await loaded(tab);
     const run = (script) => tabs.wcOf(tab).executeJavaScript(script, true);
+    const createTab = tabs.create;
+    let privacyURL;
+    try {
+      tabs.create = ({ url }) => { privacyURL = url; };
+      await run("openSettingsSection('about'); document.getElementById('privacyStatement').click()");
+      check('About opens the privacy statement', !!await until(() =>
+        privacyURL === 'https://github.com/yjay18/epoch-browser/blob/main/PRIVACY.md'));
+    } finally { tabs.create = createTab; }
     const files = require('../store'), path = require('node:path');
     const shared = path.resolve(profiles.get(id).dir, '../../Shared/settings.json'), firstWarning = !files.readJson.unreadable.has('settings.json');
     try {
