@@ -1,6 +1,7 @@
 // Realtime and Live voice clients. Chat supplies the transport, devices, tool checks and history.
 'use strict';
 (function (root) {
+  const VOICE_TOOLS = ['browser_command', 'read_page', 'ask_agent', 'tabs', 'switch_tab', 'page_action', 'find', 'read_selection', 'click', 'type', 'look'];
   function usageTokens(u) {
     const valid = n => Number.isSafeInteger(n) && n >= 0 && n <= 10000000;
     if (!u || !valid(u.input_tokens) || !valid(u.output_tokens)) return null;
@@ -47,7 +48,7 @@
       }
       if (e.type === 'response.function_call_arguments.done') {
         if (pending) return finishTool(e.call_id, { ok: false, message: 'Wait for the owner’s tap' });
-        if (typeof e.call_id !== 'string' || e.call_id.length > 180 || tools.has(e.call_id) || tools.size > 1000 || !['browser_command', 'read_page', 'ask_agent'].includes(e.name) || typeof e.arguments !== 'string' || e.arguments.length > 12000) return;
+        if (typeof e.call_id !== 'string' || e.call_id.length > 180 || tools.has(e.call_id) || tools.size > 1000 || !VOICE_TOOLS.includes(e.name) || typeof e.arguments !== 'string' || e.arguments.length > 12000) return;
         tools.add(e.call_id); let args; try { args = JSON.parse(e.arguments); } catch { return finishTool(e.call_id, { ok: false, message: 'Invalid tool input' }); }
         let result; try { result = await tool(e.name, args, e.call_id); } catch { result = { ok: false, message: 'The tool could not run' }; }
         if (!active) return;
@@ -212,7 +213,7 @@
       calls.add(call_id);
       const task = { name, call_id }; running.add(task);
       const invalid = { ok: false, message: 'Invalid voice tool' };
-      if (!['browser_command', 'ask_agent', 'read_page'].includes(name) || google && name === 'ask_agent') return reply(task, invalid);
+      if (!VOICE_TOOLS.includes(name) || google && name === 'ask_agent') return reply(task, invalid);
       if (pending || running.size > 1) return reply(task, { ok: false, message: 'Wait for the current tool' });
       if (google) task.timer = setTimeout(() => reply(task, { ok: false, message: 'The result was unavailable in time' }), 14000);
       try {

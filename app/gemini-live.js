@@ -68,12 +68,21 @@ function sendAudio(socket, bytes) {
 }
 module.exports = { RATE, STT_MODEL, connect, sendAudio };
 
+const VOICE_TOOLS = Object.freeze(['browser_command', 'ask_agent', 'read_page', 'tabs', 'switch_tab', 'page_action', 'find', 'read_selection', 'click', 'type', 'look']);
 function voiceSetup(model, voiceName, instructions, tools, settings = {}) {
-  // Gemini's OpenAPI schema subset uses enum type names. Main still enforces the full argument bounds.
-  const functionDeclarations = tools.map(({ name, description, parameters: p }) => ({
-    name, description, behavior: 'BLOCKING', ...(p.required ? { parameters: { type: 'OBJECT',
-      properties: Object.fromEntries(p.required.map(k => [k, { type: 'STRING' }])), required: p.required } } : {})
-  }));
+  // Gemini's OpenAPI schema subset uses uppercase type names. Main still enforces the full argument bounds.
+  const propSchema = spec => spec?.type === 'integer'
+    ? { type: 'INTEGER' }
+    : { type: 'STRING', ...(Array.isArray(spec?.enum) ? { enum: [...spec.enum] } : {}) };
+  const functionDeclarations = tools.map(({ name, description, parameters: p }) => {
+    const keys = Object.keys(p.properties || {});
+    return {
+      name, description, behavior: 'BLOCKING',
+      ...(keys.length ? { parameters: { type: 'OBJECT',
+        properties: Object.fromEntries(keys.map(k => [k, propSchema(p.properties[k])])),
+        ...(p.required?.length ? { required: p.required } : {}) } } : {})
+    };
+  });
   return { model: 'models/' + model, generationConfig: { responseModalities: ['AUDIO'],
     speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } } },
     systemInstruction: { parts: [{ text: instructions }] }, tools: [{ functionDeclarations }],
@@ -118,7 +127,7 @@ async function voice(endpoint, setup, signal, callbacks) {
   }
   function tool({ id, name, args = {} }) {
     if (typeof id !== 'string' || !id || id.length > 180 || pending.has(id) || pending.size >= 16
-      || !['browser_command', 'ask_agent', 'read_page'].includes(name) || JSON.stringify(args).length > 12000) throw invalid();
+      || !VOICE_TOOLS.includes(name) || JSON.stringify(args).length > 12000) throw invalid();
     const active = () => !closed && pending.has(id);
     pending.set(id, name);
     const reply = response => {
