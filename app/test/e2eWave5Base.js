@@ -10,7 +10,7 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, invoke, base }) => 
     await run("openSettingsSection('media');true");
     check('Wave 5 Base settings section renders', !!await until(() => run("!document.getElementById('s-media').hidden && !!document.querySelector('#media-voice [data-engine]') && !!window.EpochMediaSettings")));
     check('Wave 5 Base media follows AI and uses labelled image controls', await run("document.getElementById('s-media').dataset.page==='ai' && Number(document.getElementById('s-ai').style.order)+1===Number(document.getElementById('s-media').style.order) && document.querySelector('label[for=imageModel]').textContent.includes('Image model') && document.querySelector('#media-listen .media-controls') && document.getElementById('notesSaveTranscript').getAttribute('role')==='switch'"));
-    check('Wave 5 Base settings show Add key without helper copy', !!await until(() => run("!document.getElementById('mediaProvider') && !document.getElementById('mediaSampleCost') && !document.getElementById('mediaAddKey').hidden && document.querySelector('#media-voice [data-engine=realtime]').hidden")));
+    check('Wave 5 Base settings show Add key without helper copy', !!await until(() => run("!document.getElementById('mediaProvider') && !document.getElementById('mediaSampleCost') && !document.getElementById('mediaAddKey').hidden && document.querySelector('#media-voice [data-engine=realtime]').hidden && document.querySelector('#media-voice [data-engine=live]').hidden")));
     check('Wave 5 Base hides unkeyed model groups and remote voices', await run("document.getElementById('mediaModels').hidden && !document.querySelector('#mediaModels option') && [...document.getElementById('mediaVoice').options].every(o=>o.value.startsWith('system:'))"));
     const refresh = () => run("window.dispatchEvent(new Event('focus'));true");
     keyed.add(presets.slotOf('openai')); await refresh();
@@ -33,9 +33,18 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, invoke, base }) => 
         && [...document.querySelectorAll('#mediaModels option')].every(o=>o.value.startsWith('gemini-'))
         && !document.querySelector('#media-voice [data-engine=realtime]').hidden && !field('mediaModels').hidden
         && field('realtimeModel').value === 'gemini-live-1' && field('realtimeModel').options.length === 1
-        && !field('realtimeVoice') && !document.querySelector('[data-engine=live]')
+        && !field('realtimeVoice') && !document.querySelector('#media-voice [data-engine=live]').hidden
         && document.querySelector('label[for=sttModel]').firstChild.textContent === 'Speech to text';
     })()`)));
+    const mode = value => run(`document.querySelector('#media-voice [data-engine="${value}"]').click();true`);
+    await mode('live');
+    check('Gemini alone offers just duplex in Live and preserves the saved GPT choice', !!await until(() =>
+      store.get('media').voiceEngine === 'live' && store.get('media').liveModel === 'gpt-live-1.2' &&
+      run(`document.querySelector('#liveModel')?.value === 'gemini-live-duplex-1' &&
+        document.querySelectorAll('#liveModel option').length === 1 && document.querySelector('#liveModel option').textContent.endsWith('(beta)') &&
+        !!document.querySelector('#chimeIn') && !!document.querySelector('#standby') && !document.querySelector('#pushToTalk,#replyEagerness')`)));
+    await mode('standard');
+    await until(() => run("!!document.getElementById('realtimeModel')"));
     const change = (id, value) => run(`(() => { const el = document.getElementById('${id}'); el.value = '${value}'; el.dispatchEvent(new Event('change')); return true; })()`);
     await change('mediaVoice', 'Puck');
     check('Wave 5 Base fallback voice does not overwrite the saved model or OpenAI voice', !!await until(() => {
