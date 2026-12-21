@@ -185,6 +185,20 @@ For Push to talk, hold the button or focus it and hold Space. Gemini duplex offe
 instead of manual turns. To end a session, tap the voice indicator or choose End.
 Speech to text picks the provider for live dictation, captions, notes and file uploads.
 
+During Realtime and Live conversations, Epoch can list or switch tabs in the current space, scroll,
+find text, play or pause media, read selected text, click visible controls, type into non-sensitive
+fields, summarise pages, and (when a vision model is available) describe a masked view of the
+current page. Actions that can change data, navigate after reading a page, or fill forms still
+wait for an on-screen Yes or No tap.
+
+Press **⌥⇧Space** (or run `/handsfree`, configurable in Settings › Keyboard) to start or end
+hands-free mode. It runs with the side chat closed and across tab switches behind a small floating
+control showing the state, **Mic on**, any pending **Yes**/**No** confirmation, and **End**. Press
+the shortcut again, choose **End**, or press **Escape** while the floating control or bar has focus
+to stop; **Escape** inside a web page still belongs to the page. With **Standard** saved,
+hands-free uses Realtime without changing your saved choice. It is hidden when AI is off, in Private
+windows, and when neither Realtime nor Live has a key.
+
 OpenAI offers Flare and Sunburst for generation and uses Sunburst for edits. Gemini offers
 Nano Banana 3 and Flash Lite Image and uses Nano Banana 3 for edits. Flash Lite Image
 generation has no transparent background option. The price beside each action is an estimate.

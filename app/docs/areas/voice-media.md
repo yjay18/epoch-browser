@@ -16,6 +16,8 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 ## Current rules
 
+§441. Realtime and Live sessions expose `tabs`, `switch_tab`, `page_action`, `find`, `read_selection`, `click`, `type` and (when a vision model is available) `look`, keeping `ask_agent` omitted on Gemini duplex. `read_selection` and `look` reuse `read_page`'s `chat.readPages`, Private, refusal, redaction and taint rules; `look` uses `page-capture` masking and `media-ai.see`. After taint, `browser_command` stays tap-free only for back, forward, new tab, mute, unmute and safe space switches. `/handsfree` (`Alt+Shift+Space`, Voice) runs in the hidden docked chat renderer without opening the panel or changing saved Standard mode, disables dock background throttling until stop, ignores `voice:closed` and dock `document.hidden`, and shows a compact floating control (`shell/handsfree.html`) with exact Yes/No/End relay bound to that window and profile.
+
 §440. Resolve voice and personality once per Realtime or Live session. OpenAI uses separate reading,
 Realtime and GPT-Live pickers. Gemini Realtime and reading share one voice. Duplex uses Fola with
 no picker. Keep Standard on normal chat. Append tone and pacing after all provider rules and keep
@@ -182,6 +184,8 @@ Epoch style for site captions defaults off and is separate from transcription. A
 §336: The visualizer in a Private window uses the memory-only session; turning AI off there ends a running Realtime call; print, Save as PDF, picture-in-picture and Read aloud resolve the tab's own window.
 
 ## Verification
+
+§441. Check schemas, tool gates, taint relaxation, allowlists, macOS shortcut reservations and hands-free relay refusals with `node test/voice-handsfree.js`. Hidden `voice` checks hands-free start/end (shortcut, End, Escape), side-chat close and tab-switch survival, Escape in web pages, Yes/No relay, `page-capture` masking and AI-off hiding.
 
 §440. Check session instructions and voice selection with `node test/voice-live.js`, `node test/gemini-live.js`
 and `node test/wave5-voice.js`. Check reading bodies with `node test/wave5-base.js` and `node test/wave5-gemini.js`.

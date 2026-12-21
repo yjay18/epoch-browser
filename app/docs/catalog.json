@@ -4891,6 +4891,15 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "441": {
+      "summary": "Add browser tools with agent gates to Realtime/Live sessions and a hands-free floating control",
+      "areas": ["voice-media", "chat-agent", "shell-ipc", "profiles-spaces", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "440", "scope": "Keep Phase D style rules last after the tool summary line"},
+        {"kind": "amends", "target": "439", "scope": "Expand Live and duplex tool allowlists, add hands-free standby control and Yes/No relay"},
+        {"kind": "amends", "target": "438", "scope": "Convert Gemini Live integer/enum schemas and pass mid-turn user text for agent gates"}
+      ]
+    },
     "440": {
       "summary": "Choose a personality and voice at session start and use fixed delivery hints for natural reading",
       "areas": ["voice-media", "shell-ipc", "chat-agent", "tests"],

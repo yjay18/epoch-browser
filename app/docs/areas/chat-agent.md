@@ -21,6 +21,8 @@ Treat page/tool/doc text as untrusted data. Keep secrets and field values outsid
 
 ## Current rules
 
+§441. Voice `click` and `type` build a fresh `agent.browserTools` session per call on the front tab, sharing the voice session's `tabState` and abort signal with the owner's latest transcript as `goal` and `ownerMessage`. Agent confirmations pause on the voice Yes card (supporting chained gates) and never accept a spoken "yes"; password and payment fields stay refused.
+
 §440. Realtime and Live take the selected voice and style at startup. Keep Standard on the ordinary
 chat path. Style affects tone and pacing only. Main retains all tool and confirmation checks.
 

@@ -15839,3 +15839,46 @@ unchanged. For natural reading and samples, only the four named presets supply a
 Append it to the verbatim instructions on OpenAI or use
 [speech_metadata.style](https://aistudio.google.com/docs/speech-generation) on the Gemini text
 item. Keep the reading text separate and unchanged. Never send custom text for reading.
+
+## 441. Hands-free browsing and voice browser tools
+
+Realtime and Live sessions gain eight strict browser tools alongside `browser_command`, `read_page`
+and `ask_agent`: `tabs`, `switch_tab`, `page_action`, `find`, `read_selection`, `click`, `type`
+and `look`. Gemini Live converts property schemas with `INTEGER` and `enum` metadata so typed
+arguments stay intact. Gemini duplex keeps its existing exclusion of `ask_agent`, and `look` is
+omitted whenever no vision model is available. Both `realtime-client.js` allowlists match main.
+
+**Reads, media and navigation.** `tabs` lists up to 60 non-tour tabs from the current space with
+redacted 120-character titles and hosts, and taints the session. `switch_tab` activates only a
+non-tour tab from that same list. `page_action` runs scroll (`scroll_down`, `scroll_up`, `top`,
+`bottom`) and media (`play`, `pause`) actions on the front tab (`agent.frontId`) in isolated world
+1045, reporting when the page blocks playback. `find` uses Chromium find-in-page on the front tab
+for up to 200 non-key-like characters and returns the match count. `read_selection` shares
+`read_page`'s `page-context` session (setting, Private rules, bank/password checks, redaction and
+taint), capped at 20,000 characters. `look` captures a masked picture through `page-capture` and
+describes it through `media-ai.see` under the same `chat.readPages`, Private, site-refusal, frame
+and taint rules.
+
+**Agent gates and taint.** `click` and `type` build a fresh `agent.browserTools` session per call
+bound to the front tab, sharing the voice session's `tabState` and abort signal and supplying the
+owner's latest transcript as `goal` and `ownerMessage` (including mid-turn Gemini input). Risky
+clicks, form fills and link policies pause on the existing voice Yes card (`s.pending` / `needsTap`)
+with each provider's expiry; password and payment fields stay refused without prompting. Chained
+confirmations reuse the same exact-token bridge. A spoken "yes" never confirms. After taint,
+`browser_command` runs only back, forward, new tab, mute, unmute and safe space switches without a
+tap; navigate, search, reload and close keep confirmation requirements, and space `new`/`delete`/
+`rename` utterances are refused.
+
+**Hands-free mode.** `/handsfree` ("Hands-free", group `Voice`, default `Alt+Shift+Space`) toggles a
+session in the window's docked chat renderer, creating `W.dock` hidden without opening the panel or
+changing a saved Standard mode (it uses Realtime when a model is available). `shortcuts.js` also
+reserves `CmdOrCtrl+Space` and `Ctrl+Space` on macOS. The command hides and refuses when AI is off,
+in Private windows, or when neither Realtime nor Live is available. While active, `setDock(false)`
+does not emit `voice:closed`, the dock ignores its own `document.hidden`, background throttling is
+disabled and restored on stop, and window hide/minimise keeps the 60-second stop. A compact
+floating `WebContentsView` (`shell/handsfree.html`, exact `'handsfree'` sender kind) shows
+`Listening`, `Standby`, `Speaking` or `Working`, `Mic on`, any pending Yes card with trusted Yes/No
+buttons, and End. Main relays Yes/No only from that window's shell or hands-free main frame to its
+dock session with exact token and expiry checks. The shortcut again, End, or Escape while the
+floating control or shell has focus ends the session; Escape inside a web page still belongs to the
+page.
