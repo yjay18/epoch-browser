@@ -177,7 +177,7 @@ async function main() {
     log(`  chunk ${c.id}: ${mins(r.ms)} ${r.listenerWarnings ? `[${r.listenerWarnings} listener warnings] ` : ''}${r.rerun ? `(rerun: ${r.rerun.failed.length} failed at load ${r.rerun.first.maxLoad.toFixed(1)}, ${r.checks.some(x => !x.ok) ? r.checks.filter(x => !x.ok).length + ' failed on the rerun' : 'passed alone'}) ` : ''}${c.names.join(',')}`);
   }
   const failed = all.filter(x => !x.ok).map(x => x.name);
-  process.stdout.write(JSON.stringify({ ok: !failed.length, passed: all.length - failed.length, failed, listenerWarnings }) + '\n', () => process.exit(failed.length ? 1 : 0));
+  process.stdout.write(JSON.stringify({ ok: !failed.length, passed: all.length - failed.length, failed, listenerWarnings: totalWarnings }) + '\n', () => process.exit(failed.length ? 1 : 0));
 }
 
 async function selftest() { // the plan covers every suite once; lock/timeout fixtures never launch Electron
