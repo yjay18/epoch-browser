@@ -8,7 +8,7 @@
     Library: 'history downloads bookmarks bookmark resume recall reading reader translate listen',
     AI: 'ask do rehearse chat tldr model key lab files ghosts pause see teach run memory schedules rewrite summarise restyle describe',
     'Notes & drawing': 'notes draw boards sketch art screenshot',
-    'Audio & video': 'pip visualize captions meeting meetings talk read',
+    'Audio & video': 'pip visualize captions meeting meetings talk read handsfree',
     Spaces: 'space work personal studio',
     Dashboards: 'dash widget watch undo',
     Settings: 'settings start usage block look plugins extensions import tasks',
