@@ -16,6 +16,8 @@ Every value needs a real source. Keep executable code in Lab/plugin sandboxes. R
 
 ## Current rules
 
+§433. A schedule’s page-change check can use a detached ghost in the tested space. Keep the five-minute minimum and site checks. Ordinary dashboard refresh still requires a window.
+
 §401. Dashboard refreshes use the exact sender window for both selection and the Open tabs widget. Background reads leave profile command routing unchanged and use read-only snapshots. Test this in test/pass5b.js and phaseD.
 
 §234 amendment: AI off skips model recipes and AI re-finding; saved-locator watches, alerts and approved local JavaScript/Python computations keep refreshing. A paused AI recipe does not block these local refreshes. Watch scheduling hides only Auto re-find with AI and its model estimate.

@@ -2,7 +2,7 @@
 'use strict';
 (async () => {
   const api = window.epochInternal, $ = id => document.getElementById(id), editor = $('routineEditor');
-  let current, prefs;
+  let current, prefs, availability;
   const node = (tag, text) => { const e = document.createElement(tag); if (text) e.textContent = text; return e; };
   const button = (text, fn) => { const b = node('button', text); b.type = 'button'; b.className = 'btn quiet'; b.onclick = fn; return b; };
   const message = r => { $('routineStatus').textContent = r.message || r.error || ''; };
@@ -17,12 +17,13 @@
   function value() {
     return { name: $('routineName').value, goal: $('routineGoal').value, steps: lines('routineSteps'), sites: lines('routineSites'), checks: lines('routineChecks'),
       parameters: [...$('routineParameters').children].map(row => Object.fromEntries([...row.querySelectorAll('input')].map(i => [i.dataset.key, i.value]))),
-      triggers: window.EpochRoutineEditor.triggers(editor),
+      triggers: window.EpochRoutineEditor.triggers(editor), runMode: window.EpochRoutineEditor.runMode(),
       budgets: window.EpochRoutineEditor.caps(editor), paused: $('routinePaused').checked };
   }
   function edit(r = {}, meta = r) {
     current = meta.id ? meta : null; editor.hidden = false; $('routineHeading').textContent = r.id ? r.name + ' · Version ' + r.version : 'Draft schedule';
     for (const [id, v] of [['Name', r.name || ''], ['Goal', r.goal || ''], ['Steps', (r.steps || []).join('\n')], ['Sites', (r.sites || []).join('\n')], ['Checks', (r.checks || []).join('\n')], ['MaxSteps', r.budgets?.steps ?? ''], ['MaxMinutes', r.budgets?.minutes ?? ''], ['MaxSpend', r.budgets?.spend ?? ''], ['DailySpend', r.budgets?.daily ?? '']]) $('routine' + id).value = v;
+    window.EpochRoutineEditor.setRunMode(r, availability);
     $('routinePaused').checked = r.paused === true; $('routineParameters').replaceChildren(); (r.parameters || []).forEach(parameter);
     $('routineTriggers').replaceChildren(); (r.triggers || []).forEach(trigger);
     $('routineHistory').replaceChildren(...(meta.history || []).slice().reverse().map(h => { const li = node('li'); li.append(button('Version ' + h.version + ' · ' + new Date(h.at).toLocaleString(), () => edit(h.value, meta))); return li; }));
@@ -30,8 +31,9 @@
   }
   async function load() {
     const r = await api.routines.list(); if (!r.ok) return message(r);
+    availability = r.availability;
     $('routineList').replaceChildren(...r.routines.map(r => {
-      const li = node('li'); li.append(node('strong', r.name), node('p', 'Version ' + r.version + (r.paused ? ' · Paused' : '') + ' · ' + r.triggers.length + ' triggers'));
+      const li = node('li'); li.append(node('strong', r.name), node('p', (r.triggerText || 'Manual') + ' · ' + (r.paused ? 'Paused' : window.EpochRoutineEditor.delivery(r))));
       const actions = node('div'); actions.className = 'actions';
       actions.append(button('View and edit', () => edit(r)), button('Delete', async e => { if (session.busy()) return; const b = e.target; if (b.dataset.confirm !== r.id) { b.dataset.confirm = r.id; b.textContent = 'Delete schedule?'; return; } const answer = await api.routines.remove(r.id); if (answer.ok) { if (current?.id === r.id) editor.hidden = true; load(); } else message(answer); })); li.append(actions); return li;
     }));

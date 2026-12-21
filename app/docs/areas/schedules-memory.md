@@ -1,6 +1,6 @@
 # schedules-memory
 
-Owns owner-authored memories, local recall/resume, routines, teaching and open-app schedules.
+Owns owner-authored memories, local recall/resume, routines, teaching and scheduled runs.
 
 ## Entry points
 
@@ -12,9 +12,11 @@ Consumes profile storage, bounded skill schemas and spend controls; chat creates
 
 ## Invariants and impact
 
-Model memories select exact owner excerpts, never tool/page facts. Keep routine authority separate from ordinary chat. No closed-app scheduler or catch-up backlog; closing the profile stops work. Changes affect the consumers above; include their boundary checks when selecting tests.
+Model memories select exact owner excerpts, never tool/page facts. Keep routine authority separate from ordinary chat. Require a tested owner choice before automatic starts. Never replay a backlog or reopen a locked profile. Changes affect the consumers above; include their boundary checks when selecting tests.
 
 ## Current rules
+
+§433. Minute intervals run every 1 to 1,440 whole minutes from save. A late check advances to the next original boundary and starts at most once. A watched test binds the draft, background mode and automatic run’s space. The default still asks. Only a due clock can start automatically. Two modes permit work without a window for profiles without a lock. Only Reopen Epoch when due authorizes the installed app to schedule a start after Quit.
 
 §389. Resume borrows recent web tabs from the profile’s in-memory stack and archive. Do not write an extra history file. Keep request paths, local and temporary tabs, and Back and Forward entries out of these listings. Only the active trusted page can apply a selection.
 
@@ -68,7 +70,8 @@ Model memories select exact owner excerpts, never tool/page facts. Keep routine 
 - [recall.js](../../recall.js) — Local recall &#40;70&#41;: an encrypted, on-device full-text index of pages the owner read, searched together with their own chats and history titles.…
 - [resume.js](../../resume.js) — Hourly snapshots and explicitly deferred sessions, bounded by age and total bytes.
 - [routine-format.js](../../routine-format.js) — Owner-authored routines use the same bounded skill schemas as bundled and plugin skills.
-- [routines.js](../../routines.js) — Profile-local, owner-edited skills and open-app schedules. Pages and models never configure this store.
+- [routines.js](../../routines.js) — Profile-local, owner-edited skills and schedules. Pages and models never configure this store.
+- [schedule-wake.js](../../schedule-wake.js) — An explicit, tested schedule may request a single user-session wake. The OS sees the installed app and a fixed flag only. Goals, URLs and profile…
 - [schedules-chat.js](../../schedules-chat.js) — Main-chat schedule drafts. Only an exact, live owner card can mutate the routine store.
 - [schedules-panel.js](../../schedules-panel.js) — Built-in owner panel routing. Definitions and execution still belong to routines.js.
 - [shell/routines.js](../../shell/routines.js) — Teach and routine entry points are owner controls in the agent strip.

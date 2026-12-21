@@ -16,6 +16,8 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 
 ## Current rules
 
+§433. Use node test/schedule-background.js for clock, consent, window lifetime and fake OS scheduler checks. The hidden sched suite verifies both editors and a windowless ghost against loopback with a fake provider. Never register host jobs in tests.
+
 §432. Run `w6tabs` for the floating address field. It exercises the real menu action, both rail widths, URL and title matching, keyboard and pointer selection, cancellation, navigation, search resolution and switching back to horizontal tabs. The search check intercepts creation before any network request.
 
 §414. Flush pending history before deleting a disposable smoke or shot directory on exit. Keep caller-managed relaunch folders intact. A normal quit already flushes as each window closes.
@@ -312,6 +314,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/restyle-review-script.js](../../test/restyle-review-script.js) — Scripted review responses for hidden loopback providers; never used by the product.
 - [test/run-checks.js](../../test/run-checks.js) — §222: &#96;npm run check&#96;. Runs test/checks.json one command at a time &#40;stops at the first failure, like &#96;&#38;&#38;&#96;&#41;. A check must end its output with a…
 - [test/run-parallel.js](../../test/run-parallel.js) — Adaptive parallel e2e runner &#40;ARCHITECTURE.md 113&#41;. Splits the suites of e2e.js into chunks &#40;whole dependency groups, balanced by…
+- [test/schedule-background.js](../../test/schedule-background.js) — All jobs use disposable paths and an injected recorder. Never touch the OS scheduler.
 - [test/settings-dom.js](../../test/settings-dom.js) — Minimal Settings document fixture for the page controllers.
 - [test/settings-groups.js](../../test/settings-groups.js) — Exercise page selection, session IPC and result controls without Electron.
 - [test/shotAgentControl.js](../../test/shotAgentControl.js) — Renderer fixtures for the same task in the shell, chat and Ghost tabs. Only loopback pages. No model call, no accepted action and no capture of…

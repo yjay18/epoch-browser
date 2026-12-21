@@ -4,13 +4,13 @@
   const api = window.epoch, E = window.EpochRoutineEditor, F = window.EpochScheduleFields, $ = id => document.getElementById(id);
   const node = (tag, text, cls) => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
   const button = (text, fn, cls) => { const b = node('button', text, cls); b.type = 'button'; b.onclick = fn; return b; };
-  let routines = [], runs = [], current = null, base = {}, zone = 'UTC', paused = false, view = 'list', confirmation = null, menu = null, request = 0;
+  let availability, routines = [], runs = [], current = null, base = {}, zone = 'UTC', paused = false, view = 'list', confirmation = null, menu = null, request = 0;
   const message = r => { $('scheduleStatus').textContent = r.ok ? '' : r.message || ({ paused: 'Schedules are paused', busy: 'This schedule is already running', skipped: 'Run skipped' })[r.error] || r.error; };
   const others = () => routines.filter(r => r.id !== current?.id).map(r => r.name);
   const derived = () => F.name($('routineGoal').value, others());
   const hint = () => { $('routineName').placeholder = current || !$('routineGoal').value.trim() ? '' : derived(); };
   function value() {
-    return F.value(base, { name: $('routineName').value.trim() || derived(), goal: $('routineGoal').value, startUrl: $('scheduleStart').value, budgets: E.caps($('routineEditor')), triggers: E.triggers($('routineEditor')), paused: base.paused === true });
+    return F.value(base, { name: $('routineName').value.trim() || derived(), goal: $('routineGoal').value, startUrl: $('scheduleStart').value, budgets: E.caps($('routineEditor')), triggers: E.triggers($('routineEditor')), runMode: E.runMode(), paused: base.paused === true });
   }
   const session = E.session({ root: $('routineEditor'), api: api.routines, value, current: () => current, status: $('scheduleStatus'), saved: async r => { edit(r.routine); $('scheduleStatus').textContent = 'Schedule saved'; await refresh(); } });
   const addTrigger = t => E.trigger($('routineTriggers'), zone, session.dirty, t);
@@ -28,6 +28,7 @@
     current = r.id ? structuredClone(r) : null; base = structuredClone(r); show('detail');
     $('scheduleHeading').textContent = r.id ? r.name : 'New schedule';
     for (const [id, v] of [['routineName', r.name || ''], ['routineGoal', r.goal || ''], ['scheduleStart', F.start(r)], ['routineMaxSpend', r.budgets?.spend ?? ''], ['routineDailySpend', r.budgets?.daily ?? ''], ['routineMaxSteps', r.budgets?.steps ?? ''], ['routineMaxMinutes', r.budgets?.minutes ?? '']]) $(id).value = v;
+    E.setRunMode(r, availability);
     $('scheduleLimits').open = false; limitsText(); hint(); $('routineTriggers').replaceChildren();
     if (r.triggers) r.triggers.forEach(t => addTrigger(t)); else addTrigger();
     $('scheduleChatHint').hidden = !!r.id; $('scheduleRecent').hidden = !r.id;
@@ -42,7 +43,7 @@
     $('scheduleList').replaceChildren(...routines.map(r => {
       const li = node('li', null, 'schedule-row'); li.dataset.id = r.id;
       const open = button('', () => edit(r), 'schedule-open');
-      open.append(node('strong', r.name), node('small', meta(r)));
+      open.append(node('strong', r.name), node('span', r.triggerText || 'Manual', 'cadence'), node('small', meta(r) + ' · ' + E.delivery(r)));
       const sw = node('input'); sw.type = 'checkbox'; sw.setAttribute('role', 'switch'); sw.setAttribute('aria-label', 'Enable ' + r.name); sw.checked = !r.paused; sw.className = 'schedule-switch';
       sw.onchange = async () => { const focused = document.activeElement === sw; sw.disabled = true; try { const result = await api.schedules.pause(r.id, r.version, !sw.checked); await refresh(); if (focused && view === 'list' && document.activeElement === document.body) [...$('scheduleList').children].find(n => n.dataset.id === r.id)?.querySelector('input')?.focus({ preventScroll: true }); message(result); } catch { sw.checked = !r.paused; $('scheduleStatus').textContent = 'Could not update this schedule'; } finally { sw.disabled = false; } };
       const more = button('', () => openMenu(r, more), 'schedule-more'); more.setAttribute('aria-label', 'More for ' + r.name); more.setAttribute('aria-haspopup', 'menu'); more.setAttribute('aria-expanded', 'false');
@@ -75,6 +76,7 @@
     const seq = ++request, [list, history] = await Promise.all([api.routines.list(), api.routines.runs()]);
     if (seq !== request) return;
     if (!list.ok || !history.ok) return message(!list.ok ? list : history);
+    availability = list.availability;
     routines = list.routines; runs = history.runs; zone = list.zone; paused = list.paused; $('scheduleNew').disabled = false;
     if (!menu) renderList(); renderRuns($('scheduleRuns'), runs);
     if (current) renderRuns($('scheduleRecentRuns'), runs.filter(run => run.routine === current.id), false);

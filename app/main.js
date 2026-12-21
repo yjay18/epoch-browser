@@ -10,6 +10,8 @@ app.commandLine.appendSwitch('disable-component-update');
 const SMOKE = process.argv.includes('--smoke');
 const SHOT_AT = process.argv.indexOf('--shot');
 const SHOT = SHOT_AT > -1;
+const wakeFlag = require('./schedule-wake').FLAG;
+const wakeLaunch = app.isPackaged && !SMOKE && !SHOT && process.argv.includes(wakeFlag);
 // Serialise first launch before loading any store. A refused port must never reach normal quit-time writers.
 const SOLE = SMOKE || SHOT || app.requestSingleInstanceLock();
 if (!SOLE) return app.quit();
@@ -181,7 +183,7 @@ app.on('open-file', (e, file) => {
 // §283: a second launch (on Windows, every clicked link or file) waits until startup can route it, instead of being dropped
 let secondInstance = null;
 const pendingInstances = [];
-app.on('second-instance', (_e, argv, cwd) => { if (secondInstance) secondInstance(argv, cwd); else if (pendingInstances.length < 8) pendingInstances.push([argv, cwd]); });
+app.on('second-instance', (_e, argv, cwd) => { if (argv.includes(wakeFlag)) return; if (secondInstance) secondInstance(argv, cwd); else if (pendingInstances.length < 8) pendingInstances.push([argv, cwd]); });
 
 // Web tabs present themselves as the Chrome they are: sites (Google sign-in among them) refuse browsers that say "Electron".
 // Like Chrome since its user-agent reduction, the version is the major only (Chrome/156.0.0.0): castLabs' build is a pre-branch 156.
@@ -425,6 +427,8 @@ function createWindow(P, { fill, body, bounds } = {}) {
     } else { restore(m, saved); later = Array.isArray(saved.windows) ? saved.windows : []; }
   }
   if (firstOfP) {
+    require('./routines').opened(P);
+    clearScheduleTray();
     // what pass 4 read at launch, per profile now: its own keys, vault, chats and downloads list (each loads itself)
     keys.loadProfile(P);
     for (const mod of [vault, chatStore, downloads]) { try { mod.of(P); } catch (e) { process.stderr.write(`profile store not opened: ${e.code || e.message}\n`); } }
@@ -540,8 +544,9 @@ function closeWindow(W) {
   }
   try { require('./lab').close(P); widgetService.close(P); dashboards.closeBackground(P); } catch {}
   try { pluginHost.closeProfile(P); } catch {}
-  try { ghost.closeAll(P); } catch {}
-  try { takeover.endProfile(P); } catch {}
+  const scheduled = quitting ? null : require('./routines').profileClosed(P);
+  try { ghost.closeAll(P, scheduled?.ghosts); } catch {}
+  try { takeover.endProfile(P, scheduled?.tasks); } catch {}
   try { W.tabs.dispose(); } catch {}
   for (const v of [W.shellView, W.dock, W.ghostView, W.tabRail]) { try { if (v && !v.webContents.isDestroyed()) v.webContents.close(); } catch {} }
   require('./media-ai').abortProfile(P);
@@ -1830,6 +1835,11 @@ app.whenReady().then(async () => {
     if (P && wantNew && windowsOf(P).length) { openNewWindow(P); return; }
     if (P && !(files.length && file === null)) profiles.open(P.id).then(() => { if (file !== null && Wof(P)) return importFromFlag(Wof(P), file); }).catch(() => {});
   };
+  if (wakeLaunch && !pendingInstances.length && !pendingLinks.length && !pendingFiles.length && !allW.size) {
+    // No launch-profile selection, Touch ID prompt, session restore or first window.
+    started = true;
+    return require('./routines').wake();
+  }
   for (const [argv, cwd] of pendingInstances.splice(0)) secondInstance(argv, cwd);
   // --profile=<id> when it exists, else the last used; a declined Touch ID falls back to another unlocked profile
   const P = await profiles.launchProfile(PROFILE_ARG);
@@ -2170,9 +2180,31 @@ app.on('before-quit', e => {
   e.preventDefault();
   importers.shutdown().catch(() => process.stderr.write('Import cleanup failed\n')).then(() => { importsStopped = true; app.quit(); }); // a failed cleanup must not block quitting; startup removes stale copies
 }); // 27.3: each profile's windows are saved once, all of them, as they close
-app.on('window-all-closed', () => app.quit());
+let scheduleTray;
+function clearScheduleTray() { scheduleTray?.destroy(); scheduleTray = null; }
+function reopenForSchedules() {
+  const P = profiles.lastUsed();
+  if (started && !allW.size && P) profiles.open(P.id).catch(() => {});
+}
+app.on('will-quit', clearScheduleTray);
+app.on('window-all-closed', async () => {
+  if (quitting || !require('./routines').keepAlive()) return app.quit();
+  // On macOS the Dock already provides Reopen and Quit.
+  if (process.platform === 'darwin' || scheduleTray) return;
+  try {
+    const icon = await app.getFileIcon(process.execPath, { size: 'small' });
+    if (quitting || allW.size || scheduleTray) return;
+    scheduleTray = new (require('electron').Tray)(icon);
+    scheduleTray.setToolTip('Epoch Browser · Schedules running');
+    scheduleTray.setContextMenu(Menu.buildFromTemplate([
+      { label: 'Open Epoch Browser', click: reopenForSchedules },
+      { type: 'separator' }, { label: 'Quit Epoch Browser', click: () => app.quit() }
+    ]));
+    scheduleTray.on('click', reopenForSchedules);
+  } catch { if (!allW.size) app.quit(); }
+});
 // 68: Epoch launched as a site app has no browser window yet; the Dock icon opens one
-app.on('activate', () => { if (started && !allW.size && profiles.lastUsed()) profiles.open(profiles.lastUsed().id).catch(() => {}); });
+app.on('activate', reopenForSchedules);
 
 // for e2e and shot; nothing else imports main.js
 module.exports = { refreshTestMenu: () => { if (SMOKE || SHOT) buildMenu(); }, showMinimalStart: W => SMOKE || SHOT ? showMinimalStart(W || first) : Promise.resolve(), setTestNotification: value => { if (SMOKE || SHOT) notificationFixture = value; }, prompt: (req, o) => prompt(fallbackW(), req, o), promptIn: (P, req, o) => prompt(Wof(P), req, o), notified,

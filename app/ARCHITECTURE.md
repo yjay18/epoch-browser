@@ -15661,3 +15661,13 @@ Check with `node ai-marked.js`, `npm run check` and the hidden `aimarked`, `safe
 With vertical tabs, the rail shows the active host above the tabs, retaining the HTTP indicator. Its address button opens the full, selected URL for editing in the current tab, as does Open location. Both rail controls remain available as icons when collapsed. The shell moves its existing editor, suggestions and command list together on layout changes and owns the overlay, including when there are no matches. The narrow rail requests focus through the window's trusted shell IPC.
 
 New tab in the rail, the menu and its configurable shortcut start with an empty search field. Local tab titles and addresses from this window and space match immediately. The selected tab ID survives the arrival of history and bookmarks. Return submits the typed destination through the profile's usual URL and search rules. Choosing a tab activates it. Escape and outside dismissal leave the strip alone. An empty Return creates a regular Home tab. Horizontal tabs keep §160's immediate Home behavior. The picker uses search even if the ordinary field is in Ask mode.
+
+## 433. Minute intervals and automatic schedule lifetimes
+
+The schedule sidebar and Settings share a watched-test editor. Existing schedules and chat drafts ask before starting. The owner can test and save automatic starts for one schedule in the tested space. A profile window may be minimized. Until I quit Epoch keeps the process alive after the last window closes. Reopen Epoch when due additionally permits the packaged app to request its next launch in the signed-in macOS or Windows session. Both windowless modes require a profile without a lock and a timed trigger.
+
+Only a due timer can bypass the initial start question. Preserve the agent switch, pauses, limits, unattended policy, approval prompts and failure stops. Keep only the eligible task and ghost IDs on last-window close. Detached pages use the same session and navigation checks, with no session restore. A missing space fails closed. Whole-minute triggers retain their save-time cadence after delays and skip missed occurrences.
+
+On Quit the OS receives only the next wake time, installed application path and a constant switch. On startup the app clears the previous request. A scheduled launch sweeps due opt-ins before quitting again unless the owner has opened a window. An existing process ignores a redundant wake. The host scheduler is never modified by tests.
+
+Verify with node test/schedule-background.js, npm run check and the hidden sched suite.

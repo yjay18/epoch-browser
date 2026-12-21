@@ -287,6 +287,20 @@ Refresh is manual by default or scheduled while the profile window is open. Last
 Local execution has no model charge; the agent's reasoning uses the existing spending/step caps.
 
 
+## Schedules
+
+Open **Schedules** in the sidebar or type `/schedules`. Choose **New schedule**, describe the task, then choose when it runs. A minute interval accepts 1 to 1,440 whole minutes. Page-change checks have a five-minute minimum. Use **Limits** to cap time, steps or spending.
+
+By default, Epoch asks before each run. Turn on **Run in background** to let that schedule start automatically in the space where you test it. Choose how long it may run.
+
+- **While a window is open** works with a minimized or hidden profile window.
+- **Until I quit Epoch** keeps the scheduler running after the last window closes. Use the Dock or tray to reopen or quit.
+- **Reopen Epoch when due** lets the installed Mac or Windows app register a scheduled start when you quit. Stay signed in to the computer. Epoch can finish the job without reopening your tabs, then quit again.
+
+Profiles protected by a lock require an open window. Background runs still use the agent’s site permissions and spending rules. An action requiring your approval cannot proceed on its own. If the computer sleeps through several intervals, Epoch checks once when available.
+
+Choose **Test run**, watch the ghost tab, then **Save**. Edits require another test. Use the switch beside a schedule to pause it or **Settings › Schedules › Pause all schedules** to stop every schedule in that profile.
+
 ## Dashboards and widgets
 
 `/work`, `/personal` and `/studio` are saved dashboards for this profile. `/home` returns to the start page.

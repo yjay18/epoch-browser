@@ -10,7 +10,7 @@
 <body>
 <main id="schedulesPanel">
   <header class="schedule-head">
-    <nav aria-label="Schedule views" role="tablist"><button id="scheduleListTab" type="button" role="tab" aria-selected="true" aria-controls="scheduleListView">Schedules</button><button id="scheduleRunsTab" type="button" role="tab" aria-selected="false" tabindex="-1" aria-controls="scheduleRunsView">Runs</button></nav>
+    <nav class="segmented" aria-label="Schedule views" role="tablist"><button id="scheduleListTab" type="button" role="tab" aria-selected="true" aria-controls="scheduleListView">Schedules</button><button id="scheduleRunsTab" type="button" role="tab" aria-selected="false" tabindex="-1" aria-controls="scheduleRunsView">Runs</button></nav>
     <button id="scheduleNew" type="button" disabled class="primary">New schedule</button>
   </header>
   <p id="scheduleStatus" role="status" aria-live="polite"></p>
@@ -19,16 +19,29 @@
   <section id="scheduleDetail" aria-labelledby="scheduleHeading" hidden>
     <div class="detail-head"><button id="scheduleBack" type="button" class="icon-button" aria-label="Back to schedules"><span aria-hidden="true">‹</span></button><h2 id="scheduleHeading">New schedule</h2></div>
     <form id="routineEditor">
-      <div class="field-group"><label for="routineGoal">Goal</label><textarea id="routineGoal" class="field" maxlength="4000" rows="3" required></textarea></div>
-      <div class="field-group"><span class="label" id="scheduleWhenLabel">When</span><div id="routineTriggers" role="group" aria-labelledby="scheduleWhenLabel"></div><button id="scheduleAddTrigger" type="button" class="text-button">Add trigger</button></div>
+      <div class="field-group"><label for="routineGoal">Goal</label><textarea id="routineGoal" class="field" maxlength="4000" rows="3" placeholder="What should Epoch do?" required></textarea></div>
+      <div class="field-group timing">
+        <div class="timing-head"><span class="label" id="scheduleWhenLabel">When</span><button id="scheduleAddTrigger" type="button" class="text-button">+ Add trigger</button></div>
+        <div id="routineTriggers" role="group" aria-labelledby="scheduleWhenLabel"></div>
+      </div>
+      <div class="delivery">
+        <label class="switch-row"><span class="label">Run in background</span><input id="routineBackground" class="switch" type="checkbox" role="switch"></label>
+        <label id="routineScopeRow" class="scope-row" hidden><span>Availability</span>
+          <select id="routineScope" class="field">
+            <option value="open">While a window is open</option>
+            <option value="background" id="routineKeepRunning">Until I quit Epoch</option>
+            <option value="wake" id="routineWake">Reopen Epoch when due</option>
+          </select>
+        </label>
+      </div>
       <div class="field-group"><label for="routineName">Name</label><input id="routineName" class="field" maxlength="64" autocomplete="off"></div>
-      <div class="field-group"><label for="scheduleStart">Start page</label><input id="scheduleStart" class="field" type="url" maxlength="2000" autocomplete="off"></div>
+      <div class="field-group"><label for="scheduleStart">Start page</label><input id="scheduleStart" class="field" placeholder="https://" type="url" maxlength="2000" autocomplete="off"></div>
       <details id="scheduleLimits"><summary><span>Limits</span><span id="scheduleLimitsText"></span></summary>
         <div class="routine-grid">
           <label>Spend per run<input id="routineMaxSpend" class="field" type="number" min="0" max="100" step="any" placeholder="No limit"></label>
           <label>Spend per day<input id="routineDailySpend" class="field" type="number" min="0" max="1000" step="any" placeholder="No limit"></label>
           <label>Steps<input id="routineMaxSteps" class="field" type="number" min="1" max="1000" step="1" placeholder="No limit"></label>
-          <label>Minutes<input id="routineMaxMinutes" class="field" type="number" min="1" max="120" step="any" placeholder="No limit"></label>
+          <label>Minutes per run<input id="routineMaxMinutes" class="field" type="number" min="1" max="120" step="any" placeholder="No limit"></label>
         </div>
       </details>
       <div class="actions schedule-save"><button id="routineTest" type="button" class="text-button">Test run</button><button id="routineSave" type="submit" class="primary" disabled>Save</button></div>

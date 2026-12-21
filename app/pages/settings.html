@@ -648,7 +648,15 @@
           <label>Daily spend · USD<input id="routineDailySpend" class="field" type="number" min="0" max="1000" step="0.01" placeholder="No limit"></label>
         </div>
         <h3>Triggers</h3><div id="routineTriggers"></div><button id="routineAddTrigger" class="btn quiet" type="button">Add trigger</button>
-        <label><input id="routinePaused" type="checkbox"> Pause this schedule</label>
+        <label class="switch-row"><span class="label">Run in background</span><input id="routineBackground" class="switch" type="checkbox" role="switch"></label>
+        <label id="routineScopeRow" class="scope-row" hidden><span>Availability</span>
+          <select id="routineScope" class="field">
+            <option value="open">While a window is open</option>
+            <option value="background" id="routineKeepRunning">Until I quit Epoch</option>
+            <option value="wake" id="routineWake">Reopen Epoch when due</option>
+          </select>
+        </label>
+        <label class="switch-row"><span class="label">Pause this schedule</span><input id="routinePaused" class="switch" type="checkbox" role="switch"></label>
         <div class="actions"><button id="routineTest" class="btn" type="button">Test run</button><button id="routineSave" class="btn" type="submit" disabled>Save schedule</button><button id="routineDiscard" class="btn quiet" type="button">Discard</button></div>
         <details><summary>Version history</summary><ul id="routineHistory" class="rows"></ul></details>
       </form><p id="routineStatus" class="status" role="status"></p>

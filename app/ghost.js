@@ -455,16 +455,17 @@ function thumbRound() {
  * isolated omitted = the settings default (ghost.session); space omitted = the current space.
  * onEnd(reason) runs once when the ghost goes away: 'closed' (handle/close), 'stop' (owner), 'takeover', 'gone'.
  */
-function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, profile, visibleAgentTab = false, embedded = false, manager, window } = {}) {
+function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, profile, visibleAgentTab = false, embedded = false, manager, window, scheduled = false } = {}) {
   const P = profile || fallbackP(), win = window || ctx && winOf(P);
-  if (!win) throw codeErr('internal', 'no window yet');
+  if (!win && !(scheduled && !P.incognito && !P.locked && ownerKind === 'agent')) throw codeErr('internal', 'no window yet');
   if (!embedded && ownerKind === 'agent' && require('./settings-store').of(P).get('backgroundAgent')?.enabled === false) throw codeErr('refused', 'Background agent is off');
   if (!KINDS.includes(ownerKind)) throw codeErr('bad-input', 'unknown owner kind');
   const who = clip(owner, 80) || ownerKind, p = prefs(P);
   const n = Number.isInteger(taskCount) ? taskCount : [...ghosts.values()].filter(g => same(g, P) && g.ownerKind === ownerKind && g.owner === who).length;
   if (!embedded && !underCap(ownerKind, n, p.cap)) throw codeErr('quota', `ghost tab limit reached (${p.cap} per task)`);
   const spaces = require('./spaces').of(P), { WebContentsView, session } = require('electron');
-  const sp = spaces.has(space) ? space : T(P).currentSpace();
+  if (scheduled && space && !spaces.has(space)) throw codeErr('refused', 'The scheduled space no longer exists');
+  const sp = spaces.has(space) ? space : T(P)?.currentSpace() || spaces.defaultId();
   const pick = pickSession({ space: sp, isolated }, p.session, spaces.partitionOf);
   // 31: a space whose profile has extensions on lends its cookies to a twin session instead, and a shared ghost holds its
   // space's session so no extension loads there while it works: extensions never run in a ghost. The twin gets every space
@@ -480,7 +481,7 @@ function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, p
   const view = new WebContentsView({ webPreferences: { ...(ctx.isTest ? { offscreen: true } : {}), session: ses, sandbox: true,
     contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, disableDialogs: true, nodeIntegrationInSubFrames: true, additionalArguments: require('./streaming').pageArgs(true, P?.incognito === true),
     disableHtmlFullscreenWindowResize: true } }); // pass FS: a ghost's page in full screen never takes the window full screen
-  const g = { id: ++seq, profile: P, manager: manager || T(P), window, owner: who, ownerKind, space: sp, isolated: pick.isolated, step: '', cost: 0, url: '', title: '',
+  const g = { id: ++seq, profile: P, manager: manager || (scheduled ? null : T(P)), window, owner: who, ownerKind, space: sp, isolated: pick.isolated, step: '', cost: 0, url: '', title: '',
     visibleAgentTab, embedded, view, wc: view.webContents, ses, twin, hold, gate: null, listeners: [], onEnd: typeof onEnd === 'function' ? onEnd : null, capturing: false };
   try { require('./profiles').tag(g.wc, P); } catch {} // 17.3.2: every WebContents Epoch makes names its profile
   g.closed = new Promise((_, reject) => { g.kill = reject; });
@@ -493,10 +494,13 @@ function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, p
   view.setBackgroundColor(require('./motion').color(P));
   view.setVisible(false);
   view.setBounds(area(P));
-  if (!embedded) win.contentView.addChildView(view);
-  pc(P).raiseShell();
-  if (!hooked.has(win)) { win.on('resize', relayout); hooked.add(win); }
-  if (recording(P)) reveal(g, true);
+  // A scheduled ghost may work in a detached view, with the same session and gates.
+  if (win) {
+    if (!embedded) win.contentView.addChildView(view);
+    pc(P).raiseShell();
+    if (!hooked.has(win)) { win.on('resize', relayout); hooked.add(win); }
+    if (recording(P)) reveal(g, true);
+  }
   if (!thumbTimer) thumbTimer = setInterval(thumbRound, THUMB_MS);
   emitSoon();
   return g.handle;
@@ -930,9 +934,9 @@ function register(c) {
 
 /** Re-send ghosts:update soon (takeover calls it when a task pauses or resumes). */
 function refresh() { emitSoon(); }
-/** P's window is closing: every ghost of P goes ('gone' to its owner), and a kept one is released. */
-function closeAll(P) {
-  for (const g of [...ghosts.values()]) if (same(g, P)) end(g, 'gone');
+/** Only explicitly persistent, active schedules survive the last window closing. */
+function closeAll(P, scheduled) {
+  for (const g of [...ghosts.values()]) if (same(g, P) && !scheduled?.has(g.id)) end(g, 'gone');
   for (const g of [...kept.values()]) if (same(g, P)) release(g);
 }
 

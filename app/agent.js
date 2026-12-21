@@ -1226,7 +1226,7 @@ async function run(opts) {
   }
   return runLoop(opts);
 }
-function runLoop({ goal, notes = [], prior = [], page, log = () => {}, confirm, signal, inTab, profile, tabId, lab = false, background = false, unattended = false, scheduled = false, routine = false, dryRun = false, budget, onCost, onGhost, onTask, onResultTab, onSteer, personalValues = [], voiceTainted = false }) {
+function runLoop({ goal, notes = [], prior = [], page, log = () => {}, confirm, signal, inTab, profile, tabId, lab = false, background = false, unattended = false, scheduled = false, routine = false, scheduleSpace, dryRun = false, budget, onCost, onGhost, onTask, onResultTab, onSteer, personalValues = [], voiceTainted = false }) {
   const safetyStart = require('./safe-browsing').warningVersion();
   const P = profileOr(profile);
   return exclusive({ cheap: goal.length < 80 && SINGLE_CLICK.test(goal), job: routine ? '' : 'agent' }, P, async sel => {
@@ -1256,9 +1256,9 @@ function runLoop({ goal, notes = [], prior = [], page, log = () => {}, confirm, 
     task.tk = tk; task.budget = routine ? budget : null; task.reasoningJob = routine ? 'dashboard' : 'agent';
     task.onCost = (usd, spend) => { onCost?.(usd, spend); require('./lab').cost(P,tk.id,usd); for (const g of env.ghosts) if (g.setCost) g.setCost(usd, spend); };
     if (sel.note) log({ kind: 'info', text: sel.note });
-    const space = (() => { try { return require('./tabs').of(P).currentSpace(); } catch { return undefined; } })();
+    const space = routine && scheduleSpace || (() => { try { return require('./tabs').of(P).currentSpace(); } catch { return undefined; } })();
     const openGhost = () => {
-      const g = gm.open({ owner: 'Epoch agent', ownerKind: 'agent', space, isolated: ISOLATED.test(goal) ? true : undefined, taskCount: env.ghosts.length,
+      const g = gm.open({ owner: 'Epoch agent', ownerKind: 'agent', space, scheduled: routine && scheduled, isolated: ISOLATED.test(goal) ? true : undefined, taskCount: env.ghosts.length,
         onEnd: why => {
           if (why === 'closed') return;
           if (why === 'gone' && tk.wantsPause()) { g.gone = true; return; } // the owner closed it while driving: go on elsewhere

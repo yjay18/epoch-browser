@@ -2,7 +2,7 @@
 'use strict';
 const K=require('./widget-kit'),D=require('./dashboards'),WP=require('./watch-page'),crypto=require('node:crypto');
 const active=new Map(),pickers=new Map();let ctx,timer,overrides={};
-const deps=()=>({open:(P,{space}={})=>require('./ghost').of(P).open({space,owner:'Dashboard widgets',ownerKind:'agent',isolated:false}),call:r=>require('./agent').oneShot(r),isOpen:P=>!!require('./profiles').windowOf(P),now:()=>Date.now(),tabs:P=>require('./tabs').of(P),...overrides});
+const deps=()=>({open:(P,{space,scheduled}={})=>require('./ghost').of(P).open({space,scheduled,owner:'Dashboard widgets',ownerKind:'agent',isolated:false}),call:r=>require('./agent').oneShot(r),isOpen:P=>!!require('./profiles').windowOf(P),now:()=>Date.now(),tabs:P=>require('./tabs').of(P),...overrides});
 const numeric=s=>{const t=String(s).replace(/[^\d.,+-]/g,'').replace(/,/g,'');return t&&Number.isFinite(Number(t))?Number(t):null;};
 const selected=P=>{const p=D.of(P).state.prefs;if(p.model==='cheap')return null;const i=p.model.indexOf(':');return i>0?{id:p.model.slice(0,i),model:p.model.slice(i+1)}:null;};
 function price(P,w){const r=require('./providers'),c=selected(P)||(D.of(P).state.prefs.model==='cheap'?r.cheapPick(P):null);const ai=require('./settings-store').of(P).get('ai')||{};const provider=c?.id||r.resolve(ai.baseUrl)?.id||ai.provider||'anthropic',model=c?.model||(ai.model===require('./agent').MODELS.default?require('./agent').MODELS.cheap:ai.model)||require('./agent').MODELS.cheap;const p=r.priceOf(provider,model),endpoint=r.resolve(ai.baseUrl);return {provider,model,...p,local:!c&&(provider==='ollama'||endpoint?.loopback&&!r.preset(provider)?.needsKey)};}
@@ -63,11 +63,11 @@ function fromSelection(P,a,action){
   return {...D.open(P,d.id),widget:item};
 }
 // The watch skill's safe value probe, without AI, re-finding or any permission grant.
-async function changeCheck(P, t) {
+async function changeCheck(P, t, space) {
   require('./agent').assertAgentSite(t.url, P);
   const host = new URL(t.url).hostname;
   if (require('./settings-store').of(P).get('agentSites').alwaysAsk.some(s => host === s || host.endsWith('.' + s))) throw new Error('this site needs the owner');
-  const g = deps().open(P, {});
+  const g = deps().open(P, { space, scheduled: true });
   const timer = setTimeout(() => g.close(), 15000); timer.unref?.();
   try {
     const origin = new URL(t.url).origin;

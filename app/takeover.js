@@ -362,7 +362,7 @@ const one = (P, taskId) => (typeof taskId === 'string' ? pick(P, { taskId })[0] 
 /** Stop: the task ends; a held call is told "stopped by the owner". */
 function stop(P, taskId) { const T = one(P, taskId); if (!T) return NOTHING; halt(T); return { ok: true }; }
 /** P's window is closing: each of its tasks stops (a held call is told so; Epoch's agent ends 'stopped'). */
-function endProfile(P) { for (const T of [...tasks.values()]) if (sameProfile(T, P)) halt(T); }
+function endProfile(P, scheduled) { for (const T of [...tasks.values()]) if (sameProfile(T, P) && !scheduled?.has(T.id)) halt(T); }
 /** Keep this tab, end task: the current tab stays as a normal tab and the task ends (pass 4's take over). */
 function keepAndEnd(P, taskId) {
   const T = one(P, taskId);

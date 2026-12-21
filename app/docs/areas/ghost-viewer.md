@@ -16,6 +16,8 @@ Never expose a native page bridge to model content. Ordinary live transfers pres
 
 ## Current rules
 
+§433. A due schedule can host a detached agent view in its saved space. Keep the same session, navigation policy, caps and replay hooks. When the last window closes, spare only the ghost and task IDs of eligible active schedules.
+
 §415. The task indicator and Ghost Review use the same live approval callback. A composer link must never grant the ability to steer an outside task, approve a request or resume a paused one.
 
 §410. Empty and failed replay lists remove images while keeping the selection. A failed list offers Retry, with the original target when opened from a link. Disabling retention clears both the query and the selection.

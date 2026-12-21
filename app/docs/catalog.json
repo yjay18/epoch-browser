@@ -757,6 +757,7 @@
         "resume.js",
         "routine-format.js",
         "routines.js",
+        "schedule-wake.js",
         "schedules-chat.js",
         "schedules-panel.js",
         "shell/routines.js",
@@ -1041,6 +1042,7 @@
         "test/w6-performance.js",
         "test/w6-quick-settings.js",
         "test/w6-reasoning.js",
+        "test/schedule-background.js",
         "test/w6-sched-panel.js",
         "test/w6-sched.js",
         "test/w6-spaces.js",
@@ -4873,6 +4875,15 @@
       "edges": [
         {"kind": "amends", "target": "285", "scope": "A sung word lights a star path or an orbital stream instead of drawing a second full line"},
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
+      ]
+    },
+    "433": {
+      "summary": "Offer minute intervals and separately tested automatic runs in the schedule editors",
+      "areas": ["schedules-memory", "shell-ipc", "ghost-viewer", "chat-agent", "dashboards-widgets", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "51", "scope": "Per-schedule opt-in for automatic starts, last-window persistence and scheduled relaunch"},
+        {"kind": "amends", "target": "91", "scope": "Shared controls for the interval and the background lifetime"},
+        {"kind": "amends", "target": "96", "scope": "Chat accepts minute triggers and keeps the owner-start default"}
       ]
     },
     "432": {

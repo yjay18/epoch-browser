@@ -19,6 +19,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§433. Closing the last window can leave an explicitly enabled schedule running. The Dock or tray provides Open and Quit. A scheduled start skips profile selection and session restore. Only the trusted schedule editors can test and save this choice.
+
 §432. The vertical rail displays the active host and passes location and New tab requests to the same window’s shell over `ui:focus-bar`. The shell moves the existing editor and lists into the floating panel and keeps its overlay active even when the list is empty. Dismissal can return focus to the current page.
 
 §427. Use the bundled Aperture E for the shell favicon, welcome card and mini-player fallback. Preserve site favicons and page-specific glyphs.

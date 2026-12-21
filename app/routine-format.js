@@ -13,6 +13,10 @@ function trigger(v) {
   if (v.kind === 'open') return { kind: 'open' };
   if (v.kind === 'change' && !text(v.selector, 2048)) S.bad('choose an element selector');
   if (v.kind === 'change') return { kind: 'change', url: url(v.url), selector: text(v.selector, 2048), minutes: number(v.minutes ?? 30, 5, 1440) };
+  if (v.kind === 'minutes') {
+    if (!Number.isInteger(v.minutes) || v.minutes < 1 || v.minutes > 1440) S.bad('Choose 1 to 1440 whole minutes');
+    return { kind: 'minutes', minutes: v.minutes };
+  }
   if (v.kind === 'hours') return { kind: 'hours', hours: number(v.hours, 1, 168) };
   if (!['daily', 'weekday', 'weekly'].includes(v.kind) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(v.time)) S.bad('invalid time trigger');
   const r = { kind: v.kind, time: v.time, zone: zone(v.zone) };
@@ -32,10 +36,12 @@ function clean(v) {
   if (new Set(parameters.map(p => p.name)).size !== parameters.length) S.bad('duplicate parameter');
   const steps = list(v.steps, 100, x => text(x)); if (!steps.length || steps.some(x => !x)) S.bad('add routine steps');
   const b = v.budgets || {};
+  const runMode = v.runMode === undefined ? 'ask' : v.runMode;
+  if (!['ask', 'open', 'background', 'wake'].includes(runMode)) S.bad('invalid schedule run mode');
   if (b.steps != null && !Number.isInteger(b.steps)) S.bad('steps must be an integer');
   return { name, goal, steps, parameters, sites: list(v.sites || [], 40, x => new URL(url(x)).origin), checks: list(v.checks || [], 30, x => text(x, 500)),
     budgets: { steps: cap(b.steps, 1, 1000), minutes: cap(b.minutes, 1, 120), spend: cap(b.spend, 0, 100), daily: cap(b.daily, 0, 1000) },
-    triggers: list(v.triggers || [], 12, trigger), paused: v.paused === true };
+    triggers: list(v.triggers || [], 12, trigger), paused: v.paused === true, ...(runMode === 'ask' ? {} : { runMode }) };
 }
 function sensitiveValue(v) { return require('./history').KEYISH.test(v) || /(?:\d[ -]?){13,19}/.test(v) || /\b(?:password|secret|token|cvv|one.time.code)\s*[:=]/i.test(v); }
 const digest = v => crypto.createHash('sha256').update(JSON.stringify(clean(v))).digest('hex');
@@ -46,7 +52,12 @@ function snapshot(id, v, version = 1) {
   return { manifest: { id, name: v.name, version: version + '.0.0', author: 'Epoch owner', provides: ['skill'], assets: [], settings: {}, capabilities: [], description: v.goal.slice(0, 200), entries: { skill: entry } }, files: { 'instructions.md': Buffer.from(v.goal + '\n' + v.steps.join('\n') + '\nRun only when the owner requests this routine by name. Sites are informational. All browser permission gates still apply.').toString('base64') } };
 }
 // Calendar scans use real instants in the owner's IANA zone: a time lost to a DST gap runs at the first minute after it; repeated times run once per date.
-function next(t, after) {
+function next(t, after, anchor = after) {
+  // Retain the original minute boundary after late timer delivery or sleep.
+  if (t.kind === 'minutes') {
+    const interval = t.minutes * 60000;
+    return anchor + (Math.floor((after - anchor) / interval) + 1) * interval;
+  }
   if (t.kind === 'hours') return after + t.hours * 3600e3;
   if (!['daily', 'weekday', 'weekly'].includes(t.kind)) return null;
   const f = new Intl.DateTimeFormat('en-GB', { timeZone: t.zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short' });

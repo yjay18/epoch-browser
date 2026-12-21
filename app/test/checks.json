@@ -156,6 +156,7 @@
   "node test/w6-reasoning.js",
   "node test/w6-sched.js",
   "node test/w6-sched-panel.js",
+  "node test/schedule-background.js",
   "node test/w6-copy.js",
   "node test/w6-steps.js",
   "node test/w6-markdown.js",
