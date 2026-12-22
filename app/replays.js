@@ -143,7 +143,7 @@ function start(P, wc, owner, ghostId) {
   };
   // §448: twice a second while the page changes or the agent acts. A still page is looked at half as often each time,
   // down to every 8 s, and looking takes at most a fifth of the time.
-  const next = () => { clearTimeout(timer); if (!ended) { timer = setTimeout(look, wait); timer.unref(); } };
+  const next = () => { clearTimeout(timer); if (!ended) { timer = setTimeout(look, wait); timer.unref?.(); } };
   const look = () => { queue = queue.then(async () => { const from = Date.now(), fresh = await sample(''); wait = Math.max(fresh ? 500 : Math.min(8000, wait * 2), 4 * (Date.now() - from)); next(); }); };
   const wake = () => { wait = 500; next(); };
   wake();

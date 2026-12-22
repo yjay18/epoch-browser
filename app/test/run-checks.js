@@ -3,7 +3,7 @@
 // await never settled once let Node exit 0 silently, and the gate passed while half the test never ran.
 'use strict';
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), { spawn } = require('node:child_process');
-const APP = path.resolve(__dirname, '..'), OK = /\b(ok|passed|pass)\b/i, NODE_TEST = /^ℹ fail 0$/m;
+const APP = path.resolve(__dirname, '..'), OK = /\b(ok|passed|pass)\b/i, NODE_TEST = /^(?:ℹ|#) fail 0$/m; // `#`: Node 22 prints TAP when nobody is watching
 
 /** -> {ok} or {ok: false, message} for one finished command. */
 function decide(cmd, code, signal, stdout) {
@@ -17,6 +17,8 @@ function selfTest() {
   assert.match(decide('node c.js', 0, null, '  \n').message, /node c\.js.*ended without saying ok/);
   assert.equal(decide('node h.js', 0, null, 'not ok 3 - totals\n').ok, false);
   assert.equal(decide('node d.js', 0, null, 'ℹ pass 12\nℹ fail 0\nℹ duration_ms 433.1\n').ok, true);
+  assert.equal(decide('node i.js', 0, null, '# pass 12\n# fail 0\n# duration_ms 433.1\n').ok, true);
+  assert.equal(decide('node j.js', 0, null, '# pass 11\n# fail 10\n').ok, false);
   assert.equal(decide('node e.js', 1, null, 'ℹ pass 11\nℹ fail 1\n').ok, false);
   assert.equal(decide('node f.js', 1, null, 'f self-check ok\n').ok, false);
   assert.equal(decide('node g.js', null, 'SIGKILL', 'g self-check ok\n').ok, false);
