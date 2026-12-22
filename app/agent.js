@@ -157,7 +157,7 @@ function anthropicAt({ url, slot, direct = true, ep = null }) {
         ? { ...m, content: m.content.filter(b => !b || b.type !== 'reasoning') } : m)); // reasoning blocks are the chat route's only
       const body = { model, max_tokens: maxTokens, system, messages: plain };
       if (tools && tools.length) { body.tools = tools; body.tool_choice = { type: 'auto' }; }
-      if (direct && reasoning === 'auto' && effort) body.output_config = { effort };
+      if (direct && reasoning === 'auto' && effort && !/^claude-(?:haiku|sonnet)-4-5/.test(model)) body.output_config = { effort }; // those two refuse an effort (§445)
       if (direct && model.startsWith('claude-sonnet')) { // server-side retry on a safety decline; Haiku has none, so never there
         headers['anthropic-beta'] = 'server-side-fallback-2026-07-01';
         body.fallbacks = 'default';
@@ -776,6 +776,7 @@ async function prepareCall(sel, req, task) {
   }
 }
 async function callModel(sel, req, task, notes = []) {
+  req = { ...req, maxTokens: require('./reasoning').room(sel.model, req.maxTokens) };
   // §372. Hold the original notes until dispatch. More can arrive while a
   // spending card or takeover waits, so price the updated request again.
   let included = 0;
@@ -1350,6 +1351,8 @@ function runLoop({ goal, notes = [], prior = [], page, log = () => {}, confirm, 
         consent: confirm ? { ask: (action, id, options) => confirm({ action, target: id, question: options.question, reason: options.question, signal: sig }) } : null,
         onRead: () => { skillSession.state.tabTainted = skillSession.state.viewTainted = skillSession.state.dashboardTainted = true; } });
       const tools = routine ? TOOLS : [...TOOLS, ...require('./docs-tools').TOOLS];
+      // Once per task: Claude ties its thinking to everything before it, so a memory saved mid-task or a new day must not change this (§445).
+      const system = skillSession.system + (routine ? '' : '\n' + require('./docs-tools').INSTRUCTIONS);
       let steps = 0, limit = 0;
       for (let turn = 0; ; turn++) { // turn = model calls made so far: the step cap and the check-ins count those
         for (const pg of used()) pg.safety?.(safetyStart);
@@ -1359,7 +1362,7 @@ function runLoop({ goal, notes = [], prior = [], page, log = () => {}, confirm, 
         const before = await cp(); // a pause between steps: the hand-back joins the next request
         if (before) addHandBack(lastUserBlocks(messages), before);
         compact(messages); // long tasks: older page reads become stubs, so each call's input stays bounded
-        const req = { system: skillSession.system + (routine ? '' : '\n' + require('./docs-tools').INSTRUCTIONS), messages, tools, maxTokens: 16000, effort };
+        const req = { system, messages, tools, maxTokens: 16000, effort };
         if (!routine && turn >= limit) { // the step cap pauses the task (never ends it): the owner decides
           if (checkCard) { checkCard.abort(); checkCard = null; }
           const q = capQuery(sel, req, task), also = usage.checkCap(q); // the spend cap too: one card for one stop
@@ -1971,7 +1974,7 @@ function models(P) {
     ok: true, mode: reg.mode(P),
     current: { provider: currentProvider(P), model: String(c.model || ''), baseUrl: String(configured(P).baseUrl || ''), preset: reg.currentPresetId(P) },
     providers: [
-      { id: 'anthropic', label: 'Anthropic', models: [...new Set([MODELS.default, 'claude-sonnet-5-5', MODELS.cheap])], needsKey: true, keySet: !!getKey('anthropic', P) },
+      { id: 'anthropic', label: 'Anthropic', models: [...new Set([MODELS.default, ...reg.RECOMMENDED.anthropic])], needsKey: true, keySet: !!getKey('anthropic', P) },
       { id: 'openai-compatible', label: 'OpenAI-compatible', models: [], needsKey: !(ep && ep.loopback), keySet: !!(ep && getKey(ep.slot, P)),
         presets: reg.PRESETS.filter(p => p.kind !== 'anthropic').map(p => ({ id: p.id, baseUrl: reg.effectiveBase(p.id) })) }
     ]
@@ -2149,6 +2152,14 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.equal(sent[0].body.model, MODELS.cheap);
     assert.deepEqual(sent[0].body.output_config, { effort: 'low' });
     assert.ok(!('fallbacks' in sent[0].body) && !('anthropic-beta' in sent[0].headers));
+
+    // §445: Claude refuses its own earlier thinking once anything before it changed, so a task keeps one system text past midnight.
+    const dated = require('./prompt-cache'), today = dated.today;
+    let day = 0; dated.today = () => `\nDay ${++day}.`;
+    sent.length = 0;
+    replies = [msg('tool_use', thinking, use('d1', 'read_page', {})), msg('tool_use', thinking, use('d2', 'read_page', {})), msg('end_turn', { type: 'text', text: 'Read.' })];
+    try { assert.equal((await run({ goal: 'read the page twice', page, log, confirm })).ok, true); } finally { dated.today = today; }
+    assert.deepEqual([sent.length, new Set(sent.map(q => JSON.stringify([q.body.system, q.body.tools]))).size], [3, 1]);
 
     // 4. ask: page text as context, no tools, low effort. 5. API errors: 400 fails at once, 5xx retried once.
     sent.length = 0;
@@ -2852,6 +2863,12 @@ if (require.main === module && process.argv.includes('--selftest')) {
     globalThis.fetch = async (url, init) => { sent.push({ body: JSON.parse(init.body) }); return new Response(JSON.stringify({ content: [{ type: 'text', text: 'ok' }], stop_reason: 'end_turn' })); };
     await run({ goal: 'click Sign in', page, log, confirm });
     assert.equal(sent[0].body.model, 'claude-opus-5-5'); assert.equal(sent[0].body.output_config.effort, 'medium');
+    for (const old of ['claude-haiku-4-5', 'claude-sonnet-4-5-20250929']) { // these two refuse an effort (§445)
+      cfg.model = old; sent.length = 0;
+      await run({ goal: 'click Sign in', page, log, confirm });
+      assert.ok(sent[0].body.model === old && !('output_config' in sent[0].body), old);
+    }
+    cfg.model = 'claude-opus-5-5';
 
     // 20. /model: ai:models and ai:set-model over a fake ctx.
     const handlers = {};
@@ -2862,7 +2879,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     let mo = H('ai:models');
     assert.deepEqual({ ...mo.current, preset: undefined }, { ...cfg, preset: undefined }); assert.equal(mo.current.preset, 'anthropic');
     assert.deepEqual(mo.providers.map(p => [p.id, p.needsKey, p.keySet]), [['anthropic', true, true], ['openai-compatible', true, false]]);
-    assert.deepEqual(mo.providers[0].models, ['claude-haiku-5-5', 'claude-sonnet-5-5']);
+    assert.deepEqual(mo.providers[0].models, ['claude-haiku-5-5', 'claude-sonnet-5-6']);
     assert.deepEqual(mo.providers[1].presets.map(p => p.id), reg.PRESETS.filter(p => p.kind !== 'anthropic').map(p => p.id));
     assert.ok(['openai', 'openrouter', 'ollama', 'opencode', 'commandcode', 'groq'].every(id => mo.providers[1].presets.some(p => p.id === id)));
     assert.ok(!JSON.stringify(mo).includes('sk-'), 'never a key');
@@ -3443,7 +3460,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     const capBefore43 = capCards.length;
     agentCfg = { steps: 5, checkIn: 0 }; capAnswer = 'stop';
     register({ handle: () => {}, notify: n => stepNotes.push(n), prompt: req => { stepCards.push(req); return Promise.resolve(req.kind === 'steps' ? 'continue' : 'stop'); } });
-    setProvider({ ...looper, complete: async req => ({ ...await looper.complete(req), usage: { inTokens: 340000, outTokens: 20000 } }) }); // ≈ $0.044 a call
+    setProvider({ ...looper, complete: async req => ({ ...await looper.complete(req), usage: { inTokens: 90000, outTokens: 70000 } }) }); // ≈ $0.044 a call, under Haiku's 100,000-token step
     const r43 = await run({ goal: 'spend and step', page, log, confirm, inTab: true });
     const s43 = stepCards.filter(c => c.kind === 'steps');
     assert.match(s43[0].text, /^paused · this task reached its 5-step cap, and the next step would pass its \$0\.25 spending cap · ≈\$0\.22 so far$/);

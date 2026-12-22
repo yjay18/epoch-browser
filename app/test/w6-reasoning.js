@@ -69,6 +69,8 @@ async function renderer() {
     assert.deepEqual(R.metadata({ capabilities: { reasoning: false } }), { reasoning: false });
     assert.deepEqual(R.metadata({ capabilities: { effort: { supported: true } } }), { reasoning: true });
     assert.ok(!R.supports('gpt-5', R.metadata({ supported_parameters: ['temperature'] })), 'metadata wins over family');
+    // §445: thinking counts against the cap, so only a thinking model's short cap grows.
+    assert.deepEqual([R.room('claude-haiku-5-5', 160), R.room('gpt-4o', 160), R.room('claude-haiku-5-5', 16000), R.room('claude-haiku-5-5')], [4256, 160, 16000, undefined]);
     chat._setDeps({ settings, safe: () => safe, keys: { ready: Promise.resolve(), get: () => 'synthetic-key' }, usage: { capGate: async () => 'ok', record() {} } });
     C = chat.create({ profile: P, userData: P.dir }); await C.ready;
     for (const value of [null, [], {}, { level: 'max' }, { level: 'high', model: 'gpt-5' }, { other: 'high' }]) assert.equal(C.setReasoning(value).error, 'bad-input');
@@ -82,9 +84,10 @@ async function renderer() {
       const baseUrl = 'http://127.0.0.1:9/' + index + '/v1', anth = id === 'anthropic' || id === 'commandcode';
       if (id !== 'custom') providers._setBase(id, { baseUrl });
       S.set('ai', { provider: id === 'custom' ? 'openai-compatible' : id, baseUrl, model, mode: 'paid' }); S.set('translation', { model });
-      const legacy = stream => anth ? { model, max_tokens: stream ? 8192 : 4000, system: [{ type: 'text', text: 's', cache_control: { type: 'ephemeral' } }], messages: [{ role: 'user', content: 'p' }],
+      const cap = R.supports(model) ? 8096 : 4000; // §445: room for thinking on top of the one-shot cap
+      const legacy = stream => anth ? { model, max_tokens: stream ? 16000 : cap, system: [{ type: 'text', text: 's', cache_control: { type: 'ephemeral' } }], messages: [{ role: 'user', content: 'p' }],
         ...(stream ? { stream: true } : id === 'anthropic' ? { output_config: { effort: 'low' } } : {}), cache_control: { type: 'ephemeral' } }
-        : { model, messages: [{ role: 'system', content: 's' }, { role: 'user', content: 'p' }], ...(stream ? { stream: true, stream_options: { include_usage: true } } : { max_completion_tokens: 4000 }) }; // the one-shot cap is sent (177)
+        : { model, messages: [{ role: 'system', content: 's' }, { role: 'user', content: 'p' }], ...(stream ? { stream: true, stream_options: { include_usage: true } } : { max_completion_tokens: cap }) }; // the one-shot cap is sent (177)
       const wire = id === 'openai' ? require('../openai-responses').request : b => b, sentField = id === 'openai' ? 'reasoning' : field; // §434
       for (const level of R.LEVELS) {
         S.set('reasoning', { chat: level, agent: level, translation: level, dashboard: level });

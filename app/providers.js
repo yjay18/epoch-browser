@@ -13,12 +13,12 @@ const { sane } = require('./pricing-lookup');
 // pricingAlt: a second page the price lookup reads when the first one yields no price.
 // kind: 'anthropic' (Messages API), 'openai-compatible' (/chat/completions), 'mixed' (route by model family).
 // modelsUrl / messagesUrl: relative to baseUrl, or absolute. probe: candidate {baseUrl, modelsUrl, messagesUrl} sets.
-// Checked against the providers' docs on 2026-10-24 unless marked unverified.
+// Endpoints checked against the providers' docs on 2026-10-24 unless marked unverified; models and prices on 2026-12-22 (§445).
 // Pinned on top when the live list has them (before any fetch, they are the list). Anthropic: never Opus.
 const RECOMMENDED = Object.freeze({
-  anthropic: ['claude-haiku-5-5', 'claude-sonnet-5-5'], openai: ['gpt-6-luna', 'gpt-6.1-sol', 'gpt-5-mini'], deepseek: ['deepseek-chat'],
-  commandcode: ['claude-haiku-5-5', 'deepseek/deepseek-v4-flash'], gemini: ['gemini-2.5-flash'], groq: ['llama-3.3-70b-versatile'],
-  cerebras: ['llama-3.3-70b'], mistral: ['mistral-medium-latest', 'mistral-small-latest'], ollama: ['llama3.2']
+  anthropic: ['claude-haiku-5-5', 'claude-sonnet-5-6'], openai: ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.2-sol'], deepseek: ['deepseek-flash'],
+  commandcode: ['claude-haiku-5-5', 'deepseek/deepseek-v4.1-flash'], gemini: ['gemini-3.8-flash', 'gemini-3.5-flash-lite'], groq: ['openai/gpt-oss-120b'],
+  cerebras: ['gpt-oss-120b'], mistral: ['mistral-medium-latest', 'mistral-small-latest'], ollama: ['llama3.2']
 });
 const OC = 'https://opencode.ai';
 const PRESETS = Object.freeze([
@@ -69,13 +69,17 @@ const FREE_IDS = Object.freeze(PRESETS.filter(p => p.free).map(p => p.id));
 const PAID_IDS = Object.freeze(PRESETS.filter(p => !p.free).map(p => p.id));
 // Free mode picks from these, in order, when the chosen model is not free (Ollama is never picked for the owner).
 const FREE_ORDER = ['gemini', 'groq', 'cerebras', 'openrouter', 'opencode', 'commandcode'];
-// "est." prices, USD per 1M tokens [in, out], first match wins. Anthropic from the Claude API reference (2026-10);
-// the rest are rough. An unknown model is priced like a mid-tier one so caps still protect (over-estimates cheap ones).
+// "est." prices, USD per 1M tokens [in, out], first match wins. Anthropic from its price page (2026-12-22); the rest from
+// the providers' pages where they had one, at the dearer rate when it varies by hour or date. An unknown model is priced
+// like a mid-tier one so caps still protect (over-estimates cheap ones).
 const EST = [
-  [/claude-haiku-5/, 0.1, 0.5], [/claude-sonnet-5/, 2, 10], [/claude-opus-5-5/, 4, 20], [/claude-(opus-5|opus-4)/, 5, 25],
-  [/claude-(fable|mythos)/, 10, 50], [/claude-sonnet-4/, 3, 15], [/claude-haiku-4/, 1, 5],
+  [/claude-haiku-5/, 0.1, 0.5], [/claude-sonnet-5/, 2, 10], [/claude-opus-5-[5-9]/, 4, 20], [/claude-(opus-5|opus-4)/, 5, 25],
+  [/claude-(fable|mythos)-5-[2-9]/, 8, 40], [/claude-(fable|mythos)/, 10, 50], [/claude-sonnet-4/, 3, 15], [/claude-haiku-4/, 1, 5],
+  [/gpt-6[\w.-]*luna/, 0.1, 0.5], [/gpt-6[\w.-]*terra/, 1, 5], [/gpt-6[\w.-]*sol/, 2, 10], [/gpt-6\.[1-9]/, 8, 40], [/gpt-6/, 10, 50],
+  [/gpt-5\.6[\w.-]*luna/, 0.2, 1.2], [/gpt-5\.6[\w.-]*terra/, 2, 12], [/gpt-5\.[56]/, 5, 30], [/gpt-5\.4[\w.-]*mini/, 0.75, 4.5], [/gpt-5\.4/, 2.5, 15],
   [/gpt-5[\w.-]*nano/, 0.05, 0.4], [/gpt-5[\w.-]*mini/, 0.25, 2], [/gpt-5/, 1.25, 10], [/gpt-4o-mini|gpt-4\.1-mini/, 0.4, 1.6],
-  [/deepseek-v4[\w.-]*flash/, 0.15, 0.6], [/deepseek/, 0.3, 1.2]
+  [/gemini-[\w.-]*flash-lite/, 0.3, 2.5], [/gemini-(?:[\w.-]*flash|4-hydrogen|helium)/, 1.5, 9], [/gemini-4-carbon/, 4, 20],
+  [/deepseek-v4[\w.-]*flash/, 0.3, 1.2], [/deepseek-v4[\w.-]*pro/, 1.32, 3.96], [/deepseek/, 0.3, 1.2]
 ];
 const EST_DEFAULT = [3, 15];
 const MODEL_RE = /^[\w.:/@-]{1,200}$/;
@@ -170,6 +174,7 @@ function cleanRow(r) {
   if (contextWindow(r)) row.context_length = contextWindow(r);
   if (num(r.cacheReadPrice) != null) row.cacheReadPrice = num(r.cacheReadPrice);
   if (row.free && billed(row)) row.free = false; // a contradictory cache row (or a hand-edited models.json) is not free
+  if (row.priceSource === 'est' && !row.free) [row.inPrice, row.outPrice] = est(row.id); // today's estimate, not the one saved with the list (§445)
   if (typeof r.source === 'string' && /^https?:\/\//.test(r.source)) row.source = r.source.slice(0, 500);
   if (Number.isFinite(r.at)) row.at = r.at;
   return row;
@@ -349,9 +354,11 @@ function costOf({ provider, model, inTokens = 0, outTokens = 0, cacheReadTokens 
   const hour = Math.min(Math.max(0, cacheWrite1hTokens), writes);
   // Messages input excludes writes/reads; Epoch's inTokens includes both. OpenAI prompt tokens already include reads.
   const anth = routeFor(model, provider) === 'anthropic';
-  const readPrice = p.cacheReadPrice ?? (anth ? (/claude-(?:opus-5-5|sonnet-5-5)(?:$|[-:])/.test(model) ? 0.20
-    : /(?:claude-)?fable-5-1(?:$|[-:])/.test(model) ? 0.25 : p.inPrice * 0.1) : p.inPrice);
-  return round(((Math.max(0, inTokens) - reads) * p.inPrice + reads * readPrice +
+  const readPrice = p.cacheReadPrice ?? p.inPrice * (!anth ? 1 : /claude-(?:opus|sonnet)-5-[56](?:$|[-:])/.test(model) ? 0.05
+    : /(?:fable|mythos)-5-[12](?:$|[-:])/.test(model) ? 0.025 : 0.1);
+  // Haiku 5.5 costs five times as much per token once a prompt passes 100,000 tokens (§445); a price the owner set stands as set
+  const long = p.priceSource !== 'manual' && inTokens > 100000 && /claude-haiku-5/.test(model) ? 5 : 1;
+  return round(long * ((Math.max(0, inTokens) - reads) * p.inPrice + reads * readPrice +
     (anth ? ((writes - hour) * 0.25 + hour) * p.inPrice : 0) + Math.max(0, outTokens) * p.outPrice) / 1e6, 9);
 }
 /**
@@ -392,18 +399,21 @@ function worth({ provider, model, inTokens = 0, outTokens = 0, local = false, mo
   return out;
 }
 
-// ---- OpenCode routes requests by conversation: every call carries x-opencode-session (pass 4.6) ----
-const OPENCODE_HOST = /(^|\.)opencode\.ai$/i;
+// ---- OpenCode and Command Code route requests by conversation: every call carries its id (pass 4.6, §445) ----
+const isAt = (e, id, host) => !!e && (e.id === id || e.preset === id || host.test(String(e.host || '').replace(/:\d+$/, '')));
 /** Is this endpoint OpenCode's? e: a resolve()/endpointOf() result (preset id under `id` or `preset`, host). */
-const isOpenCode = e => !!e && (e.id === 'opencode' || e.preset === 'opencode' || OPENCODE_HOST.test(String(e.host || '').replace(/:\d+$/, '')));
+const isOpenCode = e => isAt(e, 'opencode', /(^|\.)opencode\.ai$/i);
 /** A stable UUID for a conversation id (the same id always gives the same UUID; nothing to store). Pure. */
 function sessionUuid(id) {
   if (typeof id !== 'string' || !id) return require('node:crypto').randomUUID();
   const h = require('node:crypto').createHash('sha256').update('epoch-session:' + id).digest('hex');
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${'89ab'[parseInt(h[16], 16) & 3]}${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
-/** Extra request headers for one call: x-opencode-session for OpenCode only (session: the chat / task / lookup id). */
-function sessionHeaders(e, session) { return isOpenCode(e) ? { 'x-opencode-session': sessionUuid(session) } : {}; }
+/** Extra request headers for one call: the conversation's id, for the two providers that refuse a call without one (session: the chat / task / lookup id). */
+function sessionHeaders(e, session) {
+  return isOpenCode(e) ? { 'x-opencode-session': sessionUuid(session) }
+    : isAt(e, 'commandcode', /(^|\.)commandcode\.ai$/i) ? { 'CommandCode-Session-Id': sessionUuid(session) } : {};
+}
 
 /**
  * The cheapest capable model P has a key for, for one-off work like the price lookup: among each keyed preset's
@@ -830,7 +840,10 @@ if (require.main === module) {
       assert.equal(costOf({ provider: 'openrouter', model: 'anthropic/claude-sonnet-5-5', inTokens: 1e6, outTokens: 1e5, mode: 'paid' }), 3);
       assert.equal(costOf({ provider: 'openrouter', model: 'anthropic/claude-sonnet-5-5', inTokens: 1e6, cacheReadTokens: 1e6, mode: 'paid' }), 0.2, 'provider cached rate, OpenAI-style inclusive input');
       assert.equal(cleanRow(byId['anthropic/claude-sonnet-5-5']).cacheReadPrice, 0.2, 'discount survives disk validation');
-      assert.equal(costOf({ provider: 'anthropic', model: 'claude-haiku-5-5', inTokens: 2e6, outTokens: 2e6, mode: 'paid' }), 1.2, 'est table');
+      assert.equal(costOf({ provider: 'anthropic', model: 'claude-haiku-5-5', inTokens: 1e5, outTokens: 1e5, mode: 'paid' }), 0.06, 'est table');
+      assert.equal(costOf({ provider: 'anthropic', model: 'claude-haiku-5-5', inTokens: 2e5, outTokens: 1e5, mode: 'paid' }), 0.35, 'Haiku 5.5 past 100,000 prompt tokens');
+      assert.deepEqual([cleanRow({ id: 'gpt-6.3-astra', inPrice: 3, outPrice: 15, priceSource: 'est' }), cleanRow({ id: 'gpt-6.3-astra', inPrice: 3, outPrice: 15, priceSource: 'manual' })].map(r => r.inPrice), [8, 3], 'a saved estimate follows the table; the owner\'s price does not');
+      for (const id of ['anthropic', 'openai', 'gemini', 'deepseek', 'commandcode']) for (const m of RECOMMENDED[id]) assert.ok(EST.some(([re]) => re.test(m)), `${m} has a price of its own`);
       assert.ok(referencePrice('anthropic', 'claude-sonnet-5-5') && !referencePrice('openrouter', 'anthropic/claude-sonnet-5-5') && !referencePrice('anthropic', 'mystery-model'), 'only Anthropic\'s own models on its API have reference prices');
       assert.equal(costOf({ provider: 'openrouter', model: 'meta/llama-4:free', inTokens: 1e6, outTokens: 1e6, mode: 'paid' }), 0);
       assert.equal(costOf({ provider: 'anthropic', model: 'claude-sonnet-5-5', inTokens: 1e6, outTokens: 1e6, mode: 'free' }), 0);
@@ -981,8 +994,8 @@ if (require.main === module) {
       assert.deepEqual(reportedCost({ cost: -1, opencode: { list_cost: 'x', billing_source: '<b>' } }), {});
       const wp = worth({ provider: 'opencode', model: 'deepseek-flash', inTokens: 35, outTokens: 13, mode: 'paid', reported: reportedCost(oc) });
       assert.deepEqual(wp, { usd: 0.00001305, free: false, plan: true, charged: 0, list: 0.00001305, allowance: 0.00000979, billing: 'go' });
-      const wt = worth({ provider: 'anthropic', model: 'claude-haiku-5-5', inTokens: 1e6, outTokens: 0, mode: 'paid' });
-      assert.deepEqual(wt, { usd: 0.1, free: false, plan: false, est: true }, 'no report: the price table (Epoch\'s, so marked est)');
+      const wt = worth({ provider: 'anthropic', model: 'claude-haiku-5-5', inTokens: 1e5, outTokens: 0, mode: 'paid' });
+      assert.deepEqual(wt, { usd: 0.01, free: false, plan: false, est: true }, 'no report: the price table (Epoch\'s, so marked est)');
       // pass 4.6 review: only OpenCode's own report counts; never below what it charged; a reported 0 is not "free"
       const orTable = costOf({ provider: 'openrouter', model: 'openai/gpt-5', inTokens: 2e5, outTokens: 2e4, mode: 'paid' });
       for (const rp of [{ charged: 0, list: 0, billing: 'free' }, { charged: 0.0001 }]) assert.equal(worth({ provider: 'openrouter', model: 'openai/gpt-5', inTokens: 2e5, outTokens: 2e4, mode: 'paid', reported: rp }).usd, orTable, 'not OpenCode: its numbers are ignored');
@@ -1000,13 +1013,15 @@ if (require.main === module) {
       assert.ok(UUID.test(h1) && h1 === sessionUuid('chat-1') && h1 !== sessionUuid('chat-2'), 'stable per id, different per conversation');
       assert.equal(sessionHeaders(endpoints('opencode'), 'chat-1')['x-opencode-session'], h1);
       assert.ok(UUID.test(sessionHeaders({ host: 'api.opencode.ai' }, '')['x-opencode-session']), 'no id: still a header (a fresh one)');
-      for (const e of [endpoints('anthropic'), endpoints('commandcode'), resolve('https://evil.test/v1'), resolve('https://opencode.ai.evil.test/v1'), null]) assert.deepEqual(sessionHeaders(e, 'chat-1'), {});
+      // §445 CommandCode-Session-Id: Command Code only, the same way
+      for (const e of [endpoints('commandcode'), { preset: 'commandcode' }, resolve('https://api.commandcode.ai/provider/v1')]) assert.deepEqual(sessionHeaders(e, 'chat-1'), { 'CommandCode-Session-Id': h1 });
+      for (const e of [endpoints('anthropic'), resolve('https://evil.test/v1'), resolve('https://opencode.ai.evil.test/v1'), resolve('https://commandcode.ai.evil.test/v1'), null]) assert.deepEqual(sessionHeaders(e, 'chat-1'), {});
       // Command Code: per-model prices from /models, then the pricing-limits doc page (its /pricing lists plans only)
       assert.deepEqual([endpoints('commandcode').pricing, endpoints('commandcode').pricingAlt], ['https://commandcode.ai/models', 'https://commandcode.ai/docs/resources/pricing-limits']);
       assert.deepEqual([resolve('https://opencode.ai/inference/go/openai/v1').pricing, endpoints('opencode').pricingAlt], ['https://opencode.ai/docs/go/', '']);
       // the cheapest capable model P has a key for: recommended ones still in the list, or the configured one; free is cheapest
       setMode('paid');
-      assert.deepEqual(cheapPick(), { id: 'commandcode', model: 'claude-haiku-5-5' }, 'Haiku (est. $0.10/$0.50) beats deepseek-v4-flash, not listed here');
+      assert.deepEqual(cheapPick(), { id: 'commandcode', model: 'claude-haiku-5-5' }, 'Haiku (est. $0.10/$0.50) beats DeepSeek, not listed here');
       setMode('free');
       assert.equal(cheapPick(), null, 'Free mode keeps its own free choice');
       setMode('paid');

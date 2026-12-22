@@ -4,7 +4,8 @@
   window.EpochVoiceHost = { install({ legacy, input, send, cancelSend, state, status, chatId, busy = () => false, onEngineChange = () => {}, onCaps = () => {} }) {
     const media = window.epochMedia, api = window.epochChat, $ = id => document.getElementById(id);
     let caps, preferences, engine = 'standard', sessionEngine = 'standard', handsFree = false, current = legacy, capture, playback, speech, naturalToken, transcribeToken, epoch = 0, started = 0, clock, client, pc, remote, stream, callId, muted = false, cost = 0, connecting = false, testTransport;
-    let push = false, held = false, turn = 0, hidden = false;
+    let push = false, held = false, turn = 0, hidden = false, notice = '';
+    const show = status; status = (text, bad) => { notice = text || ''; show(text, bad); };
     // Hidden Electron fixtures use a mock device. Explicit hide events still revoke it.
     // Hands-free sessions follow window visibility instead of the hidden dock view's visibility.
     const unavailable = () => hidden || !handsFree && document.hidden && !caps?.isTest;
@@ -68,7 +69,7 @@
     function costPaint() { const seconds = Math.max(0, Math.floor((Date.now() - started) / 1000)); costLine.textContent = (engine === 'live' ? 'Live · ' : 'Realtime · ') + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0') + ' · $' + cost.toFixed(2) + ' so far · est.'; }
     function stop() {
       closeMenu();
-      epoch++; const id = callId;
+      epoch++; const id = callId, ended = handsFree;
       turn++; held = push = connecting = handsFree = false; sessionEngine = engine; indicator.hidden = true;
       current.stop(); capture?.close(); capture = null;
       const generation = epoch, drain = client?.stop(); client = null;
@@ -83,6 +84,8 @@
       });
       else media.stop();
       state(false, ''); line.textContent = '';
+      // Main still shows its floating control, and this page's status line is usually out of sight. Runs after the caller's own message.
+      if (ended) queueMicrotask(() => { api.handsFreeEnded(notice).catch(() => {}); });
     }
     async function realtime(expected = epoch, isHandsFree = false) {
       if (!caps.realtime) { stop(); engine = 'standard'; paintEngine(); return status('Add an OpenAI or Gemini key in Settings › AI', true); }
@@ -95,7 +98,7 @@
       const live = sessionEngine === 'live', model = live ? caps.liveModel : caps.realtimeModel;
       const google = model === 'gemini-live-1', duplex = model === 'gemini-live-duplex-1';
       connecting = true; started = Date.now(); cost = 0;
-      muted = push = !duplex && preferences.pushToTalk;
+      muted = push = !duplex && !handsFree && preferences.pushToTalk; // hands-free has no button to hold
       state(true, 'listening'); line.textContent = ' · Connecting'; controls.hidden = false; costPaint();
       mute.textContent = 'Mute mic'; mute.setAttribute('aria-pressed', 'false'); mute.hidden = push;
       hold.hidden = !push; hold.setAttribute('aria-pressed', 'false'); mute.disabled = hold.disabled = true;
@@ -258,7 +261,7 @@
     api.on('voice:closed', () => { if (!handsFree) stop(); });
     api.on('voice:handsfree', ({ action }) => {
       if (action === 'start') void startHandsFree();
-      else if (action === 'stop' && handsFree) stop();
+      else if (action === 'stop' && handsFree) { handsFree = false; stop(); } // main asked, so nothing to report
     });
     api.on('voice:realtime-output', e => {
       if (!callId || e.callId !== callId) return;
@@ -278,18 +281,21 @@
           client.hide?.(); stream?.getTracks().forEach(t => t.stop()); remote?.pause();
           indicator.hidden = true;
           reportState();
-        } else if (push) remote?.play().catch(() => {});
+        } else if (handsFree) void setMic(true).then(() => reportState()); // its floating control has no unmute button
+        else if (push) remote?.play().catch(() => {});
       } else if (!visible) stop();
     }
     // A key added while this chat is open (Settings › AI) must not leave voice reading as unavailable.
     async function refreshCaps() { [caps, { settings: preferences }] = await Promise.all([media.capabilities(), api.voiceState()]); engine = preferences.voiceEngine; paintEngine(); onCaps(caps); return caps; }
+    // Hands-free follows the window, not this panel: main reports the window hiding and showing.
     async function startHandsFree() {
       stop();
-      const g = ++epoch; connecting = true; handsFree = true; state(true, 'listening');
-      await ready; if (g !== epoch) return;
-      await refreshCaps(); if (g !== epoch) return;
-      if (hidden || !caps?.realtime) return stop();
-      return realtime(g, true);
+      const g = ++epoch; connecting = handsFree = true; hidden = false; notice = ''; state(true, 'listening');
+      try {
+        await ready; if (g !== epoch) return;
+        await refreshCaps(); if (g !== epoch) return;
+        await realtime(g, true);
+      } catch { if (g === epoch) { status('Realtime could not connect', true); stop(); } }
     }
     document.addEventListener('visibilitychange', () => {
       if (handsFree) return;

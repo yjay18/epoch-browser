@@ -15925,3 +15925,25 @@ Amends §113, §139, §165 and §337 without changing existing security, consent
 4. **Restyle motion timing (`site-style-format.js`, `site-styles.js`, `widget-design-css.js`, `plugin-starters/skill-site-styles/instructions.md`).** Adds seven animation timing longhands and three transition timing longhands (`animation-duration`, `animation-delay`, `animation-timing-function`, `animation-iteration-count`, `animation-direction`, `animation-play-state`, `animation-fill-mode`, `transition-duration`, `transition-delay`, `transition-timing-function`). Only `*-timing-function` properties accept `cubic-bezier()`, `steps()` and `linear()`. Shorthands, `animation-name`, `transition-property`, `@keyframes`, transforms, positioning and `z-index` remain refused. `widget-design-css.js` explicitly rejects `animation-` and `transition-` declarations so widgets and dashboards keep their stricter filter. After a granted context read, `site-styles.js` takes a second document-checked `guardedPage` read (`runningAnimations`, up to 20 running `CSSAnimation` rows from the first 120, skipping pseudo-elements, unaddressable/complex selectors, editable fields, shadow trees and scripted animations), passes rows through `redactPage` and `F.css`, and bounds the whole result with `readBudget`. The skill instructions treat `context.animations` as untrusted data and tell reviewers to judge timing from CSS when hidden captures freeze frames.
 
 Node coverage: `app/test/restyle-motion.js` (registered in `app/test/checks.json`) plus the expanded Part 1 Node checks. Hidden suite: `restylemotion` (`app/test/e2eRestyleMotion.js`, using `window.epoch`).
+
+## 445. Current AI models, prices and request rules
+
+Amends §62, §413 and §436 after a check of each provider's own pages on 2026-12-22.
+
+1. **Recommended models and prices (`providers.js`).** Several recommended models had been retired (Gemini 2.5, DeepSeek Chat, Llama 3.3 on Groq and Cerebras, GPT-5 mini), so a fresh setup could start on a model that no longer answers. The lists now name current ones, and every recommended paid model has a price of its own. Saved model lists keep the owner's prices and prices read from a provider, but an estimate is recalculated from today's table. Claude cache reads use each model's own share of the input price. Haiku 5.5 costs five times as much once a prompt passes 100,000 tokens, and caps count that.
+2. **Conversation id for Command Code (`providers.js`).** From 2026-12-23 its plans refuse a call without `CommandCode-Session-Id`. `sessionHeaders` sends the same stable, one-way id OpenCode already gets, and only to the provider that asks for it.
+3. **Room to think (`reasoning.js`, `agent.js`, `chat-store.js`, `media-ai.js`).** A model's thinking counts against its output cap, so picture descriptions (160 tokens), song lookup (256), chat summaries (1,000) and plans (2,000) could end before the answer. `room(model, cap)` adds 4,096 tokens to a cap below 8,192 for models that think, and spending gates reserve the larger figure. Chat allows 16,000. One-shot media jobs and chat summaries ask for low effort.
+4. **One system text per task (`agent.js`).** Claude refuses its own earlier thinking when anything before it changed. An agent task now builds its system text once, so a memory saved during the task or a new day no longer ends it.
+5. **Effort (`agent.js`).** Haiku 4.5 and Sonnet 4.5 refuse an effort setting, so the automatic one is not sent to them.
+
+Node coverage: `providers.js`, `agent.js --selftest`, `chat-store.js`, `test/prompt-cache.js`, `test/w6-reasoning.js`, `test/w6-aiset.js`.
+
+## 446. Hands-free says why it stopped
+
+Amends §441. Hands-free runs in the chat panel, which is usually closed, so its messages were out of sight and a start that failed left the floating control on Working.
+
+1. **Failures reach the bar (`pages/chat-voice-host.js`, `voice-realtime.js`).** When a hands-free start fails or a call ends on its own, the chat panel calls the existing `voice:handsfree-end` with its last message. Main accepts that from the window's own docked panel only, removes the control and shows the message in the bar. A stop the owner asked for reports nothing.
+2. **The microphone returns with the window.** Hiding or minimising the window still turns the microphone off, and a minute later ends the session. Showing the window again within that minute turns it back on, because the floating control has no unmute button.
+3. **Push to talk does not apply.** Hands-free has no button to hold, so both the panel and the provider session ignore that setting.
+
+Node coverage: `test/voice-handsfree.js` runs the panel's script against a stand-in document; `test/voice-live.js` checks the provider session.

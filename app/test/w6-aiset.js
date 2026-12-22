@@ -8,10 +8,10 @@ const ai = require('../ai-settings'), providers = require('../providers'), setti
   fs.mkdirSync(A.dir); fs.mkdirSync(B.dir);
   const handlers = {}, events = [], secret = 'sk-test-aiset-' + 'k'.repeat(30);
   try {
-    settings.init(tmp); settings.of(A).set('ai', { provider: 'anthropic', model: 'claude-sonnet-5-5', mode: 'paid' });
+    settings.init(tmp); settings.of(A).set('ai', { provider: 'anthropic', model: 'claude-sonnet-5-6', mode: 'paid' });
     providers.register({ userData: tmp, isTest: true, handle: (ch, fn, from) => { handlers[ch] = { fn, from }; }, send() {}, sendTo() {}, notify() {} });
     providers._setBase('anthropic', { baseUrl: 'http://127.0.0.1:9/v1' }); agent.setKeySource(() => secret);
-    const rows = [{ id: 'claude-haiku-5-5', pricing: { prompt: '0.00000025', completion: '0.000002' } }, { id: 'claude-sonnet-5-5' }, { id: 'z-owner-model' }, { id: 'beam-free' }];
+    const rows = [{ id: 'claude-haiku-5-5', pricing: { prompt: '0.00000025', completion: '0.000002' } }, { id: 'claude-sonnet-5-6' }, { id: 'z-owner-model' }, { id: 'beam-free' }];
     let requests = 0;
     globalThis.fetch = async url => { assert.equal(new URL(url).hostname, '127.0.0.1'); requests++; return new Response(JSON.stringify({ data: rows }), { status: 200 }); };
     assert.equal(requests, 0, 'no network on read');
@@ -46,7 +46,7 @@ const ai = require('../ai-settings'), providers = require('../providers'), setti
     const payload = handlers['ai:providers'].fn({}, meta);
     assert.ok(payload.presets.find(p => p.id === 'anthropic').keySet);
     assert.ok(!JSON.stringify([payload, refresh, mutation, C.catalog(), events]).includes(secret), 'no key in renderer payloads');
-    assert.equal(settings.of(A).get('ai').model, 'claude-sonnet-5-5', 'refresh and stars never rewrite a sticky owner default');
+    assert.equal(settings.of(A).get('ai').model, 'claude-sonnet-5-6', 'refresh and stars never rewrite a sticky owner default');
     assert.equal(settings.of(A).get('translation').model, 'claude-haiku-5-5');
     assert.equal(requests, 1, 'stars and catalog reads never fetch');
     assert.equal((await providers.refresh('anthropic', { profile: Pi, lookup: true })).error, 'forbidden');
@@ -62,11 +62,11 @@ const ai = require('../ai-settings'), providers = require('../providers'), setti
       return current.agent;
     };
     assert.ok(!('agent' in payload.current));
-    assert.deepEqual(active(), { preset: 'anthropic', model: 'claude-sonnet-5-5' });
+    assert.deepEqual(active(), { preset: 'anthropic', model: 'claude-sonnet-5-6' });
     settings.of(A).set('agentModel', { preset: 'anthropic', model: 'z-owner-model' });
     assert.deepEqual(active(), { preset: 'anthropic', model: 'z-owner-model' });
     settings.of(A).set('agentModel', { preset: 'retired', model: 'z-owner-model' });
-    assert.deepEqual(active(), { preset: 'anthropic', model: 'claude-sonnet-5-5' });
+    assert.deepEqual(active(), { preset: 'anthropic', model: 'claude-sonnet-5-6' });
     settings.of(A).set('agentModel', { preset: '', model: '' });
     assert.equal(requests, 1, 'showing the next /do does not contact a provider');
     settings.of(A).set('ai.mode', 'free');
@@ -85,9 +85,9 @@ const ai = require('../ai-settings'), providers = require('../providers'), setti
     };
     await C.requestText({ system: 'Rewrite', text: 'A sentence', signal: new AbortController().signal, feature: 'rewrite' });
     assert.equal(usedModel, 'claude-haiku-5-5', 'writing help shares the translation default');
-    settings.of(A).set('translation', { model: 'claude-sonnet-5-5' });
+    settings.of(A).set('translation', { model: 'claude-sonnet-5-6' });
     await C.requestText({ system: 'Rewrite', text: 'A sentence', signal: new AbortController().signal, feature: 'rewrite' });
-    assert.equal(usedModel, 'claude-sonnet-5-5', 'writing help keeps an explicit translation choice');
+    assert.equal(usedModel, 'claude-sonnet-5-6', 'writing help keeps an explicit translation choice');
     // A provider with a free tier can still publish positive prices for individual models.
     const baseUrl = 'http://127.0.0.1:10/v1';
     providers._setBase('groq', { baseUrl });

@@ -16,6 +16,8 @@ Never log credentials or raw sensitive responses. Bind approval to provider/mode
 
 ## Current rules
 
+§445. Keep recommended models and estimated prices current, and give every recommended paid model its own row in `EST`. A saved estimate is recalculated from that table; prices the owner set or a provider reported stand. Send `CommandCode-Session-Id` and `x-opencode-session` only to their own providers, through `sessionHeaders`. Pass short output caps through `reasoning.room`, and reserve that larger figure in the spending gate.
+
 §439. Live reserves 15 seconds of active audio. Use active and standby time plus separate GPT-Live Responses usage by response id or cumulative Gemini duplex thinking usage. Apply §439 pricing and keep the heartbeat, minute limit and spending gates.
 
 §438. Gemini Realtime uses a main-only constrained socket. Apply the same heartbeat, minute limit and spending gates as OpenAI. Reserve $0.023 per minute of audio and meter reported audio and text separately, including implicit cache tokens. Estimate Gemini live transcription at $0.0064 per minute.

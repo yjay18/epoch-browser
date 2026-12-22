@@ -19,7 +19,7 @@ if (trustedPage === 'pages/chat.html') {
         continueFrom: s(o.continueFrom), selectionId: s(o.selectionId), mentions: o.mentions, mentionSpans: o.mentionSpans, background: typeof o.background === 'boolean' ? o.background : undefined });
     },
     setLab:(chatId,on)=>call('chat:lab',{chatId,on}),lab:()=>call('lab:open',{}),prompts:()=>call('prompt:list',{}),reply:(id,choice)=>call('prompt:reply',{id,choice}),
-    voiceState: () => call('voice:state', {}), voiceEngine: engine => call('voice:engine', { engine }),
+    voiceState: () => call('voice:state', {}), voiceEngine: engine => call('voice:engine', { engine }), handsFreeEnded: message => call('voice:handsfree-end', { message: s(message) }),
     dictationState: () => call('chat:dictation-state', {}),
     dictation: () => call('chat:dictation', {}),
     stop: chatId => call('chat:stop', { chatId: s(chatId) }),

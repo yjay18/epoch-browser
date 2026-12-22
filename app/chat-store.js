@@ -34,7 +34,7 @@ const PAGE_LIMIT = 30000;        // @page text, like the agent's current page
 const OTHER_LIMIT = 8000;        // each @tab, like the agent's @ mentions
 const MAX_REFS = 5;              // @page + 4 tabs
 const HISTORY_CHARS = 120000;    // hard request cap; model windows may give a smaller budget
-const MAX_TOKENS = 8192;         // Anthropic needs max_tokens
+const MAX_TOKENS = 16000;        // Anthropic needs max_tokens; it covers the model's thinking too (§445)
 // Measured with real keys (ARCHITECTURE 62): Anthropic sends headers and message_start in 1-2 s, then nothing at all
 // (not even a ping) until adaptive thinking ends, which can exceed 60 s with Lab on. So the first wait runs until the model's
 // first output, and silence is only counted after that.
@@ -264,7 +264,7 @@ async function httpError(res, sel, key) {
 // Media vision reuses the chat wire/stream machinery without opening or persisting a chat or granting tools.
 async function requestMedia({ sel, key, system, image, question, signal, maxTokens, onText }) {
   let text = '';
-  const result = await stream({ sel, key, system, messages: [{ role: 'user', content: [
+  const result = await stream({ sel: { ...sel, reasoning: sel.reasoning || 'low' }, key, system, messages: [{ role: 'user', content: [ // short jobs: little thinking
     { type: 'text', text: question }, ...(image ? [{ type: 'image', source: { type: 'base64', media_type: image.mime, data: image.data } }] : [])
   ] }], signal, maxTokens, tools: [], onText: async delta => { text += delta; await onText?.(text); } });
   return { text, ...result };
@@ -317,7 +317,7 @@ async function stream({ sel, key, system, messages, signal, onText, onWait = () 
   const body = anth ? { model: sel.model, max_tokens: maxTokens, system, messages: wireOf(), stream: true }
     : { model: sel.model, messages: [{ role: 'system', content: system }, ...wireOf()], stream: true, stream_options: { include_usage: true } };
   const reasoningField = require('./reasoning').apply(body, { provider: sel.id, route: sel.route, url, level: sel.reasoning });
-  if (!anth && maxTokens !== MAX_TOKENS) body.max_completion_tokens = maxTokens;
+  if (!anth && maxTokens < 8192) body.max_completion_tokens = maxTokens; // a larger one is left to the model's own limit, as in agent.js
   if (lookTool) { body.tools=anth?tools:cache.toolsOf(tools).map(tool=>({type:'function',function:{name:tool.name,description:tool.description,parameters:tool.input_schema}})); body.tool_choice=anth?{type:'auto'}:'auto'; }
   if (!anth) require('./reasoning').fitTools(body, url);
   if (anth) Object.assign(body, cache.anthropic(body));
@@ -1250,7 +1250,7 @@ function create(c = {}) {
               if (!(await gate())) throw fail('paused', 'Spending cap');
               let summary = '', result = {}, failure;
               try {
-                result = await stream({ sel, key, system, messages: [{ role: 'user', content: source }], signal: ctrl.signal, session: chat.id, tools: [], maxTokens: Math.min(1000, maxOutput),
+                result = await stream({ sel: { ...sel, reasoning: 'low' }, key, system, messages: [{ role: 'user', content: source }], signal: ctrl.signal, session: chat.id, tools: [], maxTokens: Math.min(require('./reasoning').room(sel.model, 2000), maxOutput),
                   onText: async d => { summary += d; if (!(await gate(summary))) throw fail('paused', 'Spending cap'); } });
                 if (result.stop !== 'end_turn' || result.tools?.length) throw fail('context-limit', 'Continue in a new chat');
               } catch (e) { failure = e; }

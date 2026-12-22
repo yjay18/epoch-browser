@@ -16,6 +16,8 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 ## Current rules
 
+§446. The docked chat panel reports a failed or ended hands-free session through `voice:handsfree-end`, and main shows its message in the bar. Accept that only from the window's own panel. Showing the window again within a minute turns the microphone back on. Hands-free ignores Push to talk in the panel and in the provider session.
+
 §441. Realtime and Live sessions expose `tabs`, `switch_tab`, `page_action`, `find`, `read_selection`, `click`, `type` and (when a vision model is available) `look`, keeping `ask_agent` omitted on Gemini duplex. `read_selection` and `look` reuse `read_page`'s `chat.readPages`, Private, refusal, redaction and taint rules; `look` uses `page-capture` masking and `media-ai.see`. After taint, `browser_command` stays tap-free only for back, forward, new tab, mute, unmute and safe space switches. `/handsfree` (`Alt+Shift+Space`, Voice) runs in the hidden docked chat renderer without opening the panel or changing saved Standard mode, disables dock background throttling until stop, ignores `voice:closed` and dock `document.hidden`, and shows a compact floating control (`shell/handsfree.html`) with exact Yes/No/End relay bound to that window and profile.
 
 §440. Resolve voice and personality once per Realtime or Live session. OpenAI uses separate reading,

@@ -30,6 +30,8 @@ function level(profile, job) {
   return (profile ? settings.of(profile) : settings).get('reasoning')?.[job] || 'auto';
 }
 const keyOf = (url, model) => url + '\n' + model;
+/** Thinking counts against the output cap, so a model that thinks gets room for it on top of a short answer's cap (§445). */
+const room = (model, cap) => (Number.isInteger(cap) && cap < 8192 && supports(model) ? cap + 4096 : cap);
 function apply(body, { provider, model = body.model, route, url, level: effort = 'auto' }) {
   if (effort === 'auto' || !LEVELS.includes(effort) || !capable(provider, model) || rejected.has(keyOf(url, model))) return null;
   const field = route === 'anthropic' ? 'output_config' : provider === 'openrouter' ? 'reasoning' : 'reasoning_effort';
@@ -64,4 +66,4 @@ async function post(body, options, send) {
     return send(body);
   }
 }
-module.exports = { LEVELS, DEFAULTS, validate, metadata, supports, capable, level, apply, omit, fitTools, refusedTools, post };
+module.exports = { LEVELS, DEFAULTS, validate, metadata, supports, capable, level, room, apply, omit, fitTools, refusedTools, post };

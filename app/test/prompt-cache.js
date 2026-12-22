@@ -38,12 +38,12 @@ if (require.main === module) {
   assert.equal(P.costOf(base), 2);
   assert.equal(P.costOf({ ...base, cacheWriteTokens: 1e6 }), 2.5);
   assert.equal(P.costOf({ ...base, cacheWriteTokens: 1e6, cacheWrite1hTokens: 1e6 }), 4);
-  assert.equal(P.costOf({ ...base, cacheReadTokens: 1e6 }), 0.2);
-  assert.equal(P.costOf({ ...base, inTokens: 4e6, outTokens: 1e6, cacheReadTokens: 1e6, cacheWriteTokens: 2e6, cacheWrite1hTokens: 1e6 }), 18.7);
-  assert.equal(P.costOf({ ...base, model: 'claude-opus-5-5', cacheReadTokens: 1e6 }), 0.2);
-  assert.equal(P.costOf({ ...base, model: 'claude-fable-5-1', cacheReadTokens: 1e6 }), 0.25);
+  assert.equal(P.costOf({ ...base, cacheReadTokens: 1e6 }), 0.1);
+  assert.equal(P.costOf({ ...base, inTokens: 4e6, outTokens: 1e6, cacheReadTokens: 1e6, cacheWriteTokens: 2e6, cacheWrite1hTokens: 1e6 }), 18.6);
+  for (const [model, price] of [['claude-opus-5-5', 0.2], ['claude-opus-5-6', 0.2], ['claude-sonnet-5-6', 0.1], ['claude-sonnet-5', 0.2], ['claude-fable-5-1', 0.25], ['claude-fable-5-2', 0.2]])
+    assert.equal(P.costOf({ ...base, model, cacheReadTokens: 1e6 }), price, model);
   assert.equal(P.worth({ ...base, cacheWriteTokens: 1e6 }).cacheSavings, -0.5, 'write premiums reduce net savings');
-  assert.equal(P.worth({ ...base, cacheReadTokens: 1e6 }).cacheSavings, 1.8);
+  assert.equal(P.worth({ ...base, cacheReadTokens: 1e6 }).cacheSavings, 1.9);
   const oa = { ...base, provider: 'openai', model: 'gpt-5', cacheReadTokens: 1e6 };
   assert.equal(P.costOf(oa), P.costOf({ ...oa, cacheReadTokens: 0 }), 'unknown OpenAI discount stays at full price');
   console.log('prompt-cache self-check ok');

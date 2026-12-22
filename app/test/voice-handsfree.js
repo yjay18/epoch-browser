@@ -387,6 +387,16 @@ async function checkToolsAndGates() {
       await voiceRT.stopHandsFree(W3);
       assert.equal(voiceRT.handsFreeActive(W3), false);
       assert.equal(hfDock.throttling, true, 'background throttling restored after hands-free');
+      // The chat panel reports its own failure: the control goes away and the bar says why. A chat tab may not.
+      const report = (message, sender, from) => hfHandlers['voice:handsfree-end']({ message }, { W: W3, profile: P, sender, from });
+      assert((await voiceRT.toggleHandsFree(W3)).ok);
+      assert.equal((await report('Nope', otherShell, 'chat')).error, 'forbidden');
+      assert.equal(voiceRT.handsFreeActive(W3), true);
+      hfShell.sent.length = 0;
+      assert((await report('Microphone unavailable', hfDock, 'chat')).ok);
+      assert.equal(voiceRT.handsFreeActive(W3), false);
+      assert.equal(hfDock.throttling, true);
+      assert.deepEqual(hfShell.sent, [{ channel: 'ui:echo', data: { text: 'Microphone unavailable' } }]);
       // Private and AI-off refusals
       assert.equal((await voiceRT.toggleHandsFree({ ...W3, profile: { id: 'priv', incognito: true } })).error, 'incognito');
       aiEnabled = false;
@@ -450,8 +460,54 @@ async function checkClientAllowlists() {
   await duplex.stop();
 }
 
+// The chat page's own half, with a stand-in document: it starts, survives the window hiding, and never fails in silence.
+async function checkVoiceHost() {
+  const element = () => ({ style: {}, dataset: {}, hidden: false, textContent: '', append() {}, prepend() {}, before() {}, after() {}, remove() {}, setAttribute() {},
+    addEventListener() {}, querySelectorAll: () => [], contains: () => false, focus() {} });
+  const elements = {}, listeners = {}, on = {}, ended = [], states = [], statuses = [], muted = [];
+  let confirm = { ok: true, confirmationToken: 't' }, connect = { ok: true, callId: 'call-1', keyPattern: 'sk-nothing' }, capabilities = { realtime: true, realtimeModel: 'gpt-realtime-2.1', isTest: true };
+  const document = { hidden: true, createElement: element, getElementById: id => elements[id] ||= element(), addEventListener: (name, fn) => { listeners[name] = fn; } };
+  const window = { addEventListener() {}, epochPanelPresets: { addMasks() {}, symbol: () => '' }, EpochVoice: { createAudio: () => ({ active: () => false, stop() {}, start() {} }) },
+    EpochRealtime: { create: () => ({ stop() {}, phase: () => 'listening', active: () => true, mute: on => { muted.push(on); } }) },
+    epochMedia: { capabilities: async () => capabilities, confirm: async () => confirm, armMic: async () => ({ ok: true }), stop() {}, realtimeHangup() {}, realtimeVisible() {},
+      realtimeConnect: async (...a) => { connect.args = a; return connect; }, realtimeState: async (_id, s) => { states.push(s); }, realtimeHeartbeat: async () => ({ ok: true }) },
+    epochChat: { on: (name, fn) => { on[name] = fn; }, voiceState: async () => ({ settings: { voiceEngine: 'standard', pushToTalk: true } }), handsFreeEnded: async message => { ended.push(message); } } };
+  const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'pages', 'chat-voice-host.js'), 'utf8');
+  vm.runInNewContext(source, { window, document, navigator: {}, queueMicrotask, setInterval: () => 0, clearInterval() {}, setTimeout, console });
+  const host = window.EpochVoiceHost.install({ legacy: { active: () => false, stop() {} }, input: element(), send() {}, cancelSend() {}, state() {}, chatId: () => '', status: text => statuses.push(text) });
+  const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(setImmediate); };
+  await host.ready;
+  listeners.visibilitychange(); // the chat panel was opened and closed earlier
+  on['voice:handsfree']({ action: 'start' }); await settle();
+  assert(host.active() && connect.args.at(-1) === true && !ended.length, 'starts behind a closed panel');
+  assert.equal(states.at(-1).micOn, true, 'a saved Push to talk does not leave hands-free deaf');
+  assert.deepEqual(muted, []);
+  on['voice:realtime-visibility']({ visible: false }); await settle();
+  assert.equal(states.at(-1).micOn, false);
+  on['voice:realtime-visibility']({ visible: true }); await settle();
+  assert.equal(states.at(-1).micOn, true, 'the microphone returns with the window');
+  on['voice:handsfree']({ action: 'stop' }); await settle();
+  assert(!host.active() && !ended.length, 'main’s own stop is not reported back');
+
+  const fails = async message => {
+    ended.length = 0;
+    on['voice:handsfree']({ action: 'start' }); await settle();
+    assert(!host.active()); assert.deepEqual(ended, [message]);
+  };
+  confirm = { ok: false, message: 'Not confirmed' }; await fails('Not confirmed'); confirm = { ok: true };
+  connect = { ok: false, message: 'Stopped at your spending cap' }; await fails('Stopped at your spending cap');
+  window.epochMedia.realtimeConnect = async () => { throw Error('x'); }; await fails('Realtime could not connect');
+  window.epochMedia.confirm = async () => { throw Error('x'); }; await fails('Realtime could not connect'); window.epochMedia.confirm = async () => confirm;
+  capabilities = { ...capabilities, realtime: false }; await fails('Add an OpenAI or Gemini key in Settings › AI'); capabilities = { ...capabilities, realtime: true };
+  window.epochMedia.realtimeConnect = async () => ({ ok: true, callId: 'call-2', keyPattern: 'x' });
+  ended.length = 0; on['voice:handsfree']({ action: 'start' }); await settle(); assert(host.active());
+  on['voice:realtime-ended']({ callId: 'call-2', message: 'Voice time limit reached' }); await settle();
+  assert.deepEqual(ended, ['Voice time limit reached'], 'a call that ends later says why');
+}
+
 async function main() {
   checkSchemasAndShortcuts();
+  await checkVoiceHost();
   await checkToolsAndGates();
   await checkClientAllowlists();
   console.log('voice-handsfree checks ok');

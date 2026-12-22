@@ -224,6 +224,9 @@ async function channels() {
   saved.pushToTalk = true;
   assert.equal(media.realtimeSession(P, 'gpt-realtime-2.1').audio.input.turn_detection, null);
   assert(media.realtimeSession(P, 'gemini-live-1').realtimeInputConfig.automaticActivityDetection.disabled);
+  // Hands-free has no button to hold, so it ignores a saved Push to talk.
+  assert.equal(media.realtimeSession(P, 'gpt-realtime-2.1', true).audio.input.turn_detection.type, 'semantic_vad');
+  assert.equal(media.realtimeSession(P, 'gemini-live-1', true).realtimeInputConfig.automaticActivityDetection.disabled, false);
   saved.pushToTalk = false;
   assert.equal(media.realtimeSession(P, 'gemini-live-1').realtimeInputConfig.automaticActivityDetection.silenceDurationMs, 500);
   assert.equal(media.realtimeSession(P, 'gpt-realtime-2.1').audio.input.turn_detection.eagerness, 'high');

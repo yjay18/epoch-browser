@@ -4895,6 +4895,22 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "446": {
+      "summary": "Report hands-free failures in the bar, bring the microphone back with the window, and ignore Push to talk in hands-free",
+      "areas": ["voice-media", "shell-ipc", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "441", "scope": "Docked-panel failure reports over voice:handsfree-end, microphone return within the 60-second stop, and no Push to talk"}
+      ]
+    },
+    "445": {
+      "summary": "Refresh recommended models and prices, send Command Code its conversation id, leave room for thinking in output caps, and keep one system text per agent task",
+      "areas": ["providers-spend", "chat-agent", "voice-media", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "62", "scope": "Chat allows 16,000 output tokens, thinking included"},
+        {"kind": "amends", "target": "413", "scope": "Recommended models and estimated prices as of 2026-12-22; saved estimates follow the table"},
+        {"kind": "amends", "target": "436", "scope": "One-shot media text and picture jobs reserve room for thinking and ask for low effort"}
+      ]
+    },
     "444": {
       "summary": "Split the full screenshot sweep into four EPOCH_SHOT_CHUNK runs, report MaxListenersExceededWarning counts with an optional cap, add Node regressions for chat drafts, permission saves, app offers and concurrent tasks/replays, and allow ten Restyle motion timing longhands with bounded running-animation sampling",
       "areas": ["tests", "internal-pages-docs", "dashboards-widgets", "extensions-plugins"],

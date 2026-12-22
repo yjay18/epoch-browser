@@ -258,7 +258,7 @@ function register(ctx) {
     try {
       const onEnd = message => { if (owners.get(sender) === s) return notifyStop(sender, message); };
       result = ctx.isTest ? await media._realtimeFixture(P, { onEnd })
-        : await media.realtimeConnect(P, { sdp, expectedModel: model, feature: 'voice', signal: s.ctrl.signal, onEnd, callbacks: geminiCallbacks(s, meta, onEnd) });
+        : await media.realtimeConnect(P, { sdp, expectedModel: model, feature: 'voice', handsFree: isHandsFree, signal: s.ctrl.signal, onEnd, callbacks: geminiCallbacks(s, meta, onEnd) });
       if (s.ctrl.signal.aborted || owners.get(sender) !== s) { if (result.ok) await media.realtimeHangup(P, result); return bad('Stopped'); }
       if (!result.ok) { await stopSender(sender); return result; }
       s.callId = result.callId; s.model = result.model;
@@ -618,7 +618,13 @@ function register(ctx) {
     if (!hf || hf.P !== P || hf.cancelled) return { ok: true, active: false };
     return snapshotHandsFree(hf);
   }, ['shell', 'handsfree']);
-  ctx.handle('voice:handsfree-end', (_p, { W }) => stopHandsFree(W), ['shell', 'handsfree']);
+  ctx.handle('voice:handsfree-end', ({ message }, { W, sender, from }) => {
+    const dock = sender === W.dock?.webContents, shell = W.shellView?.webContents;
+    if (from === 'chat' && !dock) return { ok: false, error: 'forbidden' };
+    // The chat panel reports why it stopped. It is usually closed, so the bar says it.
+    if (dock && typeof message === 'string' && message && shell && !shell.isDestroyed()) shell.send('ui:echo', { text: message.slice(0, 160) });
+    return stopHandsFree(W);
+  }, ['shell', 'handsfree', 'chat']);
   ctx.handle('voice:handsfree-confirm', async ({ token, allow }, { W, profile: P, sender }) => {
     if (P.incognito || !require('./settings-store').aiOn()) return bad('Unavailable');
     if (sender !== W.shellView?.webContents && sender !== W.handsFreeView?.webContents) return { ok: false, error: 'forbidden' };
