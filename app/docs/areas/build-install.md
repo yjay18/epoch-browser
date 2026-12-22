@@ -56,7 +56,7 @@ Windows taskbar icon sizes use the full plate cropped from the macOS icon artwor
 §210: `npm run dist` notarises when the `dot-notary` Keychain profile exists (`build/dist.js`); a maintainer stores it once with `xcrun notarytool store-credentials`.
 §282: Intel Macs get their own build. `npm run dist -- --x64` packages an Intel Electron of the same version (`build/electron-dist.js`, fetched once into `~/Library/Caches/epoch-electron` with legacy `dot-electron` fallback, checksum-checked); each CPU flag is its own `electron-builder` run. Hidden checks run on it under Rosetta through `ELECTRON_OVERRIDE_DIST_PATH`.
 
-The runtime is upstream Electron 45.7.0 (Chromium 156.0.8078.129) with Widevine off (§425). `build/electron-dist.js` fetches upstream Intel Mac and Windows runtimes. `package.json` `chromeStable` must follow each engine bump. A checkout that moves across an engine change needs `npm ci`.
+The runtime is upstream Electron 45.8.2 (Chromium 156.0.8078.159) with Widevine off (§425). `build/electron-dist.js` fetches upstream Intel Mac and Windows runtimes. `package.json` `chromeStable` must follow each engine bump. A checkout that moves across an engine change needs `npm ci`.
 
 ## Verification
 

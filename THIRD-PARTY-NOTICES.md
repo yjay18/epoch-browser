@@ -4,8 +4,8 @@ Epoch Browser’s MIT licence covers the project’s own code. These projects su
 
 ## Browser
 
-- [Electron 45.7.0](https://github.com/electron/electron/tree/v45.7.0). [Electron contributors and GitHub, MIT licence](licences/Electron.txt).
-- [Chromium 156.0.8078.129](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.129/). [BSD licence](licences/Chromium.txt) and [component credits from the Mac runtime](licences/LICENSES.chromium.html).
+- [Electron 45.8.2](https://github.com/electron/electron/tree/v45.8.2). [Electron contributors and GitHub, MIT licence](licences/Electron.txt).
+- [Chromium 156.0.8078.159](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.159/). [BSD licence](licences/Chromium.txt) and [component credits from the Mac runtime](licences/LICENSES.chromium.html).
 
 ## Filter lists
 
