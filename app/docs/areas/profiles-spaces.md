@@ -19,6 +19,8 @@ Profiles never share browsing sessions. Private windows use memory sessions and 
 
 ## Current rules
 
+§447. When a profile locks or is deleted, set `W.quiet` before closing its windows: no page or download question may keep them open. Reset it if the delete is refused.
+
 §439. Both Live modes require the same private grants as Realtime. Recheck grants on tools, transcript, usage and heartbeat. Keep private usage transient.
 
 §438. Gate Realtime microphone packets on private AI, the bound sender and both unexpired private voice grants. Keep private usage transient and transcripts in memory.

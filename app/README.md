@@ -3,7 +3,7 @@
 Epoch is a desktop browser for macOS and Windows, built with Electron, Chromium and CommonJS JavaScript.
 It combines ordinary browsing with optional AI chat, visible or background agent work,
 profile-local Docs, dashboards, local plugins and a sandboxed Lab.
-The default start page is a Hong Kong street drawn in dots.
+The default start page is a set of designs drawn in dots; a Hong Kong street is the other theme.
 
 The application lives in this `app/` directory.
 The repository also contains unrelated standalone art and static pages.

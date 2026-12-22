@@ -9,6 +9,8 @@ const refused = "Epoch needs permission to bring over Dot's data";
 const failed = "Epoch couldn't bring over Dot's data. Open Epoch again to retry.";
 const stat = file => fs.lstatSync(file, { throwIfNoEntry: false });
 const ownsData = name => /^(Profiles|Shared|Partitions|\.restore|update-launched|downloads-staging)$|\.(json|bin|seen)$|^Backup-4\.5-/.test(name);
+// Another program may keep a folder called Dot. Only one that holds Dot's own stores has anything to bring over.
+const isDot = old => !!stat(old)?.isDirectory() && fs.readdirSync(old).some(name => /^(Profiles|profiles\.json|keys\.bin)$/.test(name));
 const record = count => JSON.stringify({ date: new Date().toISOString(), count });
 
 function liveLock(old) {
@@ -128,11 +130,10 @@ function port({ app, home, bundle, security }) {
     if (stat(stage) && !stat(stage).isDirectory()) return failed;
     // Once ready exists the copy is complete. An interrupted promotion resumes without asking for the key again.
     if (!stat(ready)) {
-      if (!stat(old) || fs.readdirSync(dest).some(ownsData)) {
+      if (!isDot(old) || fs.readdirSync(dest).some(ownsData)) {
         fs.writeFileSync(marker, record(0), { mode: 0o600, flag: 'wx' });
         return;
       }
-      if (!stat(old).isDirectory()) return failed;
       if (liveLock(old)) return running;
       if (!cloneKey(app.getName(), bundle, security)) return refused;
       if (liveLock(old)) return running;
@@ -163,7 +164,14 @@ function startup(app, test, platform = process.platform) {
   return port({ app, home: require('node:os').homedir(), bundle: path.resolve(process.execPath, '../../..'),
     security: require('node:child_process').spawnSync });
 }
-module.exports = { startup, port, moved };
+// The owner may start fresh and leave Dot's data where it is, unless a finished copy is already moving into place.
+function canSkip(app, issue) { return issue !== running && !stat(path.join(app.getPath('userData'), STAGE, 'ready')); }
+function skip(app) {
+  const dest = app.getPath('userData');
+  fs.rmSync(path.join(dest, STAGE), { recursive: true, force: true });
+  fs.writeFileSync(path.join(dest, MARKER), record(0), { mode: 0o600 });
+}
+module.exports = { startup, port, moved, canSkip, skip };
 
 if (require.main === module) {
   const assert = require('node:assert/strict'), crypto = require('node:crypto');
@@ -191,7 +199,7 @@ if (require.main === module) {
       if (input || args.join('|') !== 'find-generic-password|-s|' + product + ' Safe Storage|-a|' + product + ' Key|-w') return { status: 1 };
       return { status: 0, stdout: Buffer.from(key + '\n') };
     }
-    return { old, dest, home, marker, calls: () => calls, run: (runner = security) => port({ app, home, bundle, security: runner }),
+    return { app, old, dest, home, marker, calls: () => calls, run: (runner = security) => port({ app, home, bundle, security: runner }),
       checked: () => stdinOnly && calls === 3 && !fs.readdirSync(home, { recursive: true }).some(rel => {
         const f = path.join(home, rel);
         return stat(f).isFile() && get(f).includes(key);
@@ -227,6 +235,14 @@ if (require.main === module) {
       assert.equal(blocked.run(deny), refused);
       assert.ok(!stat(blocked.marker) && !stat(path.join(blocked.dest, 'Profiles')));
     }
+    assert.ok(canSkip(blocked.app, refused) && canSkip(blocked.app, failed) && !canSkip(blocked.app, running));
+    skip(blocked.app); const asked = blocked.calls();
+    assert.equal(blocked.run(), undefined, 'starting without the data settles the question');
+    assert.equal(blocked.calls(), asked); assert.ok(stat(path.join(blocked.old, 'Profiles/default/vault.bin')));
+    const other = fixture('another-dot');
+    put(path.join(other.old, 'config.json'), '{}'); put(path.join(other.old, 'Partitions/main/Cookies'));
+    assert.equal(other.run(), undefined, 'a folder of the same name from another program is left alone');
+    assert.equal(other.calls(), 0); assert.equal(JSON.parse(get(other.marker)).count, 0);
     const good = fixture('happy'), { old, dest, home, marker } = good;
     const profile = 'Profiles/default/', src = f => path.join(old, f), copy = f => path.join(dest, f);
     put(src('Local State'), 'cloned'); put(copy('Local State'), 'startup');
@@ -271,6 +287,7 @@ if (require.main === module) {
     put(path.join(interrupted.dest, 'Profiles/default/settings.json'), 'installed');
     put(path.join(stage, 'files/Shared/settings.json'), 'remaining');
     put(path.join(stage, 'ready'), record(2));
+    assert.ok(!canSkip(interrupted.app, failed), 'a finished copy is never thrown away');
     assert.equal(interrupted.run(), undefined);
     assert.equal(interrupted.calls(), 0);
     assert.equal(get(path.join(interrupted.dest, 'Profiles/default/settings.json')), 'installed');

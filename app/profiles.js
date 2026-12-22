@@ -239,6 +239,7 @@ function scoped(create, { incognito = 'memory', seed = null } = {}) {
     return inst;
   };
   of.drop = id => { const inst = made.get(id); made.delete(id); if (inst && typeof inst.dispose === 'function') { try { inst.dispose(); } catch {} } };
+  of.all = () => [...made.values()];
   of.has = id => made.has(id) || (incognito === 'base' && ephemerals.has(id) && made.has(ephemerals.get(id).parent.id));
   scopes.add(of);
   return of;
@@ -414,10 +415,10 @@ async function remove(id) {
   // every window of P (the tab pass: Move to new window makes more): main binds the next one as each closes
   for (let X = W, seen = new Set(); X && X.win && !X.win.isDestroyed() && !seen.has(X); X = windows.get(P.id)) {
     seen.add(X);
-    await new Promise(resolve => { const t = setTimeout(resolve, 5000); X.win.once('closed', () => { clearTimeout(t); resolve(); }); X.win.close(); });
+    await new Promise(resolve => { const t = setTimeout(resolve, 5000); X.win.once('closed', () => { clearTimeout(t); resolve(); }); X.quiet = true; X.win.close(); }); // the owner confirmed the delete: no page asks again
   }
   const still = windows.get(P.id); // §175: a window that refused to close (a note that could not save) stops the delete
-  if (still?.win && !still.win.isDestroyed()) return fail('busy', `a "${P.name}" window did not close · nothing was deleted`);
+  if (still?.win && !still.win.isDestroyed()) { still.quiet = false; return fail('busy', `a "${P.name}" window did not close · nothing was deleted`); }
   unbindWindow(P);
   const spaces = require('./spaces');
   let gone = { partitions: [], sessions: [] };

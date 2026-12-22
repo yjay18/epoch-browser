@@ -195,9 +195,10 @@ function snapshotTab(m, id, state = m.listAll()) {
       }
     }
   } catch {} // A stale renderer must not lose the captured address, place, group or split.
-  const fileRoots = m.fileRootsOf?.(id);
-  return { id, url: t.url, space, at, ...(t.temporary ? { temporary:true } : {}),
-    ...(t.title ? { title:String(t.title).slice(0,300) } : {}),
+  const fileRoots = m.fileRootsOf?.(id), back = require('./navigation-state').lasting(t.url, t.title, history, m.makerOf?.(id));
+  history = back.history;
+  return { id, url: back.url, space, at, ...(t.temporary ? { temporary:true } : {}),
+    ...(back.title ? { title:String(back.title).slice(0,300) } : {}),
     ...(fileRoots?.length ? { fileRoots } : {}), ...(history ? { history } : {}), ...(t.muted ? { muted: true } : {}),
     ...(t.pinned ? { pinned: true } : {}), ...(t.split ? { split: t.split } : {}),
     ...(g ? { group: { id: g.id, name: g.name, color: g.color, collapsed: g.collapsed } } : {}) };

@@ -81,10 +81,10 @@ module.exports = async ({ S, check, until, mainExports, invoke, BASE, child }) =
     const press = (wc, keyCode, modifiers = []) => { wc.sendInputEvent({ type: 'keyDown', keyCode, modifiers }); wc.sendInputEvent({ type: 'keyUp', keyCode, modifiers }); };
     // §160: the fixed Home is not drawn; the space's name goes Home; + and ⌘T open a regular tab with a new design
     const T = require('../home-themes'), designNow = () => T.of(P).state.current, label = m.list().spaceLabel || 'Home';
-    const freshTab = async (name, open) => {
+    const freshTab = async (name, open, bar = true) => {
       const was = designNow(), ids = new Set(view().map(t => t.id)); await open();
-      const ok = !!await until(async () => { const id = m.activeId(), t = view().find(x => x.id === id); return !ids.has(id) && view().length === ids.size + 1 && t?.isHome && !t.homeItem && !t.pinned && await C("document.activeElement.id==='cmd'"); });
-      check('W18 ' + name + ' opens a new regular Home tab and focuses the bar', ok, view());
+      const ok = !!await until(async () => { const id = m.activeId(), t = view().find(x => x.id === id); return !ids.has(id) && view().length === ids.size + 1 && t?.isHome && !t.homeItem && !t.pinned && (!bar || await C("document.activeElement.id==='cmd'")); });
+      check('W18 ' + name + ' opens a new regular Home tab' + (bar ? ' and focuses the bar' : ''), ok, view());
       check('W18 ' + name + ' shows a different Home design', designNow() !== was, { was, now: designNow() });
       return m.activeId();
     };
@@ -92,7 +92,13 @@ module.exports = async ({ S, check, until, mainExports, invoke, BASE, child }) =
       require('../plugins').of(P).configure({ layout: { ...require('../plugins').of(P).data.layout, verticalTabs } });
       const chrome = verticalTabs ? await until(() => W.tabRail?.webContents) : shell;
       check('W18 the fixed Home is not drawn ' + (verticalTabs ? 'vertically' : 'horizontally'), !!await until(() => chrome.executeJavaScript(`(() => {const n=document.querySelector('#tabs .tab[data-id="${home}"]');return !!n&&n.hidden&&n.getBoundingClientRect().width===0&&![...document.querySelectorAll('#tabs .tab:not(.leaving)')].some(x=>!x.hidden&&x.dataset.id==='${home}')})()`)));
-      const made = await freshTab('plus ' + (verticalTabs ? 'with the rail' : 'in the strip'), () => chrome.executeJavaScript("document.getElementById('newtab').click();true", true));
+      const plus = () => chrome.executeJavaScript("document.getElementById('newtab').click();true", true);
+      // §432: the rail's plus opens an empty picker first; Return in it opens Home
+      const made = await freshTab('plus ' + (verticalTabs ? 'with the rail and Return' : 'in the strip'), !verticalTabs ? plus : async () => {
+        const n = view().length; await plus();
+        check('W18 plus with the rail opens the empty picker and no tab', !!await until(() => C("document.getElementById('addressFloat').classList.contains('open') && document.activeElement.id==='cmd' && document.getElementById('cmd').value===''")) && view().length === n, view());
+        press(shell, 'Return');
+      }, !verticalTabs);
       await freshTab('a second plus', () => C("document.getElementById('newtab').click();true"));
       m.close(m.activeId()); m.close(made);
     }

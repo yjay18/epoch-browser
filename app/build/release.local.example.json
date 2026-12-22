@@ -1,5 +1,5 @@
 {
-  "updateFeed": "https://example.public.blob.vercel-storage.com/feed/",
+  "updateFeed": "https://github.com/yjay18/epoch-browser/releases/latest/download/",
   "feedbackURL": "https://example.com/api/feedback",
   "feedbackKey": "example-feedback-key",
   "updateKey": "MCowBQYDK2VwAyEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="

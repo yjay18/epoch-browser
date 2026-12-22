@@ -376,7 +376,7 @@ function windowRecord(P) {
     sa.set('limiter', { ramGB: 0, sleepMinutes: 5, cpu: false }); now += 6 * 60000; await limiter.tick();
     assert.equal(m.resourceTabs().find(t => t.id === newer).sleeping, true, 'idle sleep without memory pressure');
     Date.now = oldNow;
-    app.emit('before-quit');
+    app.emit('will-quit');
     os.getPriority = oldGet; os.setPriority = oldSet;
     m.dispose();
     const ending = windowRecord(A).tabs, pendingId = ending.create({ url: 'https://pending.test/' }); ending.create({ url: 'https://front.test/' });

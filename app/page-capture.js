@@ -141,8 +141,7 @@ async function captureFrame(wc, area, check) {
   if(JSON.stringify(before.masks)!==JSON.stringify(after.masks))throw Error('Fields moved · try again');
   if (raw.isEmpty() && documents.current(wc, document)) throw Error('No painted frame. Use read_page for text, or switch to this tab first.');
   if (!documents.current(wc, document) || before.width !== after.width || before.height !== after.height || raw.isEmpty()) throw Error('Page changed · select again');
-  const { nativeImage } = require('electron'), img = nativeImage.createFromBuffer(raw.toPNG());
-  const size = img.getSize(), buf = img.toBitmap();
+  const { nativeImage } = require('electron'), size = raw.getSize(), buf = raw.toBitmap(); // the display's own pixels; a detour through PNG cost 250 ms of the main thread
   if (buf.length !== size.width * size.height * 4 || !before.width || !before.height) throw Error('Preview unavailable');
   blacken(buf, size.width, size.height, before.masks, size.width / before.width, size.height / before.height);
   let out = nativeImage.createFromBitmap(buf, size).resize({ width: Math.max(1, Math.round(before.width * wc.getZoomFactor())) });

@@ -50,11 +50,14 @@ function inPage(op, a, classify, describe, fill, kind) {
   const excluded = el => classify(describe(el), true);
   const password = el => el.type === 'password' && !isPay(el) && !excluded(el);
   const inputs = scope => Array.from(scope.querySelectorAll('input'));
-  const payIn = (scope, depth = 0) => {
+  // unread: what a visible frame of another site counts as. Filling keeps it a payment form (§48); the save offer does not.
+  const payIn = (scope, depth = 0, unread = true) => {
     if (Array.from(scope.querySelectorAll('input, select')).some(isPay)) return true;
     for (const frame of scope.querySelectorAll('iframe')) {
       if (!frame.getClientRects().length) continue;
-      try { if (depth >= 6 || !frame.contentDocument || payIn(frame.contentDocument, depth + 1)) return true; } catch { return true; }
+      let inner = null;
+      try { inner = depth < 6 ? frame.contentDocument : null; } catch {}
+      if (inner ? payIn(inner, depth + 1, unread) : unread) return true;
     }
     return false;
   };
@@ -102,7 +105,7 @@ function inPage(op, a, classify, describe, fill, kind) {
     };
     const attempt = (scope, nativeEvent = null) => {
       candidate = null;
-      if (!scope || payIn(document) || outcome() === 'success') return;
+      if (!scope || payIn(document, 0, false) || outcome() === 'success') return;
       rememberUser(scope);
       const pws = inputs(scope).filter(el => password(el) && usable(el));
       const gen = window.__epochGenForms?.get(scope) || window.__epochGenForms?.get(document);
@@ -185,7 +188,7 @@ function inPage(op, a, classify, describe, fill, kind) {
       } catch {}
     };
     window.__epochSPA = () => {
-      if (!candidate || !candidate.response || Date.now() - candidate.login.at > 120000 || payIn(document)) return;
+      if (!candidate || !candidate.response || Date.now() - candidate.login.at > 120000 || payIn(document, 0, false)) return;
       const result = outcome();
       if (result === 'error') { candidate = null; return; }
       if ((result === 'success' && !candidate.earlySuccess || candidate.history === location.href) && (candidate.pw.isConnected === false || !visible(candidate.pw))) {
@@ -217,7 +220,7 @@ function inPage(op, a, classify, describe, fill, kind) {
   // the vault's site key (vault.siteKeyOf): this exact host and port
   const here = location.host.toLowerCase().replace(/\.(?=:|$)/, '');
   if (!a.site || here !== a.site) return { ok: false, error: 'off-site' };
-  if (payIn(document)) return { ok: false, error: 'payment' };
+  if (payIn(document, 0, a.saving !== true)) return { ok: false, error: 'payment' };
   const validAction = form => {
     try { return !form || [form.action, ...Array.from(form.querySelectorAll('[formaction]'), el => el.formAction)].every(url => { const u = new URL(url || location.href, location.href); return u.host.toLowerCase().replace(/\.(?=:|$)/, '') === a.site && (u.protocol === 'https:' || (location.protocol === 'http:' && u.origin === location.origin)); }); } catch { return false; }
   };
@@ -363,13 +366,16 @@ async function take(tabId, wc, early, P, spa = false, historyHref = null) {
   if (same) require('./wallet').offerSave({ tabId, form: f, profile: P }).catch(() => {});
   const c = r.login;
   if (!enabled(P) || !c || typeof c !== 'object' || typeof c.origin !== 'string' || !/^https?:\/\//i.test(c.origin)) return;
+  let mine = false; // the capture comes through the page: it can only ever speak for its own site
+  try { mine = new URL(at).origin === c.origin; } catch {}
+  if (!mine) return;
   if (typeof c.password !== 'string' || !c.password || c.password.length > 1024 || typeof c.username !== 'string') return;
   const fieldNames = Array.isArray(c.fieldNames) ? c.fieldNames.filter(n => typeof n === 'string').slice(0, 80) : [];
   if (!isLoginForm({ hasPassword: true, fieldNames })) return;
   const owner = ownerInputs.get(wc); ownerInputs.delete(wc);
   const ownerSubmit = owner && owner.origin === c.origin && Date.now() - owner.at < 30000 && c.owner === true;
   if (await formBack(wc, c.origin, c.spa === true)) return; // the site showed its sign-in form again: a wrong password is never offered
-  let sameOrigin = false; try { sameOrigin = new URL(at).origin === c.origin && require('./vault').siteKeyOf(c.action || c.origin) === require('./vault').siteKeyOf(c.origin); } catch {}
+  let sameOrigin = false; try { sameOrigin = require('./vault').siteKeyOf(c.action || c.origin) === require('./vault').siteKeyOf(c.origin); } catch {}
   const result = await offerSave({ tabId, origin: c.origin, username: c.username.trim().slice(0, 256), password: c.password, profile: P });
   if (ownerSubmit && sameOrigin && secure(c.origin) && ['saved', 'updated', 'same'].includes(result)) {
     await require('./trusted-signin').offer({ profile: P, origin: c.origin, tabId }).catch(() => {});
@@ -385,7 +391,7 @@ async function formBack(wc, origin, spa = false) {
   if (wc.isDestroyed()) return true; // the tab is gone: nobody to ask
   const vault = require('./vault'), site = vault.siteKeyOf(origin);
   if (vault.siteKeyOf(wc.getURL()) !== site) return spa;
-  const p = await wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: src('probe', { site }) }]).catch(() => null);
+  const p = await wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: src('probe', { site, saving: true }) }]).catch(() => null);
   return !p?.ok || p.loginOutcome === 'error' || (spa && p.loginOutcome !== 'success') || !!(p.passwordVisible ?? p.password);
 }
 

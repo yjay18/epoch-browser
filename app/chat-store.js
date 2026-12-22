@@ -129,6 +129,22 @@ function omitRecall(wire) {
   });
 }
 
+/** Providers refuse a whole chat over one tool call without its result, so a call cut short (Stop, a blocked site) gets a plain one. */
+function answerCalls(wire) {
+  const out = [];
+  for (let i = 0; i < wire.length; i++) {
+    const m = wire[i], next = wire[i + 1];
+    out.push(m);
+    const calls = m.role === 'assistant' && Array.isArray(m.content) ? m.content.filter(b => b?.type === 'tool_use') : [];
+    const given = next?.role === 'user' && Array.isArray(next.content) ? next.content : [];
+    const missing = calls.filter(c => !given.some(b => b?.type === 'tool_result' && b.tool_use_id === c.id));
+    if (!missing.length) continue;
+    out.push({ role: 'user', content: [...missing.map(c => ({ type: 'tool_result', tool_use_id: c.id, content: 'Stopped before this finished.', is_error: true })), ...given] });
+    if (given.length) i++;
+  }
+  return out;
+}
+
 /** Stored messages -> request turns (newest kept first, within HISTORY_CHARS; must start with a user turn). Pure. */
 function toWire(msgs, budget = HISTORY_CHARS) {
   const out = [];
@@ -477,6 +493,7 @@ function create(c = {}) {
   let writing = 0;       // persist() calls not yet on disk (155: closing waits for them)
   let trimTold = false;  // the owner was told this run that the oldest chats no longer fit
   let locked = false;    // chats.bin exists but the Keychain would not decrypt it: never overwrite it (each save retries the read)
+  let unsaved = '';      // why the last save failed ('locked' | 'unsaved'), until one works: the chat list says so
   let reset = false;     // chats.bin was damaged (the Keychain works) and was moved to chats.bin.bad this run
   const schedules = scheduleTools.create(prof, { changed: (chatId, message) => emit('chat:update', { kind: 'schedule', chatId, message: pub(message) }), isTest: () => ctx?.isTest === true, update: () => {
     const pc = pctx(prof); pc?.sendToAll?.('settings', 'routines:update', {}); pc?.sendToAll?.('ghosts', 'routines:update', {}); pc?.send?.('routines:update', {});
@@ -501,7 +518,7 @@ function create(c = {}) {
 
   /** Decrypt <profile>/chats.bin, drop malformed chats, purge by retention. Never rejects. */
   async function load() {
-    chats = []; pick = null; locked = false; reset = false;
+    chats = []; pick = null; locked = false; reset = false; unsaved = '';
     try {
       if (!dir) return;
       const r = await readSealed(path.join(dir, FILE), deps().safe(), MAX_FILE);
@@ -549,6 +566,7 @@ function create(c = {}) {
       if ((shrunk || keep.length < Math.min(chats.length, MAX_CHATS)) && !trimTold) { trimTold = true; pctx(prof)?.notify?.({ title: 'Epoch · chats', body: 'Chat storage is full · the oldest chats are no longer saved' }); }
       return json;
     };
+    const told = why => { if (unsaved !== why) { unsaved = why; emit('chat:update', { kind: 'list' }); } };
     writing++;
     queue = queue.then(async () => {
       if (!dir) return;
@@ -560,14 +578,16 @@ function create(c = {}) {
         if (r.state === 'ok') { adopt(r.data); migratePick(r.data.pick); chats = purge(chats, retention()).sort((a, b) => b.at - a.at); emit('chat:update', { kind: 'list' }); }
         else reset = r.state === 'reset';
       }
-      if (retention() === 'never' || !chats.length) { fs.rmSync(file, { force: true }); return; }
+      if (retention() === 'never' || !chats.length) { fs.rmSync(file, { force: true }); told(''); return; }
       const safe = deps().safe();
       if (!await safe.isAsyncEncryptionAvailable()) {
+        told('locked');
         if (!warned) { warned = true; process.stderr.write('chats not saved: the macOS Keychain is not available\n'); }
         return;
       }
       writePrivate(file, await safe.encryptStringAsync(snapshot()));
-    }).catch(e => process.stderr.write(`chats not saved: ${e.code || 'error'}\n`)).finally(() => { writing--; });
+      told('');
+    }).catch(e => { process.stderr.write(`chats not saved: ${e.code || 'error'}\n`); told('unsaved'); }).finally(() => { writing--; });
     return queue;
   }
 
@@ -1044,7 +1064,7 @@ function create(c = {}) {
       const toolList = () => [...require('./skills').TOOLS, ...require('./docs-tools').TOOLS, require('./skills').PAGE_TOOL, ...require('./skills').DEVTOOLS_TOOLS, ...(sees ? [require('./skills').VIEW_TOOL] : []), ...(recallOn ? [require('./recall').TOOL] : []), ...(dashboard?require('./w6-widget').TOOLS:[]), ...(prof?.dir ? scheduleTools.TOOLS : []), ...(dashboard?require('./carousel-display').TOOLS:[]), ...(dashboard?require('./widget-design').TOOLS:[])];
       let tools = toolList();
       let turnTools = memory?.enabled() ? [...tools, require('./memories').TOOL] : tools;
-      const wire = chat.contextWire ? [...structuredClone(chat.contextWire), ...toWire([user], Infinity)] : toWire(chat.messages, Infinity);
+      const wire = answerCalls(chat.contextWire ? [...structuredClone(chat.contextWire), ...toWire([user], Infinity)] : toWire(chat.messages, Infinity));
       if (context) wire.at(-1).content = [{ type: 'text', text: context }, { type: 'text', text: text + (pages.info ? '\n' + pages.info : '') }];
       if(selection?.image && sees)wire.at(-1).content=[...(Array.isArray(wire.at(-1).content)?wire.at(-1).content:[{type:'text',text:wire.at(-1).content}]),{type:'image',source:{type:'base64',media_type:selection.image.mime,data:selection.image.data}}];
       if(selection?.kind==='pdf')wire.at(-1).content=[...(Array.isArray(wire.at(-1).content)?wire.at(-1).content:[{type:'text',text:wire.at(-1).content}]),{type:'document',source:{type:'base64',media_type:'application/pdf',data:selection.data}}];
@@ -1493,8 +1513,8 @@ function create(c = {}) {
             ...(is_error ? { is_error: true } : {})
           });
         }
+        if (results.length) wire.push({ role: 'user', content: results });
         if (error) break;
-        wire.push({ role: 'user', content: results });
         wire.splice(0, wire.length, ...compact.shrinkRounds(wire));
         if (appearance >= 0) {
           const t = calls[appearance],
@@ -1524,6 +1544,7 @@ function create(c = {}) {
             : {}),
         ...(costs.some(c => c.plan) ? { plan: true } : {})
       });
+      wire.splice(0, wire.length, ...answerCalls(wire));
       if (wire.length > wireStart) {
         const tail = wire.slice(wireStart);
         if (!error && !paused)
@@ -1706,7 +1727,7 @@ function create(c = {}) {
     if (broadcast) emit('chat:update', { kind: 'voice-transcript', chatId: chat.id, title: chat.title, message: pub(message) });
     return { ok: true, chatId: chat.id, messageId: message.id, title: chat.title, message: pub(message) };
   }
-  async function listView(query) { await ready; return { ok: true, chats: list(typeof query === 'string' ? query : ''), retention: retention(), store: locked ? 'locked' : reset ? 'reset' : 'ok' }; }
+  async function listView(query) { await ready; return { ok: true, chats: list(typeof query === 'string' ? query : ''), retention: retention(), store: locked ? 'locked' : unsaved || (reset ? 'reset' : 'ok') }; }
   async function historyView() { await ready; return { ok: true, chats: list(), retention: retention() }; }
   function setLab(id,on){if(typeof on!=='boolean')return bad('choose Lab on or off');const chat=find(id);if(!chat)return {ok:false,error:'not-found'};chat.lab=on;const skill=skillSessions.get(chat.id);if(skill){skill.state.lab=on;if(!on&&prof)for(const j of require('./lab').list(prof).jobs)if(j.taskId===skill.state.taskId)require('./lab').stop(prof,j.id);}persist();emit('chat:update',{kind:'lab',chatId:chat.id,lab:on});return {ok:true};}
   function stop(chatId) { const s = streams.get(idArg(chatId)); if (s) s.abort(); return { ok: true, stopped: !!s }; }
@@ -2487,6 +2508,7 @@ if (require.main === module) {
         await handlers['chat:send']({ provider: 'anthropic', model: 'claude-haiku-5-5', text: 'unsaved' });
         await C.queue;
         assert.ok(!fs.existsSync(file));
+        assert.equal((await handlers['chat:list']({})).store, 'locked', 'the chat list says it is not saved');
         // a Keychain "Deny": no chats, the file is kept and never overwritten; once it unlocks, old and new chats are kept
         fakeSafe.available = true;
         await handlers['chat:send']({ provider: 'anthropic', model: 'claude-haiku-5-5', text: 'before the deny' });
@@ -2506,6 +2528,13 @@ if (require.main === module) {
       await C.queue;
       assert.equal((await handlers['chat:list']({})).store, 'ok');
       assert.equal(list().length, 4, 'unlocked: the two saved before and both new ones are kept');
+      const seal = fakeSafe.encryptStringAsync; // a write that fails is told too, until one works
+      fakeSafe.encryptStringAsync = async () => { throw Object.assign(new Error('full'), { code: 'ENOSPC' }); };
+      process.stderr.write = () => true;
+      try { C.saveViewer(C._chats()[0].id, ['https://full.test/']); await C.flush(); } finally { process.stderr.write = write; fakeSafe.encryptStringAsync = seal; }
+      assert.equal((await handlers['chat:list']({})).store, 'unsaved');
+      C.saveViewer(C._chats()[0].id, ['https://room.test/']); await C.flush();
+      assert.equal((await handlers['chat:list']({})).store, 'ok');
       // 155: the size guard counts bytes, the owner is told once when the oldest chats stop being saved, flush waits for the write
       const told = [], plain = async () => (await fakeSafe.decryptStringAsync(fs.readFileSync(file))).result;
       fakeCtx.notify = n => told.push(n); C._chats()[0].title = 'é'.repeat(4000);

@@ -17,6 +17,7 @@ delete process.env.ANTHROPIC_API_KEY;
 const PROBE = process.argv.includes('--relaunch-probe'); // child run: print the restored tabs, then exit
 const MIG_PROBE = process.argv.includes('--migrate-probe'); // child run (pass 4.5): print what a migrated folder reads as, then exit
 const TABS_PROBE = process.argv.includes('--tabs-quit-probe'); // child run (the tab pass): pins, groups and two windows, then a real quit
+const EVERYDAY_PROBE = process.argv.includes('--everyday-quit-probe'); // child run (§447): Stay, every window closed, then a real quit
 process.argv.push('--smoke');
 const { app, webContents, BaseWindow, ipcMain, session } = require('electron');
 // Startup must not depend on the font service being reachable (or returning a stylesheet).
@@ -1065,8 +1066,8 @@ async function main() {
       const restored = require('./nav-extras').reopen(P0); made.push(restored);
       check('C2 Cmd-Shift-T restores an archived URL and its space once', m.spaceOf(restored) === WORK && !archived.of(P0).has(saved.id) && m.resourceTabs().find(t => t.id === restored)?.url === idleUrl);
       m.activate(page); await nav.capture(wr, page);
-      await invoke('navigation:hover', wr.shellView.webContents, { id: page, rect: { x: 90, y: 0, width: 160, height: 35 } });
-      await sleep(250); check('C13 hover waits before showing a card', nav.state(wr).mode !== 'hover');
+      const hovered = Date.now(); await invoke('navigation:hover', wr.shellView.webContents, { id: page, rect: { x: 90, y: 0, width: 160, height: 35 } });
+      check('C13 hover waits before showing a card', !!await until(() => nav.state(wr).mode === 'hover') && Date.now() - hovered >= 500); // measured, so a busy computer cannot fail it
       // a hidden window cannot capture pixels ("display surface not available"); the card shows whatever the cache holds
       check('C13 hover card includes cached pixels and domain', !!await until(() => nav.state(wr).mode === 'hover' && nav.state(wr).info.domain === '127.0.0.1' && nav.state(wr).info.image === (nav.state(wr).cache.get(page) || null)));
       await invoke('navigation:hide-hover', wr.shellView.webContents);
@@ -1208,6 +1209,9 @@ async function main() {
       if (out && out.PB) ctx.PB = out.PB;
       if (out && out.extId) ctx.extId = out.extId;
     } catch (e) { check(s.label, false, e.stack); }
+    // the bar shows one question at a time, so one left open blocks every later suite
+    const left = [...mainExports.windowOf(P0)?.prompts?.values() || []].map(p => p.ask?.text || p.ask?.kind);
+    if (left.length) check(`${s.name} leaves no question open`, false, left);
     suiteTimes.push({ name: s.name, ms: Date.now() - t0, checks: results.length - n0 });
   }
   current = '(final)';
@@ -1270,6 +1274,13 @@ else if (TABS_PROBE) smokeP.then(async code => {
   setTimeout(() => realExit(3), 15000); // a quit that hangs
   process.stdout.write(JSON.stringify(out) + '\n', () => app.quit()); // a real quit: before-quit, then every window saves
 });
+else if (EVERYDAY_PROBE) smokeP.then(async code => {
+  const { quitProbe } = require(APP + '/test/e2eEveryday.js');
+  setTimeout(() => realExit(4), 100000); // a run that hangs
+  if (code !== 0) return realExit(5);
+  await quitProbe({ mainExports, until, base: process.env.EPOCH_EVERYDAY_BASE });
+  setTimeout(() => realExit(3), 15000); app.quit(); // a quit that hangs
+}).catch(e => { process.stderr.write('everyday probe: ' + (e && e.stack || e) + '\n', () => realExit(6)); });
 else if (MIG_PROBE) smokeP.then(async code => {
   let out = { ok: false, code };
   try { if (code === 0) out = { ok: true, copies: migrationCopies, ...(await require(APP + '/test/e2e45.js').migrateProbe({ until })) }; }

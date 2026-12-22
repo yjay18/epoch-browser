@@ -196,7 +196,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-feed-'));
       setRetakeResult: r => { retakeResult = r; },
       setInstalledAppVersion: writeInstalledAppVersion,
       unlockProfile: P => { unlockedIds.add(P.id); for (const fn of unlockCbs) fn(P); },
-      fireMoveTimeout: () => { const t = timeouts.filter(x => !x.cleared && x.ms === 60000).at(-1); assert(t, 'move quit timeout armed'); t.f(); },
+      cancelQuit: () => { const stay = appListeners.get('quit-cancelled'); assert(stay, 'the quit can be called off'); stay(); },
       setPromptAnswer: a => { promptAnswer = a; },
       setFocused: P => { focused = P; },
       setAuto: m => { autoByProfile = m; },
@@ -243,7 +243,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-feed-'));
     assert.equal(h.handlers['updates:status']().status,'error');
     assert.equal((await h.handlers['updates:check']()).status,'ready');
     await h.handlers['updates:install']();
-    h.fireMoveTimeout();
+    h.cancelQuit();
     assert(!h.appListeners.has('will-quit'));
     await h.handlers['updates:install']();
     assert(!launched);
@@ -414,10 +414,10 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-feed-'));
     assert.equal(h.moveCalls.length, 3);
     await assert.rejects(h.handlers['updates:move']({}, { profile: h.P1 }), /^Error: Already moving to Applications$/);
     assert.equal(h.moveCalls.length, 3, 'repeated click does not call moveToApplicationsFolder again');
-    // Cancelled quit (timer fires while still running): re-takes lock; false return quits
+    // Cancelled quit: re-takes lock; false return quits
     h.setRetakeResult(false);
     const quitsBefore = h.quitCalls;
-    h.fireMoveTimeout();
+    h.cancelQuit();
     assert.equal(h.retakeCalls, 3, 'cancelled quit re-takes single-instance lock');
     assert.equal(h.quitCalls, quitsBefore + 1, 'quits when re-taking lock returns false after cancelled quit');
 

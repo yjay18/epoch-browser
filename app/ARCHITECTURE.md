@@ -15947,3 +15947,68 @@ Amends §441. Hands-free runs in the chat panel, which is usually closed, so its
 3. **Push to talk does not apply.** Hands-free has no button to hold, so both the panel and the provider session ignore that setting.
 
 Node coverage: `test/voice-handsfree.js` runs the panel's script against a stand-in document; `test/voice-live.js` checks the provider session.
+
+## 447. Leaving pages, page-made documents, addresses, app links and local files
+
+Amends §7, §9, §13, §14, §25, §27, §32, §67, §68, §93, §119, §123, §125, §187, §211, §217, §431 and §432 after the final audit before the first public release. Each point below was a way to lose work, a page that did nothing, or a page that could show something untrue.
+
+1. **Closing asks for a page in use (`leave-page.js`, `tabs.js`, `main.js`, `site-apps.js`).** Epoch closes pages at once, so Chromium never ran their `beforeunload` handlers and a half-filled form went without a question. Epoch now sends the page that event in every frame first, waits at most half a second, and shows the question a navigation already showed: Leave or Stay. Only a page the owner clicked or typed in is asked; a shortcut is not a use. A page whose process is gone, a page that never answers and a question that cannot be shown never hold the owner. Closes Epoch makes itself pass `quiet` and never ask; the windows of a profile being deleted, and the private window of one that locks, count as such (`W.quiet`), so neither a page nor a download can hold them open. Closing a tab and quitting at once share one question. Once a page or the owner agreed, it is not asked again until it is used again.
+2. **Quitting asks everything before it closes anything (`main.js` `mayQuit`).** Running downloads come first (Quit or Keep downloading), then every window's pages, then every app window's page. Stay keeps all of it open. The last private window asks for its own downloads, again each time a page then keeps it open.
+3. **A quit can be called off.** `main.js` emits `quit-cancelled` on `app`. Whatever waits for a quit registers through `launch-guard.onQuit(app, go, undo)`: the Mac swap, the Windows installer, the move to Applications and a staged restore. This replaces the 60-second timers of §211, so staying undoes them at once. Cleanup that ends timers and jobs listens to `will-quit`, because `before-quit` also fires for a quit that is called off.
+4. **Windows signing out (`main.js`).** `session-end` saves what a quit would, so the next launch does not report a crash.
+5. **A window comes back where it was.** Place, size and maximized state are kept in the profile's `window.json`, outside backups, and fitted to a screen that is there. A further window opens 28 px beside the front one at its size.
+6. **With no window open** New window, New tab, Open file and a double-clicked web page open the last profile's window first. macOS keeps Epoch running then only for a schedule.
+7. **Usual keys.** Back and Forward (⌘[ and ⌘], Alt+Left and Alt+Right on Windows), ⌘1 to ⌘9 (Ctrl on Windows; 9 is the last tab), ⌘, for Settings, F5 on Windows, and the Mac Window menu with ⌘M. Each gives way to a command the owner put on that key.
+8. **One grammar for typed text (`pages/link-rules.js` `typed`).** Main and the bar share it. `site:`, `define:`, `std::vector`, `16:9`, `node.js` and `report.pdf` search. `raspberrypi:8080`, `[::1]:3000` and names ending `.local` open over http. Names in any script are addresses. `user:password@host` and schemes the bar never opens stay blocked rather than searched, and so does another app's link without `//` (`org.example.app:/callback?code=…`), which can carry a sign-in code.
+9. **Long addresses.** `MAX_URL` is 32,768 characters in the bar, tabs, sessions, saved history entries and error pages. A longer one is refused, never cut. History and bookmarks still skip addresses over 2,048.
+10. **Documents a page builds (`tabs.js` `madeByPage`, `ghost.js`).** `data:` and `blob:` open inside a page, so embedded PDFs, invoices and print previews show. A tab or a pop-up shows only a `blob:` of the web page it holds, matched on the main frame's origin. Such a document is gone with its tab, so after a restart or ⌘⇧T the tab returns to the page that built it (`navigation-state.js` `lasting`): the last page in its own history, else the one that opened it (`t.maker`). A tab showing one stays awake.
+11. **The bar never names an address that did not load.** A pop-up's opener can stop its load and write into it, so an opener's tab shows `about:blank` until Chromium reports an address. A danger page names its site only while that page is in front, and moving to another address drops the warning. A flagged page that its service worker or the back cache already held can show first; its warning stays pending and still replaces it, and a redirect on the way is checked again.
+12. **App links (`external-apps.js`).** One offer per page and link type. The owner's next click starts over, so a second mail link works; a page cannot ask again by itself after Cancel. A remembered site opens its app by itself, but a frame of another site inside it asks.
+13. **Local files (`local-file-session.js`, `pages/error.js`, `print.js`).** More types open, `.csv` as text and `.mov` in a player. A file that is missing, or of a type no page shows, says so instead of leaving the tab empty, and reloading opens it once it is back. A linked folder in the path (`~/Dropbox`, `/tmp`) opens the file it leads to: the handler walks the resolved path, not the typed one, and a link that leaves the granted folder is still refused. Local pages, PDFs and page-made documents print.
+14. **Password offers (`autofill.js`).** A captured sign-in counts only for the page's own origin, so a page cannot offer to replace another site's password. A visible frame of another site no longer holds back the offer to save. Filling keeps the stricter rule of §48.
+15. **Pages that pile up questions.** `safeDialogs` lets the owner stop repeated alert boxes. A page has at most ten download cards waiting. A tab shows one sign-in card and one certificate card at a time, and leaving the page takes them down. Requests share a card's answer only when the server, the scheme and the realm are the same, so a password typed for one part of a site never goes to another.
+16. **Smaller faults.** The tab menu waits at most 150 ms for the captions probe. The vertical rail shortens a long host at its start, so the site's own name stays in view. One picture's compressed text shares a single 1 MB allowance. The Apple graphics names of §119 are used only on a Mac.
+
+Deliberately left: page full screen shows no notice naming Escape.
+
+Node coverage: `leave-page.js`, `launch-guard.js`, `tabs.js`, `session.js`, `split.js`, `print.js`, `autofill.js`, `ai-marked.js`, `downloads.js`, `safe-browsing.js`, `backup.js`, `resume.js`, `test/wave2-nav.js`, `test/w6-browse.js`, `test/wave2-apps.js`, `test/updatefeed.js`. Hidden coverage: `everyday` (its `quitting` part is a child run that really quits) and `fill`.
+
+## 448. Agents, schedules and saved chats after the final audit
+
+Amends §16, §21, §39, §51, §86, §422 and §433.
+
+1. **A stopped tool no longer breaks a chat (`chat-store.js` `answerCalls`).** Stop, or a blocked site, could leave a tool call without its result in the saved context, and every provider then refused each later message. Any call without a result gets "Stopped before this finished.", when a reply ends and when an older chat is continued.
+2. **No window, no loop (`main.js` `prompt`, `usage.js`, `agent.js`).** A spending or step card with no window to show in answered "later" and was asked again without end. A request can now name `gone`, its answer when there is no window; both cards stop the task.
+3. **Schedules take turns (`routines.js`).** A profile runs one agent task at a time, so of several schedules due together only the first ran. The others now wait for it, and the time cap counts only their own run.
+4. **A pause does not save up times.** Times that pass while a schedule, or all of them, is paused are moved forward.
+5. **The question shows what an outside agent changed.** "Run '…' now?" lists every value that differs from the saved schedule. More than 160 characters of them is refused.
+6. **`/do` offers no saved schedules.** `/do` holds the agent slot that a schedule needs. Chat still offers them.
+7. **Always ask holds for outside agents (`mcp-server.js` `allowSite`, `ghost.js` `held`).** They are asked about once per site and connection, before the site opens. A redirect, link or script that leads to one is held until the next call has asked. A jump held before the agent names a new address is dropped.
+8. **A sign-in card is for the site it names.** If the page moved to another host while the owner decided, `login` is refused.
+9. **Pay buttons inside components (`ghost.js`).** A click by place looks inside open shadow roots, so the payment refusal sees the button. A component closed to Epoch that has no name is refused.
+10. **Typed text and saves (`pages/chat.js`, `chat-store.js`).** Text typed in a new chat waits while another chat is open and returns with New chat. New chat pressed on a new chat still starts empty. The chat list says "Chats not saved" while a save fails.
+11. **Lab.** Create file refuses the name of a file that is there.
+12. **Outside agents in Settings.** The Codex command stands beside the Claude Code one.
+13. **Models found from Welcome reach Settings (`providers.js`).** A key saved in Welcome is followed by a model refresh. A Settings page that was already open heard about the key and not about the models, so "Set up in Settings" landed on a page without them. It now hears again once they are in.
+14. **Recording agent tabs (`replays.js`, `page-capture.js`).** Every agent tab was pictured twice a second for as long as it
+   stayed open, and each picture went through a PNG and back on the main thread: 282 ms of processor time where reading the
+   pixels takes 33. A few tabs an outside agent had left open kept a whole core busy and made Epoch feel slow. The capture
+   now reads the pixels directly. The recorder keeps two pictures a second while the page changes or the agent acts. A
+   still page is looked at half as often each time, down to every 8 seconds, and looking takes at most a fifth of the
+   time. A step or a new page wakes it. This amends the fixed rate in §50.
+
+Node coverage: `chat-store.js`, `test/w6-chat.js`, `test/w6-chatui.js`, `usage.js`, `agent.js --selftest`, `routines.js`, `test/schedule-background.js`, `skills.js`, `mcp-server.js`, `lab.js`. Hidden coverage: `everyday` (`outside agents`), `pass5c`, `mcp`, `sched`, `chat`.
+
+## 449. First run and update faults found by the final audit
+
+Amends §176, §208, §283, §424 and §443.
+
+1. **Slow lines (`updates.js`).** The two-minute limit covered the whole app download. Manifests keep it; files get an hour.
+2. **Plain update messages.** Settings shows "Couldn't check for updates" or "Couldn't download the update". The update history and the release tool keep the cause.
+3. **An update is not rolled back for the owner's own quit (`launch-guard.js`).** Quitting soon after an update settles it once a bar has loaded, and an open Touch ID prompt counts as a start.
+4. **A folder called Dot (`port-dot.js`).** Only one that holds Dot's own stores is copied. When its data cannot be read, the owner can start without it; Dot's folder stays as it is. That is not offered while Dot runs or once a finished copy is moving into place.
+5. **A refused extension update stays refused** after a restart (`extensions.js`).
+6. **Uninstalling on Windows** also removes the installer copy electron-builder leaves in the local app data folder.
+7. **Release notes for people.** The README names macOS 13 and Windows 10 as the minimum, which are the engine's own. The release example uses the GitHub feed, and `EPOCH_UPDATE_FEED` replaces the feed of a release configuration file for the build and the release tool alike.
+
+Node coverage: `launch-guard.js`, `port-dot.js`, `extensions.js`, `test/updatefeed.js`, `test/github-feed.js`, `test/release.js`.

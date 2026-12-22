@@ -152,6 +152,14 @@ async function transports() {
   for (const name of [earlyMac, macManifest + '?x', macManifest + '#x', 'bad.zip', 'a/' + zipFile, dmgFile]) {
     await assert.rejects(U.requestFeed(name, regular, 100, false, never), /Invalid GitHub/);
   }
+  // two minutes for a manifest, an hour for the app itself; a failure is one plain line that keeps its cause
+  const waits = [], timeout = AbortSignal.timeout;
+  AbortSignal.timeout = ms => { waits.push(ms); return timeout.call(AbortSignal, ms); };
+  try { await U.requestFeed(macManifest, regular, 64, true, ok.fetch); await U.requestFeed(zipFile, regular, zip.length, false, ok.fetch); } finally { AbortSignal.timeout = timeout; }
+  assert.deepEqual(waits, [120000, 3600000]);
+  const offline = async () => { throw new TypeError('fetch failed'); };
+  await assert.rejects(U.requestFeed(macManifest, regular, 64, true, offline), e => e.message === "Couldn't check for updates" && e.cause.message === 'fetch failed');
+  await assert.rejects(U.requestFeed(zipFile, regular, 64, false, offline), e => e.message === "Couldn't download the update" && e.cause.message === 'fetch failed');
   const tag = tagPath('0.2.0') + enc(winFile), asset = assetBase + 'opaque?fixture=1';
   const refused = [
     [tag.replace('yjay18', 'other')], [tag.replace('epoch-browser', 'dot-browser')], [tag + '?x'], [tag + '#'],
@@ -192,7 +200,7 @@ function client(files, useEarly = false, platform = 'win32', feed = regular, ref
     './agent': { isBusy: () => false },
     './chat-store': { of: { has: () => false } },
     './release-config': { ...C, load: () => ({ ...cfg, updateFeed: feed }) },
-    './pages/ui-copy': uiCopy,
+    './pages/ui-copy': uiCopy, './launch-guard': require('../launch-guard'),
     './package.json': { version: '0.1.4' }
   }, fixture.fetch);
   updates.register({ app, root: dir, isTest: true, handle(name, fn) { handlers[name] = fn; },
@@ -220,6 +228,9 @@ async function windowsChecks() {
     const file = useEarly ? earlyMeta.file : winFile;
     assert.ok(h.fixture.calls.includes((useEarly ? early : regular) + enc(file)));
     assert.ok(h.prompts[0].text.includes(`Version ${view.version} alpha is ready`));
+    await h.install();
+    h.app.emit('quit-cancelled'); h.app.emit('will-quit');
+    assert.equal(h.launches.length, 0, 'the owner stayed: a later quit installs nothing by itself');
     await h.install();
     assert.equal(h.launches.length, 0);
     h.app.emit('will-quit');
@@ -412,7 +423,7 @@ async function releaseChecks() {
     ['postRedirect404', /404/]
   ]) {
     const f = releaseFixture(fault);
-    await assert.rejects(f.release('--github', '--no-build'), reason);
+    await assert.rejects(f.release('--github', '--no-build'), e => reason.test(e.message + ' ' + (e.cause?.message || '')));
     assert.equal(f.uploads.length, 0);
   }
   for (const [fault, reason] of [

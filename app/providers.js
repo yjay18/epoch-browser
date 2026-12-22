@@ -701,7 +701,9 @@ function register(c) {
     if (welcome !== undefined && typeof welcome !== 'boolean') return { ok: false, error: 'bad-input' };
     if (welcome === true && (from !== 'shell' || sender !== W?.shellView?.webContents || !W?.welcomeModal)) return { ok: false, error: 'forbidden' };
     if (lookup !== undefined && typeof lookup !== 'boolean') return { ok: false, error: 'bad-input' };
-    return refresh(providerArg(provider, profile), { lookup: welcome === true ? false : lookup !== false, inline: welcome === true, profile });
+    const done = refresh(providerArg(provider, profile), { lookup: welcome === true ? false : lookup !== false, inline: welcome === true, profile });
+    // a Settings page open behind Welcome heard about the key, not about the models that came after it
+    return welcome === true ? done.then(r => { if (r.ok) everyWindow(x => x.sendTo('settings', 'keys:update', {})); return r; }) : done;
   }, 'both');
   // the bar reads the mode; only Settings › AI switches it
   c.handle('ai:mode', ({ mode: m }, { profile, from } = {}) => (m === undefined ? { ok: true, mode: mode(profile) }

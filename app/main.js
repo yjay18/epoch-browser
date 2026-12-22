@@ -15,11 +15,16 @@ const wakeLaunch = app.isPackaged && !SMOKE && !SHOT && process.argv.includes(wa
 // Serialise first launch before loading any store. A refused port must never reach normal quit-time writers.
 const SOLE = SMOKE || SHOT || app.requestSingleInstanceLock();
 if (!SOLE) return app.quit();
-const portIssue = require('./port-dot').startup(app, SMOKE || SHOT || !!process.env.EPOCH_TEST_USER_DATA);
+const portDot = require('./port-dot'), portIssue = portDot.startup(app, SMOKE || SHOT || !!process.env.EPOCH_TEST_USER_DATA);
 if (portIssue) {
   app.whenReady().then(() => {
-    try { require('electron').dialog.showMessageBoxSync({ type: 'warning', message: portIssue, buttons: ['Quit'] }); }
-    finally { app.exit(1); }
+    try {
+      const buttons = ['Quit', ...(portDot.canSkip(app, portIssue) ? ["Start without Dot's data"] : [])];
+      if (require('electron').dialog.showMessageBoxSync({ type: 'warning', message: portIssue, buttons, defaultId: 0, cancelId: 0 }) === 1) {
+        portDot.skip(app);
+        app.relaunch();
+      }
+    } finally { app.exit(1); }
   });
   return;
 }
@@ -177,7 +182,7 @@ const winOverlay = P => {
 app.on('open-file', (e, file) => {
   e.preventDefault();
   if (typeof file !== 'string' || !/\.(?:html?|xhtml)$/i.test(file)) return;
-  if (started) { const W = Wof(profiles.lastUsed()); if (W) openFiles(W, [file]); }
+  if (started) lastWindow().then(W => { if (W) openFiles(W, [file]); }).catch(() => {});
   else if (pendingFiles.length < 32) pendingFiles.push(file);
 });
 // §283: a second launch (on Windows, every clicked link or file) waits until startup can route it, instead of being dropped
@@ -222,6 +227,7 @@ function focusWindow(W) {
   if (!SMOKE && !SHOT) { if (W.win.isMinimized()) W.win.restore(); W.win.focus(); }
 }
 let quitting = false;      // before-quit: each profile's windows are saved once, all of them (27.3)
+let quitReady = false;     // nothing is left to ask or stop: the quit goes through (§447)
 const quitSaved = new Set();
 /** The window the deprecated unscoped ctx calls use: the most recently focused profile's, else any open one. */
 const fallbackW = () => Wof(profiles.fallback()) || windows.values().next().value || null;
@@ -265,6 +271,40 @@ function openNewWindow(P) {
   return newWindow(target, () => {});
 }
 
+const WINDOW_FILE = 'window.json'; // §447: where a profile's last closed window was
+/** A window's place on a screen that is there, never smaller than Epoch's least size. */
+function onScreen({ x, y, width, height }) {
+  const area = require('electron').screen.getDisplayMatching({ x, y, width, height }).workArea;
+  const w = Math.min(Math.max(760, width), area.width), h = Math.min(Math.max(480, height), area.height);
+  return { width: w, height: h, x: Math.max(area.x, Math.min(area.x + area.width - w, x)), y: Math.max(area.y, Math.min(area.y + area.height - h, y)) };
+}
+/** Beside the front window, else where this profile's last one closed; null: the first window ever. */
+function usualFrame(P, W) {
+  const front = winOrder.filter(x => x !== W && alive(x)).at(-1);
+  if (front) { const b = front.win.getNormalBounds(); return onScreen({ ...b, x: b.x + 28, y: b.y + 28 }); }
+  const b = require('./store').readJson(path.join(profiles.base(P).dir, WINDOW_FILE), 4096);
+  return b && [b.x, b.y, b.width, b.height].every(Number.isSafeInteger) ? { ...onScreen(b), maximized: b.maximized === true } : null;
+}
+/** Asks before running downloads are lost. @returns {boolean} true: go on without them */
+function dropDownloads(n, verb, win) {
+  const o = { type: 'question', buttons: [verb, 'Keep downloading'], defaultId: 1, cancelId: 1, message: `${verb} and cancel ${n} ${n === 1 ? 'download' : 'downloads'}?` };
+  const { dialog } = require('electron');
+  return !n || (win ? dialog.showMessageBoxSync(win, o) : dialog.showMessageBoxSync(o)) === 0;
+}
+/** What a closing window leaves on disk: its profile's tabs, lists and the window's place. */
+function saveOnClose(W) {
+  const P = W.profile;
+  clearTimeout(W.saveTimer); W.saveTimer = null;
+  if (P.incognito) return; // pass D1 (25.4): nothing of an incognito window is saved
+  // 27.3: quitting saves every window of P once; closing one of several leaves its tabs out
+  if (quitting) { if (!quitSaved.has(P.id)) { quitSaved.add(P.id); saveSession(P); } }
+  else saveSession(P, W);
+  for (const mod of [history, bookmarks]) {
+    try { if (mod.of.has(P.id)) { const s = mod.of(P); if (s.flush) s.flush(); } } catch (e) { process.stderr.write(`not saved: ${e.code || e.message}\n`); }
+  }
+  try { require('./store').writePrivate(path.join(P.dir, WINDOW_FILE), JSON.stringify({ v: 1, ...W.win.getNormalBounds(), maximized: W.win.isMaximized() })); } catch {} // a full disk costs only the place
+}
+
 /** opts.fill(m): a new window's tabs (newWindow); opts.body: a saved window's tabs (27.4); neither: P's session file. */
 function createWindow(P, { fill, body, bounds } = {}) {
   const W = { profile: P, win: null, shellView: null, tabs: null, dock: null, dockOpen: false, ghostView: null, ghostsOpen: false, overlayOpen: false, barH: BAR_H,
@@ -276,16 +316,17 @@ function createWindow(P, { fill, body, bounds } = {}) {
   W.recoveryPending = (crashed || W.safeMode) && !SMOKE && !SHOT;
   allW.add(W);
   bumpOrder(W);
-  const n = allW.size - 1; // a second window opens a little down and right of the first
   const hasBounds = bounds && Number.isFinite(bounds.x) && Number.isFinite(bounds.y);
-  const frame = hasBounds
+  const { maximized = false, ...frame } = hasBounds
     ? { x: Math.round(bounds.x), y: Math.round(bounds.y), width: Math.max(760, Math.round(bounds.width || 1280)), height: Math.max(480, Math.round(bounds.height || 820)) }
-    : { width: 1280, height: 820, ...(n ? { x: 80 + 28 * n, y: 60 + 28 * n } : {}) };
+    : usualFrame(P, W) || { width: 1280, height: 820 };
   const win = W.win = new BaseWindow({
     ...frame, minWidth: 760, minHeight: 480,
     backgroundColor: '#09090a', show: !SMOKE && !SHOT, title: titleOf(P), fullscreenable: !SMOKE && !SHOT, // a test never fullscreens a real window
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 13 } } : WINDOWS ? { titleBarStyle: 'hidden', titleBarOverlay: winOverlay(P), autoHideMenuBar: true } : {})
   });
+
+  if (maximized && !SMOKE && !SHOT) win.maximize();
 
   const shellView = W.shellView = new WebContentsView({
     webPreferences: { ...OFFSCREEN, preload: path.join(__dirname, 'preload-shell.js'), contextIsolation: true, sandbox: true, nodeIntegration: false }
@@ -319,7 +360,7 @@ function createWindow(P, { fill, body, bounds } = {}) {
     for (const p of W.prompts.values()) send(W, 'prompt:ask', p.ask); // a reloaded bar shows what still waits
     resolve();
   }));
-  if (!SMOKE && !SHOT) require('./launch-guard').watch(swc, () => alive(W), app.getVersion());
+  if (!SMOKE && !SHOT) require('./launch-guard').watch(swc, () => alive(W));
   // The bar's renderer died: a dead full-window overlay would block every click, so shrink it and bring the bar back.
   swc.on('render-process-gone', (_e, d) => {
     if (d.reason === 'clean-exit' || !alive(W)) return;
@@ -363,7 +404,7 @@ function createWindow(P, { fill, body, bounds } = {}) {
     onWebContents: (id, wc, { tour = false } = {}) => { if (tour) return blocker.watch(P, id, wc); if (require('./local-file-session').isSession(wc.session)) return; const stopVisualizer = visualizer.watch(W, id, wc); const readVoice = require('./read-aloud').watch(W, id, wc); const media = require('./media-player').watch(W, wc, { tabId: id }); const n = navigation.watch(W, id, wc), r = reading.watch(P, id, wc, (ch, data) => send(W, ch, data)), styles = require('./site-styles').watch(P, id, wc, (ch, data) => send(W, ch, data), W.tabs); pip.watch(P, id, wc); safeBrowsing.watch(P, wc); const x = extensions.watch(P, id, wc, win), b = blocker.watch(P, id, wc), sw = require('./site-switches').watch(P, wc), pr = require('./presentation').watch(W, wc); return () => { stopVisualizer(); readVoice(); media(); n.dispose(); r(); styles(); x(); sw(); pr(); if (typeof b === 'function') b(); }; },
     onDeactivate: id => { navigation.capture(W, id); pip.leave(P, id, visualizer.pictureFor); },
     onOpenLink: (id, url, disposition) => navigation.popup(W, id, url, disposition),
-    onExternalApp: (t, url) => require('./external-apps').request(W, t, url).catch(() => {}),
+    onExternalApp: (t, url, frame) => require('./external-apps').request(W, t, url, frame).catch(() => {}),
     onVisibility: () => limiter.throttle(),
     blockingOf: url => blocker.blockingFor(P, url),
     blockingPaused: (wc, url) => blocker.pausedFor(P, wc, url),
@@ -394,9 +435,24 @@ function createWindow(P, { fill, body, bounds } = {}) {
   win.on('close', e => {
     visualizer.close(W, false);
     const editors = [...m.internalContents('docs'), ...m.internalContents('draw'), ...m.internalContents('chat'), ...[W.notesView?.webContents].filter(wc => wc && !wc.isDestroyed() && !wc.isCrashed())];
-    if (!W.docsSaved && editors.length) {
+    // §447: closing the last private window loses what it is still downloading. W.quiet: Epoch closes it (its profile
+    // locked, or is being deleted), and nothing may hold it open.
+    if (P.incognito && !quitting && !W.quiet && !W.downloadsDropped && windowsOf(P).length === 1 && downloads.of.has(P.id)) {
+      if (!dropDownloads(downloads.of(P).running(), 'Close', win)) { e.preventDefault(); return; }
+      W.downloadsDropped = true;
+    }
+    if (!W.docsSaved && (editors.length || m.mayLeavePages())) {
       e.preventDefault();
-      if (!W.docsLeaving) W.docsLeaving = require('./docs').beforeLeave(editors).then(ok => { W.docsLeaving = null; if (ok && !win.isDestroyed()) { W.docsSaved = true; win.close(); } else if (!ok) { quitting = false; quitSaved.clear(); /* §175: the next quit saves every window again */ if (!SMOKE && !SHOT && !win.isDestroyed()) require('electron').dialog.showMessageBox(win, { type: 'warning', message: 'A note could not be saved', buttons: ['OK'] }); } });
+      // the web pages first, for the owner may stay; then the notes and drawings save
+      W.docsLeaving ||= (async () => {
+        const left = W.quiet || await m.leavePages(undefined, () => focusWindow(W)) || W.quiet, ok = left && await require('./docs').beforeLeave(editors);
+        W.docsLeaving = null;
+        if (ok) { if (!win.isDestroyed()) { W.docsSaved = true; win.close(); } return; }
+        W.downloadsDropped = false; // it stays, so the next close asks about its downloads again
+        if (quitting) app.emit('quit-cancelled');
+        quitting = quitReady = false; quitSaved.clear(); // §175: the next quit saves every window again
+        if (left && !SMOKE && !SHOT && !win.isDestroyed()) require('electron').dialog.showMessageBox(win, { type: 'warning', message: 'A note could not be saved', buttons: ['OK'] });
+      })();
       return;
     }
     // 155: a reply's encrypted save still in flight finishes first (once per window, at most five seconds), or its last message is lost
@@ -406,15 +462,10 @@ function createWindow(P, { fill, body, bounds } = {}) {
       return;
     }
     require('./welcome-example').end(W);
-    clearTimeout(W.saveTimer); W.saveTimer = null;
-    if (P.incognito) return; // pass D1 (25.4): nothing of an incognito window is saved
-    // 27.3: quitting saves every window of P once; closing one of several leaves its tabs out
-    if (quitting) { if (!quitSaved.has(P.id)) { quitSaved.add(P.id); saveSession(P); } }
-    else saveSession(P, W);
-    for (const mod of [history, bookmarks]) {
-      try { if (mod.of.has(P.id)) { const s = mod.of(P); if (s.flush) s.flush(); } } catch (e) { process.stderr.write(`not saved: ${e.code || e.message}\n`); }
-    }
+    saveOnClose(W);
   });
+  // §447: Windows is signing out or shutting down and waits for no answer: save as a quit would, so the next launch is no crash
+  if (WINDOWS) win.on('session-end', () => { quitting = true; require('./launch-guard').quitting(); saveOnClose(W); require('./recovery').clean(P); });
   win.on('closed', () => closeWindow(W));
   layout(W);
   let later = [];
@@ -979,13 +1030,14 @@ let promptSeq = 0;
  * PROMPT_TIMEOUT_MS (or opts.timeoutMs) on screen, when opts.signal aborts, or at once when W is gone. The bar shows the
  * oldest card first, so a card's time starts when it reaches the screen; opts.onShow() runs then. timeoutMs 0 = no
  * timeout (the takeover-request card waits for the owner, 17.6.2).
- * @param {{kind:string, origin:string, text:string, choices:{id:string,label:string}[], safe:string}} req
+ * @param {{kind:string, origin:string, text:string, choices:{id:string,label:string}[], safe:string, gone?:string}} req
  * @param {{signal?:AbortSignal, timeoutMs?:number, onShow?:()=>void}} [opts]
  * @returns {Promise<string>}
  */
 function prompt(W, req, { signal, timeoutMs = PROMPT_TIMEOUT_MS, onShow, onValues } = {}) {
   const yielding = kind => kind === 'checkin' || kind === 'visualizer';
-  if (!alive(W) || (req.kind === 'visualizer' && W.prompts.size)) return Promise.resolve(req.safe);
+  if (!alive(W)) return Promise.resolve(req.gone ?? req.safe); // gone: the answer when there is no window to ask in
+  if (req.kind === 'visualizer' && W.prompts.size) return Promise.resolve(req.safe);
   return new Promise(resolve => {
     const id = 'p' + (++promptSeq);
     const onAbort = () => finish(req.safe);
@@ -1035,7 +1087,8 @@ function showMinimalStart(W) {
 }
 
 const BAD = { ok: false, error: 'bad-input' };
-const str = v => (typeof v === 'string' ? v.trim().slice(0, MAX_STR) : null);
+const str = (v, max = MAX_STR) => (typeof v === 'string' ? v.trim().slice(0, max) : null);
+const address = v => str(v, require('./pages/link-rules').MAX_URL + 1); // one too long is refused, never cut
 const posInt = v => (Number.isInteger(v) && v > 0 ? v : null);
 const normCmd = s => s.trim().toLowerCase().replace(/\s+/g, ' ');
 
@@ -1276,7 +1329,7 @@ function registerIpc() {
       const id = m.create({ url: 'about:blank', temporary: true }); focusShell(Wof(meta.profile), 'address'); return { ok: true, id };
     }
     if (url == null) return { ok: true, id: newTab(meta.W) };
-    const input = str(url);
+    const input = address(url);
     if (input == null) return BAD;
     const n = m.normalizeInput(input);
     if (!n.ok) return n;
@@ -1328,7 +1381,7 @@ function registerIpc() {
   handle('tabs:drag-end', ({ ids, gid, x, y, pinned }, { W }) => finishTabDrag(W, { ids, gid, x, y, pinned }));
 
   handle('nav:go', ({ input }, meta) => {
-    const m = M(meta), s = str(input);
+    const m = M(meta), s = address(input);
     if (s == null) return BAD;
     const n = m.normalizeInput(s);
     if (!n.ok) return n;
@@ -1507,19 +1560,24 @@ function registerIpc() {
   });
 }
 
+const reloadPage = (W, id) => (sidebar.focused(W) ? sidebar.action(W, 'reload') : W.tabs.reload(id));
 function buildMenu(target = focusedW()) {
   const on = fn => () => { const W = shortcutWindow || focusedW(); if (W && !W.welcomeModal && !W.feedbackModal) fn(W, W.profile); }, fsW = target;
   const onActive = fn => on(W => { const id = W.tabs.activeId(); if (id != null) fn(W, id); });
+  // §447: with every window closed these open one; `then` runs in it
+  const orOpen = (fn, then = () => {}) => () => { if (shortcutWindow || focusedW()) on(fn)(); else lastWindow().then(W => { if (W) return then(W); }).catch(() => {}); };
   const shortcuts = require('./shortcuts'), saved = fsW ? settings.of(fsW.profile).get('shortcuts') : {};
+  // a fixed key gives way to a command the owner put there
+  const spare = key => !Object.values(saved).includes(key) && { accelerator: key, visible: false, acceleratorWorksWhenHidden: true };
   const binding = id => ({ id: 'shortcut:' + id, visible: settings.aiOn() || !require('./command-list').find(c => c.c === id)?.ai, accelerator: !settings.aiOn() && require('./command-list').find(c => c.c === id)?.ai ? undefined : shortcuts.effective(id, saved) || undefined });
   menuProfile = fsW?.profile.id;
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
     { label: 'File', submenu: [
-      { label: 'New window', ...binding('/new window'), click: on((_W, P) => openNewWindow(P)) },
+      { label: 'New window', ...binding('/new window'), click: orOpen((_W, P) => openNewWindow(P)) },
       { label: 'New incognito window', click: on((_W, P) => incognito.open(profiles.base(P))) },
       { type: 'separator' },
-      { label: 'Open file…', accelerator: 'CmdOrCtrl+O', click: on(W => openFile(W)) }
+      { label: 'Open file…', accelerator: 'CmdOrCtrl+O', click: orOpen(openFile, openFile) }
     ] },
     { role: 'editMenu' }, // copy/paste need it on macOS
     { label: 'Help', submenu: [{ label: 'Take the tour', click: on(W => require('./welcome').tour(W)) }, ...(require('./feedback').configured() ? [{ label: 'Send feedback…', click: on(W => { require('./feedback').open(W).catch(() => {}); }) }] : [])] },
@@ -1532,7 +1590,7 @@ function buildMenu(target = focusedW()) {
     {
       label: 'Tab',
       submenu: [
-        { label: 'New tab', ...binding('/new'), click: on(requestNewTab) },
+        { label: 'New tab', ...binding('/new'), click: orOpen(requestNewTab) },
         { label: 'New incognito window', click: on(W => incognito.open(profiles.base(W.profile))) }, // pass D1: no shortcut
         { label: "Copy this page's link", ...binding('/copy link'), click: on(W => require('./tab-keys').copy(W)) },
         { label: 'Previous recent tab', ...binding('/previous tab'), click: on(W => W.tabs.cycleRecent(1)) },
@@ -1544,7 +1602,11 @@ function buildMenu(target = focusedW()) {
           const r = bookmarks.of(W.profile).bookmarkActive(id);
           if (r.choose) send(W, 'bookmarks:update', { choose: r.choose });
         }) },
-        { label: 'Reload page', ...binding('/reload'), click: onActive((W, id) => sidebar.focused(W) ? sidebar.action(W, 'reload') : W.tabs.reload(id)) } // not role:'reload', which reloads the shell
+        { label: 'Back', ...binding('/back'), click: onActive((W, id) => W.tabs.back(id)) },
+        { label: 'Forward', ...binding('/forward'), click: onActive((W, id) => W.tabs.forward(id)) },
+        { label: 'Reload page', ...binding('/reload'), click: onActive(reloadPage) }, // not role:'reload', which reloads the shell
+        ...(process.platform !== 'darwin' && spare('F5') ? [{ label: 'Reload page', ...spare('F5'), click: onActive(reloadPage) }] : []),
+        ...[1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap(n => (spare('CmdOrCtrl+' + n) ? [{ label: n === 9 ? 'Last tab' : 'Tab ' + n, ...spare('CmdOrCtrl+' + n), click: on(W => W.tabs.activateAt(n)) }] : []))
       ]
     },
     {
@@ -1569,7 +1631,7 @@ function buildMenu(target = focusedW()) {
         { label: 'Reading list', enabled: !fsW?.profile.incognito, click: on(W => W.tabs.openInternal('reading-list')) },
         { label: 'Task manager', click: on(W => W.tabs.openInternal('tasks')) },
         { label: 'Keyboard shortcuts', ...binding('/shortcuts'), click: on(W => focusShell(W, 'shortcuts')) },
-        { label: 'Settings', click: on(W => { openSettingsFor(W.profile).catch(() => {}); }) }, // no accelerator: pass 3 adds only the listed shortcuts
+        { label: 'Settings', ...binding('/settings'), click: on(W => { openSettingsFor(W.profile).catch(() => {}); }) },
         { label: 'Screenshot and ask', ...binding('/screenshot ask'), click: on(W => { require('./image-actions').screenshot(W).catch(() => {}); }) },
         { label: 'Make art', visible: settings.aiOn(), enabled: !fsW?.profile.incognito, click: on(W => require('./art').open(W)) },
         { label: 'Describe images on this page', visible: settings.aiOn(), enabled: !fsW?.profile.incognito, click: on(W => { require('./image-actions').describe(W).catch(() => {}); }) },
@@ -1582,7 +1644,8 @@ function buildMenu(target = focusedW()) {
         { label: 'Read aloud', ...binding('/read aloud'), click: on(W => require('./read-aloud').start(W).catch(() => {})) },
         { label: 'Downloads', ...binding('/downloads'), click: on(W => focusShell(W, 'downloads')) }
       ]
-    }
+    },
+    ...(process.platform === 'darwin' ? [{ role: 'windowMenu' }] : []) // ⌘M; on Windows its Close would take Ctrl+W from tabs
   ]));
 }
 
@@ -1885,6 +1948,7 @@ app.whenReady().then(async () => {
   }
   for (const [argv, cwd] of pendingInstances.splice(0)) secondInstance(argv, cwd);
   // --profile=<id> when it exists, else the last used; a declined Touch ID falls back to another unlocked profile
+  if (profiles.list().some(p => p.locked)) require('./launch-guard').asking();
   const P = await profiles.launchProfile(PROFILE_ARG);
   if (!P) {
     if (SMOKE || SHOT) return report({ ok: false, error: 'locked' });
@@ -1921,6 +1985,22 @@ app.whenReady().then(async () => {
   app.exit(1); // never run normal quit-time writers against a partial launch
 });
 
+// Sign-in and certificate cards wait for the owner without a clock, so a tab shows one of each kind at a time: the same
+// asker shares its answer, any other is turned away, and leaving the page takes the card down.
+const tabCards = new WeakMap(); // webContents -> Map(kind -> { asker, answer })
+function tabCard(wc, kind, asker, ask) {
+  const up = tabCards.get(wc) || tabCards.set(wc, new Map()).get(wc), now = up.get(kind);
+  if (now) return now.asker === asker ? now.answer : Promise.resolve(null);
+  const gone = new AbortController(), abort = () => gone.abort();
+  const leave = d => { if (d.isMainFrame && !d.isSameDocument) abort(); };
+  wc.once('destroyed', abort); wc.on('did-start-navigation', leave);
+  const answer = ask(gone.signal).finally(() => {
+    up.delete(kind);
+    if (!wc.isDestroyed()) { wc.removeListener('destroyed', abort); wc.removeListener('did-start-navigation', leave); }
+  });
+  up.set(kind, { asker, answer });
+  return answer;
+}
 // A site asking for a client (identity) certificate never gets one: Electron's default would send the first match.
 // §217: a site asking for a client certificate (work and government sign-ins) asks in its tab's window which one to send, or
 // none. Only the certificates' names reach the bar; Chromium remembers the answer for that site until Epoch quits.
@@ -1932,14 +2012,9 @@ app.on('select-client-certificate', (e, wc, url, list, callback) => {
   if (!W || !alive(W) || tabs.idOf(wc) == null) return answer();
   let host = ''; try { host = new URL(url).host; } catch {}
   const certs = list.slice(0, 20), name = c => [c.subjectName || c.subject?.commonName || 'Certificate', c.issuerName || c.issuer?.commonName].filter(Boolean).map(String).join(' · ').slice(0, 120);
-  const gone = new AbortController(), abort = () => gone.abort();
-  wc.once('destroyed', abort);
-  prompt(W, { kind: 'client-cert', origin: host.slice(0, 200), text: 'Choose a certificate to sign in',
+  tabCard(wc, 'client-cert', host, signal => prompt(W, { kind: 'client-cert', origin: host.slice(0, 200), text: 'Choose a certificate to sign in',
     choices: [...certs.map((c, i) => ({ id: 'cert:' + i, label: name(c) })), { id: 'none', label: 'Don’t use one' }], safe: 'none' },
-  { signal: gone.signal, timeoutMs: 0 }).then(choice => {
-    if (!wc.isDestroyed()) wc.removeListener('destroyed', abort);
-    answer(/^cert:\d+$/.test(choice) ? certs[Number(choice.slice(5))] : undefined);
-  });
+  { signal, timeoutMs: 0 }).then(choice => (/^cert:\d+$/.test(choice) ? certs[Number(choice.slice(5))] : undefined))).then(cert => answer(cert || undefined));
 });
 // §187: a site or proxy asking for HTTP authentication (basic or digest) asks in the bar of its tab's window. The user
 // name and password go from that card to Chromium only: never stored, logged, or shown to chat or agents. Pages outside
@@ -1949,18 +2024,15 @@ app.on('login', (e, wc, details, info, callback) => {
   if (!wc || wc.isDestroyed()) return callback();
   const P = require('./profiles').ofWebContents(wc), m = tabs.managerOf(wc), W = windowsOf(P).find(x => x.tabs === m);
   if (!W || !alive(W) || tabs.idOf(wc) == null) return callback();
-  let host = String(info?.host || ''); try { host = new URL(details?.url || '').host || host; } catch {}
-  if (info?.isProxy) host = String(info.host || 'proxy') + (info.port ? ':' + info.port : '');
-  const gone = new AbortController(), abort = () => gone.abort();
-  wc.once('destroyed', abort);
-  let given = null;
-  prompt(W, { kind: 'http-auth', origin: host.slice(0, 200), text: info?.isProxy ? 'Sign in to the proxy' : 'Sign in to this site',
-    choices: [{ id: 'signin', label: 'Sign in' }, { id: 'cancel', label: 'Cancel' }], safe: 'cancel' },
-  { signal: gone.signal, timeoutMs: 0, onValues: v => { given = v; } }).then(choice => {
-    if (!wc.isDestroyed()) wc.removeListener('destroyed', abort);
-    try { if (choice === 'signin' && given) callback(given.user, given.pass); else callback(); } catch {}
-    given = null;
-  });
+  let host = String(info?.host || ''), from = ''; try { const u = new URL(details?.url || ''); host = u.host || host; from = u.protocol; } catch {}
+  if (info?.isProxy) { host = String(info.host || 'proxy') + (info.port ? ':' + info.port : ''); from = 'proxy'; }
+  // a password typed for one part of a site (its realm), or for https, never answers another part, http or the proxy
+  tabCard(wc, 'http-auth', JSON.stringify([from, host, info?.scheme, info?.realm]), signal => {
+    let given = null;
+    return prompt(W, { kind: 'http-auth', origin: host.slice(0, 200), text: info?.isProxy ? 'Sign in to the proxy' : 'Sign in to this site',
+      choices: [{ id: 'signin', label: 'Sign in' }, { id: 'cancel', label: 'Cancel' }], safe: 'cancel' },
+    { signal, timeoutMs: 0, onValues: v => { given = v; } }).then(choice => (choice === 'signin' ? given : null));
+  }).then(given => { try { if (given) callback(given.user, given.pass); else callback(); } catch {} });
 });
 
 app.on('web-contents-created', (_e, wc) => {
@@ -2219,15 +2291,33 @@ async function finishTabDrag(W, { ids, gid, x, y, pinned } = {}) {
   return { ...res, mode: 'detach' };
 }
 
-let importsStopped = false;
+/** §447: running downloads, then every window's pages that object, may each keep Epoch open before anything closes. */
+async function mayQuit() {
+  if (!dropDownloads(downloads.running(), 'Quit')) return false;
+  for (const W of [...allW]) if (alive(W) && W.tabs && !await W.tabs.leavePages(undefined, () => focusWindow(W))) return false;
+  return require('./site-apps').mayLeave();
+}
+let quitAsking = false;
 app.on('before-quit', e => {
-  quitting = true; destroyDragGhost(); require('./launch-guard').quitting(); // §207: the owner quit; not a failed start
-  if (importsStopped) return;
+  if (quitReady) return; // 27.3: each profile's windows are saved once, all of them, as they close
   e.preventDefault();
-  importers.shutdown().catch(() => process.stderr.write('Import cleanup failed\n')).then(() => { importsStopped = true; app.quit(); }); // a failed cleanup must not block quitting; startup removes stale copies
-}); // 27.3: each profile's windows are saved once, all of them, as they close
+  if (quitAsking) return;
+  quitAsking = true;
+  mayQuit().catch(() => true).then(async ok => {
+    if (!ok) { app.emit('quit-cancelled'); if (!allW.size) reopenForSchedules(); return; } // the last window had closed already
+    quitting = true; destroyDragGhost(); require('./launch-guard').quitting(); // §207: the owner quit; not a failed start
+    await importers.shutdown().catch(() => process.stderr.write('Import cleanup failed\n')); // a failed cleanup must not block quitting; startup removes stale copies
+    quitReady = true; app.quit();
+  }).finally(() => { quitAsking = false; });
+});
 let scheduleTray;
 function clearScheduleTray() { scheduleTray?.destroy(); scheduleTray = null; }
+/** The last-used profile's window, opened first when every window is closed (§447: macOS keeps Epoch running then). */
+async function lastWindow() {
+  const P = profiles.lastUsed();
+  if (P && !Wof(P)) await profiles.open(P.id);
+  return Wof(P);
+}
 function reopenForSchedules() {
   const P = profiles.lastUsed();
   if (started && !allW.size && P) profiles.open(P.id).catch(() => {});

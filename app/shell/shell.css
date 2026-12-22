@@ -457,6 +457,8 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 :root.rail #railAddress svg { width: 14px; height: 14px; flex: none; fill: currentColor; color: var(--soft); }
 :root.rail :is(#railAddress, #newtab):hover { background: color-mix(in srgb, var(--fg) 10%, var(--bg)); color: var(--fg); }
 :root.rail :is(#railAddress, #newtab) span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* a long host keeps its end, the part that says whose site it is */
+:root.rail #railAddress span { direction: rtl; }
 :root.rail.rail-collapsed :is(#railAddress, #newtab) { width: 32px; height: 32px; justify-content: center; padding: 0; }
 :root.rail.rail-collapsed :is(#railAddress, #newtab) span { display: none; }
 /* one tab, label or pair per line; pinned tabs wrap into an icon grid at the top (27.6); the search button ends the list */

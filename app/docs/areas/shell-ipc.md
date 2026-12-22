@@ -19,6 +19,10 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§447. `mayQuit` asks downloads, windows and app windows before anything closes, and emits `quit-cancelled` when the owner stays. Whatever waits for a quit uses `launch-guard.onQuit`; cleanup listens to `will-quit`, never `before-quit`. New fixed keys go through `spare`, so an owner shortcut wins. Commands that make sense with no window use `orOpen`.
+
+§447. An app link gets one offer per page and type until the owner’s next click. Remembered sites open by themselves only for their own frames. Sign-in and certificate cards go through `tabCard`: one of each kind per tab, gone when the page leaves. Requests share a sign-in answer only when protocol, host, scheme and realm all match.
+
 §442. Feedback POSTs send `x-epoch-feedback` only when `cfg.feedbackKey` is configured (never an empty header) and pass `credentials: 'omit'` explicitly. Reports include the live update `channel` (`regular`, `early` or `manual`) from `updates.channel()` via `main.js` (also on private reports and in `metaLine`); `feedback:send` rejects caller-supplied `channel` and `buildPayload` ignores `input.channel`.
 
 §440. Settings edits the profile's custom voice style. Main limits it to 600 characters, strips controls
@@ -192,7 +196,7 @@ Settings → Outside agents lists the folders approved for each agent. Remove wi
 - [pages/epoch-aperture.svg](../../pages/epoch-aperture.svg) — Aperture E on the dark Epoch Browser plate, shared by packaging and the shell.
 - [pages/external-apps.js](../../pages/external-apps.js) — App handoffs live beside the site&#39;s other remembered permissions.
 - [pages/fonts.css](../../pages/fonts.css) — Geist 1.5.1, vercel/geist-font commit 3c80bfcc1ba4988ece0eda46a282e15d29e61bbf. License: fonts/OFL.txt.
-- [pages/link-rules.js](../../pages/link-rules.js) — Shared by Settings and main: ordered hostname rules, with no renderer or Electron authority.
+- [pages/link-rules.js](../../pages/link-rules.js) — Shared by Settings, the bar and main: ordered hostname rules and what counts as an address, with no renderer or Electron authority.
 - [pages/local-settings.js](../../pages/local-settings.js) — Settings checkbox for the profile site-time journal.
 - [pages/motion.css](../../pages/motion.css) — Styles for motion.
 - [pages/motion.js](../../pages/motion.js) — Explicit state-change motion; never observes DOM churn or holds up an action.

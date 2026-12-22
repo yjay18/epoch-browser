@@ -52,6 +52,19 @@ async function renderer() {
   const before = saved.length, dock = window.EpochChatList.install({ api, dock: true, rename() {}, remove() {}, status() {} });
   await dock.ready; dock.setOpen(true); dock.width(300, true); dock.closeDrawer(); assert.equal(saved.length, before, 'docked drawer never saves full-tab visibility');
 }
+// Text typed before its chat exists waits for the next New chat instead of vanishing when another chat opens.
+function newDraft() {
+  const source = fs.readFileSync(path.join(__dirname, '../pages/chat.js'), 'utf8'), from = source.indexOf('const drafts = new Map();');
+  const input = { value: '' }, attach = { replaceChildren() {} }, x = vm.createContext({ S: { chatId: null }, startingChat: null, selection: null, mention: null, ctxTimer: 0,
+    $: id => (id === 'input' ? input : attach), cancelAttachment() {}, renderSelection() {}, clearTimeout() {}, autosize() {}, previewContext() {} });
+  vm.runInContext(source.slice(from, source.indexOf('let opening = 0;', from)) + source.match(/function draftIn\(text\) \{[\s\S]*?\n\}/)[0], x);
+  const to = id => { vm.runInContext('switchComposer(' + JSON.stringify(id) + ')', x); x.S.chatId = id; };
+  input.value = 'half a question'; to('a'); assert.equal(input.value, ''); input.value = 'for a'; to(null); assert.equal(input.value, 'half a question');
+  vm.runInContext('draftIn("From the dock")', x); assert.equal(input.value, 'From the dock\nhalf a question');
+  to('a'); assert.equal(input.value, 'for a'); vm.runInContext('draftIn("From the dock")', x); assert.equal(input.value, 'for a');
+  to(null); assert.equal(input.value, 'From the dock\nhalf a question'); to(null); assert.equal(input.value, '', 'New chat on a new chat starts empty');
+  x.startingChat = { notes: ['a correction'] }; to(null); assert.equal(input.value, 'a correction', 'a note typed while its chat was starting is not lost');
+}
 (async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-chatui-'));
   try {
@@ -76,7 +89,7 @@ async function renderer() {
     const markup = symbols.symbol('voice-wave', 'currentColor'), dots = symbols.dots('voice-wave');
     assert.equal(new Set(dots.map(d => d[0])).size, 5); assert.ok(new Set([...new Set(dots.map(d => d[0]))].map(x => dots.filter(d => d[0] === x).length)).size >= 3);
     assert.match(markup, /fill="currentColor"/); assert.ok(!/<path|<use/.test(markup));
-    await renderer();
+    await renderer(); newDraft();
     console.log('w6 chatui self-check ok · menus, focus, drag/cancel/reset, shortcuts, profile/private persistence and waveform');
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

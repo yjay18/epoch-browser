@@ -658,7 +658,7 @@ function navigationPolicy(url, profile, personal = new Set(), { model = true, to
   }
   const size = [...data].length, sends = (model && (size + total > 200 || size + all > URL_TASK_TOTAL)) || variants.some(v => hasPersonal(v, personal));
   const ask = !approved.has(host) && (lists.alwaysAsk || []).some(site => matchesSite(host, site));
-  return { host, size, sends, reason: sends ? `sends data to ${host}` : ask ? `Always ask: ${host}` : '',
+  return { host, size, sends, ask, reason: sends ? `sends data to ${host}` : ask ? `Always ask: ${host}` : '',
     question: sends ? `Send data to ${host}?` : `Open ${host}?` };
 }
 // Shared by ghost/MCP boundaries too; ordinary owner browsing does not use this check.
@@ -666,6 +666,12 @@ function assertAgentSite(url, profile) {
   if (!/^https?:/i.test(url)) return;
   const policy = navigationPolicy(url, profile, new Set(), { model: false });
   if (policy.refused) throw fail('refused', policy.refused);
+}
+/** The host of a site the owner marked Always ask, unless `approved` already holds it; else ''. For outside agents, which have no gate. */
+function askSite(url, profile, approved) {
+  if (!/^https?:/i.test(url)) return '';
+  const policy = navigationPolicy(url, profile, new Set(), { model: false, approved });
+  return policy.ask ? policy.host : '';
 }
 // Navigation events are synchronous: hold only policy/data-sensitive jumps, then run the ordinary permission flow.
 function navigationGate(env, profile, jump, log) {
@@ -1179,7 +1185,7 @@ async function stepGate({ P, goal, limit, task, signal, also }) {
   const choices = [{ id: 'continue', label: `continue (+${STEPS.raise} steps${also ? ', raise cap' : ''})` }, { id: 'takeover', label: 'take over' }, { id: 'stop', label: 'stop' }];
   const choice = await holdOn(task.tk, 'steps', signal, async sg => {
     let c;
-    do c = await pc.prompt({ kind: 'steps', origin: 'Epoch agent', text: `paused · this task reached its ${limit}-step cap${cap} · ${spent} so far`, choices, safe: 'later' }, { signal: sg });
+    do c = await pc.prompt({ kind: 'steps', origin: 'Epoch agent', text: `paused · this task reached its ${limit}-step cap${cap} · ${spent} so far`, choices, safe: 'later', gone: 'stop' }, { signal: sg });
     while (c === 'later' && !sg.aborted);
     return c;
   });
@@ -1343,7 +1349,7 @@ function runLoop({ goal, notes = [], prior = [], page, log = () => {}, confirm, 
         : ' You work on the visible screen: the user sees every step and may take over.';
       messages = [...prior.flatMap(x => [{ role: 'user', content: x.q }, { role: 'assistant', content: x.a }]), { role: 'user', content: `Goal: ${goal}\n\n${where}${ghostNote}${lab?' Lab is on for this task.':''}` }];
       if (P?.dir && !P.incognito) await require('./memories').of(P).ready;
-      skillSession = require('./skills').session(P,{goal,lab,doDevtools:!routine,browserOnly:routine,signal:sig,dispatch:(name,input)=>runTool(name,input,{env,log:say,confirm,guard,jump,tk,settle})});
+      skillSession = require('./skills').session(P,{goal,lab,doDevtools:!routine,browserOnly:routine,held:true,signal:sig,dispatch:(name,input)=>runTool(name,input,{env,log:say,confirm,guard,jump,tk,settle})});
       skillSession.state.taskId=tk.id;
       if (voiceTainted === true) skillSession.state.tabTainted = skillSession.state.dashboardTainted = skillSession.state.viewTainted = true;
       const writtenDocs = new Map();
@@ -2015,7 +2021,7 @@ function register(ctx) {
   ctx.handle('ai:set-model', (p, { profile } = {}) => setModel(p, profileOr(profile)), 'both');
 }
 
-module.exports = { plan, planSteps, networkCode, isBusy: P => busy.has(P?.id), assertAgentSite, safeLabel, NO_KEY_MESSAGE, NO_MODEL_MESSAGE, MODELS, MAX_STEPS, STEPS, READ_PAGE_JS, USE_TAB, BACKGROUND, hasKey, ask, run, quick, quickIntent, frontId, stepWords, tldr, oneShot, compact, sizeOf,
+module.exports = { plan, planSteps, networkCode, isBusy: P => busy.has(P?.id), assertAgentSite, askSite, safeLabel, NO_KEY_MESSAGE, NO_MODEL_MESSAGE, MODELS, MAX_STEPS, STEPS, READ_PAGE_JS, USE_TAB, BACKGROUND, hasKey, ask, run, quick, quickIntent, frontId, stepWords, tldr, oneShot, compact, sizeOf,
   toChat, keepExtra, stepSettings, browserTools, setProvider, setKeySource, setGhost, setLogin, keyFor: getKey, siteOf, currentProvider, keySlot, parseMentions, register, agentDefault, providers: PROVIDERS };
 
 // node agent.js --selftest : tool loop, risky-click confirm, request shape, retry, step limit,
@@ -2317,7 +2323,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
       { action: 'click', target: 'Buy elsewhere', reason: '"Buy" may make a purchase, send, publish or delete something' },
       { action: 'form', target: 'the form', reason: 'fill a form on shop.test' }
     ]);
-    assert.deepEqual(navs, ['https://shop.test/b', 'https://news.ycombinator.com/item?id=1', 'https://shop.test/c'], 'plain new sites never ask');
+    assert.deepEqual(navs, ['https://shop.test/b', 'https://news.ycombinator.com/item?id=1', 'http://shop.test/c'], 'plain new sites never ask');
     const res2 = id => seen2.flatMap(m => (Array.isArray(m.content) ? m.content : [])).find(b => b.tool_use_id === id);
     assert.equal(JSON.parse(res2('n2').content).ok, true);
     assert.ok(!res2('n2').is_error && !res2('c2').is_error && res2('y2').is_error);
@@ -3425,7 +3431,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     const big = 'x'.repeat(30000), bigPage = { ...page, exec: async () => ({ url: 'https://shop.test/p', title: 'P', text: big, clickables: [] }) };
     let biggest = 0; loops = 0;
     agentCfg = { steps: 40, checkIn: 0 };
-    register({ handle: () => {}, notify: () => {}, prompt: () => Promise.resolve('stop') });
+    register({ handle: () => {}, notify: () => {}, prompt: req => Promise.resolve(req.gone ?? req.safe) }); // no window left: the step cap stops the task
     setProvider({ ...looper, complete: req => { biggest = Math.max(biggest, JSON.stringify(req.messages).length); return looper.complete(req); } });
     assert.equal((await run({ goal: 'read a lot', page: bigPage, log, confirm, inTab: true })).error, 'step-limit');
     assert.ok(biggest < 40 * 1000 + KEEP_READS * 31000, `each request stays small: ${biggest} chars after 40 page reads of 30 000`);
@@ -3658,7 +3664,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
       instantSettings.set('agentSites', { neverOpen: blocked ? ['redirect.test'] : [], alwaysAsk: blocked ? [] : ['redirect.test'] });
       fakeM.pageFor = id => ({ ...handleOf(id), navigate: async url => {
         const record = T48.recs.get(id);
-        if (url === 'https://first.test/') { record.gate('https://redirect.test/'); return { ok: false, error: 'load-failed' }; }
+        if (url === 'http://first.test/') { record.gate('https://redirect.test/'); return { ok: false, error: 'load-failed' }; }
         return { ok: true, url };
       } });
       await quick({ text: 'open first.test', profile: instantProfile, confirm: async () => false });

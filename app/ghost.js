@@ -168,8 +168,13 @@ function ghostTool(op, a) {
       [names(h.el)[0], h.context].filter(Boolean).map(n => clean(n).slice(0,60)).join(' · ')) };
     return { el:first.el };
   }
+  // Components keep controls in shadow roots: look inside the open ones, and climb out through their hosts.
+  const deep = (x, y) => { let el = document.elementFromPoint(x, y); for (let inner; (inner = el?.shadowRoot?.elementFromPoint(x, y)) && inner !== el;) el = inner; return el; };
+  const outer = el => el.getRootNode().host;
+  const up = (el, selector) => { for (let n = el; n; n = outer(n)) { const hit = n.closest(selector); if (hit) return hit; } return null; };
+  const holds = (el, inner) => { for (let n = inner; n; n = outer(n)) if (el.contains(n)) return true; return false; };
   const blocked = el => {
-    const form = el.form || el.closest('form');
+    const form = el.form || up(el, 'form');
     return secret(desc(el)) || clickNames(el).some(n => PAY.test(n)) || (form && Array.from(form.elements).some(f => card(desc(f))));
   };
   const sensitive = el => blocked(el) || (el.control && blocked(el.control)) ||
@@ -228,10 +233,10 @@ function ghostTool(op, a) {
   }
   function target() {
     if (Number.isFinite(a.x) && Number.isFinite(a.y)) {
-      const x = a.x * k, y = a.y * k, el = document.elementFromPoint(x, y);
+      const x = a.x * k, y = a.y * k, el = deep(x, y);
       if (!el) return { ok:false, error:'not-found', message:'nothing there · take a new screenshot' };
       if (/^I?FRAME$/.test(el.tagName)) return { ok:false, error:'frame', message:'that point is inside a frame · use request_takeover' };
-      return { el, act:el.closest(CLICKABLE) || el, x, y };
+      return { el, act:up(el, CLICKABLE) || el, x, y };
     }
     const usable = el => !el.matches(':disabled,[aria-disabled=true]') && !(el.control && ready(el.control) && el.control.matches(radio + ',input[type=checkbox]'));
     // controls a hover revealed (CSS :hover never applies to synthetic events, so they stay hidden) count in the hovered card
@@ -249,8 +254,10 @@ function ghostTool(op, a) {
     if (sensitive(t.act) || sensitive(t.el)) return REFUSED;
     if (op === 'click' && a.real) { // §422: Epoch clicks this spot with real input next, so it must land on this control
       if (t.act.matches('input[type=file]') || t.act.control?.type === 'file') return { ok:false, error:'refused', message:'use ghost_upload for files' };
-      const hit = document.elementFromPoint(t.x, t.y);
-      return hit && t.act.contains(hit) ? { ok:true, x:t.x, y:t.y, clicked:label(t.act) } : { ok:false, error:'covered', message:'something covers it · take a new screenshot' };
+      // a component whose inside is closed to Epoch and that has no name could be anything, a Pay button included
+      if (t.act.localName.includes('-') && !t.act.shadowRoot && !clickNames(t.act).length) return { ok:false, error:'refused', message:'cannot tell what this control does · use request_takeover' };
+      const hit = deep(t.x, t.y);
+      return hit && holds(t.act, hit) ? { ok:true, x:t.x, y:t.y, clicked:label(t.act) } : { ok:false, error:'covered', message:'something covers it · take a new screenshot' };
     }
     move(t.el, t.x, t.y);
     if (op === 'hover') {
@@ -453,9 +460,10 @@ function thumbRound() {
  * New ghost tab -> its handle (shaped like tabs.pageFor, plus report/setCost and the MCP tools).
  * ownerKind 'agent' is capped per task (taskCount, else the owner's live ghosts) at settings ghost.cap; plugin/mcp are not.
  * isolated omitted = the settings default (ghost.session); space omitted = the current space.
+ * sites (outside agents) = the Always ask hosts the owner allowed so far; a jump to any other one is held.
  * onEnd(reason) runs once when the ghost goes away: 'closed' (handle/close), 'stop' (owner), 'takeover', 'gone'.
  */
-function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, profile, visibleAgentTab = false, embedded = false, manager, window, scheduled = false } = {}) {
+function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, profile, visibleAgentTab = false, embedded = false, manager, window, scheduled = false, sites = null } = {}) {
   const P = profile || fallbackP(), win = window || ctx && winOf(P);
   if (!win && !(scheduled && !P.incognito && !P.locked && ownerKind === 'agent')) throw codeErr('internal', 'no window yet');
   if (!embedded && ownerKind === 'agent' && require('./settings-store').of(P).get('backgroundAgent')?.enabled === false) throw codeErr('refused', 'Background agent is off');
@@ -482,7 +490,7 @@ function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, p
     contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, disableDialogs: true, nodeIntegrationInSubFrames: true, additionalArguments: require('./streaming').pageArgs(true, P?.incognito === true),
     disableHtmlFullscreenWindowResize: true } }); // pass FS: a ghost's page in full screen never takes the window full screen
   const g = { id: ++seq, profile: P, manager: manager || (scheduled ? null : T(P)), window, owner: who, ownerKind, space: sp, isolated: pick.isolated, step: '', cost: 0, url: '', title: '',
-    visibleAgentTab, embedded, view, wc: view.webContents, ses, twin, hold, gate: null, listeners: [], onEnd: typeof onEnd === 'function' ? onEnd : null, capturing: false };
+    visibleAgentTab, embedded, sites, view, wc: view.webContents, ses, twin, hold, gate: null, listeners: [], onEnd: typeof onEnd === 'function' ? onEnd : null, capturing: false };
   try { require('./profiles').tag(g.wc, P); } catch {} // 17.3.2: every WebContents Epoch makes names its profile
   g.closed = new Promise((_, reject) => { g.kill = reject; });
   g.closed.catch(() => {});
@@ -509,15 +517,18 @@ function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, p
 function wire(g) {
   require('./page-document').track(g.wc);
   const wc = g.wc, on = (ev, fn) => { wc.on(ev, fn); g.listeners.push([ev, fn]); };
-  on('did-navigate', (_e, url, httpResponseCode) => { g.httpStatus = httpResponseCode; g.url = url; emitSoon(); });
+  on('did-navigate', (_e, url, httpResponseCode) => { g.httpStatus = httpResponseCode; g.url = url; g.replay?.wake(); emitSoon(); });
   on('did-navigate-in-page', (_e, url, main) => { if (main) { g.url = url; emitSoon(); } });
   on('page-title-updated', (_e, t) => { g.title = clip(t, 200); emitSoon(); });
   // web pages only; while a caller holds a gate (agent.run), it decides every main-frame navigation and redirect
   const guard = (e, url) => {
     const u = e.url || url;
+    if (e.isMainFrame === false && /^(?:data|blob):/i.test(u)) return; // §447: a preview the page built inside itself
     if (!/^https?:/i.test(u)) { if (require('./external-apps').classify(u)) g.externalRefusal = require('./external-apps').OWNER; e.preventDefault(); return; }
     if (g.gate && e.isMainFrame !== false) { if (!g.gate(u)) e.preventDefault(); return; }
-    try { require('./agent').assertAgentSite(u, g.profile); } catch { e.preventDefault(); }
+    try { require('./agent').assertAgentSite(u, g.profile); } catch { e.preventDefault(); return; }
+    // an outside agent has no gate: a jump to a site marked Always ask waits for its next call, which asks the owner first
+    if (g.sites && g.shownAs == null && e.isMainFrame !== false && require('./agent').askSite(u, g.profile, g.sites)) { e.preventDefault(); g.heldUrl = u; }
   };
   on('will-navigate', guard);
   on('will-redirect', guard);
@@ -569,6 +580,8 @@ function handleOf(g) {
     isHome: false,
     /** set once the owner kept it as a normal tab at hand back: the visible tab it is (takeover brings that forward) */
     get tabId() { return g.kept || g.visibleAgentTab ? g.shownAs : g.viewerTabId; },
+    /** The Always ask address a jump was held at, once ('' = none). */
+    held() { const url = g.heldUrl || ''; g.heldUrl = ''; return url; },
     usesVisibleTab: (id, manager) => g.visibleAgentTab && ghosts.has(g.id) && g.shownAs === id && g.manager === manager,
     set tabId(id) { g.viewerTabId = id; },
     document: () => require('./page-document').track(wc).token,

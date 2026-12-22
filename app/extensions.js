@@ -43,7 +43,8 @@ function clean(list) {
     if (!x || !crx.ID_RE.test(x.id) || out.some(y => y.id === x.id) || out.length >= MAX_ITEMS) continue;
     if (x.kind !== 'store' && !(x.kind === 'unpacked' && typeof x.path === 'string' && path.isAbsolute(x.path))) continue;
     out.push({ id: x.id, kind: x.kind, ...(x.kind === 'unpacked' ? { path: x.path } : {}), enabled: x.enabled !== false, pinned: x.pinned === true,
-      name: typeof x.name === 'string' ? x.name.slice(0, 80) : x.id, version: typeof x.version === 'string' ? x.version.slice(0, 40) : '' });
+      name: typeof x.name === 'string' ? x.name.slice(0, 80) : x.id, version: typeof x.version === 'string' ? x.version.slice(0, 40) : '',
+      ...(typeof x.declined === 'string' ? { declined: x.declined.slice(0, 40) } : {}) });
   }
   return out;
 }
@@ -917,6 +918,7 @@ if (require.main === module) {
   for (const bad of [{ id: 'nope', kind: 'store' }, { id: A, kind: 'unpacked' }, { id: A, kind: 'unpacked', path: 'rel/dir' }, { id: A, kind: 'web' }, null, 'x'])
     assert.deepEqual(clean([bad]), [], JSON.stringify(bad));
   assert.equal(clean(Array.from({ length: 150 }, (_, i) => ({ id: [...i.toString(16).padStart(32, '0')].map(c => String.fromCharCode(97 + parseInt(c, 16))).join(''), kind: 'store' }))).length, MAX_ITEMS);
+  assert.equal(clean([{ id: B, kind: 'store', version: '1.0', declined: '2.0' }])[0].declined, '2.0', 'a refused update stays refused after a restart');
   assert.deepEqual(clean([{ id: B, kind: 'store' }])[0], { id: B, kind: 'store', enabled: true, pinned: false, name: B, version: '' }, 'defaults: on, not pinned');
   assert.equal(reachOf({ manifest_version: 3, host_permissions: ['<all_urls>'] }), 'it can read and change everything on every site');
   assert.equal(reachOf({ manifest_version: 3, content_scripts: [{ matches: ['https://*/*'] }] }), 'it can read and change everything on every site');

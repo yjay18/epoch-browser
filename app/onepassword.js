@@ -826,7 +826,7 @@ function register(ctx) {
     }
     if (app && !quitHookBound) {
       quitHookBound = true;
-      app.on('before-quit', () => clearCache());
+      app.on('will-quit', () => clearCache());
     }
   } catch {}
 }

@@ -187,7 +187,7 @@ async function main() {
   for (let i = 0; i < 20; i++) { const rec = require('../plugin-host').make(P, 'fixture', 'background'); rec.view.webContents.close(); rec.close(); assert.equal(contents.size, start); }
   assert.equal(unhandled, 20, 'external Home destruction unregisters every plugin protocol handler'); plugins.of = of; electron.session.fromPartition = partition;
   media.capabilities = capabilities; capture.capture = originalCapture; look.attach = attach; spaces.prepare = prepare; sidebar.sessionFor = originalSession;
-  context.app.emit('before-quit'); memory._setDelays(null); sidebar.dispose(W); W.tabs.dispose(); W.shellView.webContents.close();
+  context.app.emit('will-quit'); memory._setDelays(null); sidebar.dispose(W); W.tabs.dispose(); W.shellView.webContents.close();
   console.log('w6 memory self-check ok · every process, unique totals, fake-clock grace periods, exceptions and 20 surface lifecycle cycles');
 }
 main().catch(e => { console.error(e); process.exitCode = 1; }).finally(() => { for (const wc of contents) wc.close(); fs.rmSync(root, { recursive: true, force: true }); });

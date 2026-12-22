@@ -208,7 +208,7 @@ function fillReply(node, m) {
     if (S.busy) return;
     const previous = S.chatId, request = S.messages.filter(x => x.role === 'user').at(-1)?.text;
     if (!previous || !request) return;
-    button.disabled = true; if (!await newChat()) { button.disabled = false; return; } S.continueFrom = previous; $('input').value = request;
+    button.disabled = true; if (!await newChat()) { button.disabled = false; return; } S.continueFrom = previous; keepDraft('new', $('input').value, mention?.take()); $('input').value = request;
     await send(); $('input').focus();
   }, node, m.id === S.messages.at(-1)?.id), ...(live ? [live] : []), ...(note ? [el('p', 'note' + (m.error ? ' err' : ''), note)] : []), el('p', 'meta mono', metaOf(m)));
   if (consentFocus?.isConnected) consentFocus.focus({ preventScroll: true });
@@ -247,9 +247,9 @@ async function loadList() {
   const r = await call(api.list($('search').value));
   if (!r.ok) return;
   S.chats = r.chats;
-  $('kept').textContent = r.store === 'locked' ? 'Chats not saved · protected storage unavailable'
+  $('kept').textContent = r.store === 'locked' ? 'Chats not saved · protected storage unavailable' : r.store === 'unsaved' ? 'Chats not saved'
     : r.store === 'reset' ? 'Older chats could not be read' : r.retention === 'never' ? 'Chats not saved' : '';
-  $('kept').classList.toggle('err', r.store === 'locked');
+  $('kept').classList.toggle('err', r.store === 'locked' || r.store === 'unsaved');
   renderList();
 }
 function renderList() {
@@ -315,11 +315,12 @@ function switchComposer(id) {
     departedReplies.set(S.chatId, S.live.messageId);
     if (departedReplies.size > 20) departedReplies.delete(departedReplies.keys().next().value);
   }
-  keepDraft(S.chatId, [...(startingChat?.notes || []), $('input').value].filter(Boolean).join('\n'), mention?.take());
+  // 'new': text typed before its chat exists. It waits while another chat is open; New chat pressed on a new chat starts empty.
+  keepDraft(S.chatId || ((id || startingChat) && 'new'), [...(startingChat?.notes || []), $('input').value].filter(Boolean).join('\n'), mention?.take());
   S.nonce = '';
   startingChat = null;
-  const saved = drafts.get(id);
-  drafts.delete(id);
+  const saved = drafts.get(id || 'new');
+  drafts.delete(id || 'new');
   mention?.reset(saved?.tokens);
   $('input').value = saved?.text || '';
   clearTimeout(ctxTimer); $('attach').replaceChildren(); $('attach').hidden = true;
@@ -379,7 +380,10 @@ async function openChat(id, inserted = false, turn = null) {
   $('input').focus();
   return true;
 }
-function draftIn(text) { if (typeof text === 'string' && text && !$('input').value) { $('input').value = text.slice(0, 16000); autosize(); } }
+function draftIn(text) { // a kept new-chat draft follows the text this one came with
+  if (typeof text !== 'string' || !text || S.chatId && $('input').value) return;
+  $('input').value = [text.slice(0, MAX_MESSAGE), $('input').value].filter(Boolean).join('\n'); autosize();
+}
 async function newChat() {
   const request = ++opening;
   let bound = true;
@@ -407,7 +411,8 @@ async function newChat() {
 }
 // Main awaits this result before moving the docked conversation's research tabs.
 window.epochShowChat = async ({ chatId, draft }) => {
-  const ok = chatId ? await openChat(chatId) : await newChat();
+  // a new chat the owner already typed in stays as it is: the draft that arrives goes above that text
+  const ok = chatId ? await openChat(chatId) : !S.chatId && !startingChat && !!$('input').value || await newChat();
   if (ok) draftIn(draft);
   return ok === true;
 };
@@ -770,7 +775,7 @@ function listen() {
       renderLog(); loadList(); return;
     }
     if (d.kind === 'title' && d.chatId === S.chatId) $('title').textContent = d.title;
-    if (d.kind === 'dashboard-context') { if(S.busy)return status('Stop the current reply before changing dashboards',true);if(!await newChat())return;dashboardContext(d.id,d.name);if(d.request)$('input').value=d.request;$('input').focus();return; }
+    if (d.kind === 'dashboard-context') { if(S.busy)return status('Stop the current reply before changing dashboards',true);if(!await newChat())return;dashboardContext(d.id,d.name);if(d.request){keepDraft('new',$('input').value,mention?.take());$('input').value=d.request;}$('input').focus();return; }
     if(d.kind==='dashboard-detached'&&d.chatId===S.chatId)dashboardContext();
     if(d.kind==='dashboard-attached'&&d.chatId===S.chatId)dashboardContext(d.dashboardId,d.dashboardName);
     if (d.kind === 'start' && (d.fromBar || d.nonce && d.nonce === S.nonce)) { // our own send: adopt the chat and show both turns

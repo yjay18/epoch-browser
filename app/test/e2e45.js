@@ -61,7 +61,7 @@ module.exports = async function pass45(h) {
   check('plain text in the command box searches the web, never the agent or chat', !!await until(() => urlOf(F) === 'https://search.test/?q=dot%20art%20please')
     && asked.length === 0 && await S(`document.querySelector('#agent').hidden`) && !mainExports.dockOpen(), { url: urlOf(F), asked: asked.length });
   await S(`run('example.test/page')`);
-  check('an address in the command box opens it', !!await until(() => /^https:\/\/example\.test\/page/.test(urlOf(F) || '')), urlOf(F));
+  check('an address in the command box opens it', !!await until(() => /^http:\/\/example\.test\/page/.test(urlOf(F) || '')), urlOf(F));
   await S(`(a => { a.focus(); a.value = 'kumquat jam'; a.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return true; })(document.querySelector('#cmd'))`);
   check('Enter on plain text in the bar searches', !!await until(() => urlOf(F) === 'https://search.test/?q=kumquat%20jam') && asked.length === 0, urlOf(F));
   await S(`document.activeElement.blur(); true`);

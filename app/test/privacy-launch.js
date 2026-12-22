@@ -166,7 +166,7 @@ async function testBlockerScheduleWhenOff() {
 
     const B = mod.exports;
     B.register({ root: dir, isTest: true, handle() {} });
-    for (let i = 0; i < 60 && B.status().source === 'domains'; i++) {
+    for (let i = 0; i < 1200 && B.status().source === 'domains'; i++) { // reading the shipped lists takes seconds on a busy computer
       await new Promise(r => setTimeout(r, 50));
     }
     assert.notEqual(B.status().source, 'domains', 'blocker loaded shipped engine');

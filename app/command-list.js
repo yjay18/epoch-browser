@@ -1,5 +1,6 @@
 // Shared names and help for the bar and the model's command index.
 'use strict';
+const epochMac = (typeof process !== 'undefined' ? process.platform : (window.epoch?.platform || window.epochInternal?.platform)) === 'darwin';
 const EpochCommands = [
   { c: '/feedback', d: 'Send feedback', secret: true, group: 'Help', feedback: true },
   { c: '/tour', d: 'Take the tour', secret: true, group: 'Help' },
@@ -13,6 +14,8 @@ const EpochCommands = [
   { c: '/summarise video', d: 'Summarise video', secret: true },
   { c: '/shortcuts', d: 'Keyboard shortcuts', secret: true, shortcut: 'CmdOrCtrl+/' , group: 'Help' },
   { c: '/location', d: 'Open location', secret: true, shortcut: 'CmdOrCtrl+L' },
+  { c: '/back', d: 'Back', secret: true, shortcut: epochMac ? 'CmdOrCtrl+[' : 'Alt+Left', shortcutFallback: true, group: 'Page' },
+  { c: '/forward', d: 'Forward', secret: true, shortcut: epochMac ? 'CmdOrCtrl+]' : 'Alt+Right', shortcutFallback: true, group: 'Page' },
   { c: '/find', d: 'Find in page', secret: true, shortcut: 'CmdOrCtrl+F', group: 'Page' },
   { c: '/bookmark', d: 'Bookmark this page', secret: true, shortcut: 'CmdOrCtrl+D', group: 'Reading' },
   { c: '/copy link', d: "Copy this page's link", secret: true, shortcut: 'CmdOrCtrl+Shift+C', shortcutFallback: true, group: 'Tabs' },
@@ -22,7 +25,7 @@ const EpochCommands = [
   { c: '/zoom in', d: 'Zoom in', secret: true, shortcut: 'CmdOrCtrl+Plus', group: 'Page' },
   { c: '/zoom out', d: 'Zoom out', secret: true, shortcut: 'CmdOrCtrl+-', group: 'Page' },
   { c: '/zoom reset', d: 'Actual size', secret: true, shortcut: 'CmdOrCtrl+0', group: 'Page' },
-  { c: '/fullscreen', d: 'Full screen', secret: true, shortcut: (typeof process !== 'undefined' ? process.platform : (window.epoch?.platform || window.epochInternal?.platform)) !== 'darwin' ? 'F11' : 'CmdOrCtrl+Ctrl+F', group: 'Page' },
+  { c: '/fullscreen', d: 'Full screen', secret: true, shortcut: epochMac ? 'CmdOrCtrl+Ctrl+F' : 'F11', group: 'Page' },
   { c: '/devtools', d: 'Developer tools', secret: true, shortcut: 'CmdOrCtrl+Alt+I', group: 'Page' },
   { c: '/start', d: 'Start page settings', secret: true },
   { c: '/space delete', d: 'Delete a space', opt: 'space', secret: true, changes: true },
@@ -283,7 +286,7 @@ const EpochCommands = [
     secret: true
   },
   {
-    c: '/settings',
+    c: '/settings', shortcut: 'CmdOrCtrl+,', shortcutFallback: true,
     d: 'Open settings'
   },
   {c:'/capture',d:'Capture to inbox',secret:true},

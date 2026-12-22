@@ -71,6 +71,8 @@ module.exports = async h => {
         (!PB || !fs.existsSync(path.join(PB.dir, 'Workspaces/native/data.json'))),
       r
     );
+    r = await invoke('lab:write', W(tab), { workspace: 'native', path: 'DATA.json', text: '', create: true });
+    check('5c Create file never empties one that is there', !r.ok && /already exists/.test(r.message) && fs.readFileSync(path.join(root, 'data.json'), 'utf8') === '{"value":42}', r);
     for (const path of ['../vault.bin', '../../Library/data', '/etc/passwd', '.ssh/id']) {
       r = await invoke('lab:read', W(tab), { workspace: 'native', path });
       check('5c Files refuses ' + path, !r.ok, r);

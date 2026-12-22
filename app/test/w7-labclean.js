@@ -103,7 +103,7 @@ try {
   assert.ok(!fs.existsSync(path.join(startup.dir, 'Workspaces/expired')), 'startup sweeps unopened profiles');
   settings.set('lab', { retention: '7d' }); assert.ok(!fs.existsSync(path.join(prefP.dir, 'Workspaces/old')), 'setting changes sweep immediately');
   workspace(prefP, 'daily'); daily(); assert.ok(!fs.existsSync(path.join(prefP.dir, 'Workspaces/daily')), 'daily sweep');
-  events['before-quit'](); assert.ok(cleared);
+  events['will-quit'](); assert.ok(cleared);
   } finally { Date.now = realNow; global.setInterval = interval; global.clearInterval = clear; }
   console.log('w7-labclean self-check ok');
 } finally { fs.rmSync(tmp, { recursive: true, force: true }); }

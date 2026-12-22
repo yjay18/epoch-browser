@@ -138,12 +138,16 @@ async function swapping() {
     a.equal(swapped, true); a.equal(response.status, 403, '#3: temporary parent symlink must not serve the outside descriptor');
     a.equal(await response.text(), ''); a.equal(closed, true, 'rejected descriptor closes');
   } finally { fs.promises.open = open; }
-  // Even an in-root symlink component is refused, including the final component.
-  fs.symlinkSync(child, path.join(A, 'alias'));
-  for (const target of [path.join(A, 'alias/secret.html'), path.join(A, 'link.html')]) {
-    if (target.endsWith('link.html')) fs.symlinkSync(path.join(child, 'secret.html'), target);
-    a.equal((await serve(new Request(url(target)))).status, 403, 'all symlink components refused');
-  }
+  // §447: a link that stays in the folder opens the file it leads to; one that leaves it is refused.
+  const ask = name => serve(new Request(url(path.join(A, name)))), alias = path.join(A, 'alias');
+  fs.symlinkSync(child, alias); fs.symlinkSync(path.join(child, 'secret.html'), path.join(A, 'link.html'));
+  fs.symlinkSync(B, path.join(A, 'away')); fs.symlinkSync(path.join(B, 'secret.html'), path.join(A, 'away.html'));
+  for (const name of ['alias/secret.html', 'link.html']) a.equal(await (await ask(name)).text(), 'inside', name);
+  for (const name of ['away/secret.html', 'away.html']) a.equal((await ask(name)).status, 403, name + ' leaves the folder');
+  // A link pointed elsewhere while it opens cannot change what was checked.
+  fs.promises.open = async (...args) => { fs.unlinkSync(alias); fs.symlinkSync(B, alias); return open(...args); };
+  try { a.equal(await (await ask('alias/secret.html')).text(), 'inside', 'a link moved during the open still serves the checked file'); } finally { fs.promises.open = open; }
+  a.equal((await ask('alias/secret.html')).status, 403, 'and is refused from then on');
   const r = await serve(new Request(url(path.join(child, 'secret.html')))); a.equal(await r.text(), 'inside');
 }
 async function adapter() {
@@ -178,7 +182,7 @@ async function peeking() {
     m.close(source, { quiet: true }); m.navigate(id, secret); await tick();
     a.notEqual(m.viewOf(id), view); a.equal(local.isSession(m.wcOf(id).session), true);
     a.equal(await status(m.wcOf(id).session, secret), 200, 'promoted tab can owner-open a file after source closes');
-  } finally { nav.dispose(W); app.emit('before-quit'); blocker.watch = watch; safe.watch = safeWatch; }
+  } finally { nav.dispose(W); app.emit('will-quit'); blocker.watch = watch; safe.watch = safeWatch; }
 }
 async function restoringMoves() {
   for (const target of [own, 'https://restoring.test/']) for (const action of ['refresh', 'navigate', 'boundary', 'close', 'dispose']) {

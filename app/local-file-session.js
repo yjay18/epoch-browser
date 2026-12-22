@@ -10,11 +10,15 @@ const files = require('./local-files');
 const sessions = new WeakSet();
 const TYPES = {
   html: 'text/html', htm: 'text/html', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', json: 'application/json',
-  svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif',
-  mp4: 'video/mp4', webm: 'video/webm', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', wasm: 'application/wasm',
+  xml: 'application/xml', xhtml: 'application/xhtml+xml', xht: 'application/xhtml+xml', csv: 'text/csv', log: 'text/plain', yml: 'text/plain', yaml: 'text/plain', toml: 'text/plain', ini: 'text/plain', vtt: 'text/vtt', srt: 'text/plain',
+  svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp', ico: 'image/x-icon',
+  mov: 'video/quicktime', m4v: 'video/mp4', m4a: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac', opus: 'audio/ogg', oga: 'audio/ogg', ogv: 'video/ogg', mp4: 'video/mp4', webm: 'video/webm', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', wasm: 'application/wasm',
   txt: 'text/plain', md: 'text/markdown', pdf: 'application/pdf', glb: 'model/gltf-binary', gltf: 'model/gltf+json', bin: 'application/octet-stream',
   woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf'
 };
+// Chromium downloads these two by name but shows them under these: it reads a .mov as the MP4 family it belongs to
+const SHOWN = { 'text/csv': 'text/plain', 'video/quicktime': 'video/mp4' };
+const typeOf = file => { const type = TYPES[path.extname(file).slice(1).toLowerCase()] || 'application/octet-stream'; return SHOWN[type] || type; };
 const denied = () => new Response(null, { status: 403 });
 const inside = (file, root) => { const rel = path.relative(root, file); return rel === '' || rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel); };
 // §211: a page opened straight from a broad folder (home, Desktop, Documents, Downloads, a temporary folder) may read only
@@ -65,16 +69,16 @@ function handler(roots) {
       if (!['GET', 'HEAD'].includes(request.method)) return denied();
       const file = await resolve(roots, request.url);
       if (!file) return denied();
-      const requested = fileURLToPath(request.url), before = walk(requested);
+      const before = walk(file); // the real path: a linked folder in the address (~/Dropbox, /tmp) is fine, it was resolved and checked above
       if (!before) return denied();
       // Do not follow a replaced final symlink or block on a replaced FIFO.
       fd = await fs.promises.open(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
       const stat = await fd.stat({ bigint: true }), size = Number(stat.size);
-      const after = walk(requested);
+      const after = walk(file);
       // shortcut: component walks are not atomic; native anchored openat support is needed to eliminate coordinated rename races.
       if (!stat.isFile() || !Number.isSafeInteger(size) || !after || before.length !== after.length || !before.every((s, i) => sameFile(s, after[i])) ||
           !sameFile(stat, after.at(-1)) || ![...roots].some(root => inside(file, root))) { await fd.close(); fd = null; return denied(); }
-      const headers = { 'content-type': TYPES[path.extname(file).slice(1).toLowerCase()] || 'application/octet-stream',
+      const headers = { 'content-type': typeOf(file),
         'content-length': String(size), 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
       let start = 0, end = size - 1, status = 200;
       const range = request.headers.get('range');
@@ -111,10 +115,13 @@ function create(profile, roots = new Set()) {
   ses.protocol.handle('file', handler(roots));
   ses.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'fullscreen'));
   ses.setPermissionCheckHandler((_wc, permission) => permission === 'fullscreen');
-  ses.on('will-download', e => e.preventDefault());
-  return { session: ses, roots, grant: url => grant(roots, url), close() {
+  let wanted = null; // the owner opened it, but it was not there: a reload may
+  const local = { session: ses, roots, refused: null, // refused(url): a type no page can show
+    grant: url => grant(roots, url) || (wanted = url, false), retry: url => wanted === url && grant(roots, url), close() {
     roots.clear(); // retain the denying handler for requests still in flight
     for (const method of ['clearStorageData', 'clearCache', 'clearAuthCache', 'closeAllConnections']) ses[method]().catch(() => {});
   } };
+  ses.on('will-download', (e, item) => { e.preventDefault(); local.refused?.(item?.getURL?.()); });
+  return local;
 }
 module.exports = { create, grant, resolve, handler, restoreRoots, isSession: ses => sessions.has(ses), below, volumeRoot, TYPES };

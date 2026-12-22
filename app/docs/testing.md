@@ -65,14 +65,14 @@ The runner expands a requested suite to its whole dependency group in serial ord
 
 | Area | Suites to consider for the changed behavior |
 | --- | --- |
-| shell-ipc | `core,pass45,pass5d,panels,ui,performance,quick,w2keys,polish` |
-| tabs-navigation | `tabpass,tabsfix,w6tabs,tabs2,browse,wave2nav,fs,w2apps,relaunch` |
+| shell-ipc | `everyday,core,pass45,pass5d,panels,ui,performance,quick,w2keys,polish` |
+| tabs-navigation | `everyday,tabpass,tabsfix,w6tabs,tabs2,browse,wave2nav,fs,w2apps,relaunch` |
 | chat-agent | `pass4,pass46,pass5b,pass6,context,wait,asks,permissions,chat,steps,markdown,chattabs,chatui,yescards,devtoolschat,stuck,ctx,tabsread,mention,bgread,titles` |
 | ghost-viewer | `phaseD,pass45,chatview,viewer2,bgread` |
 | internal-pages-docs | `notes16a,notes16b,notes16c,docs,notes,notespanel,draw,file,siterestyle,restyle,restyle2,restylemotion,phaseB` |
 | privacy-blocking | `core,safe,scriptlets,w3guard,permissions,google,aimarked` |
 | profiles-spaces | `pass45,spaces,d1,migration,relaunch` |
-| downloads | `core,downloads,dl` |
+| downloads | `everyday,core,downloads,dl` |
 | lab | `pass5c,labclean` |
 | dashboards-widgets | `dash,pass5f,widgets60,widget,wview,wcar,wdesign,w4layout,w4sources,w4local` |
 | voice-media | `base,listen,stt,image,voice,stream,d1,copy` |
@@ -218,3 +218,7 @@ The hidden `draw` suite covers Library search, placement and saved selections. S
 §330 checks the plotter score and projected geometry with the two paradox-act8 Node checks.
 
 §444 adds `node test/restyle-motion.js` (in `test/checks.json`) and hidden suite `restylemotion` (`test/e2eRestyleMotion.js`). Run `node test/run-parallel.js --serial --only restylemotion,restyle,restyle2,wdesign --no-shots` for native restyle motion and widget-filter coverage.
+
+§447 adds the hidden `everyday` suite (`test/e2eEveryday.js`): closing and quitting, windows, app windows, private downloads, documents a page builds, app links, outside agents, menus, local files and the rail. `EPOCH_EVERYDAY_PART="local files" node test/run-parallel.js --only everyday --no-shots` runs one part. Its `quitting` part starts a child run that really quits. Select the rail pictures with `EPOCH_SHOT_PASSES=passTabs`.
+
+The bar shows one question at a time, so one a suite leaves open blocks every later suite in the same process. `e2e.js` fails the suite that left it ("… leaves no question open"); answer it in the suite's `finally`.

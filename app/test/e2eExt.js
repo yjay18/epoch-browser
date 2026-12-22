@@ -136,7 +136,7 @@ module.exports = async h => {
     const filePage = path.join(root, 'ext-file-page.html'); fs.writeFileSync(filePage, PAGE('local file'));
     const TF = open(pathToFileURL(filePage).href); await loaded(TF); await sleep(500);
     const fileMark = await marked(TF);
-    check('31 content scripts never run in an owner-opened file page', fileMark === null && W(TF).getURL() === pathToFileURL(filePage).href
+    check('31 content scripts never run in an owner-opened file page', fileMark === null && W(TF).getURL() === pathToFileURL(filePage).href && await W(TF).executeJavaScript("document.body.innerText.includes('local file')")
       && W(TF).session !== ses && require('../local-file-session').isSession(W(TF).session) && W(TF).session.extensions.getAllExtensions().length === 0,
       { fileMark, url: W(TF).getURL(), same: W(TF).session === ses, space: tabs.spaceOf(TF), cur: tabs.currentSpace() });
     check('31 never in Epoch\'s settings page', await I(`document.documentElement.dataset.epochExt || null`) === null && W(SET).session !== ses);

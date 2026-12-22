@@ -129,8 +129,8 @@ function of(P) {
   return stores.get(P.id);
 }
 function start(P, wc, owner, ghostId) {
-  if (!P || P.incognito) return { step() {}, end() {} };
-  const s = of(P), id = s.start(owner); let ended = false, busy = false, queue = Promise.resolve();
+  if (!P || P.incognito) return { step() {}, wake() {}, end() {} };
+  const s = of(P), id = s.start(owner); let ended = false, wait = 500, timer, queue = Promise.resolve();
   const sample = async text => {
     const run = await id;
     if (!run || ended || wc.isDestroyed() || !s.active(run)) return;
@@ -138,12 +138,17 @@ function start(P, wc, owner, ghostId) {
       const image = await require('./page-capture').capture(wc);
       if (ended || wc.isDestroyed()) return;
       const out = image.getSize().width > 1280 ? image.resize({ width: 1280 }) : image;
-      await s.append(run, out.toJPEG(60).toString('base64'), text);
+      return await s.append(run, out.toJPEG(60).toString('base64'), text);
     } catch {} // unreadable pages never get an unmasked fallback
   };
-  const timer = setInterval(() => { if (busy || ended) return; busy = true; queue = queue.then(() => sample('')).finally(() => { busy = false; }); }, 500); timer.unref();
-  const r = { id, store: s, ghostId, run: null, step(text) { if (!ended) queue = queue.then(() => sample(label(text))); },
-    end() { if (ended) return; ended = true; clearInterval(timer); recorders.delete(r); queue.finally(async () => { const run = await id; if (run) await s.end(run); }).catch(() => {}); } };
+  // §448: twice a second while the page changes or the agent acts. A still page is looked at half as often each time,
+  // down to every 8 s, and looking takes at most a fifth of the time.
+  const next = () => { clearTimeout(timer); if (!ended) { timer = setTimeout(look, wait); timer.unref(); } };
+  const look = () => { queue = queue.then(async () => { const from = Date.now(), fresh = await sample(''); wait = Math.max(fresh ? 500 : Math.min(8000, wait * 2), 4 * (Date.now() - from)); next(); }); };
+  const wake = () => { wait = 500; next(); };
+  wake();
+  const r = { id, store: s, ghostId, run: null, wake, step(text) { if (!ended) { queue = queue.then(() => sample(label(text))); wake(); } },
+    end() { if (ended) return; ended = true; clearTimeout(timer); recorders.delete(r); queue.finally(async () => { const run = await id; if (run) await s.end(run); }).catch(() => {}); } };
   recorders.add(r);
   id.then(run => { if (run) r.run = run; else r.end(); }, () => r.end());
   return r;
@@ -166,7 +171,7 @@ function register(c) {
   }, 'ghosts');
   c.handle('replays:frame', async ({ id, n }, { profile }) => ({ ok: true, image: profile.incognito || typeof id !== 'string' ? null : await of(profile).frame(id, n) }), 'ghosts');
   const timer = setInterval(() => { for(const P of c.profiles.list())sweep(P);for (const s of stores.values()) if(c.profiles.isUnlocked(s.profile))s.purge().catch(() => {}); }, 3600e3); timer.unref();
-  c.app?.on('before-quit', () => { clearInterval(timer); for (const r of recorders) r.end(); });
+  c.app?.on('will-quit', () => { clearInterval(timer); for (const r of recorders) r.end(); });
 }
 module.exports = { sweep, create, of, start, register, associate, recordings, RETENTIONS, RUN_CAP, TOTAL_CAP };
 if (require.main === module) {
@@ -201,6 +206,20 @@ if (require.main === module) {
       assert.equal(await incog.start('x'), null); assert.deepEqual(await incog.list(), []);
       retention = 'off'; assert.deepEqual(recordings(result, P), []);
       await s.purge(); assert.deepEqual(await s.list(), []);
+      retention = '1d'; { // a still page is looked at less and less; a step, a new page or a change brings it back
+        const { mock } = require('node:test'), pageCapture = require('./page-capture'), real = pageCapture.capture; let looks = 0, page = 'still';
+        const image = { getSize: () => ({ width: 800 }), toJPEG: () => Buffer.from(page === 'moving' ? 'frame' + looks : page) };
+        pageCapture.capture = async () => { looks++; return image; }; mock.timers.enable({ apis: ['setTimeout', 'Date'], now: time });
+        const settle = async () => { for (let i = 0; i < 30; i++) await new Promise(setImmediate); }, pass = async ms => { looks = 0; for (let t = 0; t < ms; t += 250) { mock.timers.tick(250); await settle(); } return looks; };
+        try {
+          const r = start(P, { isDestroyed: () => false }, 'Codex'); await settle();
+          assert.ok(await pass(16000) <= 7); assert.ok(await pass(60000) <= 8, 'an idle agent tab costs next to nothing');
+          r.step('Click Save'); await settle(); assert.ok(looks > 0 && await pass(1000) >= 1);
+          page = 'moving'; await pass(8000); assert.ok(await pass(10000) >= 15, 'a page that moves keeps its two pictures a second');
+          page = 'still'; await pass(60000); r.wake(); assert.ok(await pass(1000) >= 1);
+          r.end(); await settle(); assert.equal(await pass(20000), 0);
+        } finally { mock.timers.reset(); pageCapture.capture = real; }
+      }
       stores.delete(P.id);
       retention = '1h'; const expired = await s.start('x'); time += 3600e3 + 1; fs.writeFileSync(path.join(tmp,'settings.json'),JSON.stringify({ghost:{replay:'1h'}}));sweep(P,time);assert.ok(!fs.existsSync(path.join(tmp,'replays',expired)),'launch cleanup needs no unlocked profile or Keychain');await s.purge();assert.deepEqual(await s.list(),[]);
       console.log('replays self-check ok');

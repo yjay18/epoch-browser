@@ -23,7 +23,7 @@ module.exports = async ({ check, until, sleep, P0, mainExports, invoke }) => {
   try {
     await vault.ready;
     check('SPA autofill fixture stays hidden', !W.win.isVisible());
-    for (const query of ['', '?hide', '?history']) {
+    for (const query of ['', '?hide', '?history', '?hide&frame']) {
       const username = `spa${saved.length}@example.test`, { wc } = await open(query);
       await enter(wc, username);
       const ask = await until(prompt, 8000);
@@ -38,6 +38,17 @@ module.exports = async ({ check, until, sleep, P0, mainExports, invoke }) => {
       const { wc } = await open(query); await enter(wc, 'rejected@example.test'); await sleep(2300);
       check('SPA ' + query + ' never offers a save', !prompt() && !vault.listFor(base).some(l => l.username === 'rejected@example.test'));
     }
+    // §447: a page can answer the capture itself, so its answer counts for its own site only
+    const forge = async origin => {
+      const { wc } = await open('?forge');
+      await wc.executeJavaScript(`(() => { const login = { origin: ${JSON.stringify('ORIGIN')}, username: 'forged@example.test', password: 'forged-password', fieldNames: [], spa: false };
+        window.MouseEvent = class { constructor(type) { return new Event(type); } }; document.createElement = () => ({ getAttribute: () => JSON.stringify({ login }) }); location = '/welcome'; return true; })()`.replace('ORIGIN', origin));
+      return until(() => [...W.prompts.values()].map(p => p.ask).find(p => p.kind === 'login'), 4000);
+    };
+    const other = await forge('https://bank.test');
+    check('a page cannot offer a password for another site', !other && !vault.listFor('https://bank.test').length, other && other.origin);
+    const own = await forge(base); check('while the same answer for its own site is offered', own?.text.includes('forged@example.test'), own && own.origin);
+    if (own) await invoke('prompt:reply', W.shellView.webContents, { id: own.id, choice: 'not-now' });
     const { id, wc } = await open('?keep&delay');
     const result = await autofill.login({ site: new URL(base).host, username: saved[0].username, page: tabs.pageFor(id), profile: P0 });
     check('SPA saved login fills email then the later account-password field without exposing credentials', result.ok && !JSON.stringify(result).includes('spa-fixture-password') && await wc.executeJavaScript(`document.querySelector('[name=password]').value==='spa-fixture-password' && document.querySelector('[name=secret-key]').value===''`));

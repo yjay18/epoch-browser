@@ -16,6 +16,8 @@ Model memories select exact owner excerpts, never tool/page facts. Keep routine 
 
 ## Current rules
 
+§448. Schedules due together take turns; the time cap counts only a schedule’s own run. Times that pass while paused move forward. The question before a run lists every value an outside agent changed, or the run is refused.
+
 §433. Minute intervals run every 1 to 1,440 whole minutes from save. A late check advances to the next original boundary and starts at most once. A watched test binds the draft, background mode and automatic run’s space. The default still asks. Only a due clock can start automatically. Two modes permit work without a window for profiles without a lock. Only Reopen Epoch when due authorizes the installed app to schedule a start after Quit.
 
 §389. Resume borrows recent web tabs from the profile’s in-memory stack and archive. Do not write an extra history file. Keep request paths, local and temporary tabs, and Back and Forward entries out of these listings. Only the active trusted page can apply a selection.

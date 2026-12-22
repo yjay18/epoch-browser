@@ -114,7 +114,7 @@ async function run() {
     await call('remove', { origin: 'https://store.test', scheme: 'epoch-test-app' }); wc.commit();
     apps._drop(P); assert.deepEqual(call('list').items, [], 'retry removed the grant from disk');
     assert.equal((await apps.request(W, t, 'epoch-test-app://x')).mode, 'chip'); assert.equal(calls.length, 2); await reply(false);
-    t.gestureAt = Date.now(); await apps.request(W, t, 'epoch-test-app://x'); const token = apps.state(W).token; wc.commit(); assert.equal((await reply(true, false, token)).error, 'expired'); assert.equal(calls.length, 2);
+    await new Promise(r => setTimeout(r, 5)); t.gestureAt = Date.now(); await apps.request(W, t, 'epoch-test-app://x'); const token = apps.state(W).token; wc.commit(); assert.equal((await reply(true, false, token)).error, 'expired'); assert.equal(calls.length, 2);
     await apps.request(W, t, 'epoch-test-app://x'); const now = Date.now; Date.now = () => now() + apps.TTL + 1; try { assert(apps.state(W).closed); } finally { Date.now = now; }
     wc.commit(); t.gate = () => true; assert.equal((await apps.request(W, t, 'epoch-test-app://x')).message, apps.OWNER); t.gate = null;
     active = 2; assert.equal((await apps.request(W, t, 'epoch-test-app://x')).error, 'no-page'); active = 1;
@@ -152,6 +152,22 @@ async function run() {
     wc.commit(); t.gestureAt = 0;
     assert.equal((await apps.request(W, t, 'epoch-test-app://x')).mode, 'chip');
     assert.equal(attempts, 1); await reply(false);
+    // §447: after Cancel the page cannot ask again by itself, and the next click can
+    assert.equal((await apps.request(W, t, 'epoch-test-app://x')).error, 'already-offered');
+    await new Promise(r => setTimeout(r, 5)); t.gestureAt = Date.now(); assert.equal((await apps.request(W, t, 'epoch-test-app://x')).mode, 'sheet'); await reply(false);
+    // a second mail link on the page opens after a fresh click, never by itself
+    wc.commit(); t.gestureAt = Date.now(); await apps.request(W, t, 'epoch-test-app://one'); await reply(true); assert.equal(attempts, 2);
+    assert.equal((await apps.request(W, t, 'epoch-test-app://two')).error, 'already-offered');
+    await new Promise(r => setTimeout(r, 5)); t.gestureAt = Date.now(); assert.equal((await apps.request(W, t, 'epoch-test-app://two')).mode, 'sheet');
+    assert.equal((await apps.request(W, t, 'epoch-test-app://three')).error, 'already-offered', 'one card per click');
+    await reply(true, true); assert.equal(attempts, 3); assert.equal(call('list').items.length, 1);
+    // a remembered site opens its app by itself; a frame of another site in it asks
+    const own = { origin: 'https://store.test' }, ad = { origin: 'https://ad.test' };
+    wc.commit(); t.gestureAt = Date.now(); assert.equal((await apps.request(W, t, 'epoch-test-app://x', ad)).mode, 'sheet'); assert.equal(attempts, 3); await reply(false);
+    wc.commit(); assert((await apps.request(W, t, 'epoch-test-app://x', own)).ok); assert.equal(attempts, 4);
+    wc.mainFrame = { framesInSubtree: [own, ad] }; t.gestureAt = 0;
+    wc.commit(); assert.equal((await apps.request(W, t, 'epoch-test-app://x')).mode, 'chip', 'window.open without a click, beside another site\'s frame'); await reply(false);
+    delete wc.mainFrame; await call('remove', { origin: 'https://store.test', scheme: 'epoch-test-app' });
     const shell = {}, fakeCalls = require('../external-apps-test').install(shell); await shell.openExternal('slack://x'); shell.showItemInFolder('/synthetic'); assert.equal(fakeCalls.length, 2);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   console.log('w6-browse self-check ok · document identity, retries, current-route refusals and owner-only app consent');

@@ -161,10 +161,14 @@ async function requestFeed(url, feed, max, json = false, fetchImpl = fetch) {
         (manifest ? !!manifest[1] !== (feed === rc.GITHUB_EARLY) : !file))
       throw new Error('Invalid GitHub update asset');
   }
-  const signal = AbortSignal.timeout(120000);
+  // A manifest is tiny, but the whole app can take most of an hour on a slow line.
+  const signal = AbortSignal.timeout(json ? 120000 : 3600000);
+  // The owner reads one plain line; the update history keeps the cause.
+  const failed = cause => Object.assign(new Error(json ? "Couldn't check for updates" : "Couldn't download the update"), { cause });
   let response;
   for (let hops = 0; ; hops++) {
-    response = await fetchImpl(u, { redirect: github ? 'manual' : 'error', credentials: 'omit', referrerPolicy: 'no-referrer', signal });
+    response = await fetchImpl(u, { redirect: github ? 'manual' : 'error', credentials: 'omit', referrerPolicy: 'no-referrer', signal })
+      .catch(e => { throw failed(e); });
     if (response.redirected || (response.url && response.url !== u.href)) {
       await response.body?.cancel();
       throw new Error('Update redirect refused');
@@ -176,7 +180,7 @@ async function requestFeed(url, feed, max, json = false, fetchImpl = fetch) {
   }
   if (response.status !== 200 || !response.ok) {
     await response.body?.cancel();
-    const err = new Error('Feed update request failed (' + response.status + ')');
+    const err = failed(new Error('Update server answered ' + response.status));
     err.status = response.status;
     err.afterRedirect = u.href !== new URL(url, base).href;
     throw err;
@@ -186,7 +190,14 @@ async function requestFeed(url, feed, max, json = false, fetchImpl = fetch) {
     throw new Error('Expected GitHub release asset redirect');
   }
   const chunks = []; let size = 0;
-  for await (const chunk of response.body) { size += chunk.length; if (size > max) throw new Error('Update asset is too large'); chunks.push(chunk); }
+  const read = response.body[Symbol.asyncIterator]();
+  for (;;) {
+    const { value, done } = await read.next().catch(e => { throw failed(e); });
+    if (done) break;
+    size += value.length;
+    if (size > max) { await read.return?.(); throw new Error('Update asset is too large'); }
+    chunks.push(value);
+  }
   const data = Buffer.concat(chunks); return json ? JSON.parse(data.toString()) : data;
 }
 
@@ -253,7 +264,6 @@ function register(ctx) {
   let state = { status: 'idle', version: '', notes: '', channel: '', checked: persisted.checked, candidate: '', installed: '', prompted: false };
   let installLocked = false;
   let moving = false;
-  let moveQuitTimer = null;
   let checkInFlight = null;
   let movePromptedThisRun = false;
   let restartPrompt = null;
@@ -293,7 +303,6 @@ function register(ctx) {
       releaseSingleInstanceLock: () => (injected?.releaseSingleInstanceLock ? injected.releaseSingleInstanceLock() : ctx.app.releaseSingleInstanceLock?.()),
       requestSingleInstanceLock: () => (injected?.requestSingleInstanceLock ? injected.requestSingleInstanceLock() : ctx.app.requestSingleInstanceLock?.()),
       quit: () => (injected?.quit ? injected.quit() : ctx.app.quit?.()),
-      moveQuitTimeoutMs: Number.isFinite(injected?.moveQuitTimeoutMs) ? injected.moveQuitTimeoutMs : 60000,
       moveToApplicationsFolder: opts => (injected?.moveToApplicationsFolder ? injected.moveToApplicationsFolder(opts) : ctx.app.moveToApplicationsFolder(opts)),
       extract: injected?.extract || (async (zipFile, dir) => { await execFile('/usr/bin/ditto', ['-x', '-k', zipFile, dir]); }),
       verify: injected?.verify || verify,
@@ -312,6 +321,7 @@ function register(ctx) {
     return isPackagedMac() && o.isInApplicationsFolder() && !o.isParentWritable();
   };
 
+  const onQuit = (go, undo) => require('./launch-guard').onQuit(ctx.app, go, undo);
   const active = () => profiles.list().some(P => require('./takeover').list(P).length || require('./agent').isBusy(P) || require('./chat-store').of.has(P.id) && require('./chat-store').of(P).busy());
   const loadConfig = () => require('./release-config').load();
 
@@ -444,21 +454,8 @@ function register(ctx) {
       retakeLock();
       throw new Error('Could not move Epoch to Applications');
     }
-    // Still running after moveToApplicationsFolder returned true means quit was cancelled: re-take the lock (or quit if lost).
-    let finished = false;
-    const onWillQuit = () => {
-      finished = true;
-      if (moveQuitTimer) { if (typeof clearTimeout === 'function') clearTimeout(moveQuitTimer); moveQuitTimer = null; }
-    };
-    ctx.app.once?.('will-quit', onWillQuit);
-    moveQuitTimer = setTimeout(() => {
-      if (finished) return;
-      moveQuitTimer = null;
-      ctx.app.removeListener?.('will-quit', onWillQuit);
-      moving = false;
-      retakeLock();
-    }, o.moveQuitTimeoutMs);
-    moveQuitTimer.unref?.();
+    // The quit moveToApplicationsFolder starts may be called off: re-take the lock (or quit if it is lost).
+    onQuit(() => {}, () => { moving = false; retakeLock(); });
     return { ok: true };
   }
 
@@ -624,7 +621,7 @@ function register(ctx) {
       return statusView();
     } catch (e) {
       discardCandidate('error', staging);
-      recordHistory(persisted.early ? 'early' : 'regular', shortError(e));
+      recordHistory(persisted.early ? 'early' : 'regular', shortError(e.cause || e));
       throw e;
     }
   }
@@ -681,15 +678,13 @@ function register(ctx) {
           if (!channelAllowed(state.channel) || active()) return;
           o.spawn(candidate, ['--updated', '/S', '--force-run'], { detached: true, stdio: 'ignore' }).unref();
         };
-        ctx.app.once('will-quit', launch);
-        setTimeout(() => {
-          ctx.app.removeListener('will-quit', launch);
+        onQuit(launch, () => {
           installLocked = false;
           state.status = 'ready';
           state.prompted = false;
           discardDisabledCandidate();
           changed();
-        }, 60000).unref?.();
+        });
         o.quit();
         return { ok: true };
       }
@@ -715,18 +710,16 @@ function register(ctx) {
         }
         require('node:child_process').spawn('/bin/sh', ['-c', SWAP, 'epoch-update', String(process.pid), state.installed, copy, old, marker, '120', '/usr/bin/open'], { detached: true, stdio: 'ignore' }).unref();
       };
-      ctx.app.once('will-quit', swap);
-      ctx.app.quit();
-      // §211: still running a minute later means the quit was cancelled: disarm the swap and offer the update again
-      setTimeout(() => {
-        ctx.app.removeListener('will-quit', swap);
+      // §211: the owner stayed: disarm the swap and offer the update again
+      onQuit(swap, () => {
         installLocked = false;
         state.status = 'ready';
         state.prompted = false;
         removeStaging(copy);
         discardDisabledCandidate();
         changed();
-      }, 60000).unref?.();
+      });
+      ctx.app.quit();
       return { ok: true };
     } catch (e) {
       installLocked = false;
@@ -795,7 +788,6 @@ function register(ctx) {
       state = { status: 'idle', version: '', notes: '', channel: '', checked: persisted.checked, candidate: '', installed: '', prompted: false };
       installLocked = false;
       moving = false;
-      if (moveQuitTimer) { if (typeof clearTimeout === 'function') clearTimeout(moveQuitTimer); moveQuitTimer = null; }
       checkInFlight = null;
       movePromptedThisRun = false;
     }

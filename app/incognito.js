@@ -117,7 +117,8 @@ function closed(Pi) {
 /** Closes Pi's window (main's closed handler then wipes it), else wipes it at once. @returns {Promise<void>} */
 async function closeWindowOf(Pi) {
   const W = profiles().windowOf(Pi), win = W && W.win;
-  if (win && !win.isDestroyed()) { const gone = new Promise(r => win.once('closed', r)); win.close(); await gone; }
+  // quiet: a locked or deleted profile takes its private window along; no page or download there may keep it open
+  if (win && !win.isDestroyed()) { const gone = new Promise(r => win.once('closed', r)); W.quiet = true; win.close(); await gone; }
   await closed(Pi);
 }
 /** main closeWindow: a saved profile's window closed. Its incognito window stays open, unless B locks again (Touch ID). */
@@ -281,9 +282,9 @@ if (require.main === module) {
     const Pj = opened.at(-1);
     assert.ok(Pj !== Pi && Pj.partition !== Pi.partition);
     const ons = {}, win = { isDestroyed: () => false, once: (ev, fn) => { ons[ev] = fn; }, close() { closed(Pj); ons.closed(); } };
-    pr.bindWindow(Pj, { win });
+    const Wj = { win }; pr.bindWindow(Pj, Wj);
     parentClosed(B); assert.equal(childOf(B), Pj, 'an unlocked parent leaves its incognito window open');
-    await closeFor(B); assert.equal(childOf(B), null);
+    await closeFor(B); assert.equal(childOf(B), null); assert.equal(Wj.quiet, true, 'nothing in it may hold it open');
     assert.equal(tree(tmp), before);
     console.log('incognito self-check ok');
   })().catch(e => { process.stderr.write = errWrite; console.error(e); process.exitCode = 1; })

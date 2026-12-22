@@ -52,7 +52,7 @@ class Contents extends EventEmitter {
   }
   sendInputEvent(key) { this.keys.push(key); } }
 class View { constructor({ webPreferences }) { this.webContents = new Contents(webPreferences); } setBounds(b) { this.bounds = b; } }
-class Window extends EventEmitter { constructor(opts) { super(); assert.equal(opts.show, false); this.contentView = { addChildView() {} }; } getContentSize() { return [1000, 760]; } isDestroyed() { return !!this.dead; } isFocused() { return false; } close() { this.dead = true; this.emit('closed'); } focus() { throw Error('Tests must never focus'); } setTitle(t) { this.title = t; } }
+class Window extends EventEmitter { constructor(opts) { super(); assert.equal(opts.show, false); this.contentView = { addChildView() {} }; } getContentSize() { return [1000, 760]; } isDestroyed() { return !!this.dead; } isFocused() { return false; } close() { this.dead = true; this.emit('closed'); } destroy() { this.close(); } focus() { throw Error('Tests must never focus'); } setTitle(t) { this.title = t; } }
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1ZkAAAAASUVORK5CYII=', 'base64');
 const electron = { BaseWindow: Window, WebContentsView: View, ipcMain: { handle: (name, fn) => { channels[name] = fn; }, on: (name, fn) => { channels[name] = fn; } }, nativeImage: { createFromDataURL: () => ({ isEmpty: () => false, getSize: () => ({ width: 1, height: 1 }), toPNG: () => png }) }, session: { fromPartition: id => { if (!sessions.has(id)) sessions.set(id, { clearStorageData: async () => {}, clearCache: async () => {}, closeAllConnections: async () => {} }); return sessions.get(id); } } };
 const Module = require('node:module'), original = Module._load;

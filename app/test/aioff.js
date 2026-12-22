@@ -194,7 +194,7 @@ async function regressions(A) {
   const reg = {};
   const fakeM = { activeId: () => 1, normalizeInput: () => ({ ok: true, url: 'file:///pages/chat.html', home: false, internal: 'chat' }), create: () => null, navigate: () => ({ ...settings.AI_OFF }), wcOf: () => null };
   vm.runInNewContext(tabsNew + ';\n' + navGo, {
-    handle: (ch, fn) => { reg[ch] = fn; }, M: () => fakeM, str: v => (typeof v === 'string' ? v : null), BAD: { ok: false, error: 'bad-input' },
+    handle: (ch, fn) => { reg[ch] = fn; }, M: () => fakeM, str: v => (typeof v === 'string' ? v : null), address: v => (typeof v === 'string' ? v : null), BAD: { ok: false, error: 'bad-input' },
     settings: { AI_OFF: settings.AI_OFF, aiOn: () => false }, tabs: { HOME_LABEL: 'epoch://home' }, history: { of: () => ({ markTyped() {} }) },
     Wof: () => ({}), newTab: () => 1, focusShell() {}
   });

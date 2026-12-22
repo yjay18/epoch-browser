@@ -106,6 +106,8 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
       return !second.value && !second.offsetWidth && document.activeElement===edit(1) && !document.getElementById('welcomeOverlay').hidden;
     })()`));
     {
+      // Settings is already open behind Welcome, so the new models must reach it
+      const behind = tabs.openSettings(); await loaded(behind); await until(() => tabs.wcOf(behind).executeJavaScript('!!S.presets?.length')); tabs.activate(previousTab);
       await keyRow('openrouter', fake.valid);
       check('346 an empty catalog does not finish setup', await S("document.querySelector('[data-provider=openrouter] output').textContent==='No chat models available' && document.querySelector('#welcomeCard footer .lead').disabled"));
       await keyRow('openai', fake.valid);
@@ -113,7 +115,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
       check('346 a paid-only key offers a model choice without changing the mode', await S("document.querySelector('[data-provider=openai] output').textContent==='Key saved · Paid models off' && document.querySelector('#welcomeCard footer .lead').textContent==='Choose a paid model…'") &&
         store.get('ai.mode') === 'free' && chatStore.catalog().paidKey && (await invoke('ai:mode', shell, { mode: 'paid' })).error === 'forbidden');
       await button('Choose a paid model…');
-      const sid = await until(() => tabs.list().tabs.find(t => t.internal === 'settings')?.id);
+      const sid = await until(() => tabs.activeId() === behind && behind);
       if (!sid) throw Error('Paid model setup did not route to Settings');
       await loaded(sid);
       const setup = code => tabs.wcOf(sid).executeJavaScript(code);

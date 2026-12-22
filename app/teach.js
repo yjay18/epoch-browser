@@ -122,6 +122,6 @@ function register(c) {
   const timer = setInterval(() => {
     for (const item of [...records.values(), ...drafts.values()]) { const W = c.profiles.windowOf(item.P); if (!W || W.win?.isDestroyed()) discard(item.P); }
   }, 1000); timer.unref();
-  c.app?.on('before-quit', () => { clearInterval(timer); for (const r of records.values()) r.end(); for (const d of drafts.values()) d.ac?.abort(); records.clear(); drafts.clear(); });
+  c.app?.on('will-quit', () => { clearInterval(timer); for (const r of records.values()) r.end(); for (const d of drafts.values()) d.ac?.abort(); records.clear(); drafts.clear(); });
 }
 module.exports = { draftFrom, start, stop, pause, discard, event, safeUrl, allowed, refusal, records, drafts, register };

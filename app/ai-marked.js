@@ -177,14 +177,19 @@ function isImageMagic(buf) {
   return false;
 }
 
-function inflateChunk(data) {
-  try { return zlib.inflateSync(data, { maxOutputLength: MAX_INFLATE }); }
-  catch { return null; }
+/** One picture's compressed text shares one allowance, so thousands of small chunks cannot each unpack to a megabyte. */
+function inflater() {
+  let room = MAX_INFLATE;
+  return data => {
+    if (room <= 0) return null;
+    try { const raw = zlib.inflateSync(data, { maxOutputLength: room }); room -= raw.length; return raw; }
+    catch (e) { if (e.code === 'ERR_BUFFER_TOO_LARGE') room = 0; return null; }
+  };
 }
 
 /** Parse PNG tEXt, zTXt and iTXt chunks cleanly, stopping safely on 512 KB truncation. */
 function parsePngTextChunks(buf) {
-  const out = [];
+  const out = [], inflateChunk = inflater();
   if (buf.length < 8 || !buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return out;
   let pos = 8;
   while (pos + 8 <= buf.length) {

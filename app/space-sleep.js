@@ -73,7 +73,7 @@ function register(ctx) {
     items.add(item); item.once('done', () => items.delete(item));
   }));
   // This knob is main-process only; renderers and extensions cannot shorten the owner's grace period.
-  if (ctx.isTest) ctx.app.once('before-quit', () => { testDelay = null; });
+  if (ctx.isTest) ctx.app.once('will-quit', () => { testDelay = null; });
 }
 module.exports = { DELAY_MS, create, eligible, formDirty, unsaved, attach, changed, dispose, register,
   _setDelay(ms) { if (!testing) throw new Error('test only'); if (ms !== null && (!Number.isInteger(ms) || ms < 0 || ms > DELAY_MS)) throw new Error('bad delay'); testDelay = ms; } };

@@ -389,19 +389,19 @@ function watch(P, wc) {
     if (main) {
       armWarning(url);
       nav.version++;
-      if (/^https?:/i.test(url) && warnings.has(wc) && !warnings.get(wc).pending) warnings.delete(wc);
+      if (/^https?:/i.test(url)) warnings.delete(wc); // also one whose page never showed: the tab has moved on
       if (!url.startsWith(WARNING)) { nav.previous = nav.top.startsWith(WARNING) ? nav.previous : nav.top; nav.top = url; }
     }
     backstop(url, main);
   });
   wc.on('did-frame-navigate', (_e, url, _status, _text, main) => {
     if (main) armWarning(url, true);
-    if (main && /^https?:/i.test(url) && nav.top !== url) { nav.previous = nav.top; nav.top = url; nav.version++; }
+    if (main && /^https?:/i.test(url) && nav.top !== url) { nav.previous = nav.top; nav.top = url; nav.version++; warnings.delete(wc); } // redirected: the old address's warning must not stop this one's check
     backstop(url, main);
   });
   wc.on('did-navigate', (_e, url) => {
     if (url.startsWith(WARNING)) armWarning(url, true);
-    else if (!warnings.get(wc)?.pending) warnings.delete(wc);
+    else if (!(warnings.get(wc)?.pending && warnings.get(wc).resume === url)) warnings.delete(wc); // the flagged page itself can still show first (its service worker or the back cache had it)
   });
   wc.on('input-event', (_e, i) => { const w = warnings.get(wc); if (w && ['mouseDown', 'keyDown', 'rawKeyDown'].includes(i.type)) w.input = Date.now(); });
   wc.on('will-navigate', (e, positional) => {
@@ -594,6 +594,19 @@ if (isMainThread && require.main === module) (async () => {
     leaving.emit('did-start-navigation', {}, 'https://bad.test/new', false, true);
     await new Promise(r => setImmediate(r)); await new Promise(r => setImmediate(r));
     assert.equal(warnings.get(leaving).url, 'https://bad.test/new', 'backstops also check navigation away from a warning');
+    const moved = fakeWc(); // the page leaves while the danger page is still loading: nothing of that warning stays
+    moved.loadURL = async () => {};
+    show(moved, 'https://bad.test/frame', { host: 'bad.test', list: 'URLhaus' }, true); await new Promise(r => setImmediate(r));
+    assert.ok(warnings.get(moved).pending);
+    moved.emit('did-start-navigation', {}, 'https://top.test/fake', false, true); moved.emit('did-navigate', {}, 'https://top.test/fake');
+    await new Promise(r => setImmediate(r)); assert.equal(warnings.get(moved), undefined, 'a warning the tab left behind is dropped');
+    const settle = async () => { for (let i = 0; i < 3; i++) await new Promise(r => setImmediate(r)); };
+    for (const [at, why] of [['https://bad.test/kept', 'a flagged page its service worker kept still gives way to the warning'], ['https://bad.test/next', 'and so does the page it redirects to']]) {
+      const kept = fakeWc();
+      kept.emit('did-start-navigation', {}, 'https://bad.test/kept', false, true); for (let i = 0; i < 50 && !warnings.has(kept); i++) await null; // the check answers before the page shows
+      kept.emit('did-frame-navigate', {}, at, 200, 'OK', true); kept.emit('did-navigate', {}, at); await settle();
+      assert.ok(kept.getURL().startsWith(WARNING), why); assert.equal(warnings.get(kept).url, at, why);
+    }
     const stale = fakeWc();
     stale.emit('did-start-navigation', {}, 'https://bad.test/', false, true);
     stale.emit('did-start-navigation', {}, 'https://safe.test/', false, true);

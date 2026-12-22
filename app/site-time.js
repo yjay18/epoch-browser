@@ -28,6 +28,6 @@ function activate(P){if(!P.incognito){const s=require('./settings-store').of(P),
 function clear(P){if(P?.dir&&!P.incognito)return of(P).clear();}
 function register(c){context=c;const {powerMonitor}=require('electron');let locked=false;powerMonitor.on('lock-screen',()=>{locked=true;for(const P of profiles.list())if(of.has(P.id))of(P).reset();});powerMonitor.on('unlock-screen',()=>{locked=false;});
  const tick=()=>{for(const P of profiles.list())if(profiles.isUnlocked(P)){const W=(context.windowsOf?.(P)||[profiles.windowOf(P)]).find(W=>W?.win.isFocused()),m=W?.tabs,id=m?.activeId(),wc=id&&m.wcOf(id);let url=wc?.getURL()||'',focused=!!W?.win.isFocused();for(const r of require('./site-apps').live.values())if(r.profile.id===P.id&&r.win.isFocused()){url=r.view.webContents.getURL();focused=true;}of(P).sample({url,focused,active:!!url,idle:powerMonitor.getSystemIdleTime(),locked,enabled:enabled(P)});}};
- const timer=setInterval(tick,1000);timer.unref();c.app?.on('before-quit',()=>{clearInterval(timer);for(const P of profiles.list())if(of.has(P.id))of(P).flush();});
+ const timer=setInterval(tick,1000);timer.unref();c.app?.on('will-quit',()=>{clearInterval(timer);for(const P of profiles.list())if(of.has(P.id))of(P).flush();});
 }
 module.exports={day,create,of,enabled,activate,clear,register};

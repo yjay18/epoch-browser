@@ -12,7 +12,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     fs.mkdirSync(P.dir); fs.mkdirSync(B.dir);
     for (const value of ['https://example.com', 'a.test/path', '*.test', 'a..test', '-a.test', 'a-.test', 'a.test:80', 'a@b.test', 'a b.test', 'a'.repeat(64) + '.test', '%65xample.com', '127.0.0.1', '[::1]', '', 42]) assert.equal(rules.domain(value), null, String(value));
     assert.equal(rules.domain('BÜCHER.Example.'), 'xn--bcher-kva.example');
-    for (const u of ['file:///tmp/a', 'javascript:1', 'https://user:password@a.test', 'http://a.test/\n', null, 'https://a.test/' + 'a'.repeat(2048)]) assert.equal(rules.webUrl(u), null);
+    for (const u of ['file:///tmp/a', 'javascript:1', 'https://user:password@a.test', 'http://a.test/\n', null, 'https://a.test/' + 'a'.repeat(rules.MAX_URL)]) assert.equal(rules.webUrl(u), null);
+    assert.ok(rules.webUrl('https://login.test/?state=' + 'a'.repeat(9000)), 'a long sign-in link opens');
     const list = rules.rules([{ domain: 'example.com', space: 'work' }, { domain: 'news.example.com', profile: B.id, target: 'peek' }]);
     assert.equal(rules.match('https://a.news.example.com/path', list), list[0]);
     for (const host of ['notexample.com', 'example.com.attacker.test']) assert.equal(rules.match('https://' + host, list), null);
@@ -157,7 +158,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     nav.peekLink(m, 'https://page.test/closing');
     W.win.isDestroyed = () => true;
     Object.defineProperty(W.win, 'contentView', { get() { throw Error('closed window'); } });
-    nav.dispose(W); app.emit('before-quit'); S.dispose();
+    nav.dispose(W); app.emit('will-quit'); S.dispose();
 
     // Settings renders the normalized space model (ids differ from labels), and never parses page text as markup.
     class Node {

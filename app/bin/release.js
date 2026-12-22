@@ -41,7 +41,8 @@ function loadReleaseConfig(appDir, env, fsImpl = fs) {
   let raw;
   try { raw = JSON.parse(fsImpl.readFileSync(localFile, 'utf8')); }
   catch { throw new Error('Release config is not valid JSON'); }
-  const cfg = releaseConfig.validate(raw);
+  const updateFeed = envFirst(env, 'EPOCH_UPDATE_FEED', 'DOT_UPDATE_FEED'); // as in build/after-pack.js
+  const cfg = releaseConfig.validate(updateFeed ? { ...raw, updateFeed } : raw);
   if (!releaseConfig.hasAllFields(cfg)) throw new Error('Release config must include valid updateFeed, feedbackURL, feedbackKey and updateKey');
   return cfg;
 }
@@ -574,5 +575,5 @@ async function runRelease(opts = {}) {
 module.exports = { runRelease, keygen, promote, parseReleaseArgs, pollLiveManifest, buildResumeCommand, BLOB_FREE_NOTE };
 
 if (require.main === module) {
-  runRelease().catch(e => { console.error(e && e.message ? e.message : e); process.exitCode = 1; });
+  runRelease().catch(e => { console.error(e && e.message ? [e.message, e.cause?.message].filter(Boolean).join(': ') : e); process.exitCode = 1; });
 }

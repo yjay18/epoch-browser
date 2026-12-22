@@ -20,6 +20,11 @@ function decision({ agent, internal, private: privateWindow, remembered, foregro
   if (remembered && !privateWindow) return 'open';
   return gestureAt > 0 && now >= gestureAt && now - gestureAt <= 5000 ? 'sheet' : 'chip';
 }
+/** A remembered site opens its app by itself; a frame of another site inside it asks. window.open names no frame: there a recent click counts. */
+function ownFrame(wc, origin, frame, clicked) {
+  const own = f => { try { return f.origin === origin; } catch { return false; } };
+  return frame ? own(frame) : clicked || (wc.mainFrame?.framesInSubtree || []).every(own);
+}
 function store(P) {
   if (!stores.has(P)) {
     const file = !P.incognito && P.dir ? path.join(P.dir, 'external-apps.json') : null;
@@ -53,7 +58,7 @@ function store(P) {
 }
 function page(wc) {
   const document = documents.snapshot(wc);
-  if (!documents.same(pages.get(wc)?.document, document)) pages.set(wc, { document, offered: new Set(), missing: new Set(), launched: false });
+  if (!documents.same(pages.get(wc)?.document, document)) pages.set(wc, { document, offered: new Set(), missing: new Set(), launched: false, at: 0 });
   return pages.get(wc);
 }
 function foreground(W, t) { return !W.win.isDestroyed() && W.tabs.activeId() === t.id && (ctx?.isTest || W.win.isFocused()); }
@@ -63,7 +68,6 @@ function valid(W, r) {
 function send(W, data) { if (!W.shellView.webContents.isDestroyed()) W.shellView.webContents.send('external-apps:update', data); }
 function clear(W) {
   const r = pending.get(W); clearTimeout(r?.timer); pending.delete(W);
-  if (r && !r.wc.isDestroyed() && !page(r.wc).launched) page(r.wc).offered.delete(r.scheme);
   send(W, { closed: true });
   if (r?.mode === 'sheet' && !ctx.isTest && foreground(W, r.t) && !r.wc.isDestroyed()) r.wc.focus();
 }
@@ -74,7 +78,7 @@ function state(W) {
 }
 async function launch(W, r, remember = false) {
   if (!valid(W, r) || page(r.wc).launched || W.profile.incognito && remember) return { ok: false, error: 'expired', message: 'Open the link again' };
-  page(r.wc).launched = true;
+  Object.assign(page(r.wc), { launched: true, at: Date.now() });
   clear(W);
   const report = text => {
     const shell = W.shellView.webContents;
@@ -94,27 +98,29 @@ async function launch(W, r, remember = false) {
   }
   return { ok: true };
 }
-async function request(W, t, value) {
+async function request(W, t, value, frame = null) {
   const link = classify(value); if (!link) return { ok: false, error: 'blocked-url' };
   if (t.gate || t.internal || t.plugin || t.isGhost || t.peek) { if (t.gate) t.externalRefusal = OWNER; return { ok: false, error: 'owner', message: OWNER }; }
   const wc = t.view.webContents, origin = site(wc.getURL());
   if (require('./ghost').ownerOf(wc) || require('./ghost').list(W.profile).some(g => g.shownAs === t.id)) return { ok: false, error: 'owner', message: OWNER };
   if (!origin || !foreground(W, t)) return { ok: false, error: 'no-page' };
   const p = page(wc), document = documents.snapshot(wc);
+  // one offer per document, so a page cannot keep asking; the owner's next click starts over (§447)
+  if (t.gestureAt > p.at) { p.launched = false; p.offered.clear(); p.missing.clear(); }
   if (p.launched || p.offered.has(link.scheme) || p.missing.has(link.scheme)) return { ok: false, error: 'already-offered' };
-  p.offered.add(link.scheme);
+  p.offered.add(link.scheme); p.at = Date.now();
   let name; try { name = await deps.name(link.url); } catch {}
   const r = { ...link, t, wc, origin, document, name: String(name || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 100), token: crypto.randomUUID(), until: Date.now() + TTL };
   if (!valid(W, r)) return { ok: false, error: 'expired' };
   if (!r.name) { p.missing.add(link.scheme); r.mode = 'notice'; r.message = `No app opens ${link.scheme}: links`; }
   else {
     const allow = store(W.profile).rows.get(origin + '\n' + link.scheme);
-    r.mode = decision({ agent: !!t.gate, private: W.profile.incognito, remembered: !!allow && !allow.pendingRemoval,
+    r.mode = decision({ agent: !!t.gate, private: W.profile.incognito, remembered: !!allow && !allow.pendingRemoval && ownFrame(wc, origin, frame, Date.now() - (t.gestureAt || 0) <= 5000),
       foreground: foreground(W, t), launched: p.launched, gestureAt: t.gestureAt });
   }
   if (r.mode === 'ignore') return { ok: false, error: 'already-offered' };
   if (r.mode === 'open') return launch(W, r);
-  clear(W); pending.set(W, r); r.timer = setTimeout(() => { if (pending.get(W) === r) clear(W); }, TTL); r.timer.unref?.();
+  clear(W); p.offered.add(link.scheme); pending.set(W, r); r.timer = setTimeout(() => { if (pending.get(W) === r) clear(W); }, TTL); r.timer.unref?.();
   if (r.mode === 'sheet' && !ctx.isTest) W.shellView.webContents.focus();
   send(W, state(W)); return { ok: true, mode: r.mode };
 }

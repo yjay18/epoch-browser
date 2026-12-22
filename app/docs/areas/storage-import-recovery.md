@@ -16,6 +16,8 @@ Never run importers on real browser profiles in tests. Stage and verify before s
 
 ## Current rules
 
+§449. Copy a Dot folder only when it holds Dot’s own stores. `port-dot.js` `canSkip` lets the owner start without it, never while Dot runs or a finished copy is moving. §447. A staged restore is removed the moment a quit is called off, and `window.json` stays out of backups.
+
 §443. On GitHub feeds (`https://github.com/yjay18/epoch-browser/releases/latest/download/` and early `https://github.com/yjay18/epoch-browser/releases/download/early/`), `updates.js` follows HTTPS redirects manually (`redirect: 'manual'`, `credentials: 'omit'`, `referrerPolicy: 'no-referrer'`, max three hops). Regular `latest` requests may redirect only to the same repository's `releases/download/v<major>.<minor>.<patch>/` with the identical filename (matching the version of a named download), and only `release-assets.githubusercontent.com` may serve the final bytes without redirecting again. Blob feeds keep the strict no-redirect rule. Signature, SHA-512, size, zip, code-signing and PE checks stay unchanged, and a refused Windows `writePrivate` fails staging explicitly. Existing early-channel fallback rules stay unchanged. Update restart prompts format versions with `alpha` from `pages/ui-copy.js` while leaving `update-state.json`, `update-history.json`, manifests and files plain numbers. Update hosts contacted on GitHub feeds: `github.com` and `release-assets.githubusercontent.com`.
 
 §442. `updates.js` exports `channel()` backed by the live update controller: `manual` when no `updateFeed` is configured, otherwise `early` or `regular` from saved update state. Feedback reads it directly without duplicating `update-state.json` persistence.

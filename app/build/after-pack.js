@@ -26,14 +26,15 @@ function writeReleaseConfig(appDir, opts = {}) {
   const envLocal = envFirst(env, 'EPOCH_RELEASE_LOCAL', 'DOT_RELEASE_LOCAL');
   const localFile = opts.localFile ?? (envLocal || path.join(__dirname, 'release.local.json'));
   const target = opts.direct ? path.join(appDir, releaseConfig.FILE) : path.join(appDir, RELEASE_CONFIG_PATH);
-  let raw = null;
+  const updateFeed = envValue(env, 'EPOCH_UPDATE_FEED', 'DOT_UPDATE_FEED');
+  let raw = null, own = false;
   if (fs.existsSync(localFile)) {
     try { raw = JSON.parse(fs.readFileSync(localFile, 'utf8')); }
     catch { throw new Error('Invalid release configuration JSON'); }
+    if (updateFeed) { raw = { ...raw, updateFeed }; own = true; } // the feed of this build, whatever the file names
   } else if (!opts.localFile && envLocal) {
     throw new Error('Release configuration file not found');
   } else {
-    const updateFeed = envValue(env, 'EPOCH_UPDATE_FEED', 'DOT_UPDATE_FEED');
     const feedbackURL = envValue(env, 'EPOCH_FEEDBACK_URL', 'DOT_FEEDBACK_URL');
     const feedbackKey = envValue(env, 'EPOCH_FEEDBACK_KEY', 'DOT_FEEDBACK_KEY');
     const updateKey = envValue(env, 'EPOCH_UPDATE_KEY', 'DOT_UPDATE_KEY');
@@ -42,6 +43,7 @@ function writeReleaseConfig(appDir, opts = {}) {
     }
   }
   const cfg = releaseConfig.validate(raw);
+  if (own && !cfg.updateFeed) throw new Error('EPOCH_UPDATE_FEED is not a valid update feed');
   fs.rmSync(target, { force: true });
   if (Object.keys(cfg).length > 0) {
     fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -120,6 +122,9 @@ if (require.main === module) {
       await exports.default(ctx('linux', path.join(tmp, 'lin')), { env: { DOT_RELEASE_LOCAL: cfgPath } });
       assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(tmp, 'win/resources/epoch-release.json'), 'utf8')), { feedbackURL: 'https://example.test/fb' });
       assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(tmp, 'lin/resources/epoch-release.json'), 'utf8')), { feedbackURL: 'https://example.test/fb' });
+      assert.deepStrictEqual(writeReleaseConfig(tmp, { direct: true, env: { EPOCH_RELEASE_LOCAL: cfgPath, EPOCH_UPDATE_FEED: releaseConfig.GITHUB_FEED } }),
+        { updateFeed: releaseConfig.GITHUB_FEED, feedbackURL: 'https://example.test/fb' });
+      assert.throws(() => writeReleaseConfig(tmp, { direct: true, env: { EPOCH_RELEASE_LOCAL: cfgPath, EPOCH_UPDATE_FEED: 'https://evil.test/' } }), /not a valid update feed/);
       const staleMarker = path.join(tmp, 'mac/Epoch Browser.app/Contents/Resources/epoch-vmp.json');
       fs.mkdirSync(path.dirname(staleMarker), { recursive: true });
       fs.writeFileSync(staleMarker, '{"vmp":true}');

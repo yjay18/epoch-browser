@@ -303,6 +303,7 @@ module.exports = async ({ P, check, reject }) => {
       },
       echo: () => {},
       document: { documentElement: { dataset: { epochAi: 'on' } } },
+      window: { EpochLinkRules: require('../pages/link-rules') },
       commandRows: [],
       rememberCommand() {},
       commands: () => [],

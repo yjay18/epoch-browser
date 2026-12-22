@@ -347,7 +347,9 @@ function register(c) {
   c.handle('lab:read', ({ workspace, path: n }, { profile }) => read(profile, workspace, n), ['lab']);
   c.handle(
     'lab:write',
-    async ({ workspace, path: n, text }, { profile }) => {
+    async ({ workspace, path: n, text, create }, { profile }) => {
+      // Create file never empties a file that is there (Mac file names ignore case)
+      if (create === true && files(profile, workspace).files.some(f => f.path.toLowerCase() === String(n).toLowerCase())) bad('A file with that name already exists');
       const r = await skill(profile, 'write', { workspace, path: n, text }, { lab: true });
       ownerAction(profile, 'saved', n);
       return r;
@@ -379,7 +381,7 @@ function register(c) {
   c.handle('lab:stop', ({ id }, { profile }) => stop(profile, id), senders);
   c.handle('lab:widget', (p, { profile }) => computed(profile, p, { lab: true }), ['lab']);
   c.handle('lab:run', (p, { profile }) => run(profile, p, { lab: true }), ['lab']);
-  c.app?.on('before-quit', () => {
+  c.app?.on('will-quit', () => {
     for (const P of c.profiles.list()) close(P);
   });
 }

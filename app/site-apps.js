@@ -107,6 +107,16 @@ function open(P, id) {
   win.contentView.addChildView(view); win.contentView.addChildView(chrome);
   const layout = () => { const [width, height] = win.getContentSize(); chrome.setBounds({ x: 0, y: 0, width, height: 48 }); view.setBounds({ x: 0, y: 48, width, height: Math.max(0, height - 48) }); };
   win.on('resize', layout); layout();
+  // §447: a page the owner used may ask before its window closes
+  const leave = require('./leave-page'); let asking = false;
+  record.mayLeave = () => leave.mayClose(wc, () => { if (!ctx.isTest) win.show(); return leave.ask(win, shownHost(wc, record.app)); });
+  wc.on('input-event', (_e, i) => leave.input(wc, i)); wc.on('did-navigate', () => leave.fresh(wc));
+  win.on('close', e => {
+    if (wc.isDestroyed() || !leave.used(wc)) return;
+    e.preventDefault();
+    if (asking) return; asking = true;
+    record.mayLeave().then(ok => { asking = false; if (ok && !win.isDestroyed()) win.close(); });
+  });
   win.on('closed', () => { live.delete(key); if (![...live.values()].some(r => r.profile.id === P.id)) profiles.relock(P); if (typeof off === 'function') off(); for (const v of [view, chrome]) if (!v.webContents.isDestroyed()) v.webContents.close(); });
   bar.loadFile(path.join(__dirname, 'shell', 'site-app.html')).catch(() => {}); wc.loadURL(a.url).catch(() => {});
   return { ok: true };
@@ -137,7 +147,7 @@ async function manage(W, p) {
     return r;
   }
   if (p.confirmed !== true) return BAD;
-  const dest = ownedBundle(P, a), r = live.get(P.id + ':' + a.id); if (r) r.win.close();
+  const dest = ownedBundle(P, a), r = live.get(P.id + ':' + a.id); if (r) r.win.destroy(); // confirmed: its page is not asked
   // Chromium holds partition files open. Queue deletion before any sessions are prepared next launch.
   const pending = path.join(P.dir, 'site-app-trash.json'), saved = require('./store').readJson(pending, 16384), queued = Array.isArray(saved) ? saved : [];
   const trash = [...new Set([...queued.filter(validId), a.id])];
@@ -161,7 +171,7 @@ function clean(P) {
 }
 function forget(P) {
   const partitions = [], found = [];
-  for (const [key, r] of live) if (r.profile.id === P.id) { r.win.close(); live.delete(key); }
+  for (const [key, r] of live) if (r.profile.id === P.id) { r.win.destroy(); live.delete(key); }
   const prefix = `site-app-${P.id}-`;
   let entries = []; try { entries = fs.readdirSync(path.join(ctx?.root || path.dirname(path.dirname(P.dir)), 'Partitions'), { withFileTypes: true }); } catch {}
   for (const e of entries) if (e.isDirectory() && e.name.startsWith(prefix) && validId(e.name.slice(prefix.length))) partitions.push('Partitions/' + e.name);
@@ -188,5 +198,7 @@ function register(c) {
     return { ok: true };
   });
 }
+/** §447: quitting asks every app window's page as well. @returns {Promise<boolean>} false: the owner stays */
+async function mayLeave() { for (const r of [...live.values()]) if (!await r.mayLeave()) return false; return true; }
 const lookContents = P => [...live.values()].filter(r => r.profile.id === P.id).map(r => r.chrome.webContents);
-module.exports = { lookContents, register, edit, install, manage, open, clean, forget, has: P => [...live.values()].some(r => r.profile.id === P.id), validate, validId, fromArgv, validName, webUrl, partition, writeLauncher, bundlePath, live };
+module.exports = { lookContents, mayLeave, register, edit, install, manage, open, clean, forget, has: P => [...live.values()].some(r => r.profile.id === P.id), validate, validId, fromArgv, validName, webUrl, partition, writeLauncher, bundlePath, live };

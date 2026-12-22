@@ -1142,7 +1142,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
         document.getElementById('updateEarlyRow').hidden = false;
         document.getElementById('updateCheck').disabled = false;
         document.getElementById('updateInstall').hidden = false;
-        document.getElementById('updateStatus').textContent = 'Version 0.2.0 is ready · restart when you choose';
+        document.getElementById('updateStatus').textContent = 'Version 0.2.0 is ready';
         const n = document.getElementById('updateNotes'); n.textContent = 'Faster tab switching, signed updates and early builds.'; n.hidden = false;
         const h = document.getElementById('updateHistory'); h.replaceChildren();
         for (const [res, early, when] of [['ready 0.2.0', true, 'Nov 25, 10:15'], ['current', false, 'Nov 24, 09:00']]) {
@@ -3073,7 +3073,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       }
 
       // Design iteration: EPOCH_SHOT_PASSES=passW26Settings,passW6SchedPanel captures only those passes (no count check).
-      if (ONLY) { const named = { passD, passExt, passW6Browse, passAbout, passW8Google, passBackup, passRecovery, passAudio, passSiteRepair, passLibrary, passImportLimits, passImportFiles, passCommands, passTabSearch, passRequests, passSetup, passAgentControl, passDrawLibrary, passUploadCard, passW76DrawText, passW7YesCards, passF, passFeedback, passWave2Keys, passWave3Import, passAiOff, passMaterials, pass5b, pass5f, passW6Widget, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW8Widgets, passW28Designs, passW26Settings, passW75Menus, passW9Docs, passWave5Listen, passLaunch };
+      if (ONLY) { const named = { passD, passTabs, passExt, passW6Browse, passAbout, passW8Google, passBackup, passRecovery, passAudio, passSiteRepair, passLibrary, passImportLimits, passImportFiles, passCommands, passTabSearch, passRequests, passSetup, passAgentControl, passDrawLibrary, passUploadCard, passW76DrawText, passW7YesCards, passF, passFeedback, passWave2Keys, passWave3Import, passAiOff, passMaterials, pass5b, pass5f, passW6Widget, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW8Widgets, passW28Designs, passW26Settings, passW75Menus, passW9Docs, passWave5Listen, passLaunch };
         for (const name of ONLY) { if (!named[name]) throw new Error('Unknown pass ' + name); await withCity(profile, () => named[name](p, web)); }
         break; }
       if (w === SIZES[0][0]) {

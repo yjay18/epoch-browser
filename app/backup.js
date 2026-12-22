@@ -354,10 +354,10 @@ function register(ctx, { safeStorage } = {}) {
     const safety = await writeArchive(root, c.folder, p.password, safe(), true, 'Epoch-safety-');
     await stage(root, p.data, safe()); pending.delete(profile.id);
     if (!ctx.isTest) {
-      ctx.app.relaunch(); ctx.app.quit();
-      // §211: still running a minute later means the quit was cancelled (an unsaved page said no). Unstage the restore so
-      // it never lands days later over newer data; the owner restores again when ready.
-      setTimeout(() => { try { fs.rmSync(path.join(root, '.restore'), { recursive: true, force: true }); process.stderr.write('restore cancelled: Epoch did not quit\n'); } catch {} }, 60000).unref?.();
+      // §211: the owner may stay (an unsaved page said no). Unstage the restore then, so it never lands days later over
+      // newer data; the owner restores again when ready.
+      require('./launch-guard').onQuit(ctx.app, () => ctx.app.relaunch(), () => { try { fs.rmSync(path.join(root, '.restore'), { recursive: true, force: true }); process.stderr.write('restore cancelled: Epoch did not quit\n'); } catch {} });
+      ctx.app.quit();
     }
     return { ok: true, safety };
   }), 'settings');

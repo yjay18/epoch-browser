@@ -66,6 +66,9 @@ async function clocks() {
   a.equal(runs.length, 6); P.incognito = false;
   windowOpen = true; ask.paused = wake.paused = true;
   a.equal(engine.nextBackground(P, true), Infinity);
+  await engine.tick(P); await tick();
+  a.equal(runs.length, 6, 'a time that passed while paused never runs on resume');
+  now += 2 * minute;
   let release;
   const pending = new Promise(resolve => { release = resolve; });
   hold = async o => { o.onTask({ id:'t' + runs.length }); await o.onGhost({ id:runs.length }); await pending; };
@@ -81,6 +84,33 @@ async function clocks() {
   release(); await tick(); a.equal(engine.active.size, 0);
   a.equal(Wake.deadline({ ...bg, triggers:[{ kind:'change', minutes:5 }], clocks:[{ checked:now }] }, now), now + 5 * minute);
   a.equal(Wake.deadline({ ...bg, triggers:[{ kind:'open' }], clocks:[{ next:null }] }, now), Infinity);
+}
+// Two schedules due together take turns at the profile's one agent slot; another task's hold is still a skip.
+async function turns() {
+  const store = R.create({ ...P, dir:path.join(root, 'turns') });
+  fs.mkdirSync(path.join(root, 'turns'), { recursive:true });
+  const now = Date.now(), order = [];
+  for (const name of ['one','two','three']) store.get(store.save({ ...base, runMode:'open', name }).id).clocks[0].next = now;
+  let holder = null, asked = '';
+  const engine = R.runtime({ store:() => store, now:() => now, open:() => true, enabled:() => true, prefs:() => ({ paused:false, zone:'UTC' }), update() {}, notify() {},
+    ask:async (_P, _r, _signal, changed) => { asked = changed; return false; },
+    run:async o => {
+      if (holder) return { ok:false, error:'busy' };
+      holder = o; order.push(store.state.runs.filter(r => r.status === 'waiting').length);
+      await tick(); await tick(); holder = null;
+      return { ok:true, summary:'Fixture' };
+    } });
+  await engine.tick(P); for (let i = 0; i < 40 && engine.active.size; i++) await tick();
+  a.deepEqual(store.state.runs.map(r => r.status), ['done','done','done']); a.equal(order.length, 3); a.equal(engine.active.size, 0);
+  holder = {};
+  for (const r of store.state.routines) r.clocks[0].next = now;
+  await engine.tick(P); for (let i = 0; i < 40 && engine.active.size; i++) await tick();
+  a.deepEqual(store.state.runs.slice(3).map(r => r.status), ['skipped','skipped','skipped']); a.equal(engine.active.size, 0);
+  // An outside agent's own values are in the question, and never too long to read there.
+  const r = store.save({ ...base, name:'Search', goal:'Find {{query}}', steps:['Find {{query}}'], parameters:[{ name:'query', default:'tides' }] });
+  await engine.start(P, r.id, { scheduled:true }); a.equal(asked, '');
+  await engine.start(P, r.id, { scheduled:true, parameters:{ query:'flights' } }); a.equal(asked, ' query: flights');
+  await a.rejects(() => engine.start(P, r.id, { scheduled:true, parameters:{ query:'x'.repeat(200) } }), /too long to show/);
 }
 function jobs() {
   const now = Date.UTC(2026, 11, 4, 10, 11, 5);
@@ -131,7 +161,7 @@ async function lifecycle() {
 }
 (async () => {
   try {
-    formats(); await clocks(); jobs(); await lifecycle();
+    formats(); await clocks(); await turns(); jobs(); await lifecycle();
     console.log('Schedule checks passed · minute cadence, authority, last window, cold start and isolated OS jobs');
   } finally { fs.rmSync(root, { recursive:true, force:true }); }
 })().catch(err => { console.error(err); process.exitCode = 1; });

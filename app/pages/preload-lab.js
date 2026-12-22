@@ -7,6 +7,7 @@ if (trustedPage === 'pages/lab.html') {
     files: workspace => call('lab:files', { workspace }),
     read: (workspace, path) => call('lab:read', { workspace, path }),
     write: (workspace, path, text) => call('lab:write', { workspace, path, text }),
+    create: (workspace, path) => call('lab:write', { workspace, path, text: '', create: true }),
     trash: (workspace, path) => call('lab:trash', { workspace, path }),
     export: (workspace, path) => call('lab:export', { workspace, path }),
     run: p => call('lab:run', p),

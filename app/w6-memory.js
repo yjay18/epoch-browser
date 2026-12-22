@@ -25,7 +25,7 @@ function protectedContents(wc, ignoreTyping = false) {
   const a = activity.get(wc);
   let requestedMedia = false; try { requestedMedia = require('./permissions').usedFor(wc, new URL(wc.getURL()).origin).some(p => ['camera', 'microphone', 'display-capture'].includes(p)); } catch {}
   const recording = ctx?.windows?.().some(W => { const s = require('./captions').states.get(W); return (s?.active || s?.stopping) && W.tabs.wcOf(s.tab.id) === wc; });
-  return !wc || wc.isDestroyed() || recording || wc.isCurrentlyAudible?.() || wc.isBeingCaptured?.() || requestedMedia || require('./media-state').current(wc)?.eligible || !ignoreTyping && a?.typing || a?.downloads.size || wc.isLoading?.() || wc.isDevToolsOpened?.();
+  return !wc || wc.isDestroyed() || recording || wc.isCurrentlyAudible?.() || wc.isBeingCaptured?.() || requestedMedia || require('./media-state').current(wc)?.eligible || !ignoreTyping && a?.typing || a?.downloads.size || /^blob:/i.test(wc.getURL?.() || '') || wc.isLoading?.() || wc.isDevToolsOpened?.();
 }
 function release(W, key) {
   const v = W[key]; if (!v) return false;
@@ -197,7 +197,7 @@ function register(c) {
   ctx = c;
   c.app.on('web-contents-created', (_e, wc) => watch(wc));
   require('./spaces').onSession(ses => ses.on('will-download', (_e, item, wc) => { if (!wc) return; watch(wc); const a = activity.get(wc); a.downloads.add(item); item.once('done', () => a.downloads.delete(item)); }));
-  timer = setInterval(() => tick().catch(() => {}), 5000); timer.unref(); c.app.once('before-quit', () => clearInterval(timer));
+  timer = setInterval(() => tick().catch(() => {}), 5000); timer.unref(); c.app.once('will-quit', () => clearInterval(timer));
 }
 module.exports = { DELAYS, GROUPS, createClock, safe, watch, protectedContents, release, sleepPanel, chatBusy, surfaceBusy, track, tick, owners, processes, summarize, snapshot, register, backgroundItem,
   refresh(P, delta) { refreshing.set(P, Math.max(0, (refreshing.get(P) || 0) + delta)); },

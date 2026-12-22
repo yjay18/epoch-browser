@@ -36,7 +36,8 @@ no permission to upload or publish.
   `build/release.local.json`. Provide `updateKey`, `feedbackURL`,
   `feedbackKey` and `updateFeed`. Set `updateFeed` to exactly
   `https://github.com/yjay18/epoch-browser/releases/latest/download/`,
-  including the final slash. `build/after-pack.js` writes
+  including the final slash. `EPOCH_UPDATE_FEED`, set for the build and the
+  release tool alike, replaces the file's `updateFeed`. `build/after-pack.js` writes
   `epoch-release.json` to the platform resources before signing. Keep all
   private inputs out of the repo.
 

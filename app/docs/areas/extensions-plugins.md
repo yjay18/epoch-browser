@@ -16,6 +16,8 @@ Validate packages and permissions before activation. Local plugin art receives n
 
 ## Current rules
 
+§449. `extensions.js` `clean` keeps `declined`, so a refused update stays refused after a restart.
+
 §442. The Chrome Web Store bridge exposes only `kind === 'store'` extensions across `storeCall(..., 'list')`, `storeAllowed` snapshot initialization and `storeNotify` (`epoch:store-event`). Unpacked, developer, built-in and any other kinds never reach the store page.
 
 §426. Show the bundled Epoch labels for exact matches to previous starter themes. Keep local edits, unpacked folders and pending versions intact.

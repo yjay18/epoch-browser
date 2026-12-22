@@ -556,3 +556,4 @@ module.exports = async h => {
     server.close();
   }
 };
+module.exports.makePdf = makePdf;

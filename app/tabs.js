@@ -9,6 +9,8 @@ const P = require('./paths');
 const SHELL_PAGES = Object.freeze(['reading-list', 'tasks', 'import']), unsplittable = t => !!t?.homeItem || SHELL_PAGES.includes(t?.internal);
 const files = require('./local-files');
 const localSessions = require('./local-file-session');
+const leavePage = require('./leave-page');
+const navigationState = require('./navigation-state');
 const tabGroups = require('./tab-groups'); // pure helpers (no Electron; its IPC requires this module lazily)
 
 const PROJECT_DIR = P.SITE_DIR; // road.html and cars/ (Resources/site when packaged)
@@ -49,8 +51,8 @@ const GHOSTS_URL = INTERNAL.ghosts.url, GHOSTS_LABEL = INTERNAL.ghosts.label;
 const SEARCH_URL = 'https://duckduckgo.com/?q=';
 const LOAD_WAIT_MS = 5000;   // home tab load wait
 const AGENT_WAIT_MS = 15000; // agent navigate / exec wait
-const MAX_INPUT = 2048;
-const ERROR_KINDS = new Set(['offline', 'dns', 'cert', 'crash', 'failed', 'insecure']); // insecure: HTTPS-only's failed upgrade (69)
+const { MAX_URL: MAX_INPUT, typed } = require('./pages/link-rules');
+const ERROR_KINDS = new Set(['offline', 'dns', 'cert', 'crash', 'failed', 'insecure', 'file']); // insecure: HTTPS-only's failed upgrade (69); file: a local file (§447)
 const GESTURE_MS = 5000; // a page may open one tab within this long after a click or key press in it (like Chrome's user activation)
 const GESTURES = new Set(['mouseDown', 'mouseUp', 'rawKeyDown', 'keyDown', 'touchEnd']);
 const ICON_PX = 32;
@@ -130,7 +132,8 @@ function normalizeInput(input, template) {
   { const ik = internalByLabel(s); if (ik) return { ok: true, url: INTERNAL[ik].url, home: false, internal: ik }; } // 1b: epoch://settings|chat|import|ghosts
   { const m = /^epoch:\/\/(docs|draw)(?:\/|\?id=)([a-f0-9]{16})(#[a-z0-9]{8})?$/.exec(s); if (m && (!m[3] || m[1] === 'draw')) return { ok: true, url: INTERNAL[m[1]].url + '?id=' + m[2] + (m[3] || ''), home: false, internal: m[1] }; }
   if (s === '/' || s.startsWith('/') && (require('./command-list').some(c => s.split(/\s/)[0].toLowerCase() === c.c.split(' ')[0]) || /^\/time(?:\s|$)/i.test(s))) return fail('command'); // 2
-  if (/^https?:\/\//i.test(s)) { const u = parse(s); return u ? { ok: true, url: u.href, home: false } : fail('bad-input'); } // 3
+  const kind = typed(s);
+  if (kind === 'url') { const u = parse(s); return u ? { ok: true, url: u.href, home: false } : fail('bad-input'); } // 3
   if (s.startsWith('/') || s.startsWith('~/') || /^file:/i.test(s) || process.platform === 'win32' && /^[a-z]:[\\/]/i.test(s)) { // §283: C:\…
     const url = files.fileUrl(s);
     if (!url) return fail('blocked-url');
@@ -138,12 +141,13 @@ function normalizeInput(input, template) {
     const u = new URL(url); u.searchParams.set('embed', '1');
     return { ok: true, url: u.href, home: true };
   }
-  const tail = '(:\\d{1,5})?([/?#]\\S*)?$';
-  const host = new RegExp('^(localhost|\\d{1,3}(\\.\\d{1,3}){3})' + tail, 'i').test(s) ? 'http://'          // 5
-    : new RegExp('^[^\\s/:?#.@]+(\\.[^\\s/:?#.@]+)*\\.[a-z]{2,}' + tail, 'i').test(s) ? 'https://' : null;    // 6
-  if (host) { const u = parse(host + s); return u ? { ok: true, url: u.href, home: false } : fail('bad-input'); }
-  // 7: a scheme directly followed by text ("javascript:x", "chrome://", "mailto:a"); "note: buy milk" still searches
-  if (/^[a-z][a-z0-9+.-]*:(?!\s|$)/i.test(s)) return fail('blocked-url');
+  if (kind === 'web' || kind === 'local') { // 5, 6: numbers, name:port and names on the local network open over http
+    const u = parse('http://' + s);
+    if (!u) return fail('bad-input');
+    if (kind === 'web' && !require('./https-only').exempt(u.hostname)) return { ok: true, url: parse('https://' + s).href, home: false };
+    return { ok: true, url: u.href, home: false };
+  }
+  if (kind === 'scheme') return fail('blocked-url'); // 7: "javascript:x", "chrome://", "mailto:a"; "site:x" and "note: buy milk" search
   return { ok: true, url: engine.replace('%s', () => encodeURIComponent(s)), home: false };                 // 8 (fn: no $& patterns)
 }
 
@@ -158,9 +162,18 @@ function isAllowedUrl(url, source = {}) {
   return u.protocol === 'file:' && files.navigationAllowed(url, source);
 }
 
+/**
+ * §447: a document a page built itself (an invoice, a print preview, an embedded PDF). data: and blob: open inside the
+ * page; a tab or a pop-up shows only a blob: of the web page it holds.
+ */
+function madeByPage(url, wc, main) {
+  if (!main) return /^(?:data|blob):/i.test(url);
+  try { const { origin } = new URL(url); return /^blob:https?:/i.test(url) && origin === wc.mainFrame.origin; } catch { return false; }
+}
+
 // ---- pure helpers shared by every window ----
 
-function hostOf(url) { if (files.isFile(url)) return files.nameOf(url); const u = parse(url); return (u && (u.host || u.pathname.split('/').pop())) || url; }
+function hostOf(url) { if (files.isFile(url)) return files.nameOf(url); if (/^blob:/i.test(url)) return hostOf(url.slice(5)); const u = parse(url); return (u && (u.host || u.pathname.split('/').pop())) || url; }
 
 /**
  * Favicon as a PNG data URL, or undefined. The bytes come through the tab's own session (its cookies, the blocker), the
@@ -229,7 +242,8 @@ const tabPrefs = P => {
   let p = {};
   try { p = require('./print').TAB_PREFS || {}; } catch {}
   // pass Streaming (30): the session's page preload runs in every frame (sandboxed: still no Node) and gets its data
-  return { ...p, nodeIntegrationInSubFrames: true, additionalArguments: require('./streaming').pageArgs(false, P?.incognito === true) };
+  // safeDialogs: a page that keeps opening alert boxes can be told to stop
+  return { ...p, safeDialogs: true, nodeIntegrationInSubFrames: true, additionalArguments: require('./streaming').pageArgs(false, P?.incognito === true) };
 };
 /** pass FS: a page's full screen never resizes the window by itself; main lays the window out (and fakes macOS full screen in tests). */
 const PAGE_FS = Object.freeze({ disableHtmlFullscreenWindowResize: true });
@@ -296,8 +310,9 @@ function createManager(o) {
 
   /** @returns {TabState} */
   function stateOf(t) {
-    const wc = t.view.webContents, raw = wc.getURL() || t.pending, home = isHomeUrl(raw), err = errorOf(raw), title = files.isFile(raw) && t.explicitTitle === false ? '' : wc.getTitle();
-    const warning = require('./safe-browsing').warningOf(wc);
+    // A pop-up's opener can stop its load and write its own page into it, so the address it asked for shows only once Chromium reports it.
+    const wc = t.view.webContents, raw = wc.getURL() || (t.guest ? 'about:blank' : t.pending), home = isHomeUrl(raw), err = errorOf(raw), title = files.isFile(raw) && t.explicitTitle === false ? '' : wc.getTitle();
+    const warning = raw.startsWith(require('./safe-browsing').WARNING) && require('./safe-browsing').warningOf(wc);
     const url = warning ? warning.displayUrl : home ? HOME_LABEL : ITEM[t.internal] ? INTERNAL[t.internal].label + (itemId(raw) ? '/' + itemId(raw) : '') : t.internal ? INTERNAL[t.internal].label : err ? (isHomeUrl(err.url) ? HOME_LABEL : err.url) : raw;
     return require('./page-document').stamp({
       id: t.id, lastActiveAt: visibleIds().includes(t.id) ? Date.now() : t.lastActiveAt,
@@ -418,7 +433,10 @@ function createManager(o) {
     });
     if (t.internal === 'settings') for (const event of ['blur', 'did-start-loading']) on(event, () => { if (!wc.isDestroyed()) wc.setIgnoreMenuShortcuts?.(false); });
     // registered before `changed` so the resets are reported
-    on('did-navigate', (_e, url) => {
+    if (t.localFiles) t.localFiles.refused = url => setImmediate(() => { if (mine() && ['', 'about:blank'].includes(wc.getURL())) fileFailed(t, url, 0); });
+    on('did-navigate', (_e, url, status) => {
+      leavePage.fresh(wc);
+      if (status >= 400 && localSessions.isSession(wc.session)) setImmediate(() => { if (mine() && wc.getURL() === url) fileFailed(t, url, -6); });
       t.favicon = undefined; t.explicitTitle = undefined; t.blocked = 0; t.ownerTyping = false; t.mediaPlaying = false;
       const err = errorOf(url), target = err ? err.url : url;
       // Drop what failed loads of this URL left behind just before it: the blank entry Chromium commits for a failed URL
@@ -473,13 +491,13 @@ function createManager(o) {
     const guard = (e, url) => {
       const u = e.url || url;
       if (e.isMainFrame === false && isHomeUrl(wc.getURL()) && require('./visualizer').allowsHomeFrame(wc, e, u)) return;
-      if (require('./external-apps').classify(u)) { e.preventDefault(); if (t.gate) t.externalRefusal = require('./external-apps').OWNER; opts.onExternalApp?.(t, u); return; }
+      if (require('./external-apps').classify(u)) { e.preventDefault(); if (t.gate) t.externalRefusal = require('./external-apps').OWNER; opts.onExternalApp?.(t, u, e.initiator || e.frame); return; }
       if (t.homeItem && e.isMainFrame !== false && isAllowedUrl(u, { from: wc.getURL() }) && (!t.gate || t.gate(u))) { e.preventDefault(); navigate(t.id, u, { owner: false }); return; }
       if(e.isMainFrame!==false&&opts.profile){
         if(t.internal==='focus'&&u?.split('?')[0]===require('./focus').PAGE&&wc.getURL().split('?')[0]===require('./focus').PAGE){const action=new URL(u).searchParams.get('action');if(['allow','end'].includes(action)){e.preventDefault();require('./focus').action(opts.profile,t.id,action);return;}}
         if(require('./focus').blocks(opts.profile,u)){e.preventDefault();load(t,u);return;}
       }
-      if (t.internal || t.plugin || !(isAllowedUrl(u, { from: e.initiator?.url ?? e.frame?.url ?? wc.getURL(), warningAction: e.isMainFrame !== false }) || extensionPage(u, wc)) || (t.gate && e.isMainFrame !== false && !t.gate(u))) { e.preventDefault(); return; }
+      if (t.internal || t.plugin || !(isAllowedUrl(u, { from: e.initiator?.url ?? e.frame?.url ?? wc.getURL(), warningAction: e.isMainFrame !== false }) || madeByPage(u, wc, e.isMainFrame !== false) || extensionPage(u, wc)) || (t.gate && e.isMainFrame !== false && !t.gate(u))) { e.preventDefault(); return; }
       if (e.isMainFrame !== false && localSessions.isSession(wc.session) && /^https?:/i.test(u)) {
         e.preventDefault(); navigate(t.id, u, { owner: false });
       } else if (e.isMainFrame !== false) invalidateNavigation(t);
@@ -492,11 +510,10 @@ function createManager(o) {
       // a sleep's own close: its veto keeps the page. §177: a sleep Chromium never finished does not swallow the owner's later Leave or Stay
       if (t.discarding) { const own = Date.now() - (t.discardingAt || 0) < 2500; t.discarding(false); if (own) return; }
       if (['docs', 'chat', 'draw'].includes(t.internal)) return; // failed doc saves never offer a destructive Leave override
-      const leave = require('electron').dialog.showMessageBoxSync(opts.win, { type: 'question', buttons: ['Leave', 'Stay'],
-        defaultId: 1, cancelId: 1, message: `Leave ${hostOf(wc.getURL())}?`, detail: 'Changes you made may not be saved.' }) === 0;
-      if (leave) e.preventDefault();
+      if (leavePage.ask(opts.win, hostOf(wc.getURL()))) e.preventDefault();
     });
     on('input-event', (_e, i) => {
+      leavePage.input(wc, i);
       if (GESTURES.has(i.type)) { t.gestureAt = Date.now(); require('./page-document').track(wc).ownerMoves++; focusSide(t); } // ownerMoves: a click or key may move the page (w7-chattabs)
       if (visibleIds().includes(t.id) && t.view.getVisible() && i.isTrusted !== false && ['keyDown', 'rawKeyDown'].includes(i.type) && !(i.modifiers || []).some(m => /control|meta|command/i.test(m))) t.ownerTyping = true;
       if (visibleIds().includes(t.id) && t.view.getVisible() && i.isTrusted !== false && (GESTURES.has(i.type) || ['keyDown', 'rawKeyDown', 'mouseWheel', 'touchStart'].includes(i.type))) require('./tab-activity').touch(t);
@@ -516,7 +533,7 @@ function createManager(o) {
     wc.setWindowOpenHandler(({ url, disposition, referrer }) => {
       if (require('./external-apps').classify(url)) { if (t.gate) t.externalRefusal = require('./external-apps').OWNER; opts.onExternalApp?.(t, url); return { action: 'deny' }; }
       const blank = !url || url === 'about:blank';
-      if (t.internal || t.plugin || !(blank || isAllowedUrl(url, { from: wc.getURL() })) || Date.now() - (t.gestureAt || 0) > GESTURE_MS) return { action: 'deny' };
+      if (t.internal || t.plugin || !(blank || isAllowedUrl(url, { from: wc.getURL() }) || madeByPage(url, wc, true)) || Date.now() - (t.gestureAt || 0) > GESTURE_MS) return { action: 'deny' };
       t.gestureAt = 0;
       // This API has no initiating frame, so file pop-ups fail closed while any non-file frame is present.
       if (files.isFile(url) && (referrer?.url && !files.isLocalPage(referrer.url) || wc.mainFrame?.framesInSubtree?.some(f => !files.isLocalPage(f.url)))) return { action: 'deny' };
@@ -530,7 +547,11 @@ function createManager(o) {
         action: 'allow', outlivesOpener: true,
         overrideBrowserWindowOptions: { webPreferences: { ...tabPrefs(opts.profile), sandbox: true, contextIsolation: true, nodeIntegration: false, ...PAGE_FS } },
         // o.webContents is the new page that keeps window.opener; it is absent for noopener, then the tab loads url itself
-        createWindow: o => tabs.get(create({ url: blank ? 'about:blank' : url, activate: disposition !== 'background-tab', space: t.space, webContents: o.webContents, opener: t.id, temporary: t.tempSession || null })).view.webContents
+        createWindow: o => {
+          const made = tabs.get(create({ url: blank ? 'about:blank' : url, activate: disposition !== 'background-tab', space: t.space, webContents: o.webContents, opener: t.id, temporary: t.tempSession || null }));
+          made.maker = /^blob:/i.test(wc.getURL()) ? t.maker : { url: wc.getURL(), title: wc.getTitle() }; // §447: where a document this page builds in it comes back to
+          return made.view.webContents;
+        }
       };
     });
     on('before-input-event', (e, input) => {
@@ -598,7 +619,7 @@ function createManager(o) {
     const homePlugin = !internal && !adopt && !guest && isHomeUrl(url) && opts.profile && require('./plugins').isInitialized() ? require('./home-themes').background(opts.profile, opts.viewPrefs) : null;
     if (!internal && !adopt && !guest && isHomeUrl(url) && opts.profile && (require('./home-themes').usesHost(opts.profile) || require('./plugins').isInitialized()) && !homePlugin) url = pathToFileURL(path.join(P.PAGES_DIR, 'start.html')).href;
     const view = homePlugin ? homePlugin.view : adopt && !internal ? adopt : new WebContentsView(guest && !internal ? { webContents: guest } : { webPreferences: prefs });
-    const t = { id: nextId++, tour, homeItem, pinned: homeItem, view, tempSession, localFiles: local, plugin: homePlugin, backgroundId: homePlugin?.id || null, pending: url, favicon: undefined, closed: null, space, internal, dashboardId, blocked: 0, lazy: false, lastUsedAt: Number.isSafeInteger(lastUsedAt) && lastUsedAt >= 0 && lastUsedAt <= Date.now() ? lastUsedAt : Date.now(), gestureAt: 0, gate,
+    const t = { id: nextId++, tour, homeItem, pinned: homeItem, view, tempSession, localFiles: local, guest: !!guest, plugin: homePlugin, backgroundId: homePlugin?.id || null, pending: url, favicon: undefined, closed: null, space, internal, dashboardId, blocked: 0, lazy: false, lastUsedAt: Number.isSafeInteger(lastUsedAt) && lastUsedAt >= 0 && lastUsedAt <= Date.now() ? lastUsedAt : Date.now(), gestureAt: 0, gate,
       lastActiveAt: require('./tab-activity').validTime(lastActiveAt) ? lastActiveAt : Date.now(),
       opener: Number.isInteger(opener) ? opener : null, mediaPlaying: !!(adopt || guest) }; // the tab whose page opened this one (takeover ties pop-ups to a task)
     if (handoff) { Object.assign(t, handoff); if (t.restoring?.settled) delete t.restoring; else if (t.restoring) t.restoring.tab = t; }
@@ -703,7 +724,7 @@ function createManager(o) {
     wire(t);
     if (opts.profile && (t.internal === 'dashboard' || home && !plugin)) require('./home-themes').attach(opts.profile, opts.win, t.view, t.internal === 'dashboard' ? 'dashboard' : 'home', moment, origin);
     opts.win.contentView.addChildView(t.view); place(t); t.view.setVisible(visibleIds().includes(t.id)); opts.raiseShell();
-    t.lazy=false;t.pending=url;
+    t.lazy=false;t.guest=false;t.pending=url;
     if(history && !plugin && t.view.webContents.navigationHistory.restore) restoreHistory(t,history,url);
     else load(t, home && !plugin ? pathToFileURL(path.join(P.PAGES_DIR, 'start.html')).href : url, origin); emit();
   }
@@ -739,10 +760,25 @@ function createManager(o) {
     return true;
   }
 
+  /** A web page the owner clicked or typed in since it loaded. */
+  const mayAsk = t => !t.internal && !t.plugin && !t.lazy && alive(t) && leavePage.used(t.view.webContents);
+  /** Asks each such page whether it may go, bringing one that objects forward. @returns {Promise<boolean>} false: the owner stays */
+  async function leavePages(list = [...tabs.values()], show = () => {}) {
+    for (const t of list) if (mayAsk(t) && !await leavePage.mayClose(t.view.webContents, wc => {
+      if (tabs.get(t.id) !== t) return true;
+      if (!visibleIds().includes(t.id)) activate(t.id);
+      show(); return leavePage.ask(opts.win, hostOf(wc.getURL()));
+    })) return false;
+    return true;
+  }
   /** Home cannot close; closing the last regular tab reveals the existing Home. @returns {boolean} false if unknown */
   function close(id, { quiet = false } = {}) { // quiet: a tab Epoch opened for itself, not one ⌘⇧T should bring back
     const t = tabs.get(id);
     if (!t || t.homeItem && sp.has(t.space)) return false;
+    if (!quiet && mayAsk(t)) { // §447: its page may object; the tab goes once it, or the owner, agrees
+      t.asking ||= leavePages([t]).then(ok => { t.asking = null; if (ok && tabs.get(id) === t) close(id); });
+      return true;
+    }
     if (t.internal === 'chat' && alive(t)) { try { t.view.webContents.send('voice:closed', {}); } catch {} }
     if (saveDocs(t, () => close(id, { quiet }), true)) return true;
     // A discarded renderer (or plugin teardown) may already be gone; finish the model even if native cleanup fails.
@@ -809,7 +845,7 @@ function createManager(o) {
     t.gate = null;
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
     t.view.setVisible(false);
-    detached.set(t.view, { restoring: t.restoring, loading: t.loading, localFiles: t.localFiles, boundaryBack: t.boundaryBack, boundaryForward: t.boundaryForward, lazy: t.lazy, sleeping: t.sleeping, savedHistory: t.savedHistory, savedTitle: t.savedTitle });
+    detached.set(t.view, { restoring: t.restoring, loading: t.loading, localFiles: t.localFiles, boundaryBack: t.boundaryBack, boundaryForward: t.boundaryForward, lazy: t.lazy, sleeping: t.sleeping, savedHistory: t.savedHistory, savedTitle: t.savedTitle, maker: t.maker });
     wc.once('destroyed', () => { if (detached.delete(t.view)) t.localFiles?.close(); });
     if (moving || t.localFiles) opts.win.contentView.removeChildView(t.view);
     if (active === id) {
@@ -849,6 +885,11 @@ function createManager(o) {
     opts.onActive(id);
     emit();
     return true;
+  }
+  /** ⌘1 to ⌘8: that tab of the strip; ⌘9: the last one. */
+  function activateAt(n) {
+    const strip = inSpace(current).filter(t => !t.homeItem && !gmap.get(t.group)?.collapsed), t = n === 9 ? strip.at(-1) : strip[n - 1];
+    return !!t && activate(t.id);
   }
   /** The tabs on screen: the active one, plus its split partner (25.5). */
   function visibleIds() { if (fsId != null) return [fsId]; const s = shownPair(); return s ? [s.left, s.right] : active == null ? [] : [active]; }
@@ -1074,6 +1115,14 @@ function createManager(o) {
     t.gate = null; require('./safe-browsing').markAgent(t.view.webContents, false);
     return tabs.get(id);
   }
+  /** §447: a local file that is gone (-6), or of a type no page shows: the tab says so instead of staying empty. */
+  function fileFailed(t, url, code) {
+    const before = rendererState(t, true), h = before.history;
+    if (h?.entries.at(-1)?.url === url) h.entries.pop();
+    const last = h?.entries.at(-1);
+    if (last) t.boundaryBack = (t.boundaryBack || []).concat({ ...before, url: last.url, history: { entries: h.entries, index: h.entries.length - 1 } }).slice(-20);
+    replaceView(t, errorPageUrl({ kind: 'file', code, url }));
+  }
   function navigate(id, url, { gated = false, owner = true } = {}) {
     if (!require('./settings-store').aiOn() && ['chat', 'ghosts', 'lab', 'art', 'captions'].includes(internalByLabel(url) || internalOf(url))) return { ...require('./settings-store').AI_OFF };
     const t = tabs.get(id);
@@ -1183,7 +1232,9 @@ function createManager(o) {
   function forward(id) { return historyStep(id,'forward'); }
   /** On an error page, reload retries the URL that failed. */
   function reload(id) {
-    return withTab(id, (wc, t) => { if (saveDocs(t, () => reload(id))) return; invalidateNavigation(t); t.restoring?.cancel(); const err = errorOf(wc.getURL()); if (err && isAllowedUrl(err.url, { owner: true })) load(t, err.url); else wc.reload(); });
+    return withTab(id, (wc, t) => { if (saveDocs(t, () => reload(id))) return; invalidateNavigation(t); t.restoring?.cancel(); const err = errorOf(wc.getURL()); 
+      if (err && files.isFile(err.url)) { t.localFiles?.retry(err.url); navigate(id, err.url, { owner: false }); } // a file opens only in its own session
+      else if (err && isAllowedUrl(err.url, { owner: true })) load(t, err.url); else wc.reload(); });
   }
 
   function stop(id) { return withTab(id, (wc, t) => { invalidateNavigation(t); t.restoring?.cancel(); wc.stop(); }); }
@@ -1710,10 +1761,11 @@ function createManager(o) {
         if(live.internal==='focus'){const original=opts.profile&&require('./focus').of(opts.profile).blocked.get(t.id);if(original){t.url=original;delete t.internal;}}
         t.lastUsedAt = live.lastUsedAt;
         if (live.localFiles) t.fileRoots = [...live.localFiles.roots];
-        t.history = require('./navigation-state').clean(live?.savedHistory || (h?.getAllEntries ? { entries: h.getAllEntries(), index: h.getActiveIndex() } : null));
+        Object.assign(t, navigationState.lasting(t.url, t.title, live?.savedHistory || (h?.getAllEntries ? { entries: h.getAllEntries(), index: h.getActiveIndex() } : null), live?.maker));
+        t.history = navigationState.clean(t.history);
       }
       return all;
-    }, activeId, currentSpace, setSpace, create, close, activate, cycleRecent, endRecentCycle, navigate: byOwner(navigate), back: byOwner(back), forward: byOwner(forward), reload: byOwner(reload), stop, layout, setFrame, frame,
+    }, activeId, currentSpace, setSpace, create, close, leavePages, mayLeavePages: () => [...tabs.values()].some(mayAsk), activate, activateAt, cycleRecent, endRecentCycle, navigate: byOwner(navigate), back: byOwner(back), forward: byOwner(forward), reload: byOwner(reload), stop, layout, setFrame, frame,
     dockView, lastWebTab, openInternal, themedSurface, navigationOf: id => tabs.get(id)?.navigation, presentationRequest: id => { const t = tabs.get(id); return t && invalidateNavigation(t); }, openSettings: () => openInternal('settings'), openChat: () => openInternal('chat'),
     openImport: () => openInternal('import'), openGhosts: () => openInternal('ghosts'), resolveRef, spaceOf, wcOf, refresh,
     settingsContents: () => internalContents('settings'), internalContents, isSettingsSender: e => isInternalSender(e, 'settings'),
@@ -1736,6 +1788,7 @@ function createManager(o) {
     isRestoring: id => !!tabs.get(id)?.restoring,
     fileRootsOf: id => [...(tabs.get(id)?.localFiles?.roots || [])],
     savedHistoryOf: id => tabs.get(id)?.savedHistory,
+    makerOf: id => tabs.get(id)?.maker,
     isOwnerTyping: id => !!tabs.get(id)?.ownerTyping && visibleIds().includes(id),
     setFullscreen, fullscreenId: () => fsId // pass FS (28)
   };
@@ -1838,16 +1891,26 @@ if (require.main === module) {
   ok('localhost:4173/road.html', 'http://localhost:4173/road.html'); ok('127.0.0.1', 'http://127.0.0.1/');
   // 6 name.tld
   ok('example.com', 'https://example.com/'); ok('news.ycombinator.com/item?id=1', 'https://news.ycombinator.com/item?id=1');
-  ok('example.com:8080', 'https://example.com:8080/');
+  ok('example.com:8080', 'https://example.com:8080/'); ok('https:example.com', 'https://example.com/');
+  // §447: a name on the local network opens over http; names in any script are addresses
+  ok('raspberrypi:8080', 'http://raspberrypi:8080/'); ok('homeassistant.local:8123/lovelace', 'http://homeassistant.local:8123/lovelace');
+  ok('printer.local', 'http://printer.local/'); ok('[::1]:3000', 'http://[::1]:3000/');
+  ok('президент.рф', 'https://xn--d1abbgf6aiiy.xn--p1ai/'); ok('xn--d1abbgf6aiiy.xn--p1ai/x', 'https://xn--d1abbgf6aiiy.xn--p1ai/x');
   // 7 other schemes
-  for (const s of ['javascript:alert(1)', 'data:text/html,hi', 'chrome://settings', 'about:blank', 'view-source:https://x.com', 'mailto:a@b.co', 'epoch://evil']) no(s, 'blocked-url');
+  for (const s of ['javascript:alert(1)', 'data:text/html,hi', 'chrome://settings', 'about:blank', 'view-source:https://x.com', 'mailto:a@b.co', 'tel:911', 'epoch://evil', 'steam://run/1', 'me:secret@example.com']) no(s, 'blocked-url');
   // 8 search, with the engine template from the settings
   ok('what is dot art', SEARCH_URL + 'what%20is%20dot%20art'); ok('3.14', SEARCH_URL + '3.14');
-  ok('note: buy milk', SEARCH_URL + encodeURIComponent('note: buy milk')); ok('me@example.com', SEARCH_URL + encodeURIComponent('me@example.com'));
+  for (const s of ['site:example.com dots', 'define:dot', 'std::vector', 'note: buy milk', 'http: what is it', 'ratio 16:9', '16:9', 'C#', 'node.js', 'report.pdf',
+    'site:medium.com/@name', 'site:example.com/watch?v=1', 'error:/usr/bin/x not found']) ok(s, SEARCH_URL + encodeURIComponent(s));
+  // an app's sign-in link without //, and a password with a slash in it, carry secrets: never a search
+  for (const s of ['org.example.app:/callback?code=DEMO', 'com.example.app:oauth?code=DEMO', 'myapp:done#access_token=DEMO', 'alice:pass/word@example.test', 'alice:pass@example.test']) no(s, 'blocked-url');
+  ok('raspberrypi:8080/x?y=1', 'http://raspberrypi:8080/x?y=1');
+  ok('me@example.com', SEARCH_URL + encodeURIComponent('me@example.com'));
   for (const bad of ['http://x.com/?q=%s', 'https://x.com/', 'https://x.com/%s/%s', 'javascript:%s', 42]) assert.ok(!setSearchTemplate(bad), String(bad));
   assert.ok(setSearchTemplate('https://kagi.com/search?q=%s'));
   ok('$& dots', 'https://kagi.com/search?q=' + encodeURIComponent('$& dots'));
   assert.ok(setSearchTemplate(SEARCH_URL + '%s'));
+  { const long = 'https://login.test/?state=' + 'x'.repeat(9000); ok(long, long); assert.equal(errorOf(errorPageUrl({ kind: 'dns', code: -105, url: long })).url, long); }
   no('x'.repeat(MAX_INPUT + 1), 'bad-input'); no(42, 'bad-input');
   // isAllowedUrl
   for (const u of ['https://a.com', 'http://localhost:4173/x', HOME_URL, proj + '/cars/car-retro.js', SETTINGS_URL, ERROR_URL]) assert.ok(isAllowedUrl(u, { owner: true }), u);
@@ -2381,6 +2444,8 @@ if (require.main === module) {
   const safety = require('./safe-browsing'), originalWarningOf = safety.warningOf;
   try {
     safety.warningOf = wc => wc === E.wcOf(wm) ? { url: 'https://bad-frame.test/', displayUrl: 'https://parent.test/' } : undefined;
+    const page = E.wcOf(wm).getURL(); assert.equal(st(wm).url, page, 'a warning left behind never names the page in front');
+    E.wcOf(wm).loadURL(safety.WARNING + '?host=bad-frame.test');
     assert.equal(st(wm).url, 'https://parent.test/', 'an embedded warning retains the top-level address');
     assert.equal(E.listAll().spaces.home.tabs.find(t => t.id === wm).url, 'https://parent.test/', 'the session snapshot saves the top-level address');
   } finally { safety.warningOf = originalWarningOf; }
@@ -2599,6 +2664,8 @@ if (require.main === module) {
         }
         const guest = new FakeView().webContents, guestId = H.create({ webContents: guest });
         assert(!H.list().tabs.find(t => t.id === guestId).homeItem, 'guest WebContents never become the implicit Home');
+        const blankGuest = new FakeView().webContents, written = H.create({ url: 'https://accounts.bank.test/', webContents: blankGuest });
+        assert.equal(blankGuest.getURL(), ''); assert.equal(H.list().tabs.find(t => t.id === written).url, 'about:blank', 'a pop-up that loaded nothing never shows the address it asked for');
       } finally { H.dispose(); }
     }
     { // Native fixture teardown and smoke/probe inspection preserve the persistent item and saved selection.
@@ -2899,6 +2966,9 @@ if (require.main === module) {
       assert.ok(ses.partition.startsWith('local-files-default-') && !ses.partition.startsWith('persist:'));
       assert.equal(F.viewOf(id).prefs.preload, undefined); assert.deepEqual(F.viewOf(id).prefs.additionalArguments, []);
       assert.equal((await serve(url)).status, 200); assert.equal((await serve(other)).status, 403);
+      fs.symlinkSync(one, path.join(root, 'linked')); fs.symlinkSync(outside, path.join(one, 'out.json'));
+      assert.equal((await serve(pathToFileURL(path.join(root, 'linked', 'index.html')).href)).status, 200, 'a linked folder (~/Dropbox) opens the page it leads to');
+      assert.equal((await serve(pathToFileURL(path.join(one, 'out.json')).href)).status, 403, 'a link that leaves the granted folder is still refused');
       F.activate(restored); assert.equal(F.wcOf(restored).getURL(), other);
       wc.emit('will-navigate', { url: other, isMainFrame: true, preventDefault() { assert.fail('protocol handler enforces the root'); } });
       assert.equal((await serve(other)).status, 403, 'page navigation adds no grant');

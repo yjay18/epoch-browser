@@ -4,7 +4,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { fileURLToPath } = require('node:url');
 
 /** Extra webPreferences for every web tab and pop-up (tabs.js spreads it first; the security ones always win).
     plugins: Chromium's built-in PDF viewer. Checked on Electron 45 with sandbox on: PDFs show inline with or without
@@ -29,19 +28,9 @@ const fakeSave = (_win, o) => ({ canceled: false, filePath: o.defaultPath });
 const fakeAdd = (_ses, word) => { added.push(word); return true; };
 const pick = (hook, f, real) => hook || (fake ? f : real);
 
-/** file: path inside dir (no ../ escapes). */
-function inside(dir, url) {
-  let f; try { f = fileURLToPath(url); } catch { return false; }
-  const rel = path.relative(dir, f);
-  return !!rel && rel.split(path.sep)[0] !== '..' && !path.isAbsolute(rel);
-}
-/** Web pages and project files only: never home, internal pages, error pages or plugin views. */
+/** Web pages, documents they built (blob:) and local files: never home, internal pages, error pages or plugin views. */
 function printable(url) {
-  const t = require('./tabs');
-  if (typeof url !== 'string') return false;
-  if (/^https?:\/\//i.test(url)) return true;
-  if (!/^file:/i.test(url) || t.isHomeUrl(url) || t.isInternalUrl(url) || t.errorOf(url)) return false;
-  return inside(t.PROJECT_DIR, url) && !inside(require('./paths').PAGES_DIR, url);
+  return typeof url === 'string' && (/^(?:blob:)?https?:\/\//i.test(url) || require('./local-files').isLocalPage(url));
 }
 function managerFor(P, tabId) {
   const t = require('./tabs'), byTab = Number.isInteger(tabId) ? t.managerOf(tabId) : null;
@@ -193,12 +182,12 @@ if (require.main === module) {
   assert.equal(pdfName('', 'nonsense'), 'page.pdf');
   assert.ok(pdfName('x'.repeat(400), 'https://a.example/').length <= 200);
 
-  // printable: web pages and project files, never home, internal or error pages, plugin views or other files
+  // printable: web pages and local files, never home, internal or error pages, or plugin views
   const proj = pathToFileURL(tabs.PROJECT_DIR).href;
-  for (const u of ['https://a.example/', 'http://127.0.0.1:8080/doc.pdf', proj + '/gallery.html']) assert.ok(printable(u), u);
+  for (const u of ['https://a.example/', 'http://127.0.0.1:8080/doc.pdf', proj + '/gallery.html', 'file:///tmp/invoice.pdf', 'blob:https://a.example/5b1c']) assert.ok(printable(u), u);
   for (const u of [tabs.HOME_URL, tabs.SETTINGS_URL, tabs.CHAT_URL, tabs.errorPageUrl({ kind: 'dns', code: -105, url: 'https://x.example/' }),
-    pathToFileURL(path.join(paths.PAGES_DIR, 'start.html')).href, 'dot-plugin://x/__epoch_home__.html', 'file:///etc/hosts',
-    proj + '/../x.html', 'about:blank', 'data:text/html,x', '', null]) assert.ok(!printable(u), String(u));
+    pathToFileURL(path.join(paths.PAGES_DIR, 'start.html')).href, 'dot-plugin://x/__epoch_home__.html', 'blob:null/5b1c',
+    'about:blank', 'data:text/html,x', '', null]) assert.ok(!printable(u), String(u));
 
   (async () => {
     // print: the fake printer gets the tab; home and settings are refused

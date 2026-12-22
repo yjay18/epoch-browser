@@ -117,7 +117,8 @@ function register(ctx) {
       else require('electron').Menu.buildFromTemplate(template).popup(win ? { window: win } : {});
       return { ok: true };
     };
-    return meta.W?.tabs && !many ? require('./site-captions').probe(meta.W.tabs.wcOf(p.id)).then(show) : show();
+    // a page still loading answers only once it is done: the menu does not wait for it
+    return meta.W?.tabs && !many ? Promise.race([require('./site-captions').probe(meta.W.tabs.wcOf(p.id)), new Promise(r => setTimeout(r, 150))]).then(show) : show();
   }));
 }
 
@@ -226,5 +227,10 @@ if (require.main === module) {
   M.ids = [1]; call('tabs:menu', { id: 1 }); assert.equal(shown[0][0].enabled, false, 'nothing to split with');
   _setPopup(null); popup = t2 => { lastMenu = t2; };
   call('tabs:menu', { id: 1 }); assert.equal(module.exports._lastMenu()[0].label, 'Split with…', 'the test default records the menu');
-  console.log('split self-check ok');
+  // a page that never answers (it is still loading) does not hold the menu
+  const captions = require('./site-captions'), probe = captions.probe; captions.probe = () => new Promise(() => {}); lastMenu = null;
+  h['tabs:menu']({ id: 1 }, { profile: P, W: { tabs: { wcOf: () => ({}) } }, ctx: { win: () => win } }).then(r => {
+    captions.probe = probe; assert.deepEqual(r, { ok: true }); assert.equal(lastMenu[0].label, 'Split with…');
+    console.log('split self-check ok');
+  }).catch(e => { console.error(e); process.exitCode = 1; });
 }

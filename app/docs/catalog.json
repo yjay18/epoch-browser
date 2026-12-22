@@ -202,6 +202,7 @@
         "pages/tasks.html",
         "preload-site-app.js",
         "reading-list.js",
+        "leave-page.js",
         "session.js",
         "shell/site-app.css",
         "shell/site-app.html",
@@ -841,6 +842,7 @@
         "test/e2eDash.js",
         "test/e2eDotted.js",
         "test/e2eE.js",
+        "test/e2eEveryday.js",
         "test/e2eExt.js",
         "test/e2eF.js",
         "test/e2eFS.js",
@@ -4893,6 +4895,54 @@
       "edges": [
         {"kind": "amends", "target": "285", "scope": "A sung word lights a star path or an orbital stream instead of drawing a second full line"},
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
+      ]
+    },
+    "449": {
+      "summary": "Give update downloads an hour and plain messages, settle an update on an early quit, copy only a real Dot folder with a way past it, and keep refused extension updates refused",
+      "areas": ["build-install", "storage-import-recovery", "extensions-plugins", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "176", "scope": "A refused extension update survives a restart"},
+        {"kind": "amends", "target": "208", "scope": "The owner's quit or an open Touch ID prompt no longer rolls an update back"},
+        {"kind": "amends", "target": "283", "scope": "The Windows uninstaller also removes the leftover installer copy"},
+        {"kind": "amends", "target": "424", "scope": "Only a folder with Dot's own stores is copied, and the owner may start without it"},
+        {"kind": "amends", "target": "443", "scope": "Files get an hour, manifests two minutes, and the owner reads one plain line"}
+      ]
+    },
+    "448": {
+      "summary": "Answer every stopped tool call, stop cap cards with no window, let schedules take turns, hold Always ask sites for outside agents, bind sign-in cards to the named site and refuse Pay buttons inside components",
+      "areas": ["chat-agent", "schedules-memory", "ghost-viewer", "providers-spend", "lab", "internal-pages-docs", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "16", "scope": "Cap cards name an answer for no window, and an outside sign-in needs the page to stay on the named host"},
+        {"kind": "amends", "target": "21", "scope": "Create file refuses an existing name"},
+        {"kind": "amends", "target": "39", "scope": "Always ask covers outside agents, once per site and connection"},
+        {"kind": "amends", "target": "51", "scope": "Schedules due together take turns, paused times are dropped, and changed values show in the question"},
+        {"kind": "amends", "target": "86", "scope": "A saved context never keeps a tool call without its result"},
+        {"kind": "amends", "target": "422", "scope": "Clicks by place look inside open shadow roots; closed unnamed components are refused"},
+        {"kind": "amends", "target": "433", "scope": "Schedules due together take turns; times that pass while paused are dropped"}
+      ]
+    },
+    "447": {
+      "summary": "Ask before closing a page in use or losing a download, let a quit be called off, keep window places, share one grammar for typed text, open page-made documents and more local files, never name an address that did not load, and tie app links and password offers to their own site",
+      "areas": ["tabs-navigation", "shell-ipc", "downloads", "identity-autofill", "privacy-blocking", "ghost-viewer", "storage-import-recovery", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "7", "scope": "Shared grammar for typed text, 32,768-character addresses, http for local names, and blob: documents of the page itself"},
+        {"kind": "amends", "target": "9", "scope": "Back, Forward, tab number, Settings, F5 and Mac Window menu keys, each giving way to an owner shortcut"},
+        {"kind": "amends", "target": "13", "scope": "Window place, size and maximized state are kept per profile"},
+        {"kind": "amends", "target": "14", "scope": "At most ten waiting download cards per page; quitting and the last private window ask before downloads are lost"},
+        {"kind": "amends", "target": "25", "scope": "Local pages, PDFs and documents a page builds print"},
+        {"kind": "amends", "target": "27", "scope": "Closing and quitting ask pages in use; quit-cancelled undoes what waited for the quit; will-quit owns cleanup"},
+        {"kind": "amends", "target": "32", "scope": "A danger page names its site only while it is in front"},
+        {"kind": "amends", "target": "67", "scope": "The fixed keys give way to an owner shortcut on the same keys"},
+        {"kind": "amends", "target": "68", "scope": "A site app window asks its page before it closes"},
+        {"kind": "amends", "target": "93", "scope": "The owner's next click starts a new app offer; a frame of another site inside a remembered site asks"},
+        {"kind": "amends", "target": "119", "scope": "Apple graphics names only on a Mac"},
+        {"kind": "amends", "target": "123", "scope": "More local types, linked folders open, missing and unsupported files say so, and local documents print"},
+        {"kind": "amends", "target": "125", "scope": "A captured sign-in counts for the page's own origin; other sites' frames do not hold back the save offer"},
+        {"kind": "amends", "target": "187", "scope": "One sign-in card per tab, withdrawn when the page leaves"},
+        {"kind": "amends", "target": "211", "scope": "Cancelled quits undo updates, moves and restores at once instead of after 60 seconds"},
+        {"kind": "amends", "target": "217", "scope": "One certificate card per tab, withdrawn when the page leaves"},
+        {"kind": "amends", "target": "431", "scope": "One picture's compressed text shares a single allowance"},
+        {"kind": "amends", "target": "432", "scope": "The rail shortens a long host at its start"}
       ]
     },
     "446": {

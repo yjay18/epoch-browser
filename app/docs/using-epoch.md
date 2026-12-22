@@ -12,7 +12,7 @@ Epoch's filter lists, extension store checks, Safe Browsing refresh and automati
 
 ## Moving from Dot
 
-Quit Dot before opening Epoch Browser on your Mac for the first time. Allow access to the saved storage key when macOS asks. Epoch copies your browser data and agent tokens once. Dot keeps its own copy. Existing internal links still open. To reconnect an outside agent, use the Epoch bridge command below.
+Quit Dot before opening Epoch Browser on your Mac for the first time. Allow access to the saved storage key when macOS asks. Epoch copies your browser data and agent tokens once. Dot keeps its own copy. If the data cannot be read, choose **Start without Dot's data**; it stays where it is. Existing internal links still open. To reconnect an outside agent, use the Epoch bridge command below.
 
 ## Checking for updates
 
@@ -20,7 +20,7 @@ Open Settings → About for the version, build and update channels. **Copy detai
 
 If Updates says **Manual**, use a new installer to update. With a configured feed, choose **Check for updates**. Early builds applies to all profiles. When a verified version is ready, choose **Install and restart** or **Later**. Finish running agent work first.
 
-If a download fails verification, **Check again** gets a new copy. If the application folder has too little space, free up space and retry **Install and restart**. On a Mac running outside Applications, choose **Move** in About before updating.
+If a check or download fails, try **Check for updates** again; the update history keeps the cause. If a download fails verification, **Check again** gets a new copy. If the application folder has too little space, free up space and retry **Install and restart**. On a Mac running outside Applications, choose **Move** in About before updating.
 
 ## Search, Ask and commands
 
@@ -89,7 +89,11 @@ Tab search starts at the active tab. It shows the window and space for tabs else
 Choose **Audio** to find playing, recently paused or muted tabs. Pause, play or mute a player without switching pages. Tab to a player’s controls, then use left and right to move between actions or up and down to reach a different player.
 Group, split, busy-task and owner-typing protections also constrain bulk closes.
 
+If a page you used has something unsaved, closing its tab or window, or quitting, asks first: **Leave** or **Stay**. Staying keeps everything open.
+A window opens again where it was, at the same size.
+
 Saved sessions restore URLs/titles, tab order, groups, pins and splits.
+An invoice or preview a site built itself is gone once its tab closes; the tab returns to the page that built it.
 After an unexpected quit, Restore reopens your previous windows and keeps any tabs opened while you were deciding. **Save in Resume** keeps the previous windows for later. **Choose tabs…** opens the same list without opening the sites.
 Use `/resume` to search saved windows by tab, address, group or space. Opening tabs adds them to this space. Choose a subset with the checkboxes. To start separately, open a complete session as a new space. Replacing the current space asks for confirmation and stops if the tabs change. Reopen local files from disk.
 In **Resume**, switch between **Sessions**, **Closed** and **Archived** without clearing the search. Choose one web tab or a whole group. Reopen keeps the other closed tabs available for Cmd+Shift+T on Mac or Ctrl+Shift+T on Windows. Groups over 500 tabs appear in batches.
@@ -107,6 +111,7 @@ To start a schedule, select **Back up weekly** and save a backup. Epoch stores t
 Finish any active drawing gesture or text composition before making a backup. A saved drawing carries its pending **Keep** or **Undo** choice. To replace a drawing with a settled copy while you have a change waiting for review, choose Keep or Undo on the current drawing first.
 
 Cmd+T opens a tab, Cmd+W closes it, Cmd+R reloads, Cmd+F finds and Cmd+D bookmarks.
+Cmd+[ and Cmd+] go back and forward (Alt+Left and Alt+Right on Windows). Cmd+1 to Cmd+8 go to that tab and Cmd+9 to the last one (Ctrl on Windows). Cmd+, opens Settings. F5 also reloads on Windows. A shortcut you set yourself takes priority.
 Cmd+Plus/Minus/0 controls zoom, Cmd+P prints and Cmd+Option+I opens developer tools.
 Cmd+Shift+C copies this page’s link; Control+Tab / Control+Shift+Tab walk recent tabs in this space until you release Control (all three are rebindable in Settings › Shortcuts, and existing assignments take priority).
 Use `!imdb dune` or `dune !imdb` to search a bundled site, or `!imdb` to open it; your own site keywords take priority.
@@ -121,6 +126,7 @@ If Send feedback is configured, open it from Help → Send feedback… or `/feed
 Select Screenshot to capture the current page. Open Mask details and drag over anything you want to hide. You can also choose Add mask, move it with the arrow keys and resize it with Shift and the arrows. Hold Alt for smaller steps. Delete removes a mask and Undo restores your last change. Done or Escape returns to the preview.
 
 Downloads stage privately while the save decision is pending.
+Quitting while a download runs asks first. Choose **Keep downloading** to stay.
 The Downloads button opens the panel; the full Downloads page has list management.
 It highlights unseen activity until you open the panel, stays recent for 30 seconds, then rests muted.
 Progress and the active count remain visible during downloads; an empty closed panel has no button.
@@ -155,6 +161,7 @@ Web-form spelling suggestions use the macOS spellchecker.
 Open local HTML, images, PDFs, text and video with File → Open file, Cmd+O,
 a supported file path in the address bar, or a file drop.
 Local web files have an isolated session and receive no trusted Epoch bridge.
+If a file has moved, or no page can show it, the tab says so. Reload opens it once it is back.
 Reader and Translate are owner tools; translation uses the selected provider and its consent gate.
 Restyle reviews the page through two or three passes and creates a host draft. Use Before/After in the reply to compare, Keep in the bar to save, or Undo to restore the base.
 A private session asks once before its first restyle and retains no saved style on disk.
@@ -343,7 +350,7 @@ By default, Epoch asks before each run. Turn on **Run in background** to let tha
 
 Profiles protected by a lock require an open window. Background runs still use the agent’s site permissions and spending rules. An action requiring your approval cannot proceed on its own. If the computer sleeps through several intervals, Epoch checks once when available.
 
-Choose **Test run**, watch the ghost tab, then **Save**. Edits require another test. Use the switch beside a schedule to pause it or **Settings › Schedules › Pause all schedules** to stop every schedule in that profile.
+Choose **Test run**, watch the ghost tab, then **Save**. Edits require another test. Use the switch beside a schedule to pause it or **Settings › Schedules › Pause all schedules** to stop every schedule in that profile. Times that pass while a schedule is paused are skipped. Schedules due together run one after another.
 
 ## Dashboards and widgets
 
@@ -486,7 +493,7 @@ approved agents and revokes them (a revoke cuts a live connection at once). Tool
 `ghost_type`, `ghost_hover`, `ghost_press`, `ghost_scroll`, `ghost_wait`, `ghost_screenshot`, `ghost_close` and `login`.
 An agent can click a point in its own screenshot, so icons, images and videos work too. An outside agent never sees
 passwords, keys, the vault or your history, cannot type or press keys in password or card fields, and cannot press pay or
-buy buttons.
+buy buttons. It asks you once per connection before it opens a site you marked **Always ask**.
 
 Claude Desktop and Codex use the same bridge. Claude Desktop starts programs without your shell's `PATH`, so give the
 full path that `which node` prints. In Claude Desktop's `claude_desktop_config.json`:

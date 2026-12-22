@@ -105,8 +105,9 @@ function approve(P, id, apis) {
   writePrivate(path.join(P.dir, 'skill-approvals.json'), JSON.stringify(g));
   return { ok: true };
 }
-function session(P, { dispatch, doDevtools = false, lab = false, signal, goal = '', prompt, browserOnly = false } = {}) {
-  const rows = catalog(P),
+function session(P, { dispatch, doDevtools = false, lab = false, signal, goal = '', prompt, browserOnly = false, held = false } = {}) {
+  // /do holds the profile's one agent slot, which a saved schedule needs too: only chat offers those.
+  const rows = catalog(P).filter(r => !r.routine || !held),
     loaded = new Set();
   // window: the profile's window the task starts in; its commands and cards go there (the tab pass, 27.3)
   const state = { lab: lab === true, localNetwork: false, signal, goal, dispatch, prompt, window: P ? require('./profiles').windowOf(P) : null };

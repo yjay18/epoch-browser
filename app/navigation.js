@@ -328,6 +328,6 @@ function register(c) {
       try { archives.tick(m, Date.now(), busy); } catch (e) { process.stderr.write(`archive failed: ${e.code || 'error'}\n`); }
     }
   }, 60000); timer.unref();
-  c.app.once('before-quit', () => clearInterval(timer));
+  c.app.once('will-quit', () => clearInterval(timer));
 }
 module.exports = { register, openLink, unroute, _routes: routes, external, externalUrls, matching, peekLink, promote, close, layout, raise, capture, hover, hideHover, wheel, advance, swipeDefault, finishSwipe, popup, watch, changed, dispose, state, THRESHOLD };

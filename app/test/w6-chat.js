@@ -149,6 +149,37 @@ async function main() {
         await Promise.allSettled([p1, p2]);
         await taskStore.queue; taskStore.dispose();
       }
+      {
+        // Stop during a tool: every call keeps an answer, so the chat still works afterwards; a chat saved broken is repaired.
+        const docsTools = require('../docs-tools'), session = docsTools.session, prevFetch = globalThis.fetch, bodies = [];
+        fs.mkdirSync(path.join(root, 'stop')); const stopStore = chat.create({ userData: path.join(root, 'stop') }); await stopStore.ready;
+        let began;
+        const running = new Promise(r => { began = r; });
+        docsTools.session = () => () => { began(); return new Promise(() => {}); };
+        const event = delta => 'data: ' + JSON.stringify({ choices: [{ delta, finish_reason: delta.tool_calls ? 'tool_calls' : 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 5 } }) + '\n\ndata: [DONE]\n\n';
+        globalThis.fetch = async (url, init) => {
+          if (!init?.body) return prevFetch(url, init);
+          bodies.push(JSON.parse(init.body));
+          return new Response(event(bodies.length > 1 ? { content: 'Carried on.' } : { tool_calls: ['no_such_tool', docsTools.TOOLS[0].name, 'no_such_tool'].map((name, index) => ({ index, id: 'call' + index, function: { name, arguments: '{}' } })) }), { headers: { 'content-type': 'text/event-stream' } });
+        };
+        const paired = body => {
+          const asked = body.messages.flatMap(m => (m.tool_calls || []).map(c => c.id)), answered = body.messages.filter(m => m.role === 'tool').map(m => m.tool_call_id);
+          assert.deepEqual(asked, ['call0', 'call1', 'call2']); assert.deepEqual([...answered].sort(), asked, 'every call is answered once');
+        };
+        try {
+          const sending = stopStore.send({ text: 'Make a note', provider: 'openrouter', model: 'deepseek-test' });
+          await running;
+          const { id } = stopStore._chats()[0];
+          stopStore.stop(id);
+          assert.equal((await sending).stopped, true);
+          assert.equal((await stopStore.send({ chatId: id, text: 'Go on', provider: 'openrouter', model: 'deepseek-test' })).ok, true);
+          paired(bodies[1]);
+          const saved = stopStore._chats()[0];
+          saved.contextWire = saved.contextWire.filter(m => !JSON.stringify(m).includes('tool_result'));
+          assert.equal((await stopStore.send({ chatId: id, text: 'And again', provider: 'openrouter', model: 'deepseek-test' })).ok, true);
+          paired(bodies[2]);
+        } finally { docsTools.session = session; globalThis.fetch = prevFetch; await stopStore.queue; stopStore.dispose(); }
+      }
       // Replay expiry by age: recorded() stops returning a run past its retention window even before purge().
       let nowMs = 1900000000000;
       const rs = replays.create(taskProfile, { safe: () => safe, now: () => nowMs, prefs: () => ({ replay: '1h' }) });

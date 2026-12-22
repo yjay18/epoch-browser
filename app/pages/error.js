@@ -7,12 +7,14 @@
   const hint = document.getElementById('hint');
   hint.textContent = shortcut(hint.textContent);
   const q = new URLSearchParams(location.search);
-  const kind = ['offline', 'dns', 'cert', 'crash', 'failed', 'insecure'].includes(q.get('kind')) ? q.get('kind') : 'failed';
+  const kind = ['offline', 'dns', 'cert', 'crash', 'failed', 'insecure', 'file'].includes(q.get('kind')) ? q.get('kind') : 'failed';
   const code = Number(q.get('code')) || 0;
   let url = null;
-  try { url = new URL((q.get('url') || '').slice(0, 2048)); } catch {}
+  try { url = new URL((q.get('url') || '').slice(0, 32768)); } catch {}
   const web = !!url && (url.protocol === 'http:' || url.protocol === 'https:');
   const host = web ? url.host : 'This page';
+  let name = 'this file'; // kind=file: a local file that is gone (-6), or of a type no page shows
+  try { if (url?.protocol === 'file:') name = decodeURIComponent(url.pathname.split('/').pop()) || name; } catch {}
 
   const NET = { '-2': 'FAILED', '-7': 'TIMED_OUT', '-100': 'CONNECTION_CLOSED', '-101': 'CONNECTION_RESET',
     '-102': 'CONNECTION_REFUSED', '-104': 'CONNECTION_FAILED', '-105': 'NAME_NOT_RESOLVED', '-106': 'INTERNET_DISCONNECTED',
@@ -31,6 +33,7 @@
     cert: ["This connection isn't private", [`${host}'s certificate can't be trusted (`, mono(), ')']],
     crash: ['This tab crashed', [shortcut('Reload to try again (⌘R)')]],
     failed: [`${host} didn't load`, [mono()]],
+    file: code === -6 ? [`Cannot find ${name}`, ['It may have been moved or deleted']] : [`Cannot open ${name}`, ['Epoch cannot show this type of file']],
     insecure: ["This site doesn't support a secure connection", [host]] // 69: HTTPS-only's upgrade failed
   };
   const [what, where] = COPY[kind];
@@ -67,6 +70,7 @@
     cert: ['...###...', '..#...#..', '..#...#..', '.#######.', '.#######.', '.###*###.', '.###*###.', '.#######.', '.........'],
     crash: ['....#....', '....#....', '....#....', '....#....', '....#....', '.........', '....*....', '.........', '.........'],
     insecure: ['...###...', '..#...#..', '......#..', '.#######.', '.#######.', '.###*###.', '.###*###.', '.#######.', '.........'],
+    file: ['.#####...', '.#...##..', '.#...###.', '.#.....#.', '.#..*..#.', '.#.....#.', '.#.....#.', '.#######.', '.........'],
     failed: ['#.......#', '.#.....#.', '..#...#..', '...#.#...', '....*....', '...#.#...', '..#...#..', '.#.....#.', '#.......#']
   };
   const svg = document.getElementById('glyph'), NS = 'http://www.w3.org/2000/svg';

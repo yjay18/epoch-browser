@@ -166,6 +166,6 @@ function register(c) {
   c.handle('lab-workspaces:list', (p, { profile: P }) => { input(p, []); return { ok: true, workspaces: list(P) }; }, 'settings');
   c.handle('lab-workspaces:delete', (p, { profile: P }) => { input(p, ['name', 'confirmed']); if (typeof p.name !== 'string') bad('invalid workspace name'); W.name(p.name); if (p.confirmed !== true) bad('Confirm Delete first'); return remove(P, p.name); }, 'settings');
   const timer = setInterval(() => { for (const P of c.profiles.list()) sweep(P); }, DAY); timer.unref();
-  c.app?.on('before-quit', () => { clearInterval(timer); off(); });
+  c.app?.on('will-quit', () => { clearInterval(timer); off(); });
 }
 module.exports = { RETENTIONS, INDEX, typeWorkspace, touch, wrote, routineUsed, references, list, remove, sweep, register };

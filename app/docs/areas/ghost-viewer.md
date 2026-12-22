@@ -16,6 +16,10 @@ Never expose a native page bridge to model content. Ordinary live transfers pres
 
 ## Current rules
 
+§448. A capture reads the page’s pixels directly, never through a PNG. The replay recorder slows down on a still page and wakes on a step, a new page or a change; keep any new sampler under the same limit.
+
+§448. An outside agent’s ghost holds a jump to an Always ask site (`held`) until its next call has asked the owner. Clicks by place use `deep` and `up` to see through open shadow roots; a closed, unnamed component is refused.
+
 §433. A due schedule can host a detached agent view in its saved space. Keep the same session, navigation policy, caps and replay hooks. When the last window closes, spare only the ghost and task IDs of eligible active schedules.
 
 §415. The task indicator and Ghost Review use the same live approval callback. A composer link must never grant the ability to steer an outside task, approve a request or resume a paused one.

@@ -16,6 +16,8 @@ A page cannot grant itself a permission or edit another origin. Keep threat chec
 
 ## Current rules
 
+§447. Read a danger warning only while its page is in front; moving to another address drops it, but the flagged page itself showing first must not. Use the Apple graphics names only on a Mac. All compressed text of one picture shares one 1 MB allowance.
+
 §442. `blocker.js` neither schedules nor runs list downloads while blocking is off in every non-private profile; changing `blocker` settings (once the engine is loaded) or `_setListUrls` re-evaluates the schedule, clearing both the hourly interval and the two-minute first-check timer when off while preserving the first-web-page wait and test hooks. `safe-browsing.js` requests the running platform's threat lists (`darwin` → `OSX`, `win32` → `WINDOWS`, `linux` → `LINUX`, others → `ANY_PLATFORM`) plus `ANY_PLATFORM` and the Android potentially-harmful-application list, with test-injected platform support.
 
 §431. Opt-in `blocker.aiMarked` (default `false`) hides AI-marked content in the isolated preload world via `epoch:page-policy`: bundled `data/ai-sites.txt` on Google/Bing/DuckDuckGo image results, user `blocker.aiSites` (managed in Settings and the "Mark site as AI" link menu) across web/image results, HTTP-cache-only (`cache: 'only-if-cached'`, 512 KB cap, never network) image metadata inspection (`ai-marked.js`), and verified public platform labels (YouTube Watch/Shorts, Pixiv). Respects `blocker.enabled` and per-site `blocker.exceptions`.

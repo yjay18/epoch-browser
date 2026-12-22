@@ -40,6 +40,13 @@ async function resume() {
     assert.deepEqual(nav.clean({ entries: [{ url: 'https://a.test/', title: 'A', pageState: 'secret' }], index: 0 }), { entries: [{ url: 'https://a.test/', title: 'A' }], index: 0 });
     const crashUrl = require('../tabs').errorPageUrl({ kind: 'crash', url: 'https://a.test/' });
     assert.deepEqual(nav.clean({ entries: [{ url: 'https://before.test/' }, { url: 'https://a.test/' }, { url: crashUrl }], index: 2 }).entries.map(e => e.url), ['https://before.test/', 'https://a.test/']);
+    // §447: a document a page built is gone with its tab, so the tab returns to the page that built it
+    const maker = [{ url: 'https://a.test/', title: 'A' }, { url: 'https://shop.test/order', title: 'Order' }, { url: 'blob:https://shop.test/1', title: 'Invoice' }, { url: 'blob:https://shop.test/2', title: 'Copy' }];
+    for (const index of [2, 3]) assert.deepEqual(nav.lasting(maker[index].url, maker[index].title, { entries: maker, index }), { url: 'https://shop.test/order', title: 'Order', history: { entries: maker, index: 1 } });
+    const web = { entries: maker, index: 1 }; assert.equal(nav.lasting(maker[1].url, 'Order', web).history, web, 'a web page stays as it is');
+    assert.equal(nav.lasting(maker[2].url, 'Invoice', { entries: [maker[2]], index: 0 }).url, maker[2].url); assert.equal(nav.lasting(maker[2].url, 'Invoice', null).url, maker[2].url);
+    assert.deepEqual(nav.lasting(maker[2].url, 'Invoice', { entries: [maker[2]], index: 0 }, maker[1]), { url: maker[1].url, title: 'Order', history: null }, 'an invoice in its own tab comes back to the page that opened it');
+    assert.equal(nav.lasting(maker[2].url, 'Invoice', { entries: maker, index: 2 }, maker[0]).url, maker[1].url, 'its own history comes first');
     const I = R.create({ profile: { incognito: true }, userData: '/dev/null/epoch-incognito' }); I.capture(snap('https://secret.test/')); assert.equal(I.list().length, 0); I.dispose(); r.dispose();
     const oversized = Array.from({ length: 30 }, (_, i) => ({ at: now - i, text: 'a'.repeat(1024 * 1024) })); assert.ok(Buffer.byteLength(JSON.stringify(R.prune(oversized, 30, now))) <= R.LIMIT);
     const closed = [], made = [], groups = [], splits = [], pins = []; let active, next = 100;

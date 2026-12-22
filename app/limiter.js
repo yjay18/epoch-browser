@@ -79,6 +79,6 @@ function register(c) {
   c.handle('limiter:status', (_p, { profile }) => snapshot(profile));
   settings.onAnyChange((_P, key) => { if (key === 'limiter') throttle(); });
   timer = setInterval(() => tick().catch(() => {}), 5000); timer.unref();
-  c.app.once('before-quit', () => { clearInterval(timer); });
+  c.app.once('will-quit', () => { clearInterval(timer); });
 }
 module.exports = { register, tick, throttle, snapshot, totals, eligible };

@@ -57,6 +57,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     await until(() => js(`document.querySelector('[data-command="/new"]').getAttribute('aria-pressed')==='true'`));
     await js(`dispatchEvent(new KeyboardEvent('keydown',{key:'y',code:'KeyY',metaKey:true,altKey:true,shiftKey:true,bubbles:true}));true`);
     check('W2 recorded shortcuts update the native menu and profile settings', !!await until(() => settings.get('shortcuts')['/new'] === 'CmdOrCtrl+Alt+Shift+Y') && require('electron').Menu.getApplicationMenu().getMenuItemById('shortcut:/new').accelerator === 'CmdOrCtrl+Alt+Shift+Y');
+    await until(() => S(`window.epochWave2.shortcuts()['/new']==='CmdOrCtrl+Alt+Shift+Y'`)); // the bar hears of it by message
     const before = tabs.list().tabs.length;
     await S(`dispatchEvent(new KeyboardEvent('keydown',{key:'y',code:'KeyY',metaKey:true,altKey:true,shiftKey:true,bubbles:true}));true`);
     check('W2 shell handles the recorded shortcut', !!await until(() => tabs.list().tabs.length === before + 1 && tabs.activeId() !== tabs.homeTab() && tabs.list().tabs.find(t => t.id === tabs.activeId())?.isHome));

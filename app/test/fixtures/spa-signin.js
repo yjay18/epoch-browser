@@ -26,6 +26,8 @@ function fixture(req, res) {
     res.writeHead(url.search.includes('reject') ? 401 : 200, { 'Content-Type': 'application/json' }); return res.end('{}');
   }
   res.setHeader('Content-Type', 'text/html');
-  res.end(`<!doctype html><title>SPA sign in</title><form>${EMAIL}</form><script>(${start})(${JSON.stringify(DETAILS)})</script>`);
+  // ?frame: another site's visible frame beside the form (an advert, a chat bubble), which Epoch cannot read
+  const frame = url.search.includes('frame') ? `<iframe src="http://frame.test:${String(req.headers.host).split(':')[1]}/other" width="300" height="120"></iframe>` : '';
+  res.end(`<!doctype html><title>SPA sign in</title><form>${EMAIL}</form>${frame}<script>(${start})(${JSON.stringify(DETAILS)})</script>`);
 }
 module.exports = { EMAIL, DETAILS, start, fixture };

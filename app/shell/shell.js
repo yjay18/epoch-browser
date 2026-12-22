@@ -103,13 +103,11 @@ barMode.onclick = () => {
   if (document.activeElement === cmd) enterBar(); else focusEditor();
 };
 // Explicit addresses stay navigation in either mode. Words and sentences are Ask input only in Ask mode.
-const fileInput = text => /^(?:file:|~\/)/i.test(text) || text.startsWith('/') && text !== '/' && !['/time', ...commands().map(c => c.c.split(' ')[0]), ...homeCmds.map(c => c.c.split(' ')[0])].includes(text.split(/\s/)[0].toLowerCase());
+const fileInput = text => /^(?:file:|~\/|[a-z]:[\\/])/i.test(text) || text.startsWith('/') && text !== '/' && !['/time', ...commands().map(c => c.c.split(' ')[0]), ...homeCmds.map(c => c.c.split(' ')[0])].includes(text.split(/\s/)[0].toLowerCase());
 const typedAddress = text =>
   fileInput(text) ||
   (typeof window !== 'undefined' && !!window.epochWave2?.siteSearch(text)) ||
-  /^[a-z][a-z0-9+.-]*:(?!\s|$)/i.test(text) ||
-  /^(?:localhost|\d{1,3}(?:\.\d{1,3}){3})(?::\d{1,5})?(?:[/?#]\S*)?$/i.test(text) ||
-  /^[^\s/:?#.@]+(?:\.[^\s/:?#.@]+)*\.[a-z]{2,}(?::\d{1,5})?(?:[/?#]\S*)?$/i.test(text);
+  !!window.EpochLinkRules.typed(text);
 
 // Only main resolves the bundled list; the shell asks about a bang-shaped input.
 const bangInput = text => /(?:^|\s)![^\s!]+(?=\s|$)/.test(text);
@@ -878,10 +876,10 @@ function renderNav() {
     const url = barText();
     let display = url;
     try {
-      const u = new URL(url);
+      const u = new URL(url.replace(/^blob:/i, ''));
       if (u.protocol === 'https:' || u.protocol === 'http:') display = (u.protocol === 'http:' ? 'http://' : '') + u.host;
     } catch {}
-    railAddress.querySelector('span').textContent = display || 'Search or enter address';
+    railAddress.querySelector('bdi').textContent = display || 'Search or enter address';
     railAddress.title = (display || 'Open location') + shortcutText('  ⌘L');
     railAddress.setAttribute('aria-label', display ? 'Open location, ' + display : 'Open location');
   }
@@ -1485,7 +1483,7 @@ const commandHandlers = {
   '/shortcuts': () => window.epochWave2.cheat(),
   '/feedback': () => window.epochFeedback?.open(),
   '/tour': () => epoch.welcome.tour(),
-  ...Object.fromEntries(['/copy link', '/previous tab', '/next tab', '/rewrite', '/location','/find','/bookmark','/reopen','/zoom in','/zoom out','/zoom reset','/fullscreen','/devtools'].map(id => [id, () => epoch.shortcuts.run(id)])),
+  ...Object.fromEntries(['/copy link', '/previous tab', '/next tab', '/rewrite', '/location','/back','/forward','/find','/bookmark','/reopen','/zoom in','/zoom out','/zoom reset','/fullscreen','/devtools'].map(id => [id, () => epoch.shortcuts.run(id)])),
   '/start': openStartPanel,
   '/space delete': name => deleteSpace(name || space),
   '/new': newTab,

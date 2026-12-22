@@ -1639,7 +1639,9 @@ async function start() {
   S.agentDefault = pr.current?.agent;
   S.loadedMode = r.settings.ai.mode;
   // --scope user: every project folder, not only the one Claude Code was in; --name: the name the approval card shows
-  $('mcpCmd').textContent = 'claude mcp add --scope user epoch -- node ' + JSON.stringify(typeof r.mcpBridge === 'string' ? r.mcpBridge : 'bin/epoch-mcp.js') + ' --name claude-code';
+  const bridge = ' -- node ' + JSON.stringify(typeof r.mcpBridge === 'string' ? r.mcpBridge : 'bin/epoch-mcp.js') + ' --name ';
+  $('mcpCmd').textContent = 'claude mcp add --scope user epoch' + bridge + 'claude-code';
+  $('mcpCodex').textContent = 'codex mcp add epoch' + bridge + 'codex';
   // pass 4.5: settings:get names this window's profile and its spaces; the lists below refresh themselves
   if (r.profile && typeof r.profile.id === 'string') { S.me = { ...r.profile, current: true }; S.profiles = [S.me]; renderProfiles(); }
   S.spaces = normSpaces(r.spaces);

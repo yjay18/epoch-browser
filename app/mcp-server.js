@@ -125,7 +125,7 @@ function dropAgent(id) { for (const c of [...conns]) if (c.agentId === id) { c.s
 
 function onConnection(sock) {
   const conn = { sock, name: 'mcp agent', agentId: null, denied: false, hello: false, closed: false, profile: null, task: null, shot: false,
-    ghosts: new Map(), used: new Map(), useSeq: 0, queue: Promise.resolve(), ctrl: new AbortController(), devAnswers: new Map(), signIns: new Set(), // signIns: hosts the owner allowed login on
+    ghosts: new Map(), used: new Map(), useSeq: 0, queue: Promise.resolve(), ctrl: new AbortController(), devAnswers: new Map(), signIns: new Set(), sites: new Set(), // hosts the owner allowed login on, and Always ask hosts they allowed
     cancelled: new Set(), handBack: null }; // cancelled: request ids the client gave up on; handBack: one a cancelled call could not carry
   conns.add(conn);
   let buf = '';
@@ -260,12 +260,25 @@ function withHandBack(r, hb) {
   return r;
 }
 
-async function go(h, input, profile) {
+/** A site the owner marked Always ask is asked about once per connection, before the agent opens or uses it. */
+async function allowSite(conn, url) {
+  const host = require('./agent').askSite(url, conn.profile, conn.sites);
+  if (!host) return;
+  const c = await pc(conn.profile).prompt({ kind: 'mcp', origin: conn.name, text: `wants to open ${short(host, 120)}. Allow?`,
+    choices: [{ id: 'allow', label: 'Allow' }, { id: 'deny', label: 'Deny' }], safe: 'deny' }, { signal: conn.ctrl.signal, timeoutMs: APPROVAL_MS });
+  if (c !== 'allow' || conn.closed) throw fail('refused', `the owner did not allow opening ${short(host, 120)}`);
+  conn.sites.add(host);
+}
+
+async function go(conn, h, input) {
   const n = deps.normalize(short(input, MAX_STR));
   if (!n || !n.ok || !/^https?:/i.test(n.url)) throw fail('blocked-url', 'only http and https pages can be opened');
-  require('./agent').assertAgentSite(n.url, profile);
+  require('./agent').assertAgentSite(n.url, conn.profile);
+  await allowSite(conn, n.url);
   h.report(`navigate · ${short(n.url, 120)}`);
-  const r = await h.navigate(n.url);
+  h.held?.(); // a jump the old page was held at goes with it
+  let r = await h.navigate(n.url);
+  for (let url; (url = h.held?.());) { await allowSite(conn, url); r = await h.navigate(url); } // it redirected to a site to ask about
   if (!r || !r.ok) throw fail('blocked-url', `navigation failed (${short(r && r.error || 'unknown', 40)})`);
   return { url: r.url || n.url, title: h.title() };
 }
@@ -393,7 +406,7 @@ async function runTool(conn, name, a, tk, reqId) {
       throw fail('no-window', 'Open a regular window in this agent’s profile first');
     const h = await G.open({ ...(visible && { manager: W.tabs, window: W.win, visibleAgentTab: true,
       onEnd: reason => { if (reason === 'gone' && tk.wantsPause()) tk.end(); } }), owner: conn.name, ownerKind: 'mcp', space: deps.space(conn.profile),
-      isolated: a.isolated === true || !!(conn.agentId && deps.registry.isolated?.(conn.profile, conn.agentId)) || deps.isolatedDefault(conn.profile), taskCount: conn.ghosts.size });
+      isolated: a.isolated === true || !!(conn.agentId && deps.registry.isolated?.(conn.profile, conn.agentId)) || deps.isolatedDefault(conn.profile), taskCount: conn.ghosts.size, sites: conn.sites });
     if (conn.closed) { h.close(); throw fail('stopped', 'the agent disconnected'); } // never leave an orphan ghost behind
     if (visible) {
       const shown = G.surface(h.id, { activate: false });
@@ -404,7 +417,7 @@ async function runTool(conn, name, a, tk, reqId) {
     h.report(`opened by ${conn.name}`);
     const res = { id: h.id, url: h.url(), title: h.title() };
     if (typeof a.url === 'string' && a.url.trim()) {
-      try { Object.assign(res, await go(h, a.url, conn.profile)); } catch (e) { res.error = e.message; } // the ghost stays open
+      try { Object.assign(res, await go(conn, h, a.url)); } catch (e) { res.error = e.message; } // the ghost stays open
     }
     return text(res);
   }
@@ -420,8 +433,13 @@ async function runTool(conn, name, a, tk, reqId) {
   }
   const h = handleOf(conn, a.id);
   require('./agent').assertAgentSite(h.url(), conn.profile);
+  if (name !== 'ghost_navigate' && name !== 'ghost_close') { // a link or script led to a site to ask about
+    const url = h.held?.();
+    if (url) { await allowSite(conn, url); await h.navigate(url); }
+    await allowSite(conn, h.url());
+  }
   if (deps.autofill === require('./autofill')) await require('./trusted-signin').check({ page: h, tk, profile: conn.profile });
-  if (name === 'ghost_navigate') return text(await go(h, a.url, conn.profile));
+  if (name === 'ghost_navigate') return text(await go(conn, h, a.url));
   const dev = require('./devtools');
   if (dev.toolMethods.has(name)) {
     return text(await dev.approvedTool(name, { ...a, id: a.requestId }, h, conn.profile, conn.devAnswers, conn.ctrl.signal,
@@ -484,6 +502,9 @@ async function runTool(conn, name, a, tk, reqId) {
       if (c !== 'allow' || conn.closed) return toolError(`the owner did not allow signing in to ${short(host, 120)}`);
       conn.signIns.add(host);
     }
+    let now = '';
+    try { now = new URL(h.url()).host; } catch {}
+    if (now !== host) return toolError(`the page left ${short(host, 120)} · try again`); // the owner said yes to that site only
     h.report(`login · ${short(site, 120)}`);
     const r = await deps.autofill.login({ site, page: h, username: short(a.username, 256) || undefined, profile: conn.profile, requireGrant: auto }); // that profile's vault only
     // only the username ever leaves: the password stays in main (autofill fills it into the page itself)
@@ -538,7 +559,7 @@ async function selfCheck() {
       g.handle = { id, isGhost: true, isHome: false, url: () => g.url, title: () => g.title,
         // only Epoch's own takeover outline (a pause's snapshot) runs page code here, never the agent
         exec: async code => (String(code).startsWith('(function outline') ? { url: g.url, title: g.title, headings: [{ level: 1, text: g.title }], links: { count: 3, sample: ['Home'] }, buttons: { count: 2, sample: ['Buy now'] } } : assert.fail('MCP never runs raw page code')),
-        navigate: async u => { g.url = u; g.title = 'Fixture'; return { ok: true, url: u }; },
+        navigate: async u => { g.url = u; g.title = 'Fixture'; return { ok: true, url: u }; }, held: () => { const u = g.held || ''; g.held = ''; return u; },
         read: async () => ({ url: g.url, title: g.title, text: 'Fixture tangerine', clickables: ['Buy now', 'Details'] }),
         select: async (field, option, within) => ({ok:true, field, option, within}),
         click: async (t, _within, at) => { log.ops.push('click:' + (t || JSON.stringify(at))); return !t ? { ok: true, clicked: 'tile' } : /buy/i.test(t) ? { ok: false, error: 'refused', message: 'outside agents never pay' } : /nope/.test(t) ? { ok: false, error: 'not-found', options: ['Details'] } : { ok: true, clicked: t }; },
@@ -562,7 +583,7 @@ async function selfCheck() {
   };
   const siteOf = u => { try { return new URL(u).hostname; } catch { return u; } }; // autofill's own reduction, roughly
   const autofill = { async login({ site, page, profile }) { assert.equal(profile, PROFILE, 'the connection\'s own profile vault'); log.filled.push([siteOf(site), page.url(), PASSWORD]); return siteOf(site) === 'shop.test' ? { ok: true, username: 'ann' } : { ok: false, error: 'not-found', message: 'no saved login for that site' }; } };
-  const fakeCtx = { userData: tmp, sendTo() {}, prompt: async req => { log.prompts.push(req); return answers.shift() || req.safe; } };
+  const fakeCtx = { userData: tmp, sendTo() {}, prompt: async req => { log.prompts.push(req); const a = answers.shift(); return (typeof a === 'function' ? a() : a) || req.safe; } };
   // pass 4.5: one profile here; the token names it; its window can be closed or locked
   const PROFILE = { id: 'default', name: 'main', dir: tmp, locked: false };
   let windowOpen = true;
@@ -657,7 +678,7 @@ async function selfCheck() {
     r = await b.tool('ghost_open', { url: 'shop.test/cart' });
     assert.ok(!r.isError, body(r));
     const opened = JSON.parse(body(r));
-    assert.equal(opened.url, 'https://shop.test/cart'); assert.equal(typeof opened.id, 'number');
+    assert.equal(opened.url, 'http://shop.test/cart'); assert.equal(typeof opened.id, 'number');
     assert.equal(live.get(opened.id).ownerKind, 'mcp'); assert.equal(live.get(opened.id).owner, 'test-agent'); assert.equal(live.get(opened.id).space, 'work');
     const token = fs.readFileSync(env.EPOCH_MCP_TOKEN_FILE, 'utf8').trim();
     assert.equal(fs.statSync(env.EPOCH_MCP_TOKEN_FILE).mode & 0o777, 0o600);
@@ -665,7 +686,7 @@ async function selfCheck() {
     assert.ok(!fs.readFileSync(path.join(tmp, registry.FILE), 'utf8').includes(token), 'registry holds the hash only');
     const id = opened.id;
     // tools against the ghost
-    assert.equal(JSON.parse(body(await b.tool('ghost_navigate', { id, url: 'shop.test/item' }))).url, 'https://shop.test/item');
+    assert.equal(JSON.parse(body(await b.tool('ghost_navigate', { id, url: 'shop.test/item' }))).url, 'http://shop.test/item');
     const siteSettings = require('./settings-store').of(PROFILE);
     siteSettings.set('agentSites.neverOpen', ['blocked.test']);
     const beforeBlockedURL = live.get(id).url;
@@ -676,6 +697,23 @@ async function selfCheck() {
       assert.match(body(await b.tool(tool, { id, ...input })), /Never open/, 'MCP refuses tools on a blocked current page');
     live.get(id).url = beforeBlockedURL;
     siteSettings.set('agentSites.neverOpen', []);
+    // Always ask: one card per site and connection, before it opens; a held redirect and a page reached another way ask too
+    siteSettings.set('agentSites.alwaysAsk', ['ask.test', 'other.test']);
+    const asked0 = log.prompts.length;
+    answers = ['deny'];
+    assert.match(body(await b.tool('ghost_navigate', { id, url: 'https://ask.test/' })), /did not allow opening ask\.test/);
+    assert.equal(live.get(id).url, beforeBlockedURL, 'a No never opens it');
+    answers = ['allow'];
+    assert.equal(JSON.parse(body(await b.tool('ghost_navigate', { id, url: 'https://ask.test/' }))).url, 'https://ask.test/');
+    assert.ok(!(await b.tool('ghost_read', { id })).isError); assert.equal(log.prompts.length - asked0, 2, 'one Yes covers the connection');
+    assert.match(log.prompts.at(-1).text, /open ask\.test/);
+    live.get(id).held = 'https://other.test/a'; answers = ['allow'];
+    assert.ok(!(await b.tool('ghost_read', { id })).isError); assert.equal(live.get(id).url, 'https://other.test/a', 'the held jump goes on after a Yes');
+    assert.equal(log.prompts.length - asked0, 3);
+    siteSettings.set('agentSites.alwaysAsk', ['third.test']); live.get(id).held = 'https://third.test/old';
+    assert.equal(JSON.parse(body(await b.tool('ghost_navigate', { id, url: 'https://plain.test/' }))).url, 'https://plain.test/', 'a jump held earlier never replaces the address the agent asked for');
+    assert.equal(log.prompts.length - asked0, 3);
+    siteSettings.set('agentSites.alwaysAsk', []); live.get(id).url = beforeBlockedURL; log.prompts.splice(asked0);
     for (const u of ['file:///etc/passwd', 'dot://settings', 'epoch://settings', 'javascript:alert(1)']) assert.ok((await b.tool('ghost_navigate', { id, url: u })).isError, u);
     assert.equal(JSON.parse(body(await b.tool('ghost_read', { id }))).text, 'Fixture tangerine');
     assert.ok((await b.tool('ghost_read', { id: 999 })).isError, 'unknown id');
@@ -714,10 +752,14 @@ async function selfCheck() {
     r = await b.tool('login', { id });
     assert.equal(body(r), 'signed in as ann');
     assert.match(log.prompts.at(-1).text, /sign in to shop\.test/);
-    assert.deepEqual(log.filled.at(-1).slice(0, 2), ['shop.test', 'https://shop.test/item']);
+    assert.deepEqual(log.filled.at(-1).slice(0, 2), ['shop.test', 'http://shop.test/item']);
     r = await b.tool('login', { id, site: 'other.test' });
     assert.ok(r.isError && /no saved login/.test(body(r)));
     assert.match(live.get(id).step, /login/);
+    // the owner's Yes is for the site the card named: a page that moves on while they decide gets no sign-in
+    const at0 = live.get(id).url, n0 = log.filled.length; live.get(id).url = 'https://first.test/';
+    answers = [() => { live.get(id).url = 'https://shop.test/'; return 'allow'; }];
+    assert.match(body(await b.tool('login', { id })), /left first\.test/); assert.equal(log.filled.length, n0); live.get(id).url = at0; log.prompts.pop();
     assert.deepEqual((await b.tool('ghost_screenshot', { id })).content, [{ type: 'image', data: 'AAAA', mimeType: 'image/jpeg' }]);
     assert.equal(log.prompts.length, 2 + 2, 'two approval cards and two sign-in cards (the same host is not asked again)');
     // pass 4.5 takeover: while paused the next call is held (progress notes, no timeout), then returns its result plus the hand-back

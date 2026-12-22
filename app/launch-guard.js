@@ -5,19 +5,19 @@
 'use strict';
 const path = require('node:path'), { readJson, writePrivate } = require('./store');
 const FILE = 'launch.json', STARTED = 'update-launched', SAFE_AFTER = 2;
-let root = null, state = { safe: false, failed: 0 }, done = false;
+let root = null, state = { safe: false, failed: 0 }, done = false, version = '', loaded = false;
 
 /** At app ready, before any window. -> {safe, failed} */
-function start(r, version) {
-  root = r; done = false;
+function start(r, v) {
+  root = r; done = loaded = false; version = String(v || '');
   const prev = readJson(path.join(r, FILE), 4096) || {};
   const failed = prev.starting === true ? Math.min(99, (Number(prev.failed) || 0) + 1) : 0;
   state = { safe: failed >= SAFE_AFTER, failed };
-  writePrivate(path.join(r, FILE), JSON.stringify({ v: 1, starting: true, failed, version: String(version || ''), at: Date.now() }));
+  writePrivate(path.join(r, FILE), JSON.stringify({ v: 1, starting: true, failed, version, at: Date.now() }));
   return { ...state };
 }
 /** Watch each bar until any one of them stays loaded for ten consecutive seconds. */
-function watch(bar, alive, version, clock = { setTimeout, clearTimeout }) {
+function watch(bar, alive, clock = { setTimeout, clearTimeout }) {
   if (!root || done) return;
   const launch = state;
   let timer;
@@ -25,14 +25,15 @@ function watch(bar, alive, version, clock = { setTimeout, clearTimeout }) {
   bar.on('did-finish-load', () => {
     cancel();
     if (done || launch !== state) return;
+    loaded = true;
     timer = clock.setTimeout(() => {
       timer = null;
-      if (launch === state && alive() && !bar.isDestroyed() && !bar.isCrashed()) started(version);
+      if (launch === state && alive() && !bar.isDestroyed() && !bar.isCrashed()) started();
     }, 10000);
     timer.unref?.();
   });
   bar.on('did-start-loading', cancel);
-  bar.on('render-process-gone', cancel);
+  bar.on('render-process-gone', () => { cancel(); if (launch === state) loaded = false; });
   bar.once('destroyed', cancel);
 }
 // Failure to write a marker later in the run must not crash the browser.
@@ -42,19 +43,28 @@ function mark(name, data) {
   catch { return false; }
 }
 /** A healthy bar can release an update waiting for this launch. */
-function started(version) {
+function started() {
   if (!root || done) return;
-  const ok = mark(FILE, JSON.stringify({ v: 1, starting: false, failed: 0, version: String(version || ''), at: Date.now() }));
-  const launched = mark(STARTED, String(version || ''));
+  const ok = mark(FILE, JSON.stringify({ v: 1, starting: false, failed: 0, version, at: Date.now() }));
+  const launched = mark(STARTED, version);
   done = ok && launched;
 }
-/** A quit before the mark: the owner quit, Epoch did not fail. The count stays. */
+/** An update waits two minutes for its mark, but a Touch ID prompt can stay open for longer. Reaching it is a start. */
+function asking() { if (root && !done) mark(STARTED, version); }
+/** A quit before the mark: the owner quit, Epoch did not fail. The count stays, and a loaded bar settles an update. */
 function quitting() {
   if (!root || done) return; done = true;
+  if (loaded) mark(STARTED, version);
   mark(FILE, JSON.stringify({ v: 1, starting: false, failed: state.failed, at: Date.now() }));
 }
+/** Runs `go` as Epoch quits, or `undo` once the owner stays instead (§447: a page, a download or an unsaved note may keep Epoch open). */
+function onQuit(app, go, undo) {
+  const end = then => () => { app.removeListener('will-quit', left); app.removeListener('quit-cancelled', stayed); then(); };
+  const left = end(go), stayed = end(undo);
+  app.once('will-quit', left); app.once('quit-cancelled', stayed);
+}
 const safe = () => state.safe;
-module.exports = { start, watch, started, quitting, safe, FILE, STARTED, SAFE_AFTER };
+module.exports = { start, watch, started, asking, quitting, onQuit, safe, FILE, STARTED, SAFE_AFTER };
 
 if (require.main === module) {
   const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os');
@@ -63,7 +73,7 @@ if (require.main === module) {
     assert.deepEqual(start(dir, '1.0.0'), { safe: false, failed: 0 }, 'a first launch');
     assert.deepEqual(start(dir, '1.0.0'), { safe: false, failed: 1 }, 'the last one never started: one failure');
     assert.deepEqual(start(dir, '1.0.0'), { safe: true, failed: 2 }, 'two in a row: safe mode');
-    started('1.0.0'); assert.ok(fs.existsSync(path.join(dir, STARTED)), 'the update mark');
+    started(); assert.ok(fs.existsSync(path.join(dir, STARTED)), 'the update mark');
     assert.deepEqual(start(dir, '1.0.0'), { safe: false, failed: 0 }, 'a launch that worked clears it');
     quitting(); assert.deepEqual(start(dir, '1.0.0'), { safe: false, failed: 0 }, 'a quit during startup is not a failure');
     const R = require('./recovery'), open = fs.openSync, previous = fs.readFileSync(path.join(dir,FILE),'utf8');
@@ -82,11 +92,23 @@ if (require.main === module) {
       clearTimeout(run) { timers.delete(run); }
     };
     const healthy = path.join(dir,STARTED);
-    fs.unlinkSync(healthy); start(dir,'1.2.0');
+    fs.unlinkSync(healthy); start(dir,'1.1.0'); quitting();
+    assert(!fs.existsSync(healthy),'a quit before any bar loads leaves the update waiting');
+    start(dir,'1.1.0'); asking();
+    assert.equal(fs.readFileSync(healthy,'utf8'),'1.1.0','an open Touch ID prompt does not undo an update');
+    for (const [events, kept] of [[['did-finish-load'],true],[['did-finish-load','render-process-gone'],false]]) {
+      fs.rmSync(healthy,{force:true}); start(dir,'1.1.0');
+      const bar = new (require('node:events').EventEmitter)();
+      watch(bar, () => true, { setTimeout: () => ({}), clearTimeout() {} });
+      for (const name of events) bar.emit(name);
+      quitting();
+      assert.equal(fs.existsSync(healthy),kept,'a quit soon after an update keeps it only when its bar loaded');
+    }
+    fs.rmSync(healthy,{force:true}); start(dir,'1.2.0');
     let firstAlive = true;
     for (const bar of [first,second]) {
       bar.isCrashed = bar.isDestroyed = () => false;
-      watch(bar, () => bar!==first || firstAlive, '1.2.0', clock);
+      watch(bar, () => bar!==first || firstAlive, clock);
       bar.emit('did-finish-load');
     }
     firstAlive = false;

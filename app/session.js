@@ -17,7 +17,7 @@ const metadata = t => ({ ...fileRoots(t), ...require('./navigation-state').metad
   ...(Number.isSafeInteger(t.lastUsedAt) && t.lastUsedAt >= 0 && t.lastUsedAt <= Date.now() ? { lastUsedAt: t.lastUsedAt } : {}) });
 const FILE = 'session.json';
 const MAX_TABS = 500; // per space (the tab pass: 50 was too few once tabs pile up in pins and groups)
-const MAX_URL = 2048;
+const { MAX_URL } = require('./pages/link-rules');
 const MAX_WINDOWS = 7; // a profile's other windows (27.4); the first one is the file's own current and spaces
 const SESSION_BYTES = 16 * 1024 * 1024; // new snapshots must fit the normal store reader
 const RECOVERY_BYTES = 2 * SESSION_BYTES; // bounded headroom for older writers that did not budget history

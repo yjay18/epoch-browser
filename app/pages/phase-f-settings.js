@@ -176,7 +176,7 @@
     install.hidden = r.status !== 'ready';
     move.disabled = install.disabled = false;
     if (!keepStatus) {
-      $('updateStatus').textContent = r.status === 'ready' ? 'Version ' + window.EpochCopy.versionLabel(r.version) + ' is ready · restart when you choose'
+      $('updateStatus').textContent = r.status === 'ready' ? 'Version ' + window.EpochCopy.versionLabel(r.version) + ' is ready'
         : r.status === 'move-needed' ? 'Move Epoch to Applications to update'
         : r.status === 'not-writable' ? "Epoch can't update itself here"
         : r.status === 'current' ? 'Epoch is up to date'

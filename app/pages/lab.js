@@ -188,7 +188,7 @@ $('export').onclick = () => selected && call(api.export(workspace(), selected));
 $('newFile').onsubmit = async e => {
   e.preventDefault();
   const n = $('newPath').value;
-  if ((await call(api.write(workspace(), n, ''))).ok) {
+  if ((await call(api.create(workspace(), n))).ok) {
     loadFiles();
     open(n);
   }

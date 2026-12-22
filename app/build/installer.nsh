@@ -29,4 +29,6 @@
   DeleteRegKey HKCU "${EPOCH_CLIENT}"
   DeleteRegKey HKCU "${EPOCH_URL}"
   DeleteRegKey HKCU "${EPOCH_HTML}"
+  ; electron-builder leaves a copy of the installer here for an updater Epoch does not use
+  RMDir /r "$LOCALAPPDATA\epoch-browser-updater"
 !macroend

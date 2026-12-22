@@ -35,5 +35,5 @@ function apply(P,event,s){
  for(const r of require('./site-apps').live.values())if(r.profile.id===P.id){const blocked=blocks(P,r.focusTarget||r.view.webContents.getURL()||r.app.url);if(blocked){r.focusHidden=true;r.view.webContents.stop();r.win.hide();}else if(r.focusHidden){delete r.focusHidden;delete r.focusTarget;if(!context?.isTest)r.win.show();}}
 }
 function muted(P){return !!P&&of(P).session?.muteNotifications===true;}
-function register(c){context=c;const timer=setInterval(()=>{for(const P of [...profiles.list(),...[...owners.values()].filter(P=>P.incognito)])if(profiles.isUnlocked(P)){const s=of(P);if(s.tick())apply(P,'tick',s.session);}},1000);timer.unref();c.app?.on('before-quit',()=>clearInterval(timer));}
+function register(c){context=c;const timer=setInterval(()=>{for(const P of [...profiles.list(),...[...owners.values()].filter(P=>P.incognito)])if(profiles.isUnlocked(P)){const s=of(P);if(s.tick())apply(P,'tick',s.session);}},1000);timer.unref();c.app?.on('will-quit',()=>clearInterval(timer));}
 module.exports={PAGE,domains,options,create,of,blocks,page,action,muted,register};

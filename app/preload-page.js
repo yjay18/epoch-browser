@@ -651,8 +651,9 @@ function inPage(opts) {
         kit.method(O, 'getImageData', { getImageData(sx, sy, sw, sh) { const img = apply(og, this, arguments); try { read(img); } catch {} return img; } }.getImageData);
       }
     });
-    // WebGL: plausible Apple GPU names instead of the exact one
+    // WebGL: plausible Apple GPU names instead of the exact one (on a Mac only: an Apple GPU on Windows would stand out)
     part(() => {
+      if (!/^Mac/.test(navigator.platform)) return;
       const GPUS = ['Apple M1', 'Apple M1 Pro', 'Apple M2', 'Apple M2 Pro', 'Apple M3', 'Apple M3 Pro'];
       const vendor = 'Google Inc. (Apple)', renderer = `ANGLE (Apple, ANGLE Metal Renderer: ${GPUS[mix(7) % GPUS.length]}, Unspecified Version)`;
       for (const G of [typeof WebGLRenderingContext === 'function' && WebGLRenderingContext, typeof WebGL2RenderingContext === 'function' && WebGL2RenderingContext]) {

@@ -124,7 +124,12 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, S, invoke, mainExpo
     privateTabs.wcOf(privateId).downloadURL(base + '/file?private'); await confirm(I);
     await until(() => downloads.of(Pi).list().length > 0);
     check('W6 Downloads private metadata never changes parent disk', fs.readFileSync(path.join(P0.dir, 'downloads.json'), 'utf8') === disk);
-    const gone = new Promise(resolve => IW.win.once('closed', resolve)); IW.win.close(); await gone; IW = null;
+    // §447: a download still running there would be lost, so closing asks; "Close" lets it go
+    const { dialog } = require('electron'), ask = dialog.showMessageBoxSync, asked = [];
+    dialog.showMessageBoxSync = (...a) => { asked.push(a.at(-1).message); return 0; };
+    try { const gone = new Promise(resolve => IW.win.once('closed', resolve)); IW.win.close(); await gone; IW = null; }
+    finally { dialog.showMessageBoxSync = ask; }
+    check('W6 Downloads closing the private window asks about its running download', asked.length === 1 && asked[0] === 'Close and cancel 1 download?', asked);
     await until(() => !incognito.childOf(P0));
     check('W6 Downloads private list vanishes on close', !fs.existsSync(path.join(P0.dir, 'downloads-staging-incognito', Pi.id)));
   } finally {

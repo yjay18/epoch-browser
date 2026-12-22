@@ -790,7 +790,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     providers._setBase('openai', { baseUrl: base + '/v1' });
     modelSlot = providers.slotOf('openai');
     await keys.set(fixtureKey, modelSlot);
-    store.set('ai', { ...savedAI, mode: 'paid', provider: 'openai', model: 'gpt-5-mini' });
+    store.set('ai', { ...savedAI, mode: 'paid', provider: 'openai', model: 'gpt-6-luna' });
     await keys.set(fixtureKey, 'elevenlabs');
     require('../settings-store').of(privateWindow.profile).set('visualizer', { design: 'glyph-rain', lyrics: true });
     viz.testFixture(true, null, undefined, base);
@@ -1294,9 +1294,9 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         lookups.some(({ url }) => url.searchParams.get('q') === 'Fixture Artist Song lookup off fixture'));
       check('Song lookup Off sends no song identification request', modelRequests.length === 0);
       await required('Settings offers the keyed provider model', () => ISettings(
-        "Array.from(document.querySelector('#visualizer-songLookup').options).some(o => o.value === 'openai:gpt-5-mini')"));
+        "Array.from(document.querySelector('#visualizer-songLookup').options).some(o => o.value === 'openai:gpt-6-luna')"));
       await title('Fan upload: the song with the lights');
-      await set({ songLookup: 'openai:gpt-5-mini' });
+      await set({ songLookup: 'openai:gpt-6-luna' });
       await required('Model identification retries LRCLIB and supplies synced lyrics', () =>
         modelRequests.length === 1 && state(W)?.song?.state === 'synced');
       check('The retry queries LRCLIB with the identified track and artist', lookups.some(({ url }) =>
@@ -1645,7 +1645,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         await set({ home: true, design: 'orbit', lyrics: false });
         await required('397 Turning off lyrics retires the show-only offer', () => !findOffer());
         await nextOffer('/offer-lyrics-services');
-        await set({ songLookup: 'openai:gpt-5-mini' });
+        await set({ songLookup: 'openai:gpt-6-luna' });
         check('397 An earlier offer cannot enable another service', (await reply('yes')).ok && !state(W) && !settings.get('visualizer').lyrics);
         await nextOffer('/offer-lyrics-declined-write');
         check('397 Home includes configured identification without naming the model', findOffer().text ===

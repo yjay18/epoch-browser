@@ -616,6 +616,7 @@ else process.exit(1);
       }
     }
   } finally {
+    for (const p of prompts(Wm)) await answer(p, p.safe); // saving a login also offers it to the agent
     vault._setTouchId(null);
     for (const [m, id] of opened) { try { if (m.wcOf(id)) m.close(id); } catch {} }
     server.close();

@@ -19,6 +19,10 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 ## Current rules
 
+§447. Closing a page the owner used runs its `beforeunload` handlers first (`leave-page.js`). Pass `quiet` for a close Epoch makes itself. Never let a silent, crashed or unaskable page hold the owner. `pages/link-rules.js` `typed` is the only grammar for typed text and `MAX_URL` the only address cap: refuse a longer one, never cut it.
+
+§447. A tab shows a `blob:` only when its origin is the main frame’s. Tabs that show one save and reopen the page that built it (`navigation-state.js` `lasting`). An opener’s tab shows `about:blank` until Chromium reports an address. A local file that is missing or cannot be shown gets the `file` error page.
+
 §432. With vertical tabs, New tab opens the floating address field. Confirm a URL or search to create a tab through the current window’s normal input resolver. Choosing an open tab activates its ID. Escape creates nothing. An empty Enter creates a regular Home tab. Horizontal tabs keep the immediate Home behavior.
 
 §426. Show `epoch://` labels and accept the old `dot://` aliases through the same internal route checks. Keep persisted plugin and asset schemes unchanged. Site launchers go in `~/Applications/Epoch Apps` and use the `com.yuuv.epochbrowser.site.` bundle prefix.
@@ -133,6 +137,7 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 - [highlights.js](../../highlights.js) — §179: highlights on web pages. The owner selects text, right-clicks, Highlight; it comes back on later visits. Painted with the CSS Custom…
 - [history.js](../../history.js) — Browsing history &#40;per profile&#41; and the address bar&#39;s suggestions. No Electron at the top level.
 - [inspector.js](../../inspector.js) — §200: the designer&#39;s inspector, main side. Right-click › Identify font names the font the text under the pointer is drawn in &#40;the first of its…
+- [leave-page.js](../../leave-page.js) — Closing a page the owner used asks first when the page objects &#40;beforeunload&#41;, as Chrome does. Epoch closes pages at once, so it runs the page&#39;s…
 - [live-tile.js](../../live-tile.js) — §198: live tiles. /tile shows the page&#39;s picture &#40;masked, as /sketch does&#41;; the owner drags a box over the part to keep and presses Pin. A small…
 - [nav-extras.js](../../nav-extras.js) — Find in page, per-site zoom, page context menu, devtools, reopen closed tab. Main process.
 - [navigation-page.js](../../navigation-page.js) — Runs only in an isolated world of an owner&#39;s tab. Native events wake main; there is no page IPC.

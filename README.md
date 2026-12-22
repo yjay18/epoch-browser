@@ -2,7 +2,7 @@
 
 Epoch is a desktop browser built with Electron and Chromium. It includes local profiles and spaces, optional AI chat, documents, dashboards and customisable looks.
 
-The alpha is available for Apple-chip Macs and 64-bit Windows from the [releases page](https://github.com/yjay18/epoch-browser/releases). Widevine is disabled, so services that require it for protected playback may be unavailable.
+The alpha is available for Apple-chip Macs with macOS 13 or later and 64-bit Windows 10 or later from the [releases page](https://github.com/yjay18/epoch-browser/releases). Widevine is disabled, so services that require it for protected playback may be unavailable.
 
 ## Build from a fresh clone
 

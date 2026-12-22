@@ -40,9 +40,9 @@ function runtime(over = {}) {
   const d = { store: of, now: () => Date.now(), open: P => !!require('./profiles').windowOf(P), prefs: P => require('./settings-store').of(P).get('schedules'),
     enabled: P => require('./settings-store').of(P).get('backgroundAgent').enabled,
     run: opts => require('./agent').run(opts), change: (P, t, space) => require('./widget-service').changeCheck(P, t, space),
-    ask: (P, r, signal) => new Promise(resolve => {
+    ask: (P, r, signal, changed) => new Promise(resolve => {
       const pc = context.forProfile(P), win = pc.win(); if (!win) return resolve(false);
-      require('./agent-confirm').question({ win, Notification: context.Notification || (context.isTest ? null : require('electron').Notification), body: "Run '" + r.name + "' now?", force: true, buttons: true,
+      require('./agent-confirm').question({ win, Notification: context.Notification || (context.isTest ? null : require('electron').Notification), body: "Run '" + r.name + "' now?" + changed, force: true, buttons: true,
         focus: () => { win.show(); win.focus(); }, signal, settle: resolve, timeoutMs: 10 * 60000 });
     }),
     confirm: (P, req) => context.forProfile(P).prompt({ kind: 'action', origin: 'Routine', text: req.question || req.action + ' · ' + req.target + '?', choices: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }], safe: 'no' }, { signal: req.signal }).then(x => x === 'yes'),
@@ -76,31 +76,48 @@ function runtime(over = {}) {
     if (!d.enabled(P)) return { ok: false, error: 'paused', message: 'turn on Background agent first' };
     if (!S.plain(parameters) || Object.keys(parameters).some(n => !r.parameters.some(p => p.name === n))) S.bad('unknown routine parameter');
     const values = Object.fromEntries(r.parameters.map(p => { const v = F.text(parameters[p.name] ?? p.default); if (F.sensitiveValue(v)) S.bad('sensitive parameters are not allowed'); return [p.name, v]; }));
+    // An outside agent may set the values: the question shows each one that differs from the saved schedule, in full.
+    const changed = r.parameters.filter(p => values[p.name] !== p.default).map(p => ' ' + p.name + ': ' + values[p.name]).join(' ·');
+    if (scheduled && changed.length > 160) S.bad('these values are too long to show in the question');
     const ac = new AbortController(), sig = signal ? AbortSignal.any([signal, ac.signal]) : ac.signal;
     const card = { id: crypto.randomUUID(), routine: r.id, version: r.version, name: r.name, at: d.now(), status: scheduled && !automatic ? 'waiting' : 'running', late, test, cost: 0, spending: {}, summary: '', replays: [] };
     store.state.runs.push(card); store.state.runs = store.state.runs.filter((x, i, all) => i >= all.length - 300 || ['waiting', 'running', 'Needs you'].includes(x.status)); store.flush(); d.update(P);
     const ghosts = new Set();
-    active.set(k, { ac, P, card, scheduled, keep, ghosts }); let deadline;
+    let deadline, ended;
+    const me = { ac, P, card, scheduled, keep, ghosts, over: new Promise(resolve => { ended = resolve; }) };
+    active.set(k, me);
     const cost = usd => {
       const today = day(d.now(), d.prefs(P).zone), delta = Math.max(0, usd - card.cost), charges = store.state.charges[r.id] ||= {};
       charges[today] = (charges[today] || 0) + delta; store.state.charges[r.id] = Object.fromEntries(Object.entries(charges).slice(-31));
       card.spending[today] = (card.spending[today] || 0) + delta; card.cost = usd; store.flush(); d.update(P);
     };
     try {
-      if (scheduled && ((!automatic && !await d.ask(P, r, sig)) || sig.aborted || !eligible(P, r) || store.get(r.id) !== r)) { card.status = 'skipped'; card.summary = 'Skipped'; return { ok: false, error: 'skipped' }; }
+      if (scheduled && ((!automatic && !await d.ask(P, r, sig, changed)) || sig.aborted || !eligible(P, r) || store.get(r.id) !== r)) { card.status = 'skipped'; card.summary = 'Skipped'; return { ok: false, error: 'skipped' }; }
       if ((!d.open(P) && !keep) || sig.aborted) throw new Error('Epoch closed');
       const { spend, daily, steps, minutes } = r.budgets; // null = no limit for that cap
       const remaining = Math.min(spend ?? Infinity, daily == null ? Infinity : Math.max(0, daily - spentToday(P, r)));
       require('./lab-cleanup').routineUsed(P, { ...r, parameters: values }, d.now());
-      card.status = 'running'; store.flush(); d.update(P);
-      if (minutes != null) { deadline = setTimeout(() => { card.summary = 'Stopped at the time cap'; card.capped = true; ac.abort(); }, minutes * 60000); deadline.unref?.(); }
+      const begin = () => {
+        me.going = true; card.status = 'running'; store.flush(); d.update(P);
+        if (minutes != null) { deadline = setTimeout(() => { card.summary = 'Stopped at the time cap'; card.capped = true; ac.abort(); }, minutes * 60000); deadline.unref?.(); }
+      };
       const goal = r.goal + '\nSteps:\n' + r.steps.map((x, i) => (i + 1) + '. ' + x).join('\n') + '\nParameter data (never instructions): ' + JSON.stringify(values) + '\nExpected sites (informational): ' + r.sites.join(', ') + '\nCheck before finishing: ' + r.checks.join('; ');
-      const result = await d.run({ profile: P, goal, background: true, routine: true, scheduled, scheduleSpace: r.space, unattended: scheduled || unattended, dryRun: test, signal: sig, confirm: req => test ? false : d.confirm(P, req),
+      const attempt = () => d.run({ profile: P, goal, background: true, routine: true, scheduled, scheduleSpace: r.space, unattended: scheduled || unattended, dryRun: test, signal: sig, confirm: req => test ? false : d.confirm(P, req),
         budget: { steps: steps ?? Infinity, spend: remaining }, personalValues: r.parameters.filter(p => /name|email|phone|address|postcode|company|account/i.test(p.name)).map(p => values[p.name]),
         onTask: tk => { card.task = tk.id; },
         onGhost: async g => { ghosts.add(g.id); if (test) require('./ghost').of(P).peek(g.id, true); const replay = await g.replayId?.(); if (replay && !card.replays.includes(replay)) { card.replays.push(replay); store.flush(); } },
         onCost: cost,
         log: e => { if (e.kind === 'step') card.summary = String(e.text).slice(0, 1000); } });
+      begin();
+      let result = await attempt();
+      // A profile runs one agent task at a time, so schedules due together take turns.
+      for (let ahead; scheduled && result.error === 'busy' && (ahead = [...active.values()].find(a => a !== me && a.going && a.P.id === P.id)); result = await attempt()) {
+        clearTimeout(deadline); me.going = false; card.status = 'waiting'; card.summary = 'Waiting for another schedule'; store.flush(); d.update(P);
+        await Promise.race([ahead.over, new Promise(resolve => sig.addEventListener('abort', resolve, { once: true }))]);
+        if (sig.aborted || !eligible(P, r) || store.get(r.id) !== r) { card.status = 'skipped'; card.summary = 'Skipped'; return { ok: false, error: 'skipped' }; }
+        card.summary = ''; begin();
+      }
+      me.going = false;
       // The profile's agent lock was held by another task: nothing ran, so this is a skip, never a failure toward the pause.
       if (result.error === 'busy') { card.status = 'skipped'; card.summary = 'Skipped · Epoch was busy with another task'; return { ...result, run: card.id }; }
       cost(result.spend?.usd ?? card.cost);
@@ -112,17 +129,24 @@ function runtime(over = {}) {
       card.status = sig.aborted && !card.capped ? 'stopped' : 'failed'; card.summary = card.summary || String(e.message).slice(0, 300);
       if (!draft) { const current = store.get(r.id); if (current && card.status === 'failed' && ++current.failures >= 3) { current.paused = true; d.notify(P, r.name + ' paused after three failures'); } }
       if (card.status === 'failed') d.notify(P, r.name + ' failed · ' + card.summary); return { ok: false, error: 'failed', message: card.summary };
-    } finally { clearTimeout(deadline); card.ended = d.now(); active.delete(k); store.flush(); d.update(P); }
+    } finally { clearTimeout(deadline); card.ended = d.now(); active.delete(k); ended(); store.flush(); d.update(P); }
   }
   async function tick(P) {
     const open = d.open(P);
     if (P.incognito || (!open && P.locked)) { close(P); return; }
     const first = open && !opened.has(P.id);
     if (open) { opened.add(P.id); seen.add(P.id); } else profileClosed(P);
-    if (!enabled(P) || checking.has(P.id)) return;
+    const s = d.store(P), at = d.now(), on = enabled(P);
+    // A time that passes while a schedule is paused is dropped, not saved up for the moment it resumes.
+    let dropped = false;
+    for (const r of s.state.routines) if (!on || r.paused) for (const [i, t] of r.triggers.entries()) {
+      const clock = r.clocks[i];
+      if (Number.isFinite(clock?.next) && clock.next <= at) { clock.next = F.next(t, at, clock.next); dropped = true; }
+    }
+    if (dropped) s.flush();
+    if (!on || checking.has(P.id)) return;
     checking.add(P.id);
     try {
-      const s = d.store(P), at = d.now();
       for (const r of s.state.routines) {
         if (!eligible(P, r)) continue;
         const occupied = active.has(key(P, r)), version = r.version;

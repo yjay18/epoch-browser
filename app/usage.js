@@ -338,11 +338,11 @@ async function capGate(q) {
   if (q.kind === 'agent') choices.push({ id: 'takeover', label: 'take over' });
   choices.push({ id: 'stop', label: 'stop' });
   // Paused means paused: an unanswered card goes back in the queue (other cards get their turn) until the owner answers
-  // or stops the task. 'later' is no choice, so only the card's own clock or an abort gives it.
+  // or stops the task. 'later' is no choice, so only the card's own clock or an abort gives it. No window: stop.
   let choice;
   const scope = hit.cap === 'task' ? totals({ by: 'task', id: q.taskId }) : hit.cap === 'month' ? totals({ by: 'provider', id: hit.provider }) : totals({ by: 'month' });
   const spent = spendTag(scope); // a plan-covered spend says so; an estimate says "≈"
-  do choice = await pc.prompt({ kind: 'cap', origin: q.origin || q.provider || 'Epoch', text: `paused · ${what} · ${spent} spent`, choices, safe: 'later' }, { signal: q.signal });
+  do choice = await pc.prompt({ kind: 'cap', origin: q.origin || q.provider || 'Epoch', text: `paused · ${what} · ${spent} spent`, choices, safe: 'later', gone: 'stop' }, { signal: q.signal });
   while (choice === 'later' && !(q.signal && q.signal.aborted));
   if (choice === 'continue') { raise({ ...hit, taskId: q.taskId }, q.usd || 0); return 'continue'; }
   return choice === 'takeover' && q.kind === 'agent' ? 'takeover' : 'stop';
@@ -446,6 +446,9 @@ if (require.main === module) {
       const ac = new AbortController(); ac.abort();
       queued.push('later');
       assert.equal(await capGate({ kind: 'agent', taskId: 't9b', provider: 'anthropic', usd: 50, signal: ac.signal }), 'stop', 'the owner stopping the task ends the pause');
+      ctx = { ...fakeCtx, prompt: async req => req.gone ?? req.safe };
+      assert.equal(await capGate({ kind: 'agent', taskId: 't9c', provider: 'anthropic', usd: 5 }), 'stop', 'no window left to ask in: the task stops, it never asks in a loop');
+      ctx = fakeCtx;
       answer = 'stop';
       assert.equal(await capGate({ kind: 'chat', provider: 'anthropic', usd: 5 }), 'stop');
       assert.deepEqual(asked.at(-1).choices.map(c => c.id), ['continue', 'stop'], 'a chat has nothing to take over');

@@ -16,6 +16,8 @@ Passwords, card numbers and OTP secrets never reach AI. Fill only exact approved
 
 ## Current rules
 
+§447. A page can answer the sign-in capture itself, so accept a capture only for the page’s own origin. A visible frame of another site counts as a payment form when filling (§48), not when offering to save.
+
 §380. Settings listens for `onepassword:copy-progress` during its own transfer. Pass only item number and total to that exact Settings frame. Reporting can fail independently of the copy. The owner can still cancel between items.
 
 §379. An unavailable authenticator hides new password checks and new weekly grants. Keep the existing report on Mac and let the owner turn off an existing schedule.

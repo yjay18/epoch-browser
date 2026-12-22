@@ -127,6 +127,9 @@ function create(c) {
     items.push({ d, item: null, blocked: true }); trim(); emit(d);
   }
 
+  // A page can start downloads in a loop: this many of its cards wait at once, the rest are stopped with one line in the list.
+  const MAX_WAITING = 10, waiting = new WeakMap(); // webContents -> { cards, told }
+
   async function onDownload(item, wc, sourceSession = null) {
     sourceSession ||= wc && !wc.isDestroyed() ? wc.session : null;
     const id = ++seq, part = path.join(staging, id + '.part');
@@ -146,13 +149,21 @@ function create(c) {
       items.push({ d, item, blocked: true }); trim();
       item.cancel(); fs.rmSync(part, { force: true }); emit(d); return;
     }
+    const queue = wc && (waiting.get(wc) || waiting.set(wc, { cards: 0, told: false }).get(wc));
+    if (queue?.cards >= MAX_WAITING) {
+      item.cancel(); fs.rmSync(part, { force: true });
+      if (!queue.told) { queue.told = true; blocked(item.getURL(), filename, { list: 'too many downloads at once' }); }
+      return;
+    }
     const ai = ghostOwner(wc); // a ghost tab's download is the AI's doing, and the card says so
     const canEditImage = ['image/png', 'image/jpeg', 'image/webp'].includes(item.getMimeType?.()) && item.getTotalBytes() <= require('./image-source').MAX_IMAGE;
     const editWindow = canEditImage && c.windows?.().find(W => W.profile === P && W.tabs?.list().tabs.some(t => W.tabs.wcOf(t.id) === wc));
+    if (queue) queue.cards++;
     const choice = await c.prompt({
       kind: 'download', origin: consentHost(item.getURL()) || consentHost(pageUrl) || host, text: `${ai ? `· in a ghost tab driven by ${ai.owner} (an AI, not you) · ` : ''}wants to save “${filename}”${size ? ' · ' + size : ''}`,
       choices: [{ id: 'save', label: `save to ${path.basename(folder()) || folder()}` }, { id: 'cancel', label: 'cancel' }, ...(editWindow ? [{ id: 'edit', label: 'Edit image…' }] : [])], safe: 'cancel'
     }, { signal: failed.signal });
+    if (queue && !--queue.cards) queue.told = false;
     if (!['save', 'edit'].includes(choice) || failed.signal.aborted) {
       if (!ended) setImmediate(() => { try { item.cancel(); } catch {} }); // Chromium removes its own partial file
       fs.rmSync(part, { force: true });
@@ -216,6 +227,7 @@ function create(c) {
     attention: () => attention.replace(items.map(x => x.d)),
     acknowledge: () => attention.acknowledge(items.length > 0),
     list: () => items.map(view).reverse(),
+    running: () => items.filter(live).length,
     file: id => find(id)?.file,
     control(id, action) {
       const x = find(id);
@@ -253,6 +265,8 @@ function create(c) {
 }
 
 const of = profiles.scoped(create);
+/** Downloads running or paused in every profile: quitting would lose them. */
+const running = () => of.all().reduce((n, d) => n + d.running(), 0);
 
 /** Session hook (spaces.onSession) for will-download, IPC (shell): downloads:list, :cancel, :open, :reveal on the sender's profile. */
 function register(ctx) {
@@ -275,7 +289,7 @@ const updateHooks = new Set();
 /** @returns {() => void} unsubscribe */
 function onUpdate(fn) { updateHooks.add(fn); return () => updateHooks.delete(fn); }
 
-module.exports = { of, create, onUpdate, register, cleanName, formatSize, isRisky, place, quarantine };
+module.exports = { of, create, running, onUpdate, register, cleanName, formatSize, isRisky, place, quarantine };
 
 // `node downloads.js`: assert-based self-check of the pure parts in a temp dir (no Electron).
 if (require.main === module) {
@@ -354,6 +368,15 @@ if (require.main === module) {
       assert.strictEqual(A.list().length, 1); assert.strictEqual(B.list().length, 0, 'B never sees A\'s download');
       assert.strictEqual(B.done(A.list()[0].id), null, 'B cannot open or reveal it');
       assert.ok(A.done(A.list()[0].id).file.startsWith(out), 'saved to the shared folder');
+      { // a page that downloads in a loop: ten cards, one line for the rest, and room again once they are answered
+        const PC = { id: 'c', dir: path.join(dir, 'C') }, answers = []; let stopped = 0; fs.mkdirSync(PC.dir);
+        const C = create({ ...ctxOf(PC), prompt: () => new Promise(r => answers.push(r)) }), page = { isDestroyed: () => false, getURL: () => 'https://files.test/', session: null };
+        const many = Array.from({ length: 30 }, () => C.onDownload({ ...fakeItem(), cancel: () => { stopped++; } }, page));
+        for (let i = 0; i < 50 && stopped < 20; i++) await new Promise(r => setTimeout(r, 2));
+        assert.equal(answers.length, 10); assert.equal(stopped, 20); assert.deepStrictEqual(C.list().map(d => d.error), ['Blocked · too many downloads at once']);
+        for (const answer of answers) answer('cancel');
+        await Promise.all(many); C.onDownload(fakeItem(), page); await new Promise(r => setTimeout(r, 10)); assert.equal(answers.length, 11);
+      }
       const safety = require('./safe-browsing'), originalCheck = safety.check;
       try {
         let duringCheck;
