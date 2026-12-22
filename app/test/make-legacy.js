@@ -2,7 +2,7 @@
 // pass-3 or pass-4 userData folder for migration tests. Area: tests.
 // The old app only knows its own names (dot.*, dotChat, DOT_TEST_USER_DATA), so they stay here after the Epoch rename.
 //
-//   node test/make-legacy.js <commit> <outDir>        e.g. 368ad51 (pass 3) or ecd500f (pass 4)
+//   node test/make-legacy.js <commit> <outDir>        e2e45.js finds the pass 3 and pass 4 commits by title
 //
 // outDir must be under os.tmpdir(). The commit is checked out in a temporary git worktree, its main.js is booted the
 // way e2e.js does (--smoke + DOT_TEST_USER_DATA=<outDir>, so it gets the throwaway folder, a throwaway downloads folder

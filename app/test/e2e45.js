@@ -592,7 +592,9 @@ async function migration({ check, child, sleep }) {
   const migrate = M('migrate');
   const tmp = fs.realpathSync(os.tmpdir());
   const made = [];
-  for (const [commit, pass] of [['ecd500f', 'pass-4'], ['368ad51', 'pass-3']]) {
+  // Found by title, because the published history has other commit ids than the one these were written in.
+  for (const [title, pass] of [['Pass 4 fixes: vault per-host matching', 'pass-4'], ['Initial commit: dot-art start page', 'pass-3']]) {
+    const commit = require('node:child_process').execFileSync('git', ['log', '-1', '--format=%h', '--fixed-strings', '--grep=' + title], { cwd: APP, encoding: 'utf8' }).trim();
     const out = fs.mkdtempSync(path.join(tmp, `epoch-e2e-legacy-${pass}-`));
     fs.rmdirSync(out); // make-legacy wants it missing or empty
     made.push(out);

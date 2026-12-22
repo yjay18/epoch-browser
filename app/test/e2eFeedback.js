@@ -4,7 +4,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
   const os = require('node:os');
   const { app, Menu, nativeImage } = require('electron'), F = require('../feedback'), owner = mainExports.windowOf(P0), shell = owner.shellView.webContents;
   const before = tabs.activeId(), oldEnv = process.env.EPOCH_RELEASE_CONFIG;
-  let fixture, tab, longQueryTab, longPathTab, IW;
+  let fixture, tab, longQueryTab, longPathTab, IW, sized;
   const shown = () => S("!document.getElementById('feedbackOverlay').hidden");
   const ready = () => S("!document.getElementById('feedbackOverlay').hidden&&document.getElementById('feedbackOverlay').dataset.ready==='true'");
   const closed = () => until(async () => !await shown() && !owner.feedbackModal);
@@ -127,11 +127,15 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     // 5. Hide part of screenshot (§255): larger preview, draw 2 boxes, Undo last, thumbnail refreshes, decode JPEG pixels
     F._clearErrors();
     await F.open(owner); if (!await until(ready)) throw Error('Redaction feedback preparation did not finish');
+    // A hidden window draws no frames, so its page takes one new size and no more: give the sheet the size its view has.
+    const view = owner.shellView.getBounds();
+    if (!shell.debugger.isAttached()) { shell.debugger.attach(); sized = true; }
+    await shell.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width: view.width, height: view.height, deviceScaleFactor: 0, mobile: false });
     await pickShot();
     const origThumb = await S("document.getElementById('feedbackThumb').src");
     await S("document.getElementById('feedbackThumbWrap').click();true");
     const editorOpen = await until(() => S("!document.getElementById('feedbackEditor').hidden&&document.getElementById('feedbackPreview').complete&&document.getElementById('feedbackPreview').getBoundingClientRect().width>200"));
-    check('clicking thumbnail opens larger preview inside sheet', !!editorOpen);
+    check('clicking thumbnail opens larger preview inside sheet', !!editorOpen, editorOpen || await S("({ hidden: feedbackEditor.hidden, complete: feedbackPreview.complete, natural: [feedbackPreview.naturalWidth, feedbackPreview.naturalHeight], shown: [feedbackPreview.clientWidth, feedbackPreview.clientHeight], window: [innerWidth, innerHeight], bar: getComputedStyle(document.documentElement).getPropertyValue('--bar-h'), view: document.visibilityState })"));
     await dragBox(0.15, 0.20, 0.45, 0.55);
     await until(() => S("document.querySelectorAll('#feedbackBoxes .feedback-box').length===1"));
     await dragBox(0.60, 0.20, 0.85, 0.55);
@@ -218,6 +222,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     F._setCapture(null);
     F._clearErrors();
     await S('window.epochFeedback.close();true');
+    if (sized) try { await shell.debugger.sendCommand('Emulation.clearDeviceMetricsOverride'); shell.debugger.detach(); } catch {}
     if (IW && !IW.win.isDestroyed()) IW.win.close();
     for (const t of [longPathTab, longQueryTab, tab]) if (t && tabs.has(t)) tabs.close(t);
     if (tabs.has(before)) tabs.activate(before);

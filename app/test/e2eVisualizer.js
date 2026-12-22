@@ -49,16 +49,15 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       res.writeHead(200, { 'Content-Type': 'audio/wav', 'Accept-Ranges': 'bytes', 'Content-Length': wav.length });
       return res.end(wav);
     }
-    if (req.method === 'POST' && url.pathname === '/v1/chat/completions') {
+    if (req.method === 'POST' && url.pathname === '/v1/responses') {
       let raw = '';
       req.on('data', bytes => { raw += bytes.toString(); });
       req.on('end', () => {
         modelRequests.push(JSON.parse(raw));
         res.writeHead(200, { 'content-type': 'text/event-stream' });
-        res.end('data: ' + JSON.stringify({
-          choices: [{ delta: { content: answer }, finish_reason: 'stop' }],
-          usage: { prompt_tokens: 40, completion_tokens: 20 }
-        }) + '\n\ndata: [DONE]\n\n');
+        res.end([{ type: 'response.output_text.delta', delta: answer },
+          { type: 'response.completed', response: { usage: { input_tokens: 40, output_tokens: 20 } } }]
+          .map(event => 'data: ' + JSON.stringify(event) + '\n\n').join(''));
       });
       return;
     }
@@ -397,6 +396,11 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     check('All visualizer variants are selectable command rows', await S("EpochCommands.filter(x=>x.c.startsWith('/visualize')).every(x=>commands().some(row=>row.c===x.c&&typeof row.run==='function')) && EpochCommands.filter(x=>x.c.startsWith('/visualize')).length===33"));
     await barLists('on a web tab', '/vis');
     tabs.activate(tabs.homeTab());
+    // An earlier suite may have left Home on a dashboard, where "/" belongs to the page.
+    if (tabs.list().tabs.find(t => t.id === tabs.homeTab()).internal === 'dashboard') {
+      await S('epoch.dashboards.home()');
+      await required('Home shows its start page', () => tabs.list().tabs.find(t => t.id === tabs.homeTab()).isHome);
+    }
     await barLists('on Home', '/vis', tabs.wcOf(tabs.homeTab()));
     tabs.activate(a);
     for (const text of ['/visualize', '/visualize tunnel', '/visualize mic', '/visualize mic vinyl']) {
@@ -1302,7 +1306,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       check('The retry queries LRCLIB with the identified track and artist', lookups.some(({ url }) =>
         url.searchParams.get('track_name') === 'Identified Song' &&
         url.searchParams.get('artist_name') === 'Identified Artist'));
-      const userMessages = modelRequests[0].messages.filter(message => message.role === 'user');
+      const userMessages = modelRequests[0].input.filter(message => message.role === 'user');
       const payload = userMessages[0].content;
       const input = JSON.parse(typeof payload === 'string' ? payload : payload[0].text);
       check('Model sees only raw media-session metadata', userMessages.length === 1 &&

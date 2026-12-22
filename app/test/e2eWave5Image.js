@@ -95,8 +95,8 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, S, mainExports, inv
     settings = tabs.openSettings(); await loaded(settings);
     check('Wave 5 Image settings tab has a dot glyph favicon', !!await until(() => S(`!!document.querySelector('#tabs .tab[data-id="${settings}"] .ico svg circle')`)));
     tabs.activate(web); store.set('media', { ...savedMedia, describeMissingAlt: false });
-    await actions.describe(owner);
-    check('Wave 5 Image visible descriptions have numbered labels', await W(web).executeJavaScriptInIsolatedWorld(require('../image-describe').WORLD, [{ code: 'window.__epochImages?.host?.isConnected && window.__epochImages.images.length===2' }]) && await S("document.querySelectorAll('#imageRows li').length===2"));
+    const described = await actions.describe(owner);
+    check('Wave 5 Image visible descriptions have numbered labels', await W(web).executeJavaScriptInIsolatedWorld(require('../image-describe').WORLD, [{ code: 'window.__epochImages?.host?.isConnected && window.__epochImages.images.length===2' }]) && !!await until(() => S("document.querySelectorAll('#imageRows li').length===2")), described); // the list reaches the bar a moment after the answer
     actions.close(owner); store.set('media', { ...savedMedia, describeMissingAlt: true }); await actions.describe(owner);
     check('Wave 5 Image VoiceOver labels only images missing alt', await run(web, "document.getElementById('hero').getAttribute('aria-label')?.includes('coast') && !document.getElementById('second').hasAttribute('aria-label')")); actions.close(owner);
     check('Wave 5 Image closing restores page accessibility labels', await run(web, "!document.getElementById('hero').hasAttribute('aria-label')"));
