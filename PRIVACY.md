@@ -1,6 +1,6 @@
 # Privacy in Epoch
 
-Epoch for macOS and Windows · Alpha · 21 December 2026
+Epoch for macOS and Windows · Alpha · 22 December 2026
 
 Epoch can contact services before you search, sign in or use AI. Weather is on by default. Several other checks wait until a tab or site app starts loading its first web page.
 
@@ -100,4 +100,8 @@ The release feedback service can use the sender's IP address to limit submission
 
 Use **Clear browsing data** in Settings for browsing history and site data. Delete chats, saved memories and other saved content from their respective sections. Removing a local profile removes its local data. Review exported backups and downloads separately. Service providers manage copies they have already received.
 
-For a vulnerability involving personal data, use [GitHub private vulnerability reporting](https://github.com/yjay18/epoch-browser/security/advisories/new).
+## Who is responsible
+
+[yjay18](https://github.com/yjay18) on GitHub publishes Epoch and decides how feedback is used. Feedback is read to fix the browser and answer you. It is deleted 12 months after it arrives.
+
+Use [GitHub's private reporting form](https://github.com/yjay18/epoch-browser/security/advisories/new) for a privacy question, to ask what is held about you, to have your feedback deleted sooner or to report a vulnerability. Give the report ID if you have it. Keep personal details out of public issues.
