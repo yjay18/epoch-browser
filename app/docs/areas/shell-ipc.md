@@ -255,7 +255,7 @@ Settings → Outside agents lists the folders approved for each agent. Remove wi
 - [shell/shell.js](../../shell/shell.js) — Top bar UI.
 - [shell/tour-layout.js](../../shell/tour-layout.js) — Spotlight geometry: clamp the cross axis before rejecting a side, including controls along the top right edge.
 - [shell/tour-steps.js](../../shell/tour-steps.js) — Tour content is data. Routes only navigate; targets name stable hooks on real controls.
-- [shell/trail.js](../../shell/trail.js) — §182: holding Back &#40;or right-clicking it&#41; shows this tab&#39;s trail as a small diagram; a page on it opens again. Page titles are text nodes; the…
+- [shell/trail.js](../../shell/trail.js) — §182, §456: holding Back or Forward &#40;or right-clicking one&#41; shows this tab&#39;s trail as a small diagram; a page on it opens again. Page titles are…
 - [shell/wave2-apps.js](../../shell/wave2-apps.js) — Owner-only phone and media UI; page strings are always text.
 - [shell/wave2.css](../../shell/wave2.css) — Styles for wave2.
 - [shell/wave2.js](../../shell/wave2.js) — These pages are painted by the shell. Their backing tabs have no preload, page adapter or IPC.

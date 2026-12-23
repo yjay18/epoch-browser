@@ -220,7 +220,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/e2eTempTab.js](../../test/e2eTempTab.js) — Hidden temporary tab &#40;§189&#41;: its own cookies, shared with its pop-ups, apart from the profile&#39;s; the profile&#39;s hooks run on it; it is never saved;…
 - [test/e2eTitles.js](../../test/e2eTitles.js) — Normal chat IPC and renderer in the hidden harness; only a localhost fake provider.
 - [test/e2eTourTargets.js](../../test/e2eTourTargets.js) — Every tour target must resolve in fresh and crowded Home states. Hidden disposable windows only.
-- [test/e2eTrail.js](../../test/e2eTrail.js) — Hidden trail map &#40;§182&#41;: a tab goes a → b → c, back to b, then on to x; holding Back shows a, b, c and the x branch.
+- [test/e2eTrail.js](../../test/e2eTrail.js) — Hidden trail map &#40;§182, §456&#41;, with real presses on Back and Forward: held, greyed, slid off, let go over a page. The tabs: one that went back and…
 - [test/e2eUpdatefeed.js](../../test/e2eUpdatefeed.js) — Hidden signed feed acceptance &#40;§247, §249–§252&#41;: two profiles give one download, one prompt and one install lock; no real move or quit.
 - [test/e2eVisualizer.js](../../test/e2eVisualizer.js) — Hidden owner interactions with loopback media and device-free listener streams.
 - [test/e2eW10Notes.js](../../test/e2eW10Notes.js) — Hidden throwaway-profile UI and a scripted loopback chat model; no owner files or live provider.

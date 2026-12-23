@@ -4909,6 +4909,14 @@
         {"kind": "amends", "target": "432", "scope": "The rest of the top row joins the address in the side bar"}
       ]
     },
+    "456": {
+      "summary": "Open the trail map whenever Back is held, from the tab's whole history, and reach a page by its place there",
+      "areas": ["tabs-navigation", "shell-ipc", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "182", "scope": "The map follows the tab's history, the tab's own line keeps the first column, a press is a hold only once the map opens, and a pick is for the tab on screen"},
+        {"kind": "amends", "target": "451", "scope": "Main passes a press held in the side bar on to the bar's view until it ends"}
+      ]
+    },
     "455": {
       "summary": "Hand a redirect back as an answer, so updates, calendar feeds and Wi-Fi sign-in checks work through Electron",
       "areas": ["build-install", "providers-spend", "privacy-blocking", "dashboards-widgets", "storage-import-recovery", "tests"],

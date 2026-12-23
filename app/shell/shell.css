@@ -1103,18 +1103,21 @@ body:not(.dimmed)::before { transition-duration: var(--t-quick); transition-timi
 .agent-past .pq { margin: 0 0 4px; color: var(--muted); font: 12px var(--sans); }
 .agent-past .pq::before { content: '› '; color: var(--soft); }
 
-/* §182: the trail map under Back */
-#trailPopover { position: fixed; width: 300px; max-height: 360px; overflow: auto; padding: 6px 0; border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: 0 18px 48px #0006; background: var(--menu); color: var(--fg); z-index: 40; }
+/* §182, §456: the trail map under Back */
+#trailPopover { position: fixed; width: 320px; max-width: calc(100vw - 16px); max-height: min(360px, calc(100vh - var(--bar-h) - 24px)); overflow: hidden auto; overscroll-behavior: contain; padding: 6px; border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: 0 18px 48px #0006; background: var(--menu); color: var(--fg); z-index: 40; }
 #trailPopover .trail-rows { position: relative; display: flex; flex-direction: column; }
 #trailPopover .trail-lines { position: absolute; left: 0; top: 0; pointer-events: none; }
-#trailPopover .trail-lines path { fill: none; stroke: var(--line-strong); stroke-width: 1.5; }
+#trailPopover .trail-lines path { fill: none; stroke: color-mix(in srgb, var(--muted) 55%, transparent); stroke-width: 1.5; }
 #trailPopover .trail-lines path.on { stroke: var(--muted); }
-#trailPopover .trail-lines circle { fill: var(--bg); stroke: var(--muted); stroke-width: 1.5; }
+#trailPopover .trail-lines circle { fill: var(--surface-raised); stroke: var(--muted); stroke-width: 1.5; }
 #trailPopover .trail-lines circle.on { fill: var(--muted); }
 #trailPopover .trail-lines circle.current { fill: var(--accent); stroke: var(--accent); }
-#trailPopover .trail-row { height: 28px; flex: none; padding: 0 12px 0 var(--trail-gutter); border: 0; background: none; color: var(--muted); font: inherit; font-size: 12.5px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#trailPopover .trail-row.on { color: var(--fg); }
-#trailPopover .trail-row:hover, #trailPopover .trail-row:focus-visible { background: var(--hover); outline: none; }
+#trailPopover .trail-row { display: grid; grid-template-columns: repeat(2, minmax(0, auto)); justify-content: start; align-items: center; gap: 8px; height: 28px; flex: none; padding: 0 10px 0 var(--trail-gutter); border: 0; border-radius: 8px; background: none; color: var(--muted); font: 12.5px var(--sans); text-align: left; }
+#trailPopover .trail-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#trailPopover .trail-row.on .trail-title { color: var(--fg); }
+#trailPopover .trail-hint { direction: rtl; font: 11.5px var(--mono); } /* a long address keeps its end, where two pages of one site differ */
+#trailPopover .trail-row:is(:hover, :focus) { background: var(--hover); outline: none; }
+#trailPopover.epoch-floating .trail-rows .trail-row:focus-visible { outline-offset: -2px; } /* inside the list, which would cut it off */
 #trailPopover .trail-row[aria-current="page"] { font-weight: 600; }
 #agentOut .receipt { margin: 6px 0 0; padding: 0 0 0 14px; color: var(--muted); font: 11px var(--sans); } /* §203: a /do run's receipt */
 #agentOut .replay-result { margin-top:10px; padding-inline:10px; }

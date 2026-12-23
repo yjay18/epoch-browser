@@ -927,7 +927,7 @@ function renderNav() {
   // Focus protects edits on this tab only; keyboard/programmatic switches can leave the shell focused.
   if ((t?.id || 0) !== shown.id) {
     if (floating()) dismissAddress();
-    submitted = false; closeSuggest(); closeMenu();
+    submitted = false; closeSuggest(); closeMenu(); window.epochTrail?.close();
     restoreBar();
   } else if (document.activeElement !== cmd && t?.url !== shown.url) restoreBar();
 }
@@ -3205,7 +3205,7 @@ epoch.on('ui:focus', d => {
   else if (d?.target === 'prompt') { const card = $('#prompt'); if (!card.hidden) card.querySelector('button[data-choice="no"]')?.focus(); }
   else if (d?.target === 'find') enterFind();
   else if (d?.target === 'tabs') openTabSearch(typeof d.text === 'string' ? d.text : '');   // the rail's search button (27.6)
-  else if (d?.target === 'trail') window.epochTrail.open();
+  else if (d?.target === 'trail') window.epochTrail.open(d.text);   // §456: 'hold' while Back is still down in the rail
   else if (RAIL_ASKS.includes(d?.target)) document.getElementById(d.target).click();   // §451: its button is in the rail, its list opens here
 });
 epoch.on('agent:log', e => {

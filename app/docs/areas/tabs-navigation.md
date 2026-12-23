@@ -19,6 +19,8 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 ## Current rules
 
+§456. The trail map shows what `stepsOf` returns, every page Back and Forward can reach, and the ways left. Go to one of those pages with `goStep`. Set `held` in `shell/trail.js` only when the map opens, so a press that shows nothing is still Back. Keep the press listeners on the document: a greyed button sends no click, and a pressed one shrinks away from the pointer. Put another view in a web page's place only through `afterUnload`, and let `boundaryForward` go only when the new page comes (`arrived`).
+
 §453. Mark the current item with a neutral fill and full-strength text. Never put a coloured stripe on one side of a box; `w7-polish.js` refuses it. Orange is for a dot, a focus ring or a real status.
 
 §451. On the Mac, vertical tabs leave no row on top: `W.sideTabs` in main and `sideTabs()` in the shell. The rail (`shell/side-tabs.css`) holds every control. Add a new bar button to one of its groups, and to `RAIL_ASKS` with `RAIL_BUTTONS` when its list opens in the bar's view. Send what it shows through `RAIL_CHANNELS`, never a channel that asks, runs or focuses something; a module that writes to `W.shellView` itself (downloads, presenting, profiles) writes to `W.tabRail` too. Only `.rail-head` may be a drag area.
@@ -103,7 +105,7 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 §179: Highlight and Copy link to highlight sit in the page menu on selected text; highlights are painted with `CSS.highlights` (no DOM changes), return on later visits, and are cleared with history.
 
-§182: holding Back (or right-clicking it) shows the tab's trail as a small diagram, branches kept; memory only.
+§182: holding Back or Forward (or right-clicking one) shows the tab's trail as a small diagram, branches kept; memory only.
 
 §189: `/temporary` opens a tab with its own in-memory session (`temp-tabs.js`), shared with its pop-ups, never saved, wiped once its last page is gone.
 
@@ -179,7 +181,7 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 - [tab-groups.js](../../tab-groups.js) — Tab groups: names, colours, the order rules and the tab model&#39;s IPC &#40;drag commits, group edits, the tab search list&#41;.
 - [tabs.js](../../tabs.js) — Tab managers &#40;one per window, pass 4.5&#41; + spaces + URL rules + home bridge + error pages + agent page adapter. Main process.
 - [temp-tabs.js](../../temp-tabs.js) — §189: temporary tabs. Each gets its own in-memory session &#40;cookies, storage, cache&#41;, prepared with every hook the profile&#39;s sessions get &#40;blocker,…
-- [trail.js](../../trail.js) — §182: the trail map. Per tab and in memory only, the pages a tab went through as a tree: going back and then somewhere new starts a branch instead…
+- [trail.js](../../trail.js) — §182, §456: the trail map. Per tab and in memory only, the pages a tab went through as a tree: going back and then somewhere new starts a branch…
 <!-- generated:files:end -->
 
 §312 keeps full-screen windows out of meld hit testing. The lifted card follows the pointer, while the target strip opens an insertion gap. A sole tab moves its normal window during the drag.

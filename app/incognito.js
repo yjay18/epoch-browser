@@ -263,7 +263,7 @@ if (require.main === module) {
     const wc = { id: 990002, once() {} };
     pr.tag(wc, Pi);
     const trail = require('./trail');
-    trail.visit(Pi, { tabId: 7, url: 'https://private-trail.test/', title: 'Secret' });
+    trail.sync(Pi, 7, { entries: [{ url: 'https://private-trail.test/', title: 'Secret' }], index: 0 });
     assert.equal(trail.view(Pi, 7).rows.length, 1);
     ui.set(Pi.id, fake('ui')); // its internal pages' session (uiSession needs Electron)
     process.stderr.write = () => true;

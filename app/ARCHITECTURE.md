@@ -16089,3 +16089,18 @@ The first public build, 0.2.0, could not see updates. GitHub answers the update 
 A copy of 0.2.0 cannot update itself and needs one download by hand.
 
 Node coverage: `wave4-fixes.js`, `wave3-guard.js`, `github-feed.js`. Hidden coverage: `w4sources`. By hand, on the real network: `real-feed.js`.
+
+## 456. The trail map opens whenever Back is held
+
+Amends §182 and §451.
+
+Holding Back often showed nothing, and a press that showed nothing did not go Back either. The map counted only the pages a tab had opened since launch, without the # part of their addresses. So a tab from the last session, a duplicate, or an app that changes only its # had nothing to show. An address replaced in place counted as a second page, and picking a page could then land on the wrong one. The hold also ended as soon as the pointer left the button, which shrinks while it is pressed.
+
+1. **The map follows the tab's own history (`tabs.js` `stepsOf`, `trail.js` `sync`).** On every visit, and again when the map opens, it takes the whole list Back and Forward can reach, with pages from the last session, Home, dashboards and files. An address replaced in place renames its page, and one address several times in a row is one page. A page that history has dropped stays as a way left. The limit of 300 pages a tab is for those: the tab's own line always stays whole.
+2. **A page is reached by its place in history (`tabs.js` `goStep`)**, however far away it is, also across Home or a file. What such a jump passes is met from its near end afterwards, so Back and Forward follow the line the map shows. A page that history has dropped opens as a new visit. A pick names the tab its map is of, and is refused once another tab is on screen.
+3. **A page may object before another view takes its place (`tabs.js` `afterUnload`)**, also when a Focus session holds back the site it leaves for (`load`). A link has asked by the time Epoch sees it, and a page the session itself ends is not asked. What lies ahead goes when the new page comes (`arrived`), not when it is asked for, so a page that stays keeps it.
+4. **A press counts as a hold only once the map opens (`shell/trail.js`).** With one page there is no map and the press is still Back. Moving off the button no longer ends the hold. A greyed Back shows the map too, and so does Forward. A change of tab closes it.
+5. **Letting go over a page opens it**, as in a menu, if the pointer moved more than 4 px after the map appeared. The map opens right under the button, where a hand that drifted while it held may already be over a page. macOS sends the rest of a press to the view it began in, so for the side bar main passes the moves and the release on to the bar's view while the button is down (`main.js` `railPress`).
+6. **The tab's own line keeps the first column.** A way left sits one column in, under the page it started from. Pages with the same title show their address, and a long address keeps its end.
+
+Node coverage: `trail.js`, `tabs.js`. Hidden coverage: `trail`, with real presses, on a Dotted Home and on a plain one.

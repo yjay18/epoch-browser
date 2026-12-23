@@ -103,6 +103,14 @@ function errorOf(url) {
   return { kind: ERROR_KINDS.has(kind) ? kind : 'failed', code: Number(u.searchParams.get('code')) || 0, url: failed.slice(0, MAX_INPUT) };
 }
 
+/** §456: the page an address in a tab's history stands for: Home and our own pages have one each, an error or a warning is the site's it is about. */
+function pageOf(url) {
+  const kind = internalOf(url), err = errorOf(url);
+  if (isHomeUrl(url)) return HOME_URL;
+  if (kind) return ITEM[kind] ? url : INTERNAL[kind].url;
+  return err ? err.url : url.startsWith(require('./safe-browsing').WARNING) ? parse(url).searchParams.get('display') || url : url;
+}
+
 // Rule 8 target: always https and exactly one %s. Each window's TabManager searches with its own profile's engine
 // (m.setSearchTemplate); this module default is for callers without a window (and deprecated main code).
 let searchTemplate = SEARCH_URL + '%s';
@@ -399,8 +407,12 @@ function createManager(o) {
   /** Starts a load. The returned promise is also pre-caught, so callers that do not await it never leak a rejection. */
   function load(t, url, origin = invalidateNavigation(t)) {
     t.restoring?.cancel();
-    const focusUrl=opts.profile&&require('./focus').page(opts.profile,url,t.id);
-    if(focusUrl){t.internal='focus';replaceView(t,focusUrl,{origin});return Promise.resolve();}
+    const focus=opts.profile&&require('./focus');
+    if(focus&&focus.blocks(opts.profile,url)){ // the session's own page takes the view, once the page that is open agrees to leave; one the session ends itself is not asked
+      const from=t.view.webContents.getURL(),show=()=>replaceView(t,url,{origin});
+      const p=t.navigation=from&&!focus.blocks(opts.profile,from)?afterUnload(t,show):Promise.resolve(show());
+      p.catch(()=>{});return p;
+    }
     if (!url.startsWith(require('./safe-browsing').WARNING)) require('./safe-browsing').clearWarning(t.view.webContents);
     t.pending = url;
     t.sleeping = false;
@@ -432,10 +444,11 @@ function createManager(o) {
       }
     });
     if (t.internal === 'settings') for (const event of ['blur', 'did-start-loading']) on(event, () => { if (!wc.isDestroyed()) wc.setIgnoreMenuShortcuts?.(false); });
+    const arrived = () => { if (t.leaving) { t.leaving = false; t.boundaryForward = []; } }; // §456: what lay ahead goes with the page that comes: the open one may stay, or it was a download
     // registered before `changed` so the resets are reported
     if (t.localFiles) t.localFiles.refused = url => setImmediate(() => { if (mine() && ['', 'about:blank'].includes(wc.getURL())) fileFailed(t, url, 0); });
     on('did-navigate', (_e, url, status) => {
-      leavePage.fresh(wc);
+      arrived(); leavePage.fresh(wc);
       if (status >= 400 && localSessions.isSession(wc.session)) setImmediate(() => { if (mine() && wc.getURL() === url) fileFailed(t, url, -6); });
       t.favicon = undefined; t.explicitTitle = undefined; t.blocked = 0; t.ownerTyping = false; t.mediaPlaying = false;
       const err = errorOf(url), target = err ? err.url : url;
@@ -457,6 +470,7 @@ function createManager(o) {
       if (opts.onNavigated) opts.onNavigated(t.id, url);
     });
     on('did-navigate-in-page', (_e, url, isMainFrame) => {
+      if (isMainFrame) arrived();
       if (!t.tour && isMainFrame && opts.onVisit) opts.onVisit({ tabId: t.id, space: t.space, url, title: wc.getTitle(), inPage: true });
     });
     on('page-title-updated', (_e, title, explicitSet) => { t.explicitTitle = explicitSet; if (!t.tour && opts.onTitle) opts.onTitle({ tabId: t.id, space: t.space, url: wc.getURL(), title }); });
@@ -495,7 +509,7 @@ function createManager(o) {
       if (t.homeItem && e.isMainFrame !== false && isAllowedUrl(u, { from: wc.getURL() }) && (!t.gate || t.gate(u))) { e.preventDefault(); navigate(t.id, u, { owner: false }); return; }
       if(e.isMainFrame!==false&&opts.profile){
         if(t.internal==='focus'&&u?.split('?')[0]===require('./focus').PAGE&&wc.getURL().split('?')[0]===require('./focus').PAGE){const action=new URL(u).searchParams.get('action');if(['allow','end'].includes(action)){e.preventDefault();require('./focus').action(opts.profile,t.id,action);return;}}
-        if(require('./focus').blocks(opts.profile,u)){e.preventDefault();load(t,u);return;}
+        if(require('./focus').blocks(opts.profile,u)){e.preventDefault();replaceView(t,u);return;} // Chromium has asked the page before this event
       }
       if (t.internal || t.plugin || !(isAllowedUrl(u, { from: e.initiator?.url ?? e.frame?.url ?? wc.getURL(), warningAction: e.isMainFrame !== false }) || madeByPage(u, wc, e.isMainFrame !== false) || extensionPage(u, wc)) || (t.gate && e.isMainFrame !== false && !t.gate(u))) { e.preventDefault(); return; }
       if (e.isMainFrame !== false && localSessions.isSession(wc.session) && /^https?:/i.test(u)) {
@@ -845,7 +859,7 @@ function createManager(o) {
     t.gate = null;
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
     t.view.setVisible(false);
-    detached.set(t.view, { restoring: t.restoring, loading: t.loading, localFiles: t.localFiles, boundaryBack: t.boundaryBack, boundaryForward: t.boundaryForward, lazy: t.lazy, sleeping: t.sleeping, savedHistory: t.savedHistory, savedTitle: t.savedTitle, maker: t.maker });
+    detached.set(t.view, { restoring: t.restoring, loading: t.loading, localFiles: t.localFiles, boundaryBack: t.boundaryBack, boundaryForward: t.boundaryForward, leaving: t.leaving, lazy: t.lazy, sleeping: t.sleeping, savedHistory: t.savedHistory, savedTitle: t.savedTitle, maker: t.maker });
     wc.once('destroyed', () => { if (detached.delete(t.view)) t.localFiles?.close(); });
     if (moving || t.localFiles) opts.win.contentView.removeChildView(t.view);
     if (active === id) {
@@ -1155,17 +1169,14 @@ function createManager(o) {
       t.localFiles ||= localSessions.create(opts.profile);
       if (owner) t.localFiles.grant(url);
     }
-    t.boundaryForward=[];
     const fileBoundary = localSessions.isSession(t.view.webContents.session) !== files.isLocalPage(url);
     if ((t.plugin || isHomeUrl(t.pending) && opts.profile && require('./home-themes').usesHost(opts.profile)) && !isHomeUrl(url) || !t.plugin && isHomeUrl(url) && !isHomeUrl(t.pending) || fileBoundary) {
       t.restoring?.cancel();
       const before=rendererState(t, fileBoundary);
-      t.navigation = afterUnload(t,url,()=>{t.boundaryBack=(t.boundaryBack||[]).concat(before).slice(-20);return replaceView(t,url,{origin});});
+      t.navigation = afterUnload(t,()=>{t.boundaryBack=(t.boundaryBack||[]).concat(before).slice(-20);t.boundaryForward=[];return replaceView(t,url,{origin});});
       t.navigation.catch(() => {}); return true;
     }
-    load(t, url, origin);
-    t.navigation = Promise.resolve();
-    return true;
+    t.leaving = true; t.navigation = Promise.resolve(); load(t, url, origin); return true;
   }
   function themedSurface(dashboardId = null, geometry = Promise.resolve(), origin = null) {
     let t = tabs.get(dashboardId ? active : homeTab({ startPage: true }) ?? create({ homeDefault: false }));
@@ -1201,7 +1212,7 @@ function createManager(o) {
     if (dashboardId && t.internal === 'dashboard') { t.dashboardId = dashboardId; opts.onDashboardDefault?.(dashboardId); return id; }
     if (!dashboardId && isHomeUrl(t.view.webContents.getURL() || t.pending) && !require('./safe-browsing').warningOf(t.view.webContents)) return id;
     const before = rendererState(t);
-    const commit = () => { if (tabs.get(id) !== t || !origin.valid) return; return afterUnload(t, url, () => { t.boundaryBack = (t.boundaryBack || []).concat(before).slice(-20); t.dashboardId = dashboardId; replaceView(t, url, {origin, moment: null}); }); };
+    const commit = () => { if (tabs.get(id) !== t || !origin.valid) return; return afterUnload(t, () => { t.boundaryBack = (t.boundaryBack || []).concat(before).slice(-20); t.dashboardId = dashboardId; replaceView(t, url, {origin, moment: null}); }); };
     // Trusted surfaces have no beforeunload work. Geometry belongs to presentation, not renderer readiness.
     t.navigation = isHomeUrl(t.pending) || t.internal ? commit() : geometry.then(commit);
     t.navigation.catch(() => {}); return id;
@@ -1212,27 +1223,72 @@ function createManager(o) {
     if(!home&&history.getAllEntries){const all=history.getAllEntries(),index=history.getActiveIndex(),start=Math.max(0,index-99);saved={entries:all.slice(start,truncateForward?index+1:start+100),index:index-start};}
     return {url:home?HOME_URL:wc.getURL()||t.pending,history:saved,dashboardId:t.internal==='dashboard'?t.dashboardId:null};
   }
-  function afterUnload(t,url,commit) {
+  function afterUnload(t,commit) {
     const wc=t.view.webContents, origin=t.origin;
     const current=()=>tabs.get(t.id)===t&&origin.valid&&t.view.webContents===wc&&!wc.isDestroyed();
-    // Let Chromium run the existing beforeunload sheet before replacing a web renderer with a home sandbox.
-    if(!t.internal&&!t.plugin&&!isHomeUrl(wc.getURL()||t.pending)&&(isHomeUrl(url)||internalOf(url)==='dashboard'||localSessions.isSession(wc.session)!==files.isLocalPage(url))) {
+    // Every commit replaces the view: let Chromium run the web page's own beforeunload sheet first.
+    if(!t.internal&&!t.plugin&&!isHomeUrl(wc.getURL()||t.pending)) {
       return wc.loadURL('about:blank').then(()=>{if(current()&&wc.getURL()==='about:blank')return commit();});
     } else return Promise.resolve(current() ? commit() : undefined);
   }
   function historyStep(id,dir) { return withTab(id,(wc,t)=>{
     const origin = invalidateNavigation(t);
-    t.restoring?.cancel();
+    t.leaving = false; t.restoring?.cancel();
     const native=wc.navigationHistory,back=dir==='back',can=back?native.canGoBack():native.canGoForward();
     if(can){const entry=native.getAllEntries?.()[native.getActiveIndex()+(back?-1:1)];if(entry&&opts.profile&&require('./focus').blocks(opts.profile,entry.url)){load(t,entry.url);return;}back?native.goBack():native.goForward();return;}
     const key=back?'boundaryBack':'boundaryForward',other=back?'boundaryForward':'boundaryBack',target=t[key]?.at(-1),before=rendererState(t);
-    if(target)afterUnload(t,target.url,()=>{t[key].pop();t[other]=(t[other]||[]).concat(before).slice(-20);t.dashboardId=target.dashboardId||null;if(t.dashboardId)opts.onDashboardDefault?.(t.dashboardId);return replaceView(t,target.url,{history:target.history,origin});}).catch(()=>{});
+    if(target)afterUnload(t,()=>{t[key].pop();t[other]=(t[other]||[]).concat(before).slice(-20);t.dashboardId=target.dashboardId||null;if(t.dashboardId)opts.onDashboardDefault?.(t.dashboardId);return replaceView(t,target.url,{history:target.history,origin});}).catch(()=>{});
+  }); }
+  /**
+   * §456: what Back and Forward can reach in a tab, oldest first. Each surface is Home, a dashboard, a file, or the web pages
+   * of one renderer; history: its own list, null when it is a single page without one.
+   */
+  function surfacesOf(t) {
+    const nav = t.view.webContents.navigationHistory, all = nav.getAllEntries?.() || [], now = rendererState(t);
+    if (all.length > 1) now.history = { entries: all, index: nav.getActiveIndex() }; // a plain Home has the pages after it in its own list
+    const behind = (t.boundaryBack || []).map(s => (s.history ? { ...s, history: { ...s.history, entries: s.history.entries.slice(0, s.history.index + 1) } } : s)); // Back never lands on what lay ahead there
+    return [...behind, now, ...(t.boundaryForward || []).toReversed()].map(s => ({ ...s, history: s.history?.entries.length ? s.history : null }));
+  }
+  /**
+   * The pages of those surfaces, and which one the tab is on. over: how many surfaces away (behind: negative), at: its place
+   * in that surface.
+   * @returns {{entries:{url:string, title:string, over:number, at:number}[], index:number}}
+   */
+  function stepsOf(id) {
+    const t = tabs.get(id), entries = [];
+    let index = -1;
+    if (alive(t)) surfacesOf(t).forEach((s, n) => {
+      const over = n - (t.boundaryBack?.length || 0), h = s.history || { entries: [s], index: 0 };
+      h.entries.forEach((e, at) => {
+        const here = !over && at === h.index, url = pageOf(e.url || 'about:blank'), kind = internalOf(url);
+        if (url === 'about:blank' && !here) return;
+        const title = isHomeUrl(url) ? 'Home' : kind ? ITEM[kind] && e.title || INTERNAL[kind].title : url === e.url && e.title && e.title !== url ? e.title : hostOf(url);
+        entries.push({ url, title, over, at });
+        if (here) index = entries.length - 1;
+      });
+    });
+    return { entries, index };
+  }
+  /** Go to one of stepsOf's pages, however far it is. What lies between is met from its near end after that, as if the owner had walked there. */
+  function goStep(id, { over, at }) { return withTab(id, (wc, t) => {
+    const origin = invalidateNavigation(t), nav = wc.navigationHistory;
+    t.leaving = false; t.restoring?.cancel();
+    if (!over) { const { url } = nav.getEntryAtIndex(at); if (opts.profile && require('./focus').blocks(opts.profile, url)) load(t, url); else nav.goToIndex(at); return; }
+    const all = surfacesOf(t), to = (t.boundaryBack?.length || 0) + over, { history, dashboardId } = all[to], url = history ? history.entries[at].url : all[to].url;
+    const met = (s, index) => (s.history ? { ...s, url: s.history.entries.at(index).url, history: { entries: s.history.entries, index: index < 0 ? s.history.entries.length - 1 : index } } : s);
+    const rest = history && isHomeUrl(url) ? history.entries.slice(at + 1) : []; // Home opens by itself: its list cannot be restored
+    afterUnload(t, () => {
+      t.boundaryBack = all.slice(0, to).map(s => met(s, -1)).slice(-20);
+      t.boundaryForward = all.slice(to + 1).toReversed().map(s => met(s, 0)).concat(rest.length ? { url: rest[0].url, history: { entries: rest, index: 0 } } : []).slice(-20);
+      t.dashboardId = dashboardId || null; if (t.dashboardId) opts.onDashboardDefault?.(t.dashboardId);
+      return replaceView(t, url, { history: history && !isHomeUrl(url) ? { entries: history.entries, index: at } : null, origin });
+    }).catch(() => {});
   }); }
   function back(id) { return historyStep(id,'back'); }
   function forward(id) { return historyStep(id,'forward'); }
   /** On an error page, reload retries the URL that failed. */
   function reload(id) {
-    return withTab(id, (wc, t) => { if (saveDocs(t, () => reload(id))) return; invalidateNavigation(t); t.restoring?.cancel(); const err = errorOf(wc.getURL()); 
+    return withTab(id, (wc, t) => { if (saveDocs(t, () => reload(id))) return; invalidateNavigation(t); t.leaving = false; t.restoring?.cancel(); const err = errorOf(wc.getURL()); 
       if (err && files.isFile(err.url)) { t.localFiles?.retry(err.url); navigate(id, err.url, { owner: false }); } // a file opens only in its own session
       else if (err && isAllowedUrl(err.url, { owner: true })) load(t, err.url); else wc.reload(); });
   }
@@ -1765,7 +1821,7 @@ function createManager(o) {
         t.history = navigationState.clean(t.history);
       }
       return all;
-    }, activeId, currentSpace, setSpace, create, close, leavePages, mayLeavePages: () => [...tabs.values()].some(mayAsk), activate, activateAt, cycleRecent, endRecentCycle, navigate: byOwner(navigate), back: byOwner(back), forward: byOwner(forward), reload: byOwner(reload), stop, layout, setFrame, frame,
+    }, activeId, currentSpace, setSpace, create, close, leavePages, mayLeavePages: () => [...tabs.values()].some(mayAsk), activate, activateAt, cycleRecent, endRecentCycle, navigate: byOwner(navigate), back: byOwner(back), forward: byOwner(forward), stepsOf, goStep: byOwner(goStep), reload: byOwner(reload), stop, layout, setFrame, frame,
     dockView, lastWebTab, openInternal, themedSurface, navigationOf: id => tabs.get(id)?.navigation, presentationRequest: id => { const t = tabs.get(id); return t && invalidateNavigation(t); }, openSettings: () => openInternal('settings'), openChat: () => openInternal('chat'),
     openImport: () => openInternal('import'), openGhosts: () => openInternal('ghosts'), resolveRef, spaceOf, wcOf, refresh,
     settingsContents: () => internalContents('settings'), internalContents, isSettingsSender: e => isInternalSender(e, 'settings'),
@@ -3001,6 +3057,35 @@ if (require.main === module) {
       assert.equal(F.wcOf(id).session, ses, 'owner reopen returns to the confined session');
       F.back(id); await Promise.resolve(); await Promise.resolve();
       assert.deepEqual(F.wcOf(id).restored, { entries: webEntries.slice(0, 1), index: 0 }, 'opening a file discards the abandoned web forward branch');
+      // §456: a jump over Home, files or other web pages keeps the whole way, and Back and Forward follow it.
+      const settle = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); }, way = [url, other, 'https://file-exit.example/', url, 'https://two.example/'];
+      F.forward(id); await settle(); F.navigate(id, way[4]); await settle();
+      const steps = () => { const s = F.stepsOf(id); return [s.entries.map(e => e.url), s.index]; }, jump = async i => { const left = F.wcOf(id); F.goStep(id, F.stepsOf(id).entries[i]); await settle(); return left; };
+      assert.deepEqual(steps(), [way, 4]);
+      const asked = await jump(2); assert.deepEqual([asked.getURL(), ...steps()], ['about:blank', way, 2], 'a page left for another one is asked first');
+      await jump(0); assert.deepEqual(steps(), [way, 0]); assert.deepEqual(F.wcOf(id).restored, { entries, index: 0 });
+      await jump(3); assert.deepEqual(steps(), [way, 3]); F.back(id); await settle(); assert.deepEqual(steps(), [way, 2], 'Back meets what the jump passed');
+      await jump(0); await jump(4); await jump(1); assert.deepEqual(steps(), [way, 1]); F.navigate(id, way[4]); await settle(); assert.deepEqual(steps(), [[url, other, way[4]], 2], 'a new page drops what lay ahead');
+      F.back(id); await settle(); F.navigate(id, url); assert.equal(steps()[0].length, 3, 'not before it comes'); F.wcOf(id).emit('did-navigate', {}, url); assert.deepEqual(steps()[0], [url, other], 'and also between two files'); F.navigate(id, way[4]); await settle();
+      // A page that objects and is kept loses nothing. A page a Focus session holds back asks it too, unless a link did already.
+      const refuse = () => { const wc = F.wcOf(id), was = wc.loadURL; wc.loadURL = () => Promise.reject(Object.assign(Error('stay'), { code: 'ERR_ABORTED' })); return () => { wc.loadURL = was; }; };
+      F.back(id); await settle(); const kept = steps(), agree = refuse();
+      assert.deepEqual(kept, [[url, other, way[4]], 1]);
+      for (const to of ['https://three.example/', url]) { F.navigate(id, to); await settle(); assert.deepEqual(steps(), kept, 'Forward is still there after Stay'); }
+      for (const to of [other, url]) F.navigate(id, to); await settle(); assert.deepEqual(steps(), kept, 'also after two in a row');
+      agree(); for (const instead of [() => F.reload(id), () => F.forward(id), () => F.goStep(id, F.stepsOf(id).entries[2])]) {
+        const again = refuse(); F.navigate(id, url); instead(); again(); F.wcOf(id).emit('did-navigate', {}, other); await settle(); assert.deepEqual(steps(), kept, 'a reload or a step instead of it drops nothing');
+      }
+      await jump(2);
+      const focus = require('./focus'), { blocks, page } = focus, held = 'https://held.example/', shows = () => F.wcOf(id).getURL().startsWith(focus.PAGE);
+      try {
+        let on = true; focus.blocks = (_P, u) => on && u.startsWith(held); focus.page = (P, u) => (focus.blocks(P, u) ? focus.PAGE + '?until=1' : null);
+        let wc = F.wcOf(id); const stay = refuse(), here = steps(); F.navigate(id, held); await settle();
+        assert.ok(F.wcOf(id) === wc); assert.deepEqual(steps(), here, 'the page may keep the tab'); stay();
+        F.navigate(id, held); assert.equal(wc.getURL(), 'about:blank', 'it is asked first'); await F.navigationOf(id); assert.ok(shows() && wc.destroyed);
+        on = false; const next = F.create({ url: held }); on = true; wc = F.wcOf(next); F.navigate(next, held); assert.ok(wc.destroyed && wc.getURL() === held, 'a page the session ends is not asked'); F.close(next, { quiet: true });
+        const link = F.create({ url: way[4] }); wc = F.wcOf(link); wc.emit('will-navigate', { url: held, isMainFrame: true, preventDefault() {} }); assert.ok(wc.destroyed && wc.getURL() === way[4], 'nor one that answered for the link'); F.close(link, { quiet: true });
+      } finally { Object.assign(focus, { blocks, page }); }
       // will-frame-navigate runs first in Electron; it must let the warning's token/gesture handler see its action.
       const safe = require('./safe-browsing'), warning = new URL(safe.WARNING), token = 'a'.repeat(32);
       for (const [key, value] of Object.entries({ host: 'bad.test', url: 'https://bad.test/', back: 'https://safe.test/', token })) warning.searchParams.set(key, value);

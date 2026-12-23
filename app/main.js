@@ -396,8 +396,8 @@ function createWindow(P, { fill, body, bounds } = {}) {
     raiseShell: () => raiseShell(W), // re-adding moves it to the top
     onSlash: () => focusShell(W, 'command', '/'),
     onDashboardDefault: id => { const d=dashboards.of(P).get(id);if(d){W.dashboardId=d.id;W.dashboardName=d.slug;} },
-    onVisit: v => { if (!P.incognito) history.of(P).add(v); require('./trail').visit(P, v, m.wcOf(v.tabId)?.navigationHistory); }, // trail: §182, memory only   // pass D1: an incognito window records nothing
-    onTitle: v => { if (!P.incognito) history.of(P).title(v); require('./trail').title(P, v); },
+    onVisit: v => { if (!P.incognito) history.of(P).add(v); if (v.url !== 'about:blank') require('./trail').sync(P, v.tabId, m.stepsOf(v.tabId)); }, // trail: §182, memory only; a tab passes through about:blank on its way to Home or a file   // pass D1: an incognito window records nothing
+    onTitle: v => { if (!P.incognito) history.of(P).title(v); },
     titleOf: (space, url) => (P.incognito ? '' : history.of(P).titleOf(space, url)), // a restored tab's title before it loads
     // pass D1 (25.2): picture in picture and cosmetic filtering watch each tab; auto PiP when one stops showing; the shield's state
     // the disposers run in tabs.detach (a surfaced ghost going back to being a ghost): no scriptlets (33), no chrome.tabs (31)
@@ -696,6 +696,7 @@ function layout(W) {
     W.tabRail.setBackgroundColor(motion.color(W.profile));
     const wc = W.tabRail.webContents; profiles.tag(wc, W.profile); looks.attach(wc, W.profile, 'shell');
     wc.on('will-navigate', e => e.preventDefault()); wc.on('will-redirect', e => e.preventDefault()); wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+    wc.on('before-mouse-event', (_e, mouse) => railPress(W, mouse));
     wc.on('did-finish-load', () => { wc.send('tabs:update', W.tabs.list()); wc.send('ghosts:view', { open: W.ghostsOpen }); wc.send('chat:update', { open: W.dockOpen }); wc.send('presentation:update', { on: require('./presentation').on(W) }); wc.send('looks:update', { ...plugins.look(W.profile, new Date(), require('electron').nativeTheme.shouldUseDarkColors), rail: true }); layout(W); });
     W.win.contentView.addChildView(W.tabRail); wc.loadFile(path.join(__dirname, 'shell', 'index.html'), { query: { rail: '1' } }).catch(() => {});
   }
@@ -921,6 +922,18 @@ function raiseShell(W) {
   const f = W.tabs && W.tabs.fullscreenId(); if (f != null) W.win.contentView.addChildView(W.tabs.viewOf(f)); // a page in full screen stays above the regular chrome
   visualizer.raise(W);
   visualizer.sync(W);
+}
+/**
+ * §456: Back is held in the rail, and its map opens in the bar's view. macOS sends a press's moves and its release to the
+ * view it began in, so they are passed on until the button is up: letting go over a page opens it, as from the top row.
+ */
+function railPress(W, { type, x, y }) {
+  if (type === 'mouseDown') W.railPress = 'down';
+  else if (W.railPress === 'hold' && ['mouseMove', 'mouseUp'].includes(type) && !W.shellView.webContents.isDestroyed()) {
+    const a = W.tabRail.getBounds(), b = W.shellView.getBounds();
+    W.shellView.webContents.sendInputEvent({ type, x: x + a.x - b.x, y: y + a.y - b.y, button: type === 'mouseUp' ? 'left' : undefined, clickCount: 1 });
+  }
+  if (type === 'mouseUp') W.railPress = '';
 }
 async function focusShell(W, target, text) {
   if (W && target === 'find') {
@@ -1545,15 +1558,19 @@ function registerIpc() {
     if (r.canceled || !r.filePaths || !r.filePaths[0]) return { ok: false, error: 'cancelled' };
     return importKeysFrom(W, r.filePaths[0]);
   }, 'settings');
-  handle('ui:focus-bar', ({ target, text }, { W }) => {
+  handle('ui:focus-bar', ({ target, text }, { W, sender }) => {
     if (text !== undefined && (typeof text !== 'string' || text.length > 200)) return BAD;
     if (target === 'page') {
       if (W.shellView.webContents.isFocused() && !W.welcomeModal && !W.feedbackModal)
         W.tabs.wcOf(W.tabs.activeId())?.focus();
     } else if (target === 'new-tab') {
       if (!W.welcomeModal && !W.feedbackModal) requestNewTab(W);
-    } else if (['address','command','find','tabs',...RAIL_BUTTONS].includes(target)) focusShell(W, target, text);
-    else return BAD;
+    } else if (['address','command','find','tabs',...RAIL_BUTTONS].includes(target)) {
+      if (target === 'trail' && text === 'hold') { // the button may be up by now
+        if (W.railPress && sender === W.tabRail?.webContents) W.railPress = 'hold'; else text = '';
+      }
+      focusShell(W, target, text);
+    } else return BAD;
     return { ok: true };
   });
   handle('ui:rail-collapse', ({ collapsed }, { W }) =>
