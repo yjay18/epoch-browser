@@ -40,10 +40,10 @@ function layout(W) {
   const s = states.get(W); if (!s?.view || s.view.webContents.isDestroyed() || W.win.isDestroyed()) return;
   if (s.active && !target(W, s.tab.id)) { stop(W, 'Tab closed or moved', true); return; }
   const [width, height] = W.win.getContentSize(), p = prefs(W.profile), page = W.tabs.viewOf(s.tab.id)?.getBounds();
-  const left = page?.x || 0, top = W.barBottom ? 0 : W.barH, areaW = Math.max(1, Math.min(width - left, page?.width || width)), areaH = Math.max(1, height - W.barH);
+  const left = page?.x || 0, top = page?.height ? page.y : W.barBottom ? 0 : W.barH, areaW = Math.max(1, Math.min(width - left, page?.width || width)), areaH = Math.max(1, Math.min(height - top, page?.height || height - W.barH));
   const w = Math.min(s.mode === 'sheet' ? 430 : 680, areaW), h = Math.min(s.mode === 'sheet' ? 320 : s.mode === 'notes' ? 240 : p.size === 'L' ? 230 : p.size === 'M' ? 210 : 190, areaH);
   s.dragWidth = Math.max(1, areaW - w); s.dragHeight = Math.max(1, areaH - h);
-  const shell = W.shellView?.getBounds?.() || {x:0,y:0};
+  const shell = (W.sideTabs ? W.tabRail : W.shellView)?.getBounds?.() || {x:0,y:0}; // where Take notes is
   let x = Math.round(left + (areaW - w) * p.x), y = Math.round(top + (areaH - h) * p.y);
   if (s.mode === 'sheet') {
     const anchorX = s.anchor ? s.anchor.x + shell.x : width - w - 16;

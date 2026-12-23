@@ -122,29 +122,31 @@ async function readOwnerPanel(W, expected, { signal, safetyStart, readSource }) 
   if (!after || after.panelId !== expected.panelId || after.url !== expected.url) throw new Error('The side panel changed. Attach it again.');
   return result.page;
 }
-function layout(W, { width, height, top, bottom, page, bg = motion.color(W.profile) }) {
+// at: where the strip starts. 0, or right of the tab rail when that has the window's left edge (§451). The strip then has the
+// whole height too, and barTop is the bar's row a panel stays clear of.
+function layout(W, { width, height, top, barTop = top, bottom, page, at = 0, bg = motion.color(W.profile) }) {
   sync(W);
-  const on = state(W).enabled && !page, strip = on ? STRIP : 0;
+  const on = state(W).enabled && !page, strip = on ? STRIP : 0, x = at + strip;
   const saved = config(W.profile).panels.find(p => p.id === W.panelId);
-  const panel = on && W.panelId ? clampWidth(W.panelWidth ?? saved?.width ?? (W.panelId === PERFORMANCE ? W.performanceWidth : W.panelId === SCHEDULES ? W.schedulesWidth : W.panelId === NOTES ? W.notesWidth ?? 480 : null) ?? DEFAULT_WIDTH, width, width - strip - HANDLE - 18) : 0;
+  const panel = on && W.panelId ? clampWidth(W.panelWidth ?? saved?.width ?? (W.panelId === PERFORMANCE ? W.performanceWidth : W.panelId === SCHEDULES ? W.schedulesWidth : W.panelId === NOTES ? W.notesWidth ?? 480 : null) ?? DEFAULT_WIDTH, width, width - x - HANDLE - 18) : 0;
   W.panelShowing = panel > 0;
   if (!panel) { W.panelDragging = false; delete W.panelWidth; }
-  const y = bottom ? 0 : top, h = Math.max(0, height - top);
+  const y = bottom ? 0 : barTop, h = Math.max(0, height - barTop);
   for (const v of [W.sidebarView, W.panelBar, W.performanceView, W.schedulesView, W.notesView]) if (v) v.setBackgroundColor(bg);
   for (const v of W.panels?.values() || []) v.setBackgroundColor('#ffffff');
   if (panel && !W.panelFrame) W.panelFrame = chrome(W, 'panelframe');
-  const offset = { x: -Math.max(panel, W.panelBar ? motion.target(W.panelBar).width : DEFAULT_WIDTH) - strip - 18 };
+  const offset = { x: -Math.max(panel, W.panelBar ? motion.target(W.panelBar).width : DEFAULT_WIDTH) - x - 18 };
   const place = (v, b, visible) => { if (v) motion.place(W.win, v, b, visible, offset); };
-  place(W.panelFrame, { x: strip, y, width: panel + 18, height: h }, panel > 0);
-  place(W.performanceView, { x: strip, y: y + HEADER, width: panel, height: Math.max(0, h - HEADER) }, panel > 0 && W.panelId === PERFORMANCE);
-  place(W.notesView, { x: strip, y: y + HEADER, width: panel, height: Math.max(0, h - HEADER) }, panel > 0 && W.panelId === NOTES);
-  place(W.schedulesView, { x: strip, y: y + HEADER, width: panel, height: Math.max(0, h - HEADER) }, panel > 0 && W.panelId === SCHEDULES);
-  if (panel && !W.panelDivider) W.panelDivider = chrome(W, 'panelresize', { x: strip + panel, y, width: HANDLE, height: h });
-  if (W.sidebarView) motion.place(W.win, W.sidebarView, { x: 0, y, width: STRIP, height: h }, on, { x: -STRIP });
-  place(W.panelBar, { x: strip, y, width: panel, height: HEADER }, panel > 0);
-  for (const [id, view] of W.panels || []) place(view, { x: strip, y: y + HEADER, width: panel, height: Math.max(0, h - HEADER) }, panel > 0 && id === W.panelId);
+  place(W.panelFrame, { x, y, width: panel + 18, height: h }, panel > 0);
+  place(W.performanceView, { x, y: y + HEADER, width: panel, height: Math.max(0, h - HEADER) }, panel > 0 && W.panelId === PERFORMANCE);
+  place(W.notesView, { x, y: y + HEADER, width: panel, height: Math.max(0, h - HEADER) }, panel > 0 && W.panelId === NOTES);
+  place(W.schedulesView, { x, y: y + HEADER, width: panel, height: Math.max(0, h - HEADER) }, panel > 0 && W.panelId === SCHEDULES);
+  if (panel && !W.panelDivider) W.panelDivider = chrome(W, 'panelresize', { x: x + panel, y, width: HANDLE, height: h });
+  if (W.sidebarView) motion.place(W.win, W.sidebarView, { x: at, y: bottom ? 0 : top, width: STRIP, height: Math.max(0, height - top) }, on, { x: -STRIP });
+  place(W.panelBar, { x, y, width: panel, height: HEADER }, panel > 0);
+  for (const [id, view] of W.panels || []) place(view, { x, y: y + HEADER, width: panel, height: Math.max(0, h - HEADER) }, panel > 0 && id === W.panelId);
   if (W.panelDivider) {
-    const v = W.panelDivider, origin = strip;
+    const v = W.panelDivider, origin = x;
     place(v, W.panelDragging ? { x: origin, y, width: Math.max(0, width - origin), height: h } : { x: origin + panel, y, width: HANDLE, height: h }, panel > 0);
     if (panel) {
       W.win.contentView.addChildView(v);

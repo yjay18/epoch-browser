@@ -286,7 +286,7 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 /* ---------- agent panel: hangs from the box's right edge ---------- */
 .agent { position: absolute; top: calc(100% + 6px); right: -1px; z-index: 2; width: min(560px, calc(100% + 2px));
          max-height: calc(100vh - var(--bar-h) - 24px); overflow-y: auto; padding: 12px 14px 14px; outline: none;
-         border-radius: 12px; border: 1px solid var(--line-strong); background: var(--menu); box-shadow: 0 18px 48px rgba(0,0,0,.45);
+         border-radius: 12px; border: 1px solid var(--line-strong); background: linear-gradient(var(--menu), var(--menu)) var(--bg); box-shadow: 0 18px 48px rgba(0,0,0,.45);
          font: 12px/1.6 var(--mono); user-select: text; }
 .agent-head { display: flex; align-items: baseline; gap: 12px; }
 .agent-head .q { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--fg); font-size: 12.5px; }
@@ -444,7 +444,7 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 :root.auto-hide .bar { -webkit-app-region: no-drag; }
 :root.rail .bar { inset: 0; height: 100%; border-right: 1px solid var(--line); }
 :root.rail .row1 { height: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px 8px; -webkit-app-region: no-drag; }
-:root.rail .row1 > :not(#tabs, #tabSearchBtn, #railToggle, #railAddress, #newtab), :root.rail .row2, :root.rail #bookmarks { display: none; }
+:root.rail:not(.side-tabs) .row1 > :not(#tabs, #tabSearchBtn, #railToggle, #railAddress, #newtab), :root.rail .row2, :root.rail #bookmarks { display: none; }
 #railAddress, #newtab span { display: none; }
 :root.rail :is(#railAddress, #newtab) {
   order: -1; display: flex; flex: none; align-items: center; gap: 9px; width: 100%; height: 34px;
@@ -1137,6 +1137,7 @@ button.cite:focus-visible { outline: 2px solid var(--accent); outline-offset: 1p
 .windows .lab-toggle, .windows #openLab { display: none; }
 
 :root.rail #railToggle { order: 1; margin-top: auto; flex: none; }
+:root.rail-collapsed #railToggle svg { transform: scaleX(-1); }
 :root.rail.rail-collapsed .row1 { align-items: center; padding-inline: 4px; }
 :root.rail.rail-collapsed #tabs { justify-content: center; }
 :root.rail.rail-collapsed .tab { justify-content: center; padding: 0; gap: 0; }

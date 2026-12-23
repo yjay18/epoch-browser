@@ -16025,6 +16025,22 @@ A rule added to uBlock's list in December 2026 broke most sites after the first 
 
 Node coverage: `blocker.js` (the exact rule, other regex rules, and both refusals).
 
+## 451. Side tabs leave nothing on top
+
+Amends §191, §308 and §432.
+
+§432 put the address in the side bar, but a row of buttons still ran across the top of the window. With **Vertical tabs** on, the Mac now has no row there: the side bar and the page both have the window's whole height, in and out of full screen. Windows keeps its row, because its window buttons are in it, and with it the older rail.
+
+1. **The side bar has every control (`shell.js`, `side-tabs.css`).** From the top: the window buttons, Collapse, Back, Forward and Reload; the address with the page's own marks and buttons in it (Local file, picture in picture, zoom, reader, site settings); the space and the agent tabs; extension icons; New tab and Find tabs; the tabs; then what passes by (captions and notes, Presenting, Record, Translate, today's spend); then the panel strip, commands, downloads, chat and the profile. It is 232 px wide, or 72 px collapsed, as wide as the window's three buttons. The rail is the same document as the bar, so a button that only talks to main works there as it is. One whose list opens in the bar's view asks for it over `ui:focus-bar`.
+2. **The bar is drawn only while something in it needs the owner (`syncBar`, `ui:bar-hold`).** A site's short question, a paused task or one at work in the owner's own tabs, find in page, key entry and an offer that wants an answer take the 45 px row. The page moves under it and back. The shell watches its own controls and tells main; main never guesses. When the row goes, the page has the keys again.
+3. **Everything else floats.** ⌘T, ⌘L, the lists and a long question lie over the page. Lists open beside the side bar, level with their button. A short message is a pill at the top of the page, 60 px high, so the rest of the page stays clickable. A bar that comes up under an open list floats too and takes its row only when the list closes, so a quick `/ask` never moves the page.
+4. **The bookmarks bar** keeps its thin row, 28 px, above the page.
+5. **Auto-hide.** The side bar is a 4 px edge, as in §191. A question brings out its row only.
+6. **The panel strip sits between the tabs and the page**, and its panels open from there, below the bar's row while there is one. Chat has the whole height.
+7. **Moving the window.** Electron gives a drag area every click on it, whatever lies on top, so the only one is the empty part of the side bar's header, and none under auto-hide.
+
+Node coverage: `motion.js` (row, float, bookmarks and Windows). Hidden coverage: `sidetabs`, `fs`, `tabpass`, `w6tabs`, `phaseA`, `phase6`.
+
 ## 452. Page fixes that turned up in a page's own loops
 
 Amends §33.

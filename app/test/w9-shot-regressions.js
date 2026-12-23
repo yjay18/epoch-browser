@@ -127,12 +127,12 @@ async function homeFixtures() {
 }
 function inventory() {
   const { checkInventory, DEFAULT_SHOT_CHUNKS, FULL_PASS_SPECS, parseChunk, shotChunks } = require('../shot');
-  const files = Array.from({ length: 535 }, (_, i) => (i < 530 ? '1280x800-' : '1440x900-') + i + '.png');
+  const files = Array.from({ length: 538 }, (_, i) => (i < 533 ? '1280x800-' : '1440x900-') + i + '.png');
   checkInventory(files);
-  assert.throws(() => checkInventory(files.slice(1)), /captured 534/);
-  assert.throws(() => checkInventory([...files, '1280x800-extra.png']), /captured 536/);
-  assert.throws(() => checkInventory([...files.slice(1), files[1]]), /534 distinct names/);
-  assert.throws(() => checkInventory([...files.slice(1), '1440x900-extra.png']), /1280x800, captured 529/);
+  assert.throws(() => checkInventory(files.slice(1)), /captured 537/);
+  assert.throws(() => checkInventory([...files, '1280x800-extra.png']), /captured 539/);
+  assert.throws(() => checkInventory([...files.slice(1), files[1]]), /537 distinct names/);
+  assert.throws(() => checkInventory([...files.slice(1), '1440x900-extra.png']), /1280x800, captured 532/);
   assert.equal(parseChunk(''), null);
   assert.deepEqual(parseChunk('1/4'), { index: 0, total: 4 });
   assert.throws(() => parseChunk('0/4'));

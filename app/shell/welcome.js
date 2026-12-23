@@ -261,7 +261,8 @@
     if (mode !== 'tour' || moving) return;
     const step = steps[index], target = document.querySelector(`[data-tour="${step.target}"]`);
     const painted = target && getComputedStyle(target);
-    const box = step.route === 'ai' ? remoteRect : target?.getClientRects().length && painted.visibility !== 'hidden' && painted.opacity !== '0' ? target.getBoundingClientRect() : null;
+    // §451: with side tabs the targets are in the rail, another view, so the card stays centred
+    const box = step.route === 'ai' ? remoteRect : !sideTabs() && target?.getClientRects().length && painted.visibility !== 'hidden' && painted.opacity !== '0' ? target.getBoundingClientRect() : null;
     const layout = window.EpochTourLayout.place(ready ? box : null, card.offsetWidth, card.offsetHeight, innerWidth, innerHeight, step.placement);
     overlay.dataset.centered = String(!layout.visible); overlay.dataset.ready = String(ready);
     next.disabled = !ready; spot.hidden = !layout.visible;

@@ -19,6 +19,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§451. With side tabs the bar has a row only while one of `BAR_NEEDS` shows; `syncBar` reports it over `ui:bar-hold` and main alone moves the page. A control that needs the owner goes in that list; anything else floats and must not move the page. Text for the owner from the rail goes through `ui:say`.
+
 §447. `mayQuit` asks downloads, windows and app windows before anything closes, and emits `quit-cancelled` when the owner stays. Whatever waits for a quit uses `launch-guard.onQuit`; cleanup listens to `will-quit`, never `before-quit`. New fixed keys go through `spare`, so an owner shortcut wins. Commands that make sense with no window use `orOpen`.
 
 §447. An app link gets one offer per page and type until the owner’s next click. Remembered sites open by themselves only for their own frames. Sign-in and certificate cards go through `tabCard`: one of each kind per tab, gone when the page leaves. Requests share a sign-in answer only when protocol, host, scheme and realm all match.
@@ -178,7 +180,7 @@ Settings → Outside agents lists the folders approved for each agent. Remove wi
 
 ## Verification
 
-`node test/w6-mem.js`, `node test/w6-performance.js`, `node test/settings-groups.js`, `node test/overlay-panels.js`, `node test/motion-shell.js`; suites `core,panels,ui,performance,quick`. See [test selection](../testing.md).
+`node test/w6-mem.js`, `node test/w6-performance.js`, `node test/settings-groups.js`, `node test/overlay-panels.js`, `node test/motion-shell.js`; suites `core,panels,ui,performance,quick,sidetabs`. See [test selection](../testing.md).
 
 ## Files
 

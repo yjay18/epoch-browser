@@ -65,8 +65,8 @@ The runner expands a requested suite to its whole dependency group in serial ord
 
 | Area | Suites to consider for the changed behavior |
 | --- | --- |
-| shell-ipc | `everyday,core,pass45,pass5d,panels,ui,performance,quick,w2keys,polish` |
-| tabs-navigation | `everyday,tabpass,tabsfix,w6tabs,tabs2,browse,wave2nav,fs,w2apps,relaunch` |
+| shell-ipc | `everyday,core,pass45,pass5d,panels,ui,performance,quick,w2keys,polish,sidetabs` |
+| tabs-navigation | `everyday,tabpass,tabsfix,w6tabs,tabs2,browse,wave2nav,fs,w2apps,relaunch,sidetabs` |
 | chat-agent | `pass4,pass46,pass5b,pass6,context,wait,asks,permissions,chat,steps,markdown,chattabs,chatui,yescards,devtoolschat,stuck,ctx,tabsread,mention,bgread,titles` |
 | ghost-viewer | `phaseD,pass45,chatview,viewer2,bgread` |
 | internal-pages-docs | `notes16a,notes16b,notes16c,docs,notes,notespanel,draw,file,siterestyle,restyle,restyle2,restylemotion,phaseB` |

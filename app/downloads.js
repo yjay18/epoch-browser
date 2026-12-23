@@ -102,7 +102,7 @@ function create(c) {
   const trim = () => { while (items.length > MAX_ITEMS) { const i = items.findIndex(x => !live(x)); if (i < 0) break; savedStates.delete(items[i].d.id); items.splice(i, 1); } };
   const send = (ch, data) => {
     if (!c.windows) return c.send(ch, data);
-    for (const W of c.windows()) if (W.profile === P && !W.shellView?.webContents.isDestroyed()) W.shellView?.webContents.send(ch, data);
+    for (const W of c.windows()) if (W.profile === P) for (const v of [W.shellView, W.tabRail]) if (v && !v.webContents.isDestroyed()) v.webContents.send(ch, data); // with side tabs the button is in the rail (§451)
   };
   const attention = require('./downloads-attention').create(state => send('downloads:attention', state));
   const notifyPage = data => (c.sendToAll || c.sendTo)?.('downloads', 'downloads:changed', data);

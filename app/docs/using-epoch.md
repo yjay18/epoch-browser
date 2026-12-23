@@ -73,7 +73,9 @@ Deleting a space preserves shared site storage. Profile deletion uses the macOS 
 
 Each space has one permanent Home. It is not a tab in the strip: click the space's name, beside the four-box spaces button, to show it (or the space's default dashboard). It cannot close, move, join a group, split or sleep, and entering an address there opens a separate website tab. With horizontal tabs, ⌘T and + open a new tab on Home with the address bar focused. With Home design set to Shuffle each new tab shows a different design. Closing the last regular tab returns to the space's Home. Launch restores your saved websites; untouched new tabs are not restored. A tab group's name always shows in full.
 
-With vertical tabs, click the address at the top of the sidebar or press ⌘L to edit the current address. Choose **New tab** or press ⌘T (Ctrl+T on Windows) to open the floating address bar. Enter an address or search and press Return to open it in a new tab. To switch tabs, type part of a title or address and click **Switch to tab**, or select it with the arrow keys and press Return. Escape cancels. Return with an empty field opens Home in a new tab.
+With vertical tabs on a Mac, every button of the top row moves into the side bar and the page has the window's whole height. A row comes back above the page only while something in it needs you: a site's question, find in page or a running task. On Windows the row stays, because the window's own buttons are in it.
+
+With vertical tabs, click the address at the top of the side bar or press ⌘L to edit the current address. Choose **New tab** or press ⌘T (Ctrl+T on Windows) to open the floating address bar. Enter an address or search and press Return to open it in a new tab. To switch tabs, type part of a title or address and click **Switch to tab**, or select it with the arrow keys and press Return. Escape cancels. Return with an empty field opens Home in a new tab.
 
 Settings → Looks → Home theme chooses Dotted or City. Dotted is the default. Home design offers Shuffle followed by each Dotted design. Choose a design to pin it immediately; choose Shuffle to unpin and enable changes on Home arrival/new window, at most once every 30 minutes. Kinetic keeps one of its five shapes for that selection. City exposes its time, weather, car, cursor and tweak controls. Existing tab switches stay instant.
 
@@ -405,7 +407,7 @@ dashboard definition; filters, grouping and visual templates change the displaye
 
 ## Looks and local plugins
 
-With vertical tabs on, use the arrow at the bottom to switch between tab names and icons.
+With vertical tabs on, use the double arrow at the top of the side bar (at the bottom on Windows) to switch between tab names and icons.
 
 Open Settings › **Looks** for Epoch dark (the default), Epoch light, Paper on the bar/tabs, or a different installed
 background. Selections preview live. Top/bottom bar, auto-hide, vertical tabs and compact mode keep the existing

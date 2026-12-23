@@ -173,7 +173,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports }) => {
     const page = tabs.viewOf(tabs.activeId()).getBounds().x;
     await until(() => W.tabRail.webContents.executeJavaScript('!!window.epoch').catch(() => false), 5000);
     await W.tabRail.webContents.executeJavaScript('epoch.ui.revealRail(true)');
-    check('191 revealed, it lies over the page without moving it', !!await until(() => W.tabRail.getBounds().width === 184, 3000) && tabs.viewOf(tabs.activeId()).getBounds().x === page, { rail: W.tabRail.getBounds(), page });
+    check('191 revealed, it lies over the page without moving it', !!await until(() => W.tabRail.getBounds().width === 232, 3000) && tabs.viewOf(tabs.activeId()).getBounds().x === page, { rail: W.tabRail.getBounds(), page });
     await W.tabRail.webContents.executeJavaScript('epoch.ui.revealRail(false)');
     check('191 and goes back to its edge', !!await until(() => W.tabRail.getBounds().width === 4, 3000));
   } finally {

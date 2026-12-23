@@ -131,7 +131,7 @@ module.exports = async ({ S: rootS, check, until, mainExports, invoke }) => {
     check('Entering an address opens one fresh tab', !!await until(() => count()===total+1 && tabs.wcOf(tabs.activeId()).getURL().endsWith('?created')) && tabs.wcOf(targetTab).getURL().endsWith('?edited'), [count(), total, tabs.activeId(), tabs.wcOf(tabs.activeId()).getURL(), await S('[floating(),newAddress,cmd.value]')]);
     if (count()===total+1) { ids.push(tabs.activeId()); await loaded(tabs.activeId()); }
     await R("railToggle.click();true");
-    check('Collapsed rail keeps a location target', !!await until(() => rail.getBounds().width===48 && R("railAddress.offsetWidth===32 && railAddress.querySelector('span').offsetWidth===0")));
+    check('Collapsed rail keeps a location target', !!await until(() => rail.getBounds().width===72 && R("railAddress.offsetWidth===28 && railAddress.querySelector('span').offsetWidth===0")));
     await R("railAddress.click();true");
     check('The collapsed location target opens the full editor', !!await until(() => S("floating() && cmd.value.endsWith('?created')")));
     await S("document.body.dispatchEvent(new MouseEvent('mousedown',{bubbles:true}));true");

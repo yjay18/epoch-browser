@@ -1,7 +1,7 @@
 // Downloads live beside the spend meter; the bar consent card remains unchanged.
 'use strict';
 (async () => {
-  if (new URLSearchParams(location.search).has('rail')) return;
+  if (isRail && !sideTabs()) return; // §451: with side tabs the rail has the button, the bar's view its panel
   const button = document.getElementById('dl'); if (!button) return;
   const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'downloads-panel.css'; document.head.append(css);
   for (const src of ['../downloads-attention.js', '../pages/downloads-format.js', '../pages/downloads-rows.js']) await new Promise((resolve, reject) => {
@@ -56,6 +56,7 @@
     epochPanelPresets.addMasks(r.symbols); mark.innerHTML = epochPanelPresets.symbol('downloads', 'currentColor'); items = r.items; setAttention(r.attention); paint();
   }
   function anchor() {
+    if (sideTabs()) return panel.removeAttribute('style'); // beside the rail (downloads-panel.css)
     const b = (button.hidden ? document.getElementById('spend') : button).getBoundingClientRect(), bar = document.querySelector('.bar').getBoundingClientRect(), bottom = document.documentElement.classList.contains('bar-bottom');
     panel.style.right = Math.max(8, innerWidth - b.right) + 'px'; panel.style.top = bottom ? 'auto' : Math.max(b.bottom, bar.bottom) + 8 + 'px'; panel.style.bottom = bottom ? innerHeight - Math.min(b.top, bar.top) + 8 + 'px' : 'auto';
     panel.style.transformOrigin = bottom ? 'right bottom' : 'right top';
@@ -75,17 +76,18 @@
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !panel.hidden) { e.preventDefault(); e.stopImmediatePropagation(); hide(true); } }, true);
   document.addEventListener('pointerdown', e => { if (!panel.hidden && !panel.contains(e.target) && !button.contains(e.target)) hide(true); });
   addEventListener('resize', anchor);
-  epoch.on('ui:focus', d => { if (d.target === 'downloads') show(); });
+  if (!isRail) epoch.on('ui:focus', d => { if (d.target === 'downloads') show(); });
   epoch.on('downloads:changed', refresh);
   epoch.on('downloads:attention', state => { if (!fixture) setAttention(state); });
   epoch.on('shortcuts:update', () => paint());
+  const say = isRail ? () => {} : echo; // the bar's view says it, once
   epoch.on('downloads:update', d => {
     if (fixture) return;
     tracker.update(d);
     const old = items.find(x => x.id === d.id);
     if (d.state === 'completed' && old?.state !== 'completed') {
-      echo('✓ saved “' + String(d.filename || 'download') + '”', 3200); button.classList.remove('download-finished'); void button.offsetWidth; button.classList.add('download-finished'); clearTimeout(animationTimer); animationTimer = setTimeout(() => button.classList.remove('download-finished'), motionDuration('--t-slow')); }
-    if (d.state === 'interrupted' && old?.state !== 'interrupted') echo('Download failed · ' + String(d.error || 'interrupted'), 4000);
+      say('✓ saved “' + String(d.filename || 'download') + '”', 3200); button.classList.remove('download-finished'); void button.offsetWidth; button.classList.add('download-finished'); clearTimeout(animationTimer); animationTimer = setTimeout(() => button.classList.remove('download-finished'), motionDuration('--t-slow')); }
+    if (d.state === 'interrupted' && old?.state !== 'interrupted') say('Download failed · ' + String(d.error || 'interrupted'), 4000);
     items = [d, ...items.filter(x => x.id !== d.id)].sort((a, b) => b.id - a.id); paint();
   });
   window.epochDownloadsPanel = { show, hide, refresh, fixture: async (data, now = Date.now()) => {

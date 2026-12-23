@@ -517,11 +517,11 @@ function listSoon(P) {
 
 // ---- actions ----
 /** The toolbar button (or the menu's Open): the pop-up, anchored under rect (window pixels), or the extension's onClicked. */
-function activate(P, m, id, rect) {
+function activate(P, m, id, rect, alignment) { // 'right': the pop-up runs right from the button, or one in the tab rail leaves the screen
   const wc = m && m.activeId() != null ? m.wcOf(m.activeId()) : null, s = wc && sessions.get(wc.session);
   if (!s || !s.ext || !s.loaded.has(id)) return GONE;
   if (!tracked.has(wc.id)) return { ok: false, error: 'no-page', message: 'extensions do not run on this page' };
-  s.ext.api.browserAction.activateClick({ eventType: 'click', extensionId: id, tabId: wc.id, anchorRect: rect });
+  s.ext.api.browserAction.activateClick({ eventType: 'click', extensionId: id, tabId: wc.id, anchorRect: rect, alignment });
   return { ok: true };
 }
 /** Opens the extension's options page as a tab of the current space. */
@@ -842,10 +842,11 @@ function listOf(P) {
 }
 
 // ---- IPC (31.7) ----
-const rectOf = (r, W) => {
+const inRail = ({ W, sender }) => !!W?.tabRail && sender === W.tabRail.webContents;
+const rectOf = (r, meta) => {
   const n = v => (Number.isFinite(v) ? Math.round(v) : NaN), x = { x: n(r && r.x), y: n(r && r.y), width: n(r && r.width), height: n(r && r.height) };
   if (Object.values(x).some(v => !Number.isFinite(v) || Math.abs(v) > 100000) || x.width < 0 || x.height < 0) return null;
-  const b = W && W.shellView ? W.shellView.getBounds() : { x: 0, y: 0 }; // shell pixels -> window content pixels
+  const v = inRail(meta) ? meta.W.tabRail : meta.W?.shellView, b = v ? v.getBounds() : { x: 0, y: 0 }; // the sender's pixels -> window content pixels
   return { ...x, x: x.x + b.x, y: x.y + b.y };
 };
 function show(template, meta) {
@@ -865,9 +866,9 @@ function register(c) {
   c.handle('extensions:set', (p, meta) => (id(p) ? setItem(meta.profile, p.id, { enabled: typeof p.enabled === 'boolean' ? p.enabled : undefined, pinned: typeof p.pinned === 'boolean' ? p.pinned : undefined }) : BAD), ['settings', 'shell']);
   c.handle('extensions:remove', (p, meta) => (id(p) && p.confirmed === true ? remove(meta.profile, p.id) : BAD), 'settings');
   c.handle('extensions:options', (p, meta) => (id(p) ? options(meta.profile, T.of(meta.profile), p.id) : BAD), ['settings', 'shell']);
-  c.handle('extensions:activate', (p, meta) => { const r = rectOf(p.rect, meta.W); return id(p) && r ? activate(meta.profile, T.of(meta.profile), p.id, r) : BAD; });
+  c.handle('extensions:activate', (p, meta) => { const r = rectOf(p.rect, meta); return id(p) && r ? activate(meta.profile, T.of(meta.profile), p.id, r, inRail(meta) ? 'right' : undefined) : BAD; });
   c.handle('extensions:menu', (p, meta) => {
-    const r = rectOf(p.rect, meta.W), m = T.of(meta.profile);
+    const r = rectOf(p.rect, meta), m = T.of(meta.profile);
     if (!r) return BAD;
     if (!m) return { ok: false, error: 'no-tab' };
     show(menuItems(meta.profile, m, r, meta.ctx), meta);

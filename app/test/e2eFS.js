@@ -118,25 +118,29 @@ module.exports = async h => {
       && box(Wr.shellView) === before.shell && box(view(V)) === before.tab);
     mainExports.toggleFullScreen(P0); await settled();
     layout({ verticalTabs: true }); await until(() => Wr.tabRail && Wr.tabRail.getVisible() && !Wr.tabRail.webContents.isLoading());
-    const railVisible = () => Wr.tabRail.getVisible() && Wr.tabRail.getBounds().width === 184 && Wr.tabRail.getBounds().y === Wr.barH
-      && Wr.tabRail.getBounds().height === size()[1] - Wr.barH && view(V).getBounds().x === 184 && view(V).getBounds().y === Wr.barH
-      && view(V).getBounds().width === size()[0] - 184 && view(V).getBounds().height === size()[1] - Wr.barH;
-    check('FS vertical tabs stay visible beside the page in window full screen', railVisible() && Wr.shellView.getBounds().height === Wr.barH, box(Wr.tabRail));
+    // §451: with side tabs the rail and the page have the whole height; the bar is only there while something in it needs the owner
+    const railVisible = () => Wr.tabRail.getVisible() && box(Wr.tabRail) === JSON.stringify({ x: 0, y: 0, width: 232, height: size()[1] })
+      && box(view(V)) === JSON.stringify({ x: 232, y: 0, width: size()[0] - 232, height: size()[1] });
+    const noBar = () => { const b = Wr.shellView.getBounds(); return b.y + b.height <= 0 || b.y >= size()[1]; };
+    check('FS side tabs stay visible beside the page in window full screen, with nothing on top', !!await until(() => railVisible() && noBar()), [box(Wr.tabRail), box(view(V)), box(Wr.shellView)]);
     await pointer(Wr.tabRail.webContents, 'mouseenter'); await pointer(Wr.tabRail.webContents, 'mouseleave'); await sleep(650);
     check('FS the rail stays visible after pointer leave', railVisible());
     check('FS a page full screen hides both the bar and vertical tabs', await enter(V) && full(V) && !Wr.shellView.getVisible() && !Wr.tabRail.getVisible());
     esc(V); await left(); await settled();
-    check('FS leaving page full screen restores the bar and rail in window full screen', Wr.winFs && Wr.shellView.getVisible() && railVisible());
+    check('FS leaving page full screen restores the rail in window full screen', Wr.winFs && Wr.shellView.getVisible() && railVisible() && noBar());
     const tk = takeover.task({ profile: P0, owner: 'Epoch chat', label: 'Find a lighthouse documentary', tabs: () => [tabs.pageFor(V)] });
     tk.step('Reading 127.0.0.1');
-    check('FS an agent working in window full screen shows its working line in the visible bar', Wr.shellView.getBounds().height === Wr.barH && !!await until(() => visible('#working')));
+    check('FS an agent working in window full screen brings the bar, with its working line, above the page', !!await until(() => Wr.shellView.getBounds().height === Wr.barH && Wr.shellView.getBounds().y === 0
+      && view(V).getBounds().y === Wr.barH && visible('#working')), [box(Wr.shellView), box(view(V))]);
     tk.end();
+    check('FS …and it leaves when the work ends', !!await until(() => railVisible() && noBar()), [box(Wr.shellView), box(view(V))]);
     // A saved ordinary auto-hide layout resumes only after leaving window full screen.
     layout({ position: 'bottom', verticalTabs: true, autoHide: true });
     await S('document.activeElement?.blur(); epoch.ui.revealBar(false); true');
-    check('FS window full screen keeps an auto-hide bottom bar and rail fully visible', Wr.shellView.getBounds().height === Wr.barH
-      && Wr.shellView.getBounds().y === size()[1] - Wr.barH && Wr.tabRail.getBounds().width === 184 && Wr.tabRail.getBounds().y === 0
-      && view(V).getBounds().x === 184 && view(V).getBounds().y === 0 && view(V).getBounds().height === size()[1] - Wr.barH);
+    check('FS window full screen keeps auto-hidden side tabs fully visible', !!await until(() => railVisible() && noBar()), [box(Wr.tabRail), box(view(V))]);
+    layout({ position: 'bottom', autoHide: true });
+    check('FS window full screen keeps an auto-hide bottom bar fully visible', !!await until(() => Wr.shellView.getBounds().height === Wr.barH
+      && Wr.shellView.getBounds().y === size()[1] - Wr.barH && view(V).getBounds().x === 0 && view(V).getBounds().y === 0 && view(V).getBounds().height === size()[1] - Wr.barH), [box(Wr.shellView), box(view(V))]);
     mainExports.toggleFullScreen(P0); await settled();
     check('FS leaving window full screen restores ordinary auto-hide', !!await until(() => Wr.shellView.getBounds().height === 4));
     layout({});
@@ -270,11 +274,11 @@ module.exports = async h => {
     mainExports.toggleFullScreen(P0); await settled();
     await until(() => rj(`!!document.querySelector('.glabel[data-group="${G2}"]')`));
     await rj(`epoch.groups.menu(${G2})`); (tabActions._lastMenu() || []).find(i => i.label === 'Rename…')?.click();
-    check('FS a group\'s name field focuses in the visible full-screen rail', !!await until(() => Wr.tabRail.getBounds().width === 184)
+    check('FS a group\'s name field focuses in the visible full-screen rail', !!await until(() => Wr.tabRail.getBounds().width === 232)
       && !!await until(() => rj(`document.activeElement === document.querySelector('.glabel[data-group="${G2}"] input')`)), box(Wr.tabRail));
     for (const type of ['keyDown', 'keyUp']) Wr.tabRail.webContents.sendInputEvent({ type, keyCode: 'Escape' });
     await until(() => rj(`!document.querySelector('.glabel input')`));
-    check('FS cancelling rename keeps the rail visible and the page beside it', Wr.tabRail.getBounds().width === 184 && view(Y).getBounds().x === 184 && tabs.groupOf(G2)?.name === 'Rail');
+    check('FS cancelling rename keeps the rail visible and the page beside it', Wr.tabRail.getBounds().width === 232 && view(Y).getBounds().x === 232 && tabs.groupOf(G2)?.name === 'Rail');
     mainExports.toggleFullScreen(P0); await settled(); layout({});
   } finally {
     try { if (fsId() != null) esc(fsId()); } catch {}

@@ -27,10 +27,12 @@
     pop.replaceChildren(list);
   }
   async function open() {
+    if (isRail) return call(epoch.ui.focus('trail')); // §451: the map is wider than the rail
     const r = await epoch.trail.get(); if (!r?.ok || r.rows.length < 2) return;
     render(r.rows);
     const b = back.getBoundingClientRect(), bottom = document.documentElement.classList.contains('bar-bottom');
-    pop.style.left = Math.max(8, b.left) + 'px'; pop.style.top = bottom ? 'auto' : b.bottom + 6 + 'px'; pop.style.bottom = bottom ? innerHeight - b.top + 6 + 'px' : 'auto';
+    if (sideTabs()) pop.removeAttribute('style'); // beside the rail (shell.css)
+    else { pop.style.left = Math.max(8, b.left) + 'px'; pop.style.top = bottom ? 'auto' : b.bottom + 6 + 'px'; pop.style.bottom = bottom ? innerHeight - b.top + 6 + 'px' : 'auto'; }
     pop.hidden = false; syncOverlay();
     const here = pop.querySelector('[aria-current="page"]'); here?.scrollIntoView({ block: 'nearest' }); here?.focus();
   }

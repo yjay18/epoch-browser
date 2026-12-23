@@ -21,6 +21,8 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 §453. Mark the current item with a neutral fill and full-strength text. Never put a coloured stripe on one side of a box; `w7-polish.js` refuses it. Orange is for a dot, a focus ring or a real status.
 
+§451. On the Mac, vertical tabs leave no row on top: `W.sideTabs` in main and `sideTabs()` in the shell. The rail (`shell/side-tabs.css`) holds every control. Add a new bar button to one of its groups, and to `RAIL_ASKS` with `RAIL_BUTTONS` when its list opens in the bar's view. Send what it shows through `RAIL_CHANNELS`, never a channel that asks, runs or focuses something; a module that writes to `W.shellView` itself (downloads, presenting, profiles) writes to `W.tabRail` too. Only `.rail-head` may be a drag area.
+
 §447. Closing a page the owner used runs its `beforeunload` handlers first (`leave-page.js`). Pass `quiet` for a close Epoch makes itself. Never let a silent, crashed or unaskable page hold the owner. `pages/link-rules.js` `typed` is the only grammar for typed text and `MAX_URL` the only address cap: refuse a longer one, never cut it.
 
 §447. A tab shows a `blob:` only when its origin is the main frame’s. Tabs that show one save and reopen the page that built it (`navigation-state.js` `lasting`). An opener’s tab shows `about:blank` until Chromium reports an address. A local file that is missing or cannot be shown gets the `file` error page.
@@ -127,7 +129,7 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 ## Verification
 
-`node tabs.js`, `node session.js`, `node test/w6-tabs.js`, `node test/w8-tabs2.js`, `node test/w9-bgread.js`; suites `tabpass,tabsfix,w6tabs,tabs2,browse,wave2nav,fs`. See [test selection](../testing.md).
+`node tabs.js`, `node session.js`, `node test/w6-tabs.js`, `node test/w8-tabs2.js`, `node test/w9-bgread.js`; suites `tabpass,tabsfix,w6tabs,tabs2,browse,wave2nav,fs,sidetabs`. See [test selection](../testing.md).
 
 ## Files
 
@@ -160,6 +162,7 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 - [preload-site-app.js](../../preload-site-app.js) — Only the installed app&#39;s own title bar gets this bridge.
 - [reading-list.js](../../reading-list.js) — Offline copies belong to the profile; neither pages nor agents receive this store.
 - [session.js](../../session.js) — Session restore: which tabs were open &#40;URL only&#41;, which one was active, per space. Main process, no Electron.
+- [shell/side-tabs.css](../../shell/side-tabs.css) — Styles for side tabs on the Mac &#40;§451&#41;. The rail has the window&#39;s whole height and every control the top row had, so nothing stays on top of the…
 - [shell/site-app.css](../../shell/site-app.css) — Styles for site app.
 - [shell/site-app.html](../../shell/site-app.html) — Markup for Site app.
 - [shell/site-app.js](../../shell/site-app.js) — Installed site-app title, Back, Reload and Open controls.

@@ -58,7 +58,7 @@ module.exports = async h => {
     return out.join(' '); };
   const drawn = async (wc = bar, mm = m) => !!await until(async () => (await domOf(wc)) === want(mm) && await wc.executeJavaScript(`!document.getAnimations().some(a => a.playState === 'running' && a.effect?.target?.closest?.('#tabs') && a.effect.getTiming().iterations !== Infinity)`), 5000);
   const rect = (wc, sel) => wc.executeJavaScript(`(r => r && r.width ? { x: r.x, y: r.y, w: r.width, h: r.height, cx: r.x + r.width / 2, cy: r.y + r.height / 2 } : null)(document.querySelector(${JSON.stringify(sel)})?.getBoundingClientRect())`, true);
-  const spaceSwitcher = () => T(`(() => { const b = document.getElementById('space'), s = getComputedStyle(b); return b.tagName === 'BUTTON' && b.title === 'Space · click to switch' && b.getAttribute('aria-haspopup') === 'listbox' && !!b.querySelector('use[href="#g-spaces"]') && !b.querySelector('span') && !!document.getElementById('spaceHome').textContent && s.borderTopWidth === '0px' && s.borderRadius === '0px' && s.backgroundColor === 'rgba(0, 0, 0, 0)' && b.getBoundingClientRect().width > 0; })()`);
+  const spaceSwitcher = (js = T) => js(`(() => { const b = document.getElementById('space'), s = getComputedStyle(b); return b.tagName === 'BUTTON' && b.title === 'Space · click to switch' && b.getAttribute('aria-haspopup') === 'listbox' && !!b.querySelector('use[href="#g-spaces"]') && !b.querySelector('span') && !!document.getElementById('spaceHome').textContent && s.borderTopWidth === '0px' && s.borderRadius === '0px' && s.backgroundColor === 'rgba(0, 0, 0, 0)' && b.getBoundingClientRect().width > 0; })()`);
   const settle = wc => until(() => wc.executeJavaScript(`(document.getAnimations().filter(a => a.effect?.getTiming().iterations !== Infinity).forEach(a => a.finish()), !document.querySelector('#tabs').classList.contains('sorting') && !document.querySelector('.tab:not(.leaving).dragging'))`, true), 3000);
   // a real pointer drag (input events into the bar or rail view): a hidden window delivers the moves as the button goes up
   const drag = async (wc, from, to, { steps = 8, esc = false } = {}) => {
@@ -539,10 +539,10 @@ module.exports = async h => {
       const rw = rail.webContents, RJ = js => rw.executeJavaScript(js, true);
       await until(() => RJ(`document.documentElement.classList.contains('vertical-tabs') && !!document.querySelector('.glabel')`), 6000);
       check('the rail draws pins, group labels and tabs in strip order', await drawn(rw));
-      check('the space switcher stays distinct with rail tabs', await spaceSwitcher());
+      check('the space switcher stays distinct in the rail', await spaceSwitcher(RJ));
       check('rail groups keep normal surfaces and a 2 px vertical line', await RJ(`(() => { const n = document.querySelector('.tab:not(.leaving)[data-group]'), tint = getComputedStyle(n, '::before'), band = getComputedStyle(n, '::after'); return tint.content === 'none' && band.width === '2px' && n.offsetHeight === 34; })()`));
-      const geo = await RJ(`(() => { const r = s => document.querySelector(s).getBoundingClientRect(); return { pin: r('.tab:not(.leaving).pinned').width, label: r('.glabel').width, tab: r('.tab:not(.leaving):not(.pinned)').width, btn: !!document.querySelector('#tabSearchBtn') && r('#tabSearchBtn').top > r('#tabs').top }; })()`);
-      check('in the rail: pinned icon grid, aligned group labels, full-width tabs and search at the end', geo.pin <= 40 && geo.label > geo.pin && Math.abs(geo.label - geo.tab) < 1 && geo.tab > 120 && geo.btn
+      const geo = await RJ(`(() => { const r = s => document.querySelector(s).getBoundingClientRect(); return { pin: r('.tab:not(.leaving).pinned').width, label: r('.glabel').width, tab: r('.tab:not(.leaving):not(.pinned)').width, btn: !!document.querySelector('#tabSearchBtn') && r('#tabSearchBtn').left >= r('#newtab').right && r('#tabSearchBtn').bottom <= r('#tabs').top }; })()`);
+      check('in the rail: pinned icon grid, aligned group labels, full-width tabs and search beside New tab', geo.pin <= 40 && geo.label > geo.pin && Math.abs(geo.label - geo.tab) < 1 && geo.tab > 120 && geo.btn
         && await T(`getComputedStyle(document.getElementById('tabSearchBtn')).display === 'none'`), geo);
       const toggle = () => RJ("document.querySelector('#railToggle').click()");
       check('the collapse arrow appears only in the rail', await RJ("!!document.querySelector('#railToggle').offsetWidth") && await T("!document.querySelector('#railToggle')"));
@@ -573,22 +573,22 @@ module.exports = async h => {
       await captureRail('expanded');
       await toggle();
       const boundsMatch = width => rail.getBounds().width === width && m.viewOf(m.activeId()).getBounds().x === rail.getBounds().x + width;
-      check('collapse resizes the rail and page and saves the profile choice', !!await until(() => boundsMatch(48)) && require('../settings-store').of(PT).get('tabRail').collapsed);
+      check('collapse resizes the rail and page and saves the profile choice', !!await until(() => boundsMatch(72)) && require('../settings-store').of(PT).get('tabRail').collapsed);
       check('collapsed tabs keep their tooltip and hide title and close', await RJ(`(() => { const t = document.querySelector('.tab:not(.pinned):not([hidden]):not(.leaving)'); return !!t.title && t.offsetWidth === 32 && !t.querySelector('.t').offsetWidth && !t.querySelector('.x').offsetWidth; })()`));
       await captureRail('collapsed');
       mainExports.newWindow(PT, mm => mm.create());
       const peer = mainExports.windowsOf(PT)[1];
-      check('another window starts collapsed', !!await until(() => peer?.tabRail?.getBounds().width === 48));
+      check('another window starts collapsed', !!await until(() => peer?.tabRail?.getBounds().width === 72));
       await toggle();
-      check('expanding restores both windows', !!await until(() => boundsMatch(184) && peer?.tabRail?.getBounds().width === 184));
+      check('expanding restores both windows', !!await until(() => boundsMatch(232) && peer?.tabRail?.getBounds().width === 232));
       if (peer) { const closed = new Promise(resolve => peer.win.once('closed', resolve)); peer.win.close(); await closed; }
       const rc = await rect(rw, `.tab:not(.leaving)[data-id="${P2c}"]`), ra = await rect(rw, `.tab:not(.leaving)[data-id="${P2a}"]`), rb = await rect(rw, `.tab:not(.leaving)[data-id="${P2b}"]`);
       await drag(rw, { x: rc.cx, y: rc.cy }, { x: rc.cx, y: (ra.cy + rb.cy) / 2 });
       check('a vertical drag in the rail joins a group at that gap', !!await until(() => JSON.stringify(m.groupOf(GR).tabs) === JSON.stringify([P2a, P2c, P2b])) && await drawn(rw), m.groupOf(GR));
       await toggle();
-      await until(() => boundsMatch(48));
+      await until(() => boundsMatch(72));
       menu = await groupMenu(GR, RJ); item(menu, 'Rename…').click();
-      check('with vertical tabs, Rename… opens the field in the rail, not in the bar', !!await until(() => RJ(`document.activeElement === document.querySelector('.glabel[data-group="${GR}"] input')`)) && await T(`!document.querySelector('.glabel input')`) && boundsMatch(184));
+      check('with vertical tabs, Rename… opens the field in the rail, not in the bar', !!await until(() => RJ(`document.activeElement === document.querySelector('.glabel[data-group="${GR}"] input')`)) && await T(`!document.querySelector('.glabel input')`) && boundsMatch(232));
       type(rw, 'Rail two'); key(rw, 'Return'); // the old name is selected: typing replaces it
       check('and Enter there saves the name', !!await until(() => m.groupOf(GR).name === 'Rail two'), m.groupOf(GR));
       const rbtn = await rect(rw, '#tabSearchBtn'); await click(rw, { x: rbtn.cx, y: rbtn.cy });
@@ -596,7 +596,7 @@ module.exports = async h => {
       key(bar, 'Escape');
     } else check('the rail draws pins, group labels and tabs in strip order', false, 'no rail');
     plugins.of(PT).configure({ layout: { ...savedLayout, position: 'bottom', verticalTabs: false, autoHide: false } }); WT.win.emit('resize');
-    check('the bottom bar keeps the space switcher clickable and distinct', !!await until(spaceSwitcher));
+    check('the bottom bar keeps the space switcher clickable and distinct', !!await until(() => spaceSwitcher()));
     plugins.of(PT).configure({ layout: savedLayout }); WT.win.emit('resize');
     await until(() => !WT.tabRail || !WT.tabRail.getVisible());
 

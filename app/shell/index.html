@@ -20,7 +20,7 @@
 <link rel="stylesheet" href="materials/phosphor.css">
 <link rel="stylesheet" href="glass-menus.css">
 <link rel="stylesheet" href="confirm-card.css">
-<link rel="stylesheet" href="agent-panel.css">
+<link rel="stylesheet" href="agent-panel.css"><link rel="stylesheet" href="side-tabs.css">
 </head>
 <body>
 <!-- Toolbar glyphs on a 7x7 LED grid, drawn once and reused with <use>. -->
@@ -35,6 +35,7 @@
   <symbol id="g-search" viewBox="0 0 14 14"><g class="glyph-dots"><circle cx="5" cy="1" r=".8"/><circle cx="3" cy="2" r=".8"/><circle cx="1" cy="4" r=".8"/><circle cx="1" cy="6" r=".8"/><circle cx="3" cy="8" r=".8"/><circle cx="5" cy="9" r=".8"/><circle cx="7" cy="8" r=".8"/><circle cx="9" cy="6" r=".8"/><circle cx="9" cy="4" r=".8"/><circle cx="7" cy="2" r=".8"/><circle cx="9" cy="9" r=".8"/><circle cx="11" cy="11" r=".8"/><circle cx="13" cy="13" r=".8"/></g><path class="glyph-stroke" d="M9 5a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M8 8l5 5"/></symbol>
   <symbol id="g-back" viewBox="0 0 14 14"><g class="glyph-dots"><circle cx="9" cy="1" r=".8"/><circle cx="7" cy="3" r=".8"/><circle cx="5" cy="5" r=".8"/><circle cx="3" cy="7" r=".8"/><circle cx="5" cy="9" r=".8"/><circle cx="7" cy="11" r=".8"/><circle cx="9" cy="13" r=".8"/></g><path class="glyph-stroke" d="m9 2-5 5 5 5"/></symbol>
   <symbol id="g-forward" viewBox="0 0 14 14"><g class="glyph-dots"><circle cx="5" cy="1" r=".8"/><circle cx="7" cy="3" r=".8"/><circle cx="9" cy="5" r=".8"/><circle cx="11" cy="7" r=".8"/><circle cx="9" cy="9" r=".8"/><circle cx="7" cy="11" r=".8"/><circle cx="5" cy="13" r=".8"/></g><path class="glyph-stroke" d="m5 2 5 5-5 5"/></symbol>
+  <symbol id="g-fold" viewBox="0 0 14 14"><g class="glyph-dots"><circle cx="6" cy="3" r=".8"/><circle cx="4" cy="5" r=".8"/><circle cx="2" cy="7" r=".8"/><circle cx="4" cy="9" r=".8"/><circle cx="6" cy="11" r=".8"/><circle cx="12" cy="3" r=".8"/><circle cx="10" cy="5" r=".8"/><circle cx="8" cy="7" r=".8"/><circle cx="10" cy="9" r=".8"/><circle cx="12" cy="11" r=".8"/></g><path class="glyph-stroke" d="m6.5 3-4 4 4 4 M11.5 3l-4 4 4 4"/></symbol>
   <symbol id="g-reload" viewBox="0 0 14 14"><g class="glyph-dots"><circle cx="5" cy="1" r=".8"/><circle cx="7" cy="1" r=".8"/><circle cx="9" cy="1" r=".8"/><circle cx="3" cy="3" r=".8"/><circle cx="11" cy="3" r=".8"/><circle cx="13" cy="3" r=".8"/><circle cx="1" cy="5" r=".8"/><circle cx="9" cy="5" r=".8"/><circle cx="11" cy="5" r=".8"/><circle cx="13" cy="5" r=".8"/><circle cx="1" cy="7" r=".8"/><circle cx="1" cy="9" r=".8"/><circle cx="3" cy="11" r=".8"/><circle cx="11" cy="11" r=".8"/><circle cx="5" cy="13" r=".8"/><circle cx="7" cy="13" r=".8"/><circle cx="9" cy="13" r=".8"/></g><path class="glyph-stroke" d="M12 5A5.5 5.5 0 1 0 12 10 M12 1v4H8"/></symbol>
   <symbol id="g-ghost" viewBox="0 0 14 14"><g class="glyph-dots"><circle cx="5" cy="1" r=".8"/><circle cx="7" cy="1" r=".8"/><circle cx="9" cy="1" r=".8"/><circle cx="3" cy="3" r=".8"/><circle cx="11" cy="3" r=".8"/><circle cx="1" cy="5" r=".8"/><circle cx="5" cy="5" r=".8"/><circle cx="9" cy="5" r=".8"/><circle cx="13" cy="5" r=".8"/><circle cx="1" cy="7" r=".8"/><circle cx="13" cy="7" r=".8"/><circle cx="1" cy="9" r=".8"/><circle cx="13" cy="9" r=".8"/><circle cx="1" cy="11" r=".8"/><circle cx="5" cy="11" r=".8"/><circle cx="9" cy="11" r=".8"/><circle cx="13" cy="11" r=".8"/><circle cx="1" cy="13" r=".8"/><circle cx="3" cy="13" r=".8"/><circle cx="7" cy="13" r=".8"/><circle cx="11" cy="13" r=".8"/><circle cx="13" cy="13" r=".8"/></g><path class="glyph-stroke" d="M1 13V7a6 6 0 0 1 12 0v6l-3-2-3 2-3-2z M5 5v1 M9 5v1"/></symbol>
   <symbol id="g-stop" viewBox="0 0 14 14"><g class="glyph-dots"><circle cx="3" cy="3" r=".8"/><circle cx="5" cy="5" r=".8"/><circle cx="7" cy="7" r=".8"/><circle cx="9" cy="9" r=".8"/><circle cx="11" cy="11" r=".8"/><circle cx="11" cy="3" r=".8"/><circle cx="9" cy="5" r=".8"/><circle cx="5" cy="9" r=".8"/><circle cx="3" cy="11" r=".8"/></g><path class="glyph-stroke" d="m3 3 8 8 M11 3l-8 8"/></symbol>
@@ -67,7 +68,7 @@
     <button id="newtab" data-tour="tabs" class="icon" aria-label="New tab" title="New tab  ⌘T"><svg aria-hidden="true"><use href="#g-plus"/></svg><span>New tab</span></button>
     <span class="grow" aria-hidden="true"></span>
     <!-- the tab pass (27.8): tab search; with vertical tabs it sits at the end of the rail's list -->
-    <button id="railToggle" class="icon" aria-expanded="true" aria-controls="tabs" aria-label="Collapse tabs" title="Collapse tabs"><svg aria-hidden="true"><use href="#g-back"/></svg></button>
+    <button id="railToggle" class="icon" aria-expanded="true" aria-controls="tabs" aria-label="Collapse tabs" title="Collapse tabs"><svg aria-hidden="true"><use href="#g-fold"/></svg></button>
     <button id="tabSearchBtn" class="icon" aria-label="Search tabs" title="Search tabs  /tabs" aria-haspopup="listbox" aria-expanded="false" aria-controls="tabSearch"><svg aria-hidden="true"><use href="#g-tabs"/></svg></button>
     <!-- 31: pinned extensions' action buttons (icon, badge), then the menu with every extension -->
     <div id="exts" class="exts" role="group" aria-label="Extensions" hidden></div>

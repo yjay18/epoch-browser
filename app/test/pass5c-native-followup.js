@@ -134,6 +134,7 @@ module.exports = async ({ P, check }) => {
     keyEl: {},
     findEl: {},
     term: { classList: { add: v => classes.add(v), remove: v => classes.delete(v) } },
+    isRail: false,
     keyMode: false,
     findMode: false,
     paused: [],

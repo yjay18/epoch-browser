@@ -13,13 +13,13 @@ const { homeReady, withCity } = require('./test/home-harness');
 const SIZES = [[1280, 800], [1440, 900]];
 const MOTION = process.argv.includes('--motion'); // slow-motion frames (§76) only on request: they outlast the normal run's deadline
 const W3_ANSWERS = { rewrite: 'Hello world. Thanks for the quick note, see you on Friday.', space: 'The Fresnel lens guided ships past the reef at night [1], and keepers read the tide from a brass gauge [1].', video: '[0:01] A welcome at the harbour\n[0:20] The tide turns at the lighthouse\n[0:41] A short goodbye' };
-const EXPECTED_PNGS = 535;
+const EXPECTED_PNGS = 538;
 const DEFAULT_SHOT_CHUNKS = 4;
 // All 68 full-sweep 1280x800 passes in serial order with recounted approximate scene weights.
 const FULL_PASS_SPECS = [
   ['pass3', 8], ['pass4', 8], ['pass45', 7, true], ['pass46', 5], ['pass5a', 6, true], ['pass5b', 13],
   ['pass5c', 7], ['pass5d', 6], ['pass5e', 1], ['pass5f', 6, true], ['passD1', 7], ['pass6', 7],
-  ['passTabs', 6], ['passFS', 3], ['passExt', 3], ['passFill', 2],
+  ['passTabs', 9], ['passFS', 3], ['passExt', 3], ['passFill', 2],
   ['passA', 13], ['passB', 4], ['passC', 7], ['passD', 7], ['passE', 5], ['passF', 9], ['passR4', 10],
   ['passRestyle', 4], ['passWave2Nav', 6], ['passWave2Keys', 8], ['passWave2Apps', 7],
   ['passWave3Guard', 4], ['passWave3Ai', 6], ['passWave3Import', 4], ['passWave4Layout', 9],
@@ -879,8 +879,8 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await sleep(SETTLE_MS);
       await shoot(p + '84-window-fullscreen');
       store.configure({ layout: { position: 'top', verticalTabs: true, autoHide: false, compact: false } }); layout();
-      await until('the visible vertical tabs beside the page', () => W.tabRail?.getVisible() && W.tabRail.getBounds().width === 184
-        && tabs.viewOf(V).getBounds().x === 184 && tabs.viewOf(V).getBounds().y === W.barH
+      await until('the visible vertical tabs beside the page', () => W.tabRail?.getVisible() && W.tabRail.getBounds().width === 232
+        && tabs.viewOf(V).getBounds().x === 232 && tabs.viewOf(V).getBounds().y === 0 // §451: nothing on top
         && !W.tabRail.webContents.isLoading() && W.tabRail.webContents.executeJavaScript(`document.querySelectorAll('.tab').length > 0`));
       fitted.add(W.tabRail.webContents); await fit(W.tabRail.webContents, W.tabRail.getBounds());
       await fit(tabs.wcOf(V), tabs.viewOf(V).getBounds());
@@ -1347,6 +1347,20 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('the rail with groups', () => rail && !rail.webContents.isLoading() && rail.webContents.executeJavaScript(`document.querySelectorAll('.glabel').length === 2`));
       await fit(rail.webContents, rail.getBounds()); fitted.add(rail.webContents); await fitTo(r1); await sleep(SETTLE_MS);
       await shoot(p + '81-tabs-rail');
+      // §451: ⌘T floats over the page; a question takes a row on top until it is answered; collapsed to icons
+      const settle = async () => { await fit(rail.webContents, rail.getBounds()); await fitTo(r1); await sleep(SETTLE_MS); };
+      focusShell('new-tab'); await until('the floating address', () => S(`document.getElementById('cmd').offsetWidth > 0`)); await overlay(true); await settle();
+      await shoot(p + '81a-side-tabs-new-tab');
+      press('Escape'); await overlay(false);
+      const asked = prompt({ kind: 'login', origin: '127.0.0.1', text: 'save the password for ann@example.com in Epoch?', choices: [{ id: 'save', label: 'save' }, { id: 'not-now', label: 'not now' }], safe: 'not-now' });
+      await until('the question', () => visible('#prompt')); await until('its row', () => tabs.viewOf(r1).getBounds().y === shellView.getBounds().height); await settle();
+      await shoot(p + '81b-side-tabs-question');
+      press('Escape'); await asked; await gone('#prompt');
+      await rail.webContents.executeJavaScript(`document.getElementById('railToggle').click(); true`);
+      await until('the collapsed rail', () => rail.getBounds().width === 72 && tabs.viewOf(r1).getBounds().y === 0); await settle();
+      await shoot(p + '81c-side-tabs-collapsed');
+      await rail.webContents.executeJavaScript(`document.getElementById('railToggle').click(); true`);
+      await until('the open rail', () => rail.getBounds().width === 232);
       await unfit(rail.webContents); fitted.delete(rail.webContents);
       store.configure({ layout: savedLayout }); layout(); await sleep(SETTLE_MS);
 

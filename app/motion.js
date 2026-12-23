@@ -135,15 +135,18 @@ if (require.main === module) (async () => {
   const opts = { verticalTabs: false }, frames = [], W = { win: hostWin, profile: {}, dock: makeView(), tabRail: makeView(), shellView: makeView(), prompts: new Set(), live: new Set(),
     tabs: { fullscreenId: () => null, setFrame(f) { frames.push(f); }, layout() {} } };
   const code = source.slice(source.indexOf('function layout(W)'), source.indexOf('/** The ghost list')) + source.slice(source.indexOf('function setDock(W, open)'), source.indexOf('function setDock(W, open)') + source.slice(source.indexOf('function setDock(W, open)')).indexOf('\n}\n') + 3);
-  const host = vm.runInNewContext(code + ';({layout,setDock})', { WINDOWS: false, motion: module.exports, alive: () => true, plugins: { of: () => ({ data: { layout: opts } }) }, sidebar: { state: () => ({ enabled: false }), layout: () => ({ strip: 0 }) }, wantBarH: () => 80, DOCK_W: 360,
-    navigation: { layout() {} }, raiseShell() {}, send() {}, pluginHost: { layout() {} }, dashboards: { syncBackground() {} }, ensureDock: () => W.dock, require: () => ({ handsFreeActive: () => false }), settings: { aiOn: () => true, of: () => ({ get: () => ({}) }) }, process: { platform: 'linux' }, queueMicrotask });
+  const world = { WINDOWS: false, motion: module.exports, alive: () => true, plugins: { of: () => ({ data: { layout: opts } }) }, sidebar: { state: () => ({ enabled: false }), layout: () => ({ strip: 0 }) }, wantBarH: () => 80, DOCK_W: 360,
+    navigation: { layout() {} }, raiseShell() {}, send() {}, pluginHost: { layout() {} }, dashboards: { syncBackground() {} }, ensureDock: () => W.dock, require: () => ({ handsFreeActive: () => false }), settings: { aiOn: () => true, of: () => ({ get: () => ({}) }) }, process: { platform: 'linux' }, queueMicrotask };
+  const host = vm.runInNewContext(code + ';({layout,setDock})', { ...world }), onWindows = vm.runInNewContext(code + ';({layout})', { ...world, WINDOWS: true, winOverlay: () => ({}) });
   host.layout(W); host.setDock(W, true); a.equal(frames.at(-1).right, 0); a.equal(W.dock.b.width, 360); a.ok(W.dock.b.x > 664);
   await settled(); a.equal(frames.at(-1).right, 360); a.equal(W.dock.b.x, 664);
   host.setDock(W, false); a.equal(frames.at(-1).right, 0); a.equal(W.dock.visible, true); await settled(); a.equal(W.dock.visible, false);
   host.setDock(W, true); W.overlayOpen = true; host.layout(W); a.equal(frames.at(-1).right, 360); a.equal(W.dock.b.x, 664); await settled();
   host.setDock(W, false); await settled();
   host.setDock(W, true); host.setDock(W, false); await Promise.resolve(); a.equal(W.dock.visible, true, 'a stale entry completion cannot cut short the replacement exit'); await settled(); a.equal(W.dock.visible, false);
-  opts.verticalTabs = true; host.layout(W); a.equal(frames.at(-1).left, 0); await settled(); a.equal(frames.at(-1).left, 184);
+  opts.verticalTabs = true; host.layout(W); a.equal(frames.at(-1).left, 0); a.equal(frames.at(-1).barHeight, 35, '451: side tabs leave only the bookmarks row on top'); await settled(); a.equal(frames.at(-1).left, 232); a.equal(W.tabRail.b.y, 0);
+  W.barHeld = true; host.layout(W); a.equal(frames.at(-1).barHeight, 35, 'a bar that comes up under an open list floats over the page'); W.overlayOpen = false; host.layout(W); a.equal(frames.at(-1).barHeight, 80, 'it takes its row once nothing is open'); W.barHeld = false; host.layout(W); a.equal(frames.at(-1).barHeight, 35);
+  hostWin.setTitleBarOverlay = () => {}; onWindows.layout(W); await settled(); a.deepEqual([frames.at(-1).barHeight, frames.at(-1).left, W.tabRail.b.y], [80, 184, 80], 'Windows keeps its row above the side tabs: its window buttons are in it');
   opts.verticalTabs = false; host.layout(W); a.equal(frames.at(-1).left, 0); await settled(); a.equal(W.tabRail.visible, false);
   let prefers = false, reads = 0;
   const systemPreferences = new EventEmitter(), nativeTheme = new EventEmitter(), fresh = { exports: {} };

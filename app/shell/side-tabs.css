@@ -1,0 +1,113 @@
+/* Styles for side tabs on the Mac (§451). The rail has the window's whole height and every control the top row had,
+   so nothing stays on top of the page. Loaded last. Windows keeps its row and the old rail (shell.css). */
+
+/* ---------- the rail: window buttons, address, space, extensions, new tab; the tabs; passing states; the rest ---------- */
+:root.rail.side-tabs .row1 { gap: 0; padding: 0 8px 8px; align-items: stretch; overflow: hidden auto; scrollbar-width: none; } /* only a very low window scrolls it */
+:root.rail.side-tabs .bar::after, :root.rail.side-tabs .row1 > :is(.nav, .grow, .prof) { display: none; }
+:root.rail.side-tabs .bar::before { inset: 77px 17px auto; } /* the loading sweep runs along the address field's lower edge */
+.rail-top { flex: none; display: flex; flex-direction: column; gap: 4px; }
+:is(.rail-head, .rail-site, .rail-space, .rail-new, .rail-note, .rail-foot) { flex: none; display: flex; align-items: center; gap: 2px; }
+.rail-head { height: 44px; margin: 0; padding-left: calc(var(--lights) - 8px); }
+:root.side-tabs :is(.bar, #term#term) { -webkit-app-region: no-drag; }
+:root:not(.auto-hide) .rail-head { -webkit-app-region: drag; } /* the only place that moves the window: Electron ignores what lies over a drag area */
+:root.rail.side-tabs #railToggle { order: 0; margin: 0 auto 0 0; }
+
+.rail-site { height: 34px; padding-right: 3px; border-radius: 9px; background: color-mix(in srgb, var(--fg) 5%, var(--bg)); box-shadow: inset 0 0 0 1px var(--line); }
+:root.rail.side-tabs :is(#railAddress, #newtab) { order: 0; flex: 1; width: auto; min-width: 0; margin: 0; }
+:root.rail.side-tabs:not(.rail-collapsed) #railAddress { background: none; box-shadow: none; }
+.rail-site :is(.badge, .icon) { min-width: 26px; height: 28px; padding: 0 4px; justify-content: center; background: none; }
+.rail-top [hidden] { position: absolute; } /* a control on its way out leaves its place at once */
+.rail-space { gap: 0; }
+.rail-space .space { padding: 0 9px; }
+.rail-space .space-home { flex: 1; min-width: 0; max-width: none; margin: 0; padding-left: 0; font: 500 12.5px var(--sans); text-align: left; }
+.rail-top .exts { flex-wrap: wrap; max-width: none; max-height: 15vh; margin: 0; padding: 0 3px; border: 0; gap: 2px 4px; overflow: hidden auto; scrollbar-width: none; }
+
+:root.rail.side-tabs #tabs { flex: 1 1 0; min-height: 64px; margin-top: 6px; }
+:root.rail.side-tabs:not(.rail-collapsed) .tab:not(.pinned) { gap: 9px; padding-inline: 8px 4px; }
+
+.rail-note { flex-wrap: wrap; gap: 0 4px; }
+.rail-note > :not(.meter), .rail-note #spend { margin-top: 6px; }
+.rail-note .listen-chip { max-width: 100%; box-sizing: border-box; font-size: 11px; }
+.rail-note .listen-chip button:not(.listen-stop) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rail-foot { gap: 4px; padding-top: 8px; }
+.rail-foot .profile { min-width: 0; margin-left: auto; padding-inline: 6px; }
+.rail-foot .pn { overflow: hidden; text-overflow: ellipsis; }
+
+/* collapsed: two columns as wide as the window's three buttons, every control in a fixed cell, one icon per tab */
+:root.rail.side-tabs.rail-collapsed .row1 { padding-inline: 6px 5px; }
+:root.rail.rail-collapsed .bar::before { display: none; }
+.rail-collapsed .rail-top { display: grid; grid-template-columns: 28px 28px; padding-top: 44px; }
+:root.rail-collapsed:not(.auto-hide) .rail-top { -webkit-app-region: drag; }
+.rail-collapsed .rail-top > div:not(.exts) { display: contents; }
+.rail-collapsed :is(.rail-site :is(#localFile, #pip, #zoom, #readerBook), #blockedCount, #translationOffer, .meter, #listenStart, #teachRecord span, #presentChip > span, .rail-foot .pn, .listen-chip button:not(.listen-stop)) { display: none; }
+:root.rail.side-tabs.rail-collapsed :is(#railAddress, #newtab, #blocked, #space) { width: 28px; height: 28px; padding: 0; justify-content: center; }
+.rail-collapsed #railToggle { grid-area: 1 / 1; } .rail-collapsed #railAddress { grid-area: 1 / 2; border-radius: 8px; }
+.rail-collapsed #back { grid-area: 2 / 1; } .rail-collapsed #forward { grid-area: 2 / 2; }
+.rail-collapsed #reload { grid-area: 3 / 1; } .rail-collapsed #blocked { grid-area: 3 / 2; }
+.rail-collapsed #space { grid-area: 4 / 1; } .rail-collapsed #ghosts { grid-area: 4 / 2; }
+.rail-collapsed .rail-top :is(.space-home, .exts) { grid-area: 5 / 1 / auto / -1; padding: 0; text-align: center; }
+.rail-collapsed .rail-top .exts { grid-row: 6; }
+.rail-collapsed #newtab { grid-area: 7 / 1; } .rail-collapsed #tabSearchBtn { grid-area: 7 / 2; margin: 0; }
+.rail-collapsed .rail-note { flex-direction: column; }
+.rail-collapsed .rail-note .restyle-strip { padding: 2px; }
+.rail-collapsed .listen-chip { gap: 4px; padding-left: 6px; font-size: 11px; }
+.rail-collapsed .listen-chip button.listen-stop { padding: 0 5px; }
+.rail-collapsed .rail-foot { display: grid; grid-template-columns: 28px 28px; }
+.rail-collapsed .rail-foot .profile { grid-column: 1 / -1; justify-self: center; width: 28px; margin: 0; padding: 0; justify-content: center; }
+
+/* ---------- the bar's view: a row over the page only while something in it needs the owner ---------- */
+:root.side-tabs:not(.rail) {
+  --row: 45px; --page-middle: calc(50% + (var(--page-left, 0px) - var(--page-right, 0px)) / 2);
+  --list-left: calc(var(--rail-right, 0px) + 8px); --list-top: calc(var(--bar-h) + 8px); --list-bottom: 8px;
+}
+:root.side-tabs.bmbar:not(.rail) { --row: 73px; }
+:root.side-tabs.bar-bottom:not(.rail) { --list-top: 8px; --list-bottom: calc(var(--bar-h) + 8px); }
+@media (max-width: 420px) { :root.side-tabs:not(.rail) { --page-middle: 50%; } } /* the view is then only as large as the message in it */
+:root.side-tabs:not(.rail) .bar { left: var(--page-left, 0px); right: var(--page-right, 0px); }
+:root.side-tabs:not(.rail) .row1 { padding: 0 12px; }
+:root.side-tabs:not(.rail) .row1 > :not(.row2, .prof, #resumeAI), :root.side-tabs:not(.rail) #profile,
+:root.side-tabs:not(.rail) .term > :is(#reload, #commandButton, #blocked, #pip, #zoom, #readerBook, #translationOffer, #localFile, #dl, .meter, #listenChip, #listenStart, #presentChip, #teachRecord) { display: none; }
+:root.side-tabs:not(.rail) .term:not(.prompting, .paused, .keymode, .findmode) { justify-content: flex-end; }
+:root.side-tabs:not(.rail) #echo { margin-right: auto; }
+:root.side-tabs:not(.rail) #splitMark { position: fixed; top: calc(var(--bar-h) - 2px); bottom: auto; } /* its numbers are the window's */
+:root.side-tabs.bar-bottom:not(.rail) #splitMark { top: auto; bottom: calc(var(--bar-h) - 2px); }
+
+/* At rest nothing of the row is painted or pressed. It keeps its place and width: a question is measured in it before the row is back. */
+:root.side-tabs.bar-hidden:not(.rail) .row1 { position: absolute; inset: 0 0 auto; }
+:root.side-tabs.bar-hidden:not(.rail) .bar { box-shadow: none; }
+:root.side-tabs.bar-hidden:not(.rail) #term#term,
+:root.side-tabs:not(.rail) #term#term:not(.prompting, .paused, .keymode, .findmode) { background: none; box-shadow: none; border-color: transparent; }
+:root.side-tabs.bar-hidden:not(.rail) :is(#working, #watch, #takeOver, #consentTrigger, #skipTransition, #splitMark),
+:root.side-tabs.bar-hidden:not(.rail) #term::after, :root.side-tabs.bar-hidden:not(.rail) .bar::before, :root.side-tabs.bar-hidden:not(.rail) .row1::before,
+:root.side-tabs.bar-hidden:not(.rail, .bmbar) .bar::after { display: none; }
+:root.side-tabs.bar-hidden:not(.rail) :is(.bar, .row1, .row2, .term, .prof) { pointer-events: none; }
+:root.side-tabs.bar-hidden:not(.rail) :is(.term > *, .prof > *, #bookmarks) { pointer-events: auto; }
+:root.side-tabs.bar-hidden:not(.rail) .bms { padding-block: 3px; }
+
+/* a short message floats over the page and never moves it */
+:root.side-tabs.bar-hidden:not(.rail) :is(#echo, #routedChip) {
+  position: fixed; top: calc(var(--bar-h) + 10px); left: var(--page-middle); transform: translateX(-50%); /* translate is the entrance's */
+  box-sizing: border-box; width: max-content; max-width: min(400px, calc(100vw - 16px)); margin: 0; padding: 7px 14px;
+  border: 1px solid var(--line-strong); border-radius: 17px; background: linear-gradient(var(--menu), var(--menu)) var(--bg);
+  box-shadow: 0 3px 12px #0004; color: var(--fg); font: 12.5px/18px var(--sans);
+}
+:root.side-tabs.bar-hidden:not(.rail) #routedChip { padding: 3px 4px 3px 14px; }
+:root.side-tabs.bar-hidden:not(.rail) #echo { z-index: 1; }
+:root.side-tabs.bar-hidden.bar-bottom:not(.rail) :is(#echo, #routedChip) { top: auto; bottom: calc(var(--bar-h) + 10px); }
+
+/* Lists open beside the rail, level with the button that opened them. */
+:root.side-tabs:not(.rail) #list:not(.fill),
+:root.side-tabs:not(.rail) :is(#startPanel, #shieldMenu, #tabSearch, #trailPopover, #commandPopover, #profileMenu, #downloadsPanel) {
+  position: fixed; inset: var(--list-top) auto auto var(--list-left); max-width: calc(100vw - var(--list-left) - 8px); transform-origin: top left;
+}
+:root.side-tabs:not(.rail) :is(#commandPopover, #profileMenu, #downloadsPanel) { inset: auto auto var(--list-bottom) var(--list-left); transform-origin: bottom left; }
+:root.side-tabs:not(.rail) #quickSettings { left: calc(var(--page-left, 0px) + 8px); }
+:root.side-tabs:not(.rail) #takeOverMenu { right: calc(var(--page-right, 0px) + 12px); }
+/* the answer stays where it is when the row above it goes */
+:root.side-tabs:not(.rail) #agent { position: fixed; inset: calc(var(--row) + 6px) calc(var(--page-right, 0px) + 12px) auto auto; max-height: min(660px, calc(100vh - var(--row) - 24px)); }
+:root.side-tabs.bar-bottom:not(.rail) #agent { top: auto; bottom: calc(var(--row) + 6px); }
+
+/* Search or Ask, in the floating address */
+:root.side-tabs #addressFloat #barMode { width: 28px; height: 28px; margin: 0; padding: 0; border: 0; color: var(--muted); }
+:root.side-tabs #addressFloat #barMode:hover, :root.side-tabs .ask-mode #addressFloat #barMode { color: var(--accent); }
+:root.side-tabs #addressFloat #barMode svg { width: 14px; height: 14px; color: inherit; }

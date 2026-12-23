@@ -265,6 +265,8 @@ if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.
   ui: {
     focus: (target,text) => call('ui:focus-bar',{target,text}),
     revealBar: open => call('ui:bar-reveal', { open: open === true }),
+    holdBar: (held, note) => call('ui:bar-hold', { held: held === true, note: note === true }), // §451
+    say: (text, ms) => call('ui:say', { text: String(text).slice(0, 200), ms }),
     collapseRail: collapsed => call('ui:rail-collapse', { collapsed }),
     revealRail: open => call('ui:rail-reveal', { open: open === true }), // §191
     overlay: (open, page) => call('ui:overlay', { open: open === true, page: page === true })

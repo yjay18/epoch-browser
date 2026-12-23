@@ -308,7 +308,7 @@ function saveOnClose(W) {
 /** opts.fill(m): a new window's tabs (newWindow); opts.body: a saved window's tabs (27.4); neither: P's session file. */
 function createWindow(P, { fill, body, bounds } = {}) {
   const W = { profile: P, win: null, shellView: null, tabs: null, dock: null, dockOpen: false, ghostView: null, ghostsOpen: false, overlayOpen: false, barH: BAR_H,
-    memory: require('./w6-memory'), viewPrefs: OFFSCREEN, barRevealed: false, railRevealed: false, prompts: new Map(), shellReady: null, saveTimer: null, live: new Set(), pending: new Map(),
+    memory: require('./w6-memory'), viewPrefs: OFFSCREEN, barRevealed: false, railRevealed: false, barHeld: false, barNote: false, barRow: false, sideTabs: false, prompts: new Map(), shellReady: null, saveTimer: null, live: new Set(), pending: new Map(),
     agentTabs: new Set(), winFs: false, fsTarget: null, fsOwned: false }; // pass FS (28): macOS full screen now, what Epoch asked for, entered for a page; per window
   const firstOfP = !windowsOf(P).length;
   const crashed = firstOfP && require('./recovery').begin(P);
@@ -664,12 +664,17 @@ function layout(W) {
   W.barH = wantBarH(W.profile);
   // A page's full screen hides Epoch; macOS window full screen keeps the bar and tabs in their normal layout.
   const page = W.tabs.fullscreenId() != null, autoHide = !WINDOWS && !!options.autoHide && !W.winFs;
-  const shown = W.barRevealed || W.overlayOpen || W.ghostsOpen || W.prompts.size > 0 || W.live.size > 0;
-  const visibleH = autoHide && !shown ? 4 : W.barH, top = visibleH;
+  // §451: with side tabs the Mac keeps nothing on top. The bar takes a row only while something in it needs the owner;
+  // otherwise just the bookmarks bar, if it is on. Windows keeps the row, because its window buttons live there.
+  const side = W.sideTabs = !WINDOWS && !!options.verticalTabs;
+  const shown = side ? W.barHeld : W.barRevealed || W.overlayOpen || W.ghostsOpen || W.prompts.size > 0 || W.live.size > 0;
+  const rest = side && (!autoHide || W.barRevealed) ? W.barH - 45 : 0;
+  W.barRow = shown && (W.barRow || !W.overlayOpen); // a bar that comes up under an open list floats, so a quick /ask never moves the page
+  const visibleH = shown || !autoHide && !side ? W.barH : Math.max(4, rest), top = side ? W.barRow ? W.barH : rest : visibleH;
   // §191: under auto-hide the tab rail is a 4 px edge too; revealed, it lies over the page (the page keeps its width)
-  const railShown = !autoHide || W.railRevealed || W.overlayOpen || W.prompts.size > 0;
+  const railShown = !autoHide || W.railRevealed || W.overlayOpen;
   const railCollapsed = !!settings.of(W.profile).get('tabRail')?.collapsed;
-  const railWidth = railCollapsed ? 48 : 184;
+  const railWidth = side ? railCollapsed ? 72 : 232 : railCollapsed ? 48 : 184;
   const bottom = W.barBottom = !WINDOWS && options.position === 'bottom', rail = options.verticalTabs ? (autoHide ? 4 : railWidth) : 0;
   const right = W.dockOpen ? Math.min(DOCK_W, Math.floor((width - rail - (sidebar.state(W).enabled ? sidebar.STRIP : 0)) / 2)) : 0;
   const bg = motion.color(W.profile);
@@ -678,7 +683,8 @@ function layout(W) {
     const key = JSON.stringify(overlay);
     if (W.overlayKey !== key) { W.win.setTitleBarOverlay(overlay); W.overlayKey = key; }
   }
-  const { strip } = sidebar.layout(W, { width, height, top, bottom, page, rail, right, bg });
+  const railTop = side ? 0 : top; // the rail, the panels beside it and the chat then have the window's whole height
+  const { strip } = sidebar.layout(W, { width, height, top: railTop, barTop: top, bottom, page, at: side ? rail : 0, bg });
   for (const v of [W.dock, W.ghostView, W.tabRail]) if (v) v.setBackgroundColor(bg);
   const left = rail + strip;
   const oldLeft = W.nativeLeft ?? left; W.nativeLeft = left;
@@ -690,21 +696,24 @@ function layout(W) {
     W.tabRail.setBackgroundColor(motion.color(W.profile));
     const wc = W.tabRail.webContents; profiles.tag(wc, W.profile); looks.attach(wc, W.profile, 'shell');
     wc.on('will-navigate', e => e.preventDefault()); wc.on('will-redirect', e => e.preventDefault()); wc.setWindowOpenHandler(() => ({ action: 'deny' }));
-    wc.on('did-finish-load', () => { wc.send('tabs:update', W.tabs.list()); wc.send('ghosts:view', { open: W.ghostsOpen }); wc.send('looks:update', { ...plugins.look(W.profile, new Date(), require('electron').nativeTheme.shouldUseDarkColors), rail: true }); layout(W); });
+    wc.on('did-finish-load', () => { wc.send('tabs:update', W.tabs.list()); wc.send('ghosts:view', { open: W.ghostsOpen }); wc.send('chat:update', { open: W.dockOpen }); wc.send('presentation:update', { on: require('./presentation').on(W) }); wc.send('looks:update', { ...plugins.look(W.profile, new Date(), require('electron').nativeTheme.shouldUseDarkColors), rail: true }); layout(W); });
     W.win.contentView.addChildView(W.tabRail); wc.loadFile(path.join(__dirname, 'shell', 'index.html'), { query: { rail: '1' } }).catch(() => {});
   }
   if (W.tabRail) {
-    motion.place(W.win, W.tabRail, { x: strip, y: bottom ? 0 : visibleH, width: railShown ? railWidth : 4, height: Math.max(0, height - visibleH) }, !!options.verticalTabs && !page, { x: -railWidth }, finishLeft);
+    motion.place(W.win, W.tabRail, { x: side ? 0 : strip, y: bottom ? 0 : railTop, width: railShown ? railWidth : 4, height: Math.max(0, height - railTop) }, !!options.verticalTabs && !page, { x: -railWidth }, finishLeft);
     if (autoHide && railShown && options.verticalTabs && !page) W.win.contentView.addChildView(W.tabRail); // over the page
   }
   W.shellView.setVisible(!page);
-  W.shellView.setBounds({ x: 0, y: W.overlayOpen ? 0 : bottom ? height - visibleH : 0, width, height: W.overlayOpen ? height : visibleH });
+  const note = side && !shown && W.barNote ? 60 : 0, noteW = note && !rest ? Math.min(420, width - left - right) : width; // a short message floats over the page
+  const away = side && !shown && !rest && !note && !(autoHide && W.barH > 45) ? 4 : 0; // nothing to show or reveal: just outside the window
+  W.shellView.setBounds(W.overlayOpen ? { x: 0, y: 0, width, height }
+    : { x: noteW < width ? left + Math.floor((width - left - right - noteW) / 2) : 0, y: bottom ? height - visibleH - note + away : -away, width: noteW, height: visibleH + note });
   // in macOS full screen the window buttons are macOS's own (they show with its menu bar): never hidden or moved there
-  if (process.platform === 'darwin') { const y = options.compact ? 11 : 13; if (!W.winFs) W.win.setWindowButtonPosition({x:14,y:bottom?Math.max(y,height-W.barH+y):y}); W.win.setWindowButtonVisibility(W.winFs || visibleH>4); }
+  if (process.platform === 'darwin') { const y = options.compact ? 11 : 13; if (!W.winFs) W.win.setWindowButtonPosition({x:side&&railCollapsed?6:14,y:side?15:bottom?Math.max(y,height-W.barH+y):y}); W.win.setWindowButtonVisibility(W.winFs || (side ? railShown : visibleH>4)); }
   if (W.leftEntering) motion.settled().then(finishLeft);
   W.tabs.setFrame({ barHeight: top, right: W.dockEntering ? 0 : right, left: W.leftEntering ? oldLeft : left, bottom });
   W.tabs.layout();
-  if (W.dock) motion.place(W.win, W.dock, { x: width - right, y: bottom ? 0 : top, width: right, height: Math.max(0, height - top) }, W.dockOpen && !page, { x: right || DOCK_W }, () => {
+  if (W.dock) motion.place(W.win, W.dock, { x: width - right, y: bottom ? 0 : railTop, width: right, height: Math.max(0, height - railTop) }, W.dockOpen && !page, { x: right || DOCK_W }, () => {
     if (W.dockEntering) { W.dockEntering = false; relayout(); }
   });
   if (W.ghostView) {
@@ -716,7 +725,7 @@ function layout(W) {
   W.readAloudLayout?.();
   W.handsFreeLayout?.();
   raiseShell(W);
-  send(W, 'layout:update', { ...options, railCollapsed, autoHide, fullscreen: W.winFs, pageLeft: left, pageRight: right, barHeight: W.barH, bookmarks: !!settings.of(W.profile).get('bookmarks')?.bar && !require('./presentation').onFor(W.profile), revealed: visibleH > 4 });
+  send(W, 'layout:update', { ...options, railCollapsed, autoHide, fullscreen: W.winFs, pageLeft: left, pageRight: right, railRight: side ? railShown ? railWidth : rail : 0, barHeight: side && !shown ? rest : W.barH, bookmarks: !!settings.of(W.profile).get('bookmarks')?.bar && !require('./presentation').onFor(W.profile), revealed: side ? shown : visibleH > 4 });
   pluginHost.layout(W.profile);
   dashboards.syncBackground(W.profile);
   W.memory?.track(W);
@@ -871,6 +880,10 @@ let menuFs = null; // the View menu's label follows the focused window
 function syncMenu() { const W = focusedW(), fs = !!W && !!(W.fsTarget ?? W.winFs); if (fs !== menuFs || menuProfile !== W?.profile.id) buildMenu(); }
 
 // ---- main -> one window (W); the profile-bound ctx (17.2) uses these with its own window ----
+// §451: what the tab rail shows, beside the bar. Never a channel that asks, runs or focuses something: those stay the bar's.
+const RAIL_CHANNELS = new Set(['tabs:update', 'tab:active', 'looks:update', 'layout:update', 'split:update', 'incognito:update', 'tabs:edit-group', 'ghosts:update', 'ghosts:view', 'chat:update',
+  'usage:update', 'key:expiring', 'key:rejected', 'reading:update', 'extensions:update', 'downloads:changed', 'downloads:update', 'downloads:attention', 'routines:update']);
+const RAIL_BUTTONS = ['space', 'blocked', 'profile', 'commandButton', 'dl', 'spend', 'trail']; // the rail's buttons whose list opens in the bar's view, by element id
 function send(W, channel, data) {
   // 27.6: a rename types into the rail with vertical tabs, else the bar. Reveal an auto-hidden bar before focusing it.
   const v = channel === 'tabs:edit-group' && alive(W) ? (W.tabRail?.getVisible() ? W.tabRail : W.shellView) : null;
@@ -881,7 +894,7 @@ function send(W, channel, data) {
   }
   if (v && v === W.shellView && v.getBounds().height === 4) { W.barRevealed = true; layout(W); }
   if (W && W.shellView && !W.shellView.webContents.isDestroyed()) W.shellView.webContents.send(channel, data);
-  if (W?.tabRail && !W.tabRail.webContents.isDestroyed() && ['tabs:update', 'looks:update', 'layout:update', 'split:update', 'incognito:update', 'tabs:edit-group'].includes(channel)) W.tabRail.webContents.send(channel, data);
+  if (W?.tabRail && !W.tabRail.webContents.isDestroyed() && RAIL_CHANNELS.has(channel)) W.tabRail.webContents.send(channel, data);
   if (channel === 'routines:update') for (const X of W ? windowsOf(W.profile) : []) if (X.schedulesView && !X.schedulesView.webContents.isDestroyed()) X.schedulesView.webContents.send(channel, data);
   if (v && !v.webContents.isDestroyed()) v.webContents.focus();
 }
@@ -897,9 +910,11 @@ function raiseShell(W) {
   W.handsFreeRaise?.();
   sidebar.raise(W);
   W.win.contentView.addChildView(W.shellView);
-  if (W.pageOnly && W.overlayOpen) {
-    for (const v of [W.tabRail, W.sidebarView, W.dock]) if (v?.getVisible()) W.win.contentView.addChildView(v);
-    sidebar.raise(W);
+  if (W.overlayOpen ? W.pageOnly : W.sideTabs) {
+    const over = v => { if (v?.getVisible()) W.win.contentView.addChildView(v); };
+    for (const v of [W.tabRail, W.sidebarView, W.dock]) over(v);
+    if (W.overlayOpen) sidebar.raise(W); // else an open panel starts below the bar's row, and a short message floats over it
+    if (W.sideTabs) over(W.tabRail); // revealed under auto-hide it lies over the panels too
   }
   navigation.raise(W);
   if (W.welcomeModal || W.feedbackModal) { W.win.contentView.addChildView(W.shellView); visualizer.sync(W); return; }
@@ -921,7 +936,8 @@ async function focusShell(W, target, text) {
   // transition can steal the first Escape or focus the page as typing starts.
   if (target !== 'internal-page') pluginHost.endTransition(W.profile, 'bar', W);
   endPageFs(W); // ⌘L, ⌘F, ⌘T during a page's full screen: the bar comes back first, as in Chrome
-  W.barRevealed = true; layout(W);
+  if (!W.sideTabs) W.barRevealed = true; // §451: with side tabs the field and the lists float over the page
+  layout(W);
   W.shellView.webContents.focus();
   send(W, 'ui:focus', text ? { target, text } : { target });
 }
@@ -984,7 +1000,7 @@ const testNotification = () => SMOKE || SHOT ? notificationFixture : require('el
  */
 // the pointer at a background window's bar edge, or its bar losing focus to another window of the profile: these never make
 // the sender's window current (27.3), or ⌘⇧T, zoom and the agent's cards would go to the window just left (pass FS, 28.2)
-const PASSIVE = new Set(['resume:list', 'tabs:search', 'bookmarks:list', 'history:search', 'ui:overlay', 'ui:bar-reveal', 'limiter:status', 'reading:state', 'tasks:list', 'shortcuts:get', 'reading-list:list', 'teach:state', 'routines:list', 'routines:runs', 'navigation:hover', 'navigation:hide-hover', 'google-signin:state', 'tabs:drag-move', 'tabs:drag-cancel',
+const PASSIVE = new Set(['resume:list', 'tabs:search', 'bookmarks:list', 'history:search', 'ui:overlay', 'ui:bar-reveal', 'ui:bar-hold', 'ui:say', 'limiter:status', 'reading:state', 'tasks:list', 'shortcuts:get', 'reading-list:list', 'teach:state', 'routines:list', 'routines:runs', 'navigation:hover', 'navigation:hide-hover', 'google-signin:state', 'tabs:drag-move', 'tabs:drag-cancel',
   'replays:list', 'replays:frame', 'takeover:list', 'takeover:focus', 'ghosts:list', 'backup:status', 'chat:cancel-selection', 'chat:attach-image',
   'extensions:bar', 'extensions:list', 'sidebar:state', 'external-apps:state', 'feedback:status', 'commands:menu',
   'trail:get', 'voice:state', 'voice:handsfree-state', 'downloads:list', 'settings:get', 'incognito:state', 'ai:providers', 'ai:models',
@@ -1013,7 +1029,8 @@ function handle(channel, fn, from = 'shell') {
     if (!via) return FORBIDDEN;
     if (!settings.aiOn() && (/^(schedules:(?:open|run-now|chat|replay)|agent:|chat:|ghost|voice:|dictation:|media:(?:transcribe|speak|realtime|stream|stt-start|arm-mic|generate-image|edit-image|see|text)|listen:(?:.*(?:start|begin)|confirm-notes|arm-mic)|captions:.*(?:start|begin)|meeting-notes:.*(?:start|begin)|write-ai:|image:(?:open-art|screenshot|ask|describe|generate|edit)|teach:|routines:(?:run|test)|lab:(?:open|widget|run|exec)|skills:|memory:|providers:|ai:|pricing:|reading:translate|looks:change|sketch:start|takeover:(?:hand-back|show|watch|focus)|watch:refind|widget:(?:generate|refind)|dashboards?:(?:generate|chat))/.test(channel) || channel === 'image:card-action' && ['ask', 'ocr', 'chat'].includes(payload?.action))) return settings.AI_OFF;
     const localAttachment = channel === 'chat:selection-action' && ['remove', 'preview'].includes(payload?.action);
-    if (windows.get(P.id) !== W && !PASSIVE.has(channel) && !localAttachment && !(channel === 'ai:mode' && payload?.mode === undefined)) setCurrent(W);
+    const handsBack = channel === 'ui:focus-bar' && payload?.target === 'page'; // a bar that is done, maybe after the owner went to another window
+    if (windows.get(P.id) !== W && !PASSIVE.has(channel) && !localAttachment && !handsBack && !(channel === 'ai:mode' && payload?.mode === undefined)) setCurrent(W);
     if (P.incognito && !sidebar.privateAllowed(W, channel)) { const no = incognito.refuse(channel, P); if (no) return no; } // pass D1 (25.4): AI off, nothing persisted
     const p = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
     if (KEY_GUARDED.has(channel) && Object.values(p).some(v => typeof v === 'string' && KEYISH.test(v))) return KEY_IN_TEXT;
@@ -1535,7 +1552,7 @@ function registerIpc() {
         W.tabs.wcOf(W.tabs.activeId())?.focus();
     } else if (target === 'new-tab') {
       if (!W.welcomeModal && !W.feedbackModal) requestNewTab(W);
-    } else if (['address','command','find','tabs'].includes(target)) focusShell(W, target, text);
+    } else if (['address','command','find','tabs',...RAIL_BUTTONS].includes(target)) focusShell(W, target, text);
     else return BAD;
     return { ok: true };
   });
@@ -1549,6 +1566,15 @@ function registerIpc() {
   handle('ui:bar-reveal', ({ open }, { W }) => { // Ordinary auto-hide; the sender's window (PASSIVE).
     if (typeof open !== 'boolean') return BAD;
     W.barRevealed = open; layout(W); return { ok: true };
+  });
+  handle('ui:bar-hold', ({ held, note }, { W }) => { // §451: the bar needs its row, or has a short message to float
+    if (typeof held !== 'boolean' || typeof note !== 'boolean') return BAD;
+    if (W.barHeld !== held || W.barNote !== note) { W.barHeld = held; W.barNote = note; if (W.sideTabs) layout(W); }
+    return { ok: true };
+  });
+  handle('ui:say', ({ text, ms }, { W }) => { // §451: the tab rail has no room for a message, so the bar shows it
+    if (typeof text !== 'string' || !text || text.length > 200 || !(ms > 0 && ms <= 10000)) return BAD;
+    send(W, 'ui:echo', { text, ms }); return { ok: true };
   });
   handle('ui:overlay', ({ open, page }, { W }) => {
     if (typeof open !== 'boolean' || (page !== undefined && typeof page !== 'boolean')) return BAD;

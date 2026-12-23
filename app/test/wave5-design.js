@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict'), captions = require('../captions');
 const view = () => ({ webContents:{ isDestroyed(){return !!this.closed;}, close(){this.closed=true;} }, setBounds(b){this.bounds=b;}, setVisible(v){this.visible=v;} });
 for (const [width,height] of [[1280,800],[400,800],[760,480]]) {
-  const P = {id:'design-'+width}, W = {profile:P,barH:80,win:{contentView:{removeChildView(){}},isDestroyed:()=>false,getContentSize:()=>[width,height]},tabs:{viewOf:()=>({getBounds:()=>({x:0,y:80,width,height:height-80})}),fullscreenId:()=>null,activeId:()=>1}};
+  const P = {id:'design-'+width}, W = {profile:P,barH:80,win:{contentView:{removeChildView(){}},isDestroyed:()=>false,getContentSize:()=>[width,height]},tabs:{viewOf:()=>({getBounds:()=>({x:0,y:W.barBottom?0:80,width,height:height-80})}),fullscreenId:()=>null,activeId:()=>1}};
   const s = {W,tab:{id:1},mode:'captions',active:false,view:view(),menuView:null};
   captions.states.set(W,s);
   try {

@@ -103,7 +103,7 @@ module.exports = async ({ S, check, until, mainExports, invoke, BASE, child }) =
       m.close(m.activeId()); m.close(made);
     }
     require('../plugins').of(P).configure({ layout: { ...require('../plugins').of(P).data.layout, verticalTabs: false } });
-    check('W18 the space name is its own control beside the spaces glyph', await C(`(() => {const g=document.getElementById('space'),h=document.getElementById('spaceHome');return g.tagName==='BUTTON'&&!g.textContent.trim()&&!!g.querySelector('use[href="#g-spaces"]')&&h.tagName==='BUTTON'&&h.textContent===${JSON.stringify(label)}&&!h.title&&h.getBoundingClientRect().width>0})()`));
+    check('W18 the space name is its own control beside the spaces glyph', !!await until(() => C(`(() => {const g=document.getElementById('space'),h=document.getElementById('spaceHome');return g.tagName==='BUTTON'&&!g.textContent.trim()&&!!g.querySelector('use[href="#g-spaces"]')&&h.tagName==='BUTTON'&&h.textContent===${JSON.stringify(label)}&&!h.title&&h.getBoundingClientRect().width>0})()`)));
     const fresh = await freshTab('Cmd+T', async () => press(shell, 'T', ['meta']));
     const typed = BASE + '/?w18=newtab';
     await C(`{const c=document.getElementById('cmd');c.focus();c.value=${JSON.stringify(typed)};c.dispatchEvent(new Event('input',{bubbles:true}));}true`); press(shell, 'Return');

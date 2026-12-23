@@ -108,19 +108,21 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     check('A closing and reopening keeps the panel session', Wr.panels.get('fixture') === panel && (await wc.session.cookies.get({ name: 'phaseA-panel' })).length === 1);
     check('A panels use the persistent profile session', wc.session === require('../spaces').of(P0).sessionFor(tabs.currentSpace()));
     plugins.of(P0).configure({ layout: { position: 'top', verticalTabs: true, autoHide: false, compact: false } });
-    check('A sidebar sits to the left of the vertical rail', !!await until(() => Wr.tabRail?.getVisible() && Wr.tabRail.getBounds().x === 52 && panel.getBounds().x === 52));
-    await S(`document.querySelector('#sidebarToggle').click(); true`);
-    check('A sidebar button works with a vertical rail', !!await until(() => !store.get('sidebar').enabled && Wr.tabRail.getBounds().x === 0));
-    await S(`document.querySelector('#sidebarToggle').click(); true`);
+    check('A sidebar sits between the side tabs and the page', !!await until(() => Wr.tabRail?.getVisible() && Wr.tabRail.getBounds().x === 0 && Wr.sidebarView.getBounds().x === 232 && panel.getBounds().x === 284));
+    const inRail = js => Wr.tabRail.webContents.executeJavaScript(js, true);
+    await until(() => inRail(`!!document.querySelector('.rail-foot #sidebarToggle')`).catch(() => false));
+    await inRail(`document.querySelector('#sidebarToggle').click(); true`);
+    check('A sidebar button works in the side tabs', !!await until(() => !store.get('sidebar').enabled && tabs.viewOf(tabs.activeId()).getBounds().x === 232));
+    await inRail(`document.querySelector('#sidebarToggle').click(); true`);
     await until(() => store.get('sidebar').enabled); await S(`epoch.sidebar.open('fixture')`);
-    plugins.of(P0).configure({ layout: { position: 'bottom', verticalTabs: true, autoHide: false, compact: false } });
+    plugins.of(P0).configure({ layout: { position: 'bottom', verticalTabs: false, autoHide: false, compact: false } });
     await S(`document.querySelector('#sidebarToggle').click(); true`);
     check('A sidebar button works in the bottom bar', !!await until(() => !store.get('sidebar').enabled && S(`document.documentElement.classList.contains('bar-bottom') && document.querySelector('#sidebarToggle').getBoundingClientRect().width > 0`)));
     await S(`document.querySelector('#sidebarToggle').click(); true`); await until(() => store.get('sidebar').enabled);
     plugins.of(P0).configure({ layout: { position: 'top', verticalTabs: true, autoHide: false, compact: false } });
     await S(`epoch.sidebar.open('fixture')`);
     tabs.split(first, second);
-    check('A split panes keep their frame under the overlay', !!await until(() => Wr.tabs.viewOf(first).getBounds().x === 236 && Wr.tabs.viewOf(second).getBounds().x > Wr.tabs.viewOf(first).getBounds().x));
+    check('A split panes keep their frame under the overlay', !!await until(() => Wr.tabs.viewOf(first).getBounds().x === 284 && Wr.tabs.viewOf(second).getBounds().x > Wr.tabs.viewOf(first).getBounds().x));
     tabs.unsplit(first); tabs.activate(first); // leaving the split shows its other side; the checks below act on first with second hidden
     mainExports.toggleFullScreen(P0, true);
     check('A sidebar and panel survive macOS full screen layout', Wr.sidebarView.getVisible() && panel.getVisible());

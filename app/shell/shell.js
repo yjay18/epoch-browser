@@ -124,6 +124,7 @@ let keyPh = keyPhFor('', false), echoTimer = 0, tkEcho = false;
 // road.html's echo line is hidden in embed mode, so short feedback lives in the placeholder of row 2's visible field
 // (or, while the paused strip has row 2, in its text).
 function echo(text, ms = 2200) {
+  if (isRail) return void call(epoch.ui.say(text, ms));   // §451: the rail has no room for a message
   clearTimeout(echoTimer); unecho();
   if (paused.length && !shownPrompt) { tkEcho = true; tkText.textContent = sentence(text); }
   else (keyMode ? keyEl : findMode ? findEl : cmd).placeholder = sentence(text);
@@ -163,10 +164,24 @@ function syncOverlay() {
     clearTimeout(overlayClose); overlayClose = 0;
     if (!overlayOn || pageOnly !== overlayPage) { overlayOn = true; overlayPage = pageOnly; call(epoch.ui.overlay(true, pageOnly)); }
   } else if (overlayOn && !overlayClose) {
-    const close = () => { overlayClose = 0; overlayOn = false; overlayPage = false; call(epoch.ui.overlay(false, false)); };
+    const close = () => { overlayClose = 0; overlayOn = false; overlayPage = false; call(epoch.ui.overlay(false, false)); restBar(); };
     const ms = motionDuration('--t-quick');
     if (ms) overlayClose = setTimeout(close, ms); else close();
   }
+}
+
+// §451: with side tabs the bar has no row of its own. It asks main for one while something in it needs the owner; a short
+// message only floats over the page. Once nothing is left, the page has the keys again, as the button that opened a list is in the rail.
+const BAR_NEEDS = '#term > #prompt, #takeover, #key, #find, #stop, #working.here, #siteStyleDraft, #pluginPreview, #extAdd, #externalAppChip, #googleSignInBar, #resumeAI';
+let barHeld = false, barNote = false, restTimer = 0;
+// The wait covers what opens a moment after the list that led to it closed: find, key entry, a list main has to fill first.
+const restBar = () => { clearTimeout(restTimer); if (sideTabs()) restTimer = setTimeout(() => { if (!barHeld && !overlayOn) call(epoch.ui.focus('page')); }, 150); };
+function syncBar() {
+  const held = [...document.querySelectorAll(BAR_NEEDS)].some(n => !n.hidden), note = !held && (term.classList.contains('echo') || !$('#routedChip').hidden);
+  if (held === barHeld && note === barNote) return;
+  const freed = barHeld && !held;
+  barHeld = held; barNote = note; call(epoch.ui.holdBar(held, note));
+  if (freed) restBar();
 }
 
 const exitClears = new WeakMap();
@@ -386,7 +401,8 @@ tabsEl.addEventListener('click', e => { if (noClick) { e.stopImmediatePropagatio
 // With a split on screen, a press on another tab activates it on click instead: a drag of it can then still reach a pane (27.5)
 const offSplit = id => !isRail && !!splitNow && splitNow.left?.id !== id && splitNow.right?.id !== id;
 // §200: main says something in the bar (Identify font's answer)
-epoch.on('ui:echo', d => { if (typeof d?.text === 'string') echo(d.text.slice(0, 160), 6000); });
+// (or the tab rail: what both views heard is already on screen then)
+epoch.on('ui:echo', d => { if (typeof d?.text === 'string' && !(term.classList.contains('echo') && echoEl.textContent === sentence(d.text))) echo(d.text.slice(0, 160), d.ms || 6000); });
 // §199: presentation mode: other tabs' titles hide (CSS), and the bar says so with End
 let presenting = false;
 epoch.on('presentation:update', d => { presenting = d?.on === true; document.documentElement.classList.toggle('presenting', presenting); $('#presentChip').hidden = !presenting; });
@@ -940,10 +956,11 @@ function placeAddress(vertical) {
   if (document.activeElement === cmd || floating()) dismissAddress();
   addressFloat.hidden = !vertical;
   if (vertical) {
-    addressFloat.querySelector('button').before(cmd);
+    const esc = addressFloat.querySelector('button');
+    esc.before(cmd); if (!windows) esc.before(barMode);
     addressFloat.append(menu, suggest);
   } else {
-    urlView.before(cmd);
+    urlView.before(cmd); cmd.before(barMode);
     term.append(menu, suggest);
   }
 }
@@ -1375,7 +1392,7 @@ function tabSearchChanged() {
 epoch.on('tabs:search-changed', tabSearchChanged);
 function placeTabSearch() {   // under the bar at its button, kept inside the window
   const w = tabSearch.offsetWidth, b = tabSearchBtn.getBoundingClientRect();
-  tabSearch.style.left = (b.width ? Math.max(12, Math.min(b.left, innerWidth - w - 12)) : 12) + 'px';
+  tabSearch.style.left = sideTabs() ? '' : (b.width ? Math.max(12, Math.min(b.left, innerWidth - w - 12)) : 12) + 'px';
 }
 // /tabs [text], the button and ui:focus {target:'tabs'}; the rail has no room below it, so it asks the bar
 function openTabSearch(text = '') {
@@ -2775,6 +2792,7 @@ function renderTakeover(chosen = handTaskId) {
   watchBtn.title = watching ? 'Stop watching and return to your tab' : "Show the agent's background tab here, live · it keeps working";
   watchBtn.setAttribute('aria-pressed', String(watching));
   workingEl.hidden = on || !lead;
+  workingEl.classList.toggle('here', running.some(t => t.tabs?.length));   // §451: in a tab of the owner's, in any space, not only in the background
   term.classList.toggle('agent-at-work', !workingEl.hidden);
   workingEl.querySelector('.wt').textContent = lead ? (typeof lead.step === 'string' && lead.step ? lead.step : 'Working') : '';
   workingEl.title = lead ? `${String(lead.owner || 'The agent').slice(0, 60)} · ${String(lead.label || '').slice(0, 120)}` : '';
@@ -3187,6 +3205,8 @@ epoch.on('ui:focus', d => {
   else if (d?.target === 'prompt') { const card = $('#prompt'); if (!card.hidden) card.querySelector('button[data-choice="no"]')?.focus(); }
   else if (d?.target === 'find') enterFind();
   else if (d?.target === 'tabs') openTabSearch(typeof d.text === 'string' ? d.text : '');   // the rail's search button (27.6)
+  else if (d?.target === 'trail') window.epochTrail.open();
+  else if (RAIL_ASKS.includes(d?.target)) document.getElementById(d.target).click();   // §451: its button is in the rail, its list opens here
 });
 epoch.on('agent:log', e => {
   if (e?.kind === 'focus') {
@@ -3299,6 +3319,21 @@ const isRail = new URLSearchParams(location.search).has('rail'), isSplit = new U
 document.documentElement.classList.toggle('rail', isRail);
 document.documentElement.classList.toggle('split', isSplit);
 if(isRail)document.getElementById('tabs').setAttribute('aria-orientation','vertical');
+// §451: side tabs on the Mac. The rail has the window's whole height and every control the top row had; Windows keeps that
+// row, because its window buttons are in it. Buttons that only talk to main work here as they are; the rest ask the bar's view.
+const RAIL_ASKS = ['space', 'blocked', 'profile', 'commandButton', 'dl', 'spend'];
+const sideTabs = () => document.documentElement.classList.contains('side-tabs');
+if (isRail && !windows) {
+  document.documentElement.classList.add('side-tabs');
+  const line = (cls, ...parts) => { const n = el('div', cls); n.append(...parts.map(p => typeof p === 'string' ? $('#' + p) : p)); return n; };
+  $('.row1').append(line('rail-top', line('nav rail-head', 'railToggle', 'back', 'forward', 'reload'),
+    line('rail-site', 'railAddress', 'localFile', 'pip', 'zoom', 'readerBook', 'blocked'), line('rail-space', 'space', 'spaceHome', 'ghosts'), 'exts', line('rail-new', 'newtab', 'tabSearchBtn')),
+  $('#tabs'), line('rail-note', 'presentChip', 'teachRecord', 'translationOffer', $('.meter')), line('rail-foot', 'sidebarToggle', 'commandButton', 'dl', 'chat', 'profile'));
+  $('.row1').addEventListener('click', e => {
+    const id = e.target.closest('button')?.id;
+    if (RAIL_ASKS.includes(id)) { e.stopImmediatePropagation(); call(epoch.ui.focus(id)); }
+  }, true);
+}
 if(isRail||isSplit)window.addEventListener('keydown',e=>{if(e.key==='/'&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!isEditable(document.activeElement)){e.preventDefault();e.stopImmediatePropagation();epoch.ui.focus('command','/');}},true);
 
 // ---------- split view (25.5, 25.9) ----------
@@ -3355,6 +3390,8 @@ function setLookLayout(l) {
   if (!isRail && !isSplit && !new URLSearchParams(location.search).has('surface')) {
     const row = $('.row1'), field = $('.row2');
     placeAddress(l.verticalTabs === true);
+    root.classList.toggle('side-tabs', l.verticalTabs === true && !windows);
+    for (const [name, px] of [['--page-left', l.pageLeft], ['--page-right', l.pageRight], ['--rail-right', l.railRight]]) if (Number.isInteger(px)) root.style.setProperty(name, px + 'px');
     // move only on a real change: re-inserting the row blurs a focused #cmd on every layout:update
     if (l.verticalTabs === true) { if (field.nextElementSibling !== $('#newtab')) row.insertBefore(field, $('#newtab')); }
     else if (row.nextElementSibling !== field) row.after(field);
@@ -3365,6 +3402,8 @@ function setLookLayout(l) {
   if (typeof l.revealed === 'boolean') root.classList.toggle('bar-hidden', !l.revealed);
   if (Number.isInteger(l.barHeight)) { root.style.setProperty('--bar-h',l.barHeight+'px'); const base=l.barHeight-(l.bookmarks?28:0),row1=l.verticalTabs?44:base<81?34:38,row2=l.verticalTabs?44:base-row1-1; root.style.setProperty('--row1-height',row1+'px'); root.style.setProperty('--row2-height',row2+'px'); root.style.setProperty('--term-height',Math.min(34,row2-8)+'px'); }
 }
+if (!isRail && !isSplit && !new URLSearchParams(location.search).has('surface'))
+  new MutationObserver(syncBar).observe(bar, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'class'] });
 const railToggle = $('#railToggle');
 if (!isRail) railToggle.remove();
 else railToggle.onclick = () => call(epoch.ui.collapseRail(!document.documentElement.classList.contains('rail-collapsed')));
@@ -3374,7 +3413,6 @@ epoch.on('layout:update', l => {
   document.documentElement.classList.toggle('rail-collapsed', l.railCollapsed);
   railToggle.setAttribute('aria-expanded', String(!l.railCollapsed));
   railToggle.setAttribute('aria-label', railToggle.title = l.railCollapsed ? 'Expand tabs' : 'Collapse tabs');
-  railToggle.querySelector('use').setAttribute('href', l.railCollapsed ? '#g-forward' : '#g-back');
 });
 epoch.on('looks:update', l => { setLookLayout(l.layout); });
 async function loadPluginCommands() { const r = await call(epoch.plugins.list()); if (r.ok) pluginCmds = r.commands || []; }
@@ -3467,7 +3505,7 @@ extAddBtn.onclick = async () => {
   if (r.ok) { echo(r.already ? 'Already added' : '✓ Added ' + (r.name || '')); refreshExts(); }
   else if (r.error !== 'cancelled') echo(errText(r));
 };
-if (!isRail && !isSplit) {
+if (!isSplit && (!isRail || sideTabs())) {
   epoch.on('extensions:update', refreshExts);
   epoch.on('tab:active', refreshExts);   // this window's badges for the tab now shown
   epoch.on('tabs:update', renderExtAdd);

@@ -204,6 +204,7 @@
         "reading-list.js",
         "leave-page.js",
         "session.js",
+        "shell/side-tabs.css",
         "shell/site-app.css",
         "shell/site-app.html",
         "shell/site-app.js",
@@ -821,6 +822,7 @@
         "test/e2e1Password.js",
         "test/e2e4.js",
         "test/e2eAiMarked.js",
+        "test/e2eSideTabs.js",
         "test/e2e45.js",
         "test/e2e46.js",
         "test/e2e5a.js",
@@ -4895,6 +4897,15 @@
       "edges": [
         {"kind": "amends", "target": "285", "scope": "A sung word lights a star path or an orbital stream instead of drawing a second full line"},
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
+      ]
+    },
+    "451": {
+      "summary": "Give side tabs on the Mac every control of the top row, and draw the bar only while something in it needs the owner",
+      "areas": ["tabs-navigation", "shell-ipc", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "191", "scope": "A question under auto-hide brings out its row and not the side bar"},
+        {"kind": "amends", "target": "308", "scope": "On the Mac the rail is 232 px wide, 72 px collapsed, and has the window's whole height"},
+        {"kind": "amends", "target": "432", "scope": "The rest of the top row joins the address in the side bar"}
       ]
     },
     "453": {

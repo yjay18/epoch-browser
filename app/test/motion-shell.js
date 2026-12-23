@@ -30,7 +30,7 @@ class Node {
 let token = 120, computed = '0.12s', timer = 0;
 const timers = new Map(), calls = [], nodes = new Map(), $ = id => { if (!nodes.has(id)) { const n = new Node(); n.hidden = true; nodes.set(id, n); } return nodes.get(id); };
 const clock = () => { const work = [...timers.values()]; timers.clear(); work.forEach(fn => fn()); };
-const context = vm.createContext({ $, window: {}, document: { body: new Node(), documentElement: new Node(), activeElement: null, addEventListener() {} },
+const context = vm.createContext({ $, sideTabs: () => false, window: {}, document: { body: new Node(), documentElement: new Node(), activeElement: null, addEventListener() {} },
   shortcutText: text => require("../shortcuts").display(text, "darwin"),
   el: () => new Node(), getComputedStyle: () => ({ transitionDuration: computed, getPropertyValue: () => 'cubic-bezier(.2,0,0,1)' }),
   setTimeout: (fn, ms) => { assert.ok(ms >= 0); timers.set(++timer, fn); return timer; }, clearTimeout: id => timers.delete(id),

@@ -318,7 +318,7 @@ function broadcast() {
     if (!P || !W) continue;
     const data = { current: P.id, profiles: list().map(x => view(x, P)) };
     const wcs = [];
-    if (W.shellView && W.shellView.webContents) wcs.push(W.shellView.webContents);
+    for (const v of [W.shellView, W.tabRail]) if (v && v.webContents) wcs.push(v.webContents);
     const m = W.tabs || tabs.of(P);
     if (m) wcs.push(...m.internalContents('settings'), ...m.internalContents('import'));
     for (const wc of wcs) { try { if (!wc.isDestroyed()) wc.send('profiles:update', data); } catch {} }
