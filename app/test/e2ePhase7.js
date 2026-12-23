@@ -8,7 +8,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports }) => {
   const server = http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end(page(req.url.slice(1) || 'x')); });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const base = 'http://127.0.0.1:' + server.address().port, previous = tabs.activeId(), open = [];
-  const chat = require('../chat-store').of(P0), realBar = chat.barSend;
+  const chat = require('../chat-store').of(P0), realBar = chat.barSend, docked = W.dockOpen;
   try {
     for (const n of ['one', 'two']) { const id = tabs.create({ url: base + '/' + n, activate: false }); open.push(id); await loaded(id); tabs.wcOf(id).setBackgroundThrottling(false); }
 
@@ -64,6 +64,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports }) => {
     finally { reg.revoke(aid); }
   } finally {
     chat.barSend = realBar; agent.setProvider(null);
+    if (!docked && W.dockOpen) await S('epoch.chat.toggle()'); // Compare opened the panel; later suites measure the page without it
     for (const id of open) if (tabs.has(id)) tabs.close(id, { quiet: true });
     if (tabs.has(previous)) tabs.activate(previous);
     server.closeAllConnections(); await new Promise(r => server.close(r));
