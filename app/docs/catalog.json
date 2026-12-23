@@ -4897,6 +4897,16 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "453": {
+      "summary": "Show the current item as a plain fill, never with a coloured edge round a rounded box",
+      "areas": ["tabs-navigation", "chat-agent", "ghost-viewer", "internal-pages-docs", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "63", "scope": "The current tab has no orange marker"},
+        {"kind": "amends", "target": "84", "scope": "The current tab has a stronger neutral fill and no marker"},
+        {"kind": "amends", "target": "105", "scope": "Grouped tabs use the same plain fill"},
+        {"kind": "amends", "target": "121", "scope": "The shown tab in the viewer is a plain fill"}
+      ]
+    },
     "452": {
       "summary": "Keep names that page fixes add out of the page's own loops until the page writes them",
       "areas": ["privacy-blocking", "tests"],

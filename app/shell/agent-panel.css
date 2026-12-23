@@ -54,7 +54,7 @@
 #agent.working-now #agentLog li:last-child::before { color: var(--accent); }
 #agentLog li.owner {
   margin-block: 5px; width: fit-content; max-width: 90%; margin-left: auto;
-  padding: 6px 10px; border-left: 2px solid var(--accent); border-radius: 3px 9px 9px 3px;
+  padding: 6px 10px; border-radius: 9px;
   color: var(--fg); background: color-mix(in srgb, var(--fg) 5%, transparent);
 }
 #agentLog .owner::before { content: "You"; margin-right: .65em; color: var(--muted); font: 11px var(--mono); }

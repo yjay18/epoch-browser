@@ -16035,3 +16035,15 @@ With blocking on, Imgur drew nothing. One of its rules is `set, Object.prototype
 2. **A name the page then writes on that object is listed**, as a new property of its own would be, so code that lists `window` to find what a script added still works. A write that only reaches the name through another object does not list it.
 
 Node coverage: `scriptlets.js`. Hidden coverage: `scriptlets`.
+
+## 453. The current item is a plain fill
+
+Amends §63, §84, §105 and §121.
+
+The current tab had a 2 px orange edge that curled round its corners: over the top in the strip, down the right side in the side bar. The same edge marked rows, a message and a draft elsewhere. The owner found it generic.
+
+1. **The current tab is a neutral fill, 12% of the text colour, with full-strength text** (`shell.css`), 8 px round on every corner in both layouts. The four materials keep their own tab surfaces. With the system's increased contrast it also gets an outline.
+2. **No coloured stripe runs down one side of a box.** The owner's lines in the agent panel, a draft in the AI popover, the highlighted drawing in `/draw` and the shown tab in the ghost viewer are plain fills. The tab on screen says "Current" in tab search.
+3. **Orange stays for a dot, a focus ring or a real status.** Group lines keep their colours, because the colour is the group.
+
+Node coverage: `w7-polish.js` refuses the edge in the shell and page styles. Hidden coverage: `tabpass`, `w6tabs`.

@@ -78,9 +78,10 @@ body.overlay::before { content: ''; position: fixed; inset: var(--bar-h) 0 0; ba
 .tab { container: tab / inline-size; /* a narrow tab hides parts (below) */
        position: relative; flex: 1 1 0; width: 196px; min-width: 112px; max-width: 196px; /* width, not flex-basis, so the strip's own size counts it */
        height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px;
-       border-radius: 8px 8px 0 0; border: 1px solid transparent; color: var(--soft); }
+       border-radius: 8px; border: 1px solid transparent; color: var(--soft); }
 .tab:hover { background: color-mix(in srgb, var(--fg) 3%, transparent); color: var(--soft); }
-.tab[aria-selected="true"] { color: var(--fg); background: color-mix(in srgb, var(--fg) 5.5%, var(--bg)); }
+.tab[aria-selected="true"] { color: var(--fg); background: color-mix(in srgb, var(--fg) 12%, var(--bg)); } /* a plain fill, never a coloured edge (§453) */
+@media (prefers-contrast: more) { .tab[aria-selected="true"] { border-color: currentColor; } }
 .tab .t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; }
 .tab .ico { width: 14px; height: 14px; flex: none; display: grid; place-items: center; }
 .tab .ico img, #tabResults img { -webkit-user-drag: none; }
@@ -538,7 +539,7 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 :root:not(.rail) #tabs:not(.flow-pins) > .tab.pinned { position: sticky; left: var(--pin-x, 0px); z-index: 1; --tint: transparent;
   background: linear-gradient(var(--tint), var(--tint)) var(--bg); box-shadow: 0 0 0 2px var(--bg), 4px 0 0 2px var(--bg); }
 :root:not(.rail) #tabs > .tab.pinned:hover { --tint: color-mix(in srgb, var(--fg) 3%, transparent); }
-:root:not(.rail) #tabs > .tab.pinned[aria-selected="true"] { --tint: color-mix(in srgb, var(--fg) 5.5%, transparent); }
+:root:not(.rail) #tabs > .tab.pinned[aria-selected="true"] { --tint: color-mix(in srgb, var(--fg) 12%, transparent); }
 :root:not(.rail) #tabs > .tab.pinned.dragging { --tint: color-mix(in srgb, var(--fg) 9%, transparent); z-index: 3; }
 :is(.tab.pinned, .rail-collapsed .tab) :is(.t, .x) { display: none; }
 :root.rail :is(.tab.pinned, .rail-collapsed .tab) { width: 32px; height: 32px; }
@@ -589,7 +590,7 @@ body.overlay.pane-drop::before { display: none; }
 #tabResults li { display:flex; align-items:center; gap:10px; min-height:48px; padding:7px 10px; border-radius:8px; white-space:nowrap; }
 #tabResults li:hover { background: color-mix(in srgb, var(--fg) 3.5%, transparent); }
 #tabResults li[aria-selected="true"] { background: var(--hover); }
-#tabResults li[aria-current="true"] { box-shadow:inset 2px 0 var(--accent); }
+#tabResults li[aria-current="true"]:not(.tab-audio)::after { content:"Current" / ""; flex:none; color:var(--muted); font:11px/1.3 var(--mono); }
 #tabResults li.empty { color: var(--muted); }
 #tabResults .ico { width: 14px; height: 14px; flex: none; display: grid; place-items: center; }
 #tabResults .ico img { width: 14px; height: 14px; border-radius: 3px; }
@@ -751,8 +752,6 @@ html.bar-bottom .command-popover { top:auto; bottom:calc(100% + 6px); }
 :focus:not(:focus-visible) { outline: none; }
 
 /* Wave 1: stable control geometry in the strip and the one-row rail header. */
-.tab[aria-selected="true"] { box-shadow: inset 0 2px var(--accent); }
-:root.rail .tab[aria-selected="true"] { box-shadow: inset -2px 0 var(--accent); }
 :root.vertical-tabs:not(.rail) .row1 { height: 44px; }
 :root.vertical-tabs:not(.rail) .row2 { display:flex; align-items:center; flex:1; min-width:0; padding:0; height:44px; }
 :root.vertical-tabs:not(.rail) .row1 > .grow { display:none; }

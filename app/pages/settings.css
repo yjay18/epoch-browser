@@ -206,10 +206,6 @@ input.switch:checked:disabled::after { transform: translateX(14px); }
 .state.warn { color: var(--warn); }
 .state.warn::before { background: var(--warn); }
 
-/* search: matching rows get a quiet mark, never a box */
-[data-search-match] { box-shadow: inset 2px 0 0 color-mix(in srgb, var(--accent) 70%, transparent); padding-left: 12px !important; }
-[data-search-match] [data-search-match] { box-shadow: none; padding-left: 0 !important; }
-
 /* inline confirmation: a neutral panel that only takes the height it reveals */
 .confirm { margin-top: 14px; padding: 14px 16px; border-radius: 10px; background: var(--fill); interpolate-size: allow-keywords; height: auto; overflow: clip;
   transition: height var(--t-slow) var(--ease-out), padding-block var(--t-slow), margin-top var(--t-slow), opacity var(--t-slow), display var(--t-slow) allow-discrete; }

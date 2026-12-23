@@ -281,7 +281,7 @@ module.exports = async h => {
     colours.find(c => c.label === 'Blue').click();
     check('picking a colour recolours the label and its tabs', !!await until(() => m.groupOf(G1).color === '#5aa9e6')
       && !!await until(() => T(`document.querySelector('.glabel[data-group="${G1}"]').style.getPropertyValue('--gc') === '#5aa9e6' && document.querySelector('.tab:not(.leaving)[data-id="${B}"]').style.getPropertyValue('--gc') === '#5aa9e6'`)));
-    check('W1 active marker stays orange across group colours', await T(`getComputedStyle(document.querySelector('.tab:not(.leaving)[aria-selected="true"]')).boxShadow.includes('rgb(255, 106, 43)')`));
+    check('the current tab is a plain rounded fill in any group colour (§453)', await T(`(s => s.boxShadow === 'none' && s.backgroundColor !== 'rgba(0, 0, 0, 0)' && s.borderTopLeftRadius === '8px' && s.borderBottomLeftRadius === '8px')(getComputedStyle(document.querySelector('.tab:not(.leaving)[aria-selected="true"]')))`));
     check('W1 unpinned tabs use equal widths and faint separators', await T(`(() => {const nodes=[...document.querySelectorAll('.tab:not(.leaving):not(.pinned):not([hidden])')], widths=nodes.map(n=>n.getBoundingClientRect().width);return Math.max(...widths)-Math.min(...widths)<=1 && nodes.slice(0,-1).some(n=>n.classList.contains('separator')&&getComputedStyle(n,'::before').width==='1px');})()`)); // §84: 1 px separators drawn as ::before, hidden beside the active or hovered tab
     check('groups do not offer a Home tab that could join the group', !item(menu, 'New tab in group') && m.groupOf(G1).tabs.length === 4);
     r = await invoke('groups:menu', bar, { group: 4242 });

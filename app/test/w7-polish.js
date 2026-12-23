@@ -11,6 +11,7 @@ assert.match(dashboard, /^@import url\('fonts.css'\)/);
 for (const dir of ['pages', 'shell']) for (const file of fs.readdirSync(path.join(__dirname, '..', dir)).filter(f => f.endsWith('.css'))) {
   const css = read(dir + '/' + file);
   if (css.includes('--sans:') && css.includes('--mono:')) assert.match(css, /--display: Doto, var\(--sans\)/, file);
+  assert.ok(!/border-(?:left|right):\s*[2-9]px solid[^;}]*var\(--accent\)|box-shadow:\s*inset (?:-?[2-9]px 0|0 [2-9]px)[^;}]*var\(--accent\)/.test(css), file + ' marks nothing with a coloured edge (§453)');
 }
 assert.match(dashboard, /\.widget-number \{ font:700 36px\/1.2 var\(--display\); font-variant-numeric:tabular-nums/);
 assert.match(dashboard, /\.widget-time \{ font:700 clamp\(22px,2.2vw,28px\)\/1.35 var\(--display\); font-variant-numeric:tabular-nums/);

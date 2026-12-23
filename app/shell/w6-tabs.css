@@ -33,8 +33,7 @@
 .tab.gend::after { border-radius: 0 1px 1px 0; }
 .tab.drag-in::after { background: color-mix(in srgb, var(--dgc) 40%, var(--fg)); }
 .tab.dragging:not(.drag-in)::after { display: none; }
-:root.rail .tab { border-radius: 6px; }
-:root.rail .glabel:not(.collapsed) { width: 100%; max-width: none; height: 34px; border-radius: 6px; }
+:root.rail .glabel:not(.collapsed) { width: 100%; max-width: none; height: 34px; border-radius: 8px; }
 :root.rail .glabel:not(.collapsed)::after, :root.rail .tab:is([data-group], .drag-in)::after {
   top: -1px; bottom: -6px; right: auto; width: 2px; height: auto; border-radius: 0;
 }

@@ -19,6 +19,8 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 ## Current rules
 
+§453. Mark the current item with a neutral fill and full-strength text. Never put a coloured stripe on one side of a box; `w7-polish.js` refuses it. Orange is for a dot, a focus ring or a real status.
+
 §447. Closing a page the owner used runs its `beforeunload` handlers first (`leave-page.js`). Pass `quiet` for a close Epoch makes itself. Never let a silent, crashed or unaskable page hold the owner. `pages/link-rules.js` `typed` is the only grammar for typed text and `MAX_URL` the only address cap: refuse a longer one, never cut it.
 
 §447. A tab shows a `blob:` only when its origin is the main frame’s. Tabs that show one save and reopen the page that built it (`navigation-state.js` `lasting`). An opener’s tab shows `about:blank` until Chromium reports an address. A local file that is missing or cannot be shown gets the `file` error page.
