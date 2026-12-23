@@ -552,6 +552,7 @@ async function updates() {
       assert.deepEqual(run(true), { v: 'new', kept: true, failed: false, opens: 1 }, 'started: the new app stays, the previous one is kept');
       assert.deepEqual(run(false), { v: 'old', kept: false, failed: true, opens: 2 }, 'never started: the previous app comes back and opens');
       assert.ok(U.sweepOld && /\.failed/.test(U.sweepOld.toString()), 'set-aside copies are swept like the rest');
+      assert.ok(U.register.toString().includes("path.join(parent, '.Epoch-update-'"), '§454: the Dock ignores a set-aside app only while its name starts with a dot');
     }
     console.log('updates self-check ok');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }

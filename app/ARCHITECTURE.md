@@ -16063,3 +16063,14 @@ The current tab had a 2 px orange edge that curled round its corners: over the t
 3. **Orange stays for a dot, a focus ring or a real status.** Group lines keep their colours, because the colour is the group.
 
 Node coverage: `w7-polish.js` refuses the edge in the shell and page styles. Hidden coverage: `tabpass`, `w6tabs`.
+
+## 454. Why an update renames whole apps
+
+Amends §208.
+
+The swap itself is unchanged. It depends on two macOS rules that are easy to break, both checked on macOS 26.5.
+
+1. **Whole folders only (`updates.js` `SWAP`).** Once a notarised app has been opened, macOS lets only the same developer's programs put anything inside it. The swap runs after Epoch has quit, so macOS sees `/bin/sh`. That may rename the app, and may even take `Contents` out of it, but it cannot put one back. Swapping only `Contents` would leave an empty app.
+2. **Names that start with a dot.** The Dock follows an app that moves, unless its new name starts with a dot, it goes to the Trash, or it is gone. The icon then takes the other app with the same identifier. The kept copy, `.Epoch-update-<id>.app.old`, and a failed one need their dot, or the Dock would open the old version.
+
+Node coverage: `node updates.js` (every name the updater gives a set-aside app starts with a dot).

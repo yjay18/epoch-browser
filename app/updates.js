@@ -90,6 +90,8 @@ async function verify(candidate, installed, version, run = execFile) {
  * the new app writes once it has started (launch-guard), $6 seconds to wait for it, $7 the opener. Without the mark in
  * time the new app is closed and set aside ($4.failed) and the previous one comes back and opens. Epoch reopens even when
  * the folder is not writable (nothing was swapped then, and nothing is rolled back).
+ * §454: rename whole apps only, macOS refuses to put anything into one from here; keep the dot in front of their names, or
+ * the Dock follows the old app.
  */
 const SWAP = [
   'while kill -0 "$1" 2>/dev/null; do sleep 1; done',

@@ -4908,6 +4908,13 @@
         {"kind": "amends", "target": "432", "scope": "The rest of the top row joins the address in the side bar"}
       ]
     },
+    "454": {
+      "summary": "Swap whole app folders in an update, under names that start with a dot",
+      "areas": ["build-install", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "208", "scope": "Records why the swap never touches the inside of an app and why its names start with a dot"}
+      ]
+    },
     "453": {
       "summary": "Show the current item as a plain fill, never with a coloured edge round a rounded box",
       "areas": ["tabs-navigation", "chat-agent", "ghost-viewer", "internal-pages-docs", "tests"],
