@@ -133,12 +133,13 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     check('W6 UI card samples show only masked last four and expiry', !!await until(() => Q(`return q('[data-category=cards] .sample-title')?.textContent==='•••• 4242' && q('[data-category=cards] .sample-detail').textContent==='12/2030' && !q('#pCats').textContent.includes(${JSON.stringify(fx.cardNumber)})`)), await Q(`return JSON.stringify({title:q('[data-category=cards] .sample-title')?.textContent, detail:q('[data-category=cards] .sample-detail')?.textContent})`));
     check('W6 UI import backing frames cannot reach consent replies', (await invoke('prompt:reply', tabs.wcOf(ip), { id: 'p0', choice: 'add' })).error === 'forbidden');
     await Q("q('#pCancel').click();q('#chooseImport').focus();return true");
-    check('351: choose files is keyboard accessible', await Q("return q('#chooseImport').matches(':focus') && q('#importFiles').multiple && q('#importFiles').accept.includes('.html')"));
+    check('351: choose files is keyboard accessible', await Q("return q('#chooseImport').getRootNode().activeElement===q('#chooseImport') && q('#importFiles').multiple && q('#importFiles').accept.includes('.html')"));
     await require('./wave3-ui').selectFixtureFiles(shell,fx);
     check('351: mixed exports preview the readable file and name the oversized one', !!await until(()=>Q("return q('#files').textContent.includes('bookmarks.html') && q('#fileIssues').textContent.includes('large-export.html · File exceeds 20 MB')")));
     check('351: a file selection does not import yet or retain picker state', await Q("return !q('#importFiles').value && q('#s-summary').hidden && !q('#files button').disabled"));
-    await Q("q('#files button').click();return true");
-    check('351: report shows the one selected category and announces the result', !!await until(()=>Q("return !q('#s-summary').hidden && q('#importResult').textContent==='bookmarks.html · Import complete' && q('#fileIssues').textContent.includes('large-export.html') && q('#importResult').matches(':focus') && q('#reportRows').textContent.includes('Bookmarks') && !q('#reportRows').textContent.includes('Passwords')")));
+    // By name: an earlier suite can leave a partly imported file listed first.
+    await Q("[...q('#files').querySelectorAll('.file')].findLast(n=>n.querySelector('.name').textContent==='bookmarks.html').querySelector('button').click();return true");
+    check('351: report shows the one selected category and announces the result', !!await until(()=>Q("return !q('#s-summary').hidden && q('#importResult').textContent==='bookmarks.html · Import complete' && q('#fileIssues').textContent.includes('large-export.html') && q('#importResult').getRootNode().activeElement===q('#importResult') && q('#reportRows').textContent.includes('Bookmarks') && !q('#reportRows').textContent.includes('Passwords')")), await Q("return [q('#importResult').textContent,q('#reportRows').textContent,...[...q('#files').querySelectorAll('.name')].map(n=>n.textContent)]"));
     await Q("q('#importDone').click();return true");
     check('351: Done closes the import tab', !!await until(()=>!tabs.has(ip)));
     ip = tabs.openImport(); await loaded(ip);
