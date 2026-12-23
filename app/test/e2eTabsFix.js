@@ -82,8 +82,7 @@ module.exports = async h => {
     const strip0 = await T(`(s => ({ left: s.scrollLeft, more: s.classList.contains('more-start') && getComputedStyle(s).maskImage !== 'none' }))(document.getElementById('tabs'))`);
     const sr = await rect('#tabs'), pinR = await rect(`.tab:not(.leaving)[data-id="${many[1]}"]`);
     check('scrolled to its end, the strip fades at its start and the pinned tabs stay in sight there', strip0.left > 500 && strip0.more && !!pinR && pinR.x >= sr.x && pinR.r <= sr.x + 32 * m.list().tabs.filter(t => t.pinned).length + 16, { strip0, pinR, sr });
-    bar.sendInputEvent({ type: 'mouseWheel', x: Math.round(sr.cx), y: Math.round(sr.cy), deltaX: 0, deltaY: 300, wheelTicksY: -3, canScroll: true });
-    bar.sendInputEvent({ type: 'mouseWheel', x: Math.round(sr.cx), y: Math.round(sr.cy), deltaX: 0, deltaY: -600, wheelTicksY: 6, canScroll: true });
+    bar.sendInputEvent({ type: 'mouseWheel', x: Math.round(sr.cx), y: Math.round(sr.cy), deltaX: 0, deltaY: 300, wheelTicksY: 3, canScroll: true }); // up: the page gets deltaY -300
     key(bar, 'Shift'); // a hidden window delivers input at the next discrete event
     check('a vertical mouse wheel over the top row scrolls it sideways', !!await until(async () => (await T(`document.getElementById('tabs').scrollLeft`)) < strip0.left - 100, 3000));
 
