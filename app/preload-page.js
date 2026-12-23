@@ -971,6 +971,15 @@ function inPage(opts) {
         },
         // the descriptor of prop on owner or the nearest prototype that has it
         find(o, prop) { for (; o; o = proto(o)) { const d = desc(o, prop); if (d) return d; } return undefined; },
+        // owner[prop] as a getter and a setter. A name nobody has used yet stays out of loops over the object (for…in,
+        // Object.keys) until the page writes it there itself: on Object.prototype it would turn up in every loop (452)
+        accessor(owner, prop, get, set) {
+          const d = desc(owner, prop) || K.find(proto(owner), prop);
+          def(owner, prop, { configurable: true, enumerable: !!d && d.enumerable, get, set(x) {
+            apply(set, this, [x]);
+            if (!d && this === owner) try { def(owner, prop, { enumerable: true }); } catch (e) {} // frozen since
+          } });
+        },
         // an own accessor on owner that runs onGet / onSet first, then behaves as the property did: an own value is kept
         // here, an own or inherited getter or setter (document.readyState, document.cookie, on* handlers) is called with this
         trap(owner, prop, onGet, onSet) {
@@ -978,21 +987,19 @@ function inPage(opts) {
           if (own && !own.configurable) return;
           const up = proto(owner), inh = own ? undefined : K.find(up, prop);
           let v = own && 'value' in own ? own.value : undefined, kept = !!own && 'value' in own;
-          def(owner, prop, { configurable: true, enumerable: (own || inh || { enumerable: true }).enumerable,
-            get() {
-              if (onGet) onGet();
-              if (own && own.get) return apply(own.get, this, []);
-              if (kept) return v;
-              return up ? Rget(up, prop, this) : undefined;
-            },
-            set(x) {
-              if (onSet) onSet(x);
-              if (own && own.set) { apply(own.set, this, [x]); return; }
-              if (own && own.get) return; // a getter alone: the write goes nowhere, as before
-              if (!kept && inh && inh.set) { apply(inh.set, this, [x]); return; }
-              if (!kept && inh && inh.get) return;
-              v = x; kept = true;
-            } });
+          K.accessor(owner, prop, function () {
+            if (onGet) onGet();
+            if (own && own.get) return apply(own.get, this, []);
+            if (kept) return v;
+            return up ? Rget(up, prop, this) : undefined;
+          }, function (x) {
+            if (onSet) onSet(x);
+            if (own && own.set) { apply(own.set, this, [x]); return; }
+            if (own && own.get) return; // a getter alone: the write goes nowhere, as before
+            if (!kept && inh && inh.set) { apply(inh.set, this, [x]); return; }
+            if (!kept && inh && inh.get) return;
+            v = x; kept = true;
+          });
         },
         // run leaf(owner, prop) on the object a dotted chain ends at; a missing link is waited for through a setter
         chain(path, leaf, owner = W) {
@@ -1008,8 +1015,7 @@ function inPage(opts) {
           if (d ? !d.configurable || !('value' in d) : head in owner) return; // never shadow a getter or a built-in (document.body)
           let v = cur;
           try {
-            def(owner, head, { configurable: true, enumerable: true, get: () => v,
-              set: x => { v = x; if ((typeof x === 'object' && x !== null) || typeof x === 'function') K.chain(rest, leaf, x); } });
+            K.accessor(owner, head, () => v, x => { v = x; if ((typeof x === 'object' && x !== null) || typeof x === 'function') K.chain(rest, leaf, x); });
           } catch (e) {}
         },
         // the value a chain's last property holds now, without running an own getter
@@ -1246,7 +1252,7 @@ function inPage(opts) {
         const cur = K.valueOf(owner, prop);
         // only a value of the same kind replaces a defined one (a number never becomes a function)
         if (cur !== undefined && cur !== null && v !== undefined && v !== null && typeof cur !== typeof v) return;
-        K.def(owner, prop, { configurable: true, enumerable: d ? d.enumerable : true, get: () => v, set: () => {} });
+        K.accessor(owner, prop, () => v, () => {});
       }));
     }
 
@@ -1255,7 +1261,7 @@ function inPage(opts) {
       K.chain(path, (owner, prop) => {
         const d = K.desc(owner, prop);
         if (d && !d.configurable) return;
-        K.def(owner, prop, { configurable: true, enumerable: d ? d.enumerable : true, get: () => K.abort(), set: () => {} });
+        K.accessor(owner, prop, () => K.abort(), () => {});
       });
     }
 

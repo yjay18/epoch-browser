@@ -16024,3 +16024,14 @@ A rule added to uBlock's list in December 2026 broke most sites after the first 
 3. **Caches built before this are rebuilt** (`RULES_V` 5), from the shipped lists first and then by the daily update.
 
 Node coverage: `blocker.js` (the exact rule, other regex rules, and both refusals).
+
+## 452. Page fixes that turned up in a page's own loops
+
+Amends §33.
+
+With blocking on, Imgur drew nothing. One of its rules is `set, Object.prototype.adsEnabled, false`. Epoch added that name as an enumerable property, so every `for…in` on the page met it, and Imgur's own polyfill failed on it before anything was drawn. Rules like it name about 135 sites, among them Outlook on the web, How-To Geek and Polygon.
+
+1. **A name nobody has used yet stays out of loops (`preload-page.js` `accessor`).** `set`, `aopr`, `aopw`, `acs`, `aost` and the links a chain waits for all define their property in this one helper. A name that was there, or that the object inherits, keeps its own setting.
+2. **A name the page then writes on that object is listed**, as a new property of its own would be, so code that lists `window` to find what a script added still works. A write that only reaches the name through another object does not list it.
+
+Node coverage: `scriptlets.js`. Hidden coverage: `scriptlets`.

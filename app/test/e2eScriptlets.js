@@ -12,11 +12,14 @@ const RULES = [
   'aopr, adsDetector', 'rmnt, script, adblockDetect', 'rpnt, script, wantAds = 1, wantAds = 0', 'nostif, adblockCheck', 'nowoif',
   'aeld, click, popunder', 'json-prune, ads', 'no-fetch-if, /sl/ads.js', 'ra, onclick, #clicky', 'rc, blurred, #content',
   'set-attr, #lazy, data-loaded, true', 'href-sanitizer, a[href*="?url="], ?url', 'set-cookie, consent, accepted',
+  'set, Object.prototype.adsEnabled, false', 'aopr, Object.prototype.loadAds', 'set, siteCfg.ads, false',
 ].map(r => `${HOST}##+js(${r})`);
 // a page that reports what its own scripts saw (window.log), each check one scriptlet
 const PAGE = `<!doctype html><title>Scriptlets</title><script>
 window.log = {}; window.detect = 'clean';
 try { window.x = window.adsDetector; log.aopr = 'read'; } catch (e) { log.aopr = e.name; }
+try { const seen = []; for (const k in { a: 1 }) { ({ a: 1 })[k]; seen.push(k); } log.loop = seen.join() + '|' + ({}).adsEnabled + '|' + Object.keys(window).includes('siteCfg'); } catch (e) { log.loop = e.name; }
+siteCfg = { ads: true }; log.wrote = Object.keys(window).includes('siteCfg') + '|' + siteCfg.ads;
 </script><script>window.detect = 'ran'; /* adblockDetect */</script><script>window.wantAds = 1;</script><script>
 setTimeout(function adblockCheck() { log.nag = 1; }, 0); setTimeout(function fine() { log.fine = 1; }, 0);
 log.open = String(window.open('https://ads.test/'));
@@ -67,6 +70,7 @@ module.exports = async h => {
     await L(`document.dispatchEvent(new Event('click')); true`);
     const log = await L(`JSON.stringify(log)`).then(JSON.parse);
     check('33 abort-on-property-read throws in the page\'s first script (registered before the document)', log.aopr === 'ReferenceError', log);
+    check('452 names set on every object, or not used yet, stay out of the page\'s loops; one the page writes is listed', log.loop === 'a|false|false' && log.wrote === 'true|false', [log.loop, log.wrote]);
     check('33 remove-node-text and replace-node-text change inline scripts before they run', await L(`detect === 'clean' && wantAds === 0`), await L(`[detect, wantAds]`));
     check('33 the timer, pop-up, listener, JSON and fetch scriptlets defuse only what matches',
       !log.nag && log.fine === 1 && log.open === 'null' && !log.pu && log.keep === 1 && log.json === '{"v":2}' && log.fetch === 'len:0' && !hits.includes('/sl/ads.js'), log);

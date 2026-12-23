@@ -145,6 +145,17 @@ if (require.main === module) (async () => {
       && Array.isArray(arr) && typeof obj === 'object' && nul === null && fnum === 3 && typeof bad === 'undefined' && asf() === true && typeof late === 'undefined'`), 'set-constant');
     g.document.dispatchEvent({ type: 'DOMContentLoaded' }); ok(ev(g, 'late === true'), 'set-constant runAt'); }
 
+  // 452: a name the page has not used stays out of its loops (Imgur's loop over an object met adsEnabled and drew nothing);
+  // one the page writes is listed as its own would be, and a name that was there keeps its setting
+  { const g = page(); ev(g, `window.list = o => { const r = []; for (const k in o) { o[k]; r.push(k); } return r.join(); }; window.cfg = { on: 1 }; Object.defineProperty(cfg, 'quiet', { configurable: true, value: 1 })`);
+    run([['set', 'Object.prototype.adsEnabled', 'false'], ['set', 'Object.prototype.ads.off', 'true'], ['aopr', 'Object.prototype.loadAds'], ['aost', 'Object.prototype.stage', '/./'],
+      ['aopw', 'cfg.pop'], ['set', 'cfg.on', '2'], ['set', 'cfg.quiet', '2'], ['set', 'cfg.later.deep', 'true'], ['set', 'cfg.flag', 'false']].map(([a, ...r]) => ({ name: a, args: r })), g);
+    ok(ev(g, `({}).adsEnabled === false && list({ a: 1 }) === 'a' && list([7]) === '0' && Object.keys(Object.prototype).length === 0`), 'a name set on every object stays out of loops');
+    ok(ev(g, `list(cfg) === 'on' && cfg.on === 2 && cfg.quiet === 2`), 'a name set on one object too; one that was there keeps its setting');
+    ev(g, `cfg.later = {}; cfg.flag = true; ({}).adsEnabled = true; ({}).ads = {}`); ok(throwsRef(g, 'cfg.pop = 1'), 'aopw still throws');
+    ok(ev(g, `list(cfg) === 'on,later,flag' && cfg.later.deep === true && cfg.flag === false && list({ a: 1 }) === 'a'`), 'a name the page writes is listed (e2eScriptlets has the same for window)');
+    ok(ev(g, `Object.freeze(cfg); cfg.later = { b: 1 }; cfg.later.deep === true`), 'a write to an object frozen since does not throw'); }
+
   // abort-on-property-read / -write
   { const g = run([{ name: 'aopr', args: ['adb.check'] }, { name: 'aopw', args: ['popunder'] }]);
     ev(g, 'window.adb = {}'); ok(throwsRef(g, 'adb.check') && ev(g, 'typeof adb') === 'object', 'aopr: reading the chain throws');

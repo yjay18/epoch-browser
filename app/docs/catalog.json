@@ -4897,6 +4897,13 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "452": {
+      "summary": "Keep names that page fixes add out of the page's own loops until the page writes them",
+      "areas": ["privacy-blocking", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "33", "scope": "Every property a scriptlet defines goes through one helper that never makes an unused name enumerable"}
+      ]
+    },
     "450": {
       "summary": "Drop filter rules whose last option is a regex, which the package reads as one address pattern, and refuse lists that block ordinary addresses",
       "areas": ["privacy-blocking", "tests"],
