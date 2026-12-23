@@ -16,6 +16,8 @@ A page cannot grant itself a permission or edit another origin. Keep threat chec
 
 ## Current rules
 
+§450. The filter package takes a rule whole when its last option is a regex, so `adblock-lists/worker.js` drops such rules before they are read. Every engine is tried on ordinary addresses, and one that blocks any is refused. Bump `RULES_V` whenever the rules there change, or caches keep the old engine.
+
 §447. Read a danger warning only while its page is in front; moving to another address drops it, but the flagged page itself showing first must not. Use the Apple graphics names only on a Mac. All compressed text of one picture shares one 1 MB allowance.
 
 §442. `blocker.js` neither schedules nor runs list downloads while blocking is off in every non-private profile; changing `blocker` settings (once the engine is loaded) or `_setListUrls` re-evaluates the schedule, clearing both the hourly interval and the two-minute first-check timer when off while preserving the first-web-page wait and test hooks. `safe-browsing.js` requests the running platform's threat lists (`darwin` → `OSX`, `win32` → `WINDOWS`, `linux` → `LINUX`, others → `ANY_PLATFORM`) plus `ANY_PLATFORM` and the Android potentially-harmful-application list, with test-injected platform support.

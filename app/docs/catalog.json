@@ -4897,6 +4897,13 @@
         {"kind": "amends", "target": "338", "scope": "The scene gallery depicts the new per-design lighting"}
       ]
     },
+    "450": {
+      "summary": "Drop filter rules whose last option is a regex, which the package reads as one address pattern, and refuse lists that block ordinary addresses",
+      "areas": ["privacy-blocking", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "25", "scope": "Rules the package misreads are dropped, and an engine that blocks ordinary addresses is never used"}
+      ]
+    },
     "449": {
       "summary": "Give update downloads an hour and plain messages, settle an update on an early quit, copy only a real Dot folder with a way past it, and keep refused extension updates refused",
       "areas": ["build-install", "storage-import-recovery", "extensions-plugins", "tests"],

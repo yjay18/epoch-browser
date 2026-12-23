@@ -847,6 +847,16 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
   const fixLists = () => [{ id: 'easylist', file: path.join(FIX, 'easylist.txt') }, { id: 'easyprivacy', file: path.join(FIX, 'easyprivacy.txt') }, domainsList()];
   const built = W.build(fixLists()), eng = W.lib().FiltersEngine.deserialize(built.bytes);
   const v = (u, t = 'https://news.example.org/a', type = 'script', c = CFG, e = eng) => verdict(u, t, type, c, list, e);
+  { // §450: a rule whose last option is itself a regex; read whole, its `|de|` blocked every address with "de" in it
+    const rule = String.raw`/^https:\/\/[0-9a-z]{6,12}\.(?:com|de|in)(?:\/[a-z]{2,10}){1,3}(?:\?id=\d+)?$/$script,xhr,3p,match-case,from=~edu|~gov,to=com|de|in,ipaddress=/^64\.120\.116\.15[34]$/`;
+    const text = [rule, '||ads.example^', String.raw`/^https:\/\/spot\.test\/\d+$/$script`, String.raw`/^https:\/\/end\.test\/\d+$/`].join('\n');
+    const r = W.build([{ id: 'ublock-filters', text }]), e = W.lib().FiltersEngine.deserialize(r.bytes);
+    assert.strictEqual(r.rules['ublock-filters'], 3, 'that rule alone is dropped');
+    for (const [u, t] of [['https://duckduckgo.com/dist/index.js', 'https://duckduckgo.com/'], ['https://x.clients6.google.com/$rpc/x/ListModels', 'https://aistudio.google.com/']])
+      assert.strictEqual(v(u, t, 'xhr', CFG, e), null, u);
+    for (const u of ['https://ads.example/x.js', 'https://spot.test/42', 'https://end.test/42']) assert.deepStrictEqual(v(u, undefined, 'script', CFG, e), CANCEL, u);
+    assert.throws(() => W.build([{ id: 'easylist', text: '/de|xyz/' }]), /ordinary addresses/, 'the next such rule: the lists are refused');
+  }
   assert.deepStrictEqual(v('https://tracker.test/x.js'), CANCEL, 'a third-party tracker');
   assert.deepStrictEqual(v('https://pixel.test/p.gif', undefined, 'image'), CANCEL);
   assert.deepStrictEqual(v('wss://tracker.test/socket', undefined, 'webSocket'), CANCEL);
@@ -979,6 +989,7 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
     if (mode === 'fail') { res.writeHead(500); return res.end(); }
     if (req.url === '/html') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<!doctype html>\n' + '<p>x</p>\n'.repeat(200)); }
     if (req.url === '/few') { res.writeHead(200); return res.end('[Adblock Plus 2.0]\n||a.test^\n'); }
+    if (req.url === '/broad') { res.writeHead(200); return res.end('[Adblock Plus 2.0]\n' + '||a.test^\n'.repeat(100) + '/de|xyz/\n'); }
     if (req.url === '/away') { res.writeHead(302, { location: `http://localhost:${srv.address().port}/easylist.txt` }); return res.end(); }
     if (!file) { res.writeHead(404); return res.end(); }
     if (req.url === '/easyprivacy.txt' && req.headers['if-none-match'] === '"p1"') { res.writeHead(304); return res.end(); }
@@ -1040,8 +1051,9 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
     // one update at a time
     const [a, b] = await Promise.all([update(), update()]);
     assert.deepStrictEqual([a.ok, b.error], [true, 'busy']);
-    // a page that is not a filter list, too few filters, a redirect off the list's host: refused, engine kept
-    for (const p of ['/html', '/few', '/away', '/missing']) {
+    // a page that is not a filter list, too few filters, a redirect off the list's host, a rule that blocks ordinary
+    // addresses (450): refused, engine kept
+    for (const p of ['/html', '/few', '/away', '/missing', '/broad']) {
       const keep = S.engine;
       module.exports._setListUrls({ easylist: base + p });
       assert.strictEqual((await update()).error, 'api', p);

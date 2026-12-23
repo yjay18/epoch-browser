@@ -7,11 +7,28 @@ const { isMainThread, parentPort, workerData } = require('node:worker_threads');
 // Ghostery's engine, found through the one declared dependency. Its Electron wrapper is never loaded: that one wires
 // sessions with a page preload and IPC, and sets ELECTRON_DISABLE_SECURITY_WARNINGS for the whole app.
 let libCache = null;
-const lib = () => libCache || (libCache = require(require.resolve('@ghostery/adblocker',
-  { paths: [path.dirname(require.resolve('@ghostery/adblocker-electron/package.json'))] })));
+function lib() {
+  if (libCache) return libCache;
+  libCache = require(require.resolve('@ghostery/adblocker', { paths: [path.dirname(require.resolve('@ghostery/adblocker-electron/package.json'))] }));
+  const { NetworkFilter } = libCache, parse = NetworkFilter.parse;
+  NetworkFilter.parse = (line, debug) => misread(line) ? null : parse(line, debug);
+  return libCache;
+}
+
+/**
+ * §450: true for a rule the package would take whole, options included, as its pattern. It looks for options after the last
+ * `$`, and finds none when that one closes a regex (`$/`). uBlock keeps looking, because an option's value can be a regex:
+ * `/^https:…$/$script,to=com|de,ipaddress=/^64\.120\.$/` read whole blocked every address with "de" in it. The package
+ * supports no such option, so nothing it could have used is lost.
+ */
+function misread(line) {
+  let end = line.lastIndexOf('$');
+  while (end > 0 && line[end - 1] === '\\') end = line.lastIndexOf('$', end - 1);
+  return end > 0 && line[end + 1] === '/' && /(?<!\\)\$(?![/)|])/.test(line.slice(0, end));
+}
 
 const SL = require('../scriptlets');
-const RULES_V = 4; // bump when the rules below change: caches built under the old ones are then rebuilt
+const RULES_V = 5; // bump when the rules here change: caches built under the old ones are then rebuilt
 // the scriptlet table (names, aliases, trust) is part of the key too, so adding or retrusting one rebuilds the cache
 const TABLE = require('node:crypto').createHash('sha256')
   .update(JSON.stringify(Object.entries(SL.LIB).map(([n, x]) => [n, x.aliases, !!x.trusted]))).digest('hex').slice(0, 12);
@@ -26,8 +43,16 @@ const unsafe = (c, id) => c.isScriptInject() ? !scriptletOk(c, id) : c.hasCustom
 /** The cache key in lists.json: the package's serialization version, these rules and the scriptlet table. */
 const engineKey = () => `${lib().ENGINE_VERSION}.${RULES_V}.${TABLE}`;
 
+// §450: addresses any site may use, from its own pages and from another site's. No list means to block them.
+const ORDINARY = ['', 'index.html', 'w/index.php?title=Main_Page', '2026/12/the-quick-brown-fox-jumps-over-the-lazy-dog/', 'app.js',
+  'index.js', 'video.js', 'node_modules/react/index.js', 'styles/main.css', 'images/header-logo.png', 'fonts/inter.woff2', 'api/v1/models'];
+const blocksOrdinary = engine => ORDINARY.some(p => ['https://www.example.com/', 'https://news.example.org/'].some(sourceUrl =>
+  ['mainFrame', 'subFrame', 'script', 'xhr', 'stylesheet', 'image', 'font', 'media'].some(type =>
+    engine.match(lib().Request.fromRawDetails({ url: `https://www.example.com/${p}`, sourceUrl, type })).match)));
+
 /**
  * Parse each list (`{id, text}` or `{id, file}`), keep its network filters and safe hiding rules, and serialize one engine.
+ * Throws when that engine blocks ordinary addresses: the caller then keeps the engine it has.
  * @returns {{bytes: Uint8Array, rules: Object<string, number>, trusted: number[]}} rules: the filters kept per list id;
  *   trusted: the ids of the trusted-scriptlet rules, all from uBlock's lists (blocker.scriptletsFor runs no others)
  */
@@ -44,6 +69,7 @@ function build(lists) {
   }
   const engine = new FiltersEngine({ networkFilters: net, cosmeticFilters: cos, preprocessors: pre, config: CONFIG });
   engine.updateEnv(new Map(ENV));
+  if (blocksOrdinary(engine)) throw new Error('the lists block ordinary addresses');
   engine.resources = new (lib().Resources)({ scriptlets: SL.resources() }); // names only: `#@#+js` exceptions by alias
   return { bytes: engine.serialize(), rules, trusted };
 }

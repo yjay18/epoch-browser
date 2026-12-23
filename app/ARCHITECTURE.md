@@ -16012,3 +16012,15 @@ Amends §176, §208, §283, §424 and §443.
 7. **Release notes for people.** The README names macOS 13 and Windows 10 as the minimum, which are the engine's own. The release example uses the GitHub feed, and `EPOCH_UPDATE_FEED` replaces the feed of a release configuration file for the build and the release tool alike.
 
 Node coverage: `launch-guard.js`, `port-dot.js`, `extensions.js`, `test/updatefeed.js`, `test/github-feed.js`, `test/release.js`.
+
+## 450. Filter rules the package misreads, and lists that block ordinary addresses
+
+Amends §25.
+
+A rule added to uBlock's list in December 2026 broke most sites after the first daily update: `/^https:…$/$script,…,to=com|de|in,ipaddress=/^64\.120\.116\.15[34]$/`. Ghostery's parser looks for options after the last `$` of a rule and finds none when that `$` closes a regex. It then took the whole line, options included, for the address pattern, and the bare `|de|` in it blocked every request with "de" in its address, on every site.
+
+1. **Such a rule is dropped (`adblock-lists/worker.js` `misread`).** uBlock starts the options at the last `$` that does not close a regex, so a rule is dropped when that place differs from the package's. The value that ends in a regex belongs to `ipaddress=`, `header=`, `replace=`, `urlskip=` or a regex `removeparam=` or `domain=`, none of which the package supports. 34 of today's 169,022 rules go.
+2. **Lists that block ordinary addresses are refused.** Every engine is tried on a dozen plain addresses (a home page, `index.js`, `video.js`, `api/v1/models`), from their own site and from another. When one is blocked the build fails, so an update keeps the engine in use and tries again six hours later.
+3. **Caches built before this are rebuilt** (`RULES_V` 5), from the shipped lists first and then by the daily update.
+
+Node coverage: `blocker.js` (the exact rule, other regex rules, and both refusals).
