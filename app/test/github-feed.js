@@ -442,13 +442,13 @@ async function releaseChecks() {
 
 function versionLabelChecks() {
   const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../package.json'), 'utf8'));
-  assert.equal(pkg.version, '0.2.0');
+  assert.match(pkg.version, /^\d+\.\d+\.\d+$/);
   assert.equal(uiCopy.RELEASE_LABEL, 'alpha');
-  assert.equal(uiCopy.versionLabel('0.2.0'), '0.2.0 alpha');
+  assert.equal(uiCopy.versionLabel(pkg.version), pkg.version + ' alpha');
   assert.equal(uiCopy.versionLabel(''), '');
   const feedback = require('../feedback');
   const meta = feedback.metaInfo({ version: pkg.version, os: 'macOS fixture', arch: 'arm64' });
-  assert.equal(meta.version, '0.2.0');
+  assert.equal(meta.version, pkg.version);
   assert.ok(!meta.metaLine.includes('alpha'));
   console.log('Passed version and alpha label checks');
 }

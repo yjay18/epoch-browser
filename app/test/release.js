@@ -646,7 +646,7 @@ async function runFixtures(root) {
     assert.equal(legacyPromoted.version, '0.3.0');
   }
 
-  // §443: --github argument validation, feed/target matching, promote restriction and 0.2.0 alpha label
+  // §443: --github argument validation, feed/target matching, promote restriction
   assert.deepEqual(R.parseReleaseArgs(['--github', '--early', '--verify-only', '--no-build', '--notes', 'Draft notes']),
     { github: true, verifyOnly: true, win: false, feed: false, early: true, noBuild: true, replace: false, arch: process.arch, notes: 'Draft notes' });
   for (const bad of [['--github', '--win'], ['--github', '--feed'], ['--github', '--replace'], ['--github', '--arch=x64'], ['--verify-only'], ['--bridge']]) {
@@ -659,14 +659,6 @@ async function runFixtures(root) {
     const eGh = makeReleaseEnv('feed-reject-github', { ownerCfg: ghCfg, bakedCfg: ghCfg, prebuildArch: 'arm64', noNotaryEnv: true });
     await assert.rejects(R.runRelease({ argv: ['--feed', '--no-build'], env: eGh.env, appDir: eGh.appDir, run: eGh.run, fetch: eGh.fetchImpl }), /legacy/);
     await assert.rejects(R.promote(['0.3.0', '--arch', 'arm64'], { env: eGh.env, appDir: eGh.appDir, run: eGh.run, fetch: eGh.fetchImpl }), /Blob only/);
-  }
-  {
-    const pkg = require('../package.json');
-    const copy = require('../pages/ui-copy');
-    assert.equal(pkg.version, '0.2.0');
-    assert.equal(copy.RELEASE_LABEL, 'alpha');
-    assert.equal(copy.versionLabel('0.2.0'), '0.2.0 alpha');
-    assert.equal(require('../feedback').metaInfo({ version: pkg.version, os: 'macOS fixture', arch: 'arm64' }).version, '0.2.0');
   }
 
   console.log('release checks passed');
