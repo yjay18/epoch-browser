@@ -89,12 +89,14 @@ function loopback(handler) {
   const fetch = async (input, init) => {
     const url = String(input);
     calls.push(url);
-    assert.equal(init.redirect, url.startsWith(blob) ? 'error' : 'manual');
+    const strict = url.startsWith(blob) || url.startsWith(assetBase);
+    assert.equal(init.redirect, strict ? 'error' : 'manual');
     assert.equal(init.credentials, 'omit');
     assert.equal(init.referrerPolicy, 'no-referrer');
     assert.equal(init.headers, undefined);
     assert.ok(init.signal instanceof AbortSignal);
     const [status, body, location] = handler(url, calls.length);
+    if (strict && location) throw new TypeError('redirect refused');
     const server = http.createServer((req, res) => {
       res.writeHead(status, location ? { Location: location } : {});
       res.end(body);
@@ -170,13 +172,14 @@ async function transports() {
     [tag, asset.replace('.com/', '.com:4433/')], [tag, asset.replace('release-assets', 'objects')],
     [tag, asset, asset, asset], [tag, asset, 'https://foreign.test/'], [tag, tag, tag, tag]
   ];
+  const refusedHop = e => /redirect/.test(e.message + ' ' + e.cause?.message);
   for (const chain of refused) {
     const fixture = loopback((url, n) => [302, '', chain[n - 1]]);
-    await assert.rejects(U.requestFeed(winFile, regular, 64, false, fixture.fetch), /redirect/);
+    await assert.rejects(U.requestFeed(winFile, regular, 64, false, fixture.fetch), refusedHop);
     assert.ok(fixture.calls.length <= Math.min(4, chain.length));
   }
   const redirect = loopback(() => [302, '', tag]);
-  await assert.rejects(U.requestFeed(winFile, blob, 64, false, redirect.fetch), /redirect/);
+  await assert.rejects(U.requestFeed(winFile, blob, 64, false, redirect.fetch), refusedHop);
   assert.equal(redirect.calls.length, 1);
   await assert.rejects(U.requestFeed(winFile, regular, 64, false, async () => ({ redirected: true })), /redirect/);
   await assert.rejects(U.requestFeed(winFile, regular, 64, false, async () => ({ url: 'https://other.test/' })), /redirect/);

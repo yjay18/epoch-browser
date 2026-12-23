@@ -39,7 +39,7 @@ function upgradeUrl(P, url) {
 // After a main-frame load fails with a connection or certificate error, Epoch asks Apple's check page over plain http, as
 // macOS does; any answer but its "Success" means a sign-in page is in the way. That tab then opens it, with upgrades
 // paused for the tab until the check passes again. Tests replace the check and the page (setPortal); null turns it off.
-let portal = { url: 'http://captive.apple.com/hotspot-detect.html', fetch: (...a) => require('electron').net.fetch(...a) };
+let portal = { url: 'http://captive.apple.com/hotspot-detect.html', fetch: (...a) => fetch(...a) }; // http.js: a sign-in page often answers with a redirect, which net.fetch reports as an error
 const portalTabs = new WeakSet();
 let probe = null, probedAt = 0, lastCaptive = false;
 function setPortal(p) { portal = p; probe = null; probedAt = 0; lastCaptive = false; }

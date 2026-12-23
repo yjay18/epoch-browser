@@ -967,6 +967,7 @@
         "test/probe-1password.js",
         "test/probe-cloudflare.js",
         "test/prompt-cache.js",
+        "test/real-feed.js",
         "test/real-keys-app.js",
         "test/real-keys-realtime.js",
         "test/real-keys.js",
@@ -4906,6 +4907,16 @@
         {"kind": "amends", "target": "191", "scope": "A question under auto-hide brings out its row and not the side bar"},
         {"kind": "amends", "target": "308", "scope": "On the Mac the rail is 232 px wide, 72 px collapsed, and has the window's whole height"},
         {"kind": "amends", "target": "432", "scope": "The rest of the top row joins the address in the side bar"}
+      ]
+    },
+    "455": {
+      "summary": "Hand a redirect back as an answer, so updates, calendar feeds and Wi-Fi sign-in checks work through Electron",
+      "areas": ["build-install", "providers-spend", "privacy-blocking", "dashboards-widgets", "storage-import-recovery", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "55", "scope": "A redirect read by the caller settles the request before Electron's own error"},
+        {"kind": "amends", "target": "75-integration", "scope": "A redirect that passed the address check is handed over"},
+        {"kind": "amends", "target": "188", "scope": "The Wi-Fi sign-in check asks through Epoch's own fetch"},
+        {"kind": "amends", "target": "443", "scope": "The update file streams from GitHub's file host, and publishing ends with a check on the real network"}
       ]
     },
     "454": {

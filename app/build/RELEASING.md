@@ -111,6 +111,16 @@ draft and tag manually before proceeding. A maintainer publishes the reviewed
 draft by hand, marking regular releases as **Latest**. Never publish an
 unverified draft.
 
+Then let Epoch's own code read the live release, naming the version you
+published:
+
+```sh
+test/electron-lock.sh ./node_modules/.bin/electron test/real-feed.js 0.2.1
+```
+
+It must end with `real feed ok`. A browser, `curl` and plain Node handle
+GitHub's redirects differently, so they cannot show that updates arrive.
+
 ### Early access
 
 Add `--early` for a pre-release draft. A maintainer must first place the

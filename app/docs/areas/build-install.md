@@ -16,6 +16,8 @@ Preserve fuses, notarization and Team ID/update gates. MCP names never substitut
 
 ## Current rules
 
+§455. After publishing, `test/real-feed.js` reads the live release with Epoch’s own network code. A copy of 0.2.0 cannot see updates and needs one download by hand.
+
 §454. An update renames whole apps and never touches the inside of one: macOS refuses a script that runs after Epoch has quit. Every set-aside name starts with a dot, or the Dock follows the old version. The same goes for a hand install.
 
 §449. The update manifest keeps a two-minute limit and the app download an hour. An owner reads one plain line; the cause goes to the update history and the release tool. The Windows uninstaller also removes electron-builder’s leftover installer copy.

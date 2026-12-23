@@ -41,15 +41,16 @@ function responseGuards(ses) {
 /** redirect:'manual' through Chromium: never follows a hop until the caller has checked its response. */
 function manual(net, ses, input, init) {
   return new Promise((resolve, reject) => {
-    const q = net.request({ url: String(input), method: init.method || 'GET', session: ses, redirect: 'manual', credentials: 'omit', ...(init.validateIP ? { cache: 'no-store' } : {}) });
-    const sig = init.signal; let stopped = false, guard, release;
+    const cache = init.validateIP ? 'no-store' : init.cache;
+    const q = net.request({ url: String(input), method: init.method || 'GET', session: ses, redirect: 'manual', credentials: 'omit', ...(cache && { cache }) });
+    const sig = init.signal; let stopped = false, hop = false, guard, release;
     const verified = init.validateIP ? new Promise(r => { release = r; }) : Promise.resolve(true);
     const cleanup = () => { sig?.removeEventListener('abort', onAbort); guard?.dispose(); };
     const abort = () => { try { q.abort(); } catch {} };
     const fail = error => { if (stopped) return; stopped = true; cleanup(); release?.(false); reject(error); abort(); };
     const onAbort = () => fail(sig.reason);
     const finish = async response => { if (!await verified || stopped) return; stopped = true; cleanup(); resolve(response); };
-    q.on('error', fail);
+    q.on('error', error => { if (!hop) fail(error); });
     for (const [k, v] of headerPairs(init.headers)) q.setHeader(k, v);
     if (init.validateIP) {
       guard = responseGuards(ses).add({ url: String(input), check: init.validateIP, verified(valid) {
@@ -59,7 +60,9 @@ function manual(net, ses, input, init) {
     }
     if (sig) { if (sig.aborted) return onAbort(); sig.addEventListener('abort', onAbort, { once: true }); }
     q.on('redirect', (status, _method, url) => {
-      // No followRedirect: Chromium cancels this hop even if WebRequest verification arrives later.
+      // No followRedirect: Chromium cancels this hop even if WebRequest verification arrives later. Electron then reports
+      // its own "Redirect was cancelled" error, which must not beat the answer (ARCHITECTURE.md 455).
+      hop = true;
       finish(new Response(null, { status, headers: { location: url } }));
     });
     q.on('response', r => {

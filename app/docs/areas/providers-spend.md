@@ -16,6 +16,8 @@ Never log credentials or raw sensitive responses. Bind approval to provider/mode
 
 ## Current rules
 
+§455. In `http.js`, a redirect read with `redirect: 'manual'` settles the request. Electron’s own “Redirect was cancelled” error follows every one and is ignored.
+
 §448. The spending and step cards name `gone: 'stop'`, so a task with no window to ask in ends. A model refresh started from Welcome sends open Settings pages `keys:update` once the models are in.
 
 §445. Keep recommended models and estimated prices current, and give every recommended paid model its own row in `EST`. A saved estimate is recalculated from that table; prices the owner set or a provider reported stand. Send `CommandCode-Session-Id` and `x-opencode-session` only to their own providers, through `sessionHeaders`. Pass short output caps through `reasoning.room`, and reserve that larger figure in the spending gate.

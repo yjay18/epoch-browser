@@ -169,7 +169,8 @@ async function requestFeed(url, feed, max, json = false, fetchImpl = fetch) {
   const failed = cause => Object.assign(new Error(json ? "Couldn't check for updates" : "Couldn't download the update"), { cause });
   let response;
   for (let hops = 0; ; hops++) {
-    response = await fetchImpl(u, { redirect: github ? 'manual' : 'error', credentials: 'omit', referrerPolicy: 'no-referrer', signal })
+    // The last host never redirects: 'error' streams the body, so the size limit below stops it while it arrives.
+    response = await fetchImpl(u, { redirect: github && u.origin !== GITHUB_ASSET_ORIGIN ? 'manual' : 'error', credentials: 'omit', referrerPolicy: 'no-referrer', signal })
       .catch(e => { throw failed(e); });
     if (response.redirected || (response.url && response.url !== u.href)) {
       await response.body?.cancel();

@@ -16074,3 +16074,18 @@ The swap itself is unchanged. It depends on two macOS rules that are easy to bre
 2. **Names that start with a dot.** The Dock follows an app that moves, unless its new name starts with a dot, it goes to the Trash, or it is gone. The icon then takes the other app with the same identifier. The kept copy, `.Epoch-update-<id>.app.old`, and a failed one need their dot, or the Dock would open the old version.
 
 Node coverage: `node updates.js` (every name the updater gives a set-aside app starts with a dot).
+
+## 455. A redirect Epoch reads itself is an answer, not an error
+
+Amends §55, §75, §188 and §443.
+
+The first public build, 0.2.0, could not see updates. GitHub answers the update address with a redirect, which Epoch reads itself to check where it leads. Electron cancels a redirect that nobody follows and reports that as an error of its own. Since §75 the answer has waited for the address check, so the error always came first. Calendar feeds that redirect failed the same way, and a Wi-Fi sign-in page that redirects was taken for being offline.
+
+1. **The redirect settles the request (`http.js` `manual`).** Any error after it is Electron's own and is ignored. The address check still has to pass before the answer is handed over, and the caller's time limit still ends the wait.
+2. **The Wi-Fi check asks through Epoch's own `fetch` (`https-only.js`).** Electron's `net.fetch` rejects a redirect it was told not to follow.
+3. **The update itself streams (`updates.js` `requestFeed`).** GitHub's file host never redirects, so that last request refuses redirects instead of reading them. The size limit stops a file while it arrives, and a 136 MB update needs about half the memory.
+4. **A published release is read by the app (`test/real-feed.js`).** The offline stand-ins answered as Node does, which hands a redirect over, so every test passed. They now behave as Electron does, and publishing ends with this check.
+
+A copy of 0.2.0 cannot update itself and needs one download by hand.
+
+Node coverage: `wave4-fixes.js`, `wave3-guard.js`, `github-feed.js`. Hidden coverage: `w4sources`. By hand, on the real network: `real-feed.js`.

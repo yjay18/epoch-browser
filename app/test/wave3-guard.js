@@ -399,7 +399,9 @@ fs.mkdirSync(A.dir); fs.mkdirSync(B.dir);
     assert.deepEqual(failures, [], 'all seven security regressions pass');
 
     { // §188: Wi-Fi sign-in: a check page that does not say Success opens the sign-in page in the failed tab, with upgrades paused there
-      const H = require('../https-only'), calls = [];
+      const H = require('../https-only'), calls = [], ownFetch = globalThis.fetch;
+      globalThis.fetch = async (u, o) => { calls.push(o.redirect); return new Response(null, { status: 302 }); };
+      try { assert.equal(await H.captive(), true, 'by default it asks through http.js, which can read a redirect'); assert.deepEqual(calls.splice(0), ['manual']); } finally { globalThis.fetch = ownFetch; }
       const fake = (status, body) => ({ url: 'http://portal.test/check', fetch: async u => { calls.push(u); return { status, text: async () => body }; } });
       H.setPortal(fake(200, '<HTML><BODY>Success</BODY></HTML>')); assert.equal(await H.captive(), false);
       assert.equal(await H.captive(), false); assert.equal(calls.length, 1, 'one check per 15 seconds');

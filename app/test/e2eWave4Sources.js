@@ -18,6 +18,10 @@ module.exports=async({check,until,tabs,W,loaded,P0,mainExports,invoke})=>{
   check('Sources Chromium rejects a private redirect hop without following',refused&&seen.length>0&&seen.every(ip=>!!require('node:net').isIP(ip||'')&&A.privateHost(ip))&&!guardHits.includes('/guard-target'),seen);
   seen.length=0;const permitted=await globalThis.fetch(guardURL+'/guard-allowed',{redirect:'manual',signal:AbortSignal.timeout(5000),validateIP:ip=>{seen.push(ip);return !!require('node:net').isIP(ip||'');}});
   check('Sources Chromium guard permits an injected local fixture',permitted.status===200&&seen.length>0&&A.privateHost(seen[0]));
+  for(const [name,guard]of [['a plain',{}],['an allowed',{validateIP:ip=>!!require('node:net').isIP(ip||'')}]]){
+   const hop=await globalThis.fetch(guardURL+'/guard-redirect',{redirect:'manual',signal:AbortSignal.timeout(5000),...guard}).then(r=>[r.status,r.headers.get('location')],e=>[e.message]);
+   check('455 Chromium hands '+name+' redirect back without following it',hop[0]===302&&hop[1]===guardURL+'/guard-target'&&!guardHits.includes('/guard-target'),hop);
+  }
   const settings=tabs.openSettings();made.push(settings);await loaded(settings);const C=js=>W(settings).executeJavaScript(js,true);await C(`openSettingsSection('accounts');true`);
   for(const [index,input]of fx.inputs.entries()){
    await C(`(()=>{const a=${JSON.stringify(input)};document.getElementById('accountAdd').click();document.getElementById('accountKind').value=a.kind;document.getElementById('accountKind').dispatchEvent(new Event('change'));document.getElementById('accountLabel').value=a.label;document.getElementById('accountSecret').value=a.secret;if(a.settings)for(const [k,id]of [['host','accountHost'],['port','accountPort'],['username','accountUsername'],['preset','accountPreset']])document.getElementById(id).value=a.settings[k];document.getElementById('accountForm').requestSubmit();return true;})()`);

@@ -10,7 +10,8 @@ function chromium(){
  const bind=q=>{const d={id:q.id,url:q.opts.url,requestHeaders:q.headers};q.opts.session.hooks.onBeforeSendHeaders(d,r=>{a.ok(!r.cancel);q.wireHeaders=r.requestHeaders;});a.ok(!Object.keys(q.wireHeaders).some(k=>/epoch-response-guard/i.test(k)),'nonce is stripped before the network');};
  const ip=(q,address,event='onResponseStarted')=>q.opts.session.hooks[event]({id:q.id,url:q.opts.url,ip:address});
  const body=q=>{const r=new EventEmitter();r.statusCode=200;r.headers={};q.emit('response',r);r.emit('data',Buffer.from('safe body'));r.emit('end');};
- return {api,sessions,requests,bind,ip,body};
+ const hop=(q,url)=>{q.emit('redirect',302,'GET',url);q.emit('error',Error('Redirect was cancelled'));}; // Electron reports a hop nobody follows as an error (§455)
+ return {api,sessions,requests,bind,ip,body,hop};
 }
 (async()=>{let P,Pi;const originalOf=A.of,oldInterval=global.setInterval;try{
  // The actual Chromium endpoint wins over a public preflight DNS answer, independently for concurrent reads.
@@ -22,8 +23,10 @@ function chromium(){
  const first=globalThis.fetch('https://calendar.example.test/shared',{redirect:'manual',validateIP:check}),q1=net.requests.at(-1);net.bind(q1);
  const second=globalThis.fetch('https://calendar.example.test/shared',{redirect:'manual',validateIP:check}),q2=net.requests.at(-1);net.bind(q2);const refused=a.rejects(second,/Source unavailable/);net.ip(q2,'127.0.0.1');net.body(q2);net.body(q1);let resolved=false;first.then(()=>resolved=true);await Promise.resolve();a.equal(resolved,false,'a body cannot escape before its own IP evidence');net.ip(q1,'93.184.216.34');a.equal(await (await first).text(),'safe body');await refused;a.equal(q1.aborted,false);
  // A redirect itself needs an allowed IP; its target is fetched separately and checked again.
- const redirect=globalThis.fetch('https://calendar.example.test/start',{redirect:'manual',validateIP:check}),rq=net.requests.at(-1);net.bind(rq);rq.emit('redirect',302,'GET','https://calendar.example.test/next');net.ip(rq,'93.184.216.34','onBeforeRedirect');a.equal((await redirect).status,302);
- const rebound=globalThis.fetch('https://calendar.example.test/next',{redirect:'manual',validateIP:check}),bq=net.requests.at(-1);net.bind(bq);const denied=a.rejects(rebound,/Source unavailable/);net.ip(bq,'169.254.169.254','onBeforeRedirect');bq.emit('redirect',302,'GET','https://calendar.example.test/last');await denied;a.equal(bq.aborted,true);a.equal(typeof bq.followRedirect,'undefined');
+ const redirect=globalThis.fetch('https://calendar.example.test/start',{redirect:'manual',validateIP:check}),rq=net.requests.at(-1);net.bind(rq);net.hop(rq,'https://calendar.example.test/next');net.ip(rq,'93.184.216.34','onBeforeRedirect');a.equal((await redirect).status,302);
+ const rebound=globalThis.fetch('https://calendar.example.test/next',{redirect:'manual',validateIP:check}),bq=net.requests.at(-1);net.bind(bq);const denied=a.rejects(rebound,/Source unavailable/);net.ip(bq,'169.254.169.254','onBeforeRedirect');net.hop(bq,'https://calendar.example.test/last');await denied;a.equal(bq.aborted,true);a.equal(typeof bq.followRedirect,'undefined');
+ const plain=globalThis.fetch('https://portal.example.test/',{redirect:'manual',cache:'no-store'}),pq=net.requests.at(-1);net.hop(pq,'https://portal.example.test/sign-in');const seen=await plain;a.deepEqual([seen.status,seen.headers.get('location'),pq.opts.cache],[302,'https://portal.example.test/sign-in','no-store']);
+ const cut=globalThis.fetch('https://portal.example.test/',{redirect:'manual'}),cq=net.requests.at(-1),gone=a.rejects(cut,/offline/);cq.emit('error',Error('offline'));await gone;
  await H.fresh();const fresh=globalThis.fetch('https://calendar.example.test/fresh',{redirect:'manual',validateIP:check}),fq=net.requests.at(-1);net.bind(fq);net.ip(fq,'2606:4700:4700::1111');net.body(fq);a.equal((await fresh).status,200);a.equal(fq.opts.session.partition,'epoch-http-1');a.equal(fq.opts.cache,'no-store');
  a.equal(await (await globalThis.fetch('https://provider.example.test/')).text(),'unguarded','other HTTP clients retain session.fetch');globalThis.fetch=realFetch;
  await profiles.init(root);require('../plugins').init(root);P=profiles.fallback();
