@@ -69,8 +69,8 @@ function styles() {
 }
 async function wire() {
   const now = Date.now;
-  let time = now();
-  Date.now = () => time;
+  let time = performance.now();
+  performance.now = () => time;
   try {
     for (const model of config.LIVE_MODELS) {
       saved.liveModel = model;
@@ -104,10 +104,19 @@ async function wire() {
     }
     const before = total(), r = await connect();
     await media.realtimeHangup(P, r); near(total() - before, .09 / 4);
+    // §457: a changed clock bills nothing; a Mac that slept bills up to 30 s after the page last answered
+    for (const [skip, slept] of [[() => { Date.now = () => now() + 8 * 3600000; }, 15], [() => { time += 8 * 3600000; }, 30]]) {
+      const start = total(), call = await connect();
+      await media.realtimeUsage(P, { callId: call.callId, usage: { kind: 'speech' } });
+      if (slept === 15) time += 15000;
+      skip(); await media.realtimeHangup(P, call); near(total() - start, .09 * slept / 60);
+      Date.now = now;
+    }
     near(live.tokens('gpt-live-1.2', { input: 300000, cached: 0, output: 1000 }).usd, .06075);
     near(live.clock('gpt-live-1.2', false, 0).cost(5000), .05 / 4);
     near(live.clock('gpt-live-1.2', false, 0).cost(60000), .05);
-  } finally { Date.now = now; }
+    near(live.clock('gemini-live-duplex-1', false, 25000.2).cost(40000.2), .09 / 4); // 14999.999999999996 ms are 15 s
+  } finally { Date.now = now; delete performance.now; }
 }
 async function authority() {
   const handlers = {}, sender = Object.assign(new EventEmitter(), { send() {}, isDestroyed: () => false });

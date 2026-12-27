@@ -49,14 +49,14 @@ async function connect(e, setup, offer, signal, validId, validSdp) {
   return answer;
 }
 
-// Use a main clock even when no events arrive. Provider snapshots are cumulative, never additive.
+// Use a main clock (performance.now, never the wall clock) even when no events arrive. Provider snapshots are cumulative, never additive.
 function clock(model, standby, started) {
   const rate = prices[model], google = model === 'gemini-live-duplex-1';
   let paused = !google && standby, changed = started, idle = 0, seconds = 0, spoke = false;
   return {
     update(u) {
       if (u.kind === 'standby' && standby && typeof u.paused === 'boolean') {
-        const now = Date.now();
+        const now = performance.now();
         if (paused) idle += Math.max(0, now - changed);
         paused = u.paused; changed = now;
       } else if (u.kind === 'duration' && Number.isFinite(u.seconds) && u.seconds >= 0 && u.seconds <= 7260) {
@@ -66,7 +66,7 @@ function clock(model, standby, started) {
       return true;
     },
     cost(now, final) {
-      const elapsed = Math.max(seconds, Math.floor((now - started) / 1000));
+      const elapsed = Math.max(seconds, Math.floor(Math.round(now - started) / 1000)); // the clock has fractions: 20 s may read 19999.999…
       const quiet = Math.min(elapsed, (idle + (paused ? Math.max(0, now - changed) : 0)) / 1000);
       // OpenAI credits its initial 15 seconds. Google applies a minimum only without conversation.
       const minimum = google ? (final && !spoke ? 15 : 0) : standby ? 0 : 15;

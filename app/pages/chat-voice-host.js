@@ -195,7 +195,10 @@
             else { cost = Math.max(cost, r.usd || 0); costPaint(); }
           }).catch(() => { if (g === epoch) stop(); });
         }, 1000);
-      } catch { if (g === epoch) { status('Realtime could not connect', true); stop(); } }
+      } catch (e) { // §457: a microphone the system refuses is not a connection fault
+        if (g !== epoch) return;
+        status(e?.name === 'NotAllowedError' ? 'Microphone unavailable · check system privacy settings' : ['NotFoundError', 'NotReadableError'].includes(e?.name) ? 'Microphone unavailable' : 'Realtime could not connect', true); stop();
+      }
     }
     async function setMic(on) {
       if (!client || connecting || on && unavailable()) return;

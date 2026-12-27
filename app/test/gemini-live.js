@@ -166,8 +166,8 @@ async function voice() {
     ws.emit({ goAway: { timeLeft: '1s' } }); await tick(); assert(ws.closed && !authority.active(sender));
     assert(!(await invoke('audio', { audio: Buffer.alloc(32) })).ok);
     assert((await connect()).ok); sender.emit('did-start-navigation'); assert(sockets.at(-1).closed);
-    const limit = await connect(); Date.now = () => now() + 61000;
-    assert.equal((await media.realtimeCheck(P, limit)).error, 'cap'); Date.now = now;
+    const limit = await connect(), later = performance.now() + 61000; performance.now = () => later;
+    assert.equal((await media.realtimeCheck(P, limit)).error, 'cap'); delete performance.now;
     assert(sockets.at(-1).closed && !authority.active(sender));
     assert((await connect()).ok); capped = true; sockets.at(-1).emit({ usageMetadata }); await tick(); capped = false;
     assert(sockets.at(-1).closed && !authority.active(sender));
@@ -186,7 +186,7 @@ async function voice() {
     const last = await connect(); assert((await handlers['media:realtime-hangup'](last, meta)).ok);
     assert(!authority.active(sender) && sockets.at(-1).closed && win.listenerCount('hide') === 0);
     assert(gates.every(g => g.provider === 'gemini' && g.stopOnCap));
-  } finally { Date.now = now; chat.of = original; await authority.stopSender(sender); }
+  } finally { Date.now = now; delete performance.now; chat.of = original; await authority.stopSender(sender); }
 }
 async function playback() {
   const nodes = [], context = { currentTime: 1, createBuffer(channels, size, rate) {

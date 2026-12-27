@@ -493,14 +493,18 @@ function realtimeUsageCost(model, u) {
     || names.some(k => !Number.isSafeInteger(u[k]) || u[k] < 0 || u[k] > 10000000)) return null;
   return names.reduce((sum, k) => sum + u[k] * rates[k] / 1e6, 0);
 }
+// §457: a call is timed by the computer's running clock, so setting the time bills nothing, and never past the moment it
+// must have ended: its own time limit, or 30 s after its page last answered (a Mac that slept through it).
+const LOST_MS = 30000;
 function accrueRealtime(P, s, final = false) {
+  const now = Math.min(performance.now(), s.until, s.heartbeat + LOST_MS);
   if (s.clock) {
-    const time = Math.max(s.time, s.clock.cost(Date.now(), final));
+    const time = Math.max(s.time, s.clock.cost(now, final));
     if (time > s.time) record(P, { feature: 'voice' }, s.model, time - s.time, { provider: s.provider });
     s.time = time; s.usd = time + s.reported;
     return;
   }
-  const floor = Math.max(0, Date.now() - s.started) / 60000 * PRICES.realtime[s.model].floorPerMin;
+  const floor = Math.max(0, now - s.started) / 60000 * PRICES.realtime[s.model].floorPerMin;
   const total = s.provider === 'gemini' && s.reported ? Math.max(s.usd, s.reported) : Math.max(s.usd, floor, s.reported), delta = total - s.usd;
   s.usd = total;
   if (delta > 0) record(P, { feature: 'voice' }, s.model, delta, { provider: s.provider });
@@ -513,7 +517,7 @@ function realtimeAudio(P, callId, audio, activity) {
   return s.fake || s.connection.append(audio) ? { ok: true } : failure('api');
 }
 function startRealtime(P, id, model, { fake = false, onEnd, endpoint, connection, standby } = {}) {
-  const started = Date.now(), s = { profile: P.id, model, provider: config.provider(model), mode: 'realtime', connection, seen: new Map(), reported: 0, usd: 0, started, heartbeat: started,
+  const started = performance.now(), s = { profile: P.id, model, provider: config.provider(model), mode: 'realtime', connection, seen: new Map(), reported: 0, usd: 0, started, heartbeat: started,
     until: started + (settings(P).realtimeMaxMinutes || 30) * 60000, fake, onEnd, endpoint };
   if (config.LIVE_MODELS.includes(model)) {
     s.mode = 'live'; s.time = 0; s.clock = duplex.clock(model, standby, started);
@@ -562,7 +566,7 @@ function realtimeHeartbeat(P, { callId } = {}) {
   if (!s || s.profile !== P?.id) return failure('bad-input');
   if (!require('./settings-store').aiOn()) { void endRealtime(P, callId, require('./settings-store').AI_OFF); return require('./settings-store').AI_OFF; }
   if (P?.incognito && !require('./incognito').aiOn(P)) { void endRealtime(P, callId, PRIVATE_AI_OFF); return PRIVATE_AI_OFF; }
-  s.heartbeat = Date.now(); return { ok: true, usd: s.usd };
+  s.heartbeat = performance.now(); return { ok: true, usd: s.usd };
 }
 async function realtimeCheck(P, { callId } = {}) {
   if (!require('./settings-store').aiOn()) return endRealtime(P, callId, require('./settings-store').AI_OFF);
@@ -573,8 +577,8 @@ async function realtimeCheck(P, { callId } = {}) {
   if (s.checking) return s.checking;
   s.checking = (async () => {
     accrueRealtime(P, s);
-    if (Date.now() >= s.until) return endRealtime(P, callId, { ok: false, error: 'cap', message: 'Voice time limit reached' });
-    if (Date.now() - s.heartbeat >= 30000) return endRealtime(P, callId, { ok: false, error: 'api', message: 'Voice connection lost' });
+    if (performance.now() >= s.until) return endRealtime(P, callId, { ok: false, error: 'cap', message: 'Voice time limit reached' });
+    if (performance.now() - s.heartbeat >= LOST_MS) return endRealtime(P, callId, { ok: false, error: 'api', message: 'Voice connection lost' });
     const verdict = await deps().usage.capGate({ kind: 'chat', provider: s.provider, origin: 'Realtime', usd: pendingSpend(), profile: P, stopOnCap: true });
     return ['ok', 'continue'].includes(verdict) ? { ok: true, usd: s.usd } : endRealtime(P, callId, failure('cap'));
   })();

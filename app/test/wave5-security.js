@@ -101,7 +101,7 @@ async function secrets(root) {
 async function realtime() {
   const server = await create(), f = fixture(), realNow = Date.now, realInterval = global.setInterval, realClear = global.clearInterval;
   let now = 1000000, seq = 0, cap = Infinity; const timers = new Map(), ended = [], calls = [];
-  Date.now = () => now; global.setInterval = (fn, ms) => { const id = { n: ++seq, unref() {} }; timers.set(id, { fn, ms, due: now + ms }); return id; }; global.clearInterval = id => timers.delete(id);
+  Date.now = performance.now = () => now; global.setInterval = (fn, ms) => { const id = { n: ++seq, unref() {} }; timers.set(id, { fn, ms, due: now + ms }); return id; }; global.clearInterval = id => timers.delete(id);
   const total = () => f.rows.reduce((n, r) => n + r.usd, 0);
   f.value.usage.capGate = async q => { f.gates.push(q); return total() + q.usd >= cap ? 'stop' : 'ok'; };
   media._setDeps(f.value); media._setBase(server.base);
@@ -151,7 +151,7 @@ async function realtime() {
       a.equal(privEnded.length, 2);
       a.equal(timers.size, 0);
     } finally { incognito.setAi(Pi, false); }
-  } finally { for (const callId of calls) await media.realtimeHangup(P, { callId }); Date.now = realNow; global.setInterval = realInterval; global.clearInterval = realClear; media._setDeps(null); media._setBase(null); await server.close(); }
+  } finally { for (const callId of calls) await media.realtimeHangup(P, { callId }); Date.now = realNow; delete performance.now; global.setInterval = realInterval; global.clearInterval = realClear; media._setDeps(null); media._setBase(null); await server.close(); }
 }
 async function provenance(root) {
   const notes = require('../meeting-notes'), D = require('../dashboards'), context = require('../dashboard-context'), defaults = require('../dashboard-defaults');

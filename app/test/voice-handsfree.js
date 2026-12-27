@@ -463,17 +463,19 @@ async function checkClientAllowlists() {
 // The chat page's own half, with a stand-in document: it starts, survives the window hiding, and never fails in silence.
 async function checkVoiceHost() {
   const element = () => ({ style: {}, dataset: {}, hidden: false, textContent: '', append() {}, prepend() {}, before() {}, after() {}, remove() {}, setAttribute() {},
-    addEventListener() {}, querySelectorAll: () => [], contains: () => false, focus() {} });
+    addEventListener() {}, querySelectorAll: () => [], contains: () => false, focus() {}, pause() {} });
   const elements = {}, listeners = {}, on = {}, ended = [], states = [], statuses = [], muted = [];
   let confirm = { ok: true, confirmationToken: 't' }, connect = { ok: true, callId: 'call-1', keyPattern: 'sk-nothing' }, capabilities = { realtime: true, realtimeModel: 'gpt-realtime-2.1', isTest: true };
-  const document = { hidden: true, createElement: element, getElementById: id => elements[id] ||= element(), addEventListener: (name, fn) => { listeners[name] = fn; } };
+  const document = { hidden: true, body: element(), createElement: element, getElementById: id => elements[id] ||= element(), addEventListener: (name, fn) => { listeners[name] = fn; } };
   const window = { addEventListener() {}, epochPanelPresets: { addMasks() {}, symbol: () => '' }, EpochVoice: { createAudio: () => ({ active: () => false, stop() {}, start() {} }) },
     EpochRealtime: { create: () => ({ stop() {}, phase: () => 'listening', active: () => true, mute: on => { muted.push(on); } }) },
     epochMedia: { capabilities: async () => capabilities, confirm: async () => confirm, armMic: async () => ({ ok: true }), stop() {}, realtimeHangup() {}, realtimeVisible() {},
       realtimeConnect: async (...a) => { connect.args = a; return connect; }, realtimeState: async (_id, s) => { states.push(s); }, realtimeHeartbeat: async () => ({ ok: true }) },
     epochChat: { on: (name, fn) => { on[name] = fn; }, voiceState: async () => ({ settings: { voiceEngine: 'standard', pushToTalk: true } }), handsFreeEnded: async message => { ended.push(message); } } };
   const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'pages', 'chat-voice-host.js'), 'utf8');
-  vm.runInNewContext(source, { window, document, navigator: {}, queueMicrotask, setInterval: () => 0, clearInterval() {}, setTimeout, console });
+  let micError = '';
+  const navigator = { mediaDevices: { getUserMedia: async () => { throw Object.assign(new Error('x'), { name: micError }); } } };
+  vm.runInNewContext(source, { window, document, navigator, RTCPeerConnection: class { close() {} }, queueMicrotask, setInterval: () => 0, clearInterval() {}, setTimeout, console });
   const host = window.EpochVoiceHost.install({ legacy: { active: () => false, stop() {} }, input: element(), send() {}, cancelSend() {}, state() {}, chatId: () => '', status: text => statuses.push(text) });
   const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(setImmediate); };
   await host.ready;
@@ -499,6 +501,9 @@ async function checkVoiceHost() {
   window.epochMedia.realtimeConnect = async () => { throw Error('x'); }; await fails('Realtime could not connect');
   window.epochMedia.confirm = async () => { throw Error('x'); }; await fails('Realtime could not connect'); window.epochMedia.confirm = async () => confirm;
   capabilities = { ...capabilities, realtime: false }; await fails('Add an OpenAI or Gemini key in Settings › AI'); capabilities = { ...capabilities, realtime: true };
+  capabilities = { ...capabilities, isTest: false }; // §457: the real way in, up to the microphone
+  for (const [name, text] of [['NotAllowedError', 'Microphone unavailable · check system privacy settings'], ['NotFoundError', 'Microphone unavailable'], ['Error', 'Realtime could not connect']]) { micError = name; await fails(text); }
+  capabilities = { ...capabilities, isTest: true };
   window.epochMedia.realtimeConnect = async () => ({ ok: true, callId: 'call-2', keyPattern: 'x' });
   ended.length = 0; on['voice:handsfree']({ action: 'start' }); await settle(); assert(host.active());
   on['voice:realtime-ended']({ callId: 'call-2', message: 'Voice time limit reached' }); await settle();

@@ -278,6 +278,9 @@ async function ipcBoundaries() {
     const user = await C.voiceMessage({ role: 'user', text: 'Hello', realtime: true });
     const assistant = await C.voiceMessage({ chatId: user.chatId, role: 'assistant', text: 'Hi', realtime: true, model: 'gemini-live-1', tainted: true }); await C.queue;
     assert.equal(C._chats()[0].messages[1].provider, 'gemini');
+    const other = await C.voiceMessage({ role: 'user', text: 'Another chat', realtime: true }); assert.equal(C._chats()[0].id, other.chatId);
+    await C.voiceMessage({ chatId: user.chatId, role: 'user', text: 'Back here', realtime: true }); await C.queue;
+    assert.equal(C._chats()[0].id, user.chatId, '457: the chat spoken in moves to the front, so it is never the oldest one dropped');
     assert(user.ok && assistant.ok); assert.equal(C._chats()[0].model, require('../settings-store').DEFAULTS.ai.model, 'Realtime history keeps the normal typed-chat model'); assert.equal(C._chats()[0].messages[0].voice, 'realtime'); assert.equal(C._chats()[0].messages[1].tabTainted, true); assert.equal(C._chats()[0].messages[1].dashboardTainted, true); assert(!fs.existsSync(path.join(dir, 'chats.bin')), 'private voice transcript never persists'); C.dispose();
   } finally {
     await require('../voice-realtime').stopSender(sender); require('../chat-store')._setDeps({ settings: require('../settings-store') }); commands.inShell = original; actions.chatTurn = originalEdits; media._setDeps(null); fs.rmSync(dir, { recursive: true, force: true });
