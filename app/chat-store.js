@@ -578,7 +578,12 @@ function create(c = {}) {
         const r = await readSealed(file, deps().safe(), MAX_FILE);
         if (r.state === 'locked') { told('locked'); return; } // §457: so a backup hears that what is new is not in that file
         locked = false;
-        if (r.state === 'ok') { adopt(r.data); migratePick(r.data.pick); chats = purge(chats, retention()).sort((a, b) => b.at - a.at); emit('chat:update', { kind: 'list' }); }
+        if (r.state === 'ok') {
+          const never = retention() === 'never'; // §457: its file goes below, and this session's chats stay
+          adopt(never ? { pick: r.data.pick } : r.data); migratePick(r.data.pick);
+          if (!never) chats = purge(chats, retention()).sort((a, b) => b.at - a.at);
+          emit('chat:update', { kind: 'list' });
+        }
         else reset = r.state === 'reset';
       }
       if (retention() === 'never' || !chats.length) { fs.rmSync(file, { force: true }); told(''); return; }
@@ -1382,6 +1387,7 @@ function create(c = {}) {
           error ||
           paused ||
           ctrl.signal.aborted ||
+          reply.cut || // §457: at the chat's own limit; what came after it was never read
           res.stop === 'refusal' ||
           res.stop === 'max_tokens' ||
           !calls.length
@@ -2091,7 +2097,7 @@ if (require.main === module) {
         if (anth) {
           if (next.name) for (const [index, t] of [next, ...(next.more || [])].entries())
             w('data: ' + JSON.stringify({ type: 'content_block_start', index, content_block: { type: 'tool_use', id: index ? 'page_call_' + index : 'page_call', name: t.name, input: t.input } }) + '\n\n');
-          else for (const text of next.chunks || [next.text]) w('data: ' + JSON.stringify({ type: 'content_block_delta', delta: { type: 'text_delta', text } }) + '\n\n');
+          for (const text of next.chunks || (next.text == null ? [] : [next.text])) w('data: ' + JSON.stringify({ type: 'content_block_delta', delta: { type: 'text_delta', text } }) + '\n\n');
           if (next.usage) w('data: ' + JSON.stringify({ type: 'message_start', message: { usage: next.usage } }) + '\n\n');
           if (next.breaks) return res.end();
           w('data: ' + JSON.stringify({ type: 'message_delta', delta: { stop_reason: next.name ? 'tool_use' : 'end_turn' } }) + '\n\n');
@@ -2548,6 +2554,14 @@ if (require.main === module) {
       await C.queue;
       assert.equal((await handlers['chat:list']({})).store, 'ok');
       assert.equal(list().length, 4, 'unlocked: the two saved before and both new ones are kept');
+      { // §457: "never" while the file is locked: once it can be read it goes, and this session's chats stay
+        const four = fs.readFileSync(file); fakeSafe.deny = true; process.stderr.write = () => true;
+        try { await load(); } finally { process.stderr.write = write; }
+        settings.set('chat.retention', 'never');
+        await handlers['chat:send']({ provider: 'anthropic', model: 'claude-haiku-5-5', text: 'this session only' }); await C.queue; assert.ok(fs.existsSync(file));
+        fakeSafe.deny = false; assert.equal(await C.flush(), true); assert.deepEqual([list().length, fs.existsSync(file)], [1, false]);
+        settings.set('chat.retention', '7d'); await C.queue; fs.writeFileSync(file, four); await load(); assert.equal(list().length, 4);
+      }
       const seal = fakeSafe.encryptStringAsync; // a write that fails is told too, until one works
       fakeSafe.encryptStringAsync = async () => { throw Object.assign(new Error('full'), { code: 'ENOSPC' }); };
       process.stderr.write = () => true;
@@ -2695,6 +2709,10 @@ if (require.main === module) {
         const r = await C.send({ provider: 'anthropic', model: 'claude-haiku-5-5', text: 'What does this page say, again?' });
         assert.equal(r.ok, false); assert.match(r.message, /broke off/); assert.equal(reqs.length - n, 2); assert.equal(pageExecs - reads, 1);
         assert.deepEqual(spent.slice(billed).map(x => x.inTokens), [7000, 9000]);
+        // one that reaches the chat's own limit after it asked for a tool: kept as far as it came, and the tool never runs
+        const m = reqs.length, seen = pageExecs; pageScript.push({ name: 'read_page', input: {}, chunks: ['Long ', 'x'.repeat(MAX_REPLY)] });
+        const long = await C.send({ provider: 'anthropic', model: 'claude-haiku-5-5', text: 'What does this page say, at length?' }), kept = (await C.getChat(long.chatId)).chat.messages.at(-1);
+        assert.deepEqual([kept.text, kept.cut, reqs.length - m, pageExecs - seen], ['Long ', true, 1, 0]);
       }
 
       // Automatic context: real streaming tool rounds on both wire formats, no page execution for general questions.
