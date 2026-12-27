@@ -240,6 +240,7 @@ const PROBLEMS = {
   profiles:'Unlock all profiles to back up',
   tasks:'Waiting for agent tasks to finish',
   editors:'Finish editing or save changes in Notes and drawings',
+  stores:'History or chats could not be saved, so nothing was backed up',
   folder:'Check the backup folder and its permissions',
   space:'Free up space in the backup folder',
   size:'Backup exceeds 192 MB',
@@ -251,6 +252,7 @@ function problemOf(e) {
   if (e?.message === 'Unlock all profiles first') return 'profiles';
   if (e?.message === 'Finish agent work first') return 'tasks';
   if (e?.message === PROBLEMS.editors) return 'editors';
+  if (e?.message === PROBLEMS.stores) return 'stores';
   if (e?.message === 'Backup exceeds 192 MB' || e?.message === 'Archive is too large') return 'size';
   if (['EACCES','EPERM','ENOENT','ENOTDIR','EROFS'].includes(e?.code)) return 'folder';
   if (e?.code === 'ENOSPC' || e?.code === 'EDQUOT') return 'space';
@@ -296,7 +298,10 @@ function register(ctx, { safeStorage } = {}) {
     if (editors && ctx.windows && !await require('./docs').flushForBackup(ctx.windows())) throw new Error(PROBLEMS.editors);
     checkReady();
     ctx.saveSessions?.();
-    for (const P of profiles.list()) for (const name of ['history', 'bookmarks', 'chat-store', 'memories']) { const mod = require('./' + name); if (mod.of.has(P.id)) await mod.of(P).flush?.(); }
+    for (const P of profiles.list()) for (const name of ['history', 'bookmarks', 'chat-store', 'memories']) {
+      const mod = require('./' + name);
+      if (mod.of.has(P.id) && await mod.of(P).flush?.() === false) throw new Error(PROBLEMS.stores); // §457: an archive of the older file would pass for a new backup
+    }
   }
   const pick = async (pc, opts) => { const { dialog } = require('electron'); return pc.win() ? dialog.showOpenDialog(pc.win(), opts) : dialog.showOpenDialog(opts); };
   ctx.handle('backup:status', async (_, { profile }) => {

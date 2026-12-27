@@ -18,7 +18,7 @@ const stepSymbols = require('./data/chat-steps-symbols.json');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { writePrivate, readSealed } = require('./store');
+const { savePrivate, readSealed } = require('./store');
 const profiles = require('./profiles');
 
 const RETENTIONS = Object.freeze(['1d', '7d', '30d', 'forever', 'never']); // 'never' = do not save to disk at all
@@ -410,6 +410,7 @@ async function stream({ sel, key, system, messages, signal, onText, onWait = () 
     if (!res.ok) throw await httpError(res, sel, key);
     try { P().keyAccepted(sel.e.slot, sel.profile); } catch { /* a stale rejected mark is only cosmetic */ }
     const dec = new TextDecoder(), feed = sse(), rs = {};
+    let ended = false; // §457: the provider said why it stopped; a body that merely ends broke off, and its tool calls are not run
     try {
       for await (const chunk of res.body) {
         poke(); // any bytes: pings, thinking and signature deltas count as activity
@@ -431,7 +432,7 @@ async function stream({ sel, key, system, messages, signal, onText, onWait = () 
             if (j.type === 'message_delta') {
               if (j.usage && num(j.usage.output_tokens) !== undefined) out.outTokens = j.usage.output_tokens;
               if (j.usage) report(j.usage);
-              if (j.delta && j.delta.stop_reason) out.stop = j.delta.stop_reason;
+              if (j.delta && j.delta.stop_reason) { out.stop = j.delta.stop_reason; ended = true; }
             }
             if (j.type === 'message_stop') return out;
           } else {
@@ -442,7 +443,7 @@ async function stream({ sel, key, system, messages, signal, onText, onWait = () 
             if (c && c.delta && typeof c.delta.content === 'string') text = c.delta.content;
             const why = c && c.delta && (typeof c.delta.reasoning_content === 'string' ? c.delta.reasoning_content : typeof c.delta.reasoning === 'string' ? c.delta.reasoning : '');
             if (why && out.reasoning.length < MAX_REPLY) out.reasoning += why; // servers name it reasoning_content or reasoning
-            if (c && c.finish_reason) out.stop = c.finish_reason === 'length' ? 'max_tokens' : c.finish_reason === 'content_filter' ? 'refusal' : 'end_turn';
+            if (c && c.finish_reason) ended = true, out.stop = c.finish_reason === 'length' ? 'max_tokens' : c.finish_reason === 'content_filter' ? 'refusal' : 'end_turn';
             if (j.usage) { // reasoning counts as output: included in completion_tokens by OpenAI's rule, added when a server lists more apart
               const cap = v => (v === undefined ? v : Math.min(v, 1e9)); // a huge count is held at the ledger's ceiling, never zeroed
               const done = cap(num(j.usage.completion_tokens)), why = cap(num(j.usage.completion_tokens_details && j.usage.completion_tokens_details.reasoning_tokens)) || 0;
@@ -454,6 +455,7 @@ async function stream({ sel, key, system, messages, signal, onText, onWait = () 
           if (text && await onText(text) === false) return out;
         }
       }
+      if (!ended) throw fail('api', 'the stream broke off');
     } catch (e) {
       // the timers first: an aborted body throws Chromium's own AbortError ("The operation was aborted"), never ours
       if (signal.aborted) throw fail('stopped', 'stopped');
@@ -585,7 +587,7 @@ function create(c = {}) {
         if (!warned) { warned = true; process.stderr.write('chats not saved: the macOS Keychain is not available\n'); }
         return;
       }
-      writePrivate(file, await safe.encryptStringAsync(snapshot()));
+      savePrivate(file, await safe.encryptStringAsync(snapshot()));
       told('');
     }).catch(e => { process.stderr.write(`chats not saved: ${e.code || 'error'}\n`); told('unsaved'); }).finally(() => { writing--; });
     return queue;
@@ -1270,7 +1272,7 @@ function create(c = {}) {
               if (!(await gate())) throw fail('paused', 'Spending cap');
               let summary = '', result = {}, failure;
               try {
-                result = await stream({ sel: { ...sel, reasoning: 'low' }, key, system, messages: [{ role: 'user', content: source }], signal: ctrl.signal, session: chat.id, tools: [], maxTokens: Math.min(require('./reasoning').room(sel.model, 2000), maxOutput),
+                result = await stream({ sel: { ...sel, reasoning: 'low' }, key, system, messages: [{ role: 'user', content: source }], signal: ctrl.signal, session: chat.id, tools: [], usage: result, maxTokens: Math.min(require('./reasoning').room(sel.model, 2000), maxOutput),
                   onText: async d => { summary += d; if (!(await gate(summary))) throw fail('paused', 'Spending cap'); } });
                 if (result.stop !== 'end_turn' || result.tools?.length) throw fail('context-limit', 'Continue in a new chat');
               } catch (e) { failure = e; }
@@ -1327,12 +1329,14 @@ function create(c = {}) {
           reply.text += d;
           emit('chat:delta', { chatId: chat.id, messageId: reply.id, text: d });
         };
+        res = { inTokens: null, outTokens: null, stop: 'end_turn', reported: {} }; // §457: this request's own; a failed one must not count the one before it again
         try {
           res = await abortable(stream({
             sel,
             key,
             system: chatSystem,
             messages: wire,
+            usage: res,
             signal: ctrl.signal,
             session: chat.id,
             title: titleWanted,
@@ -1649,13 +1653,11 @@ function create(c = {}) {
   async function barSend(text, pageTabs = tabsOf(), extra = {}) { // extra: { selectionId } (§184: a sketch picture)
     await ready;
     if (barChatId && streams.has(barChatId)) return send({ chatId: barChatId, text }, pageTabs);
-    const cat = catalog(),
-      choice =
-        cat.pick ||
-        cat.providers
-          .filter(p => p.keySet && p.models.length)
-          .map(p => ({ provider: p.id, model: p.models[0].id }))[0];
-    if (!choice) return { ok: false, error: 'no-model', message: 'Choose a model in Chat' };
+    const cat = catalog(), keyed = cat.providers.filter(p => p.keySet);
+    // §457: as in Chat's model menu, a server on this computer is an option the owner picks, never the default
+    const first = keyed.find(p => !p.local && p.models.length), choice = cat.pick || (first && { provider: first.id, model: first.models[0].id });
+    if (!choice) return { ok: false, error: 'no-model', message: keyed.some(p => !p.local || (p.models.length && (p.refreshedAt || p.id === 'custom'))) ? 'Choose a model in Chat'
+      : cat.paidKey ? 'Choose a paid model in Settings › AI' : 'Add an API key in Settings › AI' };
     if (barChatId && !chats.some(c => c.id === barChatId)) barChatId = null;
     return send({ text, chatId: barChatId || undefined, ...choice, fromBar: true, ...(typeof extra.selectionId === 'string' ? { selectionId: extra.selectionId } : {}),
       ...(Array.isArray(extra.mentions) ? { mentions: extra.mentions } : {}) }, pageTabs); // §201: Compare tabs attaches the picked tabs
@@ -1725,7 +1727,8 @@ function create(c = {}) {
     Object.assign(message, { text, ...(realtime ? { voice: 'realtime' } : {}), ...(role === 'assistant' ? { provider: realtime ? require('./media-config').provider(model) : provider, model: realtime ? model : ai.model, usd, est: true } : {}) });
     if (tainted) message.tabTainted = message.dashboardTainted = true;
     if (done) delete message.streaming; else message.streaming = true;
-    chat.at = Date.now(); if (done) persist();
+    chat.at = Date.now(); if (chats[0] !== chat) chats = [chat, ...chats.filter(c => c !== chat)]; // §457: as a typed message does, so a chat in use is never the oldest one dropped
+    if (done) persist();
     if (broadcast) emit('chat:update', { kind: 'voice-transcript', chatId: chat.id, title: chat.title, message: pub(message) });
     return { ok: true, chatId: chat.id, messageId: message.id, title: chat.title, message: pub(message) };
   }
@@ -1909,7 +1912,8 @@ function create(c = {}) {
     confirmSchedule, voiceMessage, list, catalog, send, setLab, purgeNow, listView, historyView, stop, getChat, rename, remove, context, models, setModel, modeView, openLink, expand, collapse, setReasoning,
     _chats: () => chats,
     // 155: a close or backup waits for the encrypt-and-write in flight, but never more than five seconds
-    saving: () => writing > 0, flush: () => Promise.race([queue, new Promise(r => { setTimeout(r, 5000).unref?.(); })]),
+    saving: () => writing > 0, /** False when the latest chats are not on disk (§457: a backup refuses then). */
+    flush: () => Promise.race([queue, new Promise(r => { setTimeout(r, 5000).unref?.(); })]).then(() => !writing && !unsaved),
     dispose() { schedules.clear(); restyleReviews.clear(); for (const s of streams.values()) s.abort(); offSettings(); live.delete(inst); } };
   live.add(inst);
   return inst;
@@ -2087,6 +2091,8 @@ if (require.main === module) {
           if (next.name) for (const [index, t] of [next, ...(next.more || [])].entries())
             w('data: ' + JSON.stringify({ type: 'content_block_start', index, content_block: { type: 'tool_use', id: index ? 'page_call_' + index : 'page_call', name: t.name, input: t.input } }) + '\n\n');
           else for (const text of next.chunks || [next.text]) w('data: ' + JSON.stringify({ type: 'content_block_delta', delta: { type: 'text_delta', text } }) + '\n\n');
+          if (next.usage) w('data: ' + JSON.stringify({ type: 'message_start', message: { usage: next.usage } }) + '\n\n');
+          if (next.breaks) return res.end();
           w('data: ' + JSON.stringify({ type: 'message_delta', delta: { stop_reason: next.name ? 'tool_use' : 'end_turn' } }) + '\n\n');
         } else {
           if (next.name) w('data: ' + JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'page_call', function: { name: next.name, arguments: JSON.stringify(next.input) } }] }, finish_reason: 'tool_calls' }] }) + '\n\n');
@@ -2189,9 +2195,14 @@ if (require.main === module) {
           await assert.rejects(drive(run().p), e => e.code === 'timeout' && /did not respond within 0\.6 s/.test(e.message));
           assert.equal(tries, 1, 'the first-response deadline also bounds a pending header attempt');
           // A role-only OpenAI event is not output; neither it nor pings extend the first wait.
-          globalThis.fetch = async (_u, init) => sseOf([[0, 'data: {"choices":[{"delta":{"role":"assistant"}}]}\n\n'], [300, 'data: {"choices":[{"delta":{"content":"ok"}}]}\n\n']], init.signal);
+          globalThis.fetch = async (_u, init) => sseOf([[0, 'data: {"choices":[{"delta":{"role":"assistant"}}]}\n\n'], [300, 'data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\n']], init.signal);
           const openai = run({ sel: { ...sel, route: 'openai', e: { chat: 'https://example.test/v1/chat/completions' } } });
           await drive(openai.p); assert.deepEqual(openai.texts, ['ok']);
+          // §457: a body that ends without the provider's own end broke off, on either wire; what was said is kept by the caller
+          for (const [extra, first] of [[{}, start + text('half')], [{ sel: { ...sel, route: 'openai', e: { chat: 'https://example.test/v1/chat/completions' } } }, 'data: {"choices":[{"delta":{"content":"half"}}]}\n\n']]) {
+            globalThis.fetch = async (_u, init) => sseOf([[0, first]], init.signal);
+            r = run(extra); await assert.rejects(drive(r.p), e => e.code === 'api' && e.message === 'the stream broke off'); assert.deepEqual(r.texts, ['half']);
+          }
           // Stop works while waiting
           const ac = new AbortController(); globalThis.fetch = async (_u, init) => hang(init);
           const p = stream({ sel, key: 'k', system: 's', messages: [], signal: ac.signal, onText: () => {} }); setTimeout(() => ac.abort(), 30);
@@ -2533,9 +2544,9 @@ if (require.main === module) {
       const seal = fakeSafe.encryptStringAsync; // a write that fails is told too, until one works
       fakeSafe.encryptStringAsync = async () => { throw Object.assign(new Error('full'), { code: 'ENOSPC' }); };
       process.stderr.write = () => true;
-      try { C.saveViewer(C._chats()[0].id, ['https://full.test/']); await C.flush(); } finally { process.stderr.write = write; fakeSafe.encryptStringAsync = seal; }
+      try { C.saveViewer(C._chats()[0].id, ['https://full.test/']); assert.equal(await C.flush(), false, 'a backup hears that the newest chats are not on disk'); } finally { process.stderr.write = write; fakeSafe.encryptStringAsync = seal; }
       assert.equal((await handlers['chat:list']({})).store, 'unsaved');
-      C.saveViewer(C._chats()[0].id, ['https://room.test/']); await C.flush();
+      C.saveViewer(C._chats()[0].id, ['https://room.test/']); assert.equal(await C.flush(), true);
       assert.equal((await handlers['chat:list']({})).store, 'ok');
       // 155: the size guard counts bytes, the owner is told once when the oldest chats stop being saved, flush waits for the write
       const told = [], plain = async () => (await fakeSafe.decryptStringAsync(fs.readFileSync(file))).result;
@@ -2668,6 +2679,15 @@ if (require.main === module) {
         const next = reqs.slice(nextAt).find(r => r.body.tools)?.body;
         assert.ok(!JSON.stringify(next.system).includes(require('./docs-tools').NOTES_INSTRUCTIONS), 'moving into Notes after Send grants nothing');
         await C.remove(result.chatId); store.remove(note.id); store.remove(other.id);
+      }
+
+      { // §457: a follow-up that breaks off after it started a tool call: the tool never runs, no further request goes out,
+        // the reply says so, and only its own cost is added to the call before it
+        const n = reqs.length, reads = pageExecs, billed = spent.length;
+        pageScript.push({ name: 'read_page', input: {}, usage: { input_tokens: 7000 } }, { name: 'read_page', input: {}, usage: { input_tokens: 9000 }, breaks: true });
+        const r = await C.send({ provider: 'anthropic', model: 'claude-haiku-5-5', text: 'What does this page say, again?' });
+        assert.equal(r.ok, false); assert.match(r.message, /broke off/); assert.equal(reqs.length - n, 2); assert.equal(pageExecs - reads, 1);
+        assert.deepEqual(spent.slice(billed).map(x => x.inTokens), [7000, 9000]);
       }
 
       // Automatic context: real streaming tool rounds on both wire formats, no page execution for general questions.
@@ -3104,6 +3124,18 @@ if (require.main === module) {
       assert.equal(reqs.at(-1).body.messages[0].content, envelope);
       assert.equal(spent.at(-1).feature, 'translate'); assert.equal(spent.at(-1).profile, PA.id);
       assert.equal(JSON.stringify(C._chats()), historyBefore); assert.equal(pageExecs, pageBefore);
+      // §457: a translation model picked for another provider is not asked of this one
+      const translatedBy = async t => { settings.set('translation', t); pageScript.push({ text: 'ok' }); await C.requestText({ system: 'Translate', text: envelope, signal: new AbortController().signal }); return reqs.at(-1).body.model; };
+      assert.equal(await translatedBy({ model: 'gpt-6-luna' }), HAIKU, 'saved before the provider was kept'); assert.equal(await translatedBy({ preset: 'openai', model: 'gpt-6-luna' }), HAIKU);
+      assert.equal(await translatedBy({ preset: 'anthropic', model: 'claude-sonnet-5-6' }), 'claude-sonnet-5-6'); assert.equal(await translatedBy({ model: HAIKU }), HAIKU);
+      // §457: with nothing set up the bar says so and asks nobody, not even a server on this computer
+      const keysNow = { ...keyStore }, callsNow = reqs.length;
+      try {
+        for (const slot of Object.keys(keyStore)) delete keyStore[slot];
+        for (const id of ['groq', 'openrouter']) realProviders._setBase(id, null);
+        settings.set('ai.mode', 'free'); assert.deepEqual(await C.barSend('Hello'), { ok: false, error: 'no-model', message: 'Add an API key in Settings › AI' });
+        assert.equal(reqs.length, callsNow);
+      } finally { Object.assign(keyStore, keysNow); for (const id of ['groq', 'openrouter']) realProviders._setBase(id, { baseUrl: base }); settings.set('ai.mode', 'paid'); }
       const gateBefore = usage.capGate, cappedCalls = reqs.length; usage.capGate = async () => 'stop';
       await assert.rejects(C.requestText({ system: 'Translate', text: envelope, signal: new AbortController().signal }), /stopped/);
       assert.equal(reqs.length, cappedCalls); usage.capGate = gateBefore;
@@ -3124,18 +3156,6 @@ if (require.main === module) {
       // Translation provider pinning detects a changed custom endpoint even when the model name stays the same.
       const customOrigin = new URL(base).origin, customSlot = 'openai-compatible@' + customOrigin;
       const savedAi = settings.get('ai');
-      // §457: a translation model picked for another provider is not asked of this one
-      const translatedBy = async t => { settings.set('translation', t); pageScript.push({ text: 'ok' }); await C.requestText({ system: 'Translate', text: envelope, signal: new AbortController().signal }); return reqs.at(-1).body.model; };
-      assert.equal(await translatedBy({ model: 'gpt-6-luna' }), HAIKU, 'saved before the provider was kept'); assert.equal(await translatedBy({ preset: 'openai', model: 'gpt-6-luna' }), HAIKU);
-      assert.equal(await translatedBy({ preset: 'anthropic', model: 'claude-sonnet-5-6' }), 'claude-sonnet-5-6'); assert.equal(await translatedBy({ model: HAIKU }), HAIKU);
-      // §457: with nothing set up the bar says so and asks nobody, not even a server on this computer
-      const keysNow = { ...keyStore }, callsNow = reqs.length;
-      try {
-        for (const slot of Object.keys(keyStore)) delete keyStore[slot];
-        for (const id of ['groq', 'openrouter']) realProviders._setBase(id, null);
-        settings.set('ai.mode', 'free'); assert.deepEqual(await C.barSend('Hello'), { ok: false, error: 'no-model', message: 'Add an API key in Settings › AI' });
-        assert.equal(reqs.length, callsNow);
-      } finally { Object.assign(keyStore, keysNow); for (const id of ['groq', 'openrouter']) realProviders._setBase(id, { baseUrl: base }); settings.set('ai.mode', 'paid'); }
       keyStore[customSlot] = 'sk-test-custom-key';
       try {
         settings.set('ai', { ...savedAi, provider: 'openai-compatible', baseUrl: customOrigin + '/a', model: 'same-model', mode: 'paid' });
