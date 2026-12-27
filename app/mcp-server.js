@@ -405,10 +405,10 @@ async function runTool(conn, name, a, tk, reqId) {
     const W = visible && deps.windowOf(conn.profile);
     if (visible && (!W?.tabs || !W.win || W.win.isDestroyed() || W.profile?.id !== conn.profile.id || W.profile.incognito || conn.profile.incognito))
       throw fail('no-window', 'Open a regular window in this agent’s profile first');
-    // §457: the owner stopped its last tab on the card while the agent waited: the wait is over too. With other tabs left the pause stays theirs.
+    // §457: the owner stopped its last tab on the card, or closed it, while the agent waited: the wait is over too. With other tabs left the pause stays theirs.
     const onEnd = reason => {
       const t = conn.task;
-      if (t?.wantsPause() && (reason === 'gone' ? visible : reason === 'stop' && ![...conn.ghosts.keys()].some(k => G.get(+k)))) t.end();
+      if (t?.wantsPause() && (reason === 'stop' || reason === 'gone' && visible) && ![...conn.ghosts.keys()].some(k => G.get(+k))) t.end();
     };
     const h = await G.open({ ...(visible && { manager: W.tabs, window: W.win, visibleAgentTab: true }), onEnd, owner: conn.name, ownerKind: 'mcp', space: deps.space(conn.profile),
       isolated: a.isolated === true || !!(conn.agentId && deps.registry.isolated?.(conn.profile, conn.agentId)) || deps.isolatedDefault(conn.profile), taskCount: conn.ghosts.size, sites: conn.sites });
@@ -847,14 +847,17 @@ async function selfCheck() {
     assert.ok(!(await b2.tool('ghost_list')).isError);
     assert.ok(!(await b.tool('ghost_list')).isError, 'the first session still works');
     assert.equal(registry.list().filter(x => x.name === 'test-agent').length, 2);
-    { // §457: Stop on the tab's own card. A pause of an agent with another tab stays; without one the held call is answered.
-      const mine = []; for (let i = 0; i < 2; i++) mine.push(JSON.parse(body(await b2.tool('ghost_open'))).id);
-      const card = k => { const g = live.get(k); live.delete(k); g.onEnd('stop'); };
+    windowOpen = { tabs: {}, win: { isDestroyed: () => false }, profile: PROFILE };
+    for (const how of ['stop', 'gone']) { // §457: Stop on the tab's own card, or a tab in front closed. A pause of an agent with another tab stays; without one the held call is answered.
+      const mine = []; for (let i = 0; i < 2; i++) mine.push(JSON.parse(body(await b2.tool('ghost_open', { visible: how === 'gone' }))).id);
+      const card = k => { const g = live.get(k); live.delete(k); g.onEnd(how); };
       takeover.pause(PROFILE, {}); let done = null; const waits = b2.tool('ghost_read', { id: mine[1] }).then(x => { done = x; }); await sleep(30);
       card(mine[0]); await sleep(30); assert.equal(done, null, 'the pause outlives one of two tabs');
       card(mine[1]); await Promise.race([waits, sleep(2000)]); assert.equal(done && body(done), 'stopped by the owner');
       await takeover.handBack(PROFILE, {});
-      // a call still queued when the agent leaves asks the owner nothing
+    }
+    windowOpen = true;
+    { // a call still queued when the agent leaves asks the owner nothing
       const last = JSON.parse(body(await b2.tool('ghost_open'))).id, cards = log.cards.length, waited = log.waits.length;
       void b2.tool('ghost_wait', { id: last, seconds: 20 }); void b2.tool('request_takeover', { reason: 'left behind' });
       for (let i = 0; i < 100 && log.waits.length === waited; i++) await sleep(5);

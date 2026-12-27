@@ -63,8 +63,8 @@ function lockDown(ses, P) {
 }
 
 const taskOf = id => { try { return require('./takeover').ghostInfo(id); } catch { return null; } };
-/** §457: the agent has this page now, not the owner; only then a replay takes pictures. A tab an outside agent opened in front is the owner's from their first click there until they hand back. */
-const agentHas = g => g.shownAs == null || g.visibleAgentTab && taskOf(g.id)?.running !== false;
+/** §457: the agent has this page now, not the owner; only then a replay takes pictures. A tab an outside agent opened in front is the owner's from their first click there until they hand back, and while no task runs in it. */
+const agentHas = g => g.shownAs == null || g.visibleAgentTab && taskOf(g.id)?.running === true;
 /** Public list for the badge, the panel and MCP (P's ghosts; none given = all). No WebContents leaks out. */
 function list(P) {
   return [...ghosts.values()].filter(g => same(g, P) && !g.embedded).map(g => {
@@ -1007,7 +1007,7 @@ if (require.main === module) {
     release(row); assert.ok(!page.usesVisibleTab(12, {})); assert.equal(kept.size, 0); ghosts.set(7, Object.assign(row, { kept: false })); }
   { // §457: a tab an outside agent opened in front is recorded only while that agent works in it
     const takeover = require('./takeover'), row = { ...ghosts.get(7), visibleAgentTab: true }, start = () => takeover.task({ profile: A, owner: 'claude-code', ownerKind: 'mcp', tabs: () => [{ id: 7, isGhost: true, tabId: 12 }] });
-    assert.deepEqual([{ ...row, shownAs: null }, { ...row, visibleAgentTab: false }, row].map(agentHas), [true, false, true], 'in the background, out as the owner\'s tab, opened in front');
+    assert.deepEqual([{ ...row, shownAs: null }, { ...row, visibleAgentTab: false }, row].map(agentHas), [true, false, false], 'in the background, out as the owner\'s tab, in front without a task');
     const one = start(); assert.equal(agentHas(row), true, 'the agent works in it');
     takeover.pause(A, { taskId: one.id }); assert.deepEqual([one.state(), agentHas(row)], ['paused', false]); one.end();
     const acts = start(); acts.busy(new Promise(() => {})); takeover.pause(A, { taskId: acts.id });
