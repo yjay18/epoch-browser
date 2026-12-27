@@ -26,6 +26,7 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
     a.equal(new Date(F.next(daily, Date.parse('2026-10-24T10:00Z'))).toISOString(), '2026-10-25T09:00:00.000Z', 'DST end');
     const repeated = { ...daily, time: '01:30' };
     a.equal(new Date(F.next(repeated, Date.parse('2026-10-25T00:31Z'))).toISOString(), '2026-10-26T01:30:00.000Z', 'fold runs once');
+    a.equal(new Date(F.next(repeated, Date.parse('2026-10-25T01:10Z'), Date.parse('2026-10-25T00:30Z'))).toISOString(), '2026-10-26T01:30:00.000Z', '§457: also when the first of the two was run late');
     a.equal(new Date(F.next({ ...daily, time: '01:30' }, Date.parse('2026-03-28T02:00Z'))).toISOString(), '2026-03-29T01:00:00.000Z', 'a minute lost to DST runs once just after the gap');
     a.equal(new Date(F.next({ ...daily, time: '01:30' }, Date.parse('2026-03-29T01:00Z'))).toISOString(), '2026-03-30T00:30:00.000Z', 'and not again that date');
     a.equal(new Date(F.next({ ...daily, kind: 'weekday' }, Date.parse('2026-10-23T10:00Z'))).toISOString(), '2026-10-26T09:00:00.000Z');

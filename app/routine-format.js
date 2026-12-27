@@ -62,11 +62,13 @@ function next(t, after, anchor = after) {
   if (!['daily', 'weekday', 'weekly'].includes(t.kind)) return null;
   const f = new Intl.DateTimeFormat('en-GB', { timeZone: t.zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short' });
   const parts = at => Object.fromEntries(f.formatToParts(at).map(x => [x.type, x.value]));
-  const previous = parts(after), days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], date = p => p.year + p.month + p.day;
+  // The days that have had their time: today, and the day of the run before (§457: the clock shows it twice when it goes back).
+  const had = [after, anchor].map(parts).filter(p => p.hour + ':' + p.minute >= t.time).map(date);
   for (let at = Math.floor(after / 60000) * 60000 + 60000, end = at + 8 * 86400e3; at < end; at += 60000) {
     const p = parts(at), day = days.indexOf(p.weekday);
     if (p.hour + ':' + p.minute < t.time || t.kind === 'weekday' && (day === 0 || day === 6) || t.kind === 'weekly' && day !== t.day) continue;
-    if (previous.hour + ':' + previous.minute >= t.time && p.year + p.month + p.day === previous.year + previous.month + previous.day) continue;
+    if (had.includes(date(p))) continue;
     return at;
   }
   S.bad('could not find the next scheduled time');

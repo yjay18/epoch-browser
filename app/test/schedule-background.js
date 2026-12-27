@@ -159,9 +159,39 @@ async function lifecycle() {
     a.deepEqual(calls, ['clear','prepare','due','quit',42]);
   } finally { require('../keys').loadProfile = load; }
 }
+// §457: a time that passed while paused is gone the moment schedules resume, not only if a check came in between; and
+// a computer whose clock is set back keeps checking, and keeps its minute, hour and page schedules.
+async function resumed() {
+  const at = Date.now(), store = R.create({ ...P, dir:path.join(root, 'resumed') });
+  fs.mkdirSync(path.join(root, 'resumed'), { recursive:true });
+  const hourly = store.get(store.save({ ...base, name:'Hourly', runMode:'open', triggers:[{ kind:'hours', hours:1 }] }).id);
+  const page = store.get(store.save({ ...base, name:'Page', runMode:'open', triggers:[{ kind:'change', minutes:5, url:'https://example.test/', selector:'main' }] }).id);
+  const minutes = store.get(store.save({ ...base, name:'Minutes', runMode:'open' }).id);
+  let now = at, paused = false, runs = 0, looks = 0;
+  const engine = R.runtime({ store:() => store, now:() => now, open:() => true, enabled:() => true, prefs:() => ({ paused, zone:'UTC' }), update() {}, notify() {},
+    change:async () => { looks++; return ''; }, run:async () => { runs++; return { ok:true, summary:'Fixture' }; } });
+  minutes.clocks[0].next = at + 1000; hourly.clocks[0].next = at + 1000;
+  await engine.tick(P); paused = true; engine.switched(P); now += 5000; paused = false; engine.switched(P); // paused and resumed between two checks
+  await engine.tick(P); await tick(); a.equal(runs, 0, 'the time that passed is not run');
+  now = minutes.clocks[0].next; engine.switched(P); await engine.tick(P); await tick(); a.equal(runs, 1, 'a change of settings alone drops nothing');
+  now -= 30 * 86400e3; looks = 0; await engine.tick(P); await tick();
+  a.ok(minutes.clocks[0].next - now <= 2 * minute && hourly.clocks[0].next - now <= 3600e3); a.equal(looks, 1); a.equal(page.clocks[0].checked, now);
+  // one schedule, by its own switch
+  const Q1 = { ...P, id:'switch', dir:path.join(root, 'switch') }; fs.mkdirSync(Q1.dir, { recursive:true });
+  const one = R.of(Q1).get(R.of(Q1).save({ ...base, name:'One' }).id);
+  R.pause(Q1, one.id, true); one.clocks[0].next = Date.now() - 1000; R.pause(Q1, one.id, false); a.ok(one.clocks[0].next > Date.now());
+  // the watcher itself
+  const real = { set:global.setInterval, date:Date.now }, app = new EventEmitter(); let beat, ticks = 0, run = 100;
+  global.setInterval = fn => { beat = fn; return { unref() {} }; }; performance.now = () => run;
+  try {
+    R.watch({ app, profiles:{ list:() => [P], windowOf:() => ({}), isUnlocked:() => true }, windows:() => [{}] }, { active:new Map(), monitor() {}, nextBackground:() => Infinity, tick:async () => { ticks++; } }, null);
+    beat(); await tick(); a.equal(ticks, 1);
+    Date.now = () => real.date() - 86400e3; run += 5000; beat(); await tick(); a.equal(ticks, 1); run += 5000; beat(); await tick(); a.equal(ticks, 2);
+  } finally { global.setInterval = real.set; Date.now = real.date; delete performance.now; app.emit('will-quit'); }
+}
 (async () => {
   try {
-    formats(); await clocks(); await turns(); jobs(); await lifecycle();
+    formats(); await clocks(); await turns(); jobs(); await lifecycle(); await resumed();
     console.log('Schedule checks passed · minute cadence, authority, last window, cold start and isolated OS jobs');
   } finally { fs.rmSync(root, { recursive:true, force:true }); }
 })().catch(err => { console.error(err); process.exitCode = 1; });

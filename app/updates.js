@@ -770,7 +770,7 @@ function register(ctx) {
     if (!require('./first-web-page').seen) return;
     const cfg = loadConfig();
     if (!cfg.updateFeed || !cfg.updateKey) return;
-    if (Date.now() - state.checked <= 86400000) return;
+    if (Math.abs(Date.now() - state.checked) <= 86400000) return; // §457: a last check in the future is a clock that was ahead
     const anyAuto = profiles.list().some(P => !P.incognito && profiles.isUnlocked(P) && require('./settings-store').of(P).get('updates').automatic);
     if (anyAuto) check().catch(() => {});
   };

@@ -5,7 +5,7 @@ const { readJson, writePrivate } = require('./store');
 const profiles = require('./profiles'), session = require('./session');
 const LIMIT = 24 * 1024 * 1024, HOUR = 3600000;
 function prune(rows, days, now) {
-  rows = rows.filter(r => Number.isFinite(r.at) && r.at <= now && r.at >= now - days * 86400000).sort((a, b) => b.at - a.at);
+  rows = rows.filter(r => Number.isFinite(r.at) && r.at >= now - days * 86400000).sort((a, b) => b.at - a.at); // §457: a later date only means that the clock was set back
   // An automatic capture in the same hour must not evict the interrupted
   // windows that the owner just put aside. The normal retention period applies.
   const protectedAt = rows.find(r => r.interrupted)?.at;

@@ -34,9 +34,20 @@ function create(P) {
   }, remove(id) { const r = get(id); if (!r) S.bad('routine not found'); state.routines.splice(state.routines.indexOf(r), 1); delete state.charges[r.id]; flush(); } };
 }
 const of = require('./profiles').scoped(create);
+/** A time that passes while a schedule is paused is dropped, not saved up for the moment it resumes. */
+function drop(r, at) {
+  let dropped = false;
+  for (const [i, t] of r.triggers.entries()) {
+    const clock = r.clocks[i];
+    if (Number.isFinite(clock?.next) && clock.next <= at) { clock.next = F.next(t, at, clock.next); dropped = true; }
+  }
+  return dropped;
+}
+/** The furthest off a schedule's next time can be; one further than that means the computer's clock was set back (§457). */
+const reach = t => t.kind === 'minutes' ? t.minutes * 60000 : t.kind === 'hours' ? t.hours * 3600e3 : 8 * 86400e3;
 const day = (at, zone) => new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
 function runtime(over = {}) {
-  const active = new Map(), opened = new Set(), seen = new Set(), checking = new Set();
+  const active = new Map(), opened = new Set(), seen = new Set(), checking = new Set(), off = new Set(); // off: every schedule of the profile is paused
   const d = { store: of, now: () => Date.now(), open: P => !!require('./profiles').windowOf(P), prefs: P => require('./settings-store').of(P).get('schedules'),
     enabled: P => require('./settings-store').of(P).get('backgroundAgent').enabled,
     run: opts => require('./agent').run(opts), change: (P, t, space) => require('./widget-service').changeCheck(P, t, space),
@@ -131,19 +142,21 @@ function runtime(over = {}) {
       if (card.status === 'failed') d.notify(P, r.name + ' failed · ' + card.summary); return { ok: false, error: 'failed', message: card.summary };
     } finally { clearTimeout(deadline); card.ended = d.now(); active.delete(k); ended(); store.flush(); d.update(P); }
   }
+  /** §457: a setting may have paused or resumed every schedule. What passed meanwhile is dropped as they resume, not at the next check. */
+  function switched(P) {
+    if (!enabled(P)) { off.add(P.id); return; }
+    if (!off.delete(P.id)) return;
+    const s = d.store(P), at = d.now();
+    if (s.state.routines.filter(r => drop(r, at)).length) s.flush();
+  }
   async function tick(P) {
     const open = d.open(P);
     if (P.incognito || (!open && P.locked)) { close(P); return; }
     const first = open && !opened.has(P.id);
     if (open) { opened.add(P.id); seen.add(P.id); } else profileClosed(P);
+    switched(P);
     const s = d.store(P), at = d.now(), on = enabled(P);
-    // A time that passes while a schedule is paused is dropped, not saved up for the moment it resumes.
-    let dropped = false;
-    for (const r of s.state.routines) if (!on || r.paused) for (const [i, t] of r.triggers.entries()) {
-      const clock = r.clocks[i];
-      if (Number.isFinite(clock?.next) && clock.next <= at) { clock.next = F.next(t, at, clock.next); dropped = true; }
-    }
-    if (dropped) s.flush();
+    if (s.state.routines.filter(r => (!on || r.paused) && drop(r, at)).length) s.flush();
     if (!on || checking.has(P.id)) return;
     checking.add(P.id);
     try {
@@ -155,7 +168,7 @@ function runtime(over = {}) {
           const t = r.triggers[i], clock = r.clocks[i] ||= { next: F.next(t, r.at) };
           if (t.kind === 'open') { if (first) due = true; }
           else if (t.kind === 'change') {
-            if (occupied || at < (clock.checked || 0) + t.minutes * 60000) continue;
+            if (occupied || clock.checked <= at && at < clock.checked + t.minutes * 60000) continue;
             clock.checked = at; changed = true; s.flush();
             try {
               const hash = await d.change(P, t, r.space);
@@ -164,7 +177,7 @@ function runtime(over = {}) {
             if (!eligible(P, r) || s.get(r.id) !== r || r.version !== version) break;
           } else if (Number.isFinite(clock.next) && clock.next <= at) {
             due = true; changed = true; late ||= at - clock.next >= 60000; clock.next = F.next(t, at, clock.next);
-          }
+          } else if (clock.next - at > reach(t)) { clock.next = F.next(t, at, clock.next); changed = true; }
         }
         if (changed) s.flush();
         if (due && !occupied && eligible(P, r) && s.get(r.id) === r && r.version === version)
@@ -194,7 +207,7 @@ function runtime(over = {}) {
       else if (a.card.status === 'Needs you' && t?.state === 'running') { a.card.status = 'running'; d.update(a.P); }
     }
   }
-  return { start, tick, close, monitor, active, spentToday, nextBackground, profileClosed,
+  return { start, tick, switched, close, monitor, active, spentToday, nextBackground, profileClosed,
     opened: P => { if (!P.incognito) seen.add(P.id); } };
 }
 let context, engine, scheduler;
@@ -219,6 +232,7 @@ function pause(P, id, paused) {
   if (!paused && r.failures >= 3) S.bad('test and save this schedule before resuming');
   if (r.paused === paused) return;
   const before = { paused: r.paused, version: r.version, at: r.at, skill: r.skill, history: r.history }, value = F.clean(r);
+  if (!paused) drop(r, Date.now());
   r.paused = paused; r.version++; r.at = Date.now(); r.skill = F.snapshot(r.id, F.clean(r), r.version);
   r.history = [...r.history, { version: before.version, at: before.at, value }].slice(-30);
   try { store.flush(); } catch (e) { Object.assign(r, before); throw e; }
@@ -231,7 +245,11 @@ function remove(P, id) {
 }
 function register(c) {
   context = c; engine = runtime();
-  require('./settings-store').onAnyChange((_P, key) => { if (key === 'aiFeatures' && !require('./settings-store').aiOn()) for (const a of engine.active.values()) a.ac.abort(); });
+  require('./settings-store').onAnyChange((_P, key) => {
+    if (key === 'aiFeatures' && !require('./settings-store').aiOn()) for (const a of engine.active.values()) a.ac.abort();
+    if (['schedules', 'backgroundAgent', 'aiFeatures'].includes(key)) for (const P of c.profiles?.list?.() || [])
+      try { if (!P.incognito && c.profiles.isUnlocked(P)) engine.switched(P); } catch { /* storage: tried again at the next check */ }
+  });
   require('./schedules-chat').register(c);
   require('./schedules-panel').register(c);
   c.handle('routines:list', (_p, { profile: P }) => ({ ok: true, availability: availability(P), routines: of(P).state.routines.map(r => ({ ...r, triggerText: r.triggers.map(require('./schedules-chat').phrase).join('; ') })), zone: require('./settings-store').of(P).get('schedules').zone, paused: require('./settings-store').of(P).get('schedules').paused }), ['settings', 'shell', 'schedules']);
@@ -260,7 +278,7 @@ function register(c) {
 // A launch after Quit is a single sweep. Without an owner window, only the
 // schedules which explicitly opted into relaunch can run on a cold start.
 function watch(c, runtime, jobs = Wake.supported(c.app) ? Wake.scheduler(c.app) : null) {
-  let ticking = false, lastTick = 0, quitting = false, backgroundOnly = false;
+  let ticking = false, lastTick = -Infinity, quitting = false, backgroundOnly = false; // lastTick: the running clock, so setting the time never holds a check back (§457)
   const report = () => {
     process.stderr.write('Could not update the Epoch schedule wake task\n');
     c.notify?.({ title: 'Epoch Browser', body: 'Could not set the next scheduled start. Open Epoch to resume schedules.' });
@@ -278,7 +296,7 @@ function watch(c, runtime, jobs = Wake.supported(c.app) ? Wake.scheduler(c.app) 
   }
   async function sweep() {
     if (ticking || quitting) return;
-    ticking = true; lastTick = Date.now();
+    ticking = true; lastTick = performance.now();
     try {
       for (const P of c.profiles.list()) {
         if (quitting || P.incognito || !c.profiles.isUnlocked(P)) continue;
@@ -297,7 +315,7 @@ function watch(c, runtime, jobs = Wake.supported(c.app) ? Wake.scheduler(c.app) 
     if (backgroundOnly && !ticking && !keepAlive() && !c.windows().length) {
       backgroundOnly = false; c.app.quit(); return;
     }
-    if (Date.now() - lastTick >= 10000) sweep().catch(() => {});
+    if (performance.now() - lastTick >= 10000) sweep().catch(() => {});
   }, 1000);
   timer.unref();
   c.app?.once('will-quit', () => {
