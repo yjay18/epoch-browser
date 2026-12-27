@@ -16,7 +16,7 @@ Validate packages and permissions before activation. Local plugin art receives n
 
 ## Current rules
 
-§457. Load the folder of the version in the list (`folderOf`), not the newest one. An unpacked extension that is refused or switched off must not stay running.
+§457. Load the folder of the version in the list (`folderOf`), not the newest one. An unpacked extension that is refused or switched off must not stay running. Save the list before an extension or an update counts as added.
 
 §449. `extensions.js` `clean` keeps `declined`, so a refused update stays refused after a restart.
 

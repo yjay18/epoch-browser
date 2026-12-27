@@ -16,7 +16,7 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 ## Current rules
 
-§457. Time a call with `performance.now()`, never past its own limit or 30 seconds after its page last answered. Name a blocked microphone as such.
+§457. Time a call with `performance.now()`, never past its own limit or 30 seconds after its page last answered; a later heartbeat ends the call. Name a blocked microphone as such.
 
 §446. The docked chat panel reports a failed or ended hands-free session through `voice:handsfree-end`, and main shows its message in the bar. Accept that only from the window's own panel. Showing the window again within a minute turns the microphone back on. Hands-free ignores Push to talk in the panel and in the provider session.
 

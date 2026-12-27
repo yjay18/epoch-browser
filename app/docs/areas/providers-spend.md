@@ -16,7 +16,7 @@ Never log credentials or raw sensitive responses. Bind approval to provider/mode
 
 ## Current rules
 
-§457. `capGate` asks once for each limit that is reached, and a Yes raises only that one. Limits count once they are on disk. Give every request its own usage record.
+§457. `capGate` asks once for each limit that is reached, and a Yes raises only that one. A hand back raises through `raiseAsked`, never a limit no card named. Limits count once they are on disk. Give every request its own usage record.
 
 §455. In `http.js`, a redirect read with `redirect: 'manual'` settles the request. Electron’s own “Redirect was cancelled” error follows every one and is ignored.
 

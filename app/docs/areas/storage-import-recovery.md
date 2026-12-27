@@ -16,7 +16,7 @@ Never run importers on real browser profiles in tests. Stage and verify before s
 
 ## Current rules
 
-§457. Use `savePrivate` wherever the caller then says “saved”; `writePrivate` answers `false` for a file it must not touch. A new small store joins `smaller` in `data-format.js`, so a newer Epoch’s file is left alone. An unusable file is moved aside, never replaced by an empty one.
+§457. Use `savePrivate` wherever the caller then says “saved”; `writePrivate` answers `false` for a file it must not touch. A new small store joins `smaller` in `data-format.js`, so a newer Epoch’s file is left alone. An unusable file is moved aside, never replaced by an empty one; when `setAside` answers `false` it stays and nothing is written over it.
 
 §449. Copy a Dot folder only when it holds Dot’s own stores. `port-dot.js` `canSkip` lets the owner start without it, never while Dot runs or a finished copy is moving. §447. A staged restore is removed the moment a quit is called off, and `window.json` stays out of backups.
 

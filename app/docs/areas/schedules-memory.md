@@ -16,7 +16,7 @@ Model memories select exact owner excerpts, never tool/page facts. Keep routine 
 
 ## Current rules
 
-§457. Drop passed times as a pause ends. `next` skips the day of the run before, so a day has one daily run when the clocks go back. A stored time beyond `reach` starts again from now.
+§457. Drop passed times as a pause ends. `next` skips the day of the run before, so a day has one daily run when the clocks go back. A stored time beyond `reach` starts again from now (`mend`), also where only the next wake is worked out.
 
 §448. Schedules due together take turns; the time cap counts only a schedule’s own run. Times that pass while paused move forward. The question before a run lists every value an outside agent changed, or the run is refused.
 
