@@ -79,6 +79,14 @@ async function renderer() {
   let calls=0;
   const submit=vm.runInNewContext('('+between(ui,'row.onsubmit = async e => {',';\n        group.append').replace('row.onsubmit = ','')+')',{save:{disabled:false},input,aiOn:()=>false,mode:'providers',epoch:{welcome:{key:()=>{calls++;}}}});
   await submit({preventDefault(){}});assert(calls===0&&input.value==='','AI off drops a stale form submission');
+  // §457: a saved key whose check did not get through lets Continue go on; a refused one, or a server without a key, does not
+  for (const [error,withKey,goes] of [['api',true,true],['timeout',true,true],['quota',true,true],['no-key',true,false],['expired',true,false],['api',false,false]]) {
+    const connected=new Set(),status={dataset:{}},row={};
+    vm.runInNewContext('('+between(ui,'row.onsubmit = async e => {',';\n        group.append').replace('row.onsubmit = ','row.go = ')+')',{row,save:{},input:withKey?{value:'k'}:null,aiOn:()=>true,mode:'providers',call:p=>p,p:{id:'groq'},token:1,revision:1,result:{},
+      window:{EpochProviderKey:{save:async()=>({ok:true})}},epoch:{welcome:{key(){},check:async()=>({ok:false,error,message:'could not reach the provider'})}},connected,paid:new Set(),status,update(){},toggle(){},editor:{contains:()=>false},document:{}});
+    await row.go({preventDefault(){}});
+    assert.deepEqual([connected.has('groq'),status.textContent],[goes,goes?'Key saved · Not checked':'could not reach the provider'],error+' '+withKey);
+  }
 }
 async function keyBoundary() {
   let on=false,reads=0,writes=0;

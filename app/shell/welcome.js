@@ -183,7 +183,11 @@
           const checked = saved.ok ? await call(epoch.welcome.check(p.id)) : saved;
           if (token !== revision) return;
           save.disabled = false; if (input) input.readOnly = false;
-          if (!checked.ok || !checked.models?.length) {
+          if (input && saved.ok && ['api', 'timeout', 'quota'].includes(checked.error)) { // §457: the key is kept, only the check did not get through
+            connected.add(p.id);
+            status.textContent = 'Key saved · Not checked';
+            toggle(false, editor.contains(document.activeElement));
+          } else if (!checked.ok || !checked.models?.length) {
             status.dataset.state = 'error';
             status.textContent = checked.ok ? 'No chat models available' : String(checked.message || 'Could not connect').replace(/[-–—]/g, ' ');
           } else {

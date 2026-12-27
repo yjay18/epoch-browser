@@ -56,11 +56,13 @@ Connected accounts can make requests when you add them and when displayed data r
 
 Scheduled routines can visit sites and use models while Epoch is open. A schedule whose automatic runs you have enabled can also wake Epoch in the background. Pause schedules or individual routines to stop future runs. On Mac, Epoch also starts a local connection for outside agents. An approved agent can work through the profile's signed-in sessions. Decline requests or withdraw permission in **Outside agents**. There is no separate switch to stop the local listener.
 
+Epoch keeps encrypted pictures of the tabs an AI works in, so you can look back at what it did. They stay on this computer for one day unless you choose another time, and are never made in a private window. Set **Keep replays** to **Off** in Settings › Ghost tabs to stop this.
+
 ## AI, chat and media
 
 **AI features** starts on. Cloud model presets need your credentials. Turn **AI features** off across Epoch to stop model calls. This leaves independent services such as weather and lyric searches available.
 
-Adding a key or refreshing models can send authentication and a model-list request to the provider. A model request can include the model name, conversation, attachments, tool results and permitted page content, including addresses, titles, text or screenshots. OpenCode can also receive a session identifier. Agent tasks can visit sites and make further calls. On Mac, Lab code can also contact public servers and send data in its requests. Skip Lab or decline the prompt to use it if you want to avoid that traffic. A feature that selects a low-cost model may use a different provider from your chat.
+Adding a key or refreshing models can send authentication and a model-list request to the provider. A model request can include the model name, conversation, attachments, tool results and permitted page content, including addresses, titles, text or screenshots. OpenCode and Command Code can also receive a random conversation identifier. Agent tasks can visit sites and make further calls. On Mac, Lab code can also contact public servers and send data in its requests, and Lab commands can reach devices on your local network. Skip Lab or decline the prompt to use it if you want to avoid that traffic. A feature that selects a low-cost model may use a different provider from your chat.
 
 | Provider | API host |
 | --- | --- |
@@ -98,7 +100,7 @@ The release feedback service can use the sender's IP address to limit submission
 
 ## Delete local data
 
-Use **Clear browsing data** in Settings for browsing history and site data. Delete chats, saved memories and other saved content from their respective sections. Removing a local profile removes its local data. Review exported backups and downloads separately. Service providers manage copies they have already received.
+Use **Clear browsing data** in Settings for browsing history and site data. Delete chats, saved memories and other saved content from their respective sections. Removing a local profile moves its data to the Trash or Recycle Bin, where it stays until you empty that. The amounts it spent on AI, without any content, stay in the spending counters for up to 100 days. Review exported backups and downloads separately. Service providers manage copies they have already received.
 
 ## Who is responsible
 

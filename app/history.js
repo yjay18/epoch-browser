@@ -215,8 +215,8 @@ function create(c = {}) {
    * @returns {{added:number, merged:number, skipped:number}}
    */
   function importMany(list, space, { reportChanges = false } = {}) {
-    let added = 0, merged = 0, skipped = 0;
-    if (!isSpaceName(space)) return { added, merged, skipped: Array.isArray(list) ? list.length : 0 };
+    const added = [], merged = []; let skipped = 0;
+    if (!isSpaceName(space)) return { added: 0, merged: 0, skipped: Array.isArray(list) ? list.length : 0 };
     for (const h of Array.isArray(list) ? list : []) {
       const u = clean(h && h.url);
       if (!u || keyIn(u)) { skipped++; continue; }
@@ -228,15 +228,16 @@ function create(c = {}) {
         const f = round(Math.max(decay(e.f, at - e.last), decay(estimate(count), at - last)));
         const title = e.title || realTitle(h.title, u) || hostOf(u), visits = Math.max(e.count, count);
         if (reportChanges && e.f === f && e.count === visits && e.last === at && e.title === title) { skipped++; continue; }
-        e.f = f; e.count = visits; e.last = at; e.title = title; merged++;
-      } else { entries.set(k, { url: u, title: realTitle(h.title, u) || hostOf(u), last, count, space, f: round(estimate(count)) }); added++; }
+        e.f = f; e.count = visits; e.last = at; e.title = title; merged.push(k);
+      } else { entries.set(k, { url: u, title: realTitle(h.title, u) || hostOf(u), last, count, space, f: round(estimate(count)) }); added.push(k); }
     }
     // keep the Map least recent first, at most MAX_ENTRIES
     const all = [...entries.values()].sort((a, b) => a.last - b.last).slice(-MAX_ENTRIES);
     entries.clear();
     for (const e of all) entries.set(keyOf(e.space, e.url), e);
-    if (added || merged) save();
-    return { added, merged, skipped };
+    if (added.length || merged.length) save();
+    const kept = keys => keys.filter(k => entries.has(k)).length, a = kept(added), m = kept(merged); // §457: a page the limit drops at once was not imported
+    return { added: a, merged: m, skipped: skipped + added.length - a + merged.length - m };
   }
 
   /** A title for a visit already recorded (tabs.js onTitle). */
@@ -616,6 +617,7 @@ if (require.main === module) {
     for (let i = 0; i < MAX_ENTRIES + 5; i++) add({ tabId: 1, space: 'home', url: 'https://cap.test/' + i });
     assert.strictEqual(search('', { limit: 200 }).length, 200);
     assert.strictEqual(H._entries.size, MAX_ENTRIES); assert.ok(!H._entries.has(keyOf('home', 'https://cap.test/4')) && H._entries.has(keyOf('home', 'https://cap.test/5')));
+    assert.deepStrictEqual(importMany([{ url: 'https://ancient.test/', last: 1, count: 3 }, { url: 'https://fresh.test/', count: 1 }], 'home'), { added: 1, merged: 0, skipped: 1 }, 'a page older than all that is kept was not imported (§457)');
     clear();
     // import: the other browser's own times and counts; a second import of the same pages changes nothing
     add({ tabId: 1, space: 'home', url: 'https://known.test/' });

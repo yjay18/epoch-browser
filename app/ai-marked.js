@@ -698,7 +698,18 @@ if (require.main === module) (async () => {
     assert.equal(isSearchImages('ddg', { pathname: '/', search: '?q=cat&iax=images&ia=images' }), true);
     assert.equal(isSearchImages('ddg', { pathname: '/', search: '?q=cat&ia=web' }), false);
     assert.equal(typeof unwrapSearchUrl, 'function');
-    assert.equal(typeof aiMarkedPage, 'function');
+    { // §457: a page with more large pictures than the page keeps answers for asks about each one once, then rests
+      const queue = [], asked = [], real = { setTimeout: global.setTimeout, document: global.document, MutationObserver: global.MutationObserver };
+      const imgs = Array.from({ length: 2100 }, (_, i) => ({ hasAttribute: () => false, closest: () => null, complete: true, naturalWidth: 9, currentSrc: 'https://a.test/' + i, getBoundingClientRect: () => ({ width: 300, height: 300 }) }));
+      Object.assign(global, { document: { readyState: 'complete', documentElement: {}, querySelectorAll: s => (s === 'img' ? imgs : []), addEventListener() {} },
+        MutationObserver: class { observe() {} }, setTimeout: fn => queue.push(fn) });
+      try {
+        aiMarkedPage({ images: true }, src => { asked.push(src); return Promise.resolve(false); });
+        for (let i = 0; i < 1100; i++) { for (const fn of queue.splice(0)) fn(); await new Promise(setImmediate); }
+        assert.deepEqual([asked.length, new Set(asked).size, queue.length], [2100, 2100, 0]);
+        imgs[0].currentSrc = 'https://a.test/other'; asked.length = 0;
+      } finally { Object.assign(global, real); if (real.document === undefined) { delete global.document; delete global.MutationObserver; } }
+    }
   }
 
   console.log('ai-marked self-check ok');

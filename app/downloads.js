@@ -179,9 +179,12 @@ function create(c) {
       if (state === 'completed' && choice === 'edit') {
         try {
           if (!editWindow || editWindow.win.isDestroyed() || fs.statSync(part).size > require('./image-source').MAX_IMAGE) throw Error();
-          require('./art').openEditor(editWindow, fs.readFileSync(part)); x.d.state = 'completed';
+          require('./art').openEditor(editWindow, fs.readFileSync(part));
         } catch { Object.assign(x.d, { state: 'interrupted', error: 'Image could not open' }); }
-        fs.rmSync(part, { force: true }); emit(x.d); return;
+        fs.rmSync(part, { force: true });
+        if (x.d.state === 'interrupted') return emit(x.d);
+        const at = items.indexOf(x); if (at >= 0) items.splice(at, 1); // §457: it is in the editor; there is no file to open or show
+        savedStates.delete(id); history.save(); changed(); return;
       }
       if (state === 'completed') {
         const dir = folder();
@@ -376,6 +379,19 @@ if (require.main === module) {
         assert.equal(answers.length, 10); assert.equal(stopped, 20); assert.deepStrictEqual(C.list().map(d => d.error), ['Blocked · too many downloads at once']);
         for (const answer of answers) answer('cancel');
         await Promise.all(many); C.onDownload(fakeItem(), page); await new Promise(r => setTimeout(r, 10)); assert.equal(answers.length, 11);
+      }
+      { // §457: "Edit image…" leaves no finished download behind, only an image that could not open does
+        const PD = { id: 'd', dir: path.join(dir, 'D') }, page = { isDestroyed: () => false, getURL: () => 'https://files.test/', session: null }, opened = []; fs.mkdirSync(PD.dir);
+        const W = { profile: PD, win: { isDestroyed: () => false }, tabs: { list: () => ({ tabs: [{ id: 1 }] }), wcOf: () => page } }, art = require('./art'), open = art.openEditor;
+        const D = create({ ...ctxOf(PD), windows: () => [W], send() {}, prompt: async req => req.choices.find(c => c.id === 'edit').id }), image = () => ({ ...fakeItem(), getMimeType: () => 'image/png' });
+        const saved = () => JSON.parse(fs.readFileSync(path.join(PD.dir, 'downloads.json'), 'utf8')).items.length;
+        try {
+          art.openEditor = (_W, bytes) => opened.push(String(bytes)); await D.onDownload(image(), page); await new Promise(r => setTimeout(r, 20));
+          assert.deepStrictEqual([opened, D.list(), saved()], [['body'], [], 0]);
+          art.openEditor = () => { throw Error(); }; await D.onDownload(image(), page); await new Promise(r => setTimeout(r, 20));
+          assert.deepStrictEqual([D.list().map(d => d.error), saved()], [['Image could not open'], 1]);
+          assert.deepStrictEqual(fs.readdirSync(path.join(PD.dir, 'downloads-staging')), []);
+        } finally { art.openEditor = open; }
       }
       const safety = require('./safe-browsing'), originalCheck = safety.check;
       try {

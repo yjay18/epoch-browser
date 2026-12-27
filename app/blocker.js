@@ -145,14 +145,14 @@ function verdict(reqUrl, topUrl, type, cfg, list = S.list, engine = S.engine) {
 
 /**
  * Top-level navigation match against `ublock-badware` blocking network rules. Exceptions (`@@`) in `ublock-badware`
- * or any other list in the full engine win; sign-in, challenge, disabled blocking, excepted sites and one-page retries
- * are left alone. @returns {{host: string, list: string}|null}
+ * or any other list in the full engine win; sign-in, disabled blocking, excepted sites and one-page retries are left
+ * alone. A challenge path is not: any site can have one (§457). @returns {{host: string, list: string}|null}
  */
 function badwareHit(url, Pr, wc, opts = {}) {
   const badwareEngine = opts.badwareEngine !== undefined ? opts.badwareEngine : S.badwareEngine;
   const engine = opts.engine !== undefined ? opts.engine : S.engine;
   if (!badwareEngine || !/^https?:\/\//i.test(String(url || ''))) return null;
-  if (require('./cloudflare').challengeURL(url) || isAuth(url, AUTH_TO)) return null;
+  if (isAuth(url, AUTH_TO)) return null;
   let cfg = opts.cfg;
   if (cfg === undefined) { try { cfg = cfgOf(Pr); } catch { return null; } }
   if (!cfg || !cfg.enabled) return null;
@@ -1209,6 +1209,7 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
     const synthBw = W.lib().FiltersEngine.deserialize(W.build([{ id: 'ublock-badware', text: bwRules }]).bytes);
     const synthFull = W.lib().FiltersEngine.deserialize(W.build([{ id: 'ublock-badware', text: bwRules }, { id: 'ublock-unbreak', text: crossRules }]).bytes);
     assert.deepStrictEqual(badwareHit('https://risk.test/x', null, null, { badwareEngine: synthBw, engine: synthFull, cfg: CFG }), { host: 'risk.test', list: 'uBlock badware risks' });
+    assert.ok(badwareHit('https://risk.test/cdn-cgi/challenge-platform/x', null, null, { badwareEngine: synthBw, engine: synthFull, cfg: CFG }), '§457: a path of its own choice clears no site');
     assert.strictEqual(badwareHit('https://risk.test/safe', null, null, { badwareEngine: synthBw, engine: synthFull, cfg: CFG }), null, 'exception inside ublock-badware wins');
     assert.strictEqual(badwareHit('https://plainrisk.test/unbroken', null, null, { badwareEngine: synthBw, engine: synthFull, cfg: CFG }), null, 'cross-list @@ exception wins');
     assert.strictEqual(badwareHit('https://subonly.test/evil.js', null, null, { badwareEngine: synthBw, engine: synthFull, cfg: CFG }), null, '$script rule does not warn on mainFrame');

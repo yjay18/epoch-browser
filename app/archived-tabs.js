@@ -15,6 +15,8 @@ function create(c) {
   const data = file ? store.readJson(file, MAX_FILE) : null;
   let entries = data?.v === 1 && Array.isArray(data.entries) ? data.entries.slice(0, MAX).map(clean).filter((e, i, all) => e && all.findIndex(x => x?.id === e.id) === i) : [];
   function commit(next) {
+    let room = MAX_FILE - 100; // §457: the oldest go, as at MAX; a bigger file would not be read again
+    next = next.filter(e => (room -= Buffer.byteLength(JSON.stringify(e)) + 1) >= 0);
     if (file && store.writePrivate(file, JSON.stringify({ v: 1, entries: next })) === false) return false;
     entries = next;
     require('./resume').recentChanged(c.profile);

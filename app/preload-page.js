@@ -194,6 +194,7 @@ function aiMarkedPage(cfg, checkImage, insertCSS, onSitesUpdate) {
   const platforms = Array.isArray(cfg.platforms) ? cfg.platforms : [];
   const imgCache = new Map();
   const imgPending = new Set();
+  const imgClean = new WeakMap(); // §457: picture -> the address found clean: asked once, also on a page with more pictures than imgCache holds
   let cssInjected = false, timer = 0, observer = null, imgQueued = false;
 
   const ensureCSS = () => {
@@ -332,11 +333,11 @@ function aiMarkedPage(cfg, checkImage, insertCSS, onSitesUpdate) {
       if (img.closest(`[${attr}="hide"]`)) continue;
       if (!img.complete || !(img.naturalWidth > 0)) continue;
       const src = img.currentSrc || img.src || '';
-      if (!/^https?:\/\//i.test(src) || src.length > 4096) continue;
+      if (imgClean.get(img) === src || !/^https?:\/\//i.test(src) || src.length > 4096) continue;
       const r = img.getBoundingClientRect();
       if (r.width < 200 || r.height < 200) continue;
       if (imgCache.has(src)) {
-        applyImageResult(img, imgCache.get(src));
+        if (imgCache.get(src)) applyImageResult(img, true); else imgClean.set(img, src);
         continue;
       }
       if (imgPending.has(src)) continue;
@@ -347,7 +348,8 @@ function aiMarkedPage(cfg, checkImage, insertCSS, onSitesUpdate) {
         const val = !!marked;
         if (imgCache.size >= 2000) imgCache.delete(imgCache.keys().next().value);
         imgCache.set(src, val);
-        if (val) for (const el of document.querySelectorAll('img')) {
+        if (!val) imgClean.set(img, src);
+        else for (const el of document.querySelectorAll('img')) {
           if ((el.currentSrc || el.src || '') !== src) continue;
           const er = el.getBoundingClientRect();
           if (er.width >= 200 && er.height >= 200) applyImageResult(el, true);
