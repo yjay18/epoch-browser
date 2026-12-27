@@ -136,7 +136,9 @@ function init(d) {
       for (const k of ['month', 'browser']) if (nonNeg(r[k], MAX_CAP)) state.raised[k] = r[k];
     }
   }
+  const before = JSON.stringify(state.caps);
   own(readJson(ownFile, 256 * 1024)); // the separate copy wins: it survives a damaged spend log
+  if (JSON.stringify(state.caps) !== before) state.raised = {}; // §457: caps the owner saved after that raise, whose clearing did not reach the log
   if (!exitHooked) { exitHooked = true; process.on('exit', flush); }
 }
 // caps, plans and the USD→EUR rate from either file
@@ -317,13 +319,21 @@ function raise({ cap, taskId, limit, spent }, usd = 0) {
   return next;
 }
 
+/** Hand back after a take over at a cap's card is its "continue" (§457): it raises that cap, unless the owner changed it meanwhile. A cap no card named keeps its limit. @returns {boolean} raised */
+function raiseAsked(hit, q) {
+  const now = hit && checkCap(q);
+  if (!now || now.cap !== hit.cap || now.limit !== hit.limit) return false;
+  raise({ ...now, taskId: q.taskId }, q.usd || 0);
+  return true;
+}
+
 /**
  * The pause flow every caller shares (agent before each model call, chat before and during a reply).
  * No cap crossed -> 'ok'. Otherwise a macOS notification and the cap card in the bar of the caller's profile's window:
  * continue (raise cap) -> the cap is raised, 'continue'; take over (agent only) -> 'takeover'; stop -> 'stop'.
  * Without a ctx (plain node) a crossed cap is always 'stop'. The caps themselves are browser-wide (every profile).
  * @param {{ kind:'agent'|'chat', taskId?:string, chatId?:string, provider?:string, origin?:string, usd?:number, signal?:AbortSignal,
- *           profile?:object|string, stopOnCap?:boolean }} q  profile: whose window shows the card (omitted: the fallback profile's)
+ *           profile?:object|string, stopOnCap?:boolean, asked?:(hit:object)=>void }} q  profile: whose window shows the card (omitted: the fallback profile's); asked: hears which cap each card names
  * @returns {Promise<'ok'|'continue'|'takeover'|'stop'>}
  */
 async function capGate(q) {
@@ -332,6 +342,7 @@ async function capGate(q) {
     if (!hit) return raised ? 'continue' : 'ok';
     // §457: a Yes raises the cap on its card only. Another one reached as well gets its own card; one that went no higher (the most a cap can be) stops
     if (raised && raised.cap === hit.cap && hit.limit <= raised.limit) return 'stop';
+    q.asked?.(hit);
     const choice = await capCard(q, hit);
     if (choice !== 'continue') return choice;
     raised = hit;
@@ -390,7 +401,7 @@ function register(c) {
   }, 'both');
 }
 
-module.exports = { DEFAULT_CAPS, DEFAULT_PLANS, USD_EUR, FEATURES, init, flush, record, totals, breakdown, profileSummary, plans, caps, checkCap, raise, capGate, report, register, spendTag };
+module.exports = { DEFAULT_CAPS, DEFAULT_PLANS, USD_EUR, FEATURES, init, flush, record, totals, breakdown, profileSummary, plans, caps, checkCap, raiseAsked, capGate, report, register, spendTag };
 
 // node usage.js : counters, windows, caps + the pause flow (fake ctx), plans + EUR, persistence. Temp dir only.
 if (require.main === module) {
@@ -466,6 +477,18 @@ if (require.main === module) {
       assert.equal(caps().browser, 0.2, 'a raise is not saved as the owner\'s cap');
       assert.ok(limitFor('browser', null) > 0.2, 'raised for this month');
       assert.equal(limitFor('browser', null, Date.now() + 40 * DAY), 0.2, 'next month the owner\'s own cap is back');
+      { // §457: a raise the log still holds never lifts the lower cap the owner saved since
+        flush(); const log = fs.readFileSync(file); assert.equal(handlers['usage:caps'].fn({ caps: { month: 1, browser: 0.1 } }).ok, true); flush(); fs.writeFileSync(file, log);
+        init(tmp); assert.deepEqual([caps().browser, limitFor('browser', null)], [0.1, 0.1]);
+        raise({ cap: 'browser', limit: 0.1, spent: 0.1 }); flush(); init(tmp); assert.ok(limitFor('browser', null) > 0.1, 'a raise since then is kept');
+        // hand back raises the cap its card named; one reached meanwhile, or changed by the owner, is asked about
+        handlers['usage:caps'].fn({ caps: { task: 0.2, month: 0, browser: 0.2 } });
+        const q = { kind: 'agent', taskId: 'hb', provider: 'anthropic', usd: 0.5 }, named = checkCap(q);
+        assert.deepEqual([named.cap, raiseAsked(undefined, q)], ['task', false]);
+        handlers['usage:caps'].fn({ caps: { task: 0 } }); assert.equal(raiseAsked(named, q), false); assert.equal(limitFor('browser', null), 0.2, 'no card named the browser cap');
+        handlers['usage:caps'].fn({ caps: { task: 0.04 } }); assert.equal(raiseAsked(named, q), false, 'the owner lowered it while they had the wheel');
+        assert.equal(raiseAsked(checkCap(q), q), true); assert.equal(checkCap(q).cap, 'browser');
+      }
       // an unanswered card keeps the task paused: it is asked again (not stopped) until the owner answers or stops it
       handlers['usage:caps'].fn({ caps: { month: 0, browser: 0 } }); // the task's own cap alone
       const n0 = asked.length;

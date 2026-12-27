@@ -765,15 +765,15 @@ async function prepareCall(sel, req, task) {
     if (task.spent + reserve > task.budget.spend || task.spent >= task.budget.spend && reserve > 0 || usage.checkCap(q)) throw fail('budget', 'Stopped at the routine spending cap');
   }
   if (usage.checkCap(q)) task.onCap?.();
-  const gate = usage.checkCap(q) ? await task.guard(() => holdOn(task.tk, 'cap', q.signal, signal => usage.capGate({ ...q, signal }))) : 'ok'; // no await when no cap is near
+  let named; // the cap on the last card
+  const gate = usage.checkCap(q) ? await task.guard(() => holdOn(task.tk, 'cap', q.signal, signal => usage.capGate({ ...q, signal, asked: hit => { named = hit; } }))) : 'ok'; // no await when no cap is near
   if (gate === 'takeover' && task.tk) { // the owner takes the wheel at the cap: nothing runs and nothing is spent until hand back
     task.log({ kind: 'info', text: 'paused at the spending cap · you have the wheel' });
     takeover.pause(task.tk.profile, { taskId: task.tk.id, why: 'cap' });
     const hb = await task.guard(() => task.tk.checkpoint());
     if (hb && task.onHandBack) task.onHandBack(hb);
-    const hit = usage.checkCap(q);
-    if (hit) usage.raise({ ...hit, taskId: task.taskId }, q.usd || 0); // hand back = continue
-    task.log({ kind: 'info', text: 'handed back · spending cap raised · going on' });
+    const raised = usage.raiseAsked(named, q); // hand back = continue
+    task.log({ kind: 'info', text: `handed back${raised ? ' · spending cap raised' : ''} · going on` });
     if (usage.checkCap(q)) return prepareCall(sel, req, task); // §457: another cap reached as well asks for itself
   } else if (gate === 'stop' || gate === 'takeover') throw Object.assign(fail('paused', 'paused at the spending cap · stopped'), { choice: gate });
   if (gate === 'continue') task.log({ kind: 'info', text: 'spending cap raised · going on' });
@@ -1383,9 +1383,8 @@ function runLoop({ goal, notes = [], prior = [], page, log = () => {}, confirm, 
             if (hb) addHandBack(lastUserBlocks(messages), hb);
           }
           limit += STEPS.raise;
-          const hit = also && usage.checkCap(q);
-          if (hit) usage.raise({ ...hit, taskId: task.taskId }, q.usd || 0);
-          say({ kind: 'info', text: `step cap raised to ${limit}${hit ? ' · spending cap raised' : ''} · going on` });
+          const raised = usage.raiseAsked(also, q);
+          say({ kind: 'info', text: `step cap raised to ${limit}${raised ? ' · spending cap raised' : ''} · going on` });
         } else if (!routine && cfg.checkIn > 0 && turn > 0 && turn % cfg.checkIn === 0) checkCard = checkIn({ P, tk, goal, n: turn, task, prev: checkCard });
         const res = await callModel(sel, req, task, notes);
         if (notes.length) continue;
@@ -3300,6 +3299,11 @@ if (require.main === module && process.argv.includes('--selftest')) {
       await taskIn('paused'); capAnswer = 'stop'; await takeover.handBack(P0, {});
       assert.equal((await both).error, 'paused'); assert.equal(calls, 1, 'only the call from before the caps were reached');
       assert.equal(capCards.length, 2); assert.match(capCards[0].text, /this task's/); assert.doesNotMatch(capCards[1].text, /this task's/);
+      // the owner drops the task's cap while they have the wheel: hand back raises none, and the browser's asks
+      usageOn['usage:caps']({ caps: { task: 0.01, browser: usage.totals({ by: 'month' }).usd + 0.05 } }); capCards.length = 0; capAnswer = 'takeover'; calls = 0;
+      const dropped = run({ goal: 'expensive', page, log, confirm, background: true });
+      await taskIn('paused'); usageOn['usage:caps']({ caps: { task: 0 } }); capAnswer = 'stop'; await takeover.handBack(P0, {});
+      assert.equal((await dropped).error, 'paused'); assert.deepEqual([capCards.length, calls], [2, 1]); assert.doesNotMatch(capCards[1].text, /this task's/);
       usageOn['usage:caps']({ caps: own });
     }
 
