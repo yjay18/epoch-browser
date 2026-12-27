@@ -57,12 +57,14 @@ function create(c) {
 }
 const of = profiles.scoped(create, { incognito: 'base' });
 
-/** The folder an item loads from: an unpacked folder as the owner picked it; a store package's newest <version>_0. */
+/** The folder an item loads from: an unpacked folder as the owner picked it; a store package's <version>_0, the version in the list. */
 function folderOf(reg, it) {
   if (it.kind === 'unpacked') return it.path;
-  const root = path.join(reg.dir, DIR, it.id);
-  let best = null;
-  try { for (const d of fs.readdirSync(root)) if (/^\d+(\.\d+){0,3}_0$/.test(d) && (!best || crx.newer(d.slice(0, -2), best.slice(0, -2)))) best = d; } catch {}
+  const root = path.join(reg.dir, DIR, it.id), kept = it.version + '_0';
+  let all = [];
+  try { all = fs.readdirSync(root).filter(d => /^\d+(\.\d+){0,3}_0$/.test(d)); } catch {}
+  // §457: an update can lie beside it, still waiting for the owner's Update; the newest folder only when the list's own is gone
+  const best = all.includes(kept) ? kept : all.reduce((a, d) => (a && !crx.newer(d.slice(0, -2), a.slice(0, -2)) ? a : d), null);
   return best ? path.join(root, best) : null;
 }
 /** JSON as Chromium reads a manifest: a UTF-8 BOM and line or block comments are fine, trailing commas are not (checked on 45). */
@@ -584,7 +586,8 @@ async function loadUnpacked(P, dir) {
     const taken = kid && of(P).find(kid);
     if (taken && taken.kind !== 'unpacked') return { ok: false, error: 'bad-input', message: 'that extension is installed from the store' };
   }
-  const sp = require('./spaces').of(P), ses = sessionsOf(P)[0] || sp.sessionFor(sp.defaultId());
+  const ses = sessionsOf(P)[0] || (sp => sp.sessionFor(sp.defaultId()))(require('./spaces').of(P));
+  if (!sessions.has(ses)) return { ok: false, error: 'unavailable', message: 'extensions are off in safe mode' }; // §207
   const same = of(P).items.find(x => x.kind === 'unpacked' && x.path === dir);
   if (same) for (const s of sessionsOf(P)) unloadFrom(s, same.id);
   libOf(ses);
@@ -594,7 +597,10 @@ async function loadUnpacked(P, dir) {
   const taken = of(P).find(e.id);
   if (taken && taken.kind !== 'unpacked') { try { ses.extensions.removeExtension(e.id); } catch {} sessions.get(ses).loaded.delete(e.id); const reg = of(P); await loadInto(ses, P, taken, reg); return { ok: false, error: 'bad-input', message: 'that extension is installed from the store' }; }
   sessions.get(ses).loaded.add(e.id);
-  return add(P, { id: e.id, kind: 'unpacked', path: dir, name: mf.name, version: String(mf.version) });
+  const r = await add(P, { id: e.id, kind: 'unpacked', path: dir, name: mf.name, version: String(mf.version) });
+  // §457: it had to load to learn its id; refused at the limit, or switched off, it does not stay running
+  if (!of(P).find(e.id)?.enabled) for (const s of sessionsOf(P)) unloadFrom(s, e.id);
+  return r;
 }
 
 /** A verified store package -> <Extensions>/<id>/<version>_0 with the store's key in its manifest (keeps the id). */
@@ -1022,6 +1028,21 @@ if (require.main === module) {
         assert.equal(registry.find(B).pinned, false);
       }
     } finally { registry.save = save; }
+    { // §457: an update waiting for its Update is not loaded without it; a folder refused or switched off does not keep running
+      const dir = path.join(pdir, 'versions'), root = path.join(dir, DIR, A), pick = v => path.basename(folderOf({ dir }, { id: A, kind: 'store', version: v }) || '');
+      for (const v of ['1.9_0', '1.10_0', '.new-x']) fs.mkdirSync(path.join(root, v), { recursive: true });
+      assert.deepEqual([pick('1.9'), pick('1.10'), pick('1.8'), pick('')], ['1.9_0', '1.10_0', '1.10_0', '1.10_0'], 'the version in the list, else the newest');
+      assert.equal(folderOf({ dir }, { id: B, kind: 'store', version: '1.0' }), null);
+      const running = new Set(), U = { id: 'unpack01', dir }, one = { extensions: { loadExtension: async () => { running.add(A); return { id: A }; }, removeExtension: id => running.delete(id) } };
+      fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'Folder', version: '1.0' }));
+      sessions.set(one, { P: U, space: 'home', ext: {}, loaded: new Set(), holds: 0, waiting: new Set() });
+      assert.equal((await loadUnpacked(U, dir)).ok, true); assert.deepEqual([...running], [A], 'a new one runs');
+      setItem(U, A, { enabled: false }); assert.equal(running.size, 0);
+      assert.equal((await loadUnpacked(U, dir)).ok, true); assert.deepEqual([running.size, of(U).find(A).enabled], [0, false], 'switched off stays off');
+      of(U).items.splice(0, 1, ...Array.from({ length: MAX_ITEMS }, (_, i) => ({ id: [...(i + 1).toString(16).padStart(32, '0')].map(c => String.fromCharCode(97 + parseInt(c, 16))).join(''), kind: 'store', enabled: false })));
+      assert.match((await loadUnpacked(U, dir)).message, /at most/); assert.equal(running.size, 0, 'refused at the limit');
+      sessions.delete(one);
+    }
     sessions.set(ses, { P, space: 'home', ext: null, loaded: new Set(), holds: 0, waiting: new Set() });
     let n = 0;
     const DETAIL = `${STORE_ORIGIN}/detail/x/${A}`, top = url => ({ url, parent: null, sent: [], send(ch, d) { this.sent.push([ch, d]); } });
