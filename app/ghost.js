@@ -63,6 +63,8 @@ function lockDown(ses, P) {
 }
 
 const taskOf = id => { try { return require('./takeover').ghostInfo(id); } catch { return null; } };
+/** §457: the agent has this page now, not the owner; only then a replay takes pictures. A tab an outside agent opened in front is the owner's from their first click there until they hand back. */
+const agentHas = g => g.shownAs == null || g.visibleAgentTab && taskOf(g.id)?.running !== false;
 /** Public list for the badge, the panel and MCP (P's ghosts; none given = all). No WebContents leaks out. */
 function list(P) {
   return [...ghosts.values()].filter(g => same(g, P) && !g.embedded).map(g => {
@@ -498,7 +500,7 @@ function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, p
   require('./safe-browsing').watch(P, g.wc);
   g.handle = handleOf(g);
   ghosts.set(g.id, g);
-  g.replay = embedded ? null : require('./replays').start(P, g.wc, who, g.id, () => g.shownAs == null || g.visibleAgentTab); // §457: not while the owner has it as their tab
+  g.replay = embedded ? null : require('./replays').start(P, g.wc, who, g.id, () => agentHas(g));
   view.setBackgroundColor(require('./motion').color(P));
   view.setVisible(false);
   view.setBounds(area(P));
@@ -1003,6 +1005,13 @@ if (require.main === module) {
     assert.deepEqual(of(A).keep(7), { ok: true, tabId: 12 }); assert.equal(ended, 1, 'keeping the tab ends its recording');
     const page = handleOf(row); assert.ok(page.usesVisibleTab(12, {}) && !page.usesVisibleTab(13, {}), 'the owner\'s click there counts');
     release(row); assert.ok(!page.usesVisibleTab(12, {})); assert.equal(kept.size, 0); ghosts.set(7, Object.assign(row, { kept: false })); }
+  { // §457: a tab an outside agent opened in front is recorded only while that agent works in it
+    const takeover = require('./takeover'), row = { ...ghosts.get(7), visibleAgentTab: true }, start = () => takeover.task({ profile: A, owner: 'claude-code', ownerKind: 'mcp', tabs: () => [{ id: 7, isGhost: true, tabId: 12 }] });
+    assert.deepEqual([{ ...row, shownAs: null }, { ...row, visibleAgentTab: false }, row].map(agentHas), [true, false, true], 'in the background, out as the owner\'s tab, opened in front');
+    const one = start(); assert.equal(agentHas(row), true, 'the agent works in it');
+    takeover.pause(A, { taskId: one.id }); assert.deepEqual([one.state(), agentHas(row)], ['paused', false]); one.end();
+    const acts = start(); acts.busy(new Promise(() => {})); takeover.pause(A, { taskId: acts.id });
+    assert.deepEqual([acts.state(), agentHas(row)], ['pausing', false], 'nor while a step already under way settles'); acts.end(); }
   const watchA = { tabs: { spaces: { labelOf: id => id === 'home' ? 'Fieldwork' : null } } }, watchB = { tabs: {} };
   assert.equal(state(A, watchA).ghosts[0].spaceLabel, 'Fieldwork');
   assert.equal('spaceLabel' in of(A).list()[0], false);

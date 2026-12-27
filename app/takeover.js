@@ -462,9 +462,9 @@ function viewOf(T) {
 }
 /** @returns {object[]} TaskView[] for one profile */
 function list(P) { return [...tasks.values()].filter(T => sameProfile(T, P) && T.state !== 'ended').map(viewOf); }
-/** For ghost.list(): which task drives a ghost, and is it paused. */
+/** For ghost.list(): which task drives a ghost, and is it paused. running is false from the owner's first click on, while a step already under way settles too. */
 function ghostInfo(ghostId) {
-  for (const T of tasks.values()) if (T.state !== 'ended' && usedPages(T, true).some(p => p.isGhost && p.id === ghostId)) return { task: T.id, paused: T.state === 'paused', needsYou: T.why === 'verification' };
+  for (const T of tasks.values()) if (T.state !== 'ended' && usedPages(T, true).some(p => p.isGhost && p.id === ghostId)) return { task: T.id, paused: T.state === 'paused', running: T.state === 'running', needsYou: T.why === 'verification' };
   return null;
 }
 
