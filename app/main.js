@@ -2334,7 +2334,8 @@ async function finishTabDrag(W, { ids, gid, x, y, pinned } = {}) {
 /** §447: running downloads, then every window's pages that object, may each keep Epoch open before anything closes. */
 async function mayQuit() {
   if (!dropDownloads(downloads.running(), 'Quit')) return false;
-  for (const W of [...allW]) if (alive(W) && W.tabs && !await W.tabs.leavePages(undefined, () => focusWindow(W))) return false;
+  const asks = W => alive(W) && W.tabs?.mayLeavePages(); // §457: one used while another window was asked is asked again
+  for (let W; (W = [...allW].find(asks));) if (!await W.tabs.leavePages(undefined, () => focusWindow(W))) return false;
   return require('./site-apps').mayLeave();
 }
 let quitAsking = false;

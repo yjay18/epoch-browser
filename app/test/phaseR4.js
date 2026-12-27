@@ -138,9 +138,11 @@ function animation(reduced = false, unsafe = false) {
       assert.match(asked.text, /Research.*2 tabs/); assert.equal(sp.has(id), true);
       const stale = await spaces.removeSpace(P, id, { prompt: () => { a.data[id].push({ id: ++seq, url: 'https://later.test/', space: id, at: 1 }); return 'close'; } }, ctx);
       assert.equal(stale.error, 'busy'); assert.equal(sp.has(id), true);
-      a.leavePages = async ids => { assert.deepEqual(ids, a.data[id].map(t => t.id)); return false; }; // §457: a half-filled form there, and the owner stays
-      assert.equal((await spaces.removeSpace(P, id, { prompt: () => 'close' }, ctx)).cancelled, true); assert.equal(sp.has(id), true); a.leavePages = async () => true;
-      const done = await spaces.removeSpace(P, id, { prompt: () => 'move:' + target }, ctx);
+      a.mayLeavePages = () => true; a.leavePages = async ids => { assert.deepEqual(ids, a.data[id].map(t => t.id)); return false; }; // §457: a half-filled form there, and the owner stays
+      assert.equal((await spaces.removeSpace(P, id, { prompt: () => 'close' }, ctx)).cancelled, true); assert.equal(sp.has(id), true);
+      const objects = new Set([a, b]), order = []; // the first window's page is used again while the second one's is asked
+      for (const m of [a, b]) { m.mayLeavePages = () => objects.has(m); m.leavePages = async () => { order.push(m === a ? 'a' : 'b'); objects.delete(m); if (order.length === 2) objects.add(a); return true; }; }
+      const done = await spaces.removeSpace(P, id, { prompt: () => 'move:' + target }, ctx); assert.deepEqual(order, ['a', 'b', 'a']);
       assert.equal(done.ok, true); assert.equal(done.tabs, 3); assert.equal(sp.has(id), false); assert.equal(saved, 1);
       assert.equal(a.data[target].length + b.data[target].length, 3); assert.equal(a.data[id].length + b.data[id].length, 0);
       const registry = JSON.parse(fs.readFileSync(path.join(dir, 'profiles.json')));

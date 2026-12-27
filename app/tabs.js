@@ -777,19 +777,26 @@ function createManager(o) {
 
   /** A web page the owner clicked or typed in since it loaded. */
   const mayAsk = t => !t.internal && !t.plugin && !t.lazy && alive(t) && leavePage.used(t.view.webContents);
+  const pagesThatMayAsk = (ids = [...tabs.keys()]) => ids.map(id => tabs.get(id)).filter(t => t && mayAsk(t));
   /**
-   * Asks each such page whether it may go, bringing one that objects forward. Once all may, the owner is back on the tab
-   * they were on, unless they went elsewhere meanwhile (§457): a page brought forward only to ask is not one they type in now.
+   * Asks each such page whether it may go, bringing one that objects forward; one used while another was asked is asked
+   * again, so all of them may go when this ends. The owner is then back on the tab they were on, unless they went elsewhere
+   * meanwhile, and a page brought forward only to ask is as it was: not typed in now, nor just used (§457).
    * @returns {Promise<boolean>} false: the owner stays
    */
-  async function leavePages(ids = [...tabs.keys()], show = () => {}) {
-    const back = active; let shown = null;
-    for (const t of ids.map(id => tabs.get(id))) if (t && mayAsk(t) && !await leavePage.mayClose(t.view.webContents, wc => {
+  async function leavePages(ids, show = () => {}) {
+    let back = null, shown = null; const undo = [];
+    for (let t; (t = pagesThatMayAsk(ids)[0]);) if (!await leavePage.mayClose(t.view.webContents, wc => {
       if (tabs.get(t.id) !== t) return true;
-      if (!visibleIds().includes(t.id)) activate(shown = t.id);
+      if (!visibleIds().includes(t.id)) {
+        if (active !== shown) back = active;
+        const { lastUsedAt, lastActiveAt, seenAt, space } = t, g = gmap.get(t.group), collapsed = g?.collapsed, last = lastActive.get(space);
+        undo.unshift(() => { Object.assign(t, { lastUsedAt, lastActiveAt, seenAt }); if (g) g.collapsed = collapsed; if (last === undefined) lastActive.delete(space); else lastActive.set(space, last); });
+        activate(shown = t.id);
+      }
       show(); return leavePage.ask(opts.win, hostOf(wc.getURL()));
     })) return false;
-    if (shown != null && active === shown) activate(back);
+    if (shown != null && active === shown && activate(back)) { for (const f of undo) f(); emit(); }
     return true;
   }
   /** Home cannot close; closing the last regular tab reveals the existing Home. @returns {boolean} false if unknown */
@@ -1828,7 +1835,7 @@ function createManager(o) {
         t.history = navigationState.clean(t.history);
       }
       return all;
-    }, activeId, currentSpace, setSpace, create, close, leavePages, mayLeavePages: (ids = [...tabs.keys()]) => ids.some(id => tabs.has(id) && mayAsk(tabs.get(id))), activate, activateAt, cycleRecent, endRecentCycle, navigate: byOwner(navigate), back: byOwner(back), forward: byOwner(forward), stepsOf, goStep: byOwner(goStep), reload: byOwner(reload), stop, layout, setFrame, frame,
+    }, activeId, currentSpace, setSpace, create, close, leavePages, mayLeavePages: ids => pagesThatMayAsk(ids).length > 0, activate, activateAt, cycleRecent, endRecentCycle, navigate: byOwner(navigate), back: byOwner(back), forward: byOwner(forward), stepsOf, goStep: byOwner(goStep), reload: byOwner(reload), stop, layout, setFrame, frame,
     dockView, lastWebTab, openInternal, themedSurface, navigationOf: id => tabs.get(id)?.navigation, presentationRequest: id => { const t = tabs.get(id); return t && invalidateNavigation(t); }, openSettings: () => openInternal('settings'), openChat: () => openInternal('chat'),
     openImport: () => openInternal('import'), openGhosts: () => openInternal('ghosts'), resolveRef, spaceOf, wcOf, refresh,
     settingsContents: () => internalContents('settings'), internalContents, isSettingsSender: e => isInternalSender(e, 'settings'),
@@ -3322,6 +3329,18 @@ if (require.main === module) {
         const other = M.create({ url: 'https://other.test/', space: 'home' }); M.activate(front); wc.emit('input-event', {}, { type: 'keyDown' });
         leavePage.ask = () => { queueMicrotask(() => M.activate(other)); return true; };
         assert.equal(await M.leavePages([form]), true); assert.equal(M.activeId(), other, 'the owner went on to another tab: they stay there');
+        const use = w => w.emit('input-event', {}, { type: 'keyDown' }), frame = wc.mainFrame.framesInSubtree[0]; leavePage.ask = () => true; use(wc); M.activate(front);
+        frame.executeJavaScript = async () => { M.activate(other); return true; };
+        assert.equal(await M.leavePages([form]), true); assert.equal(M.activeId(), other, 'they had gone there before it came forward: back there'); frame.executeJavaScript = async () => true;
+        // asking leaves no trace, and a page used while another was asked is asked again
+        const plain = M.create({ url: 'https://plain.test/', space: 'work' }), late = M.create({ url: 'https://late.test/', space: 'work' }), lateWc = M.wcOf(late); lateWc.mainFrame = wc.mainFrame; use(lateWc); use(wc);
+        M.activate(plain); M.activate(front); const gid = M.group([form], { name: 'Forms' }); M.updateGroup(gid, { collapsed: true });
+        M.restoreActivity([form, late].map(id => ({ id, lastUsedAt: 5, lastActiveAt: 5 })));
+        const trace = () => [M.listAll().spaces.work.activeId, M.groupOf(gid).collapsed, ...[form, late].flatMap(id => [M.resourceTabs().find(t => t.id === id).lastUsedAt, M.listAll().spaces.work.tabs.find(t => t.id === id).lastActiveAt])];
+        assert.deepEqual(trace(), [plain, true, 5, 5, 5, 5]); asked.length = 0;
+        leavePage.ask = (_win, host) => { asked.push(host); if (asked.length === 2) use(wc); return true; };
+        assert.equal(await M.leavePages([form, late]), true); assert.deepEqual([asked, M.activeId(), M.mayLeavePages()], [['form.test', 'late.test', 'form.test'], front, false]);
+        assert.deepEqual(trace(), [plain, true, 5, 5, 5, 5], 'chat closes tabs left alone for days only while nothing about them changed');
       } finally { leavePage.ask = own; M.dispose(); }
     }
     delete require.cache[require.resolve('electron')];

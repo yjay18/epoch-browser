@@ -2,7 +2,11 @@
 // once, so it runs the page's own handlers beforehand and shows the question a navigation shows.
 'use strict';
 const used = new WeakSet(); // webContents clicked or typed in since their document loaded
-const agreed = new Set(); // §457: those that may go, until they do: a Stay on another page keeps them open too, so they ask again
+const agreed = new Set(); // §457: those that may go, until they do
+const HOLD_MS = 10000; // ponytail: longer than a window needs to save its notes and chats; a slower one asks once more
+let holding;
+/** §457: pages that may go but are still open ask again: the owner stayed on another one, or they were not closed after all. */
+function again() { for (const wc of agreed) used.add(wc); agreed.clear(); }
 const PROBE = `(() => { const e = document.createEvent('BeforeUnloadEvent'); e.initEvent('beforeunload', false, true);
   window.dispatchEvent(e); return e.defaultPrevented || !!e.returnValue; })()`;
 
@@ -34,10 +38,10 @@ function mayClose(wc, question) {
 }
 async function answer(wc, question) {
   if (wc.isDestroyed() || !used.has(wc)) return true;
-  if (await objects(wc) && !wc.isDestroyed()) { let leave = true; try { leave = question(wc); } catch {} if (!leave) { for (const x of agreed) used.add(x); agreed.clear(); return false; } } // a question that cannot be shown holds nothing
+  if (await objects(wc) && !wc.isDestroyed()) { let leave = true; try { leave = question(wc); } catch {} if (!leave) { again(); return false; } } // a question that cannot be shown holds nothing
   used.delete(wc); // answered: it asks again only after the owner goes on using it, or stays
-  for (const x of agreed) if (x.isDestroyed()) agreed.delete(x);
   agreed.add(wc);
+  clearTimeout(holding); holding = setTimeout(again, HOLD_MS); holding.unref?.();
   return true;
 }
 module.exports = { input, fresh, used: wc => used.has(wc) && framesOf(wc).length > 0, mayClose, ask };
@@ -61,7 +65,13 @@ if (require.main === module) (async () => {
   assert.equal(await mayClose(form, leave), true); assert.equal(await mayClose(other, stay), false); assert.equal(asked, 6);
   assert.equal(await mayClose(form, stay), false, 'the owner stayed on another page, so nothing closed and this one asks again'); assert.equal(asked, 7);
   assert.equal(await mayClose(form, leave), true); fresh(form); assert.equal(await mayClose(other, stay), false); assert.equal(used.has(form), false, 'not a page that has loaded another document since');
-  assert.equal(await mayClose(other, leave), true); other.isDestroyed = () => true; asked = 4;
+  assert.equal(await mayClose(other, leave), true); other.isDestroyed = () => true;
+  const { mock } = require('node:test'), late = page(true); input(late, { type: 'keyDown' }); mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    assert.equal(await mayClose(late, leave), true); mock.timers.tick(HOLD_MS - 1); assert.equal(used.has(late), false);
+    mock.timers.tick(1); assert.equal(used.has(late), true, 'it may go but was not closed: it asks again');
+  } finally { mock.timers.reset(); }
+  asked = 4;
   input(form, { type: 'mouseDown' }); fresh(form); assert.equal(used.has(form), false, 'a new document starts over');
   const quiet = page(false, () => { throw Error('gone'); }, () => Promise.reject(Error('gone'))); input(quiet, { type: 'mouseDown' });
   assert.equal(await mayClose(quiet, stay), true, 'no objection, no question');

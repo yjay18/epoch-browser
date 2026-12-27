@@ -190,7 +190,9 @@ async function removeSpace(P, name, pc, ctx) {
     const target = choice.startsWith('move:') ? choice.slice(5) : destinations[0].id;
     if ((choice !== 'close' && !choice.startsWith('move:')) || target === id || !sp.has(target) || !sp.has(id) || sp.ids().length < 2)
       return { ok: false, error: 'bad-input', message: 'The spaces changed; try again' };
-    for (const row of before) if (row.m.leavePages && !await row.m.leavePages(row.tabs.map(t => t.id))) return { ok: true, cancelled: true }; // §457: moved tabs load again too
+    // §457: moved tabs load again too, so each window's pages may object; one used while another window was asked is asked again
+    const idsOf = row => row.tabs.map(t => t.id), asks = row => row.m.mayLeavePages?.(idsOf(row));
+    for (let row; (row = before.find(asks));) if (!await row.m.leavePages(idsOf(row))) return { ok: true, cancelled: true };
     const after = snapshot();
     if (signature(before) !== signature(after) || before.some(r => !after.some(a => a.m === r.m)) || busy(after))
       return { ok: false, error: 'busy', message: 'The tabs changed; try again' };
