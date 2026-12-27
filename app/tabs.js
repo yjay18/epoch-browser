@@ -777,13 +777,19 @@ function createManager(o) {
 
   /** A web page the owner clicked or typed in since it loaded. */
   const mayAsk = t => !t.internal && !t.plugin && !t.lazy && alive(t) && leavePage.used(t.view.webContents);
-  /** Asks each such page whether it may go, bringing one that objects forward. @returns {Promise<boolean>} false: the owner stays */
+  /**
+   * Asks each such page whether it may go, bringing one that objects forward. Once all may, the owner is back on the tab
+   * they were on, unless they went elsewhere meanwhile (§457): a page brought forward only to ask is not one they type in now.
+   * @returns {Promise<boolean>} false: the owner stays
+   */
   async function leavePages(ids = [...tabs.keys()], show = () => {}) {
+    const back = active; let shown = null;
     for (const t of ids.map(id => tabs.get(id))) if (t && mayAsk(t) && !await leavePage.mayClose(t.view.webContents, wc => {
       if (tabs.get(t.id) !== t) return true;
-      if (!visibleIds().includes(t.id)) activate(t.id);
+      if (!visibleIds().includes(t.id)) activate(shown = t.id);
       show(); return leavePage.ask(opts.win, hostOf(wc.getURL()));
     })) return false;
+    if (shown != null && active === shown) activate(back);
     return true;
   }
   /** Home cannot close; closing the last regular tab reveals the existing Home. @returns {boolean} false if unknown */
@@ -3302,6 +3308,21 @@ if (require.main === module) {
       D.dispose();
       assert.deepEqual(disposed.sort((x, y) => x - y), open, 'dispose runs onWebContents cleanup for every open tab');
       assert.ok(open.includes(a) && open.includes(b));
+    }
+    { // §457: a page behind asks in front; once it may go the owner is back where they were, and it is not one they type in
+      const M = createManager({ ...base, spaces: mkSpaces(['home', 'work'], 'leave-'), onChange() {} }), own = leavePage.ask, asked = []; let leave = false;
+      const form = M.create({ url: 'https://form.test/', space: 'work' }), wc = M.wcOf(form); wc.mainFrame = { framesInSubtree: [{ executeJavaScript: async () => true }] };
+      wc.emit('input-event', {}, { type: 'keyDown' }); assert.ok(M.isOwnerTyping(form));
+      const front = M.create({ url: 'https://front.test/', space: 'home' }); assert.equal(M.activeId(), front);
+      leavePage.ask = (_win, host) => { asked.push([host, M.activeId()]); return leave; };
+      try {
+        assert.equal(await M.leavePages([form, front]), false); assert.equal(M.activeId(), form, 'Stay: on the page that asked');
+        M.activate(front); leave = true; assert.equal(await M.leavePages([form, front]), true);
+        assert.deepEqual([M.activeId(), M.isOwnerTyping(form), M.mayLeavePages([form])], [front, false, false]); assert.deepEqual(asked, [['form.test', form], ['form.test', form]]);
+        const other = M.create({ url: 'https://other.test/', space: 'home' }); M.activate(front); wc.emit('input-event', {}, { type: 'keyDown' });
+        leavePage.ask = () => { queueMicrotask(() => M.activate(other)); return true; };
+        assert.equal(await M.leavePages([form]), true); assert.equal(M.activeId(), other, 'the owner went on to another tab: they stay there');
+      } finally { leavePage.ask = own; M.dispose(); }
     }
     delete require.cache[require.resolve('electron')];
     console.log('tabs self-check ok');

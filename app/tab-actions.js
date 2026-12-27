@@ -200,10 +200,7 @@ function closeMany(P, m, ids, record, focus) {
     if (!snapshots.get(id)) { reasons.add('could not save a tab for reopening'); return false; }
     return true;
   });
-  if (m.mayLeavePages?.(targets)) {
-    const back = m.activeId();
-    return m.leavePages(targets).then(ok => (ok ? closeMany(P, m, ids, record, focus ?? (ids.includes(back) ? null : back)) : 0));
-  }
+  if (m.mayLeavePages?.(targets)) return m.leavePages(targets).then(ok => (ok ? closeMany(P, m, ids, record, focus) : 0));
   // Read typing protection before switching away: isOwnerTyping only covers visible tabs.
   if (focus != null && (!ids.includes(m.activeId()) || targets.includes(m.activeId()))) {
     try { m.activate(focus); } catch { reasons.add('could not switch tabs'); }
@@ -456,7 +453,7 @@ function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm
         m.ungroup(ids); changes.push({ kind: 'ungrouped', count: ids.length }); result = { ok: true, count: ids.length };
       } else {
         let n = 0;
-        for (const space of new Set(ids.map(id => m.spaceOf(id)))) n += closeMany(P, m, ids.filter(id => m.spaceOf(id) === space), (batch, entry) => closed.push({ batch, entry }));
+        for (const space of new Set(ids.map(id => m.spaceOf(id)))) n += await closeMany(P, m, ids.filter(id => m.spaceOf(id) === space), (batch, entry) => closed.push({ batch, entry }));
         changes.push({ kind: 'closed', count: n }); result = { ok: true, closed: n };
       }
     }
@@ -862,15 +859,18 @@ if (require.main === module) {
       let stay = true; const asked = [];
       const form = () => { M = fake([{ id: 1 }, { id: 2 }, { id: 3, unsaved: true }, { id: 4, unsaved: true, pinned: true }]);
         M.mayLeavePages = ids => ids.some(id => M.tabs.find(t => t.id === id)?.unsaved);
-        M.leavePages = async ids => { for (const t of M.tabs) if (ids.includes(t.id) && t.unsaved) { asked.push(t.id); M.active = t.id; if (stay) return false; t.unsaved = false; } return true; }; };
+        M.isOwnerTyping = id => id === 3 && M.active === 3; // typed in, then left behind
+        M.leavePages = async ids => { const back = M.active; for (const t of M.tabs) if (ids.includes(t.id) && t.unsaved) { asked.push(t.id); M.active = t.id; if (stay) return false; t.unsaved = false; } M.active = back; return true; }; };
       form(); const before = batches.length;
       assert.equal(await closeMany(P, M, [2, 3, 4]), 0); assert.deepEqual(M.tabs.map(t => t.id), [1, 2, 3, 4]); assert.equal(batches.length, before); assert.deepEqual(asked, [3], 'a pinned tab stays, so it is not asked');
-      const kept = chatTurn(P, M, { tainted: () => false });
+      M.active = 1; const kept = chatTurn(P, M, { tainted: () => false });
       await assert.rejects(kept.call('close_tabs', { ids: [2, 3] }), /owner stayed/); await assert.rejects(kept.call('close_tabs', { ids: [2] }), /declined/); assert.equal(M.tabs.length, 4, 'nor does chat close them');
       stay = false; M.active = 1;
       assert.equal(await closeMany(P, M, [2, 3, 4]), 2); assert.deepEqual(M.tabs.map(t => t.id), [1, 4]); assert.equal(batches.length, before + 1); assert.equal(M.active, 1, 'back on the tab the owner was on');
       form(); assert.deepEqual(await call({ op: 'close-others', id: 1 }), { ok: true, closed: 2 });
       form(); assert.equal((await chatTurn(P, M, { tainted: () => false }).call('close_tabs', { ids: [2, 3] })).closed, 2);
+      form(); const once = M.leavePages; M.leavePages = async ids => { const ok = await once(ids); M.leavePages = once; M.tabs.find(t => t.id === 3).unsaved = true; return ok; };
+      asked.length = 0; assert.equal((await chatTurn(P, M, { tainted: () => false }).call('close_tabs', { ids: [2, 3] })).closed, 2, 'typed in again meanwhile: asked again, and chat hears how many closed'); assert.deepEqual(asked, [3, 3]);
     }
     for (const op of ['close-others', 'close-right', 'group']) {
       M = fake([{ id: 0 }, { id: 1, pinned: true, group: 7 }, ...[2, 3, 4, 5, 6].map(id => ({ id, group: 7 }))], [{ id: 7 }]);

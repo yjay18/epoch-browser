@@ -2,6 +2,7 @@
 // once, so it runs the page's own handlers beforehand and shows the question a navigation shows.
 'use strict';
 const used = new WeakSet(); // webContents clicked or typed in since their document loaded
+const agreed = new Set(); // §457: those that may go, until they do: a Stay on another page keeps them open too, so they ask again
 const PROBE = `(() => { const e = document.createEvent('BeforeUnloadEvent'); e.initEvent('beforeunload', false, true);
   window.dispatchEvent(e); return e.defaultPrevented || !!e.returnValue; })()`;
 
@@ -10,7 +11,7 @@ function input(wc, i) {
   if (['mouseDown', 'touchEnd'].includes(i.type) || ['rawKeyDown', 'keyDown'].includes(i.type) && !(i.modifiers || []).some(m => /control|meta|command/i.test(m))) used.add(wc);
 }
 /** did-navigate: a new document starts over. */
-const fresh = wc => { used.delete(wc); };
+const fresh = wc => { used.delete(wc); agreed.delete(wc); };
 /** The page's frames; none once its process is gone, so a crashed tab still closes at once. */
 const framesOf = wc => { try { return wc.mainFrame.framesInSubtree || []; } catch { return []; } };
 /** Does any frame of the page object? One that stays silent for half a second does not hold the owner. */
@@ -33,8 +34,10 @@ function mayClose(wc, question) {
 }
 async function answer(wc, question) {
   if (wc.isDestroyed() || !used.has(wc)) return true;
-  if (await objects(wc) && !wc.isDestroyed()) { let leave = true; try { leave = question(wc); } catch {} if (!leave) return false; } // a question that cannot be shown holds nothing
-  used.delete(wc); // answered: it asks again only after the owner goes on using it
+  if (await objects(wc) && !wc.isDestroyed()) { let leave = true; try { leave = question(wc); } catch {} if (!leave) { for (const x of agreed) used.add(x); agreed.clear(); return false; } } // a question that cannot be shown holds nothing
+  used.delete(wc); // answered: it asks again only after the owner goes on using it, or stays
+  for (const x of agreed) if (x.isDestroyed()) agreed.delete(x);
+  agreed.add(wc);
   return true;
 }
 module.exports = { input, fresh, used: wc => used.has(wc) && framesOf(wc).length > 0, mayClose, ask };
@@ -54,6 +57,11 @@ if (require.main === module) (async () => {
   assert.equal(await mayClose(form, stay), true, 'answered: not asked twice'); assert.equal(asked, 2);
   input(form, { type: 'keyDown' }); assert.deepEqual(await Promise.all([mayClose(form, stay), mayClose(form, leave)]), [false, false], 'two closes at once share one question'); assert.equal(asked, 3);
   assert.equal(await mayClose(form, leave), true, 'the next close asks again'); assert.equal(asked, 4);
+  const other = page(true); input(form, { type: 'keyDown' }); input(other, { type: 'keyDown' });
+  assert.equal(await mayClose(form, leave), true); assert.equal(await mayClose(other, stay), false); assert.equal(asked, 6);
+  assert.equal(await mayClose(form, stay), false, 'the owner stayed on another page, so nothing closed and this one asks again'); assert.equal(asked, 7);
+  assert.equal(await mayClose(form, leave), true); fresh(form); assert.equal(await mayClose(other, stay), false); assert.equal(used.has(form), false, 'not a page that has loaded another document since');
+  assert.equal(await mayClose(other, leave), true); other.isDestroyed = () => true; asked = 4;
   input(form, { type: 'mouseDown' }); fresh(form); assert.equal(used.has(form), false, 'a new document starts over');
   const quiet = page(false, () => { throw Error('gone'); }, () => Promise.reject(Error('gone'))); input(quiet, { type: 'mouseDown' });
   assert.equal(await mayClose(quiet, stay), true, 'no objection, no question');
