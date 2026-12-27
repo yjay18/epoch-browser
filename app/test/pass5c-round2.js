@@ -337,4 +337,25 @@ module.exports = async ({ P, check, reject }) => {
     check(routeCalls.at(-1)[0] === 'mode-hint', text + ' only points at Settings › AI');
   }
   check(!require('../command-list').some(c => c.c === '/mode'), 'no /mode command for the bar or the model');
+  { // §457: /model lists what each connected provider offers; a provider named alone switches nothing
+    const from = source.indexOf('const MODEL_ROWS'), lists = [], picks = [], echoes = [], opened = [];
+    const many = Array.from({ length: 11 }, (_, i) => 'router-' + i);
+    const answer = { ok: true, current: { provider: 'anthropic', preset: 'anthropic', model: 'claude-haiku-5-5' }, providers: [{ id: 'anthropic', label: 'Anthropic', models: ['claude-haiku-5-5', 'claude-sonnet-5-6'] },
+      { id: 'openai-compatible', presets: [{ id: 'openai', label: 'OpenAI', ready: false, models: [] }, { id: 'openrouter', label: 'OpenRouter', ready: true, models: many }, { id: 'groq', label: 'Groq', ready: true, models: ['oss'] }] }] };
+    const shell = vm.createContext({ call: p => p, epoch: { ai: { models: async () => answer } }, echo: t => echoes.push(t), errText: String, pickModel: (...a) => { picks.push(a.filter(x => x !== undefined)); }, closeList() {},
+      openSettings: s => opened.push(s), openList: (kind, title, rows) => lists.push(rows), describe: c => c.model, providerLabel: () => 'x.test' });
+    vm.runInContext(source.slice(from, source.indexOf("// ---------- Epoch's own spend", from)) + ';globalThis.modelCmd = modelCmd;', shell);
+    const titles = () => Array.from(lists.at(-1), r => r.title);
+    await shell.modelCmd();
+    check(titles().join() === ['claude-haiku-5-5', 'claude-sonnet-5-6', ...many.slice(0, 8), 'All OpenRouter models', 'oss', 'Add a provider'].join(), '/model lists every connected provider');
+    check(Array.from(lists[0]).filter(r => r.current).map(r => r.title).join() === 'claude-haiku-5-5', '/model marks the current model once');
+    lists[0].at(-1).open(); lists[0].find(r => r.title === 'oss').open(); await lists[0].find(r => r.title === 'All OpenRouter models').open();
+    check(opened.join() === 'ai' && JSON.stringify(picks) === '[["groq","oss"]]' && titles().join() === many.join(), 'a row picks its model, "All" lists the rest');
+    picks.length = 0; await shell.modelCmd('openrouter'); await shell.modelCmd('openai');
+    check(!picks.length && titles().join() === many.join() && echoes.at(-1) === 'No key for OpenAI · add it in Settings › AI', 'a provider named alone switches nothing');
+    await shell.modelCmd('anthropic'); await shell.modelCmd('OpenRouter other/model'); await shell.modelCmd('openai-compatible m http://127.0.0.1:1/v1');
+    check(JSON.stringify(picks) === '[["anthropic"],["openrouter","other/model"],["openai-compatible","m","http://127.0.0.1:1/v1"]]', 'typed models still go through');
+    answer.current = { provider: 'openai-compatible', preset: '', model: 'own' }; await shell.modelCmd();
+    check(lists.at(-1)[0].title === 'own' && lists.at(-1)[0].current && !lists.at(-1)[0].open, 'a model outside the lists is shown as the current one');
+  }
 };

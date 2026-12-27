@@ -1875,7 +1875,6 @@ function historyRows(items) {
 }
 
 // ---------- AI provider and model ----------
-const PRESET = { openai: 'OpenAI', openrouter: 'OpenRouter', ollama: 'Ollama' };
 function providerLabel(cur) {
   if (!cur || cur.provider === 'anthropic') return 'Anthropic';
   let u; try { u = new URL(cur.baseUrl); } catch { return 'OpenAI-compatible'; }
@@ -1891,28 +1890,28 @@ async function pickModel(provider, model, baseUrl) {
   closeList();
   echo(r.current?.model ? '✓ ' + describe(r.current) : `✓ ${providerLabel(r.current)} · now pick a model: /model ${provider} <model>`, 4000);
 }
+const MODEL_ROWS = 8;   // a provider's rows in /model, recommended first; /model <provider> lists them all
 async function modelCmd(args = '') {
-  if (args) { const [p, m, b] = args.split(/\s+/); return pickModel(p.toLowerCase(), m, b); }
+  const [named = '', model, base] = args.split(/\s+/), id = named.toLowerCase();
+  if (model) return pickModel(id, model, base);
   const r = await call(epoch.ai.models());
   if (!r.ok) return echo(errText(r));
-  const cur = r.current || {}, rows = [];
-  for (const p of Array.isArray(r.providers) ? r.providers : []) {
-    const key = p.needsKey === false ? 'No key needed' : p.keySet ? 'Key set' : 'No key · /key';
-    for (const m of Array.isArray(p.models) ? p.models : []) {
-      if (typeof m !== 'string') continue;
-      rows.push({ key: p.id + ' ' + m, title: m, sub: String(p.label || p.id) + (cur.provider === p.id ? ' · ' + key : ''),
-        current: cur.provider === p.id && cur.model === m, open: () => pickModel(p.id, m) });
-    }
-    if (p.id !== 'openai-compatible') continue;
-    if (cur.provider === p.id && !(p.models || []).includes(cur.model)) {
-      rows.push({ key: 'current', title: cur.model || 'No model set', sub: providerLabel(cur) + ' · ' + key, current: true });
-    }
-    for (const pr of Array.isArray(p.presets) ? p.presets : []) {
-      if (typeof pr?.id !== 'string') continue;
-      rows.push({ key: 'Preset ' + pr.id, title: PRESET[pr.id] || pr.id, sub: String(pr.baseUrl || ''), open: () => pickModel(pr.id) });
-    }
+  const [own, others] = r.providers, one = others.presets.find(p => p.id === id), cur = r.current || {}, rows = [];
+  if (id && !one) return pickModel(id);   // anthropic has a default; main names an unknown one
+  // §457: a provider named alone shows its models: nothing is switched, and no chosen model lost, before one is picked
+  if (one && !one.models.length) return echo(one.ready ? `No models listed · /model ${id} <model>` : `No key for ${one.label} · add it in Settings › AI`, 4000);
+  const add = (p, models) => {
+    const mine = cur.preset === p.id;
+    for (const m of models) rows.push({ key: p.id + ' ' + m, title: m, sub: p.label, current: mine && cur.model === m, open: () => pickModel(p.id, m) });
+  };
+  if (!one) add(own, own.models);
+  for (const p of one ? [one] : others.presets) {
+    add(p, one ? p.models : p.models.slice(0, MODEL_ROWS));
+    if (!one && p.models.length > MODEL_ROWS) rows.push({ key: 'All ' + p.id, title: 'All ' + p.label + ' models', sub: String(p.models.length), open: () => modelCmd(p.id) });
   }
-  openList('model', 'Model · ' + describe(cur), rows, 'No providers', '/model openrouter <model> · /model ollama <model> · /key adds a key');
+  if (!one && !rows.some(x => x.current)) rows.unshift({ key: 'current', title: cur.model || 'No model set', sub: providerLabel(cur), current: true });
+  if (!one) rows.push({ key: 'add', title: 'Add a provider', sub: 'Settings › AI', open: () => { closeList(); return openSettings('ai'); } });
+  openList('model', 'Model · ' + describe(cur), rows, 'No models');
 }
 
 // ---------- Epoch's own spend, and a quiet "Free" tag (Free/Paid is set only in Settings › AI) ----------

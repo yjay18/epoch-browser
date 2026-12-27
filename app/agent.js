@@ -1974,6 +1974,11 @@ function parseMentions(text) {
 
 const MODEL_RE = /^[\w.:/@-]*$/;
 
+/** One preset for /model with the models Chat lists for it (§457); none without its key, or before a local server ever answered. */
+function presetModels(p, P) {
+  const e = reg.endpoints(p.id), ready = !!e && (p.needsKey && !e.loopback ? !!getKey(e.slot, P) : !!reg.cache()[p.id]);
+  return { id: p.id, label: p.label, baseUrl: reg.effectiveBase(p.id), ready, models: ready ? reg.modelsFor(p.id, reg.mode(P), P).map(m => m.id) : [] };
+}
 /** ai:models -> the current choice and what /model and settings can offer. Never a key, only whether one is set. */
 function models(P) {
   const c = ai(P), ep = endpointOf(configured(P).baseUrl);
@@ -1983,7 +1988,7 @@ function models(P) {
     providers: [
       { id: 'anthropic', label: 'Anthropic', models: [...new Set([MODELS.default, ...reg.RECOMMENDED.anthropic])], needsKey: true, keySet: !!getKey('anthropic', P) },
       { id: 'openai-compatible', label: 'OpenAI-compatible', models: [], needsKey: !(ep && ep.loopback), keySet: !!(ep && getKey(ep.slot, P)),
-        presets: reg.PRESETS.filter(p => p.kind !== 'anthropic').map(p => ({ id: p.id, baseUrl: reg.effectiveBase(p.id) })) }
+        presets: reg.PRESETS.filter(p => p.kind !== 'anthropic').map(p => presetModels(p, P)) }
     ]
   };
 }
@@ -2890,6 +2895,12 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.deepEqual(mo.providers[1].presets.map(p => p.id), reg.PRESETS.filter(p => p.kind !== 'anthropic').map(p => p.id));
     assert.ok(['openai', 'openrouter', 'ollama', 'opencode', 'commandcode', 'groq'].every(id => mo.providers[1].presets.some(p => p.id === id)));
     assert.ok(!JSON.stringify(mo).includes('sk-'), 'never a key');
+    // §457: a provider with a key brings the models Chat lists for it, one without brings none
+    setKeySource(s => (s === reg.slotOf('groq') ? 'gsk-test' : null));
+    const row = id => H('ai:models').providers[1].presets.find(p => p.id === id), listed = reg.modelsFor('groq', reg.mode()).map(m => m.id);
+    assert.ok(listed.length); assert.deepEqual(row('groq'), { id: 'groq', label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', ready: true, models: listed });
+    for (const id of ['openai', 'cerebras', 'ollama']) assert.deepEqual([row(id).ready, row(id).models], [false, []], id);
+    setKeySource(fromVault);
     const set = p => H('ai:set-model', p);
     assert.deepEqual(set({ provider: 'openrouter' }), { ok: true, current: { provider: 'openai-compatible', model: '', baseUrl: 'https://openrouter.ai/api/v1' } });
     assert.deepEqual(H('ai:models').providers[1].keySet, true);
@@ -3281,6 +3292,16 @@ if (require.main === module && process.argv.includes('--selftest')) {
     let more; while (!(more = await Promise.race([runC, sleep(5).then(() => null)]))) { const t = takeover.list(P0).find(x => x.state === 'paused'); if (t) await takeover.handBack(P0, {}); }
     assert.equal(more.ok, true, 'hand back raised the cap and the task finished');
     assert.ok(capCards.length >= 1 && capCards.every(c => c.kind === 'cap'));
+    { // §457: hand back raises the cap on its card; the browser's cap, reached as well, asks for itself before anything goes out
+      const own = usage.caps(); let calls = 0; const p = pricey();
+      setProvider({ ...p, complete: r => { calls++; return p.complete(r); } }); capCards.length = 0; capAnswer = 'takeover';
+      usageOn['usage:caps']({ caps: { task: 0.01, browser: usage.totals({ by: 'month' }).usd + 0.05 } }); // the first call passes both
+      const both = run({ goal: 'expensive', page, log, confirm, background: true });
+      await taskIn('paused'); capAnswer = 'stop'; await takeover.handBack(P0, {});
+      assert.equal((await both).error, 'paused'); assert.equal(calls, 1, 'only the call from before the caps were reached');
+      assert.equal(capCards.length, 2); assert.match(capCards[0].text, /this task's/); assert.doesNotMatch(capCards[1].text, /this task's/);
+      usageOn['usage:caps']({ caps: own });
+    }
 
     // 35. stop while paused ends the run; two profiles may each run one task
     setProvider(scriptedP([{ stop_reason: 'tool_use', content: [use('s1', 'read_page', {})] }], { 1: sleep(10) }));
@@ -3292,16 +3313,6 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.deepEqual(await runS, STOPPED);
     assert.deepEqual(takeover.list(P0), []);
     let hangB; setProvider({ name: 'fake', available: () => true, complete: () => new Promise(r => { hangB = r; }) });
-    { // §457: hand back raises the cap on its card; the browser's cap, reached as well, asks for itself before anything goes out
-      const own = usage.caps(); let calls = 0; const p = pricey();
-      setProvider({ ...p, complete: r => { calls++; return p.complete(r); } }); capCards.length = 0; capAnswer = 'takeover';
-      usageOn['usage:caps']({ caps: { task: 0.01, browser: usage.totals({ by: 'month' }).usd + 0.05 } }); // the first call passes both
-      const both = run({ goal: 'expensive', page, log, confirm, background: true });
-      await taskIn('paused'); capAnswer = 'stop'; await takeover.handBack(P0, {});
-      assert.equal((await both).error, 'paused'); assert.equal(calls, 1, 'only the call from before the caps were reached');
-      assert.equal(capCards.length, 2); assert.match(capCards[0].text, /this task's/); assert.doesNotMatch(capCards[1].text, /this task's/);
-      usageOn['usage:caps']({ caps: own });
-    }
     const runA2 = run({ goal: 'x', page, log, confirm, profile: { id: 'aaaaaaaa' } , background: true });
     assert.equal((await ask({ question: 'q', page, log, profile: { id: 'aaaaaaaa' } })).error, 'busy');
     setProvider({ name: 'fake', available: () => true, complete: async () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'B' }] }) });
