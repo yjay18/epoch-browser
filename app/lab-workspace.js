@@ -32,7 +32,7 @@ function relative(n) {
 }
 function recover(parent, n) {
   const journal = path.join(parent, '.lab-journal-' + name(n) + '.json');
-  if (fs.existsSync(path.join(parent, n))) putBack(path.join(parent, n));
+  if (fs.existsSync(path.join(parent, n))) settle(path.join(parent, n));
   if (!fs.existsSync(journal)) return;
   if (fs.lstatSync(journal).isSymbolicLink() || fs.statSync(journal).size > 4096)
     bad('invalid workspace recovery record');
@@ -122,6 +122,7 @@ function write(root, n, bytes) {
     bad('workspace is full');
   const p = target(root, n, { parents: true }),
     next = path.join(path.dirname(root), '.lab-saving-' + path.basename(root)); // §457: beside the workspace, then in its place, so a full disk leaves the old file whole
+  if (!old && fs.existsSync(p)) bad(CASE);
   try {
     fs.rmSync(next, { force: true });
     fs.writeFileSync(next, bytes, { flag: 'wx', mode: 0o600 });
@@ -137,7 +138,7 @@ function list(root, { strict = false, whole = false } = {}) {
   let total = 0;
   function walk(dir, prefix = '') {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (!prefix && ['.jobs', '.tmp', '.home'].includes(e.name)) continue;
+      if (!prefix && ['.jobs', '.tmp', '.home'].includes(e.name.toLowerCase())) continue;
       const n = prefix + e.name,
         p = path.join(dir, e.name),
         st = fs.lstatSync(p);
@@ -161,20 +162,27 @@ function list(root, { strict = false, whole = false } = {}) {
 function snapshot(root, { whole = false } = {}) {
   return list(root, { strict: true, whole }).map(x => ({ ...x, bytes: read(root, x.path).toString('base64') }));
 }
+const CASE = 'Workspace files cannot differ only in upper and lower case. Owner files retained.'; // one file on this disk
 // §175: one job's files, all or nothing. Paths, kinds and limits are checked first. §457: then every new file is written
-// beside the workspace, so a full disk changes nothing, and what it replaces waits there until all are in place.
+// beside the workspace, so a full disk changes nothing. With the plan saved, the job is only ever finished, never undone.
 const holding = root => path.join(path.dirname(root), '.lab-commit-' + path.basename(root));
-/** After a step that failed or a crash: the files taken out go back, except where a new one already stands. */
-function putBack(root) {
-  const hold = holding(root), old = path.join(hold, 'old');
-  let all = true;
-  for (const f of fs.existsSync(old) ? list(old) : []) try {
-    const to = target(root, f.path, { parents: true });
-    if (!fs.existsSync(to)) fs.renameSync(path.join(old, f.path), to);
-  } catch (e) { if (e.syscall) all = false; } // not for a refused path: a new file or folder has its name
-  if (all) fs.rmSync(hold, { recursive: true, force: true });
+/** Finishes a job whose plan is saved: what it deletes goes, then its files take their places. After a crash or a step that failed, the next use of the workspace goes on from there; one without a plan changed nothing yet. */
+function settle(root) {
+  const hold = holding(root), fresh = path.join(hold, 'new'), plan = path.join(hold, 'plan.json'), placing = path.join(hold, 'placing.json');
+  const step = fn => { try { fn(); } catch (e) { if (e.syscall) throw e; } }; // a path refused only now has a folder or link of the owner's
+  try {
+    if (fs.existsSync(plan)) {
+      for (const n of JSON.parse(fs.readFileSync(plan, 'utf8'))) step(() => fs.rmSync(target(root, n), { force: true }));
+      fs.renameSync(plan, placing); // from here on nothing is deleted, so a second try never takes a new file away
+    }
+    if (fs.existsSync(placing)) {
+      for (const f of list(fresh)) step(() => fs.renameSync(path.join(fresh, f.path), target(root, f.path, { parents: true })));
+      fs.rmSync(placing);
+    }
+  } catch { bad('The files of a job are not in place yet. Check free space and folder access.'); }
+  try { fs.rmSync(hold, { recursive: true, force: true }); } catch {} // all in place: what is left is swept next time
 }
-function fits(root, n, deleting) { // the path can be written: no link, no file where a folder must be, no folder at the end
+function fits(root, n, deleting) { // the path can be changed: not locked, no link, no file where a folder must be, no folder at the end
   let p = root;
   const parts = relative(n).split('/');
   for (let i = 0; i < parts.length; i++) {
@@ -182,10 +190,12 @@ function fits(root, n, deleting) { // the path can be written: no link, no file 
     let st; try { st = fs.lstatSync(p); } catch { return; }
     const prefix = parts.slice(0, i + 1).join('/');
     if (st.isSymbolicLink() || (i < parts.length - 1 ? !st.isDirectory() && !deleting.has(prefix) : !st.isFile() || st.nlink !== 1)) bad('workspace links and special files are refused');
+    fs.accessSync(p, fs.constants.W_OK);
   }
 }
 // §457: `before` is the snapshot the job started from; a file saved elsewhere since then is not overwritten.
 function commit(root, files, deleted = [], before = null) {
+  settle(root);
   if (before) {
     const was = new Map(before.map(f => [f.path, f.bytes])), now = new Map(snapshot(root).map(f => [f.path, f.bytes])), next = new Map(files.map(f => [f.path, f.bytes.toString('base64')]));
     if ([...next.keys(), ...deleted].some(n => now.get(n) !== was.get(n) && now.get(n) !== next.get(n))) bad('Workspace changed while the code ran. Owner files retained.');
@@ -194,32 +204,24 @@ function commit(root, files, deleted = [], before = null) {
   const sizes = new Map([...current].filter(([n]) => !gone.has(n)));
   for (const f of files) { relative(f.path); if (f.bytes.length > LIMITS.file) bad('workspace file is too large'); sizes.set(f.path, f.bytes.length); }
   if (sizes.size > LIMITS.files || [...sizes.values()].reduce((a, b) => a + b, 0) > LIMITS.total) bad('workspace is full');
-  for (const f of files) fits(root, f.path, gone);
+  for (const n of [...gone, ...files.map(f => f.path)]) fits(root, n, gone);
+  const id = n => fs.lstatSync(path.join(root, n)).ino, leaving = new Set([...gone].map(id));
+  if (files.some(f => !current.has(f.path) && fs.existsSync(path.join(root, f.path)) && !leaving.has(id(f.path)))) bad(CASE);
   require('./lab-cleanup').wrote(root);
-  const hold = holding(root), placed = [];
-  const away = n => { current.delete(n); const to = path.join(hold, 'old', n); fs.mkdirSync(path.dirname(to), { recursive: true, mode: 0o700 }); fs.renameSync(target(root, n), to); };
+  const hold = holding(root), fresh = path.join(hold, 'new');
   fs.mkdirSync(hold, { mode: 0o700 });
   try {
-    files.forEach((f, i) => fs.writeFileSync(path.join(hold, String(i)), f.bytes, { flag: 'wx', mode: 0o600 }));
-    for (const n of gone) away(n);
-    files.forEach((f, i) => {
-      if (current.has(f.path)) away(f.path);
-      const to = target(root, f.path, { parents: true });
-      if (fs.existsSync(to)) bad('Workspace files cannot differ only in upper and lower case. Owner files retained.'); // one file on this disk
-      placed.push(to);
-      fs.renameSync(path.join(hold, String(i)), to);
-    });
+    fs.mkdirSync(fresh, { mode: 0o700 });
+    for (const f of files) {
+      const to = path.join(fresh, f.path);
+      fs.mkdirSync(path.dirname(to), { recursive: true, mode: 0o700 });
+      try { fs.writeFileSync(to, f.bytes, { flag: 'wx', mode: 0o600 }); } catch (e) { if (e.code === 'EEXIST') bad(CASE); throw e; }
+    }
+    require('./store').writePrivate(path.join(hold, 'plan.json'), JSON.stringify([...gone]));
   } catch (e) {
-    const base = path.resolve(root);
-    for (const p of placed.reverse()) try {
-      fs.rmSync(p, { force: true });
-      for (let d = path.dirname(p); d !== base && d.startsWith(base + path.sep); d = path.dirname(d)) {
-        try { fs.rmdirSync(d); } catch { break; }
-      }
-    } catch {}
-    putBack(root);
+    fs.rmSync(hold, { recursive: true, force: true });
     throw e;
   }
-  fs.rmSync(hold, { recursive: true, force: true });
+  settle(root);
 }
 module.exports = { LIMITS, name, relative, folder, target, read, write, list, snapshot, recover, commit };

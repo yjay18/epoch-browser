@@ -24,7 +24,7 @@ onmessage = async ({ data: p }) => {
       !n ||
       n.length > 240 ||
       parts.length > 8 ||
-      ['.jobs', '.home', '.tmp'].includes(parts[0]) ||
+      ['.jobs', '.home', '.tmp'].includes(parts[0].toLowerCase()) || // §457: as in lab-workspace.js
       parts.some(s => !s || s === '.' || s === '..' || /[\x00-\x1f\\:]/.test(s)) ||
       n.startsWith('/')
     )
@@ -90,7 +90,7 @@ onmessage = async ({ data: p }) => {
       const found = new Map(), same = (a, b) => a?.length === b.length && b.every((x, i) => a[i] === x);
       function collect(dir, pre = '') {
         for (const n of py.FS.readdir(dir)) {
-          if (n === '.' || n === '..' || (!pre && ['.jobs', '.home', '.tmp'].includes(n))) continue;
+          if (n === '.' || n === '..' || (!pre && ['.jobs', '.home', '.tmp'].includes(n.toLowerCase()))) continue;
           const f = dir + '/' + n,
             st = py.FS.lstat(f);
           if (py.FS.isLink(st.mode)) throw new Error('Links are refused');

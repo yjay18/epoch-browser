@@ -244,29 +244,56 @@ async function worker(layer, code, files = []) {
       W.write(ws, 'b.txt', 'edited'); W.commit(ws, [{ path: 'c.txt', bytes: Buffer.from('c') }], [], before);
       check(text('b.txt') === 'edited' && text('c.txt') === 'c', 'an edit to a file the job did not change does not stop it');
       throws(() => W.commit(ws, [], ['b.txt'], before), /changed while the code ran/);
-      { // a job that cannot finish changes nothing, its deletions included, also when even the way back fails at first
-        const both = [{ path: 'a.txt', bytes: Buffer.from('1') }, { path: 'new/d.txt', bytes: Buffer.from('2') }], cut = W.folder(P, 'cut'), held = path.join(path.dirname(cut), '.lab-commit-cut');
-        W.write(cut, 'a.txt', 'a'); W.write(cut, 'b.txt', 'b');
-        const all = () => JSON.stringify(W.snapshot(W.folder(P, 'cut')).map(f => [f.path, f.bytes])), was = all();
-        for (const [call, at, once] of [['writeFileSync', 2, true], ...[1, 2, 3, 4].flatMap(n => [['renameSync', n, true], ['renameSync', n, false]])]) {
-          const own = fs[call]; let k = 0;
-          fs[call] = (...x) => { if (/lab-commit/.test(x.slice(0, 2).join()) && (++k === at || !once && k > at)) throw Object.assign(new Error('no space'), { code: 'ENOSPC', syscall: 'write' }); return own(...x); };
-          try { throws(() => W.commit(cut, both, ['b.txt']), /no space/); } finally { fs[call] = own; }
-          check(fs.existsSync(held) === (!once && at > 1) && all() === was && !fs.existsSync(path.join(cut, 'new')) && !fs.existsSync(held), `${call} ${at} failing changes nothing`);
+      { // whatever file step fails, once or from then on (a crash), a job is not begun or finished: never half done, never a file lost
+        const cut = W.folder(P, 'cut'), held = path.join(path.dirname(cut), '.lab-commit-cut'), start = path.join(root, 'start');
+        const calls = ['mkdirSync', 'writeFileSync', 'openSync', 'renameSync', 'rmSync'], own = calls.map(n => fs[n]);
+        const all = (dir = W.folder(P, 'cut')) => JSON.stringify(W.snapshot(dir).map(f => [f.path, f.bytes]).sort()), bytes = o => Object.entries(o).map(([n, text]) => ({ path: n, bytes: Buffer.from(text) }));
+        const failing = (at, once, run) => { // the at-th change to this workspace fails, or every one from there
+          let k = 0, refused = null;
+          calls.forEach((n, i) => { fs[n] = (...x) => { if (/Workspaces\/(\.lab-commit-)?cut/.test(x.slice(0, 2).join()) && (++k === at || !once && k > at)) throw Object.assign(new Error('no space'), { code: 'ENOSPC', syscall: n }); return own[i](...x); }; });
+          try { run(); } catch (e) { refused = e; } finally { calls.forEach((n, i) => { fs[n] = own[i]; }); }
+          return { hit: k >= at, refused };
+        };
+        for (const [what, old, files, gone] of [
+          ['files replaced, made and deleted', { 'a.txt': 'a', 'b.txt': 'b' }, { 'a.txt': '1', 'new/d.txt': '2' }, ['b.txt']],
+          ['a file that becomes a folder', { report: 'the only copy' }, { 'report/daily/x': 'x' }, ['report']],
+          ['a full workspace', Object.fromEntries(Array.from({ length: W.LIMITS.files }, (_, i) => ['f' + i, 'x'])), { added: 'y' }, ['f7']],
+          ['a rename in letter case', { 'a.txt': 'a', 'dir/b': 'b' }, { 'A.txt': 'a', 'Dir/b': 'b' }, ['a.txt', 'dir/b']]
+        ]) {
+          for (const f of bytes(old)) { fs.mkdirSync(path.dirname(path.join(start, f.path)), { recursive: true }); fs.writeFileSync(path.join(start, f.path), f.bytes); }
+          const again = () => { fs.rmSync(cut, { recursive: true }); fs.cpSync(start, cut, { recursive: true }); }, job = () => W.commit(cut, bytes(files), gone);
+          again(); const was = all(); job(); const now = all();
+          check(now !== was && Object.entries(files).every(([n, text]) => fs.readFileSync(path.join(cut, n), 'utf8') === text) && W.list(cut).length === new Set([...Object.keys(old).filter(n => !gone.includes(n)), ...Object.keys(files)]).size, what);
+          let steps = 0, finished = 0;
+          for (const once of [true, false]) for (let at = 1; ; at++) {
+            again();
+            const { hit, refused } = failing(at, once, job); if (!hit) break;
+            const got = all(); steps++; finished += got === now;
+            check((got === now || got === was && refused) && !fs.existsSync(held), `${what}: change ${at} failing${once ? '' : ' and all after it'} leaves the old files or the new ones`);
+          }
+          check(finished > 2 && steps - finished > 2, what + ': both ways seen');
+          again(); const seen = W.snapshot(cut); for (let at = 1; !/not in place yet/.test(failing(at, false, job).refused?.message); at++) { all(); again(); }
+          throws(() => W.commit(cut, bytes({ [gone[0]]: 'late' }), [], seen), /changed while the code ran/); check(all(cut) === now, what + ': the next job finishes this one first');
+          fs.rmSync(start, { recursive: true });
         }
-        fs.mkdirSync(path.join(held, 'old', 'in'), { recursive: true }); fs.writeFileSync(path.join(held, 'old', 'a.txt'), 'older'); fs.writeFileSync(path.join(held, 'old', 'in', 'gone.txt'), 'taken out');
-        check(W.read(W.folder(P, 'cut'), 'in/gone.txt').toString() === 'taken out' && W.read(cut, 'a.txt').toString() === 'a' && !fs.existsSync(held), 'after a crash a file taken out is back, and never over a new one');
-        throws(() => W.commit(cut, [both[0], both[0]]), /upper and lower case/); check(W.read(cut, 'a.txt').toString() === 'a', 'one file sent twice');
+        fs.rmSync(cut, { recursive: true }); W.write(W.folder(P, 'cut'), 'a.txt', 'mine'); const was = all();
+        throws(() => W.commit(cut, bytes({ 'a.txt': '1' }).concat(bytes({ 'a.txt': '2' }))), /upper and lower case/); check(all() === was, 'one file sent twice');
+        if (process.getuid() !== 0) { fs.chmodSync(path.join(cut, 'a.txt'), 0o400); throws(() => W.commit(cut, bytes({ z: 'z' }), ['a.txt']), /EACCES/); check(all() === was && !fs.existsSync(held), 'a locked file is told before anything changes'); }
         fs.rmSync(cut, { recursive: true });
       }
       if (fs.existsSync(path.join(ws, 'A.TXT'))) { // names that differ only in letter case are one file on this disk
         throws(() => W.commit(ws, [{ path: 'A.txt', bytes: Buffer.from('job') }]), /upper and lower case/);
+        throws(() => W.write(ws, 'A.txt', 'typed'), /upper and lower case/);
         throws(() => W.commit(ws, [{ path: 'one', bytes: Buffer.from('1') }, { path: 'ONE', bytes: Buffer.from('2') }]), /upper and lower case/);
         check(text('a.txt') === 'the owner' && W.list(ws).length === 3, 'neither replaces the other');
         W.commit(ws, [{ path: 'A.txt', bytes: Buffer.from('the owner') }], ['a.txt']); check(W.list(ws).some(f => f.path === 'A.txt'), 'a rename in letter case works');
         W.commit(ws, [{ path: 'a.txt', bytes: Buffer.from('the owner') }], ['A.txt']);
       }
       throws(() => W.write(ws, '.Jobs/x', 'x'), /invalid workspace path/);
+      { // such a folder from an earlier version is private too, so it stops no job
+        const own = fs.mkdtempSync(path.join(root, 'letters-')); fs.mkdirSync(path.join(own, '.Home')); fs.writeFileSync(path.join(own, '.Home', 'x'), 'x'); fs.writeFileSync(path.join(own, 'a'), 'a');
+        check(W.snapshot(own).map(f => f.path).join() === 'a', 'private folders in any letter case');
+      }
       const C = require('../lab-command'), deep = [...'abcdefgh'], execute = async stage => { fs.mkdirSync(path.join(stage, ...deep), { recursive: true }); return { ok: true, output: '' }; };
       check((await C.run(ws, 'true', { execute })).ok, 'an empty deep folder stops nothing');
       const made = await C.run(ws, 'true', { execute: async stage => { await execute(stage); fs.writeFileSync(path.join(stage, ...deep, 'made.txt'), 'x'); return { ok: true, output: '' }; } });
@@ -463,6 +490,7 @@ async function worker(layer, code, files = []) {
       'worker no Node'
     );
     check(!(await worker('javascript', 'await workspace.write("../escape","bad");')).ok, 'worker traversal');
+    check(!(await worker('javascript', 'await workspace.write(".Jobs/x","bad");')).ok, 'worker private folder');
     check(!(await worker('javascript', 'console.log("x".repeat(70000));')).ok, 'worker output cap');
     const py = await worker(
       'python',
