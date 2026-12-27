@@ -9,7 +9,7 @@ async function granted(profile, url, { unattended = false } = {}) {
   return !!(g?.allowed && (!unattended || g.away) && v.listFor(site).length);
 }
 async function offer({ profile, origin, tabId }) {
-  if (profile?.incognito) return;
+  if (profile?.incognito || !vault.canConfirm()) return; // §457: Allow needs Touch ID; without it the card could only do nothing
   const v = vault.of(profile); await v.ready;
   const site = vault.siteKeyOf(origin);
   if (require('./takeover').list(profile).some(t => t.state === 'running' && t.tabs.includes(tabId))) return;

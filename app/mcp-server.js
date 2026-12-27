@@ -292,6 +292,7 @@ function pageResult(r) {
 }
 
 async function call(conn, name, a, meta, reqId) {
+  if (conn.closed) return toolError('disconnected'); // §457: queued before the agent left; it must not ask the owner for anything now
   if (!require('./settings-store').aiOn()) return toolError('AI features are off');
   const P0 = conn.profile || deps.focused();
   if (P0 && !deps.windowOf(P0)) return toolError(P0.locked ? `Epoch's "${P0.name}" profile is locked · open it in Epoch` : `open Epoch's "${P0.name}" profile first`);
@@ -404,8 +405,12 @@ async function runTool(conn, name, a, tk, reqId) {
     const W = visible && deps.windowOf(conn.profile);
     if (visible && (!W?.tabs || !W.win || W.win.isDestroyed() || W.profile?.id !== conn.profile.id || W.profile.incognito || conn.profile.incognito))
       throw fail('no-window', 'Open a regular window in this agent’s profile first');
-    const h = await G.open({ ...(visible && { manager: W.tabs, window: W.win, visibleAgentTab: true,
-      onEnd: reason => { if (reason === 'gone' && tk.wantsPause()) tk.end(); } }), owner: conn.name, ownerKind: 'mcp', space: deps.space(conn.profile),
+    // §457: the owner stopped its last tab on the card while the agent waited: the wait is over too. With other tabs left the pause stays theirs.
+    const onEnd = reason => {
+      const t = conn.task;
+      if (t?.wantsPause() && (reason === 'gone' ? visible : reason === 'stop' && ![...conn.ghosts.keys()].some(k => G.get(+k)))) t.end();
+    };
+    const h = await G.open({ ...(visible && { manager: W.tabs, window: W.win, visibleAgentTab: true }), onEnd, owner: conn.name, ownerKind: 'mcp', space: deps.space(conn.profile),
       isolated: a.isolated === true || !!(conn.agentId && deps.registry.isolated?.(conn.profile, conn.agentId)) || deps.isolatedDefault(conn.profile), taskCount: conn.ghosts.size, sites: conn.sites });
     if (conn.closed) { h.close(); throw fail('stopped', 'the agent disconnected'); } // never leave an orphan ghost behind
     if (visible) {
@@ -555,7 +560,7 @@ async function selfCheck() {
     open(o) {
       const id = ++seq;
       const g = { id, owner: o.owner, ownerKind: o.ownerKind, space: o.space, isolated: !!o.isolated, step: '', url: 'about:blank', title: '' };
-      live.set(id, g);
+      live.set(id, g); g.onEnd = o.onEnd;
       g.handle = { id, isGhost: true, isHome: false, url: () => g.url, title: () => g.title,
         // only Epoch's own takeover outline (a pause's snapshot) runs page code here, never the agent
         exec: async code => (String(code).startsWith('(function outline') ? { url: g.url, title: g.title, headings: [{ level: 1, text: g.title }], links: { count: 3, sample: ['Home'] }, buttons: { count: 2, sample: ['Buy now'] } } : assert.fail('MCP never runs raw page code')),
@@ -842,7 +847,19 @@ async function selfCheck() {
     assert.ok(!(await b2.tool('ghost_list')).isError);
     assert.ok(!(await b.tool('ghost_list')).isError, 'the first session still works');
     assert.equal(registry.list().filter(x => x.name === 'test-agent').length, 2);
-    await b2.end();
+    { // §457: Stop on the tab's own card. A pause of an agent with another tab stays; without one the held call is answered.
+      const mine = []; for (let i = 0; i < 2; i++) mine.push(JSON.parse(body(await b2.tool('ghost_open'))).id);
+      const card = k => { const g = live.get(k); live.delete(k); g.onEnd('stop'); };
+      takeover.pause(PROFILE, {}); let done = null; const waits = b2.tool('ghost_read', { id: mine[1] }).then(x => { done = x; }); await sleep(30);
+      card(mine[0]); await sleep(30); assert.equal(done, null, 'the pause outlives one of two tabs');
+      card(mine[1]); await Promise.race([waits, sleep(2000)]); assert.equal(done && body(done), 'stopped by the owner');
+      await takeover.handBack(PROFILE, {});
+      // a call still queued when the agent leaves asks the owner nothing
+      const last = JSON.parse(body(await b2.tool('ghost_open'))).id, cards = log.cards.length, waited = log.waits.length;
+      void b2.tool('ghost_wait', { id: last, seconds: 20 }); void b2.tool('request_takeover', { reason: 'left behind' });
+      for (let i = 0; i < 100 && log.waits.length === waited; i++) await sleep(5);
+      await b2.end(); await sleep(150); assert.equal(log.cards.length, cards, 'no card for an agent that has gone');
+    }
     log.prompts.pop();
     const g3 = JSON.parse(body(await b.tool('ghost_open', { url: 'https://read.test' }))).id;
     const fixture = live.get(g3), dev = require('./devtools');

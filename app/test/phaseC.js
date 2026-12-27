@@ -102,6 +102,7 @@ async function passkeyWrapper(privateWindow) {
     await signin.revoke(P, 'https://ungranted.test'); a.equal(V.agentDecision('ungranted.test'), null, 'revoking nothing records no decision');
     const second = await V.save({ origin: 'https://fresh.test', username: 'ann', password: 'p' });
     signin.register({ handle() {}, prompt: async () => { prompts++; return 'not-now'; } });
+    vault._setTouchId(null); await signin.offer({ profile: P, origin: second.origin }); a.equal(prompts, 0, '§457: no card where Touch ID cannot answer it'); vault._setTouchId(async () => answer);
     await Promise.all([signin.offer({ profile: P, origin: second.origin }), signin.offer({ profile: P, origin: second.origin })]); a.equal(prompts, 1);
     a.equal(pageResult('fill').result.ok, true, JSON.stringify(pageResult('fill').result));
     for (const opt of [{ action: 'https://evil.test' }, { action: 'https://account.test:8443' }, { override: 'https://evil.test' }, { payment: true }]) {

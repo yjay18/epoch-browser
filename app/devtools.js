@@ -302,6 +302,7 @@ const DOMAINS = new Set(['Accessibility', 'Animation', 'CSS', 'DOM', 'DOMDebugge
 const REFUSED = new Set(['Network.getAllCookies', 'Network.getCookies', 'Network.setCookie', 'Network.setCookies',
   'Network.deleteCookies', 'Network.clearBrowserCookies', 'Network.clearBrowserCache', 'Network.loadNetworkResource',
   'Network.setCookieControls', 'Network.setRequestInterception', 'Network.continueInterceptedRequest',
+  'Page.getNavigationHistory', 'Page.navigateToHistoryEntry', 'Page.resetNavigationHistory', // the tab's other pages (§457)
   'Page.setDownloadBehavior', 'Page.addScriptToEvaluateOnNewDocument', 'Page.addScriptToEvaluateOnLoad', 'Page.close', 'Page.crash',
   'DOM.setFileInputFiles',
   'Runtime.disable', 'Network.disable', 'Log.disable', // the console and network buffers and other Epoch features rely on them
@@ -310,7 +311,8 @@ const REFUSED = new Set(['Network.getAllCookies', 'Network.getCookies', 'Network
 const BODIES = new Set(['Network.getRequestPostData', 'Network.getResponseBody', 'Network.getResponseBodyForInterception',
   'Network.searchInResponseBody', 'Network.streamResourceContent', 'Network.takeResponseBodyForInterceptionAsStream']);
 // Raw pixels and page archives would skip the screenshot masks (a card number typed in a payment frame): screenshots cover them.
-const PIXELS = new Set(['Page.captureScreenshot', 'Page.captureSnapshot', 'Page.printToPDF', 'Page.startScreencast']);
+const PIXELS = new Set(['Page.captureScreenshot', 'Page.captureSnapshot', 'Page.printToPDF', 'Page.startScreencast',
+  'LayerTree.replaySnapshot', 'LayerTree.snapshotCommandLog']);
 // Setters whose effect outlives the call: undone when the page's last owner releases it (the debugger stays attached,
 // so Chromium would keep them).
 const RESETS = {
@@ -546,7 +548,8 @@ async function selfCheck() {
   assert.equal((await evaluate(wc2, { expression: ' ' })).error, 'Give the code to run');
   T.run = 20; assert.match((await evaluate(wc2, { expression: 'hang' })).error, /no answer/); T.run = 30000;
   for (const m of ['Storage.getCookies', 'Target.createTarget', 'Browser.close', 'Fetch.enable', 'Input.dispatchKeyEvent', 'nonsense', 'Network.getAllCookies',
-    'Network.setCookie', 'Runtime.disable', 'Page.addScriptToEvaluateOnNewDocument', 'Page.addScriptToEvaluateOnLoad', 'Page.setDownloadBehavior', 'DOM.setFileInputFiles']) assert.ok((await command(wc2, { method: m })).error, m);
+    'Network.setCookie', 'Runtime.disable', 'Page.addScriptToEvaluateOnNewDocument', 'Page.addScriptToEvaluateOnLoad', 'Page.setDownloadBehavior', 'DOM.setFileInputFiles',
+    'Page.getNavigationHistory', 'Page.navigateToHistoryEntry', 'Page.resetNavigationHistory']) assert.ok((await command(wc2, { method: m })).error, m);
   for (const m of BODIES) assert.match((await command(wc2, { method: m, params: { requestId: 'r1' } })).error, /network tool, which redacts/, m);
   for (const m of PIXELS) assert.match((await command(wc2, { method: m })).error, /screenshot instead/, m);
   assert.match((await command(wc2, { method: 'Page.navigate', params: { url: 'file:///fixture' } })).error, /http\(s\)/);
