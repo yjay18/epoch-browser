@@ -498,7 +498,7 @@ function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, p
   require('./safe-browsing').watch(P, g.wc);
   g.handle = handleOf(g);
   ghosts.set(g.id, g);
-  g.replay = embedded ? null : require('./replays').start(P, g.wc, who, g.id);
+  g.replay = embedded ? null : require('./replays').start(P, g.wc, who, g.id, () => g.shownAs == null || g.visibleAgentTab); // §457: not while the owner has it as their tab
   view.setBackgroundColor(require('./motion').color(P));
   view.setVisible(false);
   view.setBounds(area(P));
@@ -582,7 +582,7 @@ function handleOf(g) {
     get tabId() { return g.kept || g.visibleAgentTab ? g.shownAs : g.viewerTabId; },
     /** The Always ask address a jump was held at, once ('' = none). */
     held() { const url = g.heldUrl || ''; g.heldUrl = ''; return url; },
-    usesVisibleTab: (id, manager) => g.visibleAgentTab && ghosts.has(g.id) && g.shownAs === id && g.manager === manager,
+    usesVisibleTab: (id, manager) => g.shownAs === id && (g.kept ? kept.get(g.id) === g : g.visibleAgentTab && ghosts.has(g.id) && g.manager === manager), // §457: a tab the owner kept counts as well
     set tabId(id) { g.viewerTabId = id; },
     document: () => require('./page-document').track(wc).token,
     navigating: () => require('./page-document').navigating(wc),
@@ -821,6 +821,7 @@ function keep(id, P) {
   if (!g || !same(g, P)) return NOT_FOUND;
   if (g.shownAs == null) { const r = surface(id, { activate: false }, P); if (!r.ok) return r; }
   ghosts.delete(id);
+  g.replay?.end(); // §457: from here on it is the owner's tab
   for (const [ev, fn] of g.listeners) g.wc.removeListener(ev, fn);
   g.listeners = [];
   g.kept = true;
@@ -997,6 +998,11 @@ if (require.main === module) {
   for (const fn of ['surface', 'submerge', 'keep', 'takeOver']) assert.deepEqual(of(B)[fn](7), NOT_FOUND, fn);
   assert.equal(of(B).close(7), false);
   assert.equal(ownerOf(ghosts.get(7).wc), null, 'a surfaced ghost is the owner\'s tab while paused');
+  { let ended = 0; const row = ghosts.get(7); // §457: a tab the owner keeps is no longer recorded, before the agent lets go of it
+    Object.assign(row, { wc: Object.assign(new (require('node:events').EventEmitter)(), { getURL: () => 'https://a.test/', isDestroyed: () => false }), replay: { end: () => { ended++; } }, kill() {} });
+    assert.deepEqual(of(A).keep(7), { ok: true, tabId: 12 }); assert.equal(ended, 1, 'keeping the tab ends its recording');
+    const page = handleOf(row); assert.ok(page.usesVisibleTab(12, {}) && !page.usesVisibleTab(13, {}), 'the owner\'s click there counts');
+    release(row); assert.ok(!page.usesVisibleTab(12, {})); assert.equal(kept.size, 0); ghosts.set(7, Object.assign(row, { kept: false })); }
   const watchA = { tabs: { spaces: { labelOf: id => id === 'home' ? 'Fieldwork' : null } } }, watchB = { tabs: {} };
   assert.equal(state(A, watchA).ghosts[0].spaceLabel, 'Fieldwork');
   assert.equal('spaceLabel' in of(A).list()[0], false);

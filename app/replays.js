@@ -128,15 +128,15 @@ function of(P) {
   }
   return stores.get(P.id);
 }
-function start(P, wc, owner, ghostId) {
+function start(P, wc, owner, ghostId, agents = () => true) { // agents(): false while the owner drives the page
   if (!P || P.incognito) return { step() {}, wake() {}, end() {} };
   const s = of(P), id = s.start(owner); let ended = false, wait = 500, timer, queue = Promise.resolve();
   const sample = async text => {
     const run = await id;
-    if (!run || ended || wc.isDestroyed() || !s.active(run)) return;
+    if (!run || ended || !agents() || wc.isDestroyed() || !s.active(run)) return;
     try {
       const image = await require('./page-capture').capture(wc);
-      if (ended || wc.isDestroyed()) return;
+      if (ended || !agents() || wc.isDestroyed()) return;
       const out = image.getSize().width > 1280 ? image.resize({ width: 1280 }) : image;
       return await s.append(run, out.toJPEG(60).toString('base64'), text);
     } catch {} // unreadable pages never get an unmasked fallback
@@ -212,11 +212,13 @@ if (require.main === module) {
         pageCapture.capture = async () => { looks++; return image; }; mock.timers.enable({ apis: ['setTimeout', 'Date'], now: time });
         const settle = async () => { for (let i = 0; i < 30; i++) await new Promise(setImmediate); }, pass = async ms => { looks = 0; for (let t = 0; t < ms; t += 250) { mock.timers.tick(250); await settle(); } return looks; };
         try {
-          const r = start(P, { isDestroyed: () => false }, 'Codex'); await settle();
+          let agents = true; const r = start(P, { isDestroyed: () => false }, 'Codex', 1, () => agents); await settle();
           assert.ok(await pass(16000) <= 7); assert.ok(await pass(60000) <= 8, 'an idle agent tab costs next to nothing');
           r.step('Click Save'); await settle(); assert.ok(looks > 0 && await pass(1000) >= 1);
           page = 'moving'; await pass(8000); assert.ok(await pass(10000) >= 15, 'a page that moves keeps its two pictures a second');
           page = 'still'; await pass(60000); r.wake(); assert.ok(await pass(1000) >= 1);
+          agents = false; page = 'moving'; r.step('Sign in'); assert.equal(await pass(20000), 0, '§457: no picture while the owner has the tab');
+          agents = true; assert.ok(await pass(20000) >= 1, 'handed back: it goes on');
           r.end(); await settle(); assert.equal(await pass(20000), 0);
         } finally { mock.timers.reset(); pageCapture.capture = real; }
       }
