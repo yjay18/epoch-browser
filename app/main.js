@@ -12,6 +12,8 @@ const SHOT_AT = process.argv.indexOf('--shot');
 const SHOT = SHOT_AT > -1;
 const wakeFlag = require('./schedule-wake').FLAG;
 const wakeLaunch = app.isPackaged && !SMOKE && !SHOT && process.argv.includes(wakeFlag);
+// §457: Windows shows notices only from an app that gives the same name as its Start menu shortcut (package.json appId)
+if (process.platform === 'win32' && app.isPackaged) app.setAppUserModelId('com.yuuv.epochbrowser');
 // Serialise first launch before loading any store. A refused port must never reach normal quit-time writers.
 const SOLE = SMOKE || SHOT || app.requestSingleInstanceLock();
 if (!SOLE) return app.quit();
@@ -1644,9 +1646,9 @@ function buildMenu(target = focusedW()) {
         { label: 'Bookmark this page', ...binding('/bookmark'), click: onActive((W, id) => {
           const r = bookmarks.of(W.profile).bookmarkActive(id);
           if (r.choose) send(W, 'bookmarks:update', { choose: r.choose });
+          if (r.error === 'write-failed') notify({ title: 'Epoch · Bookmarks', body: r.message });
         }) },
         { label: 'Back', ...binding('/back'), click: onActive((W, id) => W.tabs.back(id)) },
-          if (r.error === 'write-failed') notify({ title: 'Epoch · Bookmarks', body: r.message });
         { label: 'Forward', ...binding('/forward'), click: onActive((W, id) => W.tabs.forward(id)) },
         { label: 'Reload page', ...binding('/reload'), click: onActive(reloadPage) }, // not role:'reload', which reloads the shell
         ...(process.platform !== 'darwin' && spare('F5') ? [{ label: 'Reload page', ...spare('F5'), click: onActive(reloadPage) }] : []),

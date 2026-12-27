@@ -75,6 +75,10 @@ function checkSpace(dir, bytes) {
   try { volume = fs.statfsSync(dir); } catch { return; } // some volumes do not report space
   if (volume.bsize > 0 && volume.bavail * volume.bsize < bytes) throw Error('Free up disk space to update Epoch');
 }
+// §457: the Windows installer unpacks into the temp folder and takes the old Epoch away before the new one is in place. A disk that
+// fills up in between would leave no Epoch at all, so each drive it uses needs plainly more room than the 470 MB it unpacks there.
+const WIN_ROOM = 1024 ** 3;
+const winRoom = root => { for (const dir of [root, require('node:os').tmpdir(), path.dirname(process.execPath)]) checkSpace(dir, WIN_ROOM); };
 async function verify(candidate, installed, version, run = execFile) {
   for (const app of [installed, candidate]) await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', app]);
   const identity = async app => { const r = await run('/usr/bin/codesign', ['-d', '--verbose=4', app]); const s = r.stdout + r.stderr; return { team: /^TeamIdentifier=(.+)$/m.exec(s)?.[1], id: /^Identifier=(.+)$/m.exec(s)?.[1] }; };
@@ -597,7 +601,7 @@ function register(ctx) {
       const candidate = path.join(dir, win ? chosen.meta.file : 'Epoch Browser.app');
       const installed = win ? '' : o.installedPath();
       const unpacked = win ? 0 : zipEntries(bytes).reduce((total, entry) => total + entry.size, 0);
-      checkSpace(ctx.root, bytes.length + unpacked);
+      if (win) winRoom(ctx.root); else checkSpace(ctx.root, bytes.length + unpacked);
       fs.mkdirSync(dir, { mode: 0o700 });
       staging = dir;
       if (win) {
@@ -676,6 +680,7 @@ function register(ctx) {
       if (active()) throw new Error('Finish agent work before restarting');
       if (!channelAllowed(state.channel)) throw new Error('Early builds are disabled');
       if (o.platform() === 'win32') {
+        winRoom(ctx.root);
         const candidate = state.candidate;
         const launch = () => {
           if (!channelAllowed(state.channel) || active()) return;

@@ -8,29 +8,35 @@ const path = require('node:path');
 // Have the kernel reject a parent swapped to a symlink between realpath and open.
 const noLinks = process.platform === 'darwin' ? 0x20000000 : O_NOFOLLOW;
 const limit = 25 * 1024 * 1024;
-const inside = (file, folder) => file === folder || file.startsWith(folder.endsWith('/') ? folder : folder + '/');
 
-const temp = os.tmpdir().replace(/^\/var\//, '/private/var/').replace(/\/$/, '').toLowerCase();
-
-function blocked(file, data) {
-  const lower = file.normalize('NFD').toLowerCase();
-  // macOS keeps disposable per-user files alongside system stores under /private.
-  if (inside(lower, '/private') && !inside(lower, '/private/tmp') && !inside(lower, temp)) return true;
-  return file.split('/').some(part => part.startsWith('.')) ||
-    [data, path.join(os.homedir(), 'Library'), '/System', '/Applications', '/Library', '/usr', '/bin', '/sbin',
-      '/dev', '/etc', '/proc', '/sys', '/private/etc', '/private/var/db', '/private/var/root', '/cores', '/opt']
-      .filter(Boolean).some(root => inside(lower, root.normalize('NFD').toLowerCase()));
+/** The folder rules of one platform. The arguments let a check run Windows' rules on any computer (§457). */
+function rules(platform = process.platform, { home = os.homedir(), tmp = os.tmpdir(), env = process.env } = {}) {
+  const win = platform === 'win32', p = win ? path.win32 : path;
+  const plain = s => win ? s.replace(/\\/g, '/') : s, lower = s => plain(s).normalize('NFD').toLowerCase();
+  const inside = (file, folder) => { file = plain(file); folder = plain(folder); return file === folder || file.startsWith(folder.endsWith('/') ? folder : folder + '/'); };
+  const temp = lower(tmp.replace(/^\/var\//, '/private/var/')).replace(/\/$/, '');
+  const system = (win ? [env.SystemRoot || 'C:\\Windows', env.ProgramFiles || 'C:\\Program Files', env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', env.ProgramData || 'C:\\ProgramData']
+    : [p.join(home, 'Library'), '/System', '/Applications', '/Library', '/usr', '/bin', '/sbin',
+      '/dev', '/etc', '/proc', '/sys', '/private/etc', '/private/var/db', '/private/var/root', '/cores', '/opt']).map(lower);
+  function blocked(file, data) {
+    const name = lower(file);
+    if (win && !/^[a-z]:\/[^:]*$/.test(name)) return true; // a network or device path (opening one signs in to that computer), or a file's hidden stream
+    // both keep disposable per-user files alongside system stores: macOS under /private, Windows under AppData
+    if (inside(name, win ? lower(p.join(home, 'AppData')) : '/private') && !(!win && inside(name, '/private/tmp')) && !inside(name, temp)) return true;
+    return plain(file).split('/').some(part => part.startsWith('.')) || [...(data ? [lower(data)] : []), ...system].some(root => inside(name, root));
+  }
+  function grantable(folder, data) {
+    const name = lower(folder);
+    return name !== temp && !blocked(folder, data) && !inside(lower(home), name) &&
+      !(win ? /^[a-z]:\/(?:users\/public)?$/.test(name) : ['/private','/private/var','/private/var/folders','/private/tmp','/volumes','/users/shared'].includes(name));
+  }
+  function commonFolder(files, data) {
+    const folder = p.dirname(files[0].path);
+    return grantable(folder, data) && files.every(f => p.dirname(f.path) === folder) ? folder : null;
+  }
+  return { inside, blocked, grantable, commonFolder };
 }
-function grantable(folder, data) {
-  const lower = folder.normalize('NFD').toLowerCase();
-  return lower !== temp &&
-    !blocked(folder, data) && !inside(os.homedir().normalize('NFD').toLowerCase(), lower) &&
-    !['/private','/private/var','/private/var/folders','/private/tmp','/volumes','/users/shared'].includes(lower);
-}
-function commonFolder(files, data) {
-  const folder = path.dirname(files[0].path);
-  return grantable(folder, data) && files.every(f => path.dirname(f.path) === folder) ? folder : null;
-}
+const { inside, blocked, grantable, commonFolder } = rules();
 async function snapshots(files, data) {
   if (!Array.isArray(files) || !files.length || files.length > 20) throw Error('Choose 1 to 20 files');
   const result = [];
@@ -60,3 +66,22 @@ async function snapshots(files, data) {
   return result;
 }
 module.exports = { inside, grantable, commonFolder, snapshots };
+
+// `node ghost-upload.js`: the folder rules, Windows' too, on any computer.
+if (require.main === module) {
+  const assert = require('node:assert/strict'), home = 'C:\\Users\\Ann', data = home + '\\AppData\\Roaming\\Epoch Browser';
+  const w = rules('win32', { home, tmp: home + '\\AppData\\Local\\Temp', env: {} }), at = (...names) => [home, ...names].join('\\');
+  for (const file of [at('Pictures', 'cat.png'), at('AppData', 'Local', 'Temp', 'shot.png'), 'D:\\Scans\\a.pdf']) assert.ok(!w.blocked(file, data), file);
+  for (const file of [at('.ssh', 'id_rsa'), at('project', '.env'), at('AppData', 'Local', 'Chrome', 'x'), data + '\\vault.bin', 'c:\\windows\\win.ini', 'C:\\Program Files\\a\\b', 'C:\\ProgramData\\a',
+    '\\\\server\\share\\a.png', '\\\\?\\C:\\Users\\Ann\\a.png', '\\a.png', at('a.png:hidden')]) assert.ok(w.blocked(file, data), file);
+  assert.ok(w.blocked('D:\\Epoch data\\vault.bin', 'D:\\Epoch data'));
+  assert.equal(w.commonFolder([{ path: at('Pictures', 'a.png') }, { path: at('Pictures', 'b.png') }], data), at('Pictures'));
+  assert.ok(w.inside(at('Pictures', '2026', 'a.png'), at('Pictures')) && !w.inside(at('Pictures 2', 'a.png'), at('Pictures')));
+  for (const folder of [home, 'C:\\Users', 'C:\\Users\\Public', 'C:\\', 'D:\\', at('AppData', 'Local', 'Temp'), data]) assert.ok(!w.grantable(folder, data), folder);
+  const m = rules('darwin', { home: '/Users/ann', tmp: '/var/folders/xy/T/' });
+  for (const file of ['/Users/ann/Pictures/cat.png', '/private/tmp/a.png', '/private/var/folders/xy/T/a.png']) assert.ok(!m.blocked(file, '/Users/ann/data'), file);
+  for (const file of ['/Users/ann/.netrc', '/Users/ann/Library/x', '/Users/ann/data/x', '/private/var/db/x', '/etc/hosts']) assert.ok(m.blocked(file, '/Users/ann/data'), file);
+  for (const folder of ['/Users/ann', '/Users', '/', '/private/tmp', '/private/var/folders/xy/T', '/Volumes']) assert.ok(!m.grantable(folder, ''), folder);
+  assert.ok(m.grantable('/Users/ann/Pictures', '') && m.grantable('/Volumes/USB', ''));
+  console.log('ghost-upload self-check ok');
+}

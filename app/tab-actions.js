@@ -200,12 +200,12 @@ function closeMany(P, m, ids, record, focus) {
     if (!snapshots.get(id)) { reasons.add('could not save a tab for reopening'); return false; }
     return true;
   });
-  // Read typing protection before switching away: isOwnerTyping only covers visible tabs.
-  if (focus != null && (!ids.includes(m.activeId()) || targets.includes(m.activeId()))) {
   if (m.mayLeavePages?.(targets)) {
     const back = m.activeId();
     return m.leavePages(targets).then(ok => (ok ? closeMany(P, m, ids, record, focus ?? (ids.includes(back) ? null : back)) : 0));
   }
+  // Read typing protection before switching away: isOwnerTyping only covers visible tabs.
+  if (focus != null && (!ids.includes(m.activeId()) || targets.includes(m.activeId()))) {
     try { m.activate(focus); } catch { reasons.add('could not switch tabs'); }
   }
   let count = 0;
@@ -425,10 +425,10 @@ function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm
       if (!await decisions.get(key)) { declined = true; throw new Error('tab change declined; do not retry'); }
       if (name === 'open_tab') decisions.delete(key);
     }
-
-    try {
     // §457: asked before the recheck below, so the closing itself stays one step
     if (permission === 'close_tabs' && m.mayLeavePages?.(ids) && !await m.leavePages(ids)) { declined = true; throw new Error('the owner stayed on a page with something unsaved; do not retry'); }
+
+    try {
       check();
       if (!unchangedInactive()) throw new Error('these tabs changed or are in use');
       if (requestedLayout !== layoutKey(m)) throw new Error('these tabs changed while asking');
@@ -557,7 +557,7 @@ function menuItems(m, id, P, { split = [], W } = {}) {
       ...(!P?.incognito && /^https?:\/\//i.test(s.url) && web(s) ? [{ label: 'Add to sidebar…', click: live(() => {
         if (W?.tabs === m) require('./sidebar').edit(W, { tabId: id, url: info(m, id)?.s.url });
       }) }] : []),
-      ...(!P?.incognito && /^https?:\/\//i.test(s.url) && web(s) ? [{ label: 'Install as app…', click: live(() => { if (W?.tabs === m) require('./site-apps').edit(W, { tabId: id, url: info(m, id)?.s.url }); }) }] : []),
+      ...(process.platform !== 'win32' && !P?.incognito && /^https?:\/\//i.test(s.url) && web(s) ? [{ label: 'Install as app…', click: live(() => { if (W?.tabs === m) require('./site-apps').edit(W, { tabId: id, url: info(m, id)?.s.url }); }) }] : []),
       { label: 'Duplicate', enabled: !s.internal, click: run('duplicate') },
       ...(web(s) && /^https?:\/\//i.test(s.url) && !s.pinned ? require('./snooze').menuItems(P, m, id) : []), // §193
       s.pinned ? { label: 'Unpin tab', click: run('unpin') } : { label: 'Pin tab', click: run('pin') },
@@ -857,8 +857,6 @@ if (require.main === module) {
       assert(M.has(2), 'a tab without a recoverable snapshot stays open'); assert.equal(batches.length, before);
       assert.match(sent.at(-1)[1].message, /reopening/);
     }
-    for (const op of ['close-others', 'close-right', 'group']) {
-      M = fake([{ id: 0 }, { id: 1, pinned: true, group: 7 }, ...[2, 3, 4, 5, 6].map(id => ({ id, group: 7 }))], [{ id: 7 }]);
     // §457: a page with something unsaved asks before several tabs close: Stay closes none, Leave closes all as one entry
     {
       let stay = true; const asked = [];
@@ -874,6 +872,8 @@ if (require.main === module) {
       form(); assert.deepEqual(await call({ op: 'close-others', id: 1 }), { ok: true, closed: 2 });
       form(); assert.equal((await chatTurn(P, M, { tainted: () => false }).call('close_tabs', { ids: [2, 3] })).closed, 2);
     }
+    for (const op of ['close-others', 'close-right', 'group']) {
+      M = fake([{ id: 0 }, { id: 1, pinned: true, group: 7 }, ...[2, 3, 4, 5, 6].map(id => ({ id, group: 7 }))], [{ id: 7 }]);
       M.active = 2; M.isOwnerTyping = id => id === 2 && M.active === 2;
       const tasks = tasksOf;
       tasksOf = () => [{ state: 'running', tabs: [3] }, { state: 'paused', tabs: [4] }, { state: 'ended', tabs: [5] }];
@@ -999,6 +999,10 @@ if (require.main === module) {
     t = menuItems(M, 3, P, { split: SPLIT });
     assert.deepEqual(labels(t).slice(7, 10), ['-', 'Add to new group', 'Remove from group'], 'its own group is not offered');
     assert.ok(!labels(menuItems(M, 2, INC)).includes('Snooze'), '§193: no snooze in a private window');
+    { // §457: Windows has no launcher for a site app, so the menu does not offer one
+      const real = Object.getOwnPropertyDescriptor(process, 'platform');
+      try { Object.defineProperty(process, 'platform', { ...real, value: 'win32' }); assert.ok(!labels(menuItems(M, 2, P)).includes('Install as app…')); } finally { Object.defineProperty(process, 'platform', real); }
+    }
     assert.equal(t.find(i => i.label === 'Close tabs to the right').enabled, true);
     t = menuItems(M, 4, P, { split: SPLIT });
     assert.ok(!labels(t).includes('Mute tab') && !labels(t).includes('Unmute tab'), 'the start page has no mute');

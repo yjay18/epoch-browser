@@ -56,6 +56,7 @@
   "node mail-codes.js",
   "node highlights.js",
   "node trail.js",
+  "node ghost-upload.js",
   "node site-switches.js",
   "node temp-tabs.js",
   "node snooze.js",

@@ -242,6 +242,16 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-feed-'));
     await assert.rejects(h.handlers['updates:install']());
     assert.equal(h.handlers['updates:status']().status,'error');
     assert.equal((await h.handlers['updates:check']()).status,'ready');
+    { // §457: the installer also fills the temp and the program drive; short of room there it is not started
+      const statfs = fs.statfsSync;
+      try {
+        for (const drive of [require('node:os').tmpdir(), path.join(h.dir, 'Epoch Browser.app/Contents/MacOS')]) {
+          fs.statfsSync = dir => dir === drive ? { bsize: 1, bavail: 600 * 1024 ** 2 } : statfs(dir);
+          await assert.rejects(h.handlers['updates:install'](), /disk space/);
+          assert(!launched && !h.appListeners.has('will-quit')); assert.equal(h.handlers['updates:status']().status, 'ready');
+        }
+      } finally { fs.statfsSync = statfs; }
+    }
     await h.handlers['updates:install']();
     h.cancelQuit();
     assert(!h.appListeners.has('will-quit'));
@@ -367,6 +377,10 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-feed-'));
     h.setAuto({ p1: false, p2: true });
     h.timers[0](); await new Promise(setImmediate);
     assert.equal(h.network.length, 1, 'daily tick checks once for the app when any unlocked profile has automatic on');
+    h.advance(-3600000); h.timers[0](); await new Promise(setImmediate);
+    assert.equal(h.network.length, 1, 'an hour back is still the same day');
+    h.advance(-30 * 86400000); h.timers[0](); await new Promise(setImmediate);
+    assert.equal(h.network.length, 2, '§457: a clock that was a month ahead does not stop the checks for a month');
   }
 
   // §249: Move to Applications
