@@ -19,6 +19,8 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 ## Current rules
 
+§457. Whatever closes several tabs, or puts one away, asks through `leavePages` first; one Stay keeps all. A tab that moves keeps `tempSession`, its volume and the address `focus.held` returns. A paused task’s tab may close but not change windows (`heldTabs`).
+
 §456. The trail map shows what `stepsOf` returns, every page Back and Forward can reach, and the ways left. Go to one of those pages with `goStep`. Set `held` in `shell/trail.js` only when the map opens, so a press that shows nothing is still Back. Keep the press listeners on the document: a greyed button sends no click, and a pressed one shrinks away from the pointer. Put another view in a web page's place only through `afterUnload`, and let `boundaryForward` go only when the new page comes (`arrived`).
 
 §453. Mark the current item with a neutral fill and full-strength text. Never put a coloured stripe on one side of a box; `w7-polish.js` refuses it. Orange is for a dot, a focus ring or a real status.

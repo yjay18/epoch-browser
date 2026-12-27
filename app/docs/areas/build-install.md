@@ -16,6 +16,8 @@ Preserve fuses, notarization and Team ID/update gates. MCP names never substitut
 
 ## Current rules
 
+§457. On Windows check `winRoom` after the download and before the installer starts. `setAppUserModelId` must match the app id in `package.json`, or Windows shows no notices. Compare times with `Math.abs`: a last check can lie in the future.
+
 §455. After publishing, `test/real-feed.js` reads the live release with Epoch’s own network code. A copy of 0.2.0 cannot see updates and needs one download by hand.
 
 §454. An update renames whole apps and never touches the inside of one: macOS refuses a script that runs after Epoch has quit. Every set-aside name starts with a dot, or the Dock follows the old version. The same goes for a hand install.

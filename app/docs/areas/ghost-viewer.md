@@ -16,6 +16,8 @@ Never expose a native page bridge to model content. Ordinary live transfers pres
 
 ## Current rules
 
+§457. `keep` ends the recording, and a recorder samples only while an agent has the tab. Look a task’s tab up with `managersOf`, never only in the window in use. A click or key press in a kept tab pauses its agent.
+
 §448. A capture reads the page’s pixels directly, never through a PNG. The replay recorder slows down on a still page and wakes on a step, a new page or a change; keep any new sampler under the same limit.
 
 §448. An outside agent’s ghost holds a jump to an Always ask site (`held`) until its next call has asked the owner. Clicks by place use `deep` and `up` to see through open shadow roots; a closed, unnamed component is refused.

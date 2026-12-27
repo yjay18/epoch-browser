@@ -16,6 +16,8 @@ Validate packages and permissions before activation. Local plugin art receives n
 
 ## Current rules
 
+§457. Load the folder of the version in the list (`folderOf`), not the newest one. An unpacked extension that is refused or switched off must not stay running.
+
 §449. `extensions.js` `clean` keeps `declined`, so a refused update stays refused after a restart.
 
 §442. The Chrome Web Store bridge exposes only `kind === 'store'` extensions across `storeCall(..., 'list')`, `storeAllowed` snapshot initialization and `storeNotify` (`epoch:store-event`). Unpacked, developer, built-in and any other kinds never reach the store page.

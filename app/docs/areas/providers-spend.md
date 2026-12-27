@@ -16,6 +16,8 @@ Never log credentials or raw sensitive responses. Bind approval to provider/mode
 
 ## Current rules
 
+§457. `capGate` asks once for each limit that is reached, and a Yes raises only that one. Limits count once they are on disk. Give every request its own usage record.
+
 §455. In `http.js`, a redirect read with `redirect: 'manual'` settles the request. Electron’s own “Redirect was cancelled” error follows every one and is ignored.
 
 §448. The spending and step cards name `gone: 'stop'`, so a task with no window to ask in ends. A model refresh started from Welcome sends open Settings pages `keys:update` once the models are in.

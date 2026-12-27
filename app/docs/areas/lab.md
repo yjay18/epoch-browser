@@ -16,6 +16,8 @@ No unsandboxed fallback. Scrub environment and bound output/time/memory. Stage c
 
 ## Current rules
 
+§457. Replace a workspace file through `write`, beside the workspace and then in one step. `commit` takes the snapshot the job started from and refuses files changed since. Only commands use `whole`.
+
 §448. Create file refuses a name that exists, whatever its case.
 
 §283 disables Lab execution and workspace controls on Windows.

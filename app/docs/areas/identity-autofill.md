@@ -16,6 +16,8 @@ Passwords, card numbers and OTP secrets never reach AI. Fill only exact approved
 
 ## Current rules
 
+§457. Fill the picked account’s name together with its password. A new password goes only into the fields `newFields` returns. Tell every login that was not saved through `notSaved`. A vault that is not `ok` gives no health result. Pass the tab’s own manager to `autofill`, never the profile’s current one.
+
 §447. A page can answer the sign-in capture itself, so accept a capture only for the page’s own origin. A visible frame of another site counts as a payment form when filling (§48), not when offering to save.
 
 §380. Settings listens for `onepassword:copy-progress` during its own transfer. Pass only item number and total to that exact Settings frame. Reporting can fail independently of the copy. The owner can still cancel between items.

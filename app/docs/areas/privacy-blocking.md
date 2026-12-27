@@ -16,6 +16,8 @@ A page cannot grant itself a permission or edit another origin. Keep threat chec
 
 ## Current rules
 
+§457. `badwareHit` has no exemption by path. A page asks about a picture once: `imgClean` remembers the address found clean.
+
 §452. A scriptlet defines a page's property only through the kit's `accessor` in `preload-page.js`: a name nobody has used yet stays out of `for…in` and `Object.keys` until the page writes it on that object.
 
 §450. The filter package takes a rule whole when its last option is a regex, so `adblock-lists/worker.js` drops such rules before they are read. Every engine is tried on ordinary addresses, and one that blocks any is refused. Bump `RULES_V` whenever the rules there change, or caches keep the old engine.

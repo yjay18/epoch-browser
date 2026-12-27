@@ -16,6 +16,8 @@ Stage files privately until save approval. Preserve requesting profile and sourc
 
 ## Current rules
 
+§457. An image handed to the editor leaves no row in the list.
+
 §447. Quitting asks before running downloads are lost, and so does closing the last private window. A page has at most ten save cards waiting; the rest are cancelled with one row in the list.
 
 §374. Remove and Clear save the retained records first. On refusal, keep the old list visible and report the error. A retry leaves running and paused transfers alone. Clearing the list never deletes downloaded files.

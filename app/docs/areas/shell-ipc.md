@@ -19,6 +19,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§457. `/model <provider>` without a model shows that provider’s list. Welcome goes on with a saved key when only its check failed.
+
 §451. With side tabs the bar has a row only while one of `BAR_NEEDS` shows; `syncBar` reports it over `ui:bar-hold` and main alone moves the page. A control that needs the owner goes in that list; anything else floats and must not move the page. Text for the owner from the rail goes through `ui:say`.
 
 §447. `mayQuit` asks downloads, windows and app windows before anything closes, and emits `quit-cancelled` when the owner stays. Whatever waits for a quit uses `launch-guard.onQuit`; cleanup listens to `will-quit`, never `before-quit`. New fixed keys go through `spare`, so an owner shortcut wins. Commands that make sense with no window use `orOpen`.

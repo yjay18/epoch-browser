@@ -19,6 +19,8 @@ Profiles never share browsing sessions. Private windows use memory sessions and 
 
 ## Current rules
 
+§457. Deleting a space asks its pages first. A deleted profile’s spending rows stay up to 100 days, because the shared limits count them; `PRIVACY.md` says so.
+
 §447. When a profile locks or is deleted, set `W.quiet` before closing its windows: no page or download question may keep them open. Reset it if the delete is refused.
 
 §439. Both Live modes require the same private grants as Realtime. Recheck grants on tools, transcript, usage and heartbeat. Keep private usage transient.

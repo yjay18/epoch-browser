@@ -16,6 +16,8 @@ Every value needs a real source. Keep executable code in Lab/plugin sandboxes. R
 
 ## Current rules
 
+§457. A widget test opens pages only through `draftPages`, which applies `navigationPolicy` to every address in the draft. End a dashboard draft with `settle`, once its result is on disk.
+
 §444. `widget-design-css.js` explicitly drops all `animation-` and `transition-` declarations so widgets and dashboards keep their stricter CSS filter after Restyle gained motion timing longhands.
 
 §433. A schedule’s page-change check can use a detached ghost in the tested space. Keep the five-minute minimum and site checks. Ordinary dashboard refresh still requires a window.
