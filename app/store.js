@@ -122,6 +122,7 @@ function setAside(file) {
   const bad = fs.existsSync(file + '.bad') ? `${file}.bad-${Date.now()}` : file + '.bad';
   try { fs.renameSync(file, bad); }
   catch (e) { if (e.code !== 'ENOENT') { leaveAlone(file); process.stderr.write(`${path.basename(file)} could not be read; left in place\n`); return false; } }
+  unreadable.delete(file); // nothing stands there now, so saving works again
   process.stderr.write(`${path.basename(file)} could not be read; moved to ${path.basename(bad)}\n`);
   return true;
 }
@@ -136,7 +137,7 @@ async function readSealed(file, safe, maxBytes = 64 * 1024 * 1024) {
   if (isEphemeral(file)) return { state: 'none' };
   let buf = null;
   try { if (fs.statSync(file).size > maxBytes) throw new Error('too big'); buf = fs.readFileSync(file); unreadable.delete(file); }
-  catch (e) { if (e.code === 'ENOENT') return { state: 'none' }; if (e.code) return { state: 'locked' }; } // 155: a failed read is not damage
+  catch (e) { if (e.code === 'ENOENT') { unreadable.delete(file); return { state: 'none' }; } if (e.code) return { state: 'locked' }; } // 155: a failed read is not damage
   if (buf) { try { return { state: 'ok', data: JSON.parse((await safe.decryptStringAsync(buf)).result) }; } catch {} }
   let works = false; // a Keychain that round-trips now means the file itself is bad; one that does not is only locked
   try { works = !!(await safe.isAsyncEncryptionAvailable()) && (await safe.decryptStringAsync(await safe.encryptStringAsync('epoch'))).result === 'epoch'; } catch {}
@@ -192,7 +193,11 @@ if (require.main === module) {
       fs.writeFileSync(box, 'damaged'); hold();
       try { assert.deepEqual(await readSealed(box, safe), { state: 'locked' }); assert.equal(writePrivate(box, 'new'), false); } finally { fs.renameSync = move; }
       assert.deepEqual(await readSealed(box, safe), { state: 'reset' }); assert.notEqual(writePrivate(box, '{"a":1}'), false); assert.equal(fs.readFileSync(box + '.bad', 'utf8'), 'damaged');
-      fs.rmSync(box); fs.rmSync(box + '.bad');
+      // one too big for its reader is held and let go the same way, also when it is simply gone by then
+      const refused = async () => { hold(); try { assert.deepEqual(await readSealed(box, safe, 3), { state: 'locked' }); assert.throws(() => savePrivate(box, 'new'), /not saved/); } finally { fs.renameSync = move; } };
+      await refused(); assert.deepEqual(await readSealed(box, safe, 3), { state: 'reset' }); savePrivate(box, '{"a":1}'); assert.equal(fs.readFileSync(box, 'utf8'), '{"a":1}');
+      await refused(); fs.rmSync(box); assert.deepEqual(await readSealed(box, safe, 3), { state: 'none' }); savePrivate(box, '{"a":1}');
+      for (const n of fs.readdirSync(later)) fs.rmSync(path.join(later, n));
       // §220: the latest of several background saves lands; flushSoon wins over one still on its way
       writeSoon(hf, '1'); writeSoon(hf, '2'); writeSoon(hf, '3');
       await new Promise(r => setTimeout(r, 200)); assert.equal(fs.readFileSync(hf, 'utf8'), '3');

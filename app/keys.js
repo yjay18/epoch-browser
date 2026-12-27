@@ -12,7 +12,7 @@
 // Self-check (fake safeStorage, temp dirs, no Keychain): node keys.js
 const fs = require('node:fs');
 const path = require('node:path');
-const { writePrivate, readJson, readSealed } = require('./store');
+const { writePrivate, savePrivate, readJson, readSealed } = require('./store');
 const WIN = process.platform === 'win32', NO_STORE = WIN ? 'Windows could not protect your saved keys' : 'the macOS Keychain is not available'; // §283
 const profiles = require('./profiles');
 
@@ -76,7 +76,7 @@ function makeStore(owner) {
     const file = path.join(dir, FILE);
     if (!Object.keys(next).length) { fs.rmSync(file, { force: true }); return; }
     if (!await safe().isAsyncEncryptionAvailable()) throw Object.assign(new Error(NO_STORE), { code: 'no-keychain' });
-    writePrivate(file, await safe().encryptStringAsync(JSON.stringify(next)));
+    savePrivate(file, await safe().encryptStringAsync(JSON.stringify(next)));
   }
   function set(k, slot, inline = false) {
     if (!valid(slot)) return Promise.reject(badSlot());
@@ -424,6 +424,9 @@ if (require.main === module) {
       deny = false; // unlocked later: the next write reads the old keys first and keeps them
       await set(O, OAI);
       assert.ok(!locked()); assert.equal(get(), A); assert.equal(get(OR), R); assert.equal(get(OAI), O);
+      const kept = fs.readFileSync(file); require('./store').leaveAlone(file); process.stderr.write = () => true; // §457: a file that may not be written is an error, never "saved"
+      try { await assert.rejects(set(R, OAI), /not saved/); await assert.rejects(clear(OR), /not saved/); } finally { process.stderr.write = write; }
+      assert.equal(get(OAI), O); assert.equal(get(OR), R); assert.deepEqual(fs.readFileSync(file), kept); await load(tmp); await set(R, OAI); assert.equal(get(OAI), R);
       // a damaged file (the Keychain works): moved to keys.bin.bad, saving works again
       fs.writeFileSync(file, 'garbage');
       process.stderr.write = () => true;

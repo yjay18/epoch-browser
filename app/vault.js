@@ -7,7 +7,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { writePrivate, readSealed } = require('./store');
+const { savePrivate, readSealed } = require('./store');
 const profiles = require('./profiles');
 
 const FILE = 'vault.bin'; // safeStorage-encrypted JSON: { v:1, logins:[Login] }
@@ -131,7 +131,7 @@ function create(c = {}) {
     const file = path.join(dir, FILE);
     if (!next.length && !Object.keys(decisions).length) { fs.rmSync(file, { force: true }); return; }
     if (!await safe().isAsyncEncryptionAvailable()) throw fail('no-keychain', 'Protected storage unavailable');
-    writePrivate(file, await safe().encryptStringAsync(JSON.stringify({ v: 1, logins: next, grants: decisions })));
+    savePrivate(file, await safe().encryptStringAsync(JSON.stringify({ v: 1, logins: next, grants: decisions })));
   }
 
   /** Logins for an origin, URL or site (all of them when empty), newest first, password excluded. */
@@ -579,6 +579,9 @@ if (require.main === module) {
       fs.writeFileSync(file, newer); await load(tmp);
       assert.equal(status(), 'locked'); await assert.rejects(save({ origin: 'https://v2.test', username: 'n', password: 'p' }), e => e.code === 'locked');
       assert.deepEqual(fs.readFileSync(file), newer); fs.writeFileSync(file, good); await load(tmp); assert.equal(listFor().length, 3);
+      require('./store').leaveAlone(file); process.stderr.write = () => true; // §457: a file that may not be written is an error, never "saved"
+      try { await assert.rejects(save({ origin: 'https://late.test', username: 'n', password: 'p' }), /not saved/); } finally { process.stderr.write = w; }
+      assert.equal(listFor().length, 3); assert.deepEqual(fs.readFileSync(file), good); await load(tmp); await save({ origin: 'https://new.test', username: 'n', password: 'p2' });
       // a damaged file (the Keychain works): moved to vault.bin.bad, saving works again
       fs.writeFileSync(file, 'garbage');
       process.stderr.write = () => true;

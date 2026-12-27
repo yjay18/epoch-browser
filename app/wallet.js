@@ -8,7 +8,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { writePrivate, readSealed } = require('./store');
+const { savePrivate, readSealed } = require('./store');
 const profiles = require('./profiles');
 const { isCard } = require('./vault'); // 13-19 digits passing Luhn
 
@@ -101,7 +101,7 @@ function create(c = {}) {
       if (!next.addresses.length && !next.cards.length) fs.rmSync(file, { force: true });
       else {
         if (!await safe().isAsyncEncryptionAvailable()) throw fail('no-keychain', 'Protected storage unavailable');
-        writePrivate(file, await safe().encryptStringAsync(JSON.stringify({ v: 1, ...next })));
+        savePrivate(file, await safe().encryptStringAsync(JSON.stringify({ v: 1, ...next })));
       }
     }
     data = next;
@@ -215,7 +215,8 @@ async function offerSave({ tabId, form, profile } = {}) {
       const choice = await pc.prompt({ kind: 'autofill', origin: site, text, choices: [{ id: 'save', label: 'Save' }, { id: 'not-now', label: 'Not now' }], safe: 'not-now' });
       if (choice !== 'save') return 'dismissed';
       try { await save(); return 'saved'; } catch (e) {
-        if (e && e.code === 'locked' && pc.notify) pc.notify({ title: 'Epoch · autofill', body: 'Not saved · autofill unavailable' });
+        // §457: every failure is told, as for a login
+        pc.notify?.({ title: 'Epoch · autofill', body: 'Not saved · ' + (['refused', 'bad-input', 'not-found'].includes(e?.code) ? e.message : e?.code === 'ENOSPC' ? 'the disk is full' : 'autofill unavailable') });
         return 'failed';
       }
     };
@@ -315,9 +316,9 @@ if (require.main === module) {
     try {
       const h = {};
       const asked = [];
-      let answer = 'save';
+      let answer = 'save', say;
       register({ handle: (ch, fn, from) => { assert.equal(from, 'settings', ch + ' is settings-only'); h[ch] = fn; },
-        forProfile: P => ({ prompt: async req => { asked.push({ ...req, to: P.id }); return answer; } }) });
+        forProfile: P => ({ prompt: async req => { asked.push({ ...req, to: P.id }); return answer; }, notify: n => say?.(n) }) });
       const call = (ch, p, P = PA) => h[ch](p, { profile: P });
       const A = of(PA);
       await A.ready;
@@ -369,6 +370,14 @@ if (require.main === module) {
       assert.deepEqual(o, ['insecure']);
       o = await offerSave({ tabId: 1, profile: PI, form: { origin: 'https://shop.test', card: { number: '6011111111111117', expMonth: 1, expYear: 2030 } } });
       assert.deepEqual(o, []); assert.equal(asked.length, 0, 'incognito never offers');
+      { // §457: one that may not be written, or meets a full disk, is told and never called saved
+        const store = require('./store'), kept = fs.readFileSync(file), err = process.stderr.write, sealing = safe().encryptStringAsync, told = [], mid = { origin: 'https://shop.test', address: { street: ['3 Mid Way'], city: 'Hull' } };
+        say = n => told.push(n.body); store.leaveAlone(file); process.stderr.write = () => true;
+        try { assert.deepEqual(await offerSave({ tabId: 1, profile: PA, form: mid }), ['failed']); } finally { process.stderr.write = err; }
+        await A.reload(); safe().encryptStringAsync = async () => { throw Object.assign(new Error('full'), { code: 'ENOSPC' }); };
+        try { assert.deepEqual(await offerSave({ tabId: 1, profile: PA, form: mid }), ['failed']); } finally { safe().encryptStringAsync = sealing; say = undefined; }
+        assert.deepEqual(told, ['Not saved · autofill unavailable', 'Not saved · the disk is full']); assert.equal(A.addresses().length, 2); assert.deepEqual(fs.readFileSync(file), kept); asked.length = 0;
+      }
       answer = 'not-now';
       o = await offerSave({ tabId: 1, profile: PA, form: { origin: 'https://shop.test', address: { street: ['3 Mid Way'], city: 'Hull' } } });
       assert.deepEqual(o, ['dismissed']); assert.equal(A.addresses().length, 2);
