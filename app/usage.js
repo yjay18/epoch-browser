@@ -319,7 +319,7 @@ function raise({ cap, taskId, limit, spent }, usd = 0) {
   return next;
 }
 
-/** Hand back after a take over at a cap's card is its "continue" (§457): it raises that cap, unless the owner changed it meanwhile. A cap no card named keeps its limit. @returns {boolean} raised */
+/** "continue" on a cap's card, or hand back after a take over at it (§457): raises that cap, unless the owner changed it meanwhile. A cap no card named keeps its limit. @returns {boolean} raised */
 function raiseAsked(hit, q) {
   const now = hit && checkCap(q);
   if (!now || now.cap !== hit.cap || now.limit !== hit.limit) return false;
@@ -333,7 +333,7 @@ function raiseAsked(hit, q) {
  * continue (raise cap) -> the cap is raised, 'continue'; take over (agent only) -> 'takeover'; stop -> 'stop'.
  * Without a ctx (plain node) a crossed cap is always 'stop'. The caps themselves are browser-wide (every profile).
  * @param {{ kind:'agent'|'chat', taskId?:string, chatId?:string, provider?:string, origin?:string, usd?:number, signal?:AbortSignal,
- *           profile?:object|string, stopOnCap?:boolean, asked?:(hit:object)=>void }} q  profile: whose window shows the card (omitted: the fallback profile's); asked: hears which cap each card names
+ *           profile?:object|string, stopOnCap?:boolean, asked?:(hit:object)=>void }} q  profile: whose window shows the card (omitted: the fallback profile's); asked: hears which cap a card names once it is on screen
  * @returns {Promise<'ok'|'continue'|'takeover'|'stop'>}
  */
 async function capGate(q) {
@@ -342,13 +342,12 @@ async function capGate(q) {
     if (!hit) return raised ? 'continue' : 'ok';
     // §457: a Yes raises the cap on its card only. Another one reached as well gets its own card; one that went no higher (the most a cap can be) stops
     if (raised && raised.cap === hit.cap && hit.limit <= raised.limit) return 'stop';
-    q.asked?.(hit);
     const choice = await capCard(q, hit);
     if (choice !== 'continue') return choice;
-    raised = hit;
+    if (raiseAsked(hit, q)) raised = hit; // changed by the owner while the card waited: asked again with the new number
   }
 }
-/** One cap's card; 'continue' raised it. */
+/** One cap's card. */
 async function capCard(q, hit) {
   if (q.stopOnCap) return 'stop'; // live media ends immediately; no recording remains open behind a cap card
   const pc = pctx(q.profile && typeof q.profile === 'object' ? q.profile : profiles.get(q.profile));
@@ -365,10 +364,9 @@ async function capCard(q, hit) {
   let choice;
   const scope = hit.cap === 'task' ? totals({ by: 'task', id: q.taskId }) : hit.cap === 'month' ? totals({ by: 'provider', id: hit.provider }) : totals({ by: 'month' });
   const spent = spendTag(scope); // a plan-covered spend says so; an estimate says "≈"
-  do choice = await pc.prompt({ kind: 'cap', origin: q.origin || q.provider || 'Epoch', text: `paused · ${what} · ${spent} spent`, choices, safe: 'later', gone: 'stop' }, { signal: q.signal });
+  do choice = await pc.prompt({ kind: 'cap', origin: q.origin || q.provider || 'Epoch', text: `paused · ${what} · ${spent} spent`, choices, safe: 'later', gone: 'stop' }, { signal: q.signal, onShow: () => q.asked?.(hit) });
   while (choice === 'later' && !(q.signal && q.signal.aborted));
-  if (choice === 'continue') { raise({ ...hit, taskId: q.taskId }, q.usd || 0); return 'continue'; }
-  return choice === 'takeover' && q.kind === 'agent' ? 'takeover' : 'stop';
+  return choice === 'continue' || choice === 'takeover' && q.kind === 'agent' ? choice : 'stop';
 }
 
 /**
@@ -390,8 +388,8 @@ function register(c) {
   init(c.userData);
   c.handle('usage:get', (_p, { profile } = {}) => ({ ok: true, ...report(profiles.base(profile)) }), 'both'); // pass D1: incognito shows its parent's share
   c.handle('usage:caps', ({ caps: next }) => {
-    const r = next === undefined ? { ok: true } : setOwn({ caps: validCaps(next, state.caps) });
-    if (r.ok && next !== undefined) state.raised = {}; // the owner's own caps replace any raise
+    const { task } = state.caps, r = next === undefined ? { ok: true } : setOwn({ caps: validCaps(next, state.caps) });
+    if (r.ok && next !== undefined) { state.raised = {}; if (state.caps.task !== task) taskLimits.clear(); } // the owner's own caps replace any raise
     return r.ok ? { ok: true, caps: caps() } : r;
   }, 'both');
   c.handle('usage:plans', ({ plans: next, rate }) => {
@@ -414,9 +412,10 @@ if (require.main === module) {
       const handlers = {}, sent = [], notes = [], asked = [];
       let answer = 'continue';
       const queued = []; // answers given before `answer`, one per card ('later' = the card's clock ran out)
+      let shown = true; // false: the card waits behind another one
       const fakeCtx = {
         userData: tmp, handle: (ch, fn, from) => { handlers[ch] = { fn, from }; }, send: (ch, d) => sent.push([ch, d]),
-        notify: n => notes.push(n), prompt: async req => { asked.push(req); return queued.length ? queued.shift() : answer; }
+        notify: n => notes.push(n), prompt: async (req, o) => { asked.push(req); if (shown) o.onShow(); const a = queued.length ? queued.shift() : answer; return typeof a === 'function' ? a() : a; }
       };
       register(fakeCtx);
       assert.deepEqual(caps(), { task: 0.25, month: 0, browser: 20 }, '§154: a fresh install caps the month across every provider');
@@ -488,6 +487,14 @@ if (require.main === module) {
         handlers['usage:caps'].fn({ caps: { task: 0 } }); assert.equal(raiseAsked(named, q), false); assert.equal(limitFor('browser', null), 0.2, 'no card named the browser cap');
         handlers['usage:caps'].fn({ caps: { task: 0.04 } }); assert.equal(raiseAsked(named, q), false, 'the owner lowered it while they had the wheel');
         assert.equal(raiseAsked(checkCap(q), q), true); assert.equal(checkCap(q).cap, 'browser');
+        handlers['usage:caps'].fn({ caps: { month: 2 } }); assert.ok(limitFor('task', 'hb') > 0.5, 'another cap leaves the raise of a running task');
+        handlers['usage:caps'].fn({ caps: { task: 0.03 } }); assert.equal(limitFor('task', 'hb'), 0.03, 'a new task cap ends it');
+        // a cap changed while its card waited is asked about again, with the new number; only a card on screen names one
+        handlers['usage:caps'].fn({ caps: { task: 0.2, month: 0, browser: 0 } }); const n = asked.length, names = [], low = { ...q, taskId: 'low', asked: h => names.push(h.limit) };
+        queued.push(() => { handlers['usage:caps'].fn({ caps: { task: 0.1 } }); return 'continue'; }, 'stop');
+        assert.equal(await capGate(low), 'stop'); assert.deepEqual([asked.length - n, names, limitFor('task', 'low')], [2, [0.2, 0.1], 0.1]);
+        queued.push(() => { handlers['usage:caps'].fn({ caps: { task: 1 } }); return 'continue'; }); assert.equal(await capGate(low), 'ok', 'raised in Settings: nothing left to ask');
+        handlers['usage:caps'].fn({ caps: { task: 0.2 } }); shown = false; names.length = 0; assert.equal(await capGate(low), 'continue'); shown = true; assert.deepEqual(names, []);
       }
       // an unanswered card keeps the task paused: it is asked again (not stopped) until the owner answers or stops it
       handlers['usage:caps'].fn({ caps: { month: 0, browser: 0 } }); // the task's own cap alone

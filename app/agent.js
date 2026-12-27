@@ -765,7 +765,7 @@ async function prepareCall(sel, req, task) {
     if (task.spent + reserve > task.budget.spend || task.spent >= task.budget.spend && reserve > 0 || usage.checkCap(q)) throw fail('budget', 'Stopped at the routine spending cap');
   }
   if (usage.checkCap(q)) task.onCap?.();
-  let named; // the cap on the last card
+  let named; // the cap on the last card the owner could read
   const gate = usage.checkCap(q) ? await task.guard(() => holdOn(task.tk, 'cap', q.signal, signal => usage.capGate({ ...q, signal, asked: hit => { named = hit; } }))) : 'ok'; // no await when no cap is near
   if (gate === 'takeover' && task.tk) { // the owner takes the wheel at the cap: nothing runs and nothing is spent until hand back
     task.log({ kind: 'info', text: 'paused at the spending cap · you have the wheel' });
@@ -1174,10 +1174,10 @@ function stepSettings(P) {
  * The step cap: the task pauses on a card like the spend cap's, continue (+50 steps) / take over / stop. An unanswered
  * card goes back in the queue (the task stays paused) until the owner answers or stops the task. No window: stop.
  * also: the spend cap the next call would pass as well (usage.checkCap): one card names both, and the caller raises
- * both on continue, so the owner is not asked twice for one stop.
+ * both on continue, so the owner is not asked twice for one stop. onShow: the card reached the screen.
  * @returns {Promise<'continue'|'takeover'|'stop'>}
  */
-async function stepGate({ P, goal, limit, task, signal, also }) {
+async function stepGate({ P, goal, limit, task, signal, also, onShow }) {
   const pc = pctxOf(P);
   if (!pc || typeof pc.prompt !== 'function') return 'stop';
   const spent = usage.spendTag(spendOf(task));
@@ -1186,7 +1186,7 @@ async function stepGate({ P, goal, limit, task, signal, also }) {
   const choices = [{ id: 'continue', label: `continue (+${STEPS.raise} steps${also ? ', raise cap' : ''})` }, { id: 'takeover', label: 'take over' }, { id: 'stop', label: 'stop' }];
   const choice = await holdOn(task.tk, 'steps', signal, async sg => {
     let c;
-    do c = await pc.prompt({ kind: 'steps', origin: 'Epoch agent', text: `paused · this task reached its ${limit}-step cap${cap} · ${spent} so far`, choices, safe: 'later', gone: 'stop' }, { signal: sg });
+    do c = await pc.prompt({ kind: 'steps', origin: 'Epoch agent', text: `paused · this task reached its ${limit}-step cap${cap} · ${spent} so far`, choices, safe: 'later', gone: 'stop' }, { signal: sg, onShow });
     while (c === 'later' && !sg.aborted);
     return c;
   });
@@ -1373,7 +1373,8 @@ function runLoop({ goal, notes = [], prior = [], page, log = () => {}, confirm, 
         if (!routine && turn >= limit) { // the step cap pauses the task (never ends it): the owner decides
           if (checkCard) { checkCard.abort(); checkCard = null; }
           const q = capQuery(sel, req, task), also = usage.checkCap(q); // the spend cap too: one card for one stop
-          const choice = await guard(() => stepGate({ P, goal, limit, task, signal: sig, also }));
+          let named; // §457: the spend cap, once the owner could read it on the card
+          const choice = await guard(() => stepGate({ P, goal, limit, task, signal: sig, also, onShow: () => { named = also; } }));
           if (sig.aborted) throw stopped();
           if (choice === 'stop') return { ok: false, error: 'step-limit', message: `stopped at the ${limit}-step cap`, steps, spend: spendOf(task) };
           if (choice === 'takeover') { // you drive; handing back raises the cap like continue
@@ -1383,7 +1384,7 @@ function runLoop({ goal, notes = [], prior = [], page, log = () => {}, confirm, 
             if (hb) addHandBack(lastUserBlocks(messages), hb);
           }
           limit += STEPS.raise;
-          const raised = usage.raiseAsked(also, q);
+          const raised = usage.raiseAsked(named, q);
           say({ kind: 'info', text: `step cap raised to ${limit}${raised ? ' · spending cap raised' : ''} · going on` });
         } else if (!routine && cfg.checkIn > 0 && turn > 0 && turn % cfg.checkIn === 0) checkCard = checkIn({ P, tk, goal, n: turn, task, prev: checkCard });
         const res = await callModel(sel, req, task, notes);
@@ -2922,8 +2923,9 @@ if (require.main === module && process.argv.includes('--selftest')) {
     const fsT = require('node:fs'), osT = require('node:os'), pathT = require('node:path');
     const tmpU = fsT.mkdtempSync(pathT.join(osT.tmpdir(), 'epoch-agent-usage-'));
     const capCards = [], usageOn = {};
-    let capAnswer = 'stop';
-    usage.register({ userData: tmpU, handle: (ch, fn) => { usageOn[ch] = fn; }, send: () => {}, notify: () => {}, prompt: async req => { capCards.push(req); return capAnswer; } });
+    let capAnswer = 'stop'; // 'queued': the card waits behind another one, so it never shows
+    const queuedCard = (req, o) => new Promise(r => o.signal.addEventListener('abort', () => r(req.safe)));
+    usage.register({ userData: tmpU, handle: (ch, fn) => { usageOn[ch] = fn; }, send: () => {}, notify: () => {}, prompt: async (req, o) => { capCards.push(req); if (capAnswer === 'queued') return queuedCard(req, o); o.onShow(); return capAnswer; } });
     const keys4 = { anthropic: 'sk-ant-test-' + 'a'.repeat(28), 'openai-compatible@https://api.commandcode.ai': 'cc-test-' + 'c'.repeat(30),
       'openai-compatible@https://api.groq.com': 'gsk_test_' + 'g'.repeat(30) };
     setKeySource(slot => keys4[slot] || null);
@@ -3304,6 +3306,11 @@ if (require.main === module && process.argv.includes('--selftest')) {
       const dropped = run({ goal: 'expensive', page, log, confirm, background: true });
       await taskIn('paused'); usageOn['usage:caps']({ caps: { task: 0 } }); capAnswer = 'stop'; await takeover.handBack(P0, {});
       assert.equal((await dropped).error, 'paused'); assert.deepEqual([capCards.length, calls], [2, 1]); assert.doesNotMatch(capCards[1].text, /this task's/);
+      // the owner takes the wheel while the card still waits behind another one: they never read it, so hand back raises nothing and it asks
+      usageOn['usage:caps']({ caps: { task: 0.01, browser: 0 } }); capCards.length = 0; capAnswer = 'queued'; calls = 0;
+      const unread = run({ goal: 'expensive', page, log, confirm, background: true });
+      await until(() => capCards.length === 1, 'queued cap card'); takeover.pause(P0, {}); await taskIn('paused'); capAnswer = 'stop'; await takeover.handBack(P0, {});
+      assert.equal((await unread).error, 'paused'); assert.deepEqual([capCards.length, calls], [2, 1]); assert.equal(capCards[1].text, capCards[0].text);
       usageOn['usage:caps']({ caps: own });
     }
 
@@ -3491,7 +3498,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     loops = 0; stepCards.length = 0;
     const capBefore43 = capCards.length;
     agentCfg = { steps: 5, checkIn: 0 }; capAnswer = 'stop';
-    register({ handle: () => {}, notify: n => stepNotes.push(n), prompt: req => { stepCards.push(req); return Promise.resolve(req.kind === 'steps' ? 'continue' : 'stop'); } });
+    register({ handle: () => {}, notify: n => stepNotes.push(n), prompt: (req, o) => { stepCards.push(req); o.onShow?.(); return Promise.resolve(req.kind === 'steps' ? 'continue' : 'stop'); } });
     setProvider({ ...looper, complete: async req => ({ ...await looper.complete(req), usage: { inTokens: 90000, outTokens: 70000 } }) }); // ≈ $0.044 a call, under Haiku's 100,000-token step
     const r43 = await run({ goal: 'spend and step', page, log, confirm, inTab: true });
     const s43 = stepCards.filter(c => c.kind === 'steps');
@@ -3500,6 +3507,13 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.equal(capCards.length - capBefore43, 1, 'no second card at step 5; the raised cap holds until later');
     assert.ok(r43.error === 'paused' && loops > 6, `continue raised both caps: ${loops} calls`);
     assert.ok(stepNotes.some(n => /^The agent reached this task's 5-step cap, and the next step would pass its \$0\.25 spending cap on “spend and step” · ≈\$0\.22 so far$/.test(n.body)), stepNotes.map(n => n.body).join('\n'));
+    { // §457: that card still behind another one when the owner takes the wheel: hand back goes on, and the spend cap asks for itself
+      const n = capCards.length; let waits = false; loops = 0;
+      register({ handle: () => {}, notify: () => {}, prompt: (req, o) => { waits = true; return queuedCard(req, o); } });
+      const unread = run({ goal: 'spend and step', page, log, confirm, inTab: true });
+      await until(() => waits, 'queued step card'); takeover.pause(P0, {}); await taskIn('paused'); await takeover.handBack(P0, {});
+      assert.equal((await unread).error, 'paused'); assert.deepEqual([loops, capCards.length - n], [5, 1]);
+    }
     // 44. while the step card waits the task says so; a pause from the bar meanwhile is the card's take over
     loops = 0; stepCards.length = 0;
     agentCfg = { steps: 10, checkIn: 0 };
