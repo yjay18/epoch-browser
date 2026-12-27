@@ -91,7 +91,7 @@ Tab search starts at the active tab. It shows the window and space for tabs else
 Choose **Audio** to find playing, recently paused or muted tabs. Pause, play or mute a player without switching pages. Tab to a player’s controls, then use left and right to move between actions or up and down to reach a different player.
 Group, split, busy-task and owner-typing protections also constrain bulk closes.
 
-If a page you used has something unsaved, closing its tab or window, or quitting, asks first: **Leave** or **Stay**. Staying keeps everything open.
+If a page you used has something unsaved, Epoch asks first when you close its tab or window, close several tabs, snooze it, delete its space or quit: **Leave** or **Stay**. Staying keeps everything open.
 A window opens again where it was, at the same size.
 
 Saved sessions restore URLs/titles, tab order, groups, pins and splits.
@@ -256,7 +256,7 @@ Browser work uses the visible page unless Background is enabled or separately ap
 Open Ghost tabs to watch, stop or take over background pages. Waiting filters the list to tasks that need attention.
 Use Steer on a running Epoch task to send a correction for its next step. Escape keeps an unsent note on its card.
 If the agent needs approval, choose **Review in Chat** or **Review in bar** to visit the original request. Review leaves the decision to you. You can finish your note when the task resumes.
-Clicking, scrolling or typing in an agent-controlled page pauses its task.
+Clicking or typing in an agent-controlled page pauses its task. You can scroll it without pausing.
 Take over pauses the task. Select Show what I do in its options to record a masked demonstration.
 When several tasks are paused, choose which one to resume in the bar. Each keeps its own draft and Keep tab choice.
 Hand back resumes with your note and a short before/after outline. Secrets and payment fields are excluded.

@@ -176,7 +176,8 @@ function moveGroupOut(P, m, gid, ctx) {
 
 /**
  * Closes ids (tabs of one space) as one ⌘⇧T entry (27.7): each tab's address, place and group, so one reopen brings them
- * all back where they were. Closes in the order given. @returns {number} how many closed
+ * all back where they were. Closes in the order given. A page with something unsaved asks first; Stay closes none (§457).
+ * @returns {number|Promise<number>} how many closed; a promise only while a page may ask
  */
 function closeMany(P, m, ids, record, focus) {
   const nav = require('./nav-extras'), busy = busyTabs(P), reasons = new Set(), snapshots = new Map();
@@ -199,6 +200,10 @@ function closeMany(P, m, ids, record, focus) {
   });
   // Read typing protection before switching away: isOwnerTyping only covers visible tabs.
   if (focus != null && (!ids.includes(m.activeId()) || targets.includes(m.activeId()))) {
+  if (m.mayLeavePages?.(targets)) {
+    const back = m.activeId();
+    return m.leavePages(targets).then(ok => (ok ? closeMany(P, m, ids, record, focus ?? (ids.includes(back) ? null : back)) : 0));
+  }
     try { m.activate(focus); } catch { reasons.add('could not switch tabs'); }
   }
   let count = 0;
@@ -247,14 +252,14 @@ const RUN = {
     return { ok: true, id: n };
   },
 
-  // never pinned tabs, never asks (every closed tab comes back with ⌘⇧T); the menu's tab ends up active
-  'close-others'(P, m, id, i) {
+  // never pinned tabs; no card, as every closed tab comes back with ⌘⇧T; the menu's tab ends up active
+  async 'close-others'(P, m, id, i) {
     const gone = others(m, id, i);
-    return { ok: true, closed: closeMany(P, m, gone, null, id) };
+    return { ok: true, closed: await closeMany(P, m, gone, null, id) };
   },
-  'close-right'(P, m, id, i) {
+  async 'close-right'(P, m, id, i) {
     const gone = rightOf(m, id, i);
-    return { ok: true, closed: closeMany(P, m, gone, null, gone.includes(m.activeId()) ? id : null) };
+    return { ok: true, closed: await closeMany(P, m, gone, null, gone.includes(m.activeId()) ? id : null) };
   },
 
   'move-window'(P, m, id, i, _t, ctx) {
@@ -420,6 +425,8 @@ function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm
     }
 
     try {
+    // §457: asked before the recheck below, so the closing itself stays one step
+    if (permission === 'close_tabs' && m.mayLeavePages?.(ids) && !await m.leavePages(ids)) { declined = true; throw new Error('the owner stayed on a page with something unsaved; do not retry'); }
       check();
       if (!unchangedInactive()) throw new Error('these tabs changed or are in use');
       if (requestedLayout !== layoutKey(m)) throw new Error('these tabs changed while asking');
@@ -633,7 +640,7 @@ function selectionItems(m, ids, P) {
       { label: `Move ${tabs(picked.length)} to new window`, enabled: !!first && !refuseMove(P, m, units(picked), first.total), click: live(now => quiet(moveOut(P, m, units(now), pc(P)))) },
       ...(peers.length ? [{ label: `Move ${tabs(picked.length)} to window`, enabled: !busyTabs(P).some(x => units(picked).includes(x)), submenu: peers }] : [])
     ],
-    [{ label: `Close ${tabs(picked.length)}`, click: live(now => closeMany(P, m, now)) }]
+    [{ label: `Close ${tabs(picked.length)}`, click: live(now => quiet(closeMany(P, m, now))) }]
   );
 }
 
@@ -649,7 +656,7 @@ function groupMenuItems(m, gid, P) {
     { label: 'Colour', submenu: COLORS.map(c => ({ label: c.name, type: 'radio', checked: c.hex === g.color, click: live(() => m.updateGroup(gid, { color: c.hex })) })) },
     { label: 'Ungroup', click: live(() => m.dissolveGroup(gid)) },
     // the active tab closes last, so no other tab of the group is shown (and loaded) on the way
-    { label: 'Close group', click: live(x => { const a = m.activeId(); closeMany(P, m, [...x.tabs.filter(t => t !== a), ...x.tabs.filter(t => t === a)]); }) },
+    { label: 'Close group', click: live(x => { const a = m.activeId(); quiet(closeMany(P, m, [...x.tabs.filter(t => t !== a), ...x.tabs.filter(t => t === a)])); }) },
     ...(!P || P.incognito ? [] : [
       { label: 'Move group to new window', enabled: !refuseMove(P, m, g.tabs, i ? i.total : 0, 'group'), click: live(() => moveGroupOut(P, m, gid, pc(P))) },
       ...(peers.length ? [{ label: 'Move group to window', enabled: !busyTabs(P).some(x => g.tabs.includes(x)), submenu: peers }] : [])
@@ -669,11 +676,11 @@ function register(ctx) {
   appCtx = ctx;
   if (ctx.isTest && !popup) popup = t => { lastMenu = t; }; // never a real menu in a test
   ctx.handle('tabs:act', (p, meta) => act(meta.profile, tabsOf(meta.profile), p.op, { id: p.id, text: p.text, ctx: meta.ctx }));
-  ctx.handle('tabs:close-many', (p, meta) => {
+  ctx.handle('tabs:close-many', async (p, meta) => {
     const m = tabsOf(meta.profile);
     if (!m) return NO_TAB;
     if (!Array.isArray(p.ids) || !p.ids.length || p.ids.length > 500 || p.ids.some(x => !Number.isInteger(x))) return BAD;
-    return { ok: true, closed: closeMany(meta.profile, m, p.ids) };
+    return { ok: true, closed: await closeMany(meta.profile, m, p.ids) };
   });
   ctx.handle('groups:menu', (p, meta) => {
     const m = tabsOf(meta.profile);
@@ -850,6 +857,21 @@ if (require.main === module) {
     }
     for (const op of ['close-others', 'close-right', 'group']) {
       M = fake([{ id: 0 }, { id: 1, pinned: true, group: 7 }, ...[2, 3, 4, 5, 6].map(id => ({ id, group: 7 }))], [{ id: 7 }]);
+    // §457: a page with something unsaved asks before several tabs close: Stay closes none, Leave closes all as one entry
+    {
+      let stay = true; const asked = [];
+      const form = () => { M = fake([{ id: 1 }, { id: 2 }, { id: 3, unsaved: true }, { id: 4, unsaved: true, pinned: true }]);
+        M.mayLeavePages = ids => ids.some(id => M.tabs.find(t => t.id === id)?.unsaved);
+        M.leavePages = async ids => { for (const t of M.tabs) if (ids.includes(t.id) && t.unsaved) { asked.push(t.id); M.active = t.id; if (stay) return false; t.unsaved = false; } return true; }; };
+      form(); const before = batches.length;
+      assert.equal(await closeMany(P, M, [2, 3, 4]), 0); assert.deepEqual(M.tabs.map(t => t.id), [1, 2, 3, 4]); assert.equal(batches.length, before); assert.deepEqual(asked, [3], 'a pinned tab stays, so it is not asked');
+      const kept = chatTurn(P, M, { tainted: () => false });
+      await assert.rejects(kept.call('close_tabs', { ids: [2, 3] }), /owner stayed/); await assert.rejects(kept.call('close_tabs', { ids: [2] }), /declined/); assert.equal(M.tabs.length, 4, 'nor does chat close them');
+      stay = false; M.active = 1;
+      assert.equal(await closeMany(P, M, [2, 3, 4]), 2); assert.deepEqual(M.tabs.map(t => t.id), [1, 4]); assert.equal(batches.length, before + 1); assert.equal(M.active, 1, 'back on the tab the owner was on');
+      form(); assert.deepEqual(await call({ op: 'close-others', id: 1 }), { ok: true, closed: 2 });
+      form(); assert.equal((await chatTurn(P, M, { tainted: () => false }).call('close_tabs', { ids: [2, 3] })).closed, 2);
+    }
       M.active = 2; M.isOwnerTyping = id => id === 2 && M.active === 2;
       const tasks = tasksOf;
       tasksOf = () => [{ state: 'running', tabs: [3] }, { state: 'paused', tabs: [4] }, { state: 'ended', tabs: [5] }];
@@ -1155,8 +1177,8 @@ if (require.main === module) {
       assert.equal(r2.ok, true); assert.equal(r2.closedSource, true); assert.equal(closedSrc, true);
       // tabs:close-many IPC validation
       M = fake([{ id: 1 }, { id: 2 }, { id: 3 }]);
-      assert.equal(h['tabs:close-many']({ ids: [] }, { profile: P }).error, 'bad-input');
-      assert.equal(h['tabs:close-many']({ ids: [1, 2] }, { profile: P }).closed, 2);
+      assert.equal((await h['tabs:close-many']({ ids: [] }, { profile: P })).error, 'bad-input');
+      assert.equal((await h['tabs:close-many']({ ids: [1, 2] }, { profile: P })).closed, 2);
       appCtx = prevCtx;
     }
     // Runtime creation/navigation paths must never silently invent a group.

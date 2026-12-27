@@ -777,8 +777,8 @@ function createManager(o) {
   /** A web page the owner clicked or typed in since it loaded. */
   const mayAsk = t => !t.internal && !t.plugin && !t.lazy && alive(t) && leavePage.used(t.view.webContents);
   /** Asks each such page whether it may go, bringing one that objects forward. @returns {Promise<boolean>} false: the owner stays */
-  async function leavePages(list = [...tabs.values()], show = () => {}) {
-    for (const t of list) if (mayAsk(t) && !await leavePage.mayClose(t.view.webContents, wc => {
+  async function leavePages(ids = [...tabs.keys()], show = () => {}) {
+    for (const t of ids.map(id => tabs.get(id))) if (t && mayAsk(t) && !await leavePage.mayClose(t.view.webContents, wc => {
       if (tabs.get(t.id) !== t) return true;
       if (!visibleIds().includes(t.id)) activate(t.id);
       show(); return leavePage.ask(opts.win, hostOf(wc.getURL()));
@@ -790,7 +790,7 @@ function createManager(o) {
     const t = tabs.get(id);
     if (!t || t.homeItem && sp.has(t.space)) return false;
     if (!quiet && mayAsk(t)) { // §447: its page may object; the tab goes once it, or the owner, agrees
-      t.asking ||= leavePages([t]).then(ok => { t.asking = null; if (ok && tabs.get(id) === t) close(id); });
+      t.asking ||= leavePages([id]).then(ok => { t.asking = null; if (ok && tabs.get(id) === t) close(id); });
       return true;
     }
     if (t.internal === 'chat' && alive(t)) { try { t.view.webContents.send('voice:closed', {}); } catch {} }
@@ -1821,7 +1821,7 @@ function createManager(o) {
         t.history = navigationState.clean(t.history);
       }
       return all;
-    }, activeId, currentSpace, setSpace, create, close, leavePages, mayLeavePages: () => [...tabs.values()].some(mayAsk), activate, activateAt, cycleRecent, endRecentCycle, navigate: byOwner(navigate), back: byOwner(back), forward: byOwner(forward), stepsOf, goStep: byOwner(goStep), reload: byOwner(reload), stop, layout, setFrame, frame,
+    }, activeId, currentSpace, setSpace, create, close, leavePages, mayLeavePages: (ids = [...tabs.keys()]) => ids.some(id => tabs.has(id) && mayAsk(tabs.get(id))), activate, activateAt, cycleRecent, endRecentCycle, navigate: byOwner(navigate), back: byOwner(back), forward: byOwner(forward), stepsOf, goStep: byOwner(goStep), reload: byOwner(reload), stop, layout, setFrame, frame,
     dockView, lastWebTab, openInternal, themedSurface, navigationOf: id => tabs.get(id)?.navigation, presentationRequest: id => { const t = tabs.get(id); return t && invalidateNavigation(t); }, openSettings: () => openInternal('settings'), openChat: () => openInternal('chat'),
     openImport: () => openInternal('import'), openGhosts: () => openInternal('ghosts'), resolveRef, spaceOf, wcOf, refresh,
     settingsContents: () => internalContents('settings'), internalContents, isSettingsSender: e => isInternalSender(e, 'settings'),

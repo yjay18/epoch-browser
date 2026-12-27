@@ -9,12 +9,13 @@ const web = url => /^https?:\/\//i.test(String(url || ''));
 function create(P) {
   const file = !P.incognito && P.dir ? path.join(P.dir, FILE) : null, raw = file ? store.readJson(file, 1024 * 1024) : null;
   let items = raw?.v === 1 && Array.isArray(raw.items) ? raw.items.filter(valid).slice(-MAX) : [];
-  const save = () => { if (file) store.writePrivate(file, JSON.stringify({ v: 1, items })); };
+  const save = next => { if (file) store.savePrivate(file, JSON.stringify({ v: 1, items: next })); items = next; };
   return {
     list: () => items.slice(),
-    add(x) { if (!valid(x)) throw Error('Invalid snooze'); items = [...items, x].slice(-MAX); save(); return x; },
-    /** The items due at now, taken out of the store. */
-    take(now) { const due = items.filter(x => x.at <= now); if (due.length) { items = items.filter(x => x.at > now); save(); } return due; },
+    /** Throws when it cannot be saved: nothing is snoozed then. */
+    add(x) { if (!valid(x)) throw Error('Invalid snooze'); save([...items, x].slice(-MAX)); return x; },
+    /** The items due at now, taken out of the store. One that cannot be taken off the disk still comes back now. */
+    take(now) { const due = items.filter(x => x.at <= now), rest = items.filter(x => x.at > now); if (due.length) try { save(rest); } catch { items = rest; } return due; },
     dispose() {}
   };
 }
@@ -22,6 +23,7 @@ function valid(x) {
   return !!x && web(x.url) && x.url.length <= 4096 && typeof x.title === 'string' && x.title.length <= 300 && typeof x.space === 'string' && x.space.length <= 32 && Number.isSafeInteger(x.at);
 }
 const of = profiles.scoped(create);
+let ctxRef = null;
 
 /** The menu's times, from now (local time): later today (+3 h), this evening (19:00, before 17:00 only), tomorrow 9:00, next Monday 9:00. */
 function times(now = new Date()) {
@@ -31,11 +33,17 @@ function times(now = new Date()) {
     ...(now.getHours() < 17 ? [{ id: 'evening', label: 'This evening', at: at(0, 19) }] : []),
     { id: 'tomorrow', label: 'Tomorrow', at: at(1, 9) }, { id: 'week', label: 'Next week', at: at(monday, 9) }];
 }
-/** Close tab id of manager m now; it comes back at `at`. */
+/** Close tab id of manager m now; it comes back at `at`. A promise only while its page may ask. */
 function snooze(P, m, id, at) {
   const t = m?.list().tabs.find(x => x.id === id);
   if (!P || P.incognito || !t || t.homeItem || t.internal || t.error || !web(t.url) || !Number.isSafeInteger(at) || at <= Date.now()) return { ok: false, error: 'bad-input' };
-  of(P).add({ url: t.url, title: String(t.title || '').slice(0, 300), space: m.spaceOf(id) || '', at });
+  if (m.mayLeavePages?.([id])) return m.leavePages([id]).then(ok => (ok ? snooze(P, m, id, at) : { ok: false, error: 'cancelled' })); // §457: something unsaved there: asked first
+  try { of(P).add({ url: t.url, title: String(t.title || '').slice(0, 300), space: m.spaceOf(id) || '', at }); }
+  catch { // §457: the tab stays open, or it would be gone
+    const message = 'The tab could not be snoozed. Check free space and folder access.';
+    ctxRef?.forProfile(P).notify?.({ title: 'Epoch · Snooze', body: message });
+    return { ok: false, error: 'write-failed', message };
+  }
   m.close(id, { quiet: true }); // not in ⌘⇧T's list: it is coming back
   return { ok: true };
 }
@@ -52,13 +60,14 @@ function menuItems(P, m, id) {
   return [{ label: 'Snooze', submenu: times().map(x => ({ label: x.label, click: () => { if (m.has(id)) snooze(P, m, id, x.at); } })) }];
 }
 function register(ctx) {
+  ctxRef = ctx;
   const tick = () => { const seen = new Set(); for (const W of ctx.windows()) if (W.tabs && W.profile && !seen.has(W.profile.id)) { seen.add(W.profile.id); try { wake(W.profile, W.tabs); } catch {} } };
   const timer = setInterval(tick, CHECK_MS); timer.unref?.();
   setTimeout(tick, 5000).unref?.(); // and soon after start: a time that passed while Epoch was closed
 }
 module.exports = { of, times, snooze, wake, menuItems, register, FILE };
 
-if (require.main === module) {
+if (require.main === module) (async () => {
   const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os');
   const t = times(new Date(2026, 10, 17, 10, 0)); // a Tuesday morning
   assert.deepEqual(t.map(x => x.id), ['later', 'evening', 'tomorrow', 'week']);
@@ -72,6 +81,20 @@ if (require.main === module) {
     assert.deepEqual(create({ id: 'p', dir }).take(2000).map(y => y.url), ['https://a.test/x'], 'kept on disk; only what is due');
     assert.equal(create({ id: 'p', dir }).list().length, 1, 'taken out once');
     assert.throws(() => s.add({ ...x, url: 'file:///etc/hosts' }));
+    // §457: something unsaved asks first; Stay keeps the tab and stores nothing
+    const P = { id: 'q', dir }, closed = []; let unsaved = true, stay = true;
+    const m = { list: () => ({ tabs: [{ id: 7, url: 'https://form.test/', title: 'Form' }] }), spaceOf: () => 'home', close: id => closed.push(id),
+      mayLeavePages: () => unsaved, leavePages: async () => { if (stay) return false; unsaved = false; return true; } };
+    const before = of(P).list().length;
+    assert.equal((await snooze(P, m, 7, Date.now() + 60000)).ok, false); assert.deepEqual([closed.length, of(P).list().length], [0, before]);
+    stay = false; assert.equal((await snooze(P, m, 7, Date.now() + 60000)).ok, true); assert.deepEqual([closed, of(P).list().length], [[7], before + 1]);
+    // a tab that cannot be put away stays open: a newer Epoch's file, then a full disk; what is due comes back all the same
+    const N = { id: 'n', dir: path.join(dir, 'n') }, told = [], file = path.join(N.dir, FILE); fs.mkdirSync(N.dir); fs.writeFileSync(file, '{"v":2,"items":["kept"]}'); unsaved = false;
+    ctxRef = { forProfile: () => ({ notify: n => told.push(n.body) }) };
+    assert.equal(snooze(N, m, 7, Date.now() + 60000).error, 'write-failed'); assert.deepEqual([closed, told.length, fs.readFileSync(file, 'utf8')], [[7], 1, '{"v":2,"items":["kept"]}']);
+    fs.mkdirSync(path.join(P.dir, FILE + '.tmp', 'x'), { recursive: true });
+    assert.equal(snooze(P, m, 7, Date.now() + 60000).ok, false); assert.deepEqual([closed, of(P).list().length], [[7], before + 1]);
+    assert.equal(of(P).take(Date.now() + 120000).length, before + 1); assert.equal(of(P).list().length, 0);
     console.log('snooze self-check ok');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-}
+})().catch(e => { console.error(e); process.exitCode = 1; });

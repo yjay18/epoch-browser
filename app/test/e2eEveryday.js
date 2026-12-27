@@ -67,6 +67,18 @@ module.exports = async ({ S, check, until, tabs, P0, mainExports, invoke, shell,
       tabs.close(form); await until(() => box.asked.length); await sleep(100);
       check('a half-filled form asks before its tab closes, and Stay keeps it', tabs.has(form) && box.asked.join() === `Leave ${host}?` && await run(form, 'dirty'), box.asked);
       box.answer = 0; tabs.close(form); check('Leave closes it', !!await until(() => !tabs.has(form)));
+      { // §457: the same question before several tabs close at once and before a tab is snoozed
+        const actions = require('../tab-actions'), nav = require('../nav-extras'), snooze = require('../snooze'), a = await open('/edit'), b = await open('/edit'), front = await open('/edit');
+        await press(front); tabs.activate(a); await press(a); await run(a, 'dirty = true'); tabs.activate(front); box.answer = 1; box.asked.length = 0;
+        check('closing several tabs asks for a half-filled form behind, and Stay keeps them all', await actions.closeMany(P0, tabs, [a, b]) === 0 && tabs.has(a) && tabs.has(b) && box.asked.join() === `Leave ${host}?` && tabs.activeId() === a && await run(a, 'dirty'), box.asked);
+        const items = snooze.of(P0).list().length, kept = await snooze.snooze(P0, tabs, a, Date.now() + 3600e3);
+        check('Snooze asks too, and Stay leaves nothing waiting', !kept.ok && tabs.has(a) && snooze.of(P0).list().length === items && box.asked.length === 2, { kept, asked: box.asked });
+        tabs.activate(front); box.answer = 0;
+        const closed = await actions.closeMany(P0, tabs, [a, b]);
+        check('Leave closes them as one entry and returns to the page before', closed === 2 && !tabs.has(a) && !tabs.has(b) && tabs.activeId() === front && box.asked.length === 3, { closed, asked: box.asked, active: tabs.activeId(), front });
+        const back = nav.reopen(P0); check('one reopen brings both back', back != null && tabs.list().tabs.filter(t => t.url === base + '/edit').length >= 3);
+        for (const t of tabs.list().tabs.filter(t => t.url === base + '/edit')) made.add(t.id);
+      }
       box.answer = 1; box.asked.length = 0;
       const outer = await open('/frame?src=' + encodeURIComponent(`http://frame.test:${port}/edit`));
       const inner = await frameOf(outer, 'frame.test');
