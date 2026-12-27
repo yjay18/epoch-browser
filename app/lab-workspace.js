@@ -23,7 +23,7 @@ function relative(n) {
     !n ||
     n.length > 240 ||
     parts.length > 8 ||
-    ['.jobs', '.home', '.tmp'].includes(parts[0]) ||
+    ['.jobs', '.home', '.tmp'].includes(parts[0].toLowerCase()) || // §457: '.Jobs' is the same folder on a Mac
     parts.some(s => !s || s === '.' || s === '..' || /[\x00-\x1f\\:]/.test(s)) ||
     path.isAbsolute(n)
   )
@@ -32,6 +32,7 @@ function relative(n) {
 }
 function recover(parent, n) {
   const journal = path.join(parent, '.lab-journal-' + name(n) + '.json');
+  if (fs.existsSync(path.join(parent, n))) putBack(path.join(parent, n));
   if (!fs.existsSync(journal)) return;
   if (fs.lstatSync(journal).isSymbolicLink() || fs.statSync(journal).size > 4096)
     bad('invalid workspace recovery record');
@@ -160,8 +161,19 @@ function list(root, { strict = false, whole = false } = {}) {
 function snapshot(root, { whole = false } = {}) {
   return list(root, { strict: true, whole }).map(x => ({ ...x, bytes: read(root, x.path).toString('base64') }));
 }
-// §175: one job's files, all or nothing. Paths, kinds and limits are checked before any write; an I/O failure part way
-// puts every touched file back (they are small: at most LIMITS.total in all, held in memory).
+// §175: one job's files, all or nothing. Paths, kinds and limits are checked first. §457: then every new file is written
+// beside the workspace, so a full disk changes nothing, and what it replaces waits there until all are in place.
+const holding = root => path.join(path.dirname(root), '.lab-commit-' + path.basename(root));
+/** After a step that failed or a crash: the files taken out go back, except where a new one already stands. */
+function putBack(root) {
+  const hold = holding(root), old = path.join(hold, 'old');
+  let all = true;
+  for (const f of fs.existsSync(old) ? list(old) : []) try {
+    const to = target(root, f.path, { parents: true });
+    if (!fs.existsSync(to)) fs.renameSync(path.join(old, f.path), to);
+  } catch (e) { if (e.syscall) all = false; } // not for a refused path: a new file or folder has its name
+  if (all) fs.rmSync(hold, { recursive: true, force: true });
+}
 function fits(root, n, deleting) { // the path can be written: no link, no file where a folder must be, no folder at the end
   let p = root;
   const parts = relative(n).split('/');
@@ -183,23 +195,31 @@ function commit(root, files, deleted = [], before = null) {
   for (const f of files) { relative(f.path); if (f.bytes.length > LIMITS.file) bad('workspace file is too large'); sizes.set(f.path, f.bytes.length); }
   if (sizes.size > LIMITS.files || [...sizes.values()].reduce((a, b) => a + b, 0) > LIMITS.total) bad('workspace is full');
   for (const f of files) fits(root, f.path, gone);
-  const undo = [], order = [...files].sort((a, b) => (a.bytes.length - (current.get(a.path) || 0)) - (b.bytes.length - (current.get(b.path) || 0))); // shrink first
+  require('./lab-cleanup').wrote(root);
+  const hold = holding(root), placed = [];
+  const away = n => { current.delete(n); const to = path.join(hold, 'old', n); fs.mkdirSync(path.dirname(to), { recursive: true, mode: 0o700 }); fs.renameSync(target(root, n), to); };
+  fs.mkdirSync(hold, { mode: 0o700 });
   try {
-    for (const n of gone) { undo.push({ n, bytes: read(root, n) }); fs.rmSync(target(root, n)); }
-    for (const f of order) { undo.push({ n: f.path, bytes: current.has(f.path) && !gone.has(f.path) ? read(root, f.path) : null }); write(root, f.path, f.bytes); }
+    files.forEach((f, i) => fs.writeFileSync(path.join(hold, String(i)), f.bytes, { flag: 'wx', mode: 0o600 }));
+    for (const n of gone) away(n);
+    files.forEach((f, i) => {
+      if (current.has(f.path)) away(f.path);
+      const to = target(root, f.path, { parents: true });
+      if (fs.existsSync(to)) bad('Workspace files cannot differ only in upper and lower case. Owner files retained.'); // one file on this disk
+      placed.push(to);
+      fs.renameSync(path.join(hold, String(i)), to);
+    });
   } catch (e) {
     const base = path.resolve(root);
-    for (const u of undo.reverse()) try {
-      if (u.bytes) write(root, u.n, u.bytes);
-      else {
-        const p = target(root, u.n);
-        fs.rmSync(p, { force: true });
-        for (let d = path.dirname(p); d !== base && d.startsWith(base + path.sep); d = path.dirname(d)) {
-          try { fs.rmdirSync(d); } catch { break; }
-        }
+    for (const p of placed.reverse()) try {
+      fs.rmSync(p, { force: true });
+      for (let d = path.dirname(p); d !== base && d.startsWith(base + path.sep); d = path.dirname(d)) {
+        try { fs.rmdirSync(d); } catch { break; }
       }
     } catch {}
+    putBack(root);
     throw e;
   }
+  fs.rmSync(hold, { recursive: true, force: true });
 }
 module.exports = { LIMITS, name, relative, folder, target, read, write, list, snapshot, recover, commit };

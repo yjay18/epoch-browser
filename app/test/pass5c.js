@@ -244,6 +244,29 @@ async function worker(layer, code, files = []) {
       W.write(ws, 'b.txt', 'edited'); W.commit(ws, [{ path: 'c.txt', bytes: Buffer.from('c') }], [], before);
       check(text('b.txt') === 'edited' && text('c.txt') === 'c', 'an edit to a file the job did not change does not stop it');
       throws(() => W.commit(ws, [], ['b.txt'], before), /changed while the code ran/);
+      { // a job that cannot finish changes nothing, its deletions included, also when even the way back fails at first
+        const both = [{ path: 'a.txt', bytes: Buffer.from('1') }, { path: 'new/d.txt', bytes: Buffer.from('2') }], cut = W.folder(P, 'cut'), held = path.join(path.dirname(cut), '.lab-commit-cut');
+        W.write(cut, 'a.txt', 'a'); W.write(cut, 'b.txt', 'b');
+        const all = () => JSON.stringify(W.snapshot(W.folder(P, 'cut')).map(f => [f.path, f.bytes])), was = all();
+        for (const [call, at, once] of [['writeFileSync', 2, true], ...[1, 2, 3, 4].flatMap(n => [['renameSync', n, true], ['renameSync', n, false]])]) {
+          const own = fs[call]; let k = 0;
+          fs[call] = (...x) => { if (/lab-commit/.test(x.slice(0, 2).join()) && (++k === at || !once && k > at)) throw Object.assign(new Error('no space'), { code: 'ENOSPC', syscall: 'write' }); return own(...x); };
+          try { throws(() => W.commit(cut, both, ['b.txt']), /no space/); } finally { fs[call] = own; }
+          check(fs.existsSync(held) === (!once && at > 1) && all() === was && !fs.existsSync(path.join(cut, 'new')) && !fs.existsSync(held), `${call} ${at} failing changes nothing`);
+        }
+        fs.mkdirSync(path.join(held, 'old', 'in'), { recursive: true }); fs.writeFileSync(path.join(held, 'old', 'a.txt'), 'older'); fs.writeFileSync(path.join(held, 'old', 'in', 'gone.txt'), 'taken out');
+        check(W.read(W.folder(P, 'cut'), 'in/gone.txt').toString() === 'taken out' && W.read(cut, 'a.txt').toString() === 'a' && !fs.existsSync(held), 'after a crash a file taken out is back, and never over a new one');
+        throws(() => W.commit(cut, [both[0], both[0]]), /upper and lower case/); check(W.read(cut, 'a.txt').toString() === 'a', 'one file sent twice');
+        fs.rmSync(cut, { recursive: true });
+      }
+      if (fs.existsSync(path.join(ws, 'A.TXT'))) { // names that differ only in letter case are one file on this disk
+        throws(() => W.commit(ws, [{ path: 'A.txt', bytes: Buffer.from('job') }]), /upper and lower case/);
+        throws(() => W.commit(ws, [{ path: 'one', bytes: Buffer.from('1') }, { path: 'ONE', bytes: Buffer.from('2') }]), /upper and lower case/);
+        check(text('a.txt') === 'the owner' && W.list(ws).length === 3, 'neither replaces the other');
+        W.commit(ws, [{ path: 'A.txt', bytes: Buffer.from('the owner') }], ['a.txt']); check(W.list(ws).some(f => f.path === 'A.txt'), 'a rename in letter case works');
+        W.commit(ws, [{ path: 'a.txt', bytes: Buffer.from('the owner') }], ['A.txt']);
+      }
+      throws(() => W.write(ws, '.Jobs/x', 'x'), /invalid workspace path/);
       const C = require('../lab-command'), deep = [...'abcdefgh'], execute = async stage => { fs.mkdirSync(path.join(stage, ...deep), { recursive: true }); return { ok: true, output: '' }; };
       check((await C.run(ws, 'true', { execute })).ok, 'an empty deep folder stops nothing');
       const made = await C.run(ws, 'true', { execute: async stage => { await execute(stage); fs.writeFileSync(path.join(stage, ...deep, 'made.txt'), 'x'); return { ok: true, output: '' }; } });
