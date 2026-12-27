@@ -28,7 +28,7 @@ const DEFAULTS = Object.freeze({
   safeBrowsing: { enabled: true },
   blocker: { enabled: true, annoyances: true, aiMarked: false, aiSites: [], exceptions: [] }, // exceptions: sites (siteOf) where nothing is blocked
   ai: { provider: 'anthropic', model: 'claude-haiku-5-5', baseUrl: '', mode: 'free', defaultsVersion: 1 }, // pass 4: mode free|paid (16.2)
-  translation: { model: 'claude-haiku-5-5' },
+  translation: { model: 'claude-haiku-5-5' },                   // §457: preset = the provider the model was picked for
   agentModel: { preset: '', model: '' }, // §219: /do's own model; empty is the chat model
   chat: { retention: '7d', readPages: true },                                    // chat-store RETENTIONS
   ghost: { cap: 4, session: 'space', replay: '1d' },                          // cap: ghost tabs per task for Epoch's own agents; session: space|isolated
@@ -195,7 +195,7 @@ const VALIDATE = {
     return { provider, model, baseUrl: (u.origin + u.pathname).replace(/\/+$/, ''), mode, defaultsVersion: v.defaultsVersion === 0 ? 0 : 1 };
   },
   agentModel(v) { obj(v); const preset = text(v.preset ?? '', 60, 'preset'), model = text(v.model ?? '', 200, 'model'); if (!preset !== !model || preset && (!/^[\w.-]{1,60}$/.test(preset) || !/^[\w.:/@-]{1,200}$/.test(model))) bad('choose an agent model'); return { preset, model }; },
-  translation(v) { obj(v); const model = text(v.model, 200, 'model'); if (!/^[\w.:/@-]{1,200}$/.test(model)) bad('choose a translation model'); return { model }; },
+  translation(v) { obj(v); const model = text(v.model, 200, 'model'), preset = text(v.preset ?? '', 60, 'preset'); if (!/^[\w.:/@-]{1,200}$/.test(model) || preset && !/^[\w.-]{1,60}$/.test(preset)) bad('choose a translation model'); return { model, ...(preset ? { preset } : {}) }; },
   chat(v) { v = withDefaults('chat', v); return { retention: oneOf(v.retention, require('./chat-store').RETENTIONS, 'retention'), readPages: bool(v.readPages, 'readPages') }; },
   ghost(v) {
     v = withDefaults('ghost', v);

@@ -705,7 +705,7 @@ function wireAi() {
   window.EpochAISettings.init(aiSettingsEnv());
   $('translationForm').addEventListener('submit', async e => {
     e.preventDefault();
-    const r = await call(api.settings.set('translation', { model: $('translationModel').value.trim() }));
+    const r = await call(api.settings.set('translation', { preset: presetIdOf(S.settings.ai), model: $('translationModel').value.trim() }));
     r.ok ? say('ai', 'Translation model saved') : fail('ai', r);
   });
   $('provider').addEventListener('change', () => {

@@ -292,8 +292,11 @@ window.EpochAISettings = (() => {
     // Keep the first setup focused on connecting, including a keyless server after Refresh.
     const available = groups.some(g => g.items.length);
     $('aiDefaultsLabel').hidden = $('aiDefaults').hidden = !available && cur !== 'custom';
-    const translated = S.settings.translation.model === 'claude-haiku-5-5' && selected?.kind !== 'anthropic' && !/(?:^|\/)claude-/.test(ai.model) ? ai.model : S.settings.translation.model;
     const translationGroups = groups.filter(g => g.id === cur);
+    // the same rule as chat-store textSelection (§457): another provider's model is not used here
+    const t = S.settings.translation, haiku = 'claude-haiku-5-5', has = id => !!translationGroups[0]?.items.some(i => i.text === id);
+    const translated = (t.preset ? t.preset === cur && (ai.mode === 'paid' || has(t.model)) : t.model !== haiku && has(t.model)) ? t.model
+      : selected?.kind === 'anthropic' || (/(?:^|\/)claude-/.test(ai.model) && has(haiku)) ? haiku : ai.model;
     const dashGroups = [{ label: 'Automatic', items: [{ text: 'Chat model', value: 'chat' }, { text: 'Cheapest model', value: 'cheap' }] }, ...groups];
     const rows = [
       dropdown('Chat', ai.model, groups, saveAI, cur),
@@ -302,7 +305,7 @@ window.EpochAISettings = (() => {
         if (!r.ok) env.fail('ai', r); else { S.settings.agentModel = r.value; defaults(); }
       }, S.settings.agentModel?.preset),
       dropdown('Translate and writing help', translated, translationGroups, async item => {
-        const r = await env.call(env.api.settings.set('translation', { model: item.m.id }));
+        const r = await env.call(env.api.settings.set('translation', { preset: item.p.id, model: item.m.id }));
         if (!r.ok) env.fail('ai', r); else { S.settings.translation = r.value; defaults(); }
       }),
       dropdown('Dashboards and routines', dashboard === 'chat' ? 'Chat model' : dashboard === 'cheap' ? 'Cheapest model' : dashboard.slice(dashboard.indexOf(':') + 1), dashGroups, async item => {

@@ -43,7 +43,7 @@ let IDLE_MS = 60000;             // silence between events once output has start
 let ATTEMPT_MS = 60000;          // no headers this long: the connection is presumed dead; one retry on a fresh one
 let WAIT_NOTE_MS = 2000;         // "Waiting for <provider>…" shows after this long without output
 const CHECK_MS = 400;            // cap check cadence while streaming
-const MODEL_RE = /^[\w.:/@-]{1,200}$/;
+const MODEL_RE = /^[\w.:/@-]{1,200}$/, HAIKU = 'claude-haiku-5-5';
 const ID_RE = /^[a-f0-9]{16}$/;
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 const SYSTEM = require('./skills').session(null).system;
@@ -1667,11 +1667,13 @@ function create(c = {}) {
     const cat = catalog(), ai = settingsOf().get('ai');
     let choice = cat.pick || { provider: ai.provider === 'openai-compatible' ? (P().resolve(ai.baseUrl)?.id || 'custom') : ai.provider, model: ai.model };
     if (feature === 'translate' || feature === 'rewrite') {
-      const model = settingsOf().get('translation')?.model || 'claude-haiku-5-5';
-      if (choice.provider === 'anthropic' || /(?:^|\/)claude-/.test(choice.model) || model !== 'claude-haiku-5-5') choice = { ...choice, model };
+      // §457: a model saved for another provider is not asked of this one; then it is Haiku where the provider has it, else the chat model
+      const t = settingsOf().get('translation') || {}, has = id => !!cat.providers.find(p => p.id === choice.provider)?.models.some(m => m.id === id);
+      if (t.preset ? t.preset === choice.provider && (cat.mode === 'paid' || has(t.model)) : t.model !== HAIKU && has(t.model)) choice = { ...choice, model: t.model };
+      else if (choice.provider === 'anthropic' || (/(?:^|\/)claude-/.test(choice.model) && has(HAIKU))) choice = { ...choice, model: HAIKU };
     }
     let { sel, err } = choose(choice.provider, choice.model);
-    if (err && feature !== 'translate') ({ sel, err } = choose('anthropic', 'claude-haiku-5-5')); // 70: AI where you type falls back to Haiku
+    if (err && feature !== 'translate') ({ sel, err } = choose('anthropic', HAIKU)); // 70: AI where you type falls back to Haiku
     if (err) throw new Error(err.message);
     sel.reasoning = settingsOf().get('reasoning')?.translation || 'auto';
     return sel;
@@ -3122,6 +3124,18 @@ if (require.main === module) {
       // Translation provider pinning detects a changed custom endpoint even when the model name stays the same.
       const customOrigin = new URL(base).origin, customSlot = 'openai-compatible@' + customOrigin;
       const savedAi = settings.get('ai');
+      // §457: a translation model picked for another provider is not asked of this one
+      const translatedBy = async t => { settings.set('translation', t); pageScript.push({ text: 'ok' }); await C.requestText({ system: 'Translate', text: envelope, signal: new AbortController().signal }); return reqs.at(-1).body.model; };
+      assert.equal(await translatedBy({ model: 'gpt-6-luna' }), HAIKU, 'saved before the provider was kept'); assert.equal(await translatedBy({ preset: 'openai', model: 'gpt-6-luna' }), HAIKU);
+      assert.equal(await translatedBy({ preset: 'anthropic', model: 'claude-sonnet-5-6' }), 'claude-sonnet-5-6'); assert.equal(await translatedBy({ model: HAIKU }), HAIKU);
+      // §457: with nothing set up the bar says so and asks nobody, not even a server on this computer
+      const keysNow = { ...keyStore }, callsNow = reqs.length;
+      try {
+        for (const slot of Object.keys(keyStore)) delete keyStore[slot];
+        for (const id of ['groq', 'openrouter']) realProviders._setBase(id, null);
+        settings.set('ai.mode', 'free'); assert.deepEqual(await C.barSend('Hello'), { ok: false, error: 'no-model', message: 'Add an API key in Settings › AI' });
+        assert.equal(reqs.length, callsNow);
+      } finally { Object.assign(keyStore, keysNow); for (const id of ['groq', 'openrouter']) realProviders._setBase(id, { baseUrl: base }); settings.set('ai.mode', 'paid'); }
       keyStore[customSlot] = 'sk-test-custom-key';
       try {
         settings.set('ai', { ...savedAi, provider: 'openai-compatible', baseUrl: customOrigin + '/a', model: 'same-model', mode: 'paid' });
