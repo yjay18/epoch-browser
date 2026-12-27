@@ -32,8 +32,8 @@ function request(b) {
 
 const usage = u => u && { prompt_tokens: u.input_tokens, completion_tokens: u.output_tokens,
   prompt_tokens_details: u.input_tokens_details, completion_tokens_details: u.output_tokens_details };
-const finish = (r, calls) => (calls ? 'tool_calls' : r?.incomplete_details?.reason === 'max_output_tokens' ? 'length'
-  : r?.incomplete_details?.reason === 'content_filter' ? 'content_filter' : 'stop');
+const finish = (r, calls) => (r?.incomplete_details?.reason === 'content_filter' ? 'content_filter'
+  : r?.incomplete_details || r?.status === 'incomplete' ? 'length' : calls ? 'tool_calls' : 'stop'); // §457: a call that was cut off is not run
 
 /** A Responses answer -> a chat completion. */
 function response(r) {
@@ -91,6 +91,10 @@ if (require.main === module) {
   const called = response({ output: [{ type: 'function_call', call_id: 'c9', name: 'navigate', arguments: '{"url":"a.test"}' }] });
   assert.deepEqual(called.choices[0], { message: { role: 'assistant', content: '', tool_calls: [{ id: 'c9', type: 'function', function: { name: 'navigate', arguments: '{"url":"a.test"}' } }] }, finish_reason: 'tool_calls' });
   assert.equal(response({ status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' }, output: [] }).choices[0].finish_reason, 'length');
+  for (const [reason, want] of [['max_output_tokens', 'length'], ['content_filter', 'content_filter']]) {
+    const cut = { status: 'incomplete', incomplete_details: { reason }, output: [{ type: 'function_call', call_id: 'c', name: 'click', arguments: '{"te' }] };
+    assert.equal(response(cut).choices[0].finish_reason, want); assert.equal(chunk({ type: 'response.incomplete', response: cut }, { calls: new Map([[0, 0]]) }).choices[0].finish_reason, want);
+  }
   assert.equal(response({ output: [{ type: 'message', content: [{ type: 'refusal', refusal: 'No' }] }] }).choices[0].message.content, 'No');
 
   const s = {}, events = [

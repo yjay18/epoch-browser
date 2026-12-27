@@ -411,11 +411,12 @@ async function stream({ sel, key, system, messages, signal, onText, onWait = () 
     try { P().keyAccepted(sel.e.slot, sel.profile); } catch { /* a stale rejected mark is only cosmetic */ }
     const dec = new TextDecoder(), feed = sse(), rs = {};
     let ended = false; // §457: the provider said why it stopped; a body that merely ends broke off, and its tool calls are not run
+    const whole = () => { if (!ended && out.tools.length) throw fail('api', 'the stream broke off'); return out; }; // nor when only the wire says it is over
     try {
       for await (const chunk of res.body) {
         poke(); // any bytes: pings, thinking and signature deltas count as activity
         for (const data of feed(dec.decode(chunk, { stream: true }))) {
-          if (data === '[DONE]') return out;
+          if (data === '[DONE]') return whole();
           let j;
           try { j = JSON.parse(data); } catch { continue; }
           if (responses && !(j = R.chunk(j, rs))) continue;
@@ -434,7 +435,7 @@ async function stream({ sel, key, system, messages, signal, onText, onWait = () 
               if (j.usage) report(j.usage);
               if (j.delta && j.delta.stop_reason) { out.stop = j.delta.stop_reason; ended = true; }
             }
-            if (j.type === 'message_stop') return out;
+            if (j.type === 'message_stop') return whole();
           } else {
             if (j.error) throw fail('api', P().providerProblem(0, j.error?.message));
             const c = Array.isArray(j.choices) ? j.choices[0] : null;
@@ -2202,6 +2203,12 @@ if (require.main === module) {
           for (const [extra, first] of [[{}, start + text('half')], [{ sel: { ...sel, route: 'openai', e: { chat: 'https://example.test/v1/chat/completions' } } }, 'data: {"choices":[{"delta":{"content":"half"}}]}\n\n']]) {
             globalThis.fetch = async (_u, init) => sseOf([[0, first]], init.signal);
             r = run(extra); await assert.rejects(drive(r.p), e => e.code === 'api' && e.message === 'the stream broke off'); assert.deepEqual(r.texts, ['half']);
+          }
+          // an end mark without a reason ends a text, but no tool call runs on it
+          for (const [extra, call, end] of [[{}, 'data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"t","name":"read_page"}}\n\n', 'data: {"type":"message_stop"}\n\n'],
+            [{ sel: { ...sel, route: 'openai', e: { chat: 'https://example.test/v1/chat/completions' } } }, 'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"t","function":{"name":"read_page","arguments":"{"}}]}}]}\n\n', 'data: [DONE]\n\n']]) {
+            globalThis.fetch = async (_u, init) => sseOf([[0, call + end]], init.signal); await assert.rejects(drive(run(extra).p), e => e.code === 'api' && e.message === 'the stream broke off');
+            globalThis.fetch = async (_u, init) => sseOf([[0, end]], init.signal); assert.equal((await drive(run(extra).p)).tools.length, 0);
           }
           // Stop works while waiting
           const ac = new AbortController(); globalThis.fetch = async (_u, init) => hang(init);
