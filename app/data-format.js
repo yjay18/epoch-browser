@@ -8,9 +8,15 @@ const versions = {
   'profiles.json':1, 'profile.json':1, 'spaces.json':1, 'settings.json':1,
   'session.json':2, 'bookmarks.json':1, 'history.json':1, 'resume.json':1
 };
+// §457. The smaller stores, all of format 1. A newer one does not stop Epoch: it reads as empty here, and store.readJson
+// sees to it that nothing is written over it.
+const smaller = new Set(['archived-tabs.json','captures.json','dashboard-defaults.json','dashboards.json','downloads.json',
+  'extensions.json','external-apps.json','focus.json','highlights.json','key-meta.json','mcp-agents.json','meeting-notes.json',
+  'password-health.json','permissions.json','plugins.json','reading-list.json','recommended-models.json','routines.json',
+  'site-time.json','snoozed.json','start-page.json','usage-caps.json','usage.json','zoom.json']);
 function isNewer(name, data) {
   const v = data?.v;
-  return (typeof v==='string' || typeof v==='number') && Number(v)>versions[name];
+  return (typeof v==='string' || typeof v==='number') && Number(v)>(versions[name] ?? (smaller.has(name) ? 1 : Infinity));
 }
 function assertReadable(name, data) {
   if (isNewer(name,data)) throw Object.assign(new Error('This data needs a newer version of Epoch'), {code:'NEWER_DATA'});
@@ -100,4 +106,4 @@ function readList(file, key, maxCount, budget) {
     return;
   } finally { if (fd!==undefined) fs.closeSync(fd); }
 }
-module.exports = {assertReadable,readable,checkTree,readList};
+module.exports = {assertReadable,readable,isNewer,checkTree,readList,smaller};

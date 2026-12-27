@@ -1,7 +1,7 @@
 // Offline copies belong to the profile; neither pages nor agents receive this store.
 'use strict';
 const path = require('node:path');
-const { readJson, writePrivate } = require('./store');
+const { readJson, savePrivate } = require('./store');
 const ITEM_BYTES = 256 * 1024, TOTAL_BYTES = 10 * 1024 * 1024, MAX_ITEMS = 200;
 function clean(row) {
   if (!row || typeof row.url !== 'string' || row.url.length > 2048 || typeof row.title !== 'string' || row.title.length > 500 || typeof row.text !== 'string' || !row.text.trim()) throw new Error('No article found');
@@ -26,7 +26,7 @@ function create({ dir, userData, profile: P } = {}) {
     if (P?.incognito) return { ok: false, error: 'incognito' };
     const json = JSON.stringify({ v: 1, items: next });
     if (next.length > MAX_ITEMS || Buffer.byteLength(json, 'utf8') > TOTAL_BYTES) return { ok: false, error: 'full', message: 'Reading list is full' };
-    if (file) writePrivate(file, json);
+    try { if (file) savePrivate(file, json); } catch { return { ok: false, error: 'write-failed', message: 'Reading list could not be saved' }; }
     items = next; return { ok: true };
   }
   return {

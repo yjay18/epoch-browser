@@ -229,6 +229,14 @@ if (require.main === module) {
       const restored = s.drawings.get(drawings.MAIN);
       s.drawings.save(drawings.MAIN, { ...restored.scene, elements: [mine] }, restored.updatedAt);
       await tool('board_edit', { add: [{ type: 'rect', x: 0, y: 0, w: 50, h: 50 }] }); assert.equal(docs.boardDraft(P, drawings.MAIN, 'keep'), true); assert.equal(s.drawings.get(drawings.MAIN).scene.elements.length, 2);
+      { // §457: no edit without its way back on disk; an edit that cannot be saved leaves the earlier draft
+        const folder = path.dirname(draftFile), was = JSON.stringify(s.drawings.get(drawings.MAIN)), box = { add: [{ type: 'rect', x: 0, y: 0, w: 50, h: 50 }] };
+        fs.rmSync(folder, { recursive: true, force: true }); fs.writeFileSync(folder, 'in the way');
+        await assert.rejects(tool('board_edit', box)); assert.equal(JSON.stringify(s.drawings.get(drawings.MAIN)), was); assert.equal(docs.hasDraft(P, drawings.MAIN), false);
+        fs.rmSync(folder); await tool('board_edit', box); const first = fs.readFileSync(draftFile, 'utf8'), real = s.drawings.save; s.drawings.save = () => { throw Error('disk full'); };
+        try { await assert.rejects(tool('board_edit', box), /disk full/); } finally { s.drawings.save = real; }
+        assert.equal(fs.readFileSync(draftFile, 'utf8'), first); assert.equal(docs.boardDraft(P, drawings.MAIN, 'undo'), true); assert.equal(JSON.stringify(s.drawings.get(drawings.MAIN).scene), JSON.stringify(JSON.parse(was).scene));
+      }
       // another drawing asks for itself; No refuses and changes nothing; a private window never draws
       open = false; answer = false;
       await assert.rejects(tool('board_edit', { board: other.id, add: [{ type: 'rect', x: 0, y: 0, w: 5, h: 5 }] }), new RegExp(consent.DECLINED)); assert.equal(asked.at(-1)[2], 'Use this drawing?'); assert.equal(s.drawings.get(other.id).scene.elements.length, 0);

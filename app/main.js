@@ -1646,6 +1646,7 @@ function buildMenu(target = focusedW()) {
           if (r.choose) send(W, 'bookmarks:update', { choose: r.choose });
         }) },
         { label: 'Back', ...binding('/back'), click: onActive((W, id) => W.tabs.back(id)) },
+          if (r.error === 'write-failed') notify({ title: 'Epoch · Bookmarks', body: r.message });
         { label: 'Forward', ...binding('/forward'), click: onActive((W, id) => W.tabs.forward(id)) },
         { label: 'Reload page', ...binding('/reload'), click: onActive(reloadPage) }, // not role:'reload', which reloads the shell
         ...(process.platform !== 'darwin' && spare('F5') ? [{ label: 'Reload page', ...spare('F5'), click: onActive(reloadPage) }] : []),
@@ -1743,20 +1744,14 @@ function runShot(W) {
     .then(({ scale, files }) => report({ ok: true, scale, files }), fail);
 }
 
-// A store file that could not be read was moved aside (<file>.bad) and started fresh: say so once, never silently.
-const DATA_NAMES = { 'archived-tabs.json': 'archived tabs', 'usage.json': 'spend counters', 'usage-caps.json': 'spending caps and plans', 'models.json': 'model lists and hand-set prices',
-  'key-meta.json': 'key expiry dates', 'settings.json': 'settings', 'bookmarks.json': 'bookmarks', 'history.json': 'history', 'session.json': 'open tabs',
-  'permissions.json': 'site permissions', 'mcp-agents.json': 'outside-agent approvals',
-  'profiles.json': 'profile list', 'profile.json': 'profile details', 'spaces.json': 'spaces', 'start-page.json': 'start-page settings' }; // pass 4.5
+// Saved files that could not be used at launch: said once, never silently (recovery.js words it).
 function reportDamaged(W) {
   providers.cache(); // models.json is read lazily: read it now, so a damaged one is told with the rest
-  const lost = [...require('./store').readJson.damaged].map(f => DATA_NAMES[f] || f);
-  if (!lost.length) return;
-  const names = lost.length > 1 ? `${lost.slice(0, -1).join(', ')} and ${lost.at(-1)}` : lost[0];
-  const what = `your saved ${names} could not be read, so ${lost.length > 1 ? 'they' : 'it'} started fresh · a copy was kept as .bad · check settings`;
+  const { damaged, unreadable } = require('./store').readJson, what = require('./recovery').savedData(damaged, unreadable);
+  if (!what) return;
   notify({ title: 'Epoch · saved data', body: what[0].toUpperCase() + what.slice(1) });
   W.shellReady.then(() => prompt(W, { kind: 'data', origin: 'Epoch', text: what,
-    choices: [{ id: 'settings', label: 'open settings' }, { id: 'dismiss', label: 'dismiss' }], safe: 'dismiss' }))
+    choices: [...(damaged.size ? [{ id: 'settings', label: 'open settings' }] : []), { id: 'dismiss', label: 'dismiss' }], safe: 'dismiss' }))
     .then(c => { if (c === 'settings' && alive(W)) return openSettingsFor(W.profile); }).catch(() => {});
 }
 
@@ -1764,7 +1759,7 @@ function reportDamaged(W) {
 function reportMigration(W, mig) {
   const n = mig && mig.notes;
   if (!n || typeof n !== 'object') return;
-  const names = a => { const l = (Array.isArray(a) ? a : []).map(f => DATA_NAMES[f] || String(f)); return l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0] || ''; };
+  const { names } = require('./recovery');
   const bits = [];
   if (n.late) bits.push(`an older Epoch saved ${names(n.late)} here after the update · kept in the ${n.lateDir} folder in Epoch's data folder, not merged`);
   if (n.conflict) bits.push(`your ${names(n.conflict)} changed in both versions · this one is kept, the older Epoch's copy is in the backup folder`);

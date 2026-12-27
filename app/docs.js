@@ -34,10 +34,12 @@ function create(P) {
   const dir = !P?.incognito && P?.dir ? path.join(P.dir, 'docs') : null, docs = new Map(), locks = new Map(), listeners = new Set(), undos = new Map();
   const templates = templateStore.create(dir, { titleOK, markdownOK, idOK, onRemove: markdown => cleanupAssets([markdown]) }), index = new Map();
   const drawings = drawingStore.create(dir);
-  let tree = [], prefs = folders.defaults(), completeAssetInventory = drawings.complete(), unreadable = 0;
-  const folderFile = dir && path.join(dir, 'folders.json');
-  if (folderFile && fs.existsSync(folderFile)) { const data = store.readJson(folderFile, 256 * 1024); if (data) { tree = folders.validate(data.folders); prefs = folders.preferences(data.preferences); } }
-  const writeTree = (next = tree, options = prefs) => { next = folders.validate(next); options = folders.preferences(options); options.collapsed = options.collapsed.filter(id => next.some(f => f.id === id)); if (folderFile) { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); store.writePrivate(folderFile, JSON.stringify({ folders: next, preferences: options })); } tree = next; prefs = options; };
+  const files = dir && fs.existsSync(dir) ? fs.readdirSync(dir) : [], lost = templates.bad ? ['the templates'] : [];
+  let tree = [], prefs = folders.defaults(), completeAssetInventory = drawings.complete() && !files.some(f => /^(?:[a-f0-9]{16}|templates)\.json\.bad/.test(f)), unreadable = 0;
+  const folderFile = dir && path.join(dir, 'folders.json'), saved = folderFile && store.readJson(folderFile, 256 * 1024);
+  // §457: a folder list it cannot use is moved aside and Notes opens with every note at the top; the notes keep their folder ids
+  if (saved) try { [tree, prefs] = [folders.validate(saved.folders), folders.preferences(saved.preferences)]; } catch { store.setAside(folderFile); lost.push('the folder list'); }
+  const writeTree = (next = tree, options = prefs) => { next = folders.validate(next); options = folders.preferences(options); options.collapsed = options.collapsed.filter(id => next.some(f => f.id === id)); if (folderFile) { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); store.savePrivate(folderFile, JSON.stringify({ folders: next, preferences: options })); } tree = next; prefs = options; };
   const target = id => { if (id !== null && (!idOK(id) || !tree.some(f => f.id === id))) throw Error('Folder not found'); return id; };
   const assetMarkdown = d => [d.markdown, ...d.revisions.map(r => r.markdown)].join('\n');
   const survivingMarkdown = () => {
@@ -58,7 +60,7 @@ function create(P) {
     try { require('./docs-assets').cleanup(P, survivingMarkdown(), retired); } catch {}
   };
   const remember = fn => { const token = crypto.randomBytes(8).toString('hex'); undos.set(token, fn); if (undos.size > 30) undos.delete(undos.keys().next().value); return token; };
-  if (dir && fs.existsSync(dir)) for (const file of fs.readdirSync(dir).filter(f => /^[a-f0-9]{16}\.json$/.test(f))) {
+  for (const file of files.filter(f => /^[a-f0-9]{16}\.json$/.test(f))) {
     try { const d = validate(store.readJson(path.join(dir, file), (MAX_MARKDOWN * 6 + 2000) * 31)); if (file !== d.id + '.json') throw Error('Invalid doc'); docs.set(d.id, d); } catch { completeAssetInventory = false; unreadable++; } // 155: counted, so the owner is told
   }
   const rawGet = id => { if (!idOK(id)) throw Error('Invalid doc id'); const d = docs.get(id); if (!d) throw Error('Doc not found'); return d; };
@@ -94,6 +96,11 @@ function create(P) {
     trash() { return [...docs.values()].filter(d => d.deletedAt !== undefined).map(({ id, title, deletedAt }) => ({ id, title, deletedAt })).sort((a, b) => b.deletedAt - a.deletedAt); },
     trashRestore(id) { if (active().length >= MAX_DOCS) throw Error(FULL); const old = rawGet(id); if (old.deletedAt === undefined) throw Error('Note is not in Trash'); const { deletedAt, ...d } = old; return save({ ...d, folderId: tree.some(f => f.id === d.folderId) ? d.folderId : null }); },
     hardDelete, purgeTrash, templates, unreadable: () => unreadable, drawings,
+    /** What could not be opened at the start, in the owner's words, or ''. */
+    unopened() {
+      const count = (n, word) => (n ? [n + ' ' + word + (n === 1 ? '' : 's')] : []);
+      return new Intl.ListFormat('en-GB').format([...count(unreadable, 'note'), ...count(drawings.unreadable(), 'drawing'), ...lost]);
+    },
     /** The listed note of a drawing (not in Trash), or null: its title is the drawing's name. */
     drawingDoc: id => clone(active().find(d => d.kind && DRAWING.exec(d.markdown)[1] === id)) || null,
     /** A new drawing listed in Notes: the scene and the note that names it. */
@@ -321,10 +328,9 @@ function draftOf(profile, id) {
   return drafts.get(key);
 }
 function setDraft(profile, id, d) {
-  drafts.set(draftKey(profile, id), d);
   const dir = draftDir(profile), file = dir && path.join(dir, id + '.json');
-  if (!file) return;
-  if (d) { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); store.writePrivate(file, JSON.stringify(d)); } else fs.rmSync(file, { force: true });
+  if (file && d) { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); store.savePrivate(file, JSON.stringify(d)); } else if (file) fs.rmSync(file, { force: true });
+  drafts.set(draftKey(profile, id), d);
 }
 const tellBoards = new Set(); let context = null;
 function told(profile, id) { for (const fn of tellBoards) fn(profile, id); }
@@ -357,8 +363,13 @@ async function boardPicture(profile, id) {
  */
 function boardEdit(profile, id, change) {
   if (profile.incognito) throw Error('Drawings are unavailable in a private window');
-  const s = of(profile), old = s.drawings.get(id), had = draftOf(profile, id), next = s.drawings.save(id, change(structuredClone(old.scene)), old.updatedAt);
-  setDraft(profile, id, { before: had ? had.before : old.scene, after: next.scene });
+  const s = of(profile), old = s.drawings.get(id), had = draftOf(profile, id), scene = require('./pages/draw-core').scene(change(structuredClone(old.scene)));
+  // §457: the way back is on disk before the edit is. If the edit then cannot be saved, the draft that was there returns;
+  // after a crash between the two, Undo finds nothing changed.
+  setDraft(profile, id, { before: had ? had.before : old.scene, after: scene });
+  let next;
+  try { next = s.drawings.save(id, scene, old.updatedAt); }
+  catch (e) { try { setDraft(profile, id, had); } catch { drafts.set(draftKey(profile, id), had); } throw e; }
   told(profile, id); return next;
 }
 /** what: 'keep' forgets the draft; 'undo' restores the scene before it, keeping what the owner changed since. */
@@ -396,7 +407,7 @@ function register(c) {
     const s = of(m.profile);
     if (!subscribed.has(s)) { subscribed.add(s);
       // 155: a note file that is present but not a valid note is never hidden without a word; said once per profile and run
-      if (s.unreadable()) c.forProfile?.(m.profile)?.notify?.({ title: 'Epoch · notes', body: (s.unreadable() === 1 ? '1 note' : s.unreadable() + ' notes') + ' could not be opened · the files were kept' });
+      const what = s.unopened(); if (what) c.forProfile?.(m.profile)?.notify?.({ title: 'Epoch · notes', body: what[0].toUpperCase() + what.slice(1) + ' could not be opened · the files were kept' });
       s.onChange((id, event) => { if (id) require('./chat-viewer').docChanged(m.profile, id); for (const W of c.windows()) if (W.profile === m.profile) for (const wc of [...W.tabs.internalContents('docs'), ...W.tabs.internalContents('chat'), ...[W.notesView?.webContents].filter(Boolean)]) if (!wc.isDestroyed()) wc.send('docs:changed', { id, ...event }); }); }
     if (!sources.has(m.sender)) {
       sources.add(m.sender);

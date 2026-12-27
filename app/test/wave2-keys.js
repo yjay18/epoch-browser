@@ -153,6 +153,11 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-wave2-'));
     while (total.add({ ...article, url: 'https://reading.test/total-' + inserted, text: 'a'.repeat(250000) }).ok) inserted++;
     assert.ok(inserted > 1 && inserted < reading.MAX_ITEMS); assert.equal(total.list().length, inserted);
     const Pi = { id: 'private', incognito: true, dir: A.dir };
+    { // §457: "saved" only when it is on disk, and a newer Epoch's list stays as it is
+      const dir = fs.mkdtempSync(path.join(A.dir, 'rl-')), file = path.join(dir, 'reading-list.json'), row = { url: 'https://a.test/', title: 'A', text: 'text' };
+      fs.writeFileSync(file, '{"v":2,"items":["kept"]}'); const list = reading.create({ dir }), r = list.add(row);
+      assert.deepEqual([r.ok, r.message, list.list().length, fs.readFileSync(file, 'utf8')], [false, 'Reading list could not be saved', 0, '{"v":2,"items":["kept"]}']);
+    }
     const before = fs.readFileSync(path.join(A.dir, 'reading-list.json'), 'utf8'), privateStore = reading.create({ profile: Pi, dir: A.dir });
     assert.deepEqual(privateStore.list(), []); assert.equal(privateStore.add(article).error, 'incognito');
     assert.equal(privateStore.update(1, { read: true }).ok, false); privateStore.remove(1);

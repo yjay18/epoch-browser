@@ -114,6 +114,11 @@ async function storageChecks(tmp) {
   store.add(n); const file = path.join(P.dir, 'meeting-notes.json'); assert.equal(fs.statSync(file).mode & 0o777, 0o600); assert.equal(notes.create(P).get(n.id).title, sections.title); assert.equal(notes.create(other).list().length, 0); assert(!fs.readFileSync(file, 'utf8').includes('audio'));
   const pi = notes.create({ ...P, id: 'private', incognito: true }); assert.deepEqual(pi.add(n), notes.PRIVATE); assert.deepEqual(pi.remove(n.id), notes.PRIVATE); assert.equal(pi.list().length, 0);
   const cappedProfile = { id: 'count-cap', dir: path.join(tmp, 'count-cap') };fs.mkdirSync(cappedProfile.dir);fs.writeFileSync(path.join(cappedProfile.dir, 'meeting-notes.json'), JSON.stringify({v:1,notes:Array.from({length:notes.MAX_NOTES},(_,i)=>({...n,id:i.toString(16).padStart(16,'0')}))}));assert.throws(()=>notes.create(cappedProfile).add({...n,id:'ffffffffffffffff'}),/Delete a note/);
+  { // §457: a store file that cannot be read is never written, so a note is not called saved; once it reads again the earlier notes are there too
+    const Q = { id: 'refused', dir: path.join(tmp, 'refused') }, at = path.join(Q.dir, 'meeting-notes.json'), later = { ...n, id: 'e'.repeat(16) };
+    fs.mkdirSync(at, { recursive: true }); const refused = notes.create(Q); assert.throws(() => refused.add(later), /not saved/); assert.equal(refused.list().length, 0);
+    fs.rmdirSync(at); fs.copyFileSync(file, at); assert.equal(refused.add(later).ok, true); assert.deepEqual(notes.create(Q).list().map(x => x.id).sort(), [n.id, later.id].sort());
+  }
   store.remove(n.id); assert.equal(notes.create(P).list().length, 0);
 }
 async function main() {

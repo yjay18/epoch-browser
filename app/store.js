@@ -34,6 +34,11 @@ function writePrivate(file, data) {
   const s = soon.get(file);
   if (s) { s.done = ++gens; s.data = null; s.settled = null; }
 }
+/** writePrivate for a caller that then says "saved": a write it refuses is an error too (§457). Goes through the
+ * export, so a check that replaces writePrivate to fake a full disk reaches these callers as well. */
+function savePrivate(file, data) {
+  if (module.exports.writePrivate(file, data) === false) throw Error(path.basename(file) + ' is not saved: it could not be read earlier');
+}
 // §220: write and sync frequent saves off the main thread. A synchronous
 // rename commits only the latest data. Only that job reports a result.
 const soon = new Map(); let gens = 0;
@@ -84,7 +89,7 @@ const unreadable = new Set(); // full paths readJson could not read for a reason
  * Parsed JSON, or undefined when the file is missing, too big, damaged or unreadable.
  * A damaged (unparseable) or oversized file is moved aside to <file>.bad (one stderr line, no content), so the next write
  * starts clean. A file that only failed to read (permissions, descriptors, I/O) stays in place and writePrivate leaves it
- * alone for the rest of the run (155).
+ * alone for the rest of the run (155), as it does with a file of a newer Epoch's format (§457).
  */
 function readJson(file, maxBytes = 16 * 1024 * 1024) {
   if (isEphemeral(file)) return undefined;
@@ -98,7 +103,10 @@ function readJson(file, maxBytes = 16 * 1024 * 1024) {
     text = null; // too big
   }
   unreadable.delete(file); // the latest read decides
-  if (text != null) { try { return JSON.parse(text); } catch {} }
+  if (text != null) {
+    let data; try { data = JSON.parse(text); } catch {}
+    if (data !== undefined) { if (require('./data-format').isNewer(path.basename(file), data)) leaveAlone(file); return data; } // §457
+  }
   setAside(file);
   readJson.damaged.add(path.basename(file));
   return undefined;
@@ -136,7 +144,7 @@ async function readSealed(file, safe, maxBytes = 64 * 1024 * 1024) {
   return { state: 'reset' };
 }
 
-module.exports = { writePrivate, writeSoon, flushSoon, readJson, readSealed, setAside, isEphemeral, leaveAlone };
+module.exports = { writePrivate, savePrivate, writeSoon, flushSoon, readJson, readSealed, setAside, isEphemeral, leaveAlone };
 
 // node store.js : an incognito path is never touched on disk; an ordinary one round-trips.
 if (require.main === module) {

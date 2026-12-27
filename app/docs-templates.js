@@ -8,10 +8,11 @@ const BUILTINS = [
 function create(dir, { titleOK, markdownOK, idOK, onRemove = () => {} }) {
   const file = dir && path.join(dir, 'templates.json'); let rows = [];
   const valid = r => r && Object.keys(r).every(k => ['id', 'title', 'markdown'].includes(k)) && idOK(r.id) && titleOK(r.title) && markdownOK(r.markdown);
-  if (file && fs.existsSync(file)) { const data = store.readJson(file, 24 * 1024 * 1024); if (!Array.isArray(data) || data.length > 100 || !data.every(valid) || Buffer.byteLength(JSON.stringify(data)) > 20 * 1024 * 1024 || new Set(data.map(r => r.id)).size !== data.length) throw Error('Invalid templates'); rows = data; }
-  function write(next) { const serialized = JSON.stringify(next); if (Buffer.byteLength(serialized) > 20 * 1024 * 1024) throw Error('Templates storage is full'); if (file) { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); store.writePrivate(file, serialized); } rows = next; }
+  const data = file ? store.readJson(file, 24 * 1024 * 1024) : undefined, bad = data !== undefined && (!Array.isArray(data) || data.length > 100 || !data.every(valid) || Buffer.byteLength(JSON.stringify(data)) > 20 * 1024 * 1024 || new Set(data.map(r => r.id)).size !== data.length);
+  if (bad) store.setAside(file); else if (data) rows = data; // §457: templates it cannot use never stop Notes from opening
+  function write(next) { const serialized = JSON.stringify(next); if (Buffer.byteLength(serialized) > 20 * 1024 * 1024) throw Error('Templates storage is full'); if (file) { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); store.savePrivate(file, serialized); } rows = next; }
   return {
-    dispose() { rows = []; },
+    bad, dispose() { rows = []; },
     list() { return structuredClone([...BUILTINS.map(r => ({ ...r, builtin: true })), ...rows]); },
     add(title, markdown) { if (!titleOK(title) || !markdownOK(markdown) || rows.length >= 100) throw Error('Invalid template'); const r = { id: crypto.randomBytes(8).toString('hex'), title: title.trim(), markdown }; write([...rows, r]); return structuredClone(r); },
     rename(id, title) { if (!idOK(id) || !titleOK(title) || !rows.some(r => r.id === id)) throw Error('Invalid template'); write(rows.map(r => r.id === id ? { ...r, title: title.trim() } : r)); },

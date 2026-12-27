@@ -33,6 +33,22 @@ function startupMessage(error) {
   };
   return { error:'startup-failed', title:'Epoch couldn’t start', body:'Try opening Epoch again. Keep a copy of this folder if the problem continues.' };
 }
+// What a saved file is called in the notices about it; never a path.
+const NAMES = { 'archived-tabs.json': 'archived tabs', 'usage.json': 'spend counters', 'usage-caps.json': 'spending caps and plans', 'models.json': 'model lists and hand-set prices',
+  'key-meta.json': 'key expiry dates', 'session.json': 'open tabs', 'permissions.json': 'site permissions', 'mcp-agents.json': 'outside-agent approvals',
+  'profiles.json': 'profile list', 'profile.json': 'profile details', 'start-page.json': 'start-page settings', 'snoozed.json': 'snoozed tabs',
+  'routines.json': 'schedules', 'captures.json': 'inbox', 'zoom.json': 'zoom levels', 'plugins.json': 'themes and home settings' };
+function names(files) {
+  const l = [...files || []].map(f => NAMES[f] || String(f).replace(/\.\w+$/, '').replace(/-/g, ' '));
+  return l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0] || '';
+}
+/** The launch notice about saved files. damaged: moved aside and started fresh. unreadable: left alone, so nothing is saved there this run (§457). '' = none. */
+function savedData(damaged, unreadable) {
+  const bits = [];
+  if (damaged.size) bits.push(`your saved ${names(damaged)} could not be read, so ${damaged.size > 1 ? 'they' : 'it'} started fresh · a copy was kept as .bad · check settings`);
+  if (unreadable.size) bits.push(`your saved ${names(unreadable)} could not be opened · nothing was removed, but changes are not saved until Epoch is opened again or updated`);
+  return bits.join(' · ');
+}
 function begin(P) {
   if (P.incognito || opened.has(P.dir)) return false;
   opened.add(P.dir); const file = path.join(P.dir, 'running.json'), previous = readJson(file);
@@ -44,5 +60,5 @@ function log(P, reason, exitCode) {
   const file = path.join(P.dir, 'crashes.json'), rows = readJson(file, 128 * 1024)?.items || [];
   writePrivate(file, JSON.stringify({ v: 1, items: [...rows.slice(-99), { at: Date.now(), reason: String(reason).replace(/[^a-z-]/g, '').slice(0, 40), exitCode: Number.isInteger(exitCode) ? exitCode : 0 }] }));
 }
-module.exports = { begin, clean, log, prepare, startupMessage };
+module.exports = { begin, clean, log, prepare, startupMessage, names, savedData };
 if (require.main === module) require('./test/phase-f').recovery().catch(e => { console.error(e); process.exitCode = 1; });

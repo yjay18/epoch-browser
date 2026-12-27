@@ -114,6 +114,17 @@ const all = (n, tag) => n.childNodes.flatMap(c => [...(c.tagName === tag ? [c] :
         a.deepEqual(said, ['1 note could not be opened · the files were kept']);
       } finally { docs.of.drop(odd.id); }
     }
+    { // §457: a folder list or templates it cannot use never stop Notes from opening; the files are moved aside and the notes keep their folder ids
+      const old = { id: 'oldlists', dir: path.join(dir, 'lists') }, at = f => path.join(old.dir, 'docs', f), inFolder = 'b'.repeat(16);
+      fs.mkdirSync(at(''), { recursive: true });
+      fs.writeFileSync(at('folders.json'), JSON.stringify({ folders: [{ id: inFolder, name: 'Work', parentId: null, createdAt: 1, order: 0 }], preferences: { later: true } })); fs.writeFileSync(at('templates.json'), '[{"id":7}]');
+      fs.writeFileSync(at('a'.repeat(16) + '.json'), JSON.stringify({ id: 'a'.repeat(16), title: 'Kept', markdown: '', by: 'owner', createdAt: 1, updatedAt: 1, folderId: inFolder, revisions: [] }));
+      try {
+        const s = docs.of(old); a.equal(s.list()[0].folderId, null, 'shown at the top'); a.equal(s.get('a'.repeat(16)).folderId, inFolder);
+        a.equal(s.unopened(), 'the templates and the folder list'); a.ok(fs.existsSync(at('folders.json.bad')) && fs.existsSync(at('templates.json.bad')));
+        s.folderAdd({ name: 'New' }); s.templates.add('Mine', 'x'); docs.of.drop(old.id); a.equal(docs.of(old).unopened(), '', 'and both save again');
+      } finally { docs.of.drop(old.id); }
+    }
     await require('./w9-docs-links')();
     await require('./w9-docs-lifecycle')();
     console.log('w9 docs self-check ok · storage, caps, revisions, private, consent, strict IPC, safe DOM, live chips');

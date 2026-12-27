@@ -5,7 +5,7 @@
 'use strict';
 
 const path = require('node:path');
-const { writePrivate } = require('./store');
+const { savePrivate } = require('./store');
 const profiles = require('./profiles');
 
 const FILE = 'bookmarks.json'; // { v:1, items:[Bookmark] }
@@ -58,7 +58,12 @@ function create(c = {}) {
     }
     for (const b of items) if (!b.id) b.id = ++seq;
   }
-  function save() { if (file) writePrivate(file, JSON.stringify({ v: 1, items })); }
+  /** Writes the list. A change that does not reach the disk is taken back (§457): nothing is said to be kept that is not. */
+  function save(before) {
+    try { if (file) savePrivate(file, JSON.stringify({ v: 1, items })); return true; }
+    catch { items = before; return false; }
+  }
+  const copy = () => items.map(b => ({ ...b })), UNSAVED = { ok: false, error: 'write-failed', message: 'Bookmarks could not be saved' };
   /** bookmarks:update {space, count, url?, bookmarked?} to the bar; the bar re-reads bookmarks:list. */
   function changed(space, extra = {}) {
     const data = { space, count: list(space).length, ...extra };
@@ -87,16 +92,17 @@ function create(c = {}) {
   }
   /** Add one bookmark (an existing space+url is returned as is). */
   function add(b = {}) {
-    const r = put(b, true);
+    const before = copy(), r = put(b, true);
     if (r.error) return { ok: false, error: r.error, message: r.message };
-    if (!r.existed || r.updated) { save(); changed(b.space, { url: r.bookmark.url, bookmarked: true }); }
+    if (!r.existed || r.updated) { if (!save(before)) return UNSAVED; changed(b.space, { url: r.bookmark.url, bookmarked: true }); }
     return { ok: true, bookmark: r.bookmark, ...(r.existed ? { existed: true } : {}) };
   }
-  /** Import: many at once, one write. @returns {{added:number, skipped:number}} */
+  /** Import: many at once, one write; throws when that fails. @returns {{added:number, skipped:number}} */
   function addMany(list_, space) {
+    const before = copy();
     let added = 0, skipped = 0;
     for (const b of list_) { const r = put({ ...b, space }); if (r.error || r.existed) skipped++; else added++; }
-    if (added) { save(); changed(space); }
+    if (added) { if (!save(before)) throw Object.assign(Error(UNSAVED.message), { code: UNSAVED.error }); changed(space); }
     return { added, skipped };
   }
   /** By numeric id, or by url within a space. @returns {{ok:true, removed:boolean}} */
@@ -104,8 +110,9 @@ function create(c = {}) {
     const u = typeof idOrUrl === 'string' ? normalize(idOrUrl) : null;
     const i = items.findIndex(b => (typeof idOrUrl === 'number' ? b.id === idOrUrl : b.url === u) && (!space || b.space === space));
     if (i < 0) return { ok: true, removed: false };
-    const [b] = items.splice(i, 1);
-    save(); changed(b.space, { url: b.url, bookmarked: !!find(b.url, b.space) });
+    const before = copy(), [b] = items.splice(i, 1);
+    if (!save(before)) return UNSAVED;
+    changed(b.space, { url: b.url, bookmarked: !!find(b.url, b.space) });
     return { ok: true, removed: true };
   }
 
@@ -128,7 +135,7 @@ function create(c = {}) {
     if (have) {
       // A toggle is ambiguous when the owner saved the page in more than one folder.
       if (items.some(b => b !== have && b.url === url && b.space === t.space)) return { ok: true, bookmarked: true, choose: have.id };
-      remove(have.id); return { ok: true, bookmarked: false, url };
+      const r = remove(have.id); return r.ok ? { ok: true, bookmarked: false, url } : r;
     }
     const r = add({ url, title: t.title, space: t.space });
     return r.ok ? { ok: true, bookmarked: true, bookmark: r.bookmark } : r;
@@ -258,6 +265,13 @@ if (require.main === module) {
     fs.writeFileSync(path.join(dir, FILE), JSON.stringify({ v: 1, items: [{ id: 1, url: 'javascript:x', space: 'home' }, { id: 'x', url: 'https://a.test/', space: 'home' }, { id: 3, url: 'https://ok.test/', space: 'home', title: '' }] }));
     init(dir);
     assert.deepEqual(list().map(b => [b.id, b.title]), [[3, 'ok.test']]); // malformed dropped, empty title -> host
+    // §457: a change that does not reach the disk is told and taken back, whatever it was
+    const heard = sent.length, was = JSON.stringify(list());
+    fs.mkdirSync(path.join(dir, FILE + '.tmp', 'x'), { recursive: true });
+    assert.deepEqual([add({ url: 'https://new.test/', space: 'home' }).error, add({ url: 'https://ok.test/', folder: 'Moved', space: 'home' }).error, remove(3).error, bookmarkActive(5).error], Array(4).fill('write-failed'));
+    assert.throws(() => addMany([{ url: 'https://many.test/' }], 'home'), /could not be saved/);
+    assert.deepEqual([JSON.stringify(list()), sent.length], [was, heard]);
+    fs.rmSync(path.join(dir, FILE + '.tmp'), { recursive: true }); assert.equal(add({ url: 'https://new.test/', space: 'home' }).ok, true);
 
     // two profiles: B's bookmarks live in B's folder; A's never show in B (list, suggest, ⌘D, IPC), and back
     const h = {};

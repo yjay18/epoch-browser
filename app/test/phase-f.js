@@ -35,6 +35,7 @@ async function resume() {
     r.capture(snap('https://one.test/'), now); r.capture(snap('https://two.test/'), now + 1); assert.equal(r.list().length, 2); assert.equal(r.list()[0].state.tabs.at(-1).url, 'https://two.test/');
     assert.equal(r.list().length, 2);
     assert.equal(R.prune([{ at: now - 100 * 86400000 }], 7, now).length, 0);
+    assert.equal(R.prune([{ at: now - 3600000 }, { at: now, interrupted: true }], 30, Date.UTC(2020, 0, 1)).length, 2, '§457: a clock set back empties nothing');
     assert.ok(!fs.readFileSync(path.join(root, 'resume.json'), 'utf8').includes('SECRET'));
     assert.equal(nav.clean({ entries: [{ url: 'https://a.test/', pageState: 'secret' }, { url: 'file:///etc/passwd' }], index: 1 }), undefined);
     assert.deepEqual(nav.clean({ entries: [{ url: 'https://a.test/', title: 'A', pageState: 'secret' }], index: 0 }), { entries: [{ url: 'https://a.test/', title: 'A' }], index: 0 });
@@ -370,6 +371,14 @@ async function weeklyBackups(B) {
     assert.ok(recovered.last>11 && !recovered.problem && recovered.weekly && recovered.secrets);
     assert.equal(fs.readdirSync(missing).length,1);
     await assert.rejects(handlers['backup:now']({password,folder},{profile:a}),/folder changed/);
+    { // §457: history that could not be written: no archive with the older file, and the date of the last good one stays
+      const history=require('../history').of(a), blocked=path.join(a.dir,'history.json.tmp'), count=()=>fs.readdirSync(missing).length, n=count();
+      await save(a,{...await cfg(a),last:11}); fs.mkdirSync(blocked); history.add({url:'https://latest.test/',title:'Latest',space:'home'});
+      await weekly(); const stale=await status(a);
+      assert.equal(stale.problem,'stores'); assert.equal(stale.last,11); assert.equal(count(),n);
+      await assert.rejects(handlers['backup:now']({password,folder:missing},{profile:a}),/could not be saved/); assert.equal(count(),n);
+      fs.rmdirSync(blocked); await weekly(); assert.ok((await status(a)).last>11); assert.equal(count(),n+1); history.dispose();
+    }
     await handlers['backup:weekly']({enabled:false},{profile:a});
     assert.ok(!(await status(a)).weekly && !Object.hasOwn(await cfg(a),'password'));
     await assert.rejects(handlers['backup:weekly']({enabled:true},{profile:a}),/password first/);
@@ -495,6 +504,16 @@ async function incompatibleData() {
     fs.writeFileSync(header,future);
     assert.throws(()=>R.prepare(root,null),{code:'NEWER_DATA'});
     assert.equal(fs.readFileSync(header,'utf8'),future,'an old staged restore cannot overwrite a newer store');
+    { // §457: a smaller store of a newer Epoch is left as it is; today's is written as ever
+      const F=require('../data-format'), store=require('../store');
+      for (const name of F.smaller) {
+        const file=path.join(root,name), newer='{"v":2,"mine":1}';
+        fs.writeFileSync(file,newer); store.readJson(file);
+        assert.equal(store.writePrivate(file,'{"v":1}'),false,name); assert.equal(fs.readFileSync(file,'utf8'),newer);
+        fs.writeFileSync(file,'{"v":1}'); store.readJson(file); assert.notEqual(store.writePrivate(file,'{"v":1}'),false,name);
+      }
+      store.readJson.unreadable.clear();
+    }
     console.log('361 newer data ok · individually checked stores, direct writers, second profile and pending restore');
   } finally { fs.rmSync(root,{recursive:true,force:true}); }
 }
@@ -519,6 +538,14 @@ async function recovery() {
     console.log('362 large lists ok · bounded decoding, UTF-8, escaping and incomplete file preservation');
   } finally { fs.rmSync(lists,{recursive:true,force:true}); }
   const root = temp(), R = require('../recovery'), P = { id: 'aaaaaaaa', dir: root };
+  { // §457: a file that was left alone is told as well as one that was set aside
+    const none = new Set(); assert.equal(R.savedData(none, none), '');
+    assert.equal(R.savedData(new Set(['usage.json']), none), 'your saved spend counters could not be read, so it started fresh · a copy was kept as .bad · check settings');
+    assert.equal(R.savedData(none, new Set(['bookmarks.json', 'reading-list.json', 'snoozed.json'])),
+      'your saved bookmarks, reading list and snoozed tabs could not be opened · nothing was removed, but changes are not saved until Epoch is opened again or updated');
+    assert.match(R.savedData(new Set(['a.json']), new Set(['b.json'])), /started fresh.* · your saved b could not be opened/);
+    assert.match(fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8'), /savedData\(damaged, unreadable\)/);
+  }
   try { assert.equal(R.begin(P), false); R.log(P, 'crashed', 3); assert.ok(!fs.existsSync(path.join(root, 'crashes.json'))); R.clean(P); fs.writeFileSync(path.join(root, 'running.json'), '{"v":1}'); assert.equal(R.begin(P), true); assert.equal(R.begin(P), false); R.clean(P); require('../settings-store').of(P).set('recovery', { log: true }); for (let i = 0; i < 110; i++) R.log(P, 'crashed', 3); assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'crashes.json'))).items.length, 100); assert.equal(R.begin({ incognito: true }), false); console.log('recovery self-check ok'); }
   finally { R.clean(P); require('../settings-store').of.drop(P.id); fs.rmSync(root, { recursive: true, force: true }); }
 }

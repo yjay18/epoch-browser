@@ -623,7 +623,10 @@ function selectionItems(m, ids, P) {
       ...(loose.length > 1 && oneSpace ? [{ label: `Add ${tabs(loose.length)} to new group`, click: live(now => editGroup(P, m.group(now.filter(id => !rows.get(id).pinned)))) }] : []),
       ...(pages.length && !P?.incognito ? [{ label: `Bookmark ${tabs(pages.length)}`, click: live(now => {
         const b = require('./bookmarks').of(P), all = new Map(Object.values(m.listAll().spaces).flatMap(x => x.tabs).map(t => [t.id, t]));
-        for (const id of now) { const t = all.get(id); if (t && web(t) && /^https?:\/\//i.test(t.url)) b.add({ url: t.url, title: t.title, space: t.space }); }
+        for (const id of now) {
+          const t = all.get(id), r = t && web(t) && /^https?:\/\//i.test(t.url) && b.add({ url: t.url, title: t.title, space: t.space });
+          if (r?.error === 'write-failed') return pc(P)?.notify?.({ title: 'Epoch · Bookmarks', body: r.message });
+        }
       }) }] : [])
     ],
     !P || P.incognito ? [] : [

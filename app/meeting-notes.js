@@ -23,13 +23,15 @@ function validate(n) {
 }
 function create(P) {
   const file = !P.incognito && P.dir ? path.join(P.dir, 'meeting-notes.json') : null;
-  const raw = file ? store.readJson(file, MAX_TOTAL) : null, notes = new Map();
-  if (raw?.v === 1 && Array.isArray(raw.notes)) for (const row of raw.notes.slice(-MAX_NOTES)) { try { const n = validate(row); notes.set(n.id, n); } catch {} }
-  const save = () => { const data = JSON.stringify({ v: 1, notes: [...notes.values()] }); if (Buffer.byteLength(data) > MAX_TOTAL) throw Error('Meeting notes storage is full'); if (file) store.writePrivate(file, data); };
+  const notes = new Map();
+  const load = () => { const raw = file ? store.readJson(file, MAX_TOTAL) : null; if (raw?.v === 1 && Array.isArray(raw.notes)) for (const row of raw.notes.slice(-MAX_NOTES)) { try { const n = validate(row); notes.set(n.id, n); } catch {} } };
+  load();
+  const retry = () => { if (file && store.readJson.protected(file)) load(); }; // §457: a file that could not be read earlier may be readable by now
+  const save = () => { const data = JSON.stringify({ v: 1, notes: [...notes.values()] }); if (Buffer.byteLength(data) > MAX_TOTAL) throw Error('Meeting notes storage is full'); if (file) store.savePrivate(file, data); };
   return {
     list: () => P.incognito ? [] : [...notes.values()].sort((a, b) => b.date - a.date),
     get: id => !P.incognito ? notes.get(id) : null,
-    add(n) { if (P.incognito) return PRIVATE; n = validate(n); if (!notes.has(n.id) && notes.size >= MAX_NOTES) throw Error('Delete a note before saving another'); const old = notes.get(n.id); notes.set(n.id, n); try { save(); } catch (e) { if (old) notes.set(n.id, old); else notes.delete(n.id); throw e; } return { ok: true, note: n }; },
+    add(n) { if (P.incognito) return PRIVATE; n = validate(n); retry(); if (!notes.has(n.id) && notes.size >= MAX_NOTES) throw Error('Delete a note before saving another'); const old = notes.get(n.id); notes.set(n.id, n); try { save(); } catch (e) { if (old) notes.set(n.id, old); else notes.delete(n.id); throw e; } return { ok: true, note: n }; },
     remove(id) { if (P.incognito) return PRIVATE; const old = notes.get(id); notes.delete(id); try { save(); } catch (e) { if (old) notes.set(id, old); throw e; } return { ok: true }; }
   };
 }

@@ -17,22 +17,35 @@ function validate(d, memory = false) {
 /** dir: the profile's docs folder, or null for a private profile. */
 function create(dir) {
   const folder = dir && path.join(dir, 'drawings'), all = new Map();
-  let complete = true; // false when a file could not be read: its images must not be swept
-  if (folder && fs.existsSync(folder)) for (const file of fs.readdirSync(folder).filter(f => /^[a-f0-9]{16}\.json$/.test(f))) {
-    try { const d = validate(store.readJson(path.join(folder, file), core.LIMITS.bytes + 65536)); if (file !== d.id + '.json') throw Error('Invalid drawing'); all.set(d.id, d); } catch { complete = false; }
+  const files = folder && fs.existsSync(folder) ? fs.readdirSync(folder) : [];
+  // false when a file could not be read, or one was moved aside: its images must not be swept
+  let complete = !files.some(f => f.includes('.json.bad')), unreadable = 0;
+  for (const file of files.filter(f => /^[a-f0-9]{16}\.json$/.test(f))) {
+    const at = path.join(folder, file), data = store.readJson(at, core.LIMITS.bytes + 65536);
+    try { const d = validate(data); if (file !== d.id + '.json') throw Error('Invalid drawing'); all.set(d.id, d); }
+    catch {
+      complete = false; unreadable++;
+      // §457: the canvas and Boards have fixed ids, so a new empty one would replace this file: a newer Epoch's stays untouched, any other is moved aside
+      if (data && [MAIN + '.json', BOARDS + '.json'].includes(file)) data.scene?.v > 2 ? store.leaveAlone(at) : store.setAside(at);
+    }
   }
   const write = d => {
     const json = JSON.stringify(d);
     if (Buffer.byteLength(json) > core.LIMITS.bytes) throw Error(LARGE);
-    if (folder) { fs.mkdirSync(folder, { recursive: true, mode: 0o700 }); store.writePrivate(path.join(folder, d.id + '.json'), json); }
+    if (folder) { fs.mkdirSync(folder, { recursive: true, mode: 0o700 }); store.savePrivate(path.join(folder, d.id + '.json'), json); }
     all.set(d.id, d); return structuredClone(d);
   };
   const raw = id => { const d = idOK(id) && all.get(id); if (!d) throw Error(MISSING); return d; };
   let library; // undefined: not read yet
-  const readLibrary = () => { if (!folder) return null; const j = store.readJson(path.join(folder, 'library.json'), core.LIMITS.bytes + 1024); try { return j?.v === 1 && Array.isArray(j.items) ? j.items.slice(0, 60).map(it => ({ name: String(it.name).slice(0, 60), elements: core.scene({ v: 2, elements: it.elements }).elements })).filter(it => it.elements.length) : null; } catch { return null; } };
+  const readLibrary = () => {
+    const file = folder && path.join(folder, 'library.json'), j = file && store.readJson(file, core.LIMITS.bytes + 1024);
+    if (!j) return null;
+    try { if (j.v !== 1) throw Error('Invalid library'); return j.items.slice(0, 60).map(it => ({ name: String(it.name).slice(0, 60), elements: core.scene({ v: 2, elements: it.elements }).elements })).filter(it => it.elements.length); }
+    catch { j.v > 1 ? store.leaveAlone(file) : store.setAside(file); return null; } // §457: never written over
+  };
   const assetText = d => [d.preview, ...core.assets(d.scene)].filter(r => r && /^(?:epoch|dot)-asset:/.test(r)).join('\n');
   return {
-    complete: () => complete,
+    complete: () => complete, unreadable: () => unreadable,
     list: () => [...all.values()].sort((a,b)=>b.updatedAt-a.updatedAt).map(({id,preview,scene})=>({id,preview,paper:scene.paper})),
     add(id = crypto.randomBytes(8).toString('hex')) { const at = Date.now(); return write({ id, createdAt: at, updatedAt: at, scene: core.scene({ v: 2, elements: [] }) }); },
     /** The profile's one canvas, made the first time it is asked for. */
@@ -53,7 +66,7 @@ function create(dir) {
       const clean = list.map(it => { if (!it || typeof it.name !== 'string' || it.name.length > 60) throw Error('Invalid library'); const elements = core.scene({ v: 2, elements: it.elements }).elements; if (!elements.length) throw Error('Invalid library'); return { name: it.name, elements }; });
       const json = JSON.stringify({ v: 1, items: clean });
       if (Buffer.byteLength(json) > core.LIMITS.bytes) throw Error(LARGE);
-      if (folder) { fs.mkdirSync(folder, { recursive: true, mode: 0o700 }); store.writePrivate(path.join(folder, 'library.json'), json); }
+      if (folder) { fs.mkdirSync(folder, { recursive: true, mode: 0o700 }); store.savePrivate(path.join(folder, 'library.json'), json); }
       library = clean; return structuredClone(clean);
     },
     remove(id) { if (!all.delete(id)) return; if (folder) { fs.rmSync(path.join(folder, id + '.json'), { force: true }); fs.rmSync(path.join(dir, 'board-drafts', id + '.json'), { force: true }); } }, // §224: and its pending AI edit (docs.js §213)
@@ -101,6 +114,18 @@ if (require.main === module) {
     // reload from disk; a damaged file is kept and marks the inventory incomplete
     fs.writeFileSync(path.join(dir, 'drawings', 'f'.repeat(16) + '.json'), '{"id":"x"}');
     const again = create(dir); assert.equal(again.get(d.id).scene.elements.length, 2); assert.equal(again.complete(), false); assert.ok(fs.existsSync(path.join(dir, 'drawings', 'f'.repeat(16) + '.json')));
+    { // §457: a canvas or library this build cannot use is never replaced by an empty one: a newer Epoch's stays as it is, any other is moved aside
+      const at = (name, file, data) => { const d = path.join(dir, name), f = path.join(d, 'drawings', file); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(data)); return [create(d), f, d]; };
+      const canvas = scene => ({ id: MAIN, createdAt: 1, updatedAt: 2, scene }), write = process.stderr.write; process.stderr.write = () => true;
+      try {
+        const [newer, f1] = at('newer', MAIN + '.json', canvas({ v: 3, elements: [{ made: 'later' }] }));
+        assert.throws(() => newer.main(), /not saved/); assert.equal(JSON.parse(fs.readFileSync(f1)).scene.v, 3); assert.equal(newer.unreadable(), 1);
+        const [odd, f2, d2] = at('odd', MAIN + '.json', canvas({ v: 2, elements: [{ type: 'rect', x: 'oops' }] }));
+        assert.equal(odd.main().scene.elements.length, 0); assert.match(fs.readFileSync(f2 + '.bad', 'utf8'), /oops/); assert.equal(create(d2).complete(), false, 'the pictures of the one moved aside are not swept later either');
+        const [lib, f3] = at('lib', 'library.json', { v: 1, items: [{ name: 'Mine', elements: [{ type: 'rect', x: 'oops' }] }] });
+        assert.equal(lib.library(), null); lib.setLibrary([]); assert.match(fs.readFileSync(f3 + '.bad', 'utf8'), /oops/);
+      } finally { process.stderr.write = write; }
+    }
     // sweep: named drawings stay; an unnamed fresh one stays an hour; a deleted note's goes at once
     const fresh = s.add(), old = s.add(), draft = path.join(dir, 'board-drafts', old.id + '.json');
     fs.mkdirSync(path.dirname(draft), { recursive: true }); fs.writeFileSync(draft, '{}');
