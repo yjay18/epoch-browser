@@ -51,13 +51,15 @@ const rightOf = (m, id, i) => {
   const u = unitOf(m, id), end = Math.max(...u.map(x => i.strip.findIndex(t => t.id === x)));
   return i.strip.slice(end + 1).map(t => t.id);
 };
-const busyTabs = (P, exceptTask) => { try { return (tasksOf(P) || []).filter(T => (T.state === 'running' || T.state === 'pausing') && (!exceptTask || T.id !== exceptTask)).flatMap(T => T.tabs || []); } catch { return []; } };
+const busyTabs = (P, exceptTask, states = ['running', 'pausing']) => { try { return (tasksOf(P) || []).filter(T => states.includes(T.state) && (!exceptTask || T.id !== exceptTask)).flatMap(T => T.tabs || []); } catch { return []; } };
+/** §457: a paused task goes on with its tab in this window after the hand back, so the tab may close but not move away. */
+const heldTabs = P => busyTabs(P, null, ['running', 'pausing', 'paused']);
 const remainingNonHome = m => Object.values(m.listAll().spaces).reduce((n, x) => n + x.tabs.filter(t => !t.homeItem && !t.tour).length, 0);
 
 /** Why ids (whole units) cannot go to a new window, or null. allowAll: true when melding into another existing window. */
 function refuseMove(P, m, ids, total, kind, { allowAll = false } = {}) {
   if (!P || P.incognito) return INCOGNITO;
-  if (busyTabs(P).some(x => ids.includes(x))) return BUSY;
+  if (heldTabs(P).some(x => ids.includes(x))) return BUSY;
   if (!allowAll && ids.length >= total) return { ok: false, error: 'bad-input',
     message: kind === 'group' ? 'this group holds every tab in this window' : ids.length > 1 ? 'this split holds every tab in this window' : 'this is the only tab in this window' };
   return null;
@@ -89,11 +91,11 @@ function transferTabs(m, n, ids, opts = {}) {
     const sp = targetSpace || s.space;
     const wc = web(s) ? m.wcOf(s.id) : null;
     const view = wc && (wc.getURL() || s.lazy || s.sleeping || m.isRestoring?.(s.id) || require('./local-file-session').isSession(wc.session)) ? m.detach(s.id, { moving: true }) : null;
-    const u = n.normalizeInput(s.url), url = u && u.ok ? { url: u.url } : {}; // with a view too: its pending address is never home
+    const u = n.normalizeInput(require('./focus').held(m.profile, s) || s.url), url = u && u.ok ? { url: u.url } : {}; // with a view too: its pending address is never home
     let nid;
     if (view) nid = n.create({ view, ...url, space: sp, activate: false });
     else {
-      nid = n.create({ ...url, space: sp, activate: false, lazy: s.id !== focus });
+      nid = n.create({ ...url, space: sp, activate: false, lazy: s.id !== focus, ...(s.temporary ? { temporary: true } : {}) });
       m.close(s.id, { quiet: true });
     }
     map.set(s.id, nid);
@@ -547,7 +549,7 @@ function menuItems(m, id, P, { split = [], W } = {}) {
   const peers = !P || P.incognito ? [] : peerWindowItems(P, m, () => (m.has(id) ? unitOf(m, id) : []), null);
   const out = !P || P.incognito ? [] : [
     { label: 'Move to new window', enabled: !refuseMove(P, m, unitOf(m, id), i.total), click: run('move-window') },
-    ...(peers.length ? [{ label: 'Move to window', enabled: !busyTabs(P).some(x => unitOf(m, id).includes(x)), submenu: peers }] : [])
+    ...(peers.length ? [{ label: 'Move to window', enabled: !heldTabs(P).some(x => unitOf(m, id).includes(x)), submenu: peers }] : [])
   ];
   return sections(
     [
@@ -638,7 +640,7 @@ function selectionItems(m, ids, P) {
     ],
     !P || P.incognito ? [] : [
       { label: `Move ${tabs(picked.length)} to new window`, enabled: !!first && !refuseMove(P, m, units(picked), first.total), click: live(now => quiet(moveOut(P, m, units(now), pc(P)))) },
-      ...(peers.length ? [{ label: `Move ${tabs(picked.length)} to window`, enabled: !busyTabs(P).some(x => units(picked).includes(x)), submenu: peers }] : [])
+      ...(peers.length ? [{ label: `Move ${tabs(picked.length)} to window`, enabled: !heldTabs(P).some(x => units(picked).includes(x)), submenu: peers }] : [])
     ],
     [{ label: `Close ${tabs(picked.length)}`, click: live(now => quiet(closeMany(P, m, now))) }]
   );
@@ -659,7 +661,7 @@ function groupMenuItems(m, gid, P) {
     { label: 'Close group', click: live(x => { const a = m.activeId(); quiet(closeMany(P, m, [...x.tabs.filter(t => t !== a), ...x.tabs.filter(t => t === a)])); }) },
     ...(!P || P.incognito ? [] : [
       { label: 'Move group to new window', enabled: !refuseMove(P, m, g.tabs, i ? i.total : 0, 'group'), click: live(() => moveGroupOut(P, m, gid, pc(P))) },
-      ...(peers.length ? [{ label: 'Move group to window', enabled: !busyTabs(P).some(x => g.tabs.includes(x)), submenu: peers }] : [])
+      ...(peers.length ? [{ label: 'Move group to window', enabled: !heldTabs(P).some(x => g.tabs.includes(x)), submenu: peers }] : [])
     ]),
     { label: g.collapsed ? 'Expand group' : 'Collapse group', click: live(x => m.updateGroup(gid, { collapsed: !x.collapsed })) }
   ];
@@ -896,7 +898,7 @@ if (require.main === module) {
     // move to new window: refusals first (nothing moves), then live pages move, the start page reopens, pins and pairs stay
     M = fake([{ id: 1 }, { id: 2 }]);
     assert.equal((await call({ op: 'move-window', id: 1 }, INC)).error, 'incognito');
-    busy = [[2]]; assert.deepEqual(await call({ op: 'move-window', id: 2 }), BUSY); busy = [];
+    busy = [[2]]; for (taskState of ['paused', 'pausing', 'running']) assert.deepEqual(await call({ op: 'move-window', id: 2 }), BUSY, taskState); busy = []; // §457: a paused task goes on in this window
     M = fake([{ id: 1 }, { id: 10, space: 'work' }]); M.pair = null;
     M.pair = { left: 1, right: 10, ratio: 0.4 };
     r = await call({ op: 'move-window', id: 1 });

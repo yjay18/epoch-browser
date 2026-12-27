@@ -39,6 +39,9 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     const many = archives.create({ profile: P });
     for (let i = 0; i < 510; i++) many.add({ title: 'Tab ' + i, url: 'https://coast.test/' + i, space: 'home' }, i);
     assert.equal(many.search('', 500).length, 500); assert.equal(many.search('', 500).at(-1).title, 'Tab 10');
+    const L = { id: 'long', dir: path.join(tmp, 'long') }, long = archives.create({ profile: L, userData: L.dir }); fs.mkdirSync(L.dir); // §457: long addresses never make a file the next start refuses
+    for (let i = 0; i < 90; i++) assert.ok(long.add({ title: 'Long ' + i, url: 'https://coast.test/' + i + '?' + 'a'.repeat(31000), space: 'home' }, i));
+    const read = archives.create({ profile: L, userData: L.dir }).search('', 500); assert.ok(read.length >= 50); assert.equal(read[0].title, 'Long 89'); assert.deepEqual(read, long.search('', 500));
     const I = archives.create({ profile: { incognito: true }, userData: path.join(tmp, 'private') });
     assert.equal(I.add({ title: 'Private', url: 'https://private.test', space: 'home' }), null); assert.deepEqual(I.search(), []); assert.ok(!fs.existsSync(path.join(tmp, 'private')));
     const idle = { id: 1, url: 'https://idle.test', lastUsedAt: 100 };

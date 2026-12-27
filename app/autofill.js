@@ -288,10 +288,10 @@ const bridge = nonce => `(() => { const el = document.createElement('i');
 // ---------------------------------------------------------------------------------------------
 // Save offer
 
-/** On each main-frame load of a web tab of P's window: watch its navigations once, and hook this document's form submits. */
-function onNavigated(tabId, url, P = profiles.fallback()) {
+/** On each main-frame load of a web tab of P: watch its navigations once, and hook this document's form submits. tabs: the
+ *  manager of the tab's own window, which need not be P's current one (§457). */
+function onNavigated(tabId, url, P = profiles.fallback(), tabs = tabsOf(P)) {
   if (P && P.incognito) return; // pass D1 (25.4): an incognito window never captures a sign-in or offers to save it
-  const tabs = tabsOf(P);
   const wc = tabs && tabs.wcOf(tabId);
   if (!wc || !tabs.pageFor(tabId) || !/^https?:/i.test(String(url))) return; // web tabs only, never internal pages
   if (!nonces.has(wc)) {
@@ -614,9 +614,9 @@ async function login({ site, page, username, profile = profiles.fallback(), unat
 }
 
 /** Native page input only; a synthetic submit or Epoch's own fill cannot attest to the owner's sign-in. */
-function onOwnerInput(tabId, input, P) {
+function onOwnerInput(tabId, input, P, tabs = tabsOf(P)) {
   if (P?.incognito || input?.trusted !== true || input?.visible !== true || !['mouseDown', 'keyDown', 'rawKeyDown'].includes(input.type)) return;
-  const wc = tabsOf(P)?.wcOf(tabId);
+  const wc = tabs?.wcOf(tabId);
   if (wc && !wc.isDestroyed()) {
     if (require('./takeover').list(P).some(t => t.state === 'running' && t.tabs.includes(tabId))) return;
     if (!/^https?:/i.test(wc.getURL())) return; // web pages only: internal pages never sign in (and never leave a stale entry)

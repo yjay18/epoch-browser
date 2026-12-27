@@ -23,6 +23,8 @@ const lifecycle=profiles.scoped(c=>({dispose(){states.get(c.profile.id)?.dispose
 function of(P){if(!P)return null;if(P.dir)lifecycle(P);owners.set(P.id,P);if(!states.has(P.id))states.set(P.id,create(P,{effects:(event,s)=>apply(P,event,s),changed:()=>context?.forProfile(P).sendToAll('dashboard','dashboards:update',{})}));return states.get(P.id);}
 function blocks(P,url){return !!P&&of(P).blocks(url);}
 function page(P,url,id){const s=of(P);if(!s.blocks(url))return null;s.blocked.set(id,url);return PAGE+'?until='+s.session.endsAt;}
+// The address a focus session holds back in this tab (a TabState): what opens again when the tab is saved, moved or reopened (§457).
+function held(P,t){return t.internal==='focus'&&of(P)?.blocked.get(t.id)||'';}
 function action(P,id,name){const s=of(P),url=s.blocked.get(id);if(!url)return false;if(name==='allow')s.allow(url);else if(name==='end')s.end();else return false;return true;}
 function apply(P,event,s){
  for(const W of context?.windowsOf?.(P)||[profiles.windowOf(P)]){const m=W?.tabs;if(!m)continue;
@@ -36,4 +38,4 @@ function apply(P,event,s){
 }
 function muted(P){return !!P&&of(P).session?.muteNotifications===true;}
 function register(c){context=c;const timer=setInterval(()=>{for(const P of [...profiles.list(),...[...owners.values()].filter(P=>P.incognito)])if(profiles.isUnlocked(P)){const s=of(P);if(s.tick())apply(P,'tick',s.session);}},1000);timer.unref();c.app?.on('will-quit',()=>clearInterval(timer));}
-module.exports={PAGE,domains,options,create,of,blocks,page,action,muted,register};
+module.exports={PAGE,domains,options,create,of,blocks,page,held,action,muted,register};

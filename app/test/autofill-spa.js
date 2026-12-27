@@ -303,10 +303,12 @@ const review = {
     const q = await ready(), wc = new EventEmitter();
     Object.assign(wc, { mainFrame: { frameTreeNodeId: 7 }, isDestroyed: () => false, isLoading: () => false, getURL: () => q.location.href,
       executeJavaScriptInIsolatedWorld: async (_world, scripts) => vm.runInContext(scripts[0].code, q.c) });
-    tabs.of = () => ({ wcOf: () => wc, pageFor: () => ({}) });
+    tabs.of = () => ({ wcOf: () => null, pageFor: () => null }); // §457: the profile's current window is another one
+    const own = { wcOf: () => wc, pageFor: () => ({}) };
     vault.of = () => ({ ready: Promise.resolve(), listFor: () => [], save: async login => saved.push(login) });
     settings.of = () => ({ get: () => ({ enabled: true }) });
-    autofill.register({ prompt: async ask => { asks.push(ask); return 'save'; } }); autofill.onNavigated(71, wc.getURL(), P);
+    assert.match(require('node:fs').readFileSync(require('node:path').join(__dirname, '../main.js'), 'utf8'), /autofill\.onNavigated\(id, url, P, m\);.*\n.*\n.*autofill\.onOwnerInput\(id, i, P, m\);/, 'main.js names the window of the tab');
+    autofill.register({ prompt: async ask => { asks.push(ask); return 'save'; } }); autofill.onNavigated(71, wc.getURL(), P, own);
     const response = { ...request, webContents: wc, frame: wc.mainFrame, resourceType: 'xhr' };
     // Background response at 0; relevant response at 1450; UI at 1550. Background again must not cancel checks.
     await autofill.onResponse({ ...response, id: 99 }); await advance(1450);

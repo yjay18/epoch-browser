@@ -622,7 +622,8 @@ function createManager(o) {
     else if (sp.sessionFor) prefs.session = sp.sessionFor(space);
     if (internal && opts.profile && opts.profile.incognito) prefs.session = require('./incognito').uiSession(opts.profile); // 25.4: never the saved default session
     // §189: a temporary tab's own throwaway session (true: a new one; a session: its opener's, for the pop-ups it opens)
-    const tempSession = !internal && temporary && opts.profile && (!opts.profile.incognito || tour) ? (temporary === true ? require('./temp-tabs').session(opts.profile) : temporary) : null;
+    const tempSession = !internal && temporary && opts.profile && (!opts.profile.incognito || tour) ? (temporary === true ? require('./temp-tabs').session(opts.profile) : temporary)
+      : !internal && adopt && require('./temp-tabs').isTemporary(adopt.webContents.session) ? adopt.webContents.session : null; // §457: a peeked link kept as a tab stays temporary too
     if (tempSession) prefs.session = tempSession;
     const handoff = adopt && detached.get(adopt);
     const local = handoff?.localFiles || (files.isLocalPage(url) ? localSessions.create(opts.profile, fileRoots) : null);
@@ -859,7 +860,7 @@ function createManager(o) {
     t.gate = null;
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
     t.view.setVisible(false);
-    detached.set(t.view, { restoring: t.restoring, loading: t.loading, localFiles: t.localFiles, boundaryBack: t.boundaryBack, boundaryForward: t.boundaryForward, leaving: t.leaving, lazy: t.lazy, sleeping: t.sleeping, savedHistory: t.savedHistory, savedTitle: t.savedTitle, maker: t.maker });
+    detached.set(t.view, { restoring: t.restoring, loading: t.loading, localFiles: t.localFiles, boundaryBack: t.boundaryBack, boundaryForward: t.boundaryForward, leaving: t.leaving, lazy: t.lazy, sleeping: t.sleeping, savedHistory: t.savedHistory, savedTitle: t.savedTitle, maker: t.maker, tempSession: t.tempSession, volume: t.volume });
     wc.once('destroyed', () => { if (detached.delete(t.view)) t.localFiles?.close(); });
     if (moving || t.localFiles) opts.win.contentView.removeChildView(t.view);
     if (active === id) {
@@ -1814,7 +1815,7 @@ function createManager(o) {
       for (const s of Object.values(all.spaces)) { s.homePresent = s.tabs.some(t => t.homeItem); s.tabs = s.tabs.filter(t => !t.homeItem); }
       for (const s of Object.values(all.spaces)) for (const t of s.tabs) {
         const live = tabs.get(t.id), h = live?.view.webContents.navigationHistory;
-        if(live.internal==='focus'){const original=opts.profile&&require('./focus').of(opts.profile).blocked.get(t.id);if(original){t.url=original;delete t.internal;}}
+        const original=require('./focus').held(opts.profile,t);if(original){t.url=original;delete t.internal;}
         t.lastUsedAt = live.lastUsedAt;
         if (live.localFiles) t.fileRoots = [...live.localFiles.roots];
         Object.assign(t, navigationState.lasting(t.url, t.title, live?.savedHistory || (h?.getAllEntries ? { entries: h.getAllEntries(), index: h.getActiveIndex() } : null), live?.maker));
@@ -2149,6 +2150,25 @@ if (require.main === module) {
       assert.deepEqual(session.loadAll(dir, H.spaces.ids()).spaces.home, []);
       assert.equal(H.list().spaces.find(s => s.name === 'home').tabs, 0, 'Home is not a closable tab count');
     } finally { H.dispose(); fs.rmSync(dir, { recursive: true, force: true }); }
+  }
+  { // §457: moved to another window a tab stays temporary, keeps its volume and the address a Focus session holds back; a peeked link kept as a tab stays temporary too
+    const X = createManager({ ...base, profile: PA, spaces: mkSpaces(['home'], 'x-'), onChange() {} }), Y = createManager({ ...base, profile: PA, spaces: mkSpaces(['home'], 'y-'), onChange() {} });
+    const temp = require('./temp-tabs'), ses = { partition: 'temp-moved' }, focus = require('./focus'), held = 'https://held.example/a';
+    const row = (m, id) => m.list().tabs.find(t => t.id === id), move = id => require('./tab-actions').transferTabs(X, Y, [id]).ids[0];
+    temp._sessions.set(ses, { P: PA, pages: new Set(), timer: null });
+    try {
+      const a = X.create({ url: 'https://temp.test/', temporary: ses }); assert(X.setVolume(a, 0.4)); X.wcOf(a).session = { partition: 'local-files' }; // it shows a file, which has a session of its own
+      const b = move(a); assert.deepEqual([row(Y, b).temporary, row(Y, b).volume, X.has(a)], [true, 40, false]);
+      assert(!require('./session').keepSpace({ tabs: Y.list().tabs }).tabs.length, 'so it is still never saved');
+      const plain = move(X.create({ url: 'https://plain.test/' })); assert.deepEqual([row(Y, plain).temporary, row(Y, plain).volume], [undefined, undefined]);
+      const peek = new FakeView({ webPreferences: { session: ses } }); peek.webContents.url = 'https://peek.test/';
+      assert.equal(row(Y, Y.create({ url: 'https://peek.test/', view: peek })).temporary, true);
+      focus.of(PA).start({ minutes: 5, domains: ['held.example'] });
+      const shut = X.create({ url: held }); assert.equal(row(X, shut).internal, 'focus');
+      const moved = move(shut); assert.equal(row(Y, moved).internal, 'focus', 'still held back there');
+      assert.equal(focus.held(PA, row(Y, moved)), held); assert.equal(require('./nav-extras').snapshotTab(Y, moved).url, held, 'and reopened once closed');
+      assert(Y.sessionSnapshot().spaces.home.tabs.some(t => t.url === held && !t.internal));
+    } finally { focus.of(PA).dispose(); temp._sessions.delete(ses); X.dispose(); Y.dispose(); }
   }
   const A = createManager({ ...base, profile: PA, spaces: mkSpaces(['home', 'work'], 'a-'), onChange: () => changes.a++ });
   const B = createManager({ ...base, profile: PB, spaces: mkSpaces(['home'], 'b-'), onChange: () => changes.b++ });

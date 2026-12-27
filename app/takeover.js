@@ -34,6 +34,7 @@ let drainTimer = null;
 const env = {
   now: () => Date.now(),
   tabsOf: P => require('./tabs').of(P),
+  managersOf: P => require('./tabs').allManagers().filter(m => m.profile?.id === P?.id), // every window of P
   ghostOf: P => require('./ghost').of(P),
   ghostRefresh: () => { try { require('./ghost').refresh(); } catch {} },
   sensitive: () => require('./autofill').isSensitiveField,
@@ -42,6 +43,14 @@ const env = {
 /** Test hook: replace parts of env. */
 function _setEnv(over) { Object.assign(env, over); }
 const pctx = P => (ctx && P && typeof ctx.forProfile === 'function' ? ctx.forProfile(P) : ctx);
+/** The manager of the window holding a tab: a task may work in another window than P's current one (§457). */
+const holderOf = (P, id) => env.managersOf(P).find(m => m.has(id)) || env.tabsOf(P);
+/** A tab on screen, its window in front. */
+function activate(P, id) {
+  const m = holderOf(P, id), away = m !== env.tabsOf(P) && ctx?.windowsOf?.(P).find(W => W.tabs === m);
+  m.activate(id);
+  if (away) ctx.focusWindow(away);
+}
 
 // ---------------------------------------------------------------------------------------------
 // Tasks and the state machine (17.6.1)
@@ -179,12 +188,12 @@ function bringFront(T) {
     if (target.isViewer) return target.show();
     if (target.isGhost && target.tabId == null) {
       const known = T.surfaced.get(target.id);
-      if (known != null) { env.tabsOf(T.profile).activate(known); return known; }
+      if (known != null) { activate(T.profile, known); return known; }
       const r = env.ghostOf(T.profile).surface(target.id, { activate: true });
       if (r && r.ok) { T.surfaced.set(target.id, r.tabId); T.own.add(r.tabId); emit(T.profile); return r.tabId; } // the bar's "keep this tab"
       return null;
     }
-    if (target.tabId != null) { env.tabsOf(T.profile).activate(target.tabId); return target.tabId; }
+    if (target.tabId != null) { activate(T.profile, target.tabId); return target.tabId; }
   } catch {}
   return null;
 }
@@ -391,7 +400,7 @@ function pauseTab(tabId, P, manager) {
   let hit = false;
   for (const T of tasks.values()) {
     if (!sameProfile(T, P) || T.state !== 'running') continue;
-    if (!usedPages(T, true).some(p => T.ownerKind === 'mcp' ? p.usesVisibleTab?.(tabId, manager) : !p.isGhost && p.tabId === tabId)) continue;
+    if (!usedPages(T, true).some(p => T.ownerKind === 'mcp' || p.isGhost ? p.usesVisibleTab?.(tabId, manager) : p.tabId === tabId)) continue;
     T.auto = true;
     wantPause(T, { mode: 'pause', why: 'owner', front: false }); // the tab is the one on screen already
     hit = true;
@@ -419,7 +428,7 @@ function show(P, taskId) {
     const cur = usedPages(T)[0];
     try {
       if (cur?.isViewer) { tabId = cur.show(); }
-      else if (cur && cur.tabId != null) { env.tabsOf(P).activate(cur.tabId); tabId = cur.tabId; }
+      else if (cur && cur.tabId != null) { activate(P, cur.tabId); tabId = cur.tabId; }
       else tabId = env.tabsOf(P).openGhosts();
     } catch {}
   }
@@ -683,15 +692,15 @@ async function sessionOf(pages) {
   return { tabs, opened: [], closed: [], downloads: [] };
 }
 /**
- * The web tabs of P's window that belong to task T: the visible tabs it used, its ghosts out as tabs, and tabs opened
+ * The web tabs of P, in any of its windows, that belong to task T: the visible tabs it used, its ghosts out as tabs, and tabs opened
  * from those (window.open, target=_blank), however deep. The owner's other tabs are never listed, logged or recorded.
  * id -> {url, title, opener}
  */
 function webTabs(P, T) {
   const m = new Map();
   try {
-    const mgr = env.tabsOf(P), all = mgr.listAll();
-    for (const s of Object.values((all && all.spaces) || {})) for (const t of s.tabs || []) if (!t.internal && /^https?:/i.test(t.url))
+    const open = env.managersOf(P);
+    for (const mgr of open.length ? open : [env.tabsOf(P)]) for (const s of Object.values(mgr.listAll()?.spaces || {})) for (const t of s.tabs || []) if (!t.internal && /^https?:/i.test(t.url))
       m.set(t.id, { url: cleanUrl(t.url), title: clip(t.title, 120), opener: typeof mgr.openerOf === 'function' ? mgr.openerOf(t.id) : null });
   } catch {}
   if (!T) return m;
@@ -711,7 +720,7 @@ async function shoot(page, P) {
       const r = await page.screenshot();
       if (r && r.ok) img = nativeImage.createFromBuffer(Buffer.from(r.data, 'base64'));
     } else if (page.tabId != null) {
-      const wc = env.tabsOf(P).wcOf(page.tabId);
+      const wc = holderOf(P, page.tabId).wcOf(page.tabId);
       if (wc) img = await later(wc.capturePage(), SNAP_MS, null);
     }
     if (!img || img.isEmpty()) return null;
@@ -835,7 +844,7 @@ function addEvents(T, evs) {
 
 function seeTabs(T) { // [tabId, wc] of the task's web tabs (17.6.6 records only those)
   const out = [];
-  try { const t = env.tabsOf(T.profile); for (const id of webTabs(T.profile, T).keys()) { const wc = t.wcOf(id); if (wc && !wc.isDestroyed()) out.push([id, wc]); } } catch {}
+  try { for (const id of webTabs(T.profile, T).keys()) { const wc = holderOf(T.profile, id).wcOf(id); if (wc && !wc.isDestroyed()) out.push([id, wc]); } } catch {}
   return out;
 }
 const inject = wc => { try { if (/^https?:/i.test(wc.getURL())) wc.executeJavaScriptInIsolatedWorld(SEE_WORLD, [{ code: seeSource() }]).catch(() => {}); } catch {} };
@@ -923,7 +932,7 @@ function onNavigated(tabId, url, P) {
   for (const T of tasks.values()) {
     if (!T.see || T.state !== 'paused' || !sameProfile(T, P) || !webTabs(P, T).has(tabId)) continue; // another tab of the owner's
     logNav(T, url);
-    try { const wc = env.tabsOf(P).wcOf(tabId); if (wc) { wireSee(T, wc); inject(wc); } } catch {}
+    try { const wc = holderOf(P, tabId).wcOf(tabId); if (wc) { wireSee(T, wc); inject(wc); } } catch {}
   }
 }
 /** downloads.onUpdate: downloads made during a pause go in the hand-back (and the See log once they finish). */
@@ -1316,6 +1325,19 @@ if (require.main === module) {
     assert.ok(/opened tab https:\/\/pay\.test\/popup/.test(hv.text) && /opened tab https:\/\/pay\.test\/next/.test(hv.text), hv.text);
     assert.ok(!/bank|Bank/.test(hv.text), 'an unrelated tab never reaches the model');
     tv.end();
+    { // §457: the task's tab sits in another window than the one in use when it pauses
+      const went = [], strip2 = env.tabsOf(P), all = ctx, own = { ...strip2, has: id => strip.has(id), activate: id => went.push(id) };
+      const elsewhere = { listAll: () => ({ spaces: {} }), has: () => false, activate: () => went.push('the wrong window') }; let current = elsewhere;
+      _setEnv({ tabsOf: () => current, managersOf: () => [elsewhere, own] });
+      ctx = { ...all, windowsOf: () => [{ tabs: elsewhere }, { tabs: own, id: 'its window' }], focusWindow: W => { went.push(W.id); current = W.tabs; } };
+      const t2 = task({ profile: P, owner: 'Epoch agent', tabs: () => [vis] });
+      pause(P, { taskId: t2.id }); await tick0(5);
+      assert.deepEqual(went, [1, 'its window'], 'its tab and window come to the front');
+      let h2; const c2 = t2.checkpoint().then(x => { h2 = x; });
+      await handBack(P, { taskId: t2.id }); await c2;
+      assert.ok(!/opened tab|closed tab/.test(h2.text), 'its own tab was neither opened nor closed: ' + h2.text);
+      t2.end(); ctx = all; _setEnv({ tabsOf: () => strip2, managersOf: () => [] });
+    }
     // an idle outside agent is not grabbed by a plain pause (nor shown as running), an explicit one still is
     const tm = task({ profile: P, owner: 'idle-agent', ownerKind: 'mcp', tabs: () => [] });
     clock += IDLE_MS + 1;
@@ -1345,8 +1367,8 @@ if (require.main === module) {
     assert.deepEqual([ta.state(), tx.state(), out9], ['paused', 'paused', [30]]);
     assert.equal(list(P).find(x => x.id === tx.id).surfaced, false);
     await handBack(P, {}); ta.end(); tx.end();
-    // front screen: the owner's click, scroll or typing in the visible tab an Epoch task works in pauses it at once (no
-    // tab switch); a mouse move, a ⌘ shortcut, another tab, another profile or an outside agent's ghost never does
+    // front screen: the owner's click or typing in the visible tab an Epoch task works in pauses it at once (no
+    // tab switch); scrolling, a mouse move, a ⌘ shortcut, another tab, another profile or an outside agent's ghost never does
     const front = { tabId: 41, isHome: false, url: () => 'https://a.test/', title: () => 'A', exec: async () => ({ ...OUT, url: 'https://a.test/' }) };
     const tf = task({ profile: P, owner: 'Epoch chat', tabs: () => [front] });
     tf.step('Opening a.test');
@@ -1371,6 +1393,12 @@ if (require.main === module) {
     assert.equal(pauseTab(42, P), false, 'another tab'); assert.equal(pauseTab(41, P), true); await tick0(10);
     assert.deepEqual([tf.state(), list(P).find(x => x.id === tf.id).why], ['paused', 'owner']);
     await handBack(P, { taskId: tf.id });
+    // §457: a background tab the owner kept at hand back is a visible tab the agent still works in
+    for (const ownerKind of ['agent', 'mcp']) {
+      const tk = task({ profile: P, owner: 'keeper', ownerKind, tabs: () => [{ ...fakePage(61, u => ({ ...OUT, url: u })), tabId: 43, usesVisibleTab: id => id === 43 }] });
+      assert.equal(onOwnerInput(43, { type: 'keyDown', trusted: true, visible: true }, P), true, ownerKind); await tick0(10);
+      assert.equal(tk.state(), 'paused'); tk.end();
+    }
     assert.deepEqual(watch(P, tf.id, true).error, 'not-found', 'a front-screen task has nothing to watch');
     const peeks = [];
     _setEnv({ ghostOf: () => ({ peek: (id, on) => { peeks.push([id, on]); return { ok: true, peek: on ? id : null }; } }) });
