@@ -571,6 +571,8 @@ async function add(P, entry) {
   const next = { id: entry.id, enabled: true, pinned: false, ...was, kind: entry.kind, name: entry.name, version: entry.version, ...(entry.path ? { path: entry.path } : {}) };
   const failed = saveChange(reg, was ? reg.items.map(x => (x === was ? next : x)) : [...reg.items, next]);
   if (failed && !was) return failed; // §457: never "added" when the next start would not know it; the caller takes it away
+  // §457: another folder with this id: the one the list names runs, here and in the other spaces
+  if (was && was.path !== entry.path) for (const s of sessionsOf(P)) unloadFrom(s, was.id);
   const it = failed ? was : Object.assign(was || {}, next);
   if (!was) reg.items.push(it);
   await loadEverywhere(P, it);
@@ -1038,15 +1040,21 @@ if (require.main === module) {
       for (const v of ['1.9_0', '1.10_0', '.new-x']) fs.mkdirSync(path.join(root, v), { recursive: true });
       assert.deepEqual([pick('1.9'), pick('1.10'), pick('1.8'), pick('')], ['1.9_0', '1.10_0', '1.10_0', '1.10_0'], 'the version in the list, else the newest');
       assert.equal(folderOf({ dir }, { id: B, kind: 'store', version: '1.0' }), null);
-      const running = new Set(), U = { id: 'unpack01', dir }, one = { extensions: { loadExtension: async () => { running.add(A); return { id: A }; }, removeExtension: id => running.delete(id) } };
+      const running = new Map(), U = { id: 'unpack01', dir }, one = { extensions: { loadExtension: async from => { running.set(A, from); return { id: A }; }, removeExtension: id => running.delete(id) } };
       fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'Folder', version: '1.0' }));
       sessions.set(one, { P: U, space: 'home', ext: {}, loaded: new Set(), holds: 0, waiting: new Set() });
-      assert.equal((await loadUnpacked(U, dir)).ok, true); assert.deepEqual([...running], [A], 'a new one runs');
+      assert.equal((await loadUnpacked(U, dir)).ok, true); assert.deepEqual([...running], [[A, dir]], 'a new one runs');
       setItem(U, A, { enabled: false }); assert.equal(running.size, 0);
       assert.equal((await loadUnpacked(U, dir)).ok, true); assert.deepEqual([running.size, of(U).find(A).enabled], [0, false], 'switched off stays off');
       const list = of(U), keep = list.save; list.save = () => false; setItem(U, A, { enabled: true }); assert.equal(running.size, 0); list.save = keep; setItem(U, A, { enabled: true });
       list.save = () => false; fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'Folder', version: '2.0' }));
       assert.equal((await loadUnpacked(U, dir)).error, 'save'); assert.deepEqual([running.size, list.find(A).version], [1, '1.0'], 'one in the list is loaded again, and what the list says stays');
+      const twin = path.join(pdir, 'twin'), there = [], two = { extensions: { loadExtension: async from => { there[0] = from; return { id: A }; }, removeExtension() { there.length = 0; } } }; // a second folder with the same id, and another space
+      fs.mkdirSync(twin); fs.copyFileSync(path.join(dir, 'manifest.json'), path.join(twin, 'manifest.json')); there[0] = dir;
+      sessions.set(two, { P: U, space: 'work', ext: {}, loaded: new Set([A]), holds: 0, waiting: new Set() });
+      assert.equal((await loadUnpacked(U, twin)).error, 'save'); assert.deepEqual([running.get(A), there[0], list.find(A).path], [dir, dir, dir], 'not saved: the folder the list names runs');
+      list.save = keep; assert.equal((await loadUnpacked(U, twin)).ok, true); assert.deepEqual([running.get(A), there[0], list.find(A).path], [twin, twin, twin], 'saved: the new folder runs in every space');
+      sessions.delete(two); list.save = () => false;
       for (const s of [one]) unloadFrom(s, A); list.items.length = 0;
       assert.equal((await loadUnpacked(U, dir)).error, 'save'); assert.deepEqual([running.size, list.items.length], [0, 0], 'a new one the list cannot take does not stay running'); list.save = keep;
       of(U).items.push(...Array.from({ length: MAX_ITEMS }, (_, i) => ({ id: [...(i + 1).toString(16).padStart(32, '0')].map(c => String.fromCharCode(97 + parseInt(c, 16))).join(''), kind: 'store', enabled: false })));
