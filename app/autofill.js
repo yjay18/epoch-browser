@@ -461,7 +461,7 @@ async function saveInOnePassword(op, profile, pc, login, existing) {
  * @returns {Promise<'saved'|'updated'|'saved-op'|'opened-op'|'same'|'same-op'|'choose-account'|'dismissed'|'skipped'|'failed'>}
  */
 async function offerSave({ tabId, origin, username = '', password, profile = profiles.fallback() } = {}) {
-  const { siteKeyOf, isCard } = require('./vault'), vault = vaultOf(profile), pc = pctx(profile);
+  const { siteKeyOf, isCard, notSaved } = require('./vault'), vault = vaultOf(profile), pc = pctx(profile);
   if (profile?.incognito || !pc || !password) return 'skipped';
   await vault.ready;
   const site = siteKeyOf(origin);
@@ -483,10 +483,7 @@ async function offerSave({ tabId, origin, username = '', password, profile = pro
     try {
       if (username && presaved.username !== username) { known = await vault.save({ id: presaved.id, origin, username, password }) || { ...presaved, username }; changed = true; }
       else known = presaved;
-    } catch (e) {
-      if (e && e.code === 'locked' && pc.notify) pc.notify({ title: 'Epoch · login vault', body: 'Login not saved · vault unavailable' });
-      return 'failed';
-    }
+    } catch (e) { notSaved(pc, e); return 'failed'; }
     if (!(await op.available(profile))) return changed ? 'updated' : 'same';
   } else if (!spare && known && (await vault.secret(known.id)) === password) return 'same'; // e.g. Epoch's own fill just submitted it
   offering.add(tabId);
@@ -527,13 +524,10 @@ async function offerSave({ tabId, origin, username = '', password, profile = pro
       finally { if (pendingOpSaves.get(key) === pending) pendingOpSaves.delete(key); }
     }
     if (choice !== 'save') { if (spare) rememberPresaved(profile, site, spare.id); return 'dismissed'; }
-    await vault.save({ origin, username, password });
+    try { await vault.save({ origin, username, password }); } catch (e) { notSaved(pc, e); return 'failed'; } // told, never logged
     if (spare) await vault.remove(spare.id);
     return known ? 'updated' : 'saved';
-  } catch (e) { // no Keychain, vault full: nothing saved, nothing logged
-    if (e && e.code === 'locked' && pc.notify) pc.notify({ title: 'Epoch · login vault', body: 'Login not saved · vault unavailable' });
-    return 'failed';
-  }
+  } catch { return 'failed'; }
   finally { offering.delete(tabId); }
 }
 
@@ -863,6 +857,13 @@ if (require.main === module) {
           const askCount = asked.length;
           assert.equal(await offerSave({ profile: PA, tabId: 5, origin: 'https://signup.test', username: 'new@signup.test', password: genPw }), 'updated');
           assert.equal(asked.length, askCount, 'presaved submit does not prompt when 1Password is off');
+          { // §457: a save that fails for any reason is told, both for the owner's Save and for a password Epoch made
+            const ok = preVault.save, notes = opNotices.length; preVault.save = async () => { throw Object.assign(new Error('/private/path'), { code: 'ENOSPC' }); };
+            answer = 'save';
+            assert.equal(await offerSave({ profile: PA, tabId: 5, origin: 'https://full.test', username: 'ann', password: 'pw-hidden-9' }), 'failed');
+            rememberPresaved(PA, 'signup.test', p1.id); assert.equal(await offerSave({ profile: PA, tabId: 5, origin: 'https://signup.test', username: 'other@signup.test', password: genPw }), 'failed');
+            preVault.save = ok; assert.deepEqual(opNotices.slice(notes).map(n => n.body), Array(2).fill('Login not saved · the disk is full'));
+          }
           assert.equal(preStore.size, 1, 'exactly one login left after submit');
           assert.equal(preStore.get(p1.id).username, 'new@signup.test', 'presaved login username updated in place');
           assert.equal(preStore.get(p1.id).password, genPw);

@@ -342,6 +342,15 @@ fs.mkdirSync(A.dir); fs.mkdirSync(B.dir);
         vm.runInContext(fs.readFileSync(path.join(__dirname, '../pages/wave3-guard-settings.js'), 'utf8'), ui);
         await new Promise(resolve => setImmediate(resolve));
         assert.equal(byId('pwNone').hidden, true, 'incomplete checks never display No problems found');
+        // §457: a vault the Keychain would not open is no clean result
+        let state = 'ok';
+        const row = { id: '1111111111111111', at, site: 'example.com', username: 'owner' };
+        vault.of = () => ({ ready: Promise.resolve(), status: () => state, listFor: () => (state === 'ok' ? [row] : []), secret: async () => leaked });
+        assert.deepEqual([(await health.check(P, { fetch })).items.length, (await health.view(P)).offline], [1, false]);
+        const before = health.load(P); state = 'locked';
+        const locked = await health.check(P, { fetch });
+        assert.deepEqual([locked.ok, locked.error], [false, 'locked']); assert.match(locked.message, /nothing was checked/);
+        assert.deepEqual(health.load(P), before, 'the last check stays'); assert.equal((await health.view(P)).offline, true, 'nor does the row say No problems found');
       } finally { vault.of = previousVault; }
     });
     await security('6 · HTTPS upgrades follow redirects and end with their navigation', () => {

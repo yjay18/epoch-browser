@@ -307,10 +307,10 @@ function create(c = {}) {
 
   /** 'ok' | 'locked' | 'reset' (see `state`). */
   const status = () => state;
-  /** Whether the vault can currently accept a write (unlocked, and Keychain available when backed by disk). */
+  /** Whether the vault can take one more login now (unlocked, not full, and Keychain available when backed by disk). */
   async function available() {
     await ready;
-    if (state === 'locked') return false;
+    if (state === 'locked' || logins.length >= MAX_LOGINS) return false;
     if (!dir) return true;
     try { return !!(await safe().isAsyncEncryptionAvailable()); } catch { return false; }
   }
@@ -323,6 +323,13 @@ function create(c = {}) {
     if (state === 'reset' && pc && pc.notify) pc.notify({ title: 'Epoch · login vault', body: 'The vault file was damaged and was set aside (vault.bin.bad) · new logins save normally' });
   });
   return inst;
+}
+
+/** Tell the owner, always, that a login was not saved and why (§457: a full disk or vault used to say nothing). pc: that profile's ctx. */
+function notSaved(pc, e) {
+  const why = ['refused', 'bad-input', 'not-found'].includes(e?.code) ? e.message : e?.code === 'locked' || e?.code === 'no-keychain' ? 'vault unavailable'
+    : e?.code === 'ENOSPC' ? 'the disk is full' : 'the vault file could not be written';
+  pc?.notify?.({ title: 'Epoch · login vault', body: 'Login not saved · ' + why });
 }
 
 const of = profiles.scoped(create, { incognito: 'base' }); // incognito may fill saved logins; autofill never offers a save there
@@ -433,7 +440,7 @@ function totpUri({ site, username, totp } = {}) {
   return `otpauth://totp/${encodeURIComponent(label)}?${q.toString()}`;
 }
 
-module.exports = { of, create, siteKeyOf, publicView, isCard, totpUri, generatePassword, canConfirm, confirmOwner, register, _setTouchId,
+module.exports = { of, create, notSaved, siteKeyOf, publicView, isCard, totpUri, generatePassword, canConfirm, confirmOwner, register, _setTouchId,
   load, status, listFor, save, saveMany, remove, secret }; // the last seven (and `ready`): deprecated (pass 4.5)
 // deprecated (pass 4.5): the fallback profile's `ready`; assignable, so old tests that stub it keep working
 Object.defineProperty(module.exports, 'ready', { configurable: true, enumerable: true,
@@ -640,6 +647,14 @@ if (require.main === module) {
       assert.equal(gen.ok, true);
       assert.equal(gen.password.length, 20);
       assert.equal(await V.available(), true);
+      { // §457: a full vault takes no new login, and every failed save is told
+        const full = create({}), told = [], pc = { notify: n => told.push(n.body) };
+        await full.importMany(Array.from({ length: MAX_LOGINS - 1 }, (_, i) => ({ origin: 'https://s' + i + '.test', username: 'ann', password: 'pw' + i })));
+        assert.equal(await full.available(), true); await full.save({ origin: 'https://last.test', username: 'ann', password: 'pw' }); assert.equal(await full.available(), false);
+        await assert.rejects(full.save({ origin: 'https://more.test', username: 'ann', password: 'pw' }), e => { notSaved(pc, e); return e.code === 'refused'; });
+        for (const code of ['locked', 'ENOSPC', 'EACCES']) notSaved(pc, Object.assign(new Error('/private/path'), { code }));
+        assert.deepEqual(told, ['the vault holds at most 10000 logins', 'vault unavailable', 'the disk is full', 'the vault file could not be written'].map(x => 'Login not saved · ' + x));
+      }
       console.log('vault self-check ok');
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   })().catch(e => { console.error(e); process.exit(1); });

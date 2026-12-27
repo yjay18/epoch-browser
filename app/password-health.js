@@ -75,7 +75,7 @@ async function view(P) {
   const state = load(P), logins = v.listFor();
   const items = logins.map(l => ({ l, x: state.results[l.id] })).filter(({ l, x }) => x && x.t === l.at && (x.w || x.r || x.b) && state.dismissed[l.id] !== l.at)
     .map(({ l, x }) => ({ id: l.id, site: l.site, username: l.username, weak: x.w, reused: x.r, breached: x.b }));
-  const incomplete = state.offline || logins.some(l => state.results[l.id]?.t !== l.at || state.results[l.id]?.b == null);
+  const incomplete = state.offline || v.status?.() === 'locked' || logins.some(l => state.results[l.id]?.t !== l.at || state.results[l.id]?.b == null);
   return { ok: true, at: state.at || null, offline: incomplete, checked: logins.filter(l => state.results[l.id]?.t === l.at).length, items,
     canConfirm: require('./vault').canConfirm(), weekly: require('./settings-store').of(P).get('passwordHealth').weekly };
 }
@@ -87,6 +87,8 @@ function check(P, opts = {}) {
   const job = (async () => {
     const v = require('./vault').of(P);
     await v.ready;
+    // §457: a vault that did not open lists no logins: that is no clean result, and the last check stays
+    if (v.status?.() === 'locked') return { ok: false, error: 'locked', message: 'Login vault unavailable · nothing was checked' };
     const rows = [];
     for (const l of v.listFor()) { const pw = await v.secret(l.id); if (pw) rows.push({ id: l.id, at: l.at, pw }); }
     const uses = new Map();
@@ -136,6 +138,8 @@ function register(ctx) {
   ctx.handle('passwords:health', (_p, { profile }) => view(profile), 'settings');
   ctx.handle('passwords:check', async (_p, { profile }) => {
     if (!await vault.confirmOwner('check your saved passwords')) return { ok: false, error: 'not-approved', message: 'Touch ID did not confirm' };
+    const v = vault.of(profile); await v.ready;
+    if (v.status() === 'locked') await v.reload(); // the Keychain may open it by now; the weekly check never asks for that
     return check(profile);
   }, 'settings');
   ctx.handle('passwords:dismiss', ({ id }, { profile }) => (validId(id) ? dismiss(profile, id) : BAD), 'settings');

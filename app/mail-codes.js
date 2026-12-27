@@ -8,11 +8,10 @@ function codeOf(m) {
   const text = String(m.subject || '') + ' \n ' + String(m.preview || '');
   if (!WORD.test(text)) return '';
   // shortcut: digit codes only (letter codes such as ABC-DEF are skipped); widen when a real sender needs it
-  for (const hit of text.matchAll(/(?<![\w.,:/$€£])(?<!\d-)(\d{3,4})[ -]?(\d{3,4})?(?![\w,/%:]|\.\d)/g)) {
-    const code = hit[1] + (hit[2] || '');
-    if (code.length < 4 || code.length > 8) continue;
+  for (const hit of text.matchAll(/(?<![\w.,:/$€£])(?<!\d-)(\d{3,4}[ -]\d{3,4}|\d{4,8})(?![\w,/%:]|\.\d)/g)) {
+    const code = hit[1].replace(/\D/, '');
     if (code.length === 4 && /^(19|20)\d\d$/.test(code)) continue; // a year
-    if (code.length < 6 && !/\b(code|pin|otp|passcode)\b\D{0,12}$/i.test(text.slice(Math.max(0, hit.index - 30), hit.index))) continue; // short numbers only right after a code word
+    if (code.length < 6 && !/(?<!\b(?:zip|postal|post)[ -])\b(code|pin|otp|passcode)\b\D{0,12}$/i.test(text.slice(Math.max(0, hit.index - 30), hit.index))) continue; // short numbers only right after a code word
     return code;
   }
   return '';
@@ -46,6 +45,9 @@ if (require.main === module) {
   assert.equal(codeOf({ subject: 'Your verification code', preview: 'Use 482 913 to sign in.' }), '482913');
   assert.equal(codeOf({ subject: 'G-731904 is your Google verification code', preview: '' }), '731904');
   assert.equal(codeOf({ subject: 'Sign in to Example', preview: 'Your code: 5531. It expires in 10 minutes.' }), '5531');
+  for (const code of ['4821', '48213', '482137', '4821375', '48213759']) assert.equal(codeOf({ subject: 'Sign in', preview: `Your code is ${code}.` }), code); // every length, five too (§457)
+  assert.equal(codeOf({ subject: 'Your code', preview: '4821 3759' }), '48213759'); assert.equal(codeOf({ subject: 'Your code', preview: '482137591' }), '');
+  assert.equal(codeOf({ subject: 'Confirm your order', preview: 'ZIP code 90210' }), '');
   assert.equal(codeOf({ subject: 'Order 2026 shipped', preview: 'Tracking 12345678' }), '', 'no code word, no code');
   assert.equal(codeOf({ subject: 'Your code for the 2026 event', preview: 'nothing else' }), '', 'a year is not a code');
   assert.equal(codeOf({ subject: 'Security alert', preview: 'Charged $1234.50 on card 4242' }), '', 'amounts are not codes');

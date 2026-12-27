@@ -79,6 +79,16 @@ function fillPage(op, a, fieldKind, describe, classify) {
   const usable = el => !el.disabled && !el.readOnly && el.getClientRects().length > 0 &&
     (!el.checkVisibility || el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) && (r => r.width > 2 && r.height > 2)(el.getBoundingClientRect());
   const FIELDS = 'input, select, textarea';
+  // §457: the password fields a new password goes into. A form that changes one also asks for the present password: that one is never
+  // filled, whether the page marks it or only its name, its place before the new one or its being the first of three says so.
+  const newFields = pws => {
+    const kind = p => { const said = (yes, no) => names(p).some(n => yes.test(n) && !no?.test(n));
+      return said(/current|existing|previous|(^|[^a-z])old/i, /new/i) || said(/[a-z]Old/, /new/i) ? 'old'
+        : said(/confirm|repeat|again|re-?type|re-?enter|verif/i) ? 'confirm' : said(/new/i) ? 'new' : ''; };
+    const k = pws.map(kind), n = k.indexOf('new'), c = k.indexOf('confirm');
+    if (pws.length < 2) return pws.filter((p, i) => k[i] !== 'old' && /\bnew-password\b/i.test(p.getAttribute('autocomplete') || ''));
+    return pws.filter((p, i) => k[i] ? k[i] !== 'old' : n >= 0 ? c < 0 && i === n + 1 : c >= 0 ? i === c - 1 : k.includes('old') || pws.length === 2 || i > 0);
+  };
   // The fields that go with `el`: same form, same autocomplete section, same kind (address or card), and the run of
   // fields around it in which no token repeats (a second name or street starts the next section, as in Chrome).
   const group = el => {
@@ -112,16 +122,12 @@ function fillPage(op, a, fieldKind, describe, classify) {
     if (otp) { window.__epochFillField = el; const r = el.getBoundingClientRect(); return { token: 'one-time-code', otp: true, card: false, login: false, loginField: '', x: r.left, y: r.top, w: r.width, h: r.height }; }
     const root = el.form || document;
     const pws = Array.from(root.querySelectorAll('input[type=password]')).filter(p => usable(p) && !classify(describe(p), true));
-    const isNewPw = p => {
-      const pac = (p.getAttribute('autocomplete') || '').toLowerCase();
-      return /\bnew-password\b/.test(pac) || (pws.length >= 2 && !/\bcurrent-password\b/.test(pac));
-    };
     const hasSignInPw = pws.some(p => !/\bnew-password\b/i.test(p.getAttribute('autocomplete') || ''));
     const hasCardInRoot = Array.from(root.querySelectorAll(FIELDS)).some(f => usable(f) && isCard(tokenOf(f)));
     if (el.tagName === 'INPUT' && el.type === 'password' && !hasCardInRoot && !classify(describe(el), true)) {
       window.__epochFillField = el;
       const r = el.getBoundingClientRect();
-      const isNew = isNewPw(el);
+      const isNew = newFields(pws).includes(el);
       const forms = window.__epochFillForms || (window.__epochFillForms = new WeakMap());
       let formKey = forms.get(root);
       if (!formKey) { formKey = String((window.__epochFillFormSeq = (window.__epochFillFormSeq || 0) + 1)); forms.set(root, formKey); }
@@ -182,10 +188,7 @@ function fillPage(op, a, fieldKind, describe, classify) {
       const root = el.form || document;
       if (Array.from(root.querySelectorAll(FIELDS)).some(f => usable(f) && isCard(tokenOf(f)))) return { ok: false, error: 'refused' };
       const pws = Array.from(root.querySelectorAll('input[type=password]')).filter(p => usable(p) && !classify(describe(p), true));
-      const targets = pws.filter(p => {
-        const pac = (p.getAttribute('autocomplete') || '').toLowerCase();
-        return /\bnew-password\b/.test(pac) || (pws.length >= 2 && !/\bcurrent-password\b/.test(pac));
-      });
+      const targets = newFields(pws);
       if (!targets.includes(el)) return { ok: false, error: 'moved' };
       for (const p of targets) put(p, a.password);
       const gf = window.__epochGenForms || (window.__epochGenForms = new WeakMap());
@@ -216,7 +219,7 @@ function fillPage(op, a, fieldKind, describe, classify) {
         pf = pws.find(p => !/\bnew-password\b/i.test(p.getAttribute('autocomplete') || '')) || pws[0] || null;
       }
       let filled = 0;
-      if (uf && typeof a.username === 'string' && a.username && (uf === el || !uf.value)) { put(uf, a.username); filled++; }
+      if (uf && typeof a.username === 'string' && a.username) { put(uf, a.username); filled++; } // §457: the account picked, never one account's name with another's password
       if (pf) { put(pf, a.password); filled++; }
       return { ok: true, filled };
     }
@@ -624,10 +627,7 @@ async function pick(win, i) {
     const r = await commitFill(o, { generate: true, password: item.password });
     if (!r.ok) return r;
     try { await presaveGenerated(o, r.username || '', item.password); }
-    catch (e) {
-      const pc = ctx && ctx.forProfile ? ctx.forProfile(o.P) : null;
-      if (e && e.code === 'locked' && pc && pc.notify) pc.notify({ title: 'Epoch · login vault', body: 'Login not saved · vault unavailable' });
-    }
+    catch (e) { require('./vault').notSaved(ctx?.forProfile?.(o.P), e); }
     return { ok: true, filled: r.filled };
   }
 
@@ -864,6 +864,31 @@ if (require.main === module) {
       assert.equal(d.fields[0].value, 'old-pw', 'current-password is never overwritten');
       assert.equal(d.fields[1].value, 'qrs2tu-vwx3yz-abc4De');
       assert.equal(d.fields[2].value, 'qrs2tu-vwx3yz-abc4De');
+    }
+    // §457: which fields take the new password, by what the page says about them. true = filled, false = left alone
+    for (const [why, specs, want] of [
+      ['only names', [['current_password'], ['new_password'], ['confirm_password']], [false, true, true]],
+      ['only the new ones marked', [['pw'], ['a', 'new-password'], ['b', 'new-password']], [false, true, true]],
+      ['the present one last', [['new_password'], ['new_password_confirmation'], ['password']], [true, true, false]],
+      ['marked new to stop autofill', [['oldPassword', 'new-password'], ['newPassword', 'new-password']], [false, true]],
+      ['three fields, no hint', [['a'], ['b'], ['c']], [false, true, true]],
+      ['old and new only', [['passwordOld'], ['password']], [false, true]],
+      ['sign-up', [['password'], ['password_confirm']], [true, true]],
+      ['sign-up, one marked', [['password', 'new-password'], ['password2']], [true, true]],
+      ['prove it is you', [['current-password', 'new-password']], [false]]
+    ]) {
+      const d = makeDom(specs.map(([name, autocomplete = '']) => ({ type: 'password', name, autocomplete, value: 'mine' })));
+      assert.deepEqual(d.fields.map(f => { d.document.activeElement = f; return d.runDom('focus').newPassword; }), want, why);
+      d.document.activeElement = d.fields[want.indexOf(true)] || d.fields[0]; d.runDom('focus');
+      d.runDom('fill', { generate: true, password: 'made-up-strong' });
+      assert.deepEqual(d.fields.map(f => f.value !== 'mine'), want, why);
+    }
+    // §457: picking an account from the password field replaces another account's name
+    {
+      const d = makeDom([{ type: 'email', name: 'email', value: 'ann@x.test' }, { type: 'password', name: 'password' }]);
+      d.document.activeElement = d.fields[1]; d.runDom('focus');
+      assert.equal(d.runDom('fill', { login: true, username: 'bob@x.test', password: 'bobs' }).filled, 2);
+      assert.deepEqual(d.fields.map(f => f.value), ['bob@x.test', 'bobs']);
     }
     // 4) Sign-in form (1 password field without new-password) -> newPassword: false
     {
