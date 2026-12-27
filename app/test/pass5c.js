@@ -231,6 +231,27 @@ async function worker(layer, code, files = []) {
       throws(() => W.commit(ws, [{ path: 'keep/child.txt', bytes: Buffer.from('a') }, { path: 'clash', bytes: Buffer.from('1') }, { path: 'clash/sub.txt', bytes: Buffer.from('22') }], ['keep']), /special files|links|ENOTDIR|EEXIST/);
       check(fs.statSync(path.join(ws, 'keep')).isFile() && text('keep') === 'original', 'rollback restores a file that was replaced by a folder');
     }
+    { // §457: a full disk, an edit made meanwhile, a folder too deep for the file bridge
+      const ws = fs.mkdtempSync(path.join(root, 'safe-')), text = n => fs.readFileSync(path.join(ws, n), 'utf8'), job = [{ path: 'a.txt', bytes: Buffer.from('from the job') }];
+      W.write(ws, 'a.txt', 'the only copy'); W.write(ws, 'b.txt', 'b');
+      const real = fs.writeFileSync, before = W.snapshot(ws);
+      fs.writeFileSync = (p, bytes, o) => { real(p, '', o); throw Object.assign(new Error('no space'), { code: 'ENOSPC' }); };
+      try { throws(() => W.write(ws, 'a.txt', 'newer'), /no space/); } finally { fs.writeFileSync = real; }
+      check(text('a.txt') === 'the only copy' && W.list(ws).length === 2 && !fs.readdirSync(root).some(n => n.startsWith('.lab-saving-')), 'a full disk leaves the saved file whole');
+      W.write(ws, 'a.txt', 'the owner');
+      throws(() => W.commit(ws, job, [], before), /changed while the code ran/);
+      check(text('a.txt') === 'the owner', 'a finished job never undoes a newer edit');
+      W.write(ws, 'b.txt', 'edited'); W.commit(ws, [{ path: 'c.txt', bytes: Buffer.from('c') }], [], before);
+      check(text('b.txt') === 'edited' && text('c.txt') === 'c', 'an edit to a file the job did not change does not stop it');
+      throws(() => W.commit(ws, [], ['b.txt'], before), /changed while the code ran/);
+      const C = require('../lab-command'), deep = [...'abcdefgh'], execute = async stage => { fs.mkdirSync(path.join(stage, ...deep), { recursive: true }); return { ok: true, output: '' }; };
+      check((await C.run(ws, 'true', { execute })).ok, 'an empty deep folder stops nothing');
+      const made = await C.run(ws, 'true', { execute: async stage => { await execute(stage); fs.writeFileSync(path.join(stage, ...deep, 'made.txt'), 'x'); return { ok: true, output: '' }; } });
+      check(!made.ok && /too deep/.test(made.message) && text('b.txt') === 'edited', 'a file a command made too deep is told, not dropped');
+      fs.mkdirSync(path.join(ws, ...deep), { recursive: true }); fs.writeFileSync(path.join(ws, ...deep, 'deep.txt'), 'mine');
+      await reject(() => C.run(ws, 'true', { execute }), /too deep/);
+      check(text(deep.join('/') + '/deep.txt') === 'mine' && W.snapshot(ws).length === 3, 'a command never drops a file it cannot carry; other code goes on without it');
+    }
     check(!W.list(W.folder(B)).length, 'workspace profile isolation');
     for (const address of [
       'localhost',
@@ -429,7 +450,7 @@ async function worker(layer, code, files = []) {
       py.ok && py.result.value === 7 && py.files.some(f => f.path === 'result.json'),
       'real pinned offline Python/Wasm ' + JSON.stringify(py)
     );
-    check(JSON.stringify(py.deleted) === '["obsolete.txt"]' && py.files.some(f => f.path === 'kept.txt'), 'a Python deletion is reported (§175) ' + JSON.stringify(py.deleted));
+    check(JSON.stringify(py.deleted) === '["obsolete.txt"]' && !py.files.some(f => f.path === 'kept.txt'), 'a Python deletion is reported (§175), a file it left alone does not go back (§457) ' + JSON.stringify(py.deleted));
     W.write(workspace, 'compute.js', 'return {value:42,label:"Computed"};');
     const input = {
       workspace: 'main',

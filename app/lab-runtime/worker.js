@@ -87,6 +87,7 @@ onmessage = async ({ data: p }) => {
         result = result.toJs({ dict_converter: Object.fromEntries });
         old.destroy();
       }
+      const found = new Map(), same = (a, b) => a?.length === b.length && b.every((x, i) => a[i] === x);
       function collect(dir, pre = '') {
         for (const n of py.FS.readdir(dir)) {
           if (n === '.' || n === '..' || (!pre && ['.jobs', '.home', '.tmp'].includes(n))) continue;
@@ -97,17 +98,18 @@ onmessage = async ({ data: p }) => {
           else if (py.FS.isFile(st.mode)) {
             const b = py.FS.readFile(f);
             if (b.length > p.maxFile) throw new Error('File limit');
-            changed.set(relative(pre + n), b);
+            found.set(relative(pre + n), b);
             if (
-              changed.size > p.maxFiles ||
-              [...changed.values()].reduce((s, b) => s + b.length, 0) > p.maxTotal
+              found.size > p.maxFiles ||
+              [...found.values()].reduce((s, b) => s + b.length, 0) > p.maxTotal
             )
               throw new Error('Workspace limit');
           }
         }
       }
       collect('/workspace');
-      for (const n of files.keys()) if (!changed.has(n)) deleted.push(n); // §175: files the job removed
+      for (const [n, b] of found) if (!same(files.get(n), b)) changed.set(n, b); // §457: a file the job only read does not go back
+      for (const n of files.keys()) if (!found.has(n)) deleted.push(n); // §175: files the job removed
     } else throw new Error('Unknown language');
     const checked = JSON.parse(JSON.stringify(result ?? null));
     if (JSON.stringify(checked).length > p.maxOutput) throw new Error('Result limit');

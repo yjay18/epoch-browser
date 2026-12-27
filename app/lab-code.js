@@ -130,10 +130,10 @@ async function run(
       }
     }, 250);
     await wc.loadURL('dot-lab://runtime/runner.html');
-    const payload = {
+    const before = W.snapshot(root), payload = {
       layer,
       code,
-      files: W.snapshot(root),
+      files: before,
       maxOutput: W.LIMITS.output,
       maxFiles: W.LIMITS.files,
       maxFile: W.LIMITS.file,
@@ -160,7 +160,7 @@ async function run(
       return { path: f.path, bytes: b };
     });
     const deleted = Array.isArray(result.deleted) && result.deleted.length <= W.LIMITS.files ? result.deleted.map(n => W.relative(n)) : [];
-    if (result.ok) W.commit(root, files, deleted); // §175: all or nothing, and a Python job's deletions stay deleted
+    if (result.ok) W.commit(root, files, deleted, before); // §175: all or nothing, and a Python job's deletions stay deleted
     onOutput(result.output);
     return {
       ok: result.ok === true,

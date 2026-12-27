@@ -120,18 +120,18 @@ function write(root, n, bytes) {
   )
     bad('workspace is full');
   const p = target(root, n, { parents: true }),
-    fd = fs.openSync(p, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_NOFOLLOW, 0o600);
+    next = path.join(path.dirname(root), '.lab-saving-' + path.basename(root)); // §457: beside the workspace, then in its place, so a full disk leaves the old file whole
   try {
-    const st = fs.fstatSync(fd);
-    if (!st.isFile() || st.nlink !== 1) bad('workspace links are refused');
-    fs.ftruncateSync(fd);
-    fs.writeFileSync(fd, bytes);
-  } finally {
-    fs.closeSync(fd);
+    fs.rmSync(next, { force: true });
+    fs.writeFileSync(next, bytes, { flag: 'wx', mode: 0o600 });
+    fs.renameSync(next, p);
+  } catch (e) {
+    fs.rmSync(next, { force: true });
+    throw e;
   }
   require('./lab-cleanup').wrote(root);
 }
-function list(root, { strict = false } = {}) {
+function list(root, { strict = false, whole = false } = {}) {
   const out = [];
   let total = 0;
   function walk(dir, prefix = '') {
@@ -146,6 +146,7 @@ function list(root, { strict = false } = {}) {
       }
       if (st.isDirectory()) {
         if (n.split('/').length < 8) walk(p, n + '/');
+        else if (whole && fs.readdirSync(p).length) bad('workspace folders are nested too deep'); // §457: a command puts its copy in this folder's place and would drop what is in there
       } else if (st.isFile()) {
         if (out.length >= LIMITS.files || (total += st.size) > LIMITS.total)
           bad('workspace exceeds the file limit');
@@ -156,8 +157,8 @@ function list(root, { strict = false } = {}) {
   walk(root);
   return out;
 }
-function snapshot(root) {
-  return list(root, { strict: true }).map(x => ({ ...x, bytes: read(root, x.path).toString('base64') }));
+function snapshot(root, { whole = false } = {}) {
+  return list(root, { strict: true, whole }).map(x => ({ ...x, bytes: read(root, x.path).toString('base64') }));
 }
 // §175: one job's files, all or nothing. Paths, kinds and limits are checked before any write; an I/O failure part way
 // puts every touched file back (they are small: at most LIMITS.total in all, held in memory).
@@ -171,7 +172,12 @@ function fits(root, n, deleting) { // the path can be written: no link, no file 
     if (st.isSymbolicLink() || (i < parts.length - 1 ? !st.isDirectory() && !deleting.has(prefix) : !st.isFile() || st.nlink !== 1)) bad('workspace links and special files are refused');
   }
 }
-function commit(root, files, deleted = []) {
+// §457: `before` is the snapshot the job started from; a file saved elsewhere since then is not overwritten.
+function commit(root, files, deleted = [], before = null) {
+  if (before) {
+    const was = new Map(before.map(f => [f.path, f.bytes])), now = new Map(snapshot(root).map(f => [f.path, f.bytes])), next = new Map(files.map(f => [f.path, f.bytes.toString('base64')]));
+    if ([...next.keys(), ...deleted].some(n => now.get(n) !== was.get(n) && now.get(n) !== next.get(n))) bad('Workspace changed while the code ran. Owner files retained.');
+  }
   const current = new Map(list(root, { strict: true }).map(f => [f.path, f.size])), gone = new Set(deleted.filter(n => current.has(relative(n))));
   const sizes = new Map([...current].filter(([n]) => !gone.has(n)));
   for (const f of files) { relative(f.path); if (f.bytes.length > LIMITS.file) bad('workspace file is too large'); sizes.set(f.path, f.bytes.length); }

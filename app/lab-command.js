@@ -20,7 +20,7 @@ async function run(root, code, { execute = SB.command, ...opts } = {}) {
     sealed = path.join(jobs, id + '-sealed'),
     pending = path.join(parent, '.lab-pending-' + id),
     previous = path.join(parent, '.lab-previous-' + id);
-  const initial = W.snapshot(root),
+  const initial = W.snapshot(root, { whole: true }),
     before = fingerprint(initial),
     journal = path.join(parent, '.lab-journal-' + path.basename(root) + '.json');
   let moved = false,
@@ -32,8 +32,8 @@ async function run(root, code, { execute = SB.command, ...opts } = {}) {
     // An escaped child retains a policy for *stage*, never for this sealed path or the owner workspace.
     fs.renameSync(stage, sealed);
     if (!result.ok || opts.signal?.aborted) return result;
-    const files = W.snapshot(sealed);
-    if (before !== fingerprint(W.snapshot(root)))
+    const files = W.snapshot(sealed, { whole: true });
+    if (before !== fingerprint(W.snapshot(root, { whole: true })))
       return {
         ok: false,
         error: 'busy',
