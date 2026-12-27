@@ -508,7 +508,7 @@ function aiOn() { return shared.get('aiFeatures').enabled; }
 function requireAI() { if (!aiOn()) throw Object.assign(new Error('AI features are off'), { code: 'ai-off' }); }
 const AI_OFF = Object.freeze({ ok: false, error: 'ai-off', message: 'AI features are off' });
 
-module.exports = { aiOn, requireAI, AI_OFF, of, create, shared, SHARED_KEYS, DEFAULTS, ENGINES, onAnyChange, register,
+module.exports = { aiOn, requireAI, AI_OFF, of, create, shared, persistSettings, SHARED_KEYS, DEFAULTS, ENGINES, onAnyChange, register,
   init, get, all, set, onChange, searchTemplate }; // the last six: deprecated (pass 4.5)
 
 // node settings-store.js : defaults, validation, round trip, bad keys, corrupt file, notify. Temp dirs only.

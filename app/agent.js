@@ -774,6 +774,7 @@ async function prepareCall(sel, req, task) {
     const hit = usage.checkCap(q);
     if (hit) usage.raise({ ...hit, taskId: task.taskId }, q.usd || 0); // hand back = continue
     task.log({ kind: 'info', text: 'handed back · spending cap raised · going on' });
+    if (usage.checkCap(q)) return prepareCall(sel, req, task); // §457: another cap reached as well asks for itself
   } else if (gate === 'stop' || gate === 'takeover') throw Object.assign(fail('paused', 'paused at the spending cap · stopped'), { choice: gate });
   if (gate === 'continue') task.log({ kind: 'info', text: 'spending cap raised · going on' });
   if (task.tk) { // paused (/pause, the ghost panel) while the cap card waited: nothing goes out until hand back
@@ -2910,9 +2911,9 @@ if (require.main === module && process.argv.includes('--selftest')) {
     // ---- pass 4 ----
     const fsT = require('node:fs'), osT = require('node:os'), pathT = require('node:path');
     const tmpU = fsT.mkdtempSync(pathT.join(osT.tmpdir(), 'epoch-agent-usage-'));
-    const capCards = [];
+    const capCards = [], usageOn = {};
     let capAnswer = 'stop';
-    usage.register({ userData: tmpU, handle: () => {}, send: () => {}, notify: () => {}, prompt: async req => { capCards.push(req); return capAnswer; } });
+    usage.register({ userData: tmpU, handle: (ch, fn) => { usageOn[ch] = fn; }, send: () => {}, notify: () => {}, prompt: async req => { capCards.push(req); return capAnswer; } });
     const keys4 = { anthropic: 'sk-ant-test-' + 'a'.repeat(28), 'openai-compatible@https://api.commandcode.ai': 'cc-test-' + 'c'.repeat(30),
       'openai-compatible@https://api.groq.com': 'gsk_test_' + 'g'.repeat(30) };
     setKeySource(slot => keys4[slot] || null);
@@ -3291,6 +3292,16 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.deepEqual(await runS, STOPPED);
     assert.deepEqual(takeover.list(P0), []);
     let hangB; setProvider({ name: 'fake', available: () => true, complete: () => new Promise(r => { hangB = r; }) });
+    { // §457: hand back raises the cap on its card; the browser's cap, reached as well, asks for itself before anything goes out
+      const own = usage.caps(); let calls = 0; const p = pricey();
+      setProvider({ ...p, complete: r => { calls++; return p.complete(r); } }); capCards.length = 0; capAnswer = 'takeover';
+      usageOn['usage:caps']({ caps: { task: 0.01, browser: usage.totals({ by: 'month' }).usd + 0.05 } }); // the first call passes both
+      const both = run({ goal: 'expensive', page, log, confirm, background: true });
+      await taskIn('paused'); capAnswer = 'stop'; await takeover.handBack(P0, {});
+      assert.equal((await both).error, 'paused'); assert.equal(calls, 1, 'only the call from before the caps were reached');
+      assert.equal(capCards.length, 2); assert.match(capCards[0].text, /this task's/); assert.doesNotMatch(capCards[1].text, /this task's/);
+      usageOn['usage:caps']({ caps: own });
+    }
     const runA2 = run({ goal: 'x', page, log, confirm, profile: { id: 'aaaaaaaa' } , background: true });
     assert.equal((await ask({ question: 'q', page, log, profile: { id: 'aaaaaaaa' } })).error, 'busy');
     setProvider({ name: 'fake', available: () => true, complete: async () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'B' }] }) });

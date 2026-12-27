@@ -146,9 +146,11 @@ function own(o) {
   try { state.plans = validPlans(o.plans); } catch {}
   if (nonNeg(o.rate, 100) && o.rate >= 0.01) state.rate = o.rate;
 }
-function saveOwn() {
-  saveSoon();
-  if (ownFile) { try { writePrivate(ownFile, JSON.stringify({ v: 1, caps: state.caps, plans: state.plans, rate: state.rate })); } catch {} }
+/** The owner's new caps, plans or rate count once they are on disk; a failed save changes nothing and says why (§457). */
+function setOwn(next) {
+  const own = { caps: state.caps, plans: state.plans, rate: state.rate, ...next }, r = require('./settings-store').persistSettings(ownFile, JSON.stringify({ v: 1, ...own }));
+  if (r.ok) { Object.assign(state, own); saveSoon(); }
+  return r;
 }
 /** Synchronous write of pending changes (debounced writes call this; also on exit). */
 function flush() {
@@ -156,7 +158,7 @@ function flush() {
   if (!file || !dirty) return;
   dirty = false;
   try { writePrivate(file, JSON.stringify({ ...state, spend: state.spend.filter(r => !transient.has(r)), month: monthKey(Date.now()) })); }
-  catch (e) { if (e.code !== 'ENOENT') process.stderr.write(`usage not saved: ${e.code || e.message}\n`); } // ENOENT: a test profile already removed
+  catch (e) { dirty = true; if (e.code !== 'ENOENT') process.stderr.write(`usage not saved: ${e.code || e.message}\n`); } // tried again with the next row and on exit. ENOENT: a test profile already removed
 }
 const saveSoon = () => { dirty = true; if (file && !saveTimer) { saveTimer = setTimeout(flush, SAVE_MS); saveTimer.unref?.(); } };
 
@@ -325,8 +327,18 @@ function raise({ cap, taskId, limit, spent }, usd = 0) {
  * @returns {Promise<'ok'|'continue'|'takeover'|'stop'>}
  */
 async function capGate(q) {
-  const hit = checkCap(q);
-  if (!hit) return 'ok';
+  for (let raised = null; ;) {
+    const hit = checkCap(q);
+    if (!hit) return raised ? 'continue' : 'ok';
+    // §457: a Yes raises the cap on its card only. Another one reached as well gets its own card; one that went no higher (the most a cap can be) stops
+    if (raised && raised.cap === hit.cap && hit.limit <= raised.limit) return 'stop';
+    const choice = await capCard(q, hit);
+    if (choice !== 'continue') return choice;
+    raised = hit;
+  }
+}
+/** One cap's card; 'continue' raised it. */
+async function capCard(q, hit) {
   if (q.stopOnCap) return 'stop'; // live media ends immediately; no recording remains open behind a cap card
   const pc = pctx(q.profile && typeof q.profile === 'object' ? q.profile : profiles.get(q.profile));
   if (!pc) return 'stop';
@@ -367,14 +379,14 @@ function register(c) {
   init(c.userData);
   c.handle('usage:get', (_p, { profile } = {}) => ({ ok: true, ...report(profiles.base(profile)) }), 'both'); // pass D1: incognito shows its parent's share
   c.handle('usage:caps', ({ caps: next }) => {
-    if (next !== undefined) { state.caps = validCaps(next, state.caps); state.raised = {}; saveOwn(); } // the owner's own caps replace any raise
-    return { ok: true, caps: caps() };
+    const r = next === undefined ? { ok: true } : setOwn({ caps: validCaps(next, state.caps) });
+    if (r.ok && next !== undefined) state.raised = {}; // the owner's own caps replace any raise
+    return r.ok ? { ok: true, caps: caps() } : r;
   }, 'both');
   c.handle('usage:plans', ({ plans: next, rate }) => {
-    if (next !== undefined) state.plans = validPlans(next);
-    if (rate !== undefined) { if (nonNeg(rate, 100) == null || rate < 0.01) throw bad('USD→EUR rate: 0.01 to 100'); state.rate = rate; }
-    if (next !== undefined || rate !== undefined) saveOwn();
-    return { ok: true, plans: plans(), rate: state.rate };
+    if (rate !== undefined && (nonNeg(rate, 100) == null || rate < 0.01)) throw bad('USD→EUR rate: 0.01 to 100');
+    const r = next === undefined && rate === undefined ? { ok: true } : setOwn({ ...(next !== undefined ? { plans: validPlans(next) } : {}), ...(rate !== undefined ? { rate } : {}) });
+    return r.ok ? { ok: true, plans: plans(), rate: state.rate } : r;
   }, 'both');
 }
 
@@ -431,7 +443,23 @@ if (require.main === module) {
       assert.equal(asked.at(-1).kind, 'cap'); assert.equal(asked.at(-1).safe, 'later', 'an unanswered cap card never stops the task');
       assert.deepEqual(asked.at(-1).choices.map(c => c.id), ['continue', 'takeover', 'stop']);
       assert.match(notes.at(-1).body, /spending cap/);
-      assert.equal(checkCap({ kind: 'agent', taskId: 't1', usd: 0.2 })?.cap, 'browser', 'browser cap was the one crossed and raised next');
+      assert.deepEqual(asked.slice(-2).map(c => /this task's/.test(c.text)), [true, false], '§457: the task cap and the browser cap were both reached, so both were asked about');
+      assert.equal(checkCap({ kind: 'agent', taskId: 't1', usd: 0.2 }), null, 'and nothing is left over a cap');
+      queued.push('continue', 'stop');
+      assert.equal(await capGate({ kind: 'chat', provider: 'anthropic', usd: 5 }), 'stop', 'No to the second cap stops the call, though the first was raised');
+      handlers['usage:caps'].fn({ caps: { month: 1, browser: 0.2 } });
+      { // a cap at the most it can be makes no progress: it stops instead of asking for ever
+        const n = asked.length; handlers['usage:caps'].fn({ caps: { month: 0, browser: MAX_CAP } });
+        assert.equal(await capGate({ kind: 'chat', provider: 'anthropic', usd: MAX_CAP }), 'stop'); assert.equal(asked.length - n, 1);
+        handlers['usage:caps'].fn({ caps: { month: 1, browser: 0.2 } });
+      }
+      { // §457: a limit that could not be written is told, and neither counts now nor comes back changed later
+        const own = path.join(tmp, OWN_FILE), was = fs.readFileSync(own); fs.rmSync(own); fs.mkdirSync(own + '.tmp'); // a folder in the place of the temporary file: the write fails
+        const r = handlers['usage:caps'].fn({ caps: { browser: 0.01 } });
+        assert.equal(r.ok, false); assert.match(r.message, /save/); assert.equal(caps().browser, 0.2);
+        assert.equal(handlers['usage:plans'].fn({ rate: 0.5 }).ok, false); assert.notEqual(state.rate, 0.5);
+        fs.rmdirSync(own + '.tmp'); fs.writeFileSync(own, was);
+      }
       raise({ cap: 'month', limit: 1, spent: 0.9 }, 0.2); // "continue" on the month cap
       assert.ok(limitFor('month', null) > 1 && caps().month === 1, 'a month cap raise holds for this month, unsaved as the cap');
       raise({ cap: 'browser', limit: 0.2, spent: 0.15 }, 0.1); // "continue" on the browser cap
@@ -439,10 +467,12 @@ if (require.main === module) {
       assert.ok(limitFor('browser', null) > 0.2, 'raised for this month');
       assert.equal(limitFor('browser', null, Date.now() + 40 * DAY), 0.2, 'next month the owner\'s own cap is back');
       // an unanswered card keeps the task paused: it is asked again (not stopped) until the owner answers or stops it
+      handlers['usage:caps'].fn({ caps: { month: 0, browser: 0 } }); // the task's own cap alone
       const n0 = asked.length;
       queued.push('later', 'later');
       assert.equal(await capGate({ kind: 'agent', taskId: 't9', provider: 'anthropic', usd: 5 }), 'continue');
       assert.equal(asked.length - n0, 3, 'asked again after each unanswered card');
+      handlers['usage:caps'].fn({ caps: { month: 1, browser: 0.2 } });
       const ac = new AbortController(); ac.abort();
       queued.push('later');
       assert.equal(await capGate({ kind: 'agent', taskId: 't9b', provider: 'anthropic', usd: 50, signal: ac.signal }), 'stop', 'the owner stopping the task ends the pause');
