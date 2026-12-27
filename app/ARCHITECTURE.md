@@ -16109,7 +16109,7 @@ Node coverage: `trail.js`, `tabs.js`. Hidden coverage: `trail`, with real presse
 
 Amends §14, §16, §21, §30, §39, §42, §48, §50, §51, §52, §59, §66, §67, §69, §71, §73, §78, §80, §94, §122, §125, §159, §174, §175, §176, §189, §193, §195, §247, §283, §323, §324, §346, §361, §368, §420, §430, §431, §433, §439 and §447.
 
-Three reviews of 0.2.1, a second pass over the parts they had not reached and a review of the repairs found the faults below. Most of them said "saved" or "nothing found" when that was not so, lost something without a word, or acted on the wrong window, account or file.
+Three reviews of 0.2.1, a second pass over the parts they had not reached and two reviews of the repairs found the faults below. Most of them said "saved" or "nothing found" when that was not so, lost something without a word, or acted on the wrong window, account or file.
 
 What an AI may open, record or choose:
 
@@ -16118,14 +16118,14 @@ What an AI may open, record or choose:
 3. **A server on this computer is never the default (`chat-store.js` `barSend`).** The bar gives the same three hints as Chat when nothing is set up.
 4. **A translation model belongs to the provider it was picked for (`chat-store.js` `textSelection`).** The setting is `{ model, preset? }`. With another provider Translate uses Haiku where that provider has it, else the chat model.
 5. **`/model` lists what each connected provider offers (`agent.js` `presetModels`, `shell/shell.js` `modelCmd`).** They are the models Chat lists. A provider named alone shows its own, and nothing is switched before a model is picked. It used to clear the chosen model.
-6. **An outside agent's leftovers end (`mcp-server.js`, `takeover.js`).** Stop on the card of its last tab ends a call that waits for the owner. A call queued before the agent left asks nothing. A click or a key press in a tab the owner kept pauses its agent, as in any tab an agent works in; scrolling does not.
+6. **An outside agent's leftovers end (`mcp-server.js`, `takeover.js`).** Stop on the card of its last tab, or closing that tab, ends a call that waits for the owner. While it has another tab the pause goes on. A call queued before the agent left asks nothing. A click or a key press in a tab the owner kept pauses its agent, as in any tab an agent works in; scrolling does not.
 7. **Developer tools keep other pages out (`devtools.js`).** The tab's history is refused, and pictures from layers follow the rule for screenshots.
 8. **An agent sign-in is offered only where Touch ID can confirm it (`trusted-signin.js`).** Elsewhere the card could do nothing.
 9. **A path clears no site (`blocker.js` `badwareHit`).** Any site can have a `/cdn-cgi/challenge-platform/` page, so such an address no longer skips the risk warning of §430. Pages at Cloudflare itself are on no list.
 
 Tabs and windows:
 
-10. **Closing several tabs, snoozing and deleting a space ask first (`tabs.js` `leavePages`).** §447 asked for one tab only. One Stay keeps every tab open, and the pages that had agreed ask again next time (`leave-page.js`). Once all may go, the owner is back on the tab they were on.
+10. **Closing several tabs, snoozing and deleting a space ask first (`tabs.js` `leavePages`).** §447 asked for one tab only. One Stay keeps every tab open, and the pages that had agreed ask again next time. So do those still open ten seconds later, when the closing itself failed (`leave-page.js`). A page used while another one was asked is asked again. Once all may go, the owner is back on the tab they were on, and asking has left no trace: the page does not count as just used and its group is folded as before.
 11. **A tab stays what it was in another window (`tabs.js`, `tab-actions.js`, `focus.js` `held`).** It keeps its throwaway session, its volume and the address a Focus session holds back. A link peeked at from a temporary tab stays temporary when kept.
 12. **A task's tab is looked up in the window that holds it (`takeover.js` `managersOf`, `autofill.js`).** Show and Pause bring that window forward, handing back no longer reports the tab as closed, and a sign-in in a second window is offered for saving. A paused task's tab may close but not change windows (`tab-actions.js` `heldTabs`).
 
@@ -16133,35 +16133,35 @@ Sign-ins:
 
 13. **The account picked is the one filled (`owner-fill.js`).** Its name replaces another account's, also when the password field was used to pick it.
 14. **A new password goes only into new password fields (`owner-fill.js` `newFields`).** The present password is never replaced, and in doubt a field is left alone.
-15. **Every login that was not saved is told (`vault.js`).** That covers a full disk, a full vault and a new password that is kept only once the form is submitted (`owner-fill.js` `presaveGenerated`). Epoch makes no password it cannot keep.
+15. **Every login, card or address that was not saved is told (`vault.js`, `wallet.js`).** That covers a full disk, a full vault and a new password that is kept only once the form is submitted (`owner-fill.js` `presaveGenerated`). Epoch makes no password it cannot keep.
 16. **A vault that did not open is not a clean one (`password-health.js`).** The check says so and keeps its last result.
 17. **Codes of five digits are offered (`mail-codes.js`)**, but not the number after "ZIP code" or "postal code".
 
 Saved data:
 
-18. **"Saved" means on disk (`store.js` `savePrivate`).** `writePrivate` answers `false` for a file that could not be read earlier. A caller that then says "saved" uses `savePrivate`, which throws. Drawings, Notes, Boards, meeting notes, bookmarks, the reading list, spending limits, snoozed tabs, dashboards, schedules and the list of extensions then keep what they had and say so. A tab that cannot be snoozed stays open, also when 500 wait already, and one that is due always comes back. A widget that cannot note its refresh opens no tab for it (`widget-service.js` `runRefresh`).
+18. **"Saved" means on disk (`store.js` `savePrivate`).** `writePrivate` answers `false` for a file that could not be read earlier. A caller that then says "saved" uses `savePrivate`, which throws. Logins, cards, keys, drawings, Notes, Boards, meeting notes, bookmarks, the reading list, spending limits, snoozed tabs, dashboards, schedules and the list of extensions then keep what they had and say so. Once such a file could be moved aside after all, or is gone, it is written again. A tab that cannot be snoozed stays open, also when 500 wait already, and one that is due always comes back. A widget that cannot note its refresh opens no tab for it (`widget-service.js` `runRefresh`).
 19. **No store of a newer Epoch is written over (`data-format.js` `smaller`).** The stores of §361 stop the launch. The smaller ones read as empty and are left alone, which `readJson` sees to for all of them.
 20. **The launch notice names files that could not be opened (`recovery.js` `savedData`)**, not only those that were moved aside. A damaged file that cannot be moved now, as when a virus scanner holds it, stays where it is and is not written over (`store.js` `setAside`).
 21. **An unusable canvas, Library, folder list or template file is set aside, never replaced by an empty one (`drawings.js`, `docs.js`, `docs-templates.js`).** Notes opens without it. Pictures are not swept while such a drawing is kept.
 22. **The way back is written before the edit (`docs.js`, `board-tools.js`)**, and a dashboard draft ends only once its result is on disk (`dashboards.js` `settle`).
-23. **A backup without the latest history and chats is refused (`backup.js`)** and keeps its old date. Chats that could not be saved are tried once more first.
-24. **A Lab file is replaced whole or not at all (`lab-workspace.js`).** Only files a job changed go back, and never over one that was saved elsewhere meanwhile. They are all written beside the workspace first, and what they replace waits there until the last one is in place, so a full disk changes nothing and a crash loses nothing (`commit`, `putBack`). Two names that differ only in upper and lower case are refused. A command refuses a workspace nested too deep instead of dropping what is in there.
+23. **A backup without the latest history and chats is refused (`backup.js`)** and keeps its old date. Chats that could not be saved are tried once more first. Where chats are never kept, that removes the old file and leaves the ones of this session.
+24. **A Lab file is replaced whole or not at all (`lab-workspace.js`).** Only files a job changed go back, and never over one that was saved elsewhere meanwhile. They are all written beside the workspace first, so a full disk changes nothing. With the plan saved, a job is only ever finished, never undone: what it deletes goes, then its files take their places, and after a crash or a failed step the next use of the workspace goes on from there (`commit`, `settle`). Until that succeeds the workspace is not used. Two names that differ only in upper and lower case are refused, also when a file is saved by hand. A command refuses a workspace nested too deep instead of dropping what is in there.
 25. **Counts are of what is kept.** The oldest archived tabs go so that the file can be read again (`archived-tabs.js`), an import counts only the pages history keeps (`history.js`), and an image sent to the editor leaves no download behind (`downloads.js`).
 
 Money, replies and time:
 
-26. **Each spending limit asks for itself (`usage.js` `capGate`).** One Yes raises one limit. Handing back raises the one on the card the owner took over from, unless they changed it meanwhile (`raiseAsked`). A raise never lifts a limit the owner saved after it.
-27. **A reply ends when the provider says why (`chat-store.js` `stream`).** A body that merely stops has broken off: its text stays and none of its tool calls run. Nor do those of a reply cut off by its length or by a filter (`openai-responses.js` `finish`). Each request counts its own tokens.
+26. **Each spending limit asks for itself (`usage.js` `capGate`).** One Yes raises one limit. Handing back raises the one on the card the owner took over from, if that card had reached the screen. A limit changed while its card waited is asked about again with the new number (`raiseAsked`). A raise never lifts a limit the owner saved after it, also for a task that is running.
+27. **A reply ends when the provider says why (`chat-store.js` `stream`).** A body that merely stops has broken off: its text stays and none of its tool calls run. Nor do those of a reply cut off by its length, by a filter (`openai-responses.js` `finish`) or at the chat's own limit. Each request counts its own tokens.
 28. **A Live call is timed by the running clock (`media-ai.js`)** and never past its own limit, or 30 seconds after its page last answered. A sign of life later than that ends the call.
 29. **Schedules (`routines.js`, `routine-format.js`).** Times that passed during a pause are dropped as it ends. A next time further off than the schedule can have starts again from now, also with no window open (`mend`). A day has one daily run, also on the night the clocks go back.
 30. **A clock that was ahead holds nothing up.** Update checks go on (`updates.js`) and Resume keeps its rows (`resume.js`).
 
 Extensions, Windows and small ones:
 
-31. **The version the owner approved is the one that loads (`extensions.js` `folderOf`)**, not the newest folder. An unpacked extension that was refused or switched off does not go on running. One the list cannot take is not added, and an update it cannot note is taken back.
+31. **The version the owner approved is the one that loads (`extensions.js` `folderOf`)**, not the newest folder. An unpacked extension that was refused or switched off does not go on running. One the list cannot take is not added, and an update it cannot note is taken back. A second folder with the same id takes the first one's place in every space or in none.
 32. **Windows.** An update needs 1 GB free on each drive it uses before the old app goes (`updates.js` `winRoom`). Notices carry the name of the Start menu shortcut (`main.js`). The tab menu leaves out "Install as app…". The folder rules for uploads know Windows paths and refuse network, device and hidden stream paths (`ghost-upload.js`).
 33. **Plain answers.** A blocked microphone is named as such (`pages/chat-voice-host.js`). Welcome goes on with a saved key whose check did not get through (`shell/welcome.js`). A picture found clean is asked about once (`preload-page.js`). A chat spoken in moves to the front like a typed one.
 
-Known limits: after a clock is set back by less than eight days, a daily or weekly schedule waits for its stored date. Short 8.3 names of the Windows temp folder are refused. After a crash in the middle of a Lab job, files it deleted are back and files it had replaced keep the new version.
+Known limits: after a clock is set back by less than eight days, a daily or weekly schedule waits for its stored date. Short 8.3 names of the Windows temp folder are refused. An answer that comes in one piece without a reason for its end counts as complete (`agent.js` `fromChat`). While the spending log cannot be written, a raise can come back after a restart if its limit was changed and changed back.
 
 Node coverage: the changed modules' own checks, `phase-f.js`, `pass5b.js`, `pass5c.js`, `phaseR4.js`, `phaseC.js`, `phaseE.js`, `w6-widget.js`, `w9-docs.js`, `dashboard-chat.js`, `updatefeed.js`, `schedule-background.js`, `voice-live.js`, `gemini-live.js`, `voice-handsfree.js`, `wave2-keys.js`, `wave2-nav.js`, `wave3-guard.js`, `autofill-spa.js`, `welcome-modal.js`, `wave5-listen.js`, `wave5-security.js`, `wave5-voice.js`. Hidden coverage: `everyday`.

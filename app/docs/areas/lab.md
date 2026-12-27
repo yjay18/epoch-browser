@@ -16,7 +16,7 @@ No unsandboxed fallback. Scrub environment and bound output/time/memory. Stage c
 
 ## Current rules
 
-§457. Replace a workspace file through `write`, beside the workspace and then in one step. `commit` takes the snapshot the job started from and refuses files changed since. It keeps what it replaces beside the workspace until every file is in place; `putBack` returns it after a failure or a crash. Only commands use `whole`.
+§457. Replace a workspace file through `write`, beside the workspace and then in one step. `commit` takes the snapshot the job started from and refuses files changed since. It writes every new file beside the workspace, saves its plan, and from then on `settle` only finishes the job, also after a failure or a crash. Call `folder` before each use, so that an unfinished job is done first. Only commands use `whole`.
 
 §448. Create file refuses a name that exists, whatever its case.
 
