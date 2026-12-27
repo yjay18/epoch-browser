@@ -4,7 +4,7 @@ const Wake = require('./schedule-wake');
 const path = require('node:path'), crypto = require('node:crypto'), F = require('./routine-format'), S = require('./skill-format');
 function create(P) {
   if (P.incognito) S.bad('routines are unavailable in incognito');
-  const file = path.join(P.dir, 'routines.json'), { readJson, writePrivate } = require('./store');
+  const file = path.join(P.dir, 'routines.json'), { readJson, writePrivate, savePrivate } = require('./store');
   const raw = readJson(file, 8 * 1024 * 1024), state = { v: 1, routines: [], runs: [], charges: {} };
   if (raw?.v === 1) {
     if (S.plain(raw.charges)) for (const [id, days] of Object.entries(raw.charges).slice(0, 101)) {
@@ -18,7 +18,8 @@ function create(P) {
     for (const r of state.runs) if (['waiting', 'running', 'Needs you'].includes(r.status)) { r.status = 'interrupted'; r.summary = 'Epoch closed before this run finished'; }
   }
   let disposed = false;
-  const flush = () => { if (disposed) return; const json = JSON.stringify(state); if (Buffer.byteLength(json) > 8 * 1024 * 1024) S.bad('routine storage is full'); writePrivate(file, json); };
+  // told: the owner hears that it is saved, so a write the store refuses is an error (§457); a run's own notes stay in memory then
+  const flush = told => { if (disposed) return; const json = JSON.stringify(state); if (Buffer.byteLength(json) > 8 * 1024 * 1024) S.bad('routine storage is full'); (told ? savePrivate : writePrivate)(file, json); };
   const get = id => state.routines.find(r => r.id === id || r.name.toLowerCase() === String(id).toLowerCase());
   return { state, get, flush, dispose() { disposed = true; engine?.close(P); }, save(v, id, revision, space) {
     const value = F.clean(v), old = id ? get(id) : null;
@@ -30,8 +31,10 @@ function create(P) {
     const r = { ...value, ...(value.runMode && space ? { space } : {}), id: key, version: (old?.version || 0) + 1, at, skill: F.snapshot(key, value, (old?.version || 0) + 1), history: [...(old?.history || []), ...(old ? [{ version: old.version, at: old.at, value: F.clean(old) }] : [])].slice(-30), clocks: value.triggers.map(t => ({ next: F.next(t, at) })), failures: 0 };
     const index = old ? state.routines.indexOf(old) : state.routines.length;
     state.routines.splice(index, old ? 1 : 0, r);
-    try { flush(); } catch (e) { state.routines.splice(index, 1, ...(old ? [old] : [])); throw e; } return structuredClone(r);
-  }, remove(id) { const r = get(id); if (!r) S.bad('routine not found'); state.routines.splice(state.routines.indexOf(r), 1); delete state.charges[r.id]; flush(); } };
+    try { flush(true); } catch (e) { state.routines.splice(index, 1, ...(old ? [old] : [])); throw e; } return structuredClone(r);
+  }, remove(id) { const r = get(id); if (!r) S.bad('routine not found'); const index = state.routines.indexOf(r), charges = state.charges[r.id];
+    state.routines.splice(index, 1); delete state.charges[r.id];
+    try { flush(true); } catch (e) { state.routines.splice(index, 0, r); if (charges) state.charges[r.id] = charges; throw e; } } };
 }
 const of = require('./profiles').scoped(create);
 /** A time that passes while a schedule is paused is dropped, not saved up for the moment it resumes. */
@@ -235,7 +238,7 @@ function pause(P, id, paused) {
   if (!paused) drop(r, Date.now());
   r.paused = paused; r.version++; r.at = Date.now(); r.skill = F.snapshot(r.id, F.clean(r), r.version);
   r.history = [...r.history, { version: before.version, at: before.at, value }].slice(-30);
-  try { store.flush(); } catch (e) { Object.assign(r, before); throw e; }
+  try { store.flush(true); } catch (e) { Object.assign(r, before); throw e; }
   tests.delete(P.id);
   if (paused) engine?.active.get(P.id + ':' + r.id)?.ac.abort();
 }

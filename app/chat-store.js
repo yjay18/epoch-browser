@@ -575,7 +575,7 @@ function create(c = {}) {
       const file = path.join(dir, FILE);
       if (locked) { // read again first: still locked -> nothing written over the old chats
         const r = await readSealed(file, deps().safe(), MAX_FILE);
-        if (r.state === 'locked') return;
+        if (r.state === 'locked') { told('locked'); return; } // §457: so a backup hears that what is new is not in that file
         locked = false;
         if (r.state === 'ok') { adopt(r.data); migratePick(r.data.pick); chats = purge(chats, retention()).sort((a, b) => b.at - a.at); emit('chat:update', { kind: 'list' }); }
         else reset = r.state === 'reset';
@@ -1913,7 +1913,7 @@ function create(c = {}) {
     _chats: () => chats,
     // 155: a close or backup waits for the encrypt-and-write in flight, but never more than five seconds
     saving: () => writing > 0, /** False when the latest chats are not on disk (§457: a backup refuses then). */
-    flush: () => Promise.race([queue, new Promise(r => { setTimeout(r, 5000).unref?.(); })]).then(() => !writing && !unsaved),
+    flush() { if (unsaved) persist(); /* the last save failed: it may work now */ return Promise.race([queue, new Promise(r => { setTimeout(r, 5000).unref?.(); })]).then(() => !writing && !unsaved); },
     dispose() { schedules.clear(); restyleReviews.clear(); for (const s of streams.values()) s.abort(); offSettings(); live.delete(inst); } };
   live.add(inst);
   return inst;
@@ -2532,11 +2532,11 @@ if (require.main === module) {
         await load();
       } finally { process.stderr.write = write; }
       assert.equal(said, 'chats could not be read\n'); assert.equal(C._chats().length, 0); assert.ok(fs.existsSync(file));
-      assert.equal((await handlers['chat:list']({})).store, 'locked', 'the chat panel is told');
+      assert.equal((await handlers['chat:list']({})).store, 'locked', 'the chat panel is told'); assert.equal(await C.flush(), true, 'nothing new waits');
       await handlers['chat:send']({ provider: 'anthropic', model: 'claude-haiku-5-5', text: 'during the deny' });
       await C.queue;
-      assert.deepEqual(fs.readFileSync(file), sealed, 'a locked store is never overwritten');
-      fakeSafe.deny = false;
+      assert.equal(await C.flush(), false, 'a new chat does'); assert.deepEqual(fs.readFileSync(file), sealed, 'a locked store is never overwritten');
+      fakeSafe.deny = false; assert.equal(await C.flush(), true, 'unlocked: saved when asked'); assert.notDeepEqual(fs.readFileSync(file), sealed);
       await handlers['chat:send']({ provider: 'anthropic', model: 'claude-haiku-5-5', text: 'after the deny' });
       await C.queue;
       assert.equal((await handlers['chat:list']({})).store, 'ok');

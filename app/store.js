@@ -107,8 +107,7 @@ function readJson(file, maxBytes = 16 * 1024 * 1024) {
     let data; try { data = JSON.parse(text); } catch {}
     if (data !== undefined) { if (require('./data-format').isNewer(path.basename(file), data)) leaveAlone(file); return data; } // §457
   }
-  setAside(file);
-  readJson.damaged.add(path.basename(file));
+  if (setAside(file)) readJson.damaged.add(path.basename(file));
   return undefined;
 }
 
@@ -118,30 +117,31 @@ readJson.protected = file => unreadable.has(file); // the exact path, unlike the
 /** A file that parsed but is not this build's format (a newer version): writePrivate leaves it alone until it reads well. */
 function leaveAlone(file) { if (!isEphemeral(file)) { unreadable.add(file); readJson.unreadable.add(path.basename(file)); } }
 
-/** Move a damaged file aside to <file>.bad, never over an earlier .bad copy (that one may be the only good data). */
+/** Move a damaged file aside to <file>.bad, never over an earlier .bad copy (that one may be the only good data). §457: false when it cannot be moved now (a virus scanner on Windows holds it); it then stays and is not written over. */
 function setAside(file) {
   const bad = fs.existsSync(file + '.bad') ? `${file}.bad-${Date.now()}` : file + '.bad';
-  try { fs.renameSync(file, bad); } catch {}
+  try { fs.renameSync(file, bad); }
+  catch (e) { if (e.code !== 'ENOENT') { leaveAlone(file); process.stderr.write(`${path.basename(file)} could not be read; left in place\n`); return false; } }
   process.stderr.write(`${path.basename(file)} could not be read; moved to ${path.basename(bad)}\n`);
+  return true;
 }
 
 /**
  * Read a safeStorage-encrypted JSON file (keys.bin, vault.bin, chats.bin). Never rejects. One of:
  * {state:'none'} no file · {state:'ok', data} · {state:'locked'} the Keychain would not decrypt it now (file kept: the
  * caller must not overwrite it, and retries later) · {state:'reset'} the Keychain works but this file is damaged (moved
- * to <file>.bad, so nothing is lost and saving works again).
+ * to <file>.bad, so nothing is lost and saving works again; 'locked' while it cannot be moved).
  */
 async function readSealed(file, safe, maxBytes = 64 * 1024 * 1024) {
   if (isEphemeral(file)) return { state: 'none' };
   let buf = null;
-  try { if (fs.statSync(file).size > maxBytes) throw new Error('too big'); buf = fs.readFileSync(file); }
+  try { if (fs.statSync(file).size > maxBytes) throw new Error('too big'); buf = fs.readFileSync(file); unreadable.delete(file); }
   catch (e) { if (e.code === 'ENOENT') return { state: 'none' }; if (e.code) return { state: 'locked' }; } // 155: a failed read is not damage
   if (buf) { try { return { state: 'ok', data: JSON.parse((await safe.decryptStringAsync(buf)).result) }; } catch {} }
   let works = false; // a Keychain that round-trips now means the file itself is bad; one that does not is only locked
   try { works = !!(await safe.isAsyncEncryptionAvailable()) && (await safe.decryptStringAsync(await safe.encryptStringAsync('epoch'))).result === 'epoch'; } catch {}
   if (!works) return { state: 'locked' };
-  setAside(file);
-  return { state: 'reset' };
+  return { state: setAside(file) ? 'reset' : 'locked' };
 }
 
 module.exports = { writePrivate, savePrivate, writeSoon, flushSoon, readJson, readSealed, setAside, isEphemeral, leaveAlone };
@@ -181,8 +181,19 @@ if (require.main === module) {
     }
     const bad = path.join(tmp, 'bad.json'); fs.writeFileSync(bad, '{nope'); assert.equal(readJson(bad), undefined);
     assert.ok(readJson.damaged.has('bad.json') && fs.existsSync(bad + '.bad'), 'a parse failure is still set aside');
+    // §457: damage that cannot be moved aside now stays, and nothing is written over it until it can
+    const held = path.join(tmp, 'held.json'), move = fs.renameSync, hold = () => { fs.renameSync = (a, b) => { if (a.includes('held')) throw Object.assign(Error('held'), { code: 'EBUSY' }); return move(a, b); }; };
+    fs.writeFileSync(held, '{nope'); hold();
+    try { assert.equal(readJson(held), undefined); assert.equal(writePrivate(held, '{}'), false); assert.ok(readJson.unreadable.has('held.json') && !readJson.damaged.has('held.json')); } finally { fs.renameSync = move; }
+    readJson(held); assert.notEqual(writePrivate(held, '{}'), false); assert.equal(fs.readFileSync(held + '.bad', 'utf8'), '{nope');
     const later = fs.mkdtempSync(path.join(os.tmpdir(), 'epoch-soon-')), hf = path.join(later, 'h.json');
-    (async () => { // §220: the latest of several background saves lands; flushSoon wins over one still on its way
+    (async () => {
+      const box = path.join(later, 'held.bin'), safe = { isAsyncEncryptionAvailable: async () => true, encryptStringAsync: async s => Buffer.from(s), decryptStringAsync: async b => ({ result: String(b) }) };
+      fs.writeFileSync(box, 'damaged'); hold();
+      try { assert.deepEqual(await readSealed(box, safe), { state: 'locked' }); assert.equal(writePrivate(box, 'new'), false); } finally { fs.renameSync = move; }
+      assert.deepEqual(await readSealed(box, safe), { state: 'reset' }); assert.notEqual(writePrivate(box, '{"a":1}'), false); assert.equal(fs.readFileSync(box + '.bad', 'utf8'), 'damaged');
+      fs.rmSync(box); fs.rmSync(box + '.bad');
+      // §220: the latest of several background saves lands; flushSoon wins over one still on its way
       writeSoon(hf, '1'); writeSoon(hf, '2'); writeSoon(hf, '3');
       await new Promise(r => setTimeout(r, 200)); assert.equal(fs.readFileSync(hf, 'utf8'), '3');
       writeSoon(hf, '4'); flushSoon(); assert.equal(fs.readFileSync(hf, 'utf8'), '4', 'written at once');

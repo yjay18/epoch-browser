@@ -30,8 +30,9 @@ let finished=false;process.on('exit',()=>{if(!finished&&!process.exitCode){conso
  a.throws(()=>s.undo(),/accept or discard/);s.ready();a.equal(s.draftOf(d.id).ready,true,'the turn end shows the bar');
  s.discard(d.id);a.deepEqual(s.get(d.id),before,'Discard restores the dashboard exactly');a.equal(s.draftOf(d.id),undefined);a.deepEqual(file().dashboards,onDisk.dashboards);
  await edit();s.ready();{ // §457: a save that fails leaves the draft, the revision and Undo as they were, for Accept and Discard
-  const blocked=path.join(P.dir,'dashboards.json.tmp'),was=s.list(),disk=file();require('../w6-widget').remember(P,s.find(w.id).widget,s.find(w.id).widget,d.id);fs.mkdirSync(blocked);
-  try{for(const end of ['accept','discard']){a.throws(()=>s[end](d.id));a.deepEqual(s.list(),was,end);a.ok(require('../w6-widget').preview(P,s.find(w.id).widget),end+' keeps the test data');}}finally{fs.rmdirSync(blocked);}
+  const box=path.join(P.dir,'dashboards.json'),blocked=box+'.tmp',store=require('../store'),was=s.list(),disk=file();require('../w6-widget').remember(P,s.find(w.id).widget,s.find(w.id).widget,d.id);
+  for(const [shut,free] of [[()=>fs.mkdirSync(blocked),()=>fs.rmdirSync(blocked)],[()=>store.leaveAlone(box),()=>store.readJson(box)]]){shut(); // a full disk; a file that could not be read earlier
+  try{for(const end of ['accept','discard']){a.throws(()=>s[end](d.id));a.deepEqual(s.list(),was,end);a.ok(require('../w6-widget').preview(P,s.find(w.id).widget),end+' keeps the test data');}}finally{free();}}
   a.deepEqual(file(),disk);}
  s.accept(d.id);a.equal(require('../w6-widget').preview(P,s.find(w.id).widget),null);a.deepEqual(file().dashboards.find(x=>x.id===d.id).widgets.find(x=>x.id===w.id).data.zones,['Europe/Lisbon'],'Accept persists');
  s.undo();a.deepEqual(s.get(d.id),before,'Undo after Accept restores the entire pre-turn layout');

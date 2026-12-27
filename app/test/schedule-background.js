@@ -191,7 +191,20 @@ async function resumed() {
 }
 (async () => {
   try {
-    formats(); await clocks(); await turns(); jobs(); await lifecycle(); await resumed();
+    formats(); await clocks(); await turns(); jobs(); await lifecycle(); await resumed(); refused();
     console.log('Schedule checks passed · minute cadence, authority, last window, cold start and isolated OS jobs');
   } finally { fs.rmSync(root, { recursive:true, force:true }); }
 })().catch(err => { console.error(err); process.exitCode = 1; });
+// §457: a schedule is saved, paused or deleted only once that is on disk. A run's own notes stay in memory.
+function refused() {
+  const dir = path.join(root, 'refused'), file = path.join(dir, 'routines.json'), files = require('../store'), Px = { ...P, id:'refused', dir };
+  fs.mkdirSync(dir, { recursive:true });
+  const s = R.of(Px), kept = s.get(s.save({ ...base, name:'Kept' }).id); s.save({ ...base, name:'Last' }); s.state.charges[kept.id] = { '2026-12-27':1 };
+  const was = JSON.stringify(s.state), disk = fs.readFileSync(file, 'utf8');
+  files.leaveAlone(file);
+  for (const go of [() => s.save({ ...base, name:'New' }), () => s.save({ ...base, name:'Changed' }, kept.id, kept.version), () => R.remove(Px, kept.id), () => R.pause(Px, kept.id, true)]) {
+    a.throws(go, /not saved/); a.equal(JSON.stringify(s.state), was); a.equal(fs.readFileSync(file, 'utf8'), disk);
+  }
+  s.flush(); a.equal(fs.readFileSync(file, 'utf8'), disk);
+  a.ok(files.readJson(file)); R.remove(Px, kept.id); a.deepEqual(R.create(Px).state.routines.map(r => r.name), ['Last']);
+}

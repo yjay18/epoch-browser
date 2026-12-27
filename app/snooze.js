@@ -7,13 +7,13 @@ const FILE = 'snoozed.json', MAX = 500, CHECK_MS = 30000;
 const web = url => /^https?:\/\//i.test(String(url || ''));
 
 function create(P) {
-  const file = !P.incognito && P.dir ? path.join(P.dir, FILE) : null, raw = file ? store.readJson(file, 1024 * 1024) : null;
+  const file = !P.incognito && P.dir ? path.join(P.dir, FILE) : null, raw = file ? store.readJson(file, 8 * 1024 * 1024) : null; // §457: MAX tabs with the longest addresses fit
   let items = raw?.v === 1 && Array.isArray(raw.items) ? raw.items.filter(valid).slice(-MAX) : [];
   const save = next => { if (file) store.savePrivate(file, JSON.stringify({ v: 1, items: next })); items = next; };
   return {
     list: () => items.slice(),
-    /** Throws when it cannot be saved: nothing is snoozed then. */
-    add(x) { if (!valid(x)) throw Error('Invalid snooze'); save([...items, x].slice(-MAX)); return x; },
+    /** Throws when it cannot be saved or MAX are waiting: nothing is snoozed then. */
+    add(x) { if (!valid(x)) throw Error('Invalid snooze'); if (items.length >= MAX) throw Object.assign(Error('full'), { code: 'full' }); save([...items, x]); return x; },
     /** The items due at now, taken out of the store. One that cannot be taken off the disk still comes back now. */
     take(now) { const due = items.filter(x => x.at <= now), rest = items.filter(x => x.at > now); if (due.length) try { save(rest); } catch { items = rest; } return due; },
     dispose() {}
@@ -39,8 +39,8 @@ function snooze(P, m, id, at) {
   if (!P || P.incognito || !t || t.homeItem || t.internal || t.error || !web(t.url) || !Number.isSafeInteger(at) || at <= Date.now()) return { ok: false, error: 'bad-input' };
   if (m.mayLeavePages?.([id])) return m.leavePages([id]).then(ok => (ok ? snooze(P, m, id, at) : { ok: false, error: 'cancelled' })); // §457: something unsaved there: asked first
   try { of(P).add({ url: t.url, title: String(t.title || '').slice(0, 300), space: m.spaceOf(id) || '', at }); }
-  catch { // §457: the tab stays open, or it would be gone
-    const message = 'The tab could not be snoozed. Check free space and folder access.';
+  catch (e) { // §457: the tab stays open, or it would be gone
+    const message = e.code === 'full' ? `The tab could not be snoozed: ${MAX} are waiting already.` : 'The tab could not be snoozed. Check free space and folder access.';
     ctxRef?.forProfile(P).notify?.({ title: 'Epoch · Snooze', body: message });
     return { ok: false, error: 'write-failed', message };
   }
@@ -95,6 +95,10 @@ if (require.main === module) (async () => {
     fs.mkdirSync(path.join(P.dir, FILE + '.tmp', 'x'), { recursive: true });
     assert.equal(snooze(P, m, 7, Date.now() + 60000).ok, false); assert.deepEqual([closed, of(P).list().length], [[7], before + 1]);
     assert.equal(of(P).take(Date.now() + 120000).length, before + 1); assert.equal(of(P).list().length, 0);
+    // MAX tabs with the longest addresses are read back whole; one more is refused, and none of them makes room for it
+    const F = { id: 'f', dir: path.join(dir, 'f') }, many = Array.from({ length: MAX }, (_, i) => ({ ...x, url: ('https://long.test/' + i + '?').padEnd(4096, 'x'), title: 'é'.repeat(300), at: Date.now() + 9e5 })); fs.mkdirSync(F.dir);
+    fs.writeFileSync(path.join(F.dir, FILE), JSON.stringify({ v: 1, items: many }));
+    assert.equal(of(F).list().length, MAX); assert.match(snooze(F, m, 7, Date.now() + 60000).message, /500 are waiting/); assert.deepEqual([closed, of(F).list()[0].url], [[7], many[0].url]);
     console.log('snooze self-check ok');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

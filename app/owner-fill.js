@@ -367,7 +367,7 @@ async function presaveGenerated(o, username, password) {
   // site has not accepted the new one yet. Submit asks before it replaces (autofill.js offerSave).
   const free = u => !rows.some(l => l.username === u && l.id !== prev?.id);
   const name = username && free(username) ? username : free('') ? '' : null;
-  if (name === null) return null;
+  if (name === null) throw Object.assign(new Error('Epoch asks when you submit this form'), { code: 'refused' }); // §457: said, or the owner takes it for saved
   const saved = await v.save({ ...(prev ? { id: prev.id } : {}), origin: o.url, username: name, password });
   if (saved?.id) {
     watchTab(o.wc);
@@ -977,7 +977,7 @@ if (require.main === module) {
         assert.equal((await presaveGenerated(ctxC, 'ann@signup.test', 'ppp5pp-qqq6qq-rrr7Ss')).id, s3.id, 'a second pick still replaces its own presave');
         assert.equal(store.size, 2);
         const wcC = new EventEmitter(); // another form meets both names taken: nothing is presaved, nothing is lost
-        assert.equal(await presaveGenerated({ ...ctxC, wc: wcC, formKey: '8' }, 'ann@signup.test', 'ttt8tt-uuu9uu-vvv2Ww'), null);
+        await assert.rejects(presaveGenerated({ ...ctxC, wc: wcC, formKey: '8' }, 'ann@signup.test', 'ttt8tt-uuu9uu-vvv2Ww'), e => e.code === 'refused' && /when you submit/.test(e.message));
         assert.deepEqual([store.get(old.id).password, store.get(s3.id).password, store.size], ['current-pw', 'ppp5pp-qqq6qq-rrr7Ss', 2]);
 
         // Card pick on a disposed iframe returns moved instead of throwing on frame.url, and re-checks top-page security after Touch ID

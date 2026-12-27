@@ -568,11 +568,13 @@ function remove(P, id) {
 async function add(P, entry) {
   const reg = of(P), was = reg.find(entry.id);
   if (!was && reg.items.length >= MAX_ITEMS) return { ok: false, error: 'bad-input', message: `a profile has at most ${MAX_ITEMS} extensions` };
-  const it = was || { id: entry.id, kind: entry.kind, enabled: true, pinned: false };
-  Object.assign(it, { kind: entry.kind, name: entry.name, version: entry.version, ...(entry.path ? { path: entry.path } : {}) });
+  const next = { id: entry.id, enabled: true, pinned: false, ...was, kind: entry.kind, name: entry.name, version: entry.version, ...(entry.path ? { path: entry.path } : {}) };
+  const failed = saveChange(reg, was ? reg.items.map(x => (x === was ? next : x)) : [...reg.items, next]);
+  if (failed && !was) return failed; // §457: never "added" when the next start would not know it; the caller takes it away
+  const it = failed ? was : Object.assign(was || {}, next);
   if (!was) reg.items.push(it);
-  reg.save();
   await loadEverywhere(P, it);
+  if (failed) return failed;
   const err = errors.get(P.id + '/' + it.id);
   return err ? { ok: false, error: 'internal', message: err, id: it.id } : { ok: true, id: it.id, name: it.name };
 }
@@ -647,7 +649,9 @@ async function install(P, id, pc, stop = null) {
     const mf = unpacked.manifest;
     const ok = await pc.prompt({ kind: 'extension', origin: mf.name, icon: fileIcon(unpacked.dir, mf), text: `add to Epoch? ${reachOf(mf).replace(/^i/, 'I')}`, choices: [{ id: 'add', label: 'Add' }, { id: 'cancel', label: 'Cancel' }], safe: 'cancel' }, stop ? { signal: stop.signal } : undefined);
     if (ok !== 'add' || gone()) { fs.rmSync(path.join(reg.dir, DIR, id), { recursive: true, force: true }); return { ok: false, error: 'cancelled', ...(ok === 'add' ? { gone: true } : {}) }; }
-    return await add(P, { id, kind: 'store', name: mf.name, version: unpacked.version });
+    const r = await add(P, { id, kind: 'store', name: mf.name, version: unpacked.version });
+    if (!reg.find(id)) fs.rmSync(path.join(reg.dir, DIR, id), { recursive: true, force: true }); // §457: not in the list, so none of its files either
+    return r;
   } catch (e) { if (unpacked && !reg.find(id)) fs.rmSync(path.join(reg.dir, DIR, id), { recursive: true, force: true }); return { ok: false, error: 'internal', message: String(e.message).slice(0, 200) }; } // §176: no orphaned files
   finally { installing.delete(P.id + '/' + id); }
 }
@@ -673,12 +677,13 @@ async function checkUpdates(P) {
       const live = it.enabled ? sessionsOf(P).filter(ses => sessions.get(ses).loaded.has(it.id)) : [];
       let ok = true;
       for (const ses of live) { unloadFrom(ses, it.id); if (!await loadInto(ses, P, it, reg, u.dir)) { ok = false; break; } }
-      if (!ok) { // back to the old folder everywhere it was loaded; the new one goes
+      const next = { ...it, version: u.version, name: u.manifest.name };
+      if (!ok || saveChange(reg, reg.items.map(x => (x === it ? next : x)))) { // back to the old folder everywhere it was loaded; the new one goes. Also (§457) when the list, which says which one loads, cannot be saved
         for (const ses of live) { unloadFrom(ses, it.id); await loadInto(ses, P, it, reg, old); }
         fs.rmSync(u.dir, { recursive: true, force: true });
         continue;
       }
-      it.version = u.version; it.name = u.manifest.name; reg.save();
+      Object.assign(it, next);
       if (old && old !== u.dir) fs.rmSync(old, { recursive: true, force: true });
       done.push({ id: it.id, version: u.version });
     } catch {}
@@ -1039,7 +1044,12 @@ if (require.main === module) {
       assert.equal((await loadUnpacked(U, dir)).ok, true); assert.deepEqual([...running], [A], 'a new one runs');
       setItem(U, A, { enabled: false }); assert.equal(running.size, 0);
       assert.equal((await loadUnpacked(U, dir)).ok, true); assert.deepEqual([running.size, of(U).find(A).enabled], [0, false], 'switched off stays off');
-      of(U).items.splice(0, 1, ...Array.from({ length: MAX_ITEMS }, (_, i) => ({ id: [...(i + 1).toString(16).padStart(32, '0')].map(c => String.fromCharCode(97 + parseInt(c, 16))).join(''), kind: 'store', enabled: false })));
+      const list = of(U), keep = list.save; list.save = () => false; setItem(U, A, { enabled: true }); assert.equal(running.size, 0); list.save = keep; setItem(U, A, { enabled: true });
+      list.save = () => false; fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'Folder', version: '2.0' }));
+      assert.equal((await loadUnpacked(U, dir)).error, 'save'); assert.deepEqual([running.size, list.find(A).version], [1, '1.0'], 'one in the list is loaded again, and what the list says stays');
+      for (const s of [one]) unloadFrom(s, A); list.items.length = 0;
+      assert.equal((await loadUnpacked(U, dir)).error, 'save'); assert.deepEqual([running.size, list.items.length], [0, 0], 'a new one the list cannot take does not stay running'); list.save = keep;
+      of(U).items.push(...Array.from({ length: MAX_ITEMS }, (_, i) => ({ id: [...(i + 1).toString(16).padStart(32, '0')].map(c => String.fromCharCode(97 + parseInt(c, 16))).join(''), kind: 'store', enabled: false })));
       assert.match((await loadUnpacked(U, dir)).message, /at most/); assert.equal(running.size, 0, 'refused at the limit');
       sessions.delete(one);
     }
@@ -1094,8 +1104,8 @@ if (require.main === module) {
     await new Promise(res => setImmediate(res)); answer('keep'); assert.equal((await later).error, 'user_cancelled', 'older asks age out');
     // a request belongs to its document and item: leaving either closes the card and installs nothing
     const http = require('node:http'), pk = crx._pack(path.join(__dirname, 'test', 'fixtures', 'ext-basic')), SID = pk.id, SURL = `${STORE_ORIGIN}/detail/x/${SID}`;
-    let onFetch = () => {}, fetched = 0;
-    const srv = http.createServer((req, res) => { fetched++; onFetch(); res.end(pk.crx); });
+    let onFetch = () => {}, fetched = 0, updates = '';
+    const srv = http.createServer((req, res) => { fetched++; onFetch(); res.end(req.url === '/u' ? updates : pk.crx); });
     await new Promise(res => srv.listen(0, '127.0.0.1', res));
     store = { crx: () => `http://127.0.0.1:${srv.address().port}/x.crx`, update: () => `http://127.0.0.1:${srv.address().port}/u` };
     let asks = 0, closed = 0;
@@ -1105,6 +1115,19 @@ if (require.main === module) {
     answer = null;
     r = await install(P, SID, ctx.forProfile(P), { signal: new AbortController().signal, ok: () => false });
     assert.ok(r.error === 'cancelled' && r.gone && fetched === 1 && asks === 0 && noFiles(), 'the page changed during the download: no card, no files');
+    { // §457: a list that cannot be saved takes nothing in, and an update it cannot note is taken back
+      ctx.extensionsChanged = () => {}; registry.save = () => false; const adding = install(P, SID, ctx.forProfile(P)); (await card())('add');
+      assert.deepEqual([(await adding).error, registry.find(SID), noFiles()], ['save', null, true], 'not added: no entry, no files');
+      const root = path.join(pdir, DIR, SID), ran = [], two = { extensions: { loadExtension: async dir => { ran.push(path.basename(dir)); return { id: SID }; }, removeExtension() {} } };
+      fs.cpSync(path.join(__dirname, 'test', 'fixtures', 'ext-basic'), path.join(root, '0.1_0'), { recursive: true });
+      const item = { id: SID, kind: 'store', enabled: true, pinned: false, name: 'Old', version: '0.1' }; registry.items.push(item);
+      sessions.set(two, { P, space: 'home', ext: {}, loaded: new Set([SID]), holds: 0, waiting: new Set() });
+      updates = `<app appid="${SID}"><updatecheck status="ok" codebase="http://127.0.0.1:${srv.address().port}/x.crx" version="1.0.0"/></app>`;
+      const update = async () => [(await checkUpdates(P)).length, item.version, fs.readdirSync(root), ran.splice(0)];
+      assert.deepEqual(await update(), [0, '0.1', ['0.1_0'], ['1.0.0_0', '0.1_0']], 'back to the version the list names');
+      registry.save = save; assert.deepEqual(await update(), [1, '1.0.0', ['1.0.0_0'], ['1.0.0_0']]);
+      registry.items.pop(); sessions.delete(two); fs.rmSync(root, { recursive: true, force: true }); fetched = 1; asks = 0;
+    }
     const nav = (w, url, same) => w.emit('did-start-navigation', { url, isSameDocument: same, isMainFrame: true });
     const p1 = tab(ses, SURL);
     for (const [label, leave] of [['another document', w => nav(w, SURL, false)], ['another item in the same document', w => nav(w, DETAIL, true)],
