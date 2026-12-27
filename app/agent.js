@@ -2021,7 +2021,7 @@ function register(ctx) {
   ctx.handle('ai:set-model', (p, { profile } = {}) => setModel(p, profileOr(profile)), 'both');
 }
 
-module.exports = { plan, planSteps, networkCode, isBusy: P => busy.has(P?.id), assertAgentSite, askSite, safeLabel, NO_KEY_MESSAGE, NO_MODEL_MESSAGE, MODELS, MAX_STEPS, STEPS, READ_PAGE_JS, USE_TAB, BACKGROUND, hasKey, ask, run, quick, quickIntent, frontId, stepWords, tldr, oneShot, compact, sizeOf,
+module.exports = { plan, planSteps, networkCode, isBusy: P => busy.has(P?.id), assertAgentSite, askSite, navigationPolicy, safeLabel, NO_KEY_MESSAGE, NO_MODEL_MESSAGE, MODELS, MAX_STEPS, STEPS, READ_PAGE_JS, USE_TAB, BACKGROUND, hasKey, ask, run, quick, quickIntent, frontId, stepWords, tldr, oneShot, compact, sizeOf,
   toChat, keepExtra, stepSettings, browserTools, setProvider, setKeySource, setGhost, setLogin, keyFor: getKey, siteOf, currentProvider, keySlot, parseMentions, register, agentDefault, providers: PROVIDERS };
 
 // node agent.js --selftest : tool loop, risky-click confirm, request shape, retry, step limit,

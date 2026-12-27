@@ -29,7 +29,11 @@ let finished=false;process.on('exit',()=>{if(!finished&&!process.exitCode){conso
  a.deepEqual(file().dashboards,onDisk.dashboards,'a draft is never written to disk');a.equal(file().versions.length,onDisk.versions.length);
  a.throws(()=>s.undo(),/accept or discard/);s.ready();a.equal(s.draftOf(d.id).ready,true,'the turn end shows the bar');
  s.discard(d.id);a.deepEqual(s.get(d.id),before,'Discard restores the dashboard exactly');a.equal(s.draftOf(d.id),undefined);a.deepEqual(file().dashboards,onDisk.dashboards);
- await edit();s.ready();s.accept(d.id);a.deepEqual(file().dashboards.find(x=>x.id===d.id).widgets.find(x=>x.id===w.id).data.zones,['Europe/Lisbon'],'Accept persists');
+ await edit();s.ready();{ // §457: a save that fails leaves the draft, the revision and Undo as they were, for Accept and Discard
+  const blocked=path.join(P.dir,'dashboards.json.tmp'),was=s.list(),disk=file();require('../w6-widget').remember(P,s.find(w.id).widget,s.find(w.id).widget,d.id);fs.mkdirSync(blocked);
+  try{for(const end of ['accept','discard']){a.throws(()=>s[end](d.id));a.deepEqual(s.list(),was,end);a.ok(require('../w6-widget').preview(P,s.find(w.id).widget),end+' keeps the test data');}}finally{fs.rmdirSync(blocked);}
+  a.deepEqual(file(),disk);}
+ s.accept(d.id);a.equal(require('../w6-widget').preview(P,s.find(w.id).widget),null);a.deepEqual(file().dashboards.find(x=>x.id===d.id).widgets.find(x=>x.id===w.id).data.zones,['Europe/Lisbon'],'Accept persists');
  s.undo();a.deepEqual(s.get(d.id),before,'Undo after Accept restores the entire pre-turn layout');
  // Looks: one widget, every widget, and refused values that never reach the dashboard.
  await call('edit_dashboard',{id:d.id,revision:s.state.revision,patch:{widgetId:w.id,style:{font:'dot',accent:'#6dff8b',radius:0}}});

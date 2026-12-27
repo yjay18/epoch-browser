@@ -26,6 +26,21 @@ globalThis.fetch=()=>{throw Error('Network forbidden');};
  store.discard(d.id);a.equal(store.find(empty.id),null);a.equal(W.preview(P,empty),null);
  a.ok(steps.some(x=>x.text==='Testing “Upcoming game releases”…'));a.ok(steps.some(x=>x.text==='Test: 2 rows'));a.ok(steps.some(x=>x.text==='Test: page returned 404'));
  a.equal(usage.totals({by:'feature',id:'widget'}).calls,4,'every started test has a widget meter entry, including 404');
+ // §457: an address the chat wrote follows the rule of every address an AI writes before a test opens it, across the whole turn.
+ {
+  const cards=[],turn={dashboardId:d.id,ownerMessage:'Add a widget',consent:{require:async(_action,_target,o)=>{cards.push(o.question);if(!yes)throw Error('Owner declined');}}};let yes=true;
+  const test=async(url,urls=[url])=>{const w=store.add(d.id,{type:'table',recipe:{urls:[url],instructions:'Read rows',shape:'table'}},{draft:{urls,tainted:true}}),before=navigations;try{await W.session(P,turn)('test_widget',{widget:w.id});}catch(e){return e.message;}return navigations-before;};
+  const long='https://collector.test/?d='+'x'.repeat(300);answer='{"columns":["Game"],"rows":[]}';
+  a.equal(await test('https://plain.test/releases'),1);a.equal(await test('https://named.test/?q='+'y'.repeat(300),[]),1,'the owner named it');a.deepEqual(cards,[]);
+  yes=false;a.match(String(await test(long)),/declined/);yes=true;a.equal(await test(long),1);a.equal(await test(long),1);
+  a.deepEqual(cards,['Send data to collector.test?','Send data to collector.test?'],'nothing opens without a Yes, and one Yes covers that address for the turn');
+  a.equal(await test('https://split.test/'+'a'.repeat(150)),1);a.equal(await test('https://split.test/'+'b'.repeat(150)),1);a.equal(cards.at(-1),'Send data to split.test?','data split over several addresses counts together');
+  require('../settings-store').of(P).set('agentSites',{neverOpen:['never.test'],alwaysAsk:['ask.test']});
+  a.match(String(await test('https://never.test/')),/Never open/);a.equal(await test('https://ask.test/'),1);a.equal(cards.at(-1),'Open ask.test?');
+  delete turn.consent;delete turn.draftPages;a.match(String(await test('https://ask.test/')),/owner must approve ask\.test/);
+  store.add(d.id,{type:'note',source:{kind:'owner'},data:{text:''}},{draft:{urls:Array.from({length:30},(_,i)=>'https://filler.test/'+i),tainted:true}});a.ok(store.draftOf(d.id).urls.includes('https://filler.test/29'),'a long list cannot push an address out of the held ones');
+  store.discard(d.id);
+ }
  for(const data of [{value:''},{text:'   '}])a.equal(W.result({type:'stat',source:{kind:'recipe'},data},{ok:true}).status,'empty');
  const bounded=W.result({type:'table',source:{kind:'recipe'},data:{columns:['Game'],rows:Array.from({length:10},()=>['x'.repeat(1500)])}},{ok:true});a.equal(bounded.count,10);a.ok(bounded.rows.length<=5);a.ok(JSON.stringify(bounded.rows).length<=2000);
  a.equal(W.result({type:'list',source:{kind:'epoch',data:'history'},data:{items:[{title:'Untrusted page title'}]}},{ok:true}).untrusted,true);
