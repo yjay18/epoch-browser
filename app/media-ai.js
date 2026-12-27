@@ -566,6 +566,7 @@ function realtimeHeartbeat(P, { callId } = {}) {
   if (!s || s.profile !== P?.id) return failure('bad-input');
   if (!require('./settings-store').aiOn()) { void endRealtime(P, callId, require('./settings-store').AI_OFF); return require('./settings-store').AI_OFF; }
   if (P?.incognito && !require('./incognito').aiOn(P)) { void endRealtime(P, callId, PRIVATE_AI_OFF); return PRIVATE_AI_OFF; }
+  if (performance.now() - s.heartbeat >= LOST_MS) return realtimeCheck(P, { callId }); // §457: too late: it ends the call as the timer would have, and the silence is not billed
   s.heartbeat = performance.now(); return { ok: true, usd: s.usd };
 }
 async function realtimeCheck(P, { callId } = {}) {

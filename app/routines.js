@@ -48,6 +48,16 @@ function drop(r, at) {
 }
 /** The furthest off a schedule's next time can be; one further than that means the computer's clock was set back (§457). */
 const reach = t => t.kind === 'minutes' ? t.minutes * 60000 : t.kind === 'hours' ? t.hours * 3600e3 : 8 * 86400e3;
+/** Such a time, and a page last checked "later" than now, start again from now. */
+function mend(r, at) {
+  let mended = false;
+  for (const [i, t] of r.triggers.entries()) {
+    const clock = r.clocks[i];
+    if (Number.isFinite(clock?.next) && clock.next - at > reach(t)) { clock.next = F.next(t, at, clock.next); mended = true; }
+    if (clock?.checked > at) { clock.checked = 0; mended = true; }
+  }
+  return mended;
+}
 const day = (at, zone) => new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
 function runtime(over = {}) {
   const active = new Map(), opened = new Set(), seen = new Set(), checking = new Set(), off = new Set(); // off: every schedule of the profile is paused
@@ -68,9 +78,11 @@ function runtime(over = {}) {
   const eligible = (P, r) => !r.paused && (d.open(P) || persists(P, r)) && enabled(P);
   function nextBackground(P, afterQuit = false) {
     if (P.incognito || P.locked || !enabled(P)) return Infinity;
-    const now = d.now();
+    const now = d.now(), store = d.store(P);
     let next = Infinity;
-    for (const r of d.store(P).state.routines) {
+    // with no window open nothing is checked before this time, so a clock set back is noticed here
+    if (store.state.routines.filter(r => mend(r, now)).length) try { store.flush(); } catch { /* storage: they stand in memory */ }
+    for (const r of store.state.routines) {
       if (afterQuit ? r.runMode === 'wake' : persists(P, r)) next = Math.min(next, Wake.deadline(r, now));
     }
     return next;
@@ -166,12 +178,12 @@ function runtime(over = {}) {
       for (const r of s.state.routines) {
         if (!eligible(P, r)) continue;
         const occupied = active.has(key(P, r)), version = r.version;
-        let due = false, late = false, changed = false;
+        let due = false, late = false, changed = mend(r, at);
         for (let i = 0; i < r.triggers.length; i++) {
           const t = r.triggers[i], clock = r.clocks[i] ||= { next: F.next(t, r.at) };
           if (t.kind === 'open') { if (first) due = true; }
           else if (t.kind === 'change') {
-            if (occupied || clock.checked <= at && at < clock.checked + t.minutes * 60000) continue;
+            if (occupied || at < (clock.checked || 0) + t.minutes * 60000) continue;
             clock.checked = at; changed = true; s.flush();
             try {
               const hash = await d.change(P, t, r.space);
@@ -180,7 +192,7 @@ function runtime(over = {}) {
             if (!eligible(P, r) || s.get(r.id) !== r || r.version !== version) break;
           } else if (Number.isFinite(clock.next) && clock.next <= at) {
             due = true; changed = true; late ||= at - clock.next >= 60000; clock.next = F.next(t, at, clock.next);
-          } else if (clock.next - at > reach(t)) { clock.next = F.next(t, at, clock.next); changed = true; }
+          }
         }
         if (changed) s.flush();
         if (due && !occupied && eligible(P, r) && s.get(r.id) === r && r.version === version)

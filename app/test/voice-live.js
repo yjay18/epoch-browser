@@ -112,6 +112,13 @@ async function wire() {
       skip(); await media.realtimeHangup(P, call); near(total() - start, .09 * slept / 60);
       Date.now = now;
     }
+    { // a page that answers only after that has lost the call: the silence before it is not billed either
+      const start = total(), call = await connect();
+      await media.realtimeUsage(P, { callId: call.callId, usage: { kind: 'speech' } });
+      time += 29000; assert((await media.realtimeHeartbeat(P, call)).ok); time += 91000;
+      assert.equal((await media.realtimeHeartbeat(P, call)).message, 'Voice connection lost');
+      assert(!(await media.realtimeHangup(P, call)).ok); near(total() - start, .09 * 59 / 60);
+    }
     near(live.tokens('gpt-live-1.2', { input: 300000, cached: 0, output: 1000 }).usd, .06075);
     near(live.clock('gpt-live-1.2', false, 0).cost(5000), .05 / 4);
     near(live.clock('gpt-live-1.2', false, 0).cost(60000), .05);

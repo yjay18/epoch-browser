@@ -176,6 +176,16 @@ async function resumed() {
   now = minutes.clocks[0].next; engine.switched(P); await engine.tick(P); await tick(); a.equal(runs, 1, 'a change of settings alone drops nothing');
   now -= 30 * 86400e3; looks = 0; await engine.tick(P); await tick();
   a.ok(minutes.clocks[0].next - now <= 2 * minute && hourly.clocks[0].next - now <= 3600e3); a.equal(looks, 1); a.equal(page.clocks[0].checked, now);
+  { // with no window open, the time everything waits for is put right, and stored
+    const Pc = { ...P, id:'closed', dir:path.join(root, 'closed') }; fs.mkdirSync(Pc.dir, { recursive:true });
+    const shut = R.create(Pc), wake = shut.get(shut.save({ ...base, name:'Wake', runMode:'wake' }).id);
+    wake.clocks[0].next = now + 30 * 86400e3; shut.flush();
+    const closed = R.runtime({ store:() => shut, now:() => now, open:() => false, enabled:() => true, prefs:() => ({ paused:false, zone:'UTC' }), update() {}, notify() {}, change:async () => '' });
+    a.ok(closed.nextBackground(Pc, true) <= now + 2 * minute && closed.nextBackground(Pc) === wake.clocks[0].next);
+    a.equal(R.create(Pc).get(wake.id).clocks[0].next, wake.clocks[0].next);
+    const look = shut.get(shut.save({ ...base, name:'Look', runMode:'wake', triggers:[{ kind:'change', minutes:5, url:'https://example.test/', selector:'main' }] }).id);
+    look.clocks[0].checked = now + 86400e3; a.equal(closed.nextBackground(Pc), now); look.clocks[0].checked = now; a.equal(closed.nextBackground(Pc), wake.clocks[0].next);
+  }
   // one schedule, by its own switch
   const Q1 = { ...P, id:'switch', dir:path.join(root, 'switch') }; fs.mkdirSync(Q1.dir, { recursive:true });
   const one = R.of(Q1).get(R.of(Q1).save({ ...base, name:'One' }).id);
@@ -189,12 +199,6 @@ async function resumed() {
     Date.now = () => real.date() - 86400e3; run += 5000; beat(); await tick(); a.equal(ticks, 1); run += 5000; beat(); await tick(); a.equal(ticks, 2);
   } finally { global.setInterval = real.set; Date.now = real.date; delete performance.now; app.emit('will-quit'); }
 }
-(async () => {
-  try {
-    formats(); await clocks(); await turns(); jobs(); await lifecycle(); await resumed(); refused();
-    console.log('Schedule checks passed · minute cadence, authority, last window, cold start and isolated OS jobs');
-  } finally { fs.rmSync(root, { recursive:true, force:true }); }
-})().catch(err => { console.error(err); process.exitCode = 1; });
 // §457: a schedule is saved, paused or deleted only once that is on disk. A run's own notes stay in memory.
 function refused() {
   const dir = path.join(root, 'refused'), file = path.join(dir, 'routines.json'), files = require('../store'), Px = { ...P, id:'refused', dir };
@@ -208,3 +212,9 @@ function refused() {
   s.flush(); a.equal(fs.readFileSync(file, 'utf8'), disk);
   a.ok(files.readJson(file)); R.remove(Px, kept.id); a.deepEqual(R.create(Px).state.routines.map(r => r.name), ['Last']);
 }
+(async () => {
+  try {
+    formats(); await clocks(); await turns(); jobs(); await lifecycle(); await resumed(); refused();
+    console.log('Schedule checks passed · minute cadence, authority, last window, cold start and isolated OS jobs');
+  } finally { fs.rmSync(root, { recursive:true, force:true }); }
+})().catch(err => { console.error(err); process.exitCode = 1; });
